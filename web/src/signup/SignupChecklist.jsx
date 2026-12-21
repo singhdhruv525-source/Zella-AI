@@ -1,0 +1,341 @@
+// Self sign-up step 9, the setup checklist after payment (ARCHITECTURE §10.21.13; the approved mock-ups SuChecklist,
+// SuPhone and SuNotifications on origin/claude/self-signup-mockup). Five rows: payment (done), the ID photo, the phone,
+// notifications (all three required) and one test call (recommended). Phone and notifications open their own page
+// with Back and Save; the ID photo and the test call open under the list. Submit for approval opens when the three are
+// done. Every save is a function of sql/zella_signup_checklist.sql that checks the caller and works on their own
+// application only; the phone number to forward from is stored on the server and only its last four digits come back.
+// Nothing is bought here: a new number's area code is held, and the number is picked and bought at approval.
+import { useEffect, useRef, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Progress } from "@/components/ui/progress";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { Icon } from "@/Icon";
+import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES } from "../onboardingConfig";
+import { CARRIERS } from "../wizard/forwardingCodes";
+import { checklistStatus, requestTestCall, reserveNumber, saveNotifications, submitSignup, uploadIdPhoto } from "./signupApi";
+import { FORWARD_WHEN, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_MINUTES, areaCodeFrom, checklistDone, checklistRows, notificationProblem, phoneDigits,
+  signupError, validAreaCode, validPhone } from "./signupModel";
+import { SignupFrame, SignupMessage, TAP } from "./SignupFrame";
+
+const BADGE = { required: <StatusBadge tone="neutral">Required</StatusBadge>, recommended: <StatusBadge tone="info">Recommended</StatusBadge> };
+const DOT = { done: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]", review: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]",
+  action: "tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]", now: "tw:bg-[var(--zella-primary-soft)]", todo: "tw:bg-[var(--zella-subtle)] tw:text-muted-foreground" };
+
+function Panel({ title, description, action, children, id }) {
+  return (
+    <section id={id} aria-label={title} className="zv-step-in tw:grid tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:p-4 tw:sm:p-5">
+      <div className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
+        <div className="tw:grid tw:gap-1"><h2 className="tw:font-semibold">{title}</h2>{description ? <p className="tw:text-sm tw:text-muted-foreground">{description}</p> : null}</div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// a choice card: the whole card is the target, the radio on the right (the business step's pattern)
+function Choice({ value, title, icon, badge, checked, children }) {
+  return (
+    <label htmlFor={`ck-${value}`} className={`tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:bg-card tw:p-4 ${checked ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-border"}`}>
+      <span className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-1">
+        <span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-semibold"><Icon name={icon} size="sm" />{title}{badge}</span>
+        <span className="tw:text-sm tw:text-muted-foreground">{children}</span>
+      </span>
+      <RadioGroupItem id={`ck-${value}`} value={value} className="tw:mt-1" />
+    </label>
+  );
+}
+
+/* ---------------- the ID photo, under the list ---------------- */
+
+function IdPanel({ businessId, onSaved, needsNew }) {
+  const input = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  async function send(file) {
+    setProblem("");
+    if (!file) return;
+    if (!DOCUMENT_TYPES.includes(file.type)) { setProblem("Upload a photo (JPG, PNG, WEBP or HEIC) or a PDF."); return; }
+    if (file.size > DOCUMENT_MAX_BYTES) { setProblem("Files must be 10 MB or smaller."); return; }
+    setBusy(true);
+    try { onSaved(await uploadIdPhoto(businessId, file)); }
+    catch (e) { setProblem(signupError(e)); }
+    finally { setBusy(false); if (input.current) input.current.value = ""; }
+  }
+  return (
+    <Panel id="ck-id" title={needsNew ? "Send a new photo of your ID" : "Verify your identity"}
+      description="Zella Voice checks it by hand. It is stored privately and only used to confirm who owns the business.">
+      <input ref={input} type="file" accept={DOCUMENT_TYPES.join(",")} capture="environment" className="tw:sr-only" aria-label="Photo of your ID" onChange={(e) => send(e.target.files?.[0])} />
+      <button type="button" disabled={busy} onClick={() => input.current?.click()}
+        className="tw:flex tw:min-h-[150px] tw:flex-col tw:items-center tw:justify-center tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:bg-[var(--zella-alt)] tw:p-4 tw:text-sm tw:disabled:opacity-60">
+        {busy ? <Spinner /> : <Icon name="photo_camera" />}
+        <span className="tw:font-semibold">{busy ? "Sending your photo" : "Photo of your ID"}</span>
+        <span className="tw:text-muted-foreground">{busy ? "This takes a few seconds." : "Take a photo or upload a file"}</span>
+      </button>
+      <p className="tw:text-sm tw:text-muted-foreground">A driver's license, state ID or passport. JPG, PNG, WEBP, HEIC or PDF, up to 10 MB.</p>
+      {problem ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p> : null}
+    </Panel>
+  );
+}
+
+/* ---------------- one test call, under the list ---------------- */
+
+function TestCallPanel({ open, item, onSaved, businessPhone }) {
+  const [phone, setPhone] = useState(businessPhone ?? "");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  if (!open) {
+    return (
+      <Panel id="ck-call" title="Call Ava yourself" description="Hear Ava answer like a customer would, in one call of up to 2 minutes.">
+        <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-alt)] tw:p-3">
+          <Icon name="schedule" size="sm" />
+          <span><span className="tw:block tw:font-semibold">Test calls open soon</span><span className="tw:text-sm tw:text-muted-foreground">You can submit without one. Your first calls after approval are the real test.</span></span>
+        </div>
+      </Panel>
+    );
+  }
+  if (item?.state === "requested") {
+    return (
+      <Panel id="ck-call" title="Call Ava yourself" description="One call of up to 2 minutes.">
+        <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-primary-soft)] tw:p-3">
+          <Icon name="call" size="sm" />
+          <span><span className="tw:block tw:font-semibold">Your test call is requested</span><span className="tw:text-sm tw:text-muted-foreground">Ava calls your phone for up to 2 minutes. Talk to her like a customer would.</span></span>
+        </div>
+      </Panel>
+    );
+  }
+  async function ask() {
+    setProblem("");
+    if (!validPhone(phone)) { setProblem("Enter a 10 digit US phone number."); return; }
+    setBusy(true);
+    try { onSaved(await requestTestCall(phoneDigits(phone))); }
+    catch (e) { setProblem(signupError(e)); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Panel id="ck-call" title="Call Ava yourself" description="Ava calls you for up to 2 minutes. Talk to her like a customer would. Up to 3 a day.">
+      <Field>
+        <FieldLabel htmlFor="ck-call-phone">Your phone</FieldLabel>
+        <Input id="ck-call-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="(512) 555 0142" className="tw:h-11" />
+        <FieldDescription>Only used for this call.</FieldDescription>
+      </Field>
+      {problem ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p> : null}
+      <div><Button className={TAP} disabled={busy} aria-busy={busy || undefined} onClick={ask}>{busy ? <Spinner /> : <Icon name="call" size="sm" />}Call me</Button></div>
+    </Panel>
+  );
+}
+
+/* ---------------- the phone page ---------------- */
+
+export function SignupPhone({ item, businessPhone, searchOpen, onBack, onSaved }) {
+  const [pick, setPick] = useState(item?.choice ?? "keep");
+  const [area, setArea] = useState(item?.area_code ?? areaCodeFrom(businessPhone));
+  const [number, setNumber] = useState(item?.choice === "keep" ? "" : businessPhone ?? "");
+  const [carrier, setCarrier] = useState(item?.carrier ?? "");
+  const [when, setWhen] = useState(item?.forward_when ?? "always");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const kept = item?.choice === "keep" && item?.number_masked;   // a saved number is never sent back: only its last four
+  const hint = pick === "new" ? (validAreaCode(area) ? null : "Enter a 3 digit area code.")
+    : !carrier ? "Choose your phone company."
+    : kept && !number ? null
+    : validPhone(number) ? null : "Enter your 10 digit business number.";
+  async function save() {
+    setError("");
+    if (pick === "keep" && kept && !number) { onBack(); return; }   // nothing changed
+    setBusy(true);
+    try {
+      const out = pick === "new" ? await reserveNumber("new", { area_code: area.trim() })
+        : await reserveNumber("keep", { number: phoneDigits(number), carrier, forward_when: when });
+      onSaved(out);
+    } catch (e) { setError(signupError(e)); }
+    finally { setBusy(false); }
+  }
+  return (
+    <SignupFrame step="setup" title="How should callers reach your AI receptionist?" lead="You can change this later." onBack={onBack} next="Save" onNext={save} hint={hint} busy={busy} error={error}>
+      <div className="tw:grid tw:gap-5">
+        <RadioGroup value={pick} onValueChange={setPick} aria-label="Your phone" className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
+          <Choice value="new" icon="add_call" title="Get a new local number" checked={pick === "new"}>We hold a number in your area code for you. It is bought when Zella Voice approves your business.</Choice>
+          <Choice value="keep" icon="phone_forwarded" title="Keep my number" checked={pick === "keep"} badge={<StatusBadge tone="info">Most chosen</StatusBadge>}>Your number stays with your phone company and you forward calls to Zella Voice. Moving your number to Zella Voice comes later, from your CRM.</Choice>
+        </RadioGroup>
+        {pick === "new" ? (
+          <Panel title="Your area code" description="We hold your area code now and pick your number with you when Zella Voice approves your business. Nothing is charged for it now.">
+            <Field>
+              <FieldLabel htmlFor="ck-area">Area code</FieldLabel>
+              <Input id="ck-area" value={area} onChange={(e) => setArea(e.target.value.replace(/\D/g, "").slice(0, 3))} inputMode="numeric" maxLength={3} placeholder="512" className="tw:h-11 tw:max-w-[160px] tw:tabular-nums" />
+            </Field>
+            {!searchOpen ? <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="schedule" size="sm" />Number search opens soon. Until then we choose a number in your area code with you at approval.</p> : null}
+          </Panel>
+        ) : (
+          <Panel title="Your business number" description="The number your customers call today.">
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="ck-num">Number</FieldLabel>
+                <Input id="ck-num" value={number} onChange={(e) => setNumber(e.target.value)} inputMode="tel" autoComplete="tel" placeholder={kept ? `Saved: number ending ${item.number_masked.slice(-4)}` : "(512) 555 0142"} className="tw:h-11" />
+                {kept ? <FieldDescription>We keep it private. Type it again only to change it.</FieldDescription> : null}
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="ck-carrier">Your phone company</FieldLabel>
+                <NativeSelect id="ck-carrier" value={carrier} onChange={(e) => setCarrier(e.target.value)} className="tw:w-full">
+                  <NativeSelectOption value="">Choose</NativeSelectOption>
+                  {CARRIERS.map(([v, l]) => <NativeSelectOption key={v} value={v}>{l}</NativeSelectOption>)}
+                </NativeSelect>
+                <FieldDescription>We show the forwarding steps for your phone company once your business is approved.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel id="ck-when-label">Forward to Ava</FieldLabel>
+                <RadioGroup value={when} onValueChange={setWhen} aria-labelledby="ck-when-label" className="tw:grid tw:gap-2">
+                  {FORWARD_WHEN.map(([v, t, d]) => (
+                    <label key={v} htmlFor={`ck-when-${v}`} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:p-3">
+                      <RadioGroupItem id={`ck-when-${v}`} value={v} className="tw:mt-0.5" />
+                      <span><span className="tw:block tw:font-medium">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
+                    </label>
+                  ))}
+                </RadioGroup>
+              </Field>
+            </FieldGroup>
+          </Panel>
+        )}
+      </div>
+    </SignupFrame>
+  );
+}
+
+/* ---------------- the notifications page ---------------- */
+
+export function SignupNotifications({ item, email, onBack, onSaved }) {
+  const [p, setP] = useState(() => ({ ...NOTIFY_DEFAULT, ...(item?.prefs ?? {}), texts: false }));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const where = [["email", "mail", "Email", email || "The email you signed up with"], ["app", "notifications", "In the Zella Voice app and CRM", "On your phone and computer"]];
+  const toggle = (k) => setP((x) => ({ ...x, events: x.events.includes(k) ? x.events.filter((e) => e !== k) : [...x.events, k] }));
+  async function save() {
+    setError(""); setBusy(true);
+    try { onSaved(await saveNotifications({ email: p.email, app: p.app, texts: false, events: p.events })); }
+    catch (e) { setError(signupError(e)); }
+    finally { setBusy(false); }
+  }
+  return (
+    <SignupFrame step="setup" title="How should we tell you about calls?" lead="You can change this any time in Settings." onBack={onBack} next="Save" onNext={save} hint={notificationProblem(p)} busy={busy} error={error}>
+      <div className="tw:grid tw:gap-4">
+        <Panel title="Where">
+          {where.map(([k, icon, t, d]) => (
+            <label key={k} htmlFor={`ck-where-${k}`} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3">
+              <span className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-subtle)]"><Icon name={icon} size="sm" /></span>
+              <span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:font-medium">{t}</span><span className="tw:block tw:truncate tw:text-sm tw:text-muted-foreground">{d}</span></span>
+              <Switch id={`ck-where-${k}`} checked={p[k]} onCheckedChange={(v) => setP((x) => ({ ...x, [k]: v }))} aria-label={t} />
+            </label>
+          ))}
+          <label htmlFor="ck-where-texts" className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3">
+            <span className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-subtle)]"><Icon name="sms" size="sm" /></span>
+            <span className="tw:flex-1"><span className="tw:block tw:font-medium">Text messages to you</span><span className="tw:text-sm tw:text-muted-foreground">Coming soon</span></span>
+            <Switch id="ck-where-texts" checked={false} disabled aria-label="Text messages to you, coming soon" />
+          </label>
+        </Panel>
+        <Panel title="What">
+          {NOTIFY_EVENTS.map(([k, t, d]) => (
+            <label key={k} htmlFor={`ck-ev-${k}`} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3">
+              <Checkbox id={`ck-ev-${k}`} checked={p.events.includes(k)} onCheckedChange={() => toggle(k)} />
+              <span><span className="tw:block tw:font-medium">{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
+            </label>
+          ))}
+        </Panel>
+      </div>
+    </SignupFrame>
+  );
+}
+
+/* ---------------- the checklist ---------------- */
+
+export function SignupChecklist({ status, go, session }) {
+  const [data, setData] = useState(null);      // zella_signup_checklist_status
+  const [problem, setProblem] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [view, setView] = useState("list");    // list, phone, notifications
+  const [open, setOpen] = useState("");        // id, call: the panel under the list
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    checklistStatus().then((d) => { if (live) { setData(d); setProblem(""); } }).catch((e) => { if (live) setProblem(signupError(e)); });
+    return () => { live = false; };
+  }, [attempt]);
+
+  // a save answers { items, status }: the list updates in place, "Saved just now" shows
+  const take = (out) => {
+    if (out?.items) setData((d) => ({ ...d, items: out.items, application: { ...d.application, status: out.status ?? d.application.status } }));
+    else setAttempt((n) => n + 1);   // the ID confirm answers its own shape: read the list again
+    setSaved("saved"); setView("list"); setOpen("");
+    window.scrollTo?.({ top: 0 });
+  };
+
+  if (problem) {
+    return (
+      <SignupMessage icon="wifi_off" title="We couldn't load your setup" action={<Button className={TAP} onClick={() => { setProblem(""); setAttempt((n) => n + 1); }}>Try again</Button>}>
+        {problem}
+      </SignupMessage>
+    );
+  }
+  if (!data) return <div className="zv tw:grid tw:min-h-screen tw:place-items-center tw:bg-[var(--zella-bg)]" role="status" aria-label="Loading"><Spinner /></div>;
+
+  const items = data.items ?? {};
+  const businessPhone = status?.application?.business?.phone ?? "";
+  if (view === "phone") return <SignupPhone item={items.phone} businessPhone={businessPhone} searchOpen={data.number_search_open === true} onBack={() => setView("list")} onSaved={take} />;
+  if (view === "notifications") return <SignupNotifications item={items.notifications} email={session?.user?.email} onBack={() => setView("list")} onSaved={take} />;
+
+  const rows = checklistRows(items);
+  const done = checklistDone(rows);
+  const ready = items.ready === true;
+  const changes = data.application?.status === "changes_requested";
+  const act = (key) => {
+    setSaved(null);
+    if (key === "phone" || key === "notifications") { setView(key); return; }
+    setOpen((o) => (o === key ? "" : key));
+    requestAnimationFrame(() => document.getElementById(`ck-${key === "id" ? "id" : "call"}`)?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }));
+  };
+  async function submit() {
+    setError(""); setBusy(true);
+    try { await submitSignup(); go("waiting"); }
+    catch (e) { setError(signupError(e)); if (String(e?.message).includes("ALREADY_SUBMITTED")) go("waiting"); }
+    finally { setBusy(false); }
+  }
+  return (
+    <SignupFrame step="setup" title="Almost there" lead="A few quick things before we go live. Your answers save as you go." saved={saved}
+      next={changes ? "Send back for review" : "Submit for approval"} onNext={submit} busy={busy} error={error}
+      hint={ready ? undefined : "Opens when your ID, phone and notifications are done."}>
+      <div className="tw:grid tw:gap-4">
+        {changes ? (
+          <Alert><Icon name="edit_note" size="sm" /><AlertTitle>Zella Voice asked for a few changes</AlertTitle><AlertDescription>We emailed you what to change. Update it here, then send it back. Nothing is charged again.</AlertDescription></Alert>
+        ) : null}
+        <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span className="tw:text-sm tw:text-muted-foreground">{done} of {rows.length} done</span>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</div>
+        <Progress value={(done / rows.length) * 100} aria-label="Setup progress" className="tw:[&>*]:duration-500" />
+        <ol className="tw:divide-y tw:divide-border tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border">
+          {rows.map(([key, t, d, s, label, icon, badge]) => (
+            <li key={key} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:flex-wrap tw:items-center tw:gap-3 tw:px-4 tw:py-3">
+              <span className={`tw:grid tw:size-8 tw:shrink-0 tw:place-items-center tw:rounded-full ${DOT[s]}`}><Icon name={s === "done" ? "check" : icon} size="sm" /></span>
+              <span className="tw:min-w-0 tw:flex-1"><span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-medium">{t}{s !== "done" && s !== "review" && badge ? BADGE[badge] : null}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
+              {key === "payment" ? <StatusBadge tone="success">Done</StatusBadge>
+                : s === "review" ? <StatusBadge tone="info">Being checked</StatusBadge>
+                : s === "now" ? <StatusBadge tone="info">Requested</StatusBadge>
+                : s === "done" && key === "id" ? <StatusBadge tone="success">Done</StatusBadge>
+                : <Button className={TAP} variant={s === "action" ? "default" : "outline"} aria-expanded={key === "id" || key === "test_call" ? open === (key === "id" ? "id" : "call") : undefined} onClick={() => act(key === "test_call" ? "call" : key)}>{label}</Button>}
+            </li>
+          ))}
+        </ol>
+        <p className="tw:text-sm tw:text-muted-foreground">{ready ? `Zella Voice usually reviews a business in about ${REVIEW_MINUTES} minutes.` : "The test call is recommended, not required."}</p>
+        {open === "id" ? <IdPanel businessId={data.application?.business_id} needsNew={items.id?.state === "needs_new"} onSaved={take} /> : null}
+        {open === "call" ? <TestCallPanel open={data.test_calls_open === true} item={items.test_call} businessPhone={businessPhone} onSaved={take} /> : null}
+      </div>
+    </SignupFrame>
+  );
+}

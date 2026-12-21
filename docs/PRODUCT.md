@@ -439,8 +439,9 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 
 ### 8.10 The Zella Voice app and self sign-up (planned)
 
-**Self sign-up on the web: designed and approved; database part, screens 1 to 7 and payment built, not deployed; behind
-`self_signup_live` (off)** (architecture §10.21; the screens are `web/src/signup/` at `/signup` to `/signup/pay`, and
+**Self sign-up on the web: designed and approved; database part, screens 1 to 7, payment, and the setup checklist with
+Submit and Waiting built, not deployed; behind `self_signup_live` (off)** (architecture §10.21; the screens are
+`web/src/signup/` at `/signup` to `/signup/pay`, `/signup/checklist` and `/signup/status`, and
 the `signup-check` function; mock-ups
 approved 21 Dec 2026, D-333, on the mock-up branch, routes `web-su*`, `auth-*` and `admin-signup*`; part 1 is
 `sql/zella_self_signup.sql`, tested on the isolated copy only, with its switch off). The same steps as the app (D-319,
@@ -451,7 +452,16 @@ seven cards and tries a short chat); the voice (the same carousel as Create Busi
 plan and setup fee in Stripe's own form with Apple Pay and Google Pay, never a trial (D-79), automatic payment on by
 default; then the setup checklist: photo ID after
 payment (D-321), phone (a new number reserved, or the existing number forwarded; moving it in later, D-332),
-notifications, and one test call of up to 2 minutes, recommended, not required; then Submit. A Zella Voice owner
+notifications, and one test call of up to 2 minutes, recommended, not required; then Submit. **The checklist as built
+(21 Dec 2026, `sql/zella_signup_checklist.sql`, not applied):** the ID photo goes through the same private upload as an
+owner's and waits in the admin Verification queue; a new number holds only the area code ("Number search opens soon";
+nothing is bought before approval, and no number is ever made up); keep my number stores the number on the server only
+and shows its last four, and the forwarding steps for the phone company come after approval, once the Zella Voice
+number exists; notifications are email and the app (texts "Coming soon"), kept with the sign-up and copied to the
+business at approval; the test call says "Test calls open soon" while `setup_test_calls_live` is off, and this part only
+records the request (placing the call comes later; no transcript is shown before a real one exists). Submit alerts the
+Zella Voice owners at once; Waiting checks again every 15 seconds and shows approved, changes asked or declined
+(placeholders until approval is built). A Zella Voice owner
 approves, asks for changes or declines (D-320); the waiting screen says it usually takes about 10 minutes (D-334) and the owners
 are alerted at once (D-332). Only at approval is the number bought and the receptionist created; a declined paid
 sign-up is refunded in full, setup fee included, with the reason (D-323). An unpaid draft gets reminders on day 1 and

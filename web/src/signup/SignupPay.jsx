@@ -26,7 +26,7 @@ import { consentHash } from "../../supabase/functions/_shared/paymentConsent.js"
 import { signupPayAgree, signupPayPreview, signupPayReturn, signupPayStart } from "./signupApi";
 import { mountSignupPayment } from "./signupStripe";
 import { AUTOPAY_WORDS, REFUND_PROMISE, paymentState, quoteLines, signupError } from "./signupModel";
-import { SignupFrame, SignupMessage, TAP } from "./SignupFrame";
+import { SignupFrame, TAP } from "./SignupFrame";
 
 const BRAND = { visa: "VISA", mastercard: "Mastercard", amex: "AMEX", discover: "Discover" };
 const newKey = () => `signup-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`;
@@ -232,11 +232,10 @@ export function SignupPay({ status, refresh, go, catalog }) {
     setNudge(false); setProblem(null); form.current?.submit();
   };
 
-  if (phase === "setup") return <SignupSetupNext onBack={() => setPhase("paid")} />;
   if (phase === "paid") {
     return (
       <SignupFrame step="pay" title="Paid. Thank you." lead="Your payment went through. Next: a few quick things before we go live." next="Continue to setup"
-        onNext={() => setPhase("setup")}>
+        onNext={async () => { await refresh().catch(() => null); go("setup"); }}>
         <div className="tw:grid tw:gap-4">
           <PaidBurst total={quote ? quoteLines(quote, planName)?.total : null} last4={card?.last4} />
           <p className="tw:text-sm tw:text-muted-foreground">{REFUND_PROMISE}</p>
@@ -329,10 +328,3 @@ export function SignupPay({ status, refresh, go, catalog }) {
 }
 
 // the setup checklist is the next part (§10.21.13 step 4): until it is built, a calm page that says what comes next
-export function SignupSetupNext({ onBack }) {
-  return (
-    <SignupMessage icon="checklist" title="Almost there" action={<Button variant="outline" className={TAP} onClick={onBack}>Back</Button>}>
-      Your payment is done. The setup checklist (your ID, your phone, notifications and a test call) opens here soon.
-    </SignupMessage>
-  );
-}

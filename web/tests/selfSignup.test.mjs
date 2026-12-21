@@ -134,7 +134,8 @@ test("the screens use only the server's applicant functions and the signup-check
   for (const fn of ["zella_signup_status", "zella_signup_start", "zella_signup_consent", "zella_signup_business_save", "zella_signup_teach_save",
     "zella_signup_voice_save", "zella_signup_plan_choose", "zella_signup_review_confirm"]) assert.match(api, new RegExp(`"${fn}"`));
   assert.match(api, /functions\.invoke\("signup-check"/);
-  assert.doesNotMatch(api, /\.from\(/);   // never a table read from the browser
+  // never a table read from the browser (the one storage call is the ID photo's one time upload link, step 9)
+  assert.doesNotMatch(api.replace('supabase.storage.from("business-documents").uploadToSignedUrl(', ""), /\.from\(/);
   const cfg = readFileSync(new URL("../supabase/config.toml", import.meta.url), "utf8");
   assert.match(cfg, /\[functions\.signup-check\]\nenabled = true\nverify_jwt = false/);
 });
