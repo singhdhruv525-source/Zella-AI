@@ -12,7 +12,7 @@ after the database file. The web app's Review step goes with the next web releas
    `select to_regprocedure('public.zella_setup_finish_problems(uuid)');` gives null.
 2. Apply `sql/zella_setup_finish_check.sql` at read committed. Verify:
    `select md5(pg_get_functiondef('public.zella_setup_finish_problems(uuid)'::regprocedure));` gives
-   `8ef6502f6dc346cd31e20b88209af516`. Record it in `sql/MANIFEST`, remove
+   `20781d83ff051dd78f3a875c9f9a5bfc`. Record it in `sql/MANIFEST`, remove
    `docs/admin/deploy-order.d/202612161800-zella_setup_finish_check.txt`, refresh the fingerprint.
 3. Deploy `owner-provision-business` (its own approval), and check the deployed version equals the reviewed source.
 4. Rollback if needed: redeploy the previous `owner-provision-business`, then run

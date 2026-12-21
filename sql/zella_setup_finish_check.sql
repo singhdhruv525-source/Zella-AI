@@ -37,7 +37,7 @@ do $$ begin
     raise exception 'VERSION_MISMATCH: zella_finish_e164 exists and is not this file''s';
   end if;
   if to_regprocedure('public.zella_setup_finish_problems(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_setup_finish_problems(uuid)'))) <> '8ef6502f6dc346cd31e20b88209af516' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_setup_finish_problems(uuid)'))) <> '20781d83ff051dd78f3a875c9f9a5bfc' then
     raise exception 'VERSION_MISMATCH: zella_setup_finish_problems exists and is not this file''s';
   end if;
 end $$;
@@ -73,8 +73,10 @@ begin
     from (select a.id from public.ai_agents a where a.business_id = p_business_id and a.agent_type = 'receptionist'
            order by a.is_default desc, a.created_at limit 1) top
     left join public.ai_agent_configs c on c.agent_id = top.id;
-  v_fallback := public.zella_finish_e164(v_rules ->> 'fallback_number');
-  v_forward := public.zella_finish_e164(b.setup_data #>> '{integrations,phone,forward_from}');
+  -- only text is a phone number (toE164 refuses anything else): one saved as a JSON number is none (CodeAnt on #856)
+  v_fallback := public.zella_finish_e164(case when jsonb_typeof(v_rules -> 'fallback_number') = 'string' then v_rules ->> 'fallback_number' end);
+  v_forward := public.zella_finish_e164(case when jsonb_typeof(b.setup_data #> '{integrations,phone,forward_from}') = 'string'
+                                             then b.setup_data #>> '{integrations,phone,forward_from}' end);
   if v_fallback is null or v_fallback = v_forward then p := p || '[{"code": "FALLBACK_NOT_SAVED", "step": "integrations"}]'; end if;
   if not exists (select 1 from public.business_plans bp where bp.business_id = p_business_id) then
     p := p || '[{"code": "PLAN_NOT_SAVED", "step": "plan"}]';
@@ -104,7 +106,7 @@ grant execute on function public.zella_finish_e164(text) to service_role;
 
 -- each function is now exactly this file's
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_setup_finish_problems(uuid)'::regprocedure)) <> '8ef6502f6dc346cd31e20b88209af516'
+  if md5(pg_get_functiondef('public.zella_setup_finish_problems(uuid)'::regprocedure)) <> '20781d83ff051dd78f3a875c9f9a5bfc'
      or md5(pg_get_functiondef('public.zella_finish_e164(text)'::regprocedure)) <> 'e006dcd43b4b6af06277f828a73cb1b4' then
     raise exception 'VERSION_MISMATCH: the finish check is not this file''s after applying it';
   end if;

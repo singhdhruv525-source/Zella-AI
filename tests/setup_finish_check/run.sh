@@ -47,6 +47,14 @@ checks() {   # each must FAIL before the file (the function is missing) and PASS
   chk "$1: a fallback that is the forwarded line still blocks" "$(codes "$A" | cut -d' ' -f1)" "FALLBACK_NOT_SAVED:integrations"
   q "update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": \"512 555 0199\"}' where agent_id = '$AG'" > /dev/null
   chk "$1: a fallback typed the US way counts" "$(codes "$A")" "PLAN_NOT_SAVED:plan"
+  # CodeAnt on #856 (sql:77): a number saved as a JSON number, not text, isn't a phone number (setup_sync.ts toE164)
+  q "update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": 5125550199}' where agent_id = '$AG'" > /dev/null
+  chk "$1: a fallback saved as a JSON number blocks" "$(codes "$A" | cut -d' ' -f1)" "FALLBACK_NOT_SAVED:integrations"
+  q "update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": \"+15125550170\"}' where agent_id = '$AG';
+     update public.businesses set setup_data = '{\"integrations\": {\"phone\": {\"forward_from\": 5125550170}}}' where id = '$A'" > /dev/null
+  chk "$1: a forwarded line saved as a JSON number is no line, so a fallback beside it counts" "$(codes "$A")" "PLAN_NOT_SAVED:plan"
+  q "update public.businesses set setup_data = '{\"integrations\": {\"phone\": {\"forward_from\": \"(512) 555-0170\"}}}' where id = '$A';
+     update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": \"512 555 0199\"}' where agent_id = '$AG'" > /dev/null
   # CodeAnt on #856: the receptionist Finish uses (findReceptionist) is the default one first, then the oldest, with or
   # without its rules; another agent's fallback number never stands in for it
   AG0=$(q "insert into public.ai_agents (business_id, name, agent_type, is_default, created_at) values ('$A', 'Older default', 'receptionist', true, now() - interval '1 day') returning id")
