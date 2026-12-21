@@ -63,6 +63,8 @@ export async function mountSignupPayment(slots, { clientSecret, publishableKey, 
     const init = typeof stripe.initCheckoutElementsSdk === "function" ? stripe.initCheckoutElementsSdk.bind(stripe) : stripe.initCheckout.bind(stripe);
     checkout = await init({ clientSecret, elementsOptions: { appearance: signupAppearance(), fonts: STRIPE_FONTS } });
     express = checkout.createExpressCheckoutElement({ buttonHeight: 48, paymentMethods: { applePay: "auto", googlePay: "auto" } });
+    // cards only (Apple Pay and Google Pay carry a card): the session allows card alone (sql/zella_signup_checkout.sql),
+    // because the approved autopay words (D-329, word for word) say "saved card", so no bank account is offered
     payment = checkout.createPaymentElement({ layout: { type: "tabs", defaultCollapsed: false }, paymentMethodOrder: ["card"] });
   } catch {
     throw fail("STRIPE_JS", "Stripe's form couldn't start");   // never pass Stripe's own error text on: it can carry ids

@@ -1,14 +1,9 @@
 // The whole Stripe journey end to end, locally, through the fake Stripe (never Stripe, never production):
-//   tests/stripe_pipeline/flow.sh tests/stripe_e2e/journey_test.ts zella_owner_onboarding zella_stripe_checkout zella_stripe_embedded_checkout \
-//     zella_stripe_renewals zella_stripe_packs zella_stripe_refunds zella_stripe_cancel zella_stripe_invoices \
-//     zella_stripe_disputes zella_stripe_emails zella_stripe_reconcile \
-//     zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers \
-//     zella_locations zella_location_reservations zella_location_pilot zella_location_lifecycle zella_location_go_live \
-//     zella_location_book_anyway zella_location_time_zone zella_location_screens zella_location_close_choices \
-//     zella_location_numbers zella_location_emails zella_location_number_billing zella_email_intents_one_queue \
-//     zella_billing_email_fixes zella_stripe_owner_pay zella_extra_line_money_rules zella_rollover_minutes_cap zella_pack_90_days
-// (the billing chain in the owner's order, 4 Dec 2026: email_fixes on its prerequisites, then owner-pay and the files
-// built on it; docs/admin/DEPLOY_ORDER.md)
+//   tests/stripe_pipeline/flow.sh tests/stripe_e2e/journey_test.ts --production
+// Every file the journey needs (the billing chain, plans, pricing v11, access safety, live switches, approvers, the
+// locations files, the email queue, owner pay, extra lines, rollover and the 90 day packs) is applied on production
+// (sql/MANIFEST), so it runs on production now (tests/lib/build_live.sh) instead of replaying them by hand, which a
+// later file's change to the same functions refuses (VERSION_MISMATCH).
 // plan saved -> Checkout (billing-api, the owner's own token) -> signed webhook -> payment confirmed -> go live gate
 // passes; then a renewal, a failed payment and the 5 day pause, recovery, a pack on the saved card, a refund approved by
 // the Zella Voice owner, invoice rows, billing emails held in the outbox, and a reconciliation with no differences.
@@ -111,7 +106,7 @@ Deno.test("the whole journey through the fake Stripe", async () => {
   const asked = await api(token, { action: "refund_request", business_id: business, kind: "guarantee", payment_id: guarantee.payment_id, idempotency_key: "journey-refund-01" });
   assertEquals(asked.status, 200, JSON.stringify(asked.body));
   const admin = "f9000000-0000-0000-0000-000000000001";
-  await sql(`insert into auth.users (id, email) values ('${admin}', 'owner@journey.test'); insert into public.platform_admins (user_id, role) values ('${admin}', 'zella_owner');
+  await sql(`insert into auth.users (id, email, invited_at) values ('${admin}', 'owner@journey.test', now()); insert into public.platform_admins (user_id, role) values ('${admin}', 'zella_owner');
              insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status) values (gen_random_uuid(), '${admin}', 'Test', 'totp', 'verified')`);
   const decided = await asUser(await tokenFor(admin), "zella_admin_refund_decide", { p_refund_id: asked.body.refund_id, p_approve: true, p_reason: "Asked within the guarantee" });
   assertEquals(decided.body.status, "sending", JSON.stringify(decided.body));
@@ -123,10 +118,13 @@ Deno.test("the whole journey through the fake Stripe", async () => {
   assert(Number(await sql(`select count(*) from public.billing_invoices where business_id = '${business}'`)) >= 3);
   assertEquals(await sql(`select count(*) from public.billing_quarantine`), "0");
   assertEquals(await sql(`select coalesce(sum(amount_minor), 0) from public.money_ledger`), "0");
-  // billing emails: the welcome receipt is queued; notices missing a fact (the card's last 4 digits, an owner decision)
-  // are held, never filled with a made up value
+  // billing emails: the welcome receipt is queued; the card's last 4 digits are the real ones Stripe reported (4242 in
+  // the fake; on production the billing email facts carry them, sql/MANIFEST), never made up; a notice still missing a
+  // fact is held, never filled with a made up value
   assertEquals(await sql(`select count(*) from public.platform_emails where business_id = '${business}' and code = 'A1'`), "1");
-  assert(Number(await sql(`select count(*) from public.billing_email_intents where status = 'held' and error like 'MISSING_FIELD:%:card'`)) >= 1);
+  assert(Number(await sql(`select count(*) from public.billing_email_intents where business_id = '${business}' and data ->> 'card' = '4242'`)) >= 1);
+  assertEquals(await sql(`select count(*) from public.billing_email_intents where business_id = '${business}' and (data ->> 'card') is distinct from '4242'`), "0");
+  assert(Number(await sql(`select count(*) from public.billing_email_intents where status = 'held' and error like 'MISSING_FIELD:%'`)) >= 1);
   assertEquals(await sql(`select count(*) from public.platform_emails where status = 'sent'`), "0");
   await sql(`delete from public.billing_reconcile_runs`);
   await runWorkerOnce(rpc, stripe);
@@ -136,4 +134,6 @@ Deno.test("the whole journey through the fake Stripe", async () => {
   assert(fake.requests.every((r) => r.method === "GET" || !!r.key));
 });
 
-Deno.test("cleanup", async () => { await hook.shutdown(); await fake.stop(); });
+// the fake Stripe and the webhook server start before the tests, so stopping them here is not a leak of this step
+// (the same as tests/extra_line_money_rules/fake_flow_test.ts)
+Deno.test({ name: "cleanup", sanitizeOps: false, sanitizeResources: false, fn: async () => { await hook.shutdown(); await fake.stop(); } });

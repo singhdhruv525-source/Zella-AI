@@ -18,7 +18,12 @@ P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB"
 A="$REPO/sql/zella_call_answered.sql"; B="$REPO/sql/zella_call_answered_readers.sql"
 M="$REPO/sql/zella_admin_no_caller_numbers.sql"; RM="$REPO/sql/rollback/zella_admin_no_caller_numbers_rollback.sql"
 rb() { "$REPO/sql/rollback/run.sh" "$1" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+# zella_call_answered, zella_call_answered_readers and this file are applied on production (sql/MANIFEST, 20 Dec 2026),
+# and later files changed the same functions, so a build of production now refuses them (VERSION_MISMATCH). The file's
+# own checks (it refuses before the readers, the test fails before it, apply, rollback, drift) run on production as it
+# was just before the answered-calls files (build_live --until). (On production now a later file, zella_admin_email_mask,
+# also masks email addresses (owner, 20 Dec 2026), so this file's own test is run on the state it was written for.)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_call_answered || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 fp() { local o; o=$($P -f "$REPO/tests/call_answered/fingerprint.sql") || { echo FINGERPRINT_FAILED; return; }; [ ${#o} = 32 ] && echo "$o" || echo FINGERPRINT_EMPTY; }
 md() { $P -c "select md5(pg_get_functiondef('$1'::regprocedure))"; }

@@ -2,15 +2,18 @@
 // compact add-on list the owner approved on Renew plan) and the last look before payment. Prices are shown from the
 // server's price list; the payment step charges the server's own amount. Custom and Enterprise are never priced
 // here: "Contact Zella Voice" (D-318). Core runs in the app; the web CRM comes with Nova and Apex (D-278).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Icon } from "@/Icon";
-import { choosePlan, confirmReview } from "./signupApi";
-import { LANGUAGE_CHOICES, TEACH, languageValue, money, planAddons, planLines, signupError, teachSummary, totals, yearlySaving, zoneLabel } from "./signupModel";
+import { choosePlan, confirmReview, signupPayPreview } from "./signupApi";
+import { CHECKLIST_STATES, LANGUAGE_CHOICES, TEACH, languageValue, money, planAddons, planLines, quoteLines, signupError, teachSummary, yearlySaving, zoneLabel } from "./signupModel";
 import { SignupFrame, TalkLink, TAP } from "./SignupFrame";
 
 const TINTS = {
@@ -20,32 +23,36 @@ const TINTS = {
 };
 const tint = (k) => TINTS[k] ?? TINTS.core;
 
-function Interval({ yearly, setYearly, saving }) {
+// the billing period: the kit RadioGroup (Radix: arrow keys move between the two, one tab stop), drawn as a pill
+function Interval({ yearly, setYearly, saving, disabled }) {
   return (
-    <div role="radiogroup" aria-label="Billing period" className="tw:inline-flex tw:rounded-full tw:border tw:border-border tw:bg-card tw:p-1">
-      {[["Monthly", false], [saving ? `Yearly, save ${saving}%` : "Yearly", true]].map(([l, v]) => (
-        <button key={String(v)} type="button" role="radio" aria-checked={yearly === v} onClick={() => setYearly(v)}
-          className={`tw:min-h-[var(--zella-tap-min)] tw:rounded-full tw:px-4 tw:text-sm tw:font-semibold ${yearly === v ? "tw:bg-primary tw:text-primary-foreground" : "tw:text-muted-foreground"}`}>{l}</button>
+    <RadioGroup aria-label="Billing period" value={yearly ? "yearly" : "monthly"} onValueChange={(v) => setYearly(v === "yearly")} disabled={disabled}
+      className="tw:inline-flex tw:gap-1 tw:rounded-full tw:border tw:border-border tw:bg-card tw:p-1">
+      {[["monthly", "Monthly"], ["yearly", saving ? `Yearly, save ${saving}%` : "Yearly"]].map(([v, l]) => (
+        <Label key={v} htmlFor={`su-period-${v}`}
+          className={`tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-2 tw:rounded-full tw:px-4 tw:text-sm tw:font-semibold ${(v === "yearly") === yearly ? "tw:bg-primary tw:text-primary-foreground" : "tw:text-muted-foreground"}`}>
+          <RadioGroupItem id={`su-period-${v}`} value={v} className="tw:sr-only" />{l}
+        </Label>
       ))}
-    </div>
+    </RadioGroup>
   );
 }
 
-function AddonList({ plan, on, setOn }) {
+function AddonList({ plan, on, setOn, yearly, locked }) {
   const { priced, included } = planAddons(plan);
   if (!priced.length && !included.length) return null;
   return (
     <section aria-labelledby="su-addons" className="tw:grid tw:gap-3">
-      <div><h2 id="su-addons" className="tw:text-lg tw:font-semibold">Add-ons</h2><p className="tw:text-sm tw:text-muted-foreground">Optional extras, charged monthly with your plan. Turn them on or off any time.</p></div>
+      <div><h2 id="su-addons" className="tw:text-lg tw:font-semibold">Add-ons</h2><p className="tw:text-sm tw:text-muted-foreground">{yearly ? "Optional extras, billed yearly with your plan: 12 months of each one at a time." : "Optional extras, charged monthly with your plan. Turn them on or off any time."}</p></div>
       <Card className="tw:gap-0 tw:overflow-hidden tw:py-0 tw:shadow-none">
         {priced.map((a, k) => (
           <div key={a.code}>
             {k > 0 ? <Separator /> : null}
             <div className={`tw:flex tw:min-h-[64px] tw:items-center tw:gap-3 tw:px-4 tw:py-3 ${on.includes(a.code) ? "tw:bg-[var(--zella-primary-soft)]" : ""}`}>
               <label htmlFor={`ad-${a.code}`} className="tw:min-w-0 tw:flex-1 tw:cursor-pointer tw:font-medium">{a.name}</label>
-              <span className="tw:shrink-0 tw:text-sm tw:font-medium tw:tabular-nums">+{money(a.price_cents)}/mo</span>
+              <span className="tw:shrink-0 tw:text-sm tw:font-medium tw:tabular-nums">+{money(a.price_cents)}/mo{yearly ? ", billed yearly" : ""}</span>
               <span className={`tw:grid ${TAP} tw:shrink-0 tw:place-items-center`}>
-                <Switch id={`ad-${a.code}`} checked={on.includes(a.code)} aria-label={a.name}
+                <Switch id={`ad-${a.code}`} checked={on.includes(a.code)} aria-label={a.name} disabled={locked}
                   onCheckedChange={(v) => setOn(v ? [...on, a.code] : on.filter((c) => c !== a.code))} />
               </span>
             </div>
@@ -59,6 +66,8 @@ function AddonList({ plan, on, setOn }) {
 
 export function SignupPlan({ status, refresh, go, catalog }) {
   const saved = status?.application?.plan ?? null;
+  // paid (D-339): the plan shows as it was paid for and nothing here changes it; Billing does, once the business is live
+  const locked = CHECKLIST_STATES.includes(status?.application?.status);
   const plans = useMemo(() => catalog?.catalog?.plans ?? [], [catalog]);
   const [yearly, setYearly] = useState(saved?.interval === "yearly");
   const [tier, setTier] = useState(saved?.tier ?? "");
@@ -80,10 +89,11 @@ export function SignupPlan({ status, refresh, go, catalog }) {
     finally { setBusy(false); }
   };
   return (
-    <SignupFrame step="plan" title="Choose how much Ava does" lead="Change it any time from your CRM. Every plan includes Ava and your CRM; prices are plus applicable sales tax." wide
-      onBack={() => go("voice")} onNext={save} busy={busy} error={error} saved={saved ? "saved" : undefined}
-      hint={!catalog ? "Loading…" : !plan ? "Choose a plan to continue." : undefined}>
-      <div className="tw:mb-6"><Interval yearly={yearly} setYearly={setYearly} saving={yearlySaving(plans)} /></div>
+    <SignupFrame step="plan" title={locked ? "Your plan" : "Choose how much Ava does"} lead={locked ? undefined : "Change it any time from your CRM. Every plan includes Ava and your CRM; prices are plus applicable sales tax."} wide
+      onBack={() => go("voice")} onNext={locked ? () => go("setup") : save} next={locked ? "Back to setup" : "Continue"} busy={busy} error={error} saved={saved && !locked ? "stored" : undefined}
+      hint={locked ? undefined : !catalog ? "Loading…" : !plan ? "Choose a plan to continue." : undefined}>
+      {locked ? <Alert className="tw:mb-6"><Icon name="lock" size="sm" /><AlertDescription>Your plan is paid. You can change it from Billing once you're live.</AlertDescription></Alert> : null}
+      <div className="tw:mb-6"><Interval yearly={yearly} setYearly={setYearly} saving={yearlySaving(plans)} disabled={locked} /></div>
       {!catalog ? <div className="tw:flex tw:justify-center tw:p-8" role="status" aria-label="Loading plans"><Spinner /></div> : (
         <div className="tw:grid tw:gap-4 tw:md:grid-cols-2 tw:xl:grid-cols-4">
           {plans.map((p) => {
@@ -102,7 +112,7 @@ export function SignupPlan({ status, refresh, go, catalog }) {
                     ? <p className="tw:flex tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="smartphone" size="sm" />Runs in the Zella Voice app. The web CRM comes with Nova and Apex.</p>
                     : <p className="tw:flex tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="computer" size="sm" />The Zella Voice app and the web CRM.</p>}
                 </CardContent>
-                <CardFooter className="tw:mt-auto"><Button className={`tw:w-full ${TAP}`} variant={chosen ? "default" : "outline"} aria-pressed={chosen} onClick={() => pick(p.tier)}>{chosen ? "Chosen" : `Choose ${p.name}`}</Button></CardFooter>
+                <CardFooter className="tw:mt-auto"><Button className={`tw:w-full ${TAP}`} variant={chosen ? "default" : "outline"} aria-pressed={chosen} disabled={locked && !chosen} onClick={() => { if (!locked) pick(p.tier); }}>{chosen ? "Chosen" : `Choose ${p.name}`}</Button></CardFooter>
               </Card>
             );
           })}
@@ -116,27 +126,42 @@ export function SignupPlan({ status, refresh, go, catalog }) {
           </Card>
         </div>
       )}
-      {plan ? <div className="tw:mt-8 tw:max-w-[880px]"><AddonList plan={plan} on={on} setOn={setOn} /></div> : null}
-      <p className="tw:mt-6 tw:text-sm tw:text-muted-foreground">No free trial. You pay after reviewing your setup, and nothing goes live until Zella Voice approves it.</p>
+      {plan ? <div className="tw:mt-8 tw:max-w-[880px]"><AddonList plan={plan} on={on} setOn={setOn} yearly={yearly} locked={locked} /></div> : null}
+      {locked ? null : <p className="tw:mt-6 tw:text-sm tw:text-muted-foreground">No free trial. You pay after reviewing your setup, and nothing goes live until Zella Voice approves it.</p>}
     </SignupFrame>
   );
 }
 
-function TotalCard({ plan, interval, addons }) {
-  const t = totals(plan, interval, addons);
-  if (!t) return null;
+// Total today: the server's own quote (zella_signup_checkout_preview), never a sum made in the browser; Payment charges
+// the same server amount
+function useServerTotal(planName) {
+  const [quote, setQuote] = useState(null);
+  const [problem, setProblem] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    signupPayPreview().then((x) => { if (live) { setQuote(x?.quote ?? null); setProblem(""); } }).catch((e) => { if (live) setProblem(signupError(e)); });
+    return () => { live = false; };
+  }, [attempt]);
+  return { q: quoteLines(quote, planName), problem, retry: () => { setProblem(""); setAttempt((n) => n + 1); } };
+}
+function TotalCard({ q, problem, retry }) {
   return (
     <Card className="tw:gap-4 tw:bg-[var(--zella-subtle)] tw:shadow-none">
-      <CardHeader><CardTitle>Total today</CardTitle><CardDescription>Payment shows the exact amount before you pay.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Total today</CardTitle><CardDescription>Payment shows the same amount before you pay.</CardDescription></CardHeader>
       <CardContent className="tw:grid tw:gap-4">
-        <dl className="tw:grid tw:gap-2 tw:text-sm">
-          <div className="tw:flex tw:justify-between"><dt className="tw:text-muted-foreground">{plan.name}, {interval === "yearly" ? "yearly" : "monthly"}</dt><dd className="tw:font-medium tw:tabular-nums">{money(t.planCents)}</dd></div>
-          <div className="tw:flex tw:justify-between"><dt className="tw:text-muted-foreground">One time setup</dt><dd className="tw:font-medium tw:tabular-nums">{money(t.setupCents)}</dd></div>
-          {t.chosen.map((a) => <div key={a.code} className="tw:flex tw:justify-between"><dt className="tw:text-muted-foreground">{a.name}</dt><dd className="tw:font-medium tw:tabular-nums">+{money(a.price_cents)}/mo</dd></div>)}
-        </dl>
-        <Separator />
-        <div className="tw:flex tw:items-center tw:justify-between"><span className="tw:font-semibold">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{money(t.today)}</span></div>
-        <p className="tw:text-sm tw:text-muted-foreground">Plus applicable sales tax.</p>
+        {problem ? (
+          <div className="tw:grid tw:gap-2"><p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p><Button variant="outline" className={TAP} onClick={retry}>Try again</Button></div>
+        ) : !q ? <div className="tw:flex tw:justify-center tw:p-4" role="status" aria-label="Loading the total"><Spinner /></div> : (
+          <>
+            <dl className="tw:grid tw:gap-2 tw:text-sm">
+              {q.lines.map(([k, v]) => <div key={k} className="tw:flex tw:justify-between tw:gap-3"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:font-medium tw:tabular-nums">{v}</dd></div>)}
+            </dl>
+            <Separator />
+            <div className="tw:flex tw:items-center tw:justify-between"><span className="tw:font-semibold">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{q.total}</span></div>
+            <p className="tw:text-sm tw:text-muted-foreground">Then {q.renewal}. Plus applicable sales tax.</p>
+          </>
+        )}
       </CardContent>
     </Card>
   );
@@ -165,7 +190,8 @@ export function SignupReview({ status, refresh, go, catalog }) {
     catch (e) { setError(signupError(e)); }
     finally { setBusy(false); }
   };
-  const total = plan ? <TotalCard plan={plan} interval={app.plan?.interval} addons={app.plan?.addons ?? []} /> : null;
+  const server = useServerTotal(plan?.name);
+  const total = app.plan ? <TotalCard {...server} /> : null;
   return (
     <SignupFrame step="review" title="One last look" lead="Check everything before you pay. Edit any part and come back here." next="Continue to payment" onNext={next}
       onBack={() => go("plan")} busy={busy} error={error} wide aside={total} hint={!catalog ? "Loading…" : undefined}>

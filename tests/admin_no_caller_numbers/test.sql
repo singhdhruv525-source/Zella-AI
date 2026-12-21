@@ -18,7 +18,11 @@ insert into auth.users (id, email, invited_at) values ('c4000000-0000-0000-0000-
 insert into public.platform_admins (user_id, role) values ('c4000000-0000-0000-0000-00000000d292', 'zella_owner');
 
 -- calls: inbound with a number, outbound to a customer, inbound with no number; the customer's number is also written
--- in the summary, transcript, note, escalation reason, failure details, a tool error and a callback
+-- in the summary, transcript, note, escalation reason, failure details, a tool error and a callback.
+-- A transcript is first stored only for a business that records (zella_recording_per_plan, applied 20 Dec 2026, tested
+-- in tests/recording_per_plan); these calls stand for one that does, so its trigger is off for this insert only, in
+-- this transaction, which is rolled back. What is checked is how the admin reads show what is stored.
+alter table public.calls disable trigger zella_calls_recording_plan;
 insert into public.calls (id, business_id, direction, status, from_number, to_number, external_call_id, created_at, started_at,
                           summary, transcript, outcome_note, escalation_reason, failure_context, failure_reason) values
   ('aaaaaaaa-1111-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-00000000d292', 'inbound', 'completed', '+15555550101', '+15550009000', 'nn-1',
@@ -30,6 +34,7 @@ insert into public.calls (id, business_id, direction, status, from_number, to_nu
    now() - interval '2 hours', now() - interval '2 hours', null, null, null, null, null, null),
   ('aaaaaaaa-1111-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-00000000d292', 'inbound', 'completed', null, '+15550009000', 'nn-3',
    now() - interval '3 hours', now() - interval '3 hours', null, null, null, null, null, null);
+alter table public.calls enable trigger zella_calls_recording_plan;
 insert into public.ai_tool_calls (business_id, provider_call_id, tool, status, error)
 values ('aaaaaaaa-0000-4000-8000-00000000d292', 'nn-1', 'book', 'failed', 'Could not text +15555550101: refused');
 insert into public.callbacks (business_id, call_id, status, reason, outcome)

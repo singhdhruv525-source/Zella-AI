@@ -32,7 +32,7 @@ export function publicRoute(pathname, hostname = "") {
   if (/^\/u\/[0-9a-fA-F]{32}\/?$/.test(path)) return "unsubscribe";
   if (/^\/w\/[0-9a-fA-F]{64}\/?$/.test(path)) return "waitlist";
   if (/^\/(app|welcome|pay)(\/|$)/.test(path)) return "business";   // /pay: older Pay now links, redirected into the CRM
-  if (/^\/signup(\/(account|consent|business|teach|voice|plan|review|pay))?\/?$/.test(path)) return "signup";
+  if (/^\/signup(\/(account|consent|business|teach|voice|plan|review|pay|checklist|status))?\/?$/.test(path)) return "signup";
   const first = path.split("/")[1] ?? "";
   if (ADMIN_PAGES.includes(first) || LEGACY_ADMIN_PAGES.includes(first)) return "admin";
   return "unknown";
