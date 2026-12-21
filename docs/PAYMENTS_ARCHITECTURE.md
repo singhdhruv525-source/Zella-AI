@@ -2097,7 +2097,7 @@ automatically that wasn't before, the code refuses rather than guesses). The own
 
 - **Version check (21 Dec 2026):** with the pin at `2026-02-25.clover`, run the sandbox proofs once with a sandbox
   webhook destination also on `2026-02-25.clover`, and confirm one live `invoice.paid` reaches `billing_events` with
-  `api_version` `2026-02-25.clover`. The live destination as created on 21 Dec 2026 lacks `refund.updated` (§16.5): add it.
+  `api_version` `2026-02-25.clover`. The live destination (21 Dec 2026) has all 25 events of §16.5, `refund.updated` included (read through the Stripe connector, read only).
 
 **None of these flows or tests exist yet**; they are built in step 4, which needs the owner's approval. Each flow
 ships only with database tests in the isolated test database for its state rules **and** the sandbox proof below.
