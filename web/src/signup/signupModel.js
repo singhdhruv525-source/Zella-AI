@@ -527,3 +527,19 @@ export function markRows(marks) {
       : key === "notifications" ? "Your notifications" : "A step",
   }));
 }
+
+// What the "Filled in by Zella Voice" banner shows (CodeAnt on PR 935, 5006592365): the steps, nothing, or, when they
+// couldn't be loaded, why, with Try again. A failed load is never hidden, because Submit is refused until each step
+// is checked.
+export function marksNote({ rows = [], loadError = false } = {}) {
+  if (loadError) {
+    return {
+      kind: "error",
+      title: "We couldn't load the steps Zella Voice filled in for you",
+      text: "Submit opens once you've checked them. Press Try again, or check your connection.",
+    };
+  }
+  return rows.length ? { kind: "marks" } : { kind: "none" };
+}
+// a Submit refused because team-filled steps aren't checked yet loads them again, so the banner shows
+export const marksNeedReload = (error) => (error ? errorCode(error) === "CONFIRM_ZELLA_VOICE_STEPS" : false);

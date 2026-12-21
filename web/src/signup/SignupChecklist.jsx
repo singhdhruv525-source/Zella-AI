@@ -23,10 +23,11 @@ import { Icon } from "@/Icon";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES } from "../onboardingConfig";
 import { CARRIERS } from "../wizard/forwardingCodes";
 import { checklistStatus, requestTestCall, reserveNumber, saveNotifications, submitSignup, uploadIdPhoto } from "./signupApi";
-import { CHANGE_WORDS, FORWARD_WHEN, changesList, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_MINUTES, areaCodeFrom, askedAreas, askedChanges, checklistDone, checklistRows, notificationProblem,
+import { CHANGE_WORDS, FORWARD_WHEN, marksNeedReload, changesList, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_MINUTES, areaCodeFrom, askedAreas, askedChanges, checklistDone, checklistRows, notificationProblem,
   phoneChanged, phoneDigits, signupError, validAreaCode, validPhone } from "./signupModel";
 import { SignupFrame, SignupMessage, TAP } from "./SignupFrame";
 import { TeachCardsPanel } from "./SignupTeach";
+import { useTeamMarks } from "./teamMarksContext";
 
 const BADGE = { required: <StatusBadge tone="neutral">Required</StatusBadge>, recommended: <StatusBadge tone="info">Recommended</StatusBadge> };
 const DOT = { done: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]", review: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]",
@@ -306,6 +307,7 @@ function returnFocus(key) {
 }
 
 export function SignupChecklist({ status, refresh, go, session }) {
+  const { reload } = useTeamMarks();
   const [data, setData] = useState(null);      // zella_signup_checklist_status
   const [problem, setProblem] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -367,7 +369,11 @@ export function SignupChecklist({ status, refresh, go, session }) {
     catch (e) {
       if (String(e?.message).includes("ALREADY_SUBMITTED")) {
         try { await refresh(); go("waiting"); } catch (e2) { setError(signupError(e2)); }
-      } else setError(signupError(e));
+      } else {
+        setError(signupError(e));
+        // the team's steps aren't all checked: load them again so the banner at the top shows (PR 935, 5006592365)
+        if (marksNeedReload(e) && reload) reload();
+      }
     }
     finally { setBusy(false); }
   }
