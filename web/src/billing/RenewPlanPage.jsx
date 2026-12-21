@@ -24,7 +24,7 @@ import { Icon } from "@/Icon";
 import { formatDate } from "../lib/format.js";
 import { getBillingApi } from "./billingApi.js";
 import { consentHash } from "./addons.js";
-import { addonCodes, addonRows, canRenew, firstChoice, priceOf, readCheckout, renewalAsPayment, renewalConsent, runsOn, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+import { addonCodes, addonRows, canRenew, firstChoice, priceOf, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
 import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 
 const GlassCheckout = lazy(() => import("./GlassCheckout.jsx"));
@@ -91,20 +91,22 @@ function EnterpriseCard({ onContact }) {
 }
 
 // the compact add-on list (owner, 21 Dec 2026): icon, name, one line, the price on the right, a switch
-function AddonRow({ addon, interval, on, onToggle, disabled, kept = false }) {
+// D-331: an add-on that keeps running starts on and is charged in the renewal; switched off, it says when it stops
+function AddonRow({ addon, interval, on, onToggle, disabled }) {
   const id = `renew-addon-${addon.code}`;
-  const cents = interval === "yearly" ? addon.monthly * 12 : addon.monthly;
+  const cents = (interval === "yearly" ? addon.monthly * 12 : addon.monthly) * (addon.quantity ?? 1);
   return (
     <div className={`tw:flex tw:min-h-[64px] tw:items-center tw:gap-3 tw:px-4 tw:py-3 ${on ? "tw:bg-[var(--zella-primary-soft)]/40" : ""}`}>
       <span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)]"><Icon name={addon.icon} size="sm" /></span>
       <label htmlFor={id} className="tw:grid tw:min-w-0 tw:flex-1 tw:cursor-pointer tw:gap-0.5">
-        <span className="tw:text-base tw:font-medium">{addon.name}</span>
+        <span className="tw:text-base tw:font-medium">{addon.name}{addon.quantity > 1 ? ` (${addon.quantity})` : ""}</span>
         {addon.desc && <span className="tw:text-sm tw:text-muted-foreground">{addon.desc}</span>}
-        {kept && <span className="tw:text-sm tw:text-[var(--zella-success)]">You already have this. It isn&apos;t charged again here.</span>}
+        {addon.running && on && <span className="tw:text-sm tw:text-muted-foreground">You have this now. It renews with your plan.</span>}
+        {addon.running && !on && <span className="tw:text-sm tw:text-[var(--zella-warning)]">Stops on {day(addon.stopsAt)}</span>}
       </label>
       <span className="tw:shrink-0 tw:text-sm tw:font-medium tw:tabular-nums">+{usd(cents)}{interval === "yearly" ? "/yr" : "/mo"}</span>
       <span className={`tw:grid ${TAP} tw:shrink-0 tw:place-items-center`}>
-        <Switch id={id} checked={on || kept} disabled={disabled || kept} onCheckedChange={onToggle} aria-label={`${addon.name}, ${on ? "added" : "not added"}`} />
+        <Switch id={id} checked={on} disabled={disabled} onCheckedChange={onToggle} aria-label={`${addon.name}, ${on ? "added" : "not added"}`} />
       </span>
     </div>
   );
@@ -134,7 +136,7 @@ function ChangeNote({ c, summary }) {
 }
 
 function Summary({ c, summary, interval, onPay, onAutopay, paying }) {
-  const { plan, planMinor, lines, kept, totalMinor, unit, creditMinor, creditDays, currentName } = summary;
+  const { plan, planMinor, lines, stops, totalMinor, unit, creditMinor, creditDays, currentName } = summary;
   const now = summary.starts === "now";
   const starts = now ? (c.kind === "resume" ? "As soon as you pay" : "Today") : day(summary.startsAt);
   return (
@@ -146,7 +148,7 @@ function Summary({ c, summary, interval, onPay, onAutopay, paying }) {
       <CardContent className="tw:grid tw:gap-3">
         <div className="tw:flex tw:justify-between tw:gap-3 tw:text-base"><span>{plan.name}, {interval}</span><Price cents={planMinor} unit={unit} size="sm" /></div>
         {lines.map((l) => <div key={l.code} className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-muted-foreground"><span>{l.name}</span><span className="tw:tabular-nums">+{usd(l.minor)}{unit}</span></div>)}
-        {kept.map((l) => <div key={l.code} className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-muted-foreground"><span>{l.name}</span><span>Already yours</span></div>)}
+        {stops.map((l) => <div key={l.code} className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-muted-foreground"><span>{l.name}</span><span>Stops {day(l.stopsAt)}</span></div>)}
         {creditMinor > 0 && (
           <div className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-[var(--zella-success)]">
             <span>Unused days of {currentName}{creditDays ? ` (${creditDays} ${creditDays === 1 ? "day" : "days"})` : ""}</span><span className="tw:tabular-nums">minus {usd(creditMinor)}</span>
@@ -495,7 +497,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
             </div>
           </section>
 
-          {(paidAddons.length > 0 || included.length > 0) && (
+          {(paidAddons.length > 0 || included.length > 0 || summary.nowIncluded.length > 0 || summary.ending.length > 0) && (
             <section aria-labelledby="renew-addons" className="tw:grid tw:gap-3">
               <div>
                 <h2 id="renew-addons" className="tw:text-lg tw:font-semibold">Add-ons</h2>
@@ -505,7 +507,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
                 {paidAddons.map((a, i) => (
                   <div key={a.code}>
                     {i > 0 && <Separator />}
-                    <AddonRow addon={a} interval={interval} on={choice.addons.includes(a.code)} kept={runsOn(c, a.code, summary.startsAt)}
+                    <AddonRow addon={a} interval={interval} on={choice.addons.includes(a.code)}
                       onToggle={(v) => setChoice((x) => ({ ...x, addons: v ? [...new Set([...x.addons, a.code])] : x.addons.filter((code) => code !== a.code) }))} />
                   </div>
                 ))}
@@ -515,6 +517,18 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
                     <span>Included in {summary.plan.name}: {included.map((a) => a.name).join(", ")}</span>
                   </div>
                 )}
+                {summary.nowIncluded.length > 0 && (
+                  <div className={`tw:flex tw:items-start tw:gap-2 tw:border-t tw:bg-[var(--zella-success-bg)] tw:px-4 tw:py-3 tw:text-sm tw:text-[var(--zella-success)]`}>
+                    <Icon name="check_circle" size="sm" className="tw:mt-0.5 tw:shrink-0" />
+                    <span>Now included in {summary.plan.name}: {summary.nowIncluded.map((a) => a.name).join(", ")}. You aren&apos;t charged for {summary.nowIncluded.length === 1 ? "it" : "them"} separately.</span>
+                  </div>
+                )}
+                {summary.ending.map((a) => (
+                  <div key={a.code} className="tw:flex tw:items-start tw:gap-2 tw:border-t tw:px-4 tw:py-3 tw:text-sm tw:text-muted-foreground">
+                    <Icon name="info" size="sm" className="tw:mt-0.5 tw:shrink-0" />
+                    <span>{a.name} isn&apos;t part of {summary.plan.name}, so it stops on {day(a.stopsAt)}.</span>
+                  </div>
+                ))}
               </Card>
             </section>
           )}

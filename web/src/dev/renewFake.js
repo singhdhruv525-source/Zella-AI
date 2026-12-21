@@ -53,8 +53,15 @@ const OPEN = { open: true, kind: "renew_early", renews_at: RENEWAL, period_start
 
 export const RENEW_SCENARIOS = {
   renew: OPEN,
-  // the add-ons the business has: Call intelligence runs on; Extra user ends on the renewal date (a hand over)
-  owned: { ...OPEN, owned_addons: [{ code: "call_intelligence", quantity: 1, active_until: null }, { code: "extra_user", quantity: 1, active_until: RENEWAL }] },
+  // D-331: the add-ons that keep running (Call intelligence open ended, Extra location paid to the renewal date), and
+  // what each plan does with them: renewing on Nova, included in Apex (Call intelligence), not sold on Core (Extra location)
+  owned: { ...OPEN, owned_addons: [{ code: "call_intelligence", quantity: 1, active_until: null }, { code: "extra_location", quantity: 1, active_until: RENEWAL }],
+    running_addons: [
+      { code: "call_intelligence", name: "Call intelligence", quantity: 1, active_until: null, stops_at: RENEWAL,
+        plans: { core: { status: "renewing", monthly_minor: 2500, quantity: 1 }, nova: { status: "renewing", monthly_minor: 2500, quantity: 1 }, apex: { status: "included" } } },
+      { code: "extra_location", name: "Extra location", quantity: 1, active_until: RENEWAL, stops_at: RENEWAL,
+        plans: { core: { status: "ending", reason: "not_offered" }, nova: { status: "renewing", monthly_minor: 3900, quantity: 1 }, apex: { status: "renewing", monthly_minor: 3900, quantity: 1 } } },
+    ] },
   replacing: OPEN,
   stuck: OPEN,
   custom: { ...OPEN, current: { tier: "custom", interval: "monthly" }, unused_credit: null, plans: [{ tier: "custom", name: "Custom", agreed: true, monthly_minor: 320000, yearly_minor: null,

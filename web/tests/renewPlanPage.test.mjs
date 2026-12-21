@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { autopayConsentText, consentText } from "../supabase/functions/_shared/paymentConsent.js";
-import { addonCodes, addonRows, canRenew, changeOf, firstChoice, limitLines, plainName, readCheckout, renewalAsPayment, renewalConsent, runsOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
+import { addonCodes, addonRows, canRenew, changeOf, firstChoice, limitLines, plainName, readCheckout, renewalAsPayment, renewalConsent, runningOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
 import { RENEW_SCENARIOS, createRenewFake } from "../src/dev/renewFake.js";
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -60,7 +60,7 @@ test("the add-ons: a switch for what can be added, one line for what the plan in
   assert.ok(paid.every((a) => Number.isSafeInteger(a.monthly) && a.monthly > 0));
   assert.deepEqual(included.map((a) => a.code), ["call_recordings", "website_google_leads", "follow_up_plus_pack"]);
   assert.match(PAGE, /Included in \{summary\.plan\.name\}: \{included\.map\(\(a\) => a\.name\)\.join\(", "\)\}/);
-  assert.match(PAGE, /<Switch id=\{id\} checked=\{on \|\| kept\}/);
+  assert.match(PAGE, /<Switch id=\{id\} checked=\{on\} disabled=\{disabled\}/);
   // the price list's hyphens never reach the screen
   assert.equal(plainName("Follow-up Plus"), "Follow up Plus");
   assert.equal(plainName("Toll-free number"), "Toll free number");
@@ -97,19 +97,44 @@ test("the plan cards list the server's limits; a missing one is left out", () =>
   assert.equal(readCheckout(RENEW_SCENARIOS.renew).plans.find((p) => p.tier === "nova").lines[0], "600 AI minutes");
 });
 
-test("the add-ons the business has start switched on; one that runs on is neither charged nor sent again", () => {
+test("D-331: add-ons that keep running start switched on and are charged in the renewal; switched off, they stop", () => {
   const c = readCheckout(RENEW_SCENARIOS.owned);
   const first = firstChoice(c);
-  assert.deepEqual(first.addons, ["call_intelligence", "extra_user"]);
+  assert.deepEqual(first.addons, ["call_intelligence", "extra_location"]);
   const s = summaryOf(c, first);
-  // Call intelligence runs on (shown on, already yours); Extra user ends on the renewal date, so it is bought again
-  assert.deepEqual(s.kept.map((k) => k.code), ["call_intelligence"]);
-  assert.deepEqual(s.lines.map((l) => [l.code, l.minor]), [["extra_user", 1500]]);
-  assert.equal(s.totalMinor, 49900 + 1500);
-  assert.deepEqual(addonCodes(c, first), ["extra_user"]);
-  assert.equal(runsOn(c, "call_intelligence", "2026-12-27T17:00:00Z"), true);
-  assert.equal(runsOn(c, "extra_user", "2026-12-27T17:00:00Z"), false);
-  assert.match(PAGE, /checked=\{on \|\| kept\} disabled=\{disabled \|\| kept\}/);
+  // both renew with Nova, at the server's prices, as their own lines in the one total
+  assert.deepEqual(s.lines.map((l) => [l.code, l.minor]), [["call_intelligence", 2500], ["extra_location", 3900]]);
+  assert.equal(s.totalMinor, 49900 + 2500 + 3900);
+  assert.deepEqual(addonCodes(c, first), ["call_intelligence", "extra_location"]);
+  assert.deepEqual(s.stops, []);
+  // switched off: not charged, not sent, and it says when it stops
+  const off = { ...first, addons: ["call_intelligence"] };
+  const so = summaryOf(c, off);
+  assert.equal(so.totalMinor, 49900 + 2500);
+  assert.deepEqual(addonCodes(c, off), ["call_intelligence"]);
+  assert.deepEqual(so.stops.map((x) => [x.code, x.stopsAt]), [["extra_location", "2026-12-27T17:00:00Z"]]);
+  assert.match(PAGE, /Stops on \{day\(addon\.stopsAt\)\}/);
+  // yearly: each line is twelve months
+  assert.equal(summaryOf(c, { ...first, interval: "yearly" }).lines.find((l) => l.code === "extra_location").minor, 3900 * 12);
+  // the old lock is gone: a running add-on can be switched off
+  assert.doesNotMatch(PAGE, /You already have this/);
+  assert.doesNotMatch(PAGE, /checked=\{on \|\| kept\}/);
+});
+
+test("D-331: on another plan a running add-on is renewed, now included, or ending, as the server says", () => {
+  const c = readCheckout(RENEW_SCENARIOS.owned);
+  assert.deepEqual(runningOn(c, "apex").included.map((a) => a.code), ["call_intelligence"]);
+  assert.deepEqual(runningOn(c, "core").ending.map((a) => a.code), ["extra_location"]);
+  const up = summaryOf(c, { tier: "apex", interval: "monthly", addons: ["call_intelligence", "extra_location"] });
+  // Apex includes Call intelligence: not charged, not sent; Extra location renews
+  assert.deepEqual(up.lines.map((l) => l.code), ["extra_location"]);
+  assert.deepEqual(up.nowIncluded.map((a) => a.code), ["call_intelligence"]);
+  assert.deepEqual(addonCodes(c, { tier: "apex", interval: "monthly", addons: ["call_intelligence", "extra_location"] }), ["extra_location"]);
+  const down = summaryOf(c, { tier: "core", interval: "monthly", addons: ["call_intelligence", "extra_location"] });
+  assert.deepEqual(down.ending.map((a) => a.code), ["extra_location"]);
+  assert.deepEqual(addonCodes(c, { tier: "core", interval: "monthly", addons: ["call_intelligence", "extra_location"] }), ["call_intelligence"]);
+  assert.match(PAGE, /Now included in \{summary\.plan\.name\}/);
+  assert.match(PAGE, /isn&apos;t part of \{summary\.plan\.name\}, so it stops on/);
 });
 
 test("the I agree words are the server's own: the total today, nothing that recurs", () => {

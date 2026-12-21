@@ -97,9 +97,9 @@ export function readCheckout(raw) {
   const base = { renewsAt: raw.renews_at ?? null, opensAt: raw.opens_at ?? null, periodStart: raw.period_start ?? null, paymentsLive: raw.payments_live === true };
   if (!raw.open) {
     const why = ["autopay_on", "not_yet", "no_plan"].includes(raw.why) ? raw.why : "no_plan";
-    return { ...base, kind: why, plans: [], addons: {}, current: null, owned: [] };
+    return { ...base, kind: why, plans: [], addons: {}, current: null, owned: [], running: [] };
   }
-  if (raw.kind === "resume" && typeof raw.pay_invoice === "string") return { ...base, kind: "pay_invoice", invoiceId: raw.pay_invoice, since: raw.since ?? null, plans: [], addons: {}, current: null, owned: [] };
+  if (raw.kind === "resume" && typeof raw.pay_invoice === "string") return { ...base, kind: "pay_invoice", invoiceId: raw.pay_invoice, since: raw.since ?? null, plans: [], addons: {}, current: null, owned: [], running: [] };
   if (raw.kind !== "resume" && raw.kind !== "renew_early") return null;
   const plans = (Array.isArray(raw.plans) ? raw.plans : []).map(readPlan).filter(Boolean)
     .sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
@@ -112,7 +112,13 @@ export function readCheckout(raw) {
   // the add-ons this business already has, with when each ends (null: it runs on)
   const owned = (Array.isArray(raw.owned_addons) ? raw.owned_addons : []).filter((o) => o && typeof o.code === "string")
     .map((o) => ({ code: o.code, activeUntil: o.active_until ?? null }));
-  return { ...base, kind: raw.kind === "resume" ? "resume" : "renew", since: raw.since ?? null, custom, owned,
+  // D-331 (owner, 21 Dec 2026): the add-ons that keep running, and what each plan does with them: renewing at a price
+  // (charged in the renewal, switched on by default), included, or ending
+  const running = (Array.isArray(raw.running_addons) ? raw.running_addons : []).filter((a) => a && typeof a.code === "string" && /^[a-z0-9_]{3,60}$/.test(a.code))
+    .map((a) => ({ code: a.code, name: plainName(a.name), stopsAt: a.stops_at ?? null, plans: Object.fromEntries(Object.entries(a.plans && typeof a.plans === "object" ? a.plans : {})
+      .map(([tier, v]) => [tier, { status: ["renewing", "included", "ending"].includes(v?.status) ? v.status : "ending",
+        monthly: isCents(v?.monthly_minor) ? v.monthly_minor : null, quantity: Number.isInteger(v?.quantity) && v.quantity > 0 ? v.quantity : 1 }])) }));
+  return { ...base, kind: raw.kind === "resume" ? "resume" : "renew", since: raw.since ?? null, custom, owned, running,
     plans: custom ? plans.filter((p) => p.tier === "custom") : plans.filter((p) => p.tier !== "custom"), addons, current };
 }
 
@@ -120,19 +126,21 @@ export function readCheckout(raw) {
 export function firstChoice(c) {
   const own = c.plans.find((p) => p.tier === c.current.tier) ?? c.plans[0];
   const interval = c.custom ? (isCents(own.yearly) ? "yearly" : "monthly") : c.current.interval;
-  // the add-ons the business already has start switched on
-  const sold = new Set(addonRows(c, own.tier).paid.map((a) => a.code));
-  return { tier: own.tier, interval, addons: c.owned.map((o) => o.code).filter((code) => sold.has(code)).sort() };
+  // the add-ons that keep running start switched on, charged in the renewal (D-331)
+  return { tier: own.tier, interval, addons: runningOn(c, own.tier).renewing.map((a) => a.code).sort() };
 }
 
-// An add-on the business has that runs on past the new period's start: shown on, and neither charged nor sent again
-// (the server refuses it, ADDON_ACTIVE). One ending by then is a hand over: chosen again, it is bought for the period.
-export function runsOn(c, code, startsAt) {
-  const o = (c.owned ?? []).find((x) => x.code === code);
-  if (!o) return false;
-  if (!o.activeUntil) return true;
-  const end = Date.parse(o.activeUntil), start = Date.parse(startsAt ?? "");
-  return !(Number.isFinite(end) && Number.isFinite(start) && end <= start);
+// What a plan does with the add-ons that keep running (D-331): renewing (charged with the plan unless switched off,
+// then it stops at stopsAt), included in the plan, or ending because the plan doesn't sell it
+export function runningOn(c, tier) {
+  const out = { renewing: [], included: [], ending: [] };
+  for (const a of c.running ?? []) {
+    const on = a.plans[tier];
+    if (on?.status === "renewing" && on.monthly !== null) out.renewing.push({ code: a.code, name: a.name, monthly: on.monthly, quantity: on.quantity, stopsAt: a.stopsAt });
+    else if (on?.status === "included") out.included.push({ code: a.code, name: a.name });
+    else out.ending.push({ code: a.code, name: a.name, stopsAt: a.stopsAt });
+  }
+  return out;
 }
 
 export const priceOf = (plan, interval) => (interval === "yearly" ? plan?.yearly : plan?.monthly) ?? null;
@@ -145,10 +153,16 @@ export function changeOf(c, plan) {
   return plan.monthly > cur.monthly ? "upgrade" : "downgrade";
 }
 
-// The add-ons the chosen plan allows: what can be added (a switch each), then one line for what it already includes
+// The add-ons the chosen plan allows: what can be added (a switch each), then one line for what it already includes.
+// An add-on that keeps running shows the price it renews at and its quantity (D-331), and comes first.
 export function addonRows(c, tier) {
   const list = c.addons[tier] ?? [];
-  return { paid: list.filter((a) => !a.included), included: list.filter((a) => a.included) };
+  const { renewing } = runningOn(c, tier);
+  const run = new Map(renewing.map((r) => [r.code, r]));
+  const fromList = list.filter((a) => !a.included && !run.has(a.code));
+  const runRows = renewing.map((r) => ({ ...(list.find((a) => a.code === r.code) ?? { code: r.code, name: r.name, desc: ADDON_WORDS[r.code]?.desc ?? "", icon: ADDON_WORDS[r.code]?.icon ?? "add_circle" }),
+    name: r.name || list.find((a) => a.code === r.code)?.name || r.code, monthly: r.monthly, quantity: r.quantity, running: true, stopsAt: r.stopsAt, included: false }));
+  return { paid: [...runRows, ...fromList.map((a) => ({ ...a, quantity: 1, running: false }))], included: list.filter((a) => a.included && !run.has(a.code)) };
 }
 
 // The summary and the total the server will charge today: the plan's part as the server worked it out (its price less
@@ -161,22 +175,25 @@ export function summaryOf(c, choice) {
   if (!plan || !isCents(planMinor) || !x) return null;
   const months = choice.interval === "yearly" ? 12 : 1;
   const { paid } = addonRows(c, plan.tier);
-  const lines = paid.filter((a) => choice.addons.includes(a.code) && !runsOn(c, a.code, x.startsAt)).map((a) => ({ code: a.code, name: a.name, minor: a.monthly * months }));
-  const kept = paid.filter((a) => choice.addons.includes(a.code) && runsOn(c, a.code, x.startsAt)).map((a) => ({ code: a.code, name: a.name }));
+  const lines = paid.filter((a) => choice.addons.includes(a.code))
+    .map((a) => ({ code: a.code, name: a.quantity > 1 ? `${a.name} (${a.quantity})` : a.name, minor: a.monthly * a.quantity * months, running: a.running }));
+  // D-331: a running add-on switched off stops at the end of the period already paid for
+  const stops = paid.filter((a) => a.running && !choice.addons.includes(a.code)).map((a) => ({ code: a.code, name: a.name, stopsAt: a.stopsAt }));
+  const { included: nowIncluded, ending } = runningOn(c, plan.tier);
   const totalMinor = x.totalMinor + lines.reduce((n, l) => n + l.minor, 0);
   const cur = c.plans.find((p) => p.tier === c.current.tier);
-  return { plan, planMinor, lines, kept, totalMinor, change: changeOf(c, plan), unit: choice.interval === "yearly" ? "/yr" : "/mo",
+  return { plan, planMinor, lines, stops, nowIncluded, ending, totalMinor, change: changeOf(c, plan), unit: choice.interval === "yearly" ? "/yr" : "/mo",
     starts: x.starts, startsAt: x.startsAt, dueAt: x.dueAt, creditMinor: x.creditMinor, creditDays: x.creditDays, currentName: cur?.name ?? tierLabel(c.current.tier) };
 }
 
 // The "I agree" words the server rebuilds from its own figures (automatic payment is off here, so nothing recurs)
 export const renewalConsent = (totalMinor) => consentText({ kind: "plan", todayMinor: totalMinor, autopay: false });
 
-// The add-on codes the server takes: only ones the chosen plan prices (switching plans drops the rest)
+// The add-on codes the server takes: only ones the chosen plan prices (switching plans drops the rest). A running
+// add-on named here is renewed; one left out stops at the period's end (D-331)
 export function addonCodes(c, choice) {
   const allowed = new Set(addonRows(c, choice.tier).paid.map((a) => a.code));
-  const startsAt = c.plans.find((p) => p.tier === choice.tier)?.choices?.[choice.interval]?.startsAt;
-  return choice.addons.filter((code) => allowed.has(code) && !runsOn(c, code, startsAt)).sort();
+  return choice.addons.filter((code) => allowed.has(code)).sort();
 }
 
 // The save a year shows, from the server's two prices ("save 17%" when every plan saves the same share)
