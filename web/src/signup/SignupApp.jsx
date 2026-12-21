@@ -1,0 +1,128 @@
+// Self sign-up on the web (ARCHITECTURE §10.21; D-324, D-333, D-334): /signup and its steps 1 to 7. The whole flow
+// sits behind the self_signup_live switch (off): while it is off every page says "Signups open soon". Each page asks
+// the server where the person is (zella_signup_status) and opens the furthest step they may reach; every save goes
+// through the applicant functions in sql/zella_self_signup.sql, which check the caller and only move forward.
+// Payment (step 8) and the setup checklist come in later parts.
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { supabase } from "../supabase";
+import { decidePage, pathOf, signupError, stepFromPath } from "./signupModel";
+import { loadCatalog, signupAvailable, signupStatus } from "./signupApi";
+import { SignupMessage, TalkLink, TAP } from "./SignupFrame";
+import { SignupWelcome } from "./SignupWelcome";
+import { SignupAccount } from "./SignupAccount";
+import { SignupConsent, SignupBusiness, SignupVoice } from "./SignupSteps";
+import { SignupTeach } from "./SignupTeach";
+import { SignupPlan, SignupReview } from "./SignupPlan";
+import "../settings/settings.css";
+
+
+// the steps that read the catalog (voices, consent texts, industries, price list)
+const CATALOG_PAGES = ["consent", "business", "voice", "plan", "review"];
+
+export default function SignupApp() {
+  const [path, setPath] = useState(() => window.location.pathname);
+  const [session, setSession] = useState(undefined);   // undefined while reading, null signed out
+  const [status, setStatus] = useState(null);          // zella_signup_status, or { available } before sign in
+  const [catalog, setCatalog] = useState(null);
+  const [catalogProblem, setCatalogProblem] = useState("");
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [problem, setProblem] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  // the address changes without a page load; Back and Forward in the browser work too
+  useEffect(() => {
+    const onPop = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const go = useCallback((step, { replace = false } = {}) => {
+    const to = pathOf(step);
+    if (to !== window.location.pathname) window.history[replace ? "replaceState" : "pushState"]({}, "", to);
+    setPath(to);
+    window.scrollTo?.({ top: 0 });
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    supabase.auth.getSession().then(({ data }) => { if (live) setSession(data?.session ?? null); }, () => { if (live) setSession(null); });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => { if (live) setSession(s ?? null); });
+    return () => { live = false; listener?.subscription?.unsubscribe(); };
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const s = await signupStatus();
+    setStatus(s);
+    return s;
+  }, []);
+
+  // where the person is: the server's status when signed in, else only whether sign-up is open
+  useEffect(() => {
+    if (session === undefined) return undefined;
+    let live = true;
+    (session ? signupStatus() : signupAvailable().then((available) => ({ available, application: null })))
+      .then((s) => { if (live) setStatus(s); })
+      .catch((e) => { if (live) setProblem(signupError(e)); });
+    return () => { live = false; };
+  }, [session, attempt]);
+
+  // the voices, consent text, industries and price list, once signed in
+  useEffect(() => {
+    if (!session || !status?.available || catalog) return undefined;
+    let live = true;
+    // a failed load is said in words with Try again (CodeAnt #919), never a page that waits forever
+    loadCatalog().then((c) => { if (!live) return; if (c?.ok) setCatalog(c); else setCatalogProblem(signupError(c)); })
+      .catch((e) => { if (live) setCatalogProblem(signupError(e)); });
+    return () => { live = false; };
+  }, [session, status?.available, catalog, catalogAttempt]);
+
+  const requested = stepFromPath(path);
+  const decision = session === undefined || (!status && !problem) ? null : decidePage(requested, { signedIn: Boolean(session), status });
+  // a step not reached yet (or a signed out person on a step): the address bar shows the page that opens instead
+  useEffect(() => {
+    if (decision?.redirect && decision.redirect !== window.location.pathname) window.history.replaceState({}, "", decision.redirect);
+  }, [decision?.redirect]);
+
+  if (problem) {
+    return (
+      <SignupMessage icon="wifi_off" title="We couldn't load your signup" action={<Button className={TAP} onClick={() => { setProblem(""); setAttempt((n) => n + 1); }}>Try again</Button>}>
+        {problem}
+      </SignupMessage>
+    );
+  }
+  if (catalogProblem && session && CATALOG_PAGES.includes(decision?.page)) {
+    return (
+      <SignupMessage icon="wifi_off" title="We couldn't load this step" action={<Button className={TAP} onClick={() => { setCatalogProblem(""); setCatalogAttempt((n) => n + 1); }}>Try again</Button>}>
+        {catalogProblem}
+      </SignupMessage>
+    );
+  }
+  if (!decision) {
+    return <div className="zv tw:grid tw:min-h-screen tw:place-items-center tw:bg-[var(--zella-bg)]" role="status" aria-label="Loading"><Spinner /></div>;
+  }
+  if (decision.page === "closed") {
+    return (
+      <SignupMessage icon="schedule" title="Signups open soon" action={<TalkLink className={`tw:inline-flex tw:items-center tw:rounded-[var(--zella-radius-md)] tw:bg-primary tw:px-4 tw:font-semibold tw:text-primary-foreground ${TAP}`}>Talk to Zella Voice</TalkLink>}>
+        Talk to Zella Voice to get started. We'll set up your AI receptionist with you.
+      </SignupMessage>
+    );
+  }
+  const props = { status, refresh, go, catalog, session };
+  switch (decision.page) {
+    case "welcome": return <SignupWelcome go={go} />;
+    case "account": return <SignupAccount {...props} />;
+    case "consent": return <SignupConsent {...props} />;
+    case "business": return <SignupBusiness {...props} />;
+    case "teach": return <SignupTeach {...props} />;
+    case "voice": return <SignupVoice {...props} />;
+    case "plan": return <SignupPlan {...props} />;
+    case "review": return <SignupReview {...props} />;
+    default:
+      return (
+        <SignupMessage icon="credit_card" title="Payment is the next step" action={<Button variant="outline" className={TAP} onClick={() => go("review")}>Back to review</Button>}>
+          Paying for your plan isn't open here yet. Your answers are saved, and you can come back to this page any time.
+        </SignupMessage>
+      );
+  }
+}

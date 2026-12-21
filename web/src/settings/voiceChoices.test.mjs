@@ -126,9 +126,11 @@ test("sampleRequest builds the voice-sample body: line, the custom text and the 
 test("VoiceSelect plays with the preview options; Settings > Voice and Create Business pass the business", async () => {
   const { readFileSync } = await import("node:fs");
   const select = readFileSync(new URL("./VoiceSelect.jsx", import.meta.url), "utf8");
-  // the play buttons call the loader (the voice-sample function unless a mock-up passes an inert one) with the options
+  // without the preview menu the play buttons say sampleLine / sampleText; with it, the menu's line; always the business
+  assert.match(select, /const request = preview \? previewRequest\(line, ownText\) : \{ line: sampleLine, text: sampleText \};/);
+  assert.match(select, /loadSample\(choice\.id, \{ \.\.\.\(request \?\? \{\}\), businessId \}\)/);
+  // the loader is the voice-sample function unless a mock-up passes an inert one
   assert.match(select, /loadSample = loadVoiceSample/);
-  assert.match(select, /loadSample\(choice\.id, \{ line: sampleLine, text: sampleText, businessId \}\)/);
   assert.match(select, /export function VoiceSelect\(\{[^}]*sampleLine[^}]*sampleText[^}]*businessId[^}]*\}\)/);
   assert.match(readFileSync(new URL("./voiceApi.js", import.meta.url), "utf8"), /sampleRequest\(voiceId, options\)/);
   assert.match(readFileSync(new URL("./VoicePanel.jsx", import.meta.url), "utf8"), /<VoiceSelect[^\n]*\n?[^\n]*businessId=\{businessId\} \/>/);

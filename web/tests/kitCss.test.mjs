@@ -22,7 +22,7 @@ test("the stylesheet every page loads holds no Tailwind or shadcn bridge", () =>
   for (const part of ["tailwindcss/theme.css", "tailwindcss/utilities.css", "tw-animate-css", "./shadcn-bridge.css", "./zv-base.css"]) assert.ok(kit.includes(`"${part}"`), part);
 });
 
-test("only kitLoad.js fetches the kit's stylesheet, and only the admin dashboard, the CRM and dev pages wait for it", () => {
+test("only kitLoad.js fetches the kit's stylesheet, and only the admin dashboard, the CRM, the self sign-up and dev pages wait for it", () => {
   const files = [];
   const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) walk(p); else if (/\.(jsx?|css)$/.test(n)) files.push(p.slice(SRC.length)); } };
   walk(SRC);
@@ -32,7 +32,8 @@ test("only kitLoad.js fetches the kit's stylesheet, and only the admin dashboard
   const app = read("App.jsx");
   assert.match(app, /<KitStyles\b.*?\}?><OwnerDashboard /);
   assert.match(app, /<KitStyles\b.*?\}?><BusinessApp \/><\/KitStyles>/);
-  assert.match(app, /\["admin", "business"\]\.includes\(publicRoute\(/, "fetched early only for the two apps");
+  assert.match(app, /\["admin", "business", "signup"\]\.includes\(publicRoute\(/, "fetched early only for the two apps and the self sign-up");
+  assert.match(app, /<KitStyles\b.*?\}?><Suspense\b.*?><SignupApp \/><\/Suspense><\/KitStyles>/);
   // no customer page reaches for it
   for (const page of ["Reschedule.jsx", "Unsubscribe.jsx", "WaitlistOffer.jsx", "DocumentPage.jsx", "StatusPage.jsx", "LegalPage.jsx", "BrokenLink.jsx", "NotFound.jsx", "ContinuePlan.jsx"]) {
     assert.doesNotMatch(read(page), /KitStyles|kitLoad|kit\.css|components\/ui\//, page);

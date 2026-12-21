@@ -136,6 +136,18 @@ export function cardLook(distance) {
 
 // The voice-sample function's request: the voice, a preview line ("answer" when left out, or "custom" with the person's
 // text) and the business whose name is spoken
+// Why the voice-sample function refused, from its answer body: "custom_limit" (the 5 custom previews of the day),
+// "custom_minute" (one custom preview a minute), "too_many" (the per person and per voice sample limits) or null when it
+// wasn't a limit. Each has its own words on the card (voicePlayback.js).
+export function sampleRefusal(detail) {
+  if (!detail || typeof detail !== "object") return null;
+  if (detail.error === "custom_limit") return "custom_limit";
+  if (detail.error !== "rate_limited") return null;
+  if (detail.limit === "custom_day") return "custom_limit";
+  if (detail.limit === "custom_minute") return "custom_minute";
+  return "too_many";
+}
+
 export function sampleRequest(voiceId, options = {}) {
   const body = { voice_id: voiceId };
   if (options.line) body.line = options.line;

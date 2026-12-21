@@ -33,7 +33,7 @@ function mock(w: World, fn: (calls: Call[]) => Promise<void>) {
       if (url === "http://db.test/auth/v1/user") return w.userStatus ? j({}, w.userStatus) : j({ id: "u1" });
       if (url.endsWith("/rpc/zella_admin_role")) return j(w.admin ?? null);
       if (url.endsWith("/rpc/zella_my_workspaces")) return j(w.spaces ?? []);
-      if (url.endsWith("/rpc/zella_signup_status")) return w.signupStatus ? j({}, w.signupStatus) : j(w.signup ?? { available: true, application: null });
+      if (url.endsWith("/rpc/zella_signup_status")) return w.signupStatus ? j({}, w.signupStatus) : w.signup === undefined ? j({ message: "NOT_SIGNED_IN" }, 400) : j(w.signup);
       if (url.endsWith("/rpc/zella_rate_limit")) return j(w.limit === undefined ? true : w.limit);
       if (url.endsWith("/rpc/zella_voice_choices")) return j(CHOICES);
       if (url.endsWith("/rpc/zella_setting")) { const k = JSON.parse(c.body).p_key; return j(({ voice_samples_live: true, ...(w.settings ?? { voice_cartesia_model: "cm" }) } as Record<string, unknown>)[k] ?? null); }
@@ -102,7 +102,7 @@ Deno.test("an expired sign in: 401", mock({ ...MEMBER, userStatus: 401 }, async 
   assertEquals((await call({ voice_id: KATIE })).status, 401);
 }));
 
-Deno.test("signed in but neither a member nor an admin: 403, no provider or storage call", mock({ spaces: [] }, async (calls) => {
+Deno.test("signed in but neither a member nor an admin: 403, no provider or storage call", mock({ spaces: [], signup: { available: true, application: null } }, async (calls) => {
   Deno.env.set("CARTESIA_API_KEY", "ck");
   assertEquals((await call({ voice_id: KATIE })).status, 403);
   assertEquals(calls.some((c) => c.url.includes("/storage/") || c.url.startsWith("https://")), false);
@@ -187,7 +187,9 @@ Deno.test("over the rate limit: 429; the counter down: 503; both before the list
   for (const [limit, status] of [[false, 429], [null, 503]] as const) {
     await mock({ ...MEMBER, limit }, async (calls) => {
       Deno.env.set("CARTESIA_API_KEY", "ck");
-      assertEquals((await call({ voice_id: KATIE })).status, status);
+      const r = await call({ voice_id: KATIE });
+      assertEquals(r.status, status);
+      if (status === 429) assertEquals((await r.json()).limit, "samples");   // the per person and per voice limits
       assertEquals(calls.some((c) => c.url.endsWith("zella_voice_choices") || c.url.startsWith("https://")), false);
     })();
   }
@@ -238,13 +240,28 @@ Deno.test("an unknown line key: 400 before anything else", mock({ ...MEMBER }, a
 }));
 
 // a person signing up (sql/zella_self_signup.sql)
+Deno.test("sign-up switched off: an applicant no longer hears samples", mock({ signup: { available: false, application: { status: "business_saved" } } }, async () => {
+  assertEquals((await call({ voice_id: KATIE })).status, 403);
+}));
+
+for (const st of ["declined", "refunded", "abandoned", "approved", "live"]) {
+  Deno.test(`a ${st} application can't hear samples`, mock({ signup: { available: true, application: { status: st } } }, async () => {
+    assertEquals((await call({ voice_id: KATIE })).status, 403);
+  }));
+}
+
+Deno.test("a failed sign-up status call is try again, not a refusal", mock({}, async () => {
+  const r = await call({ voice_id: KATIE });
+  assert(r.status >= 500, `got ${r.status}`);
+}));
+
 Deno.test("someone signing up may listen; their business's name is used", mock({ signup: { available: true, application: { status: "business_saved", business: { name: "Example Salon" } } } }, async (calls) => {
   Deno.env.set("CARTESIA_API_KEY", "ck");
   assertEquals((await (await call({ voice_id: KATIE })).json()).ok, true);
   assertEquals(transcripts(calls), ["Thanks for calling Example Salon, this is Ava. How can I help you today?"]);
 }));
 Deno.test("signed in with no business, no admin role and no sign-up: 403", async () => {
-  for (const w of [{ signup: { available: true, application: null } }, { signupStatus: 404 }] as World[]) {
+  for (const w of [{ signup: { available: true, application: null } }] as World[]) {
     await mock(w, async (calls) => {
       Deno.env.set("CARTESIA_API_KEY", "ck");
       assertEquals((await call({ voice_id: KATIE })).status, 403);
@@ -288,7 +305,8 @@ Deno.test("Write your own: over 5 a day, in words", mock({ ...MEMBER }, async ()
     return orig(input, init);
   }) as typeof fetch)(globalThis.fetch);
   const r = await call({ voice_id: KATIE, line: "custom", text: "Hello there" });
-  assertEquals([r.status, (await r.json()).message], [429, "You've used your 5 custom previews for today."]);
+  const body = await r.json();
+  assertEquals([r.status, body.message, body.limit], [429, "You've used your 5 custom previews for today.", "custom_day"]);
   assert(n >= 4);
 }));
 Deno.test("Write your own: one a minute, in words", mock({ ...MEMBER }, async () => {
@@ -298,7 +316,8 @@ Deno.test("Write your own: one a minute, in words", mock({ ...MEMBER }, async ()
     return orig(input, init);
   }) as typeof fetch)(globalThis.fetch);
   const r = await call({ voice_id: KATIE, line: "custom", text: "Hello there" });
-  assertEquals([r.status, (await r.json()).message], [429, "One custom preview a minute. Try again in a moment."]);
+  const body = await r.json();
+  assertEquals([r.status, body.message, body.limit], [429, "One custom preview a minute. Try again in a moment.", "custom_minute"]);
 }));
 Deno.test("Write your own needs voice_samples_live, even for a line made before", async () => {
   const stored = new Set<string>();
