@@ -15,6 +15,8 @@ export const FINISH_WORDS: Record<string, string> = {
   NO_OPEN_DAYS: "Add opening hours for at least one day.",
   FALLBACK_NOT_SAVED: "Save the fallback number, a different line from the one that forwards to Zella Voice.",
   PLAN_NOT_SAVED: "Save the plan.",
+  // the database refuses a cancelled or suspended business (NOT_ALLOWED): said as the one blocker (CodeAnt on #856)
+  BUSINESS_NOT_ACTIVE: "This business is cancelled or suspended. Reactivate it on the business page before finishing setup.",
 };
 const STEPS = new Set(["business", "owner", "operations", "integrations", "plan"]);
 
@@ -38,6 +40,10 @@ export async function finishCheck(admin: SupabaseClient, businessId: string): Pr
   const { data, error } = await admin.rpc("zella_setup_finish_problems", { p_business_id: businessId });
   if (error) {
     if ((error as { code?: string }).code === "PGRST202" || /Could not find the function/.test(String(error.message ?? ""))) return { available: false };
+    // a cancelled or suspended business: a refusal Review shows in words, never a failed check to try again (CodeAnt on #856)
+    if (String(error.message ?? "") === "NOT_ALLOWED") {
+      return { available: true, ready: false, problems: [{ code: "BUSINESS_NOT_ACTIVE", step: null, text: FINISH_WORDS.BUSINESS_NOT_ACTIVE }] };
+    }
     throw error;
   }
   return readFinishCheck(data);

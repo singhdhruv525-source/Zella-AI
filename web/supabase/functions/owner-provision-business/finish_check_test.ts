@@ -46,3 +46,11 @@ Deno.test("the finish asks the database's list only for a business that isn't ca
   const finish = index.slice(index.indexOf("async function finishSetup("), index.indexOf("const result = await finishSetupWith(", index.indexOf("async function finishSetup(")));
   if (!/if \(!business\.cancelled_at && !business\.suspended_at\) \{\s*let check;/.test(finish)) throw new Error("the database's check isn't skipped for a cancelled or suspended business");
 });
+// CodeAnt on #856 (index.ts:3446): the database refuses a cancelled or suspended business (NOT_ALLOWED); Review gets that
+// as the one thing blocking Finish, in words, never a failed check with a Try again that can't succeed
+Deno.test("a cancelled or suspended business is one blocker in words, not a failed check", async () => {
+  const refused = { rpc: async () => ({ data: null, error: { message: "NOT_ALLOWED", code: "P0001" } }) } as unknown as SupabaseClient;
+  assertEquals(await finishCheck(refused, "b"), { available: true, ready: false,
+    problems: [{ code: "BUSINESS_NOT_ACTIVE", step: null, text: FINISH_WORDS.BUSINESS_NOT_ACTIVE }] });
+  if (!/Reactivate it on the business page/.test(FINISH_WORDS.BUSINESS_NOT_ACTIVE)) throw new Error("the words say what to do");
+});
