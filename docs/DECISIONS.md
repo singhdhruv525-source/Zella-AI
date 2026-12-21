@@ -319,7 +319,7 @@ Not found (no record anywhere).
 | [D-327](#d-327) | 20 Dec 2026 | Decided (built, not applied) | The renewal stop treats a paid renewal checkout that covers now as paid, so a late Stripe event never stops a business that paid | `sql/zella_payment_stop_renewal.sql` |
 | [D-328](#d-328) | 20 Dec 2026 | Decided | The Zella Voice app keeps the Zella Voice colours, tokens and Geist with a modern interface; answers D-58 | the app's screens |
 | [D-329](#d-329) | 20 Dec 2026 | Decided (built, not applied) | Automatic payment is on by default for every business; turning it off or back on happens only through a consent pop up the owner agrees to, recorded with who, when, the words and the direction | `sql/zella_autopay_consent.sql`, billing-api |
-| [D-330](#d-330) | 20 Dec 2026 | Decided (built, not applied) | An upgrade in the renewal checkout starts at once with a new period (the due date moves), the unused days of the old plan credited against the new price | `sql/zella_renewal_checkout.sql` |
+| [D-330](#d-330) | 20 Dec 2026 | Decided (credit changed by D-350; built, not applied) | An upgrade in the renewal checkout starts at once with a new period (the due date moves), the unused time of the old plan credited against the new price | `sql/zella_renewal_checkout.sql` |
 | [D-331](#d-331) | 21 Dec 2026 | Decided (built, not applied) | With automatic payment off, an add-on that keeps running is paid in the renewal with the plan, switched on by default; switched off, it stops at the end of the period already paid for | `sql/zella_renewal_checkout.sql`, the Renew plan page |
 | [D-332](#d-332) | 21 Dec 2026 | Decided (architecture written, not built) | Self sign-up on the web: the complete architecture (ARCHITECTURE §10.21) and the owner's four answers: the review "usually takes 5 to 10 minutes" with an instant alert to the owners; the test call is recommended, not required; unpaid drafts get reminders on day 1 and day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding and moved in later (updates D-322) | ARCHITECTURE §10.21, REQ-LC-03, REQ-LC-10, `BIZ-9` |
 | [D-333](#d-333) | 21 Dec 2026 | Decided (mock-ups approved; database part built, not applied) | Self sign-up mock-ups approved after rounds 2 to 4 (Teach Ava step, the existing voice carousel, Stripe's Payment Element with Apple Pay and Google Pay and a brand-only card picture, one split sign-in design for everyone, smooth steps and warm wording, the industry as a dropdown); an email that already has an account is told so at once (the owner's explicit choice, knowing it shows which emails are customers) and then gets "Add another business" (staff of another business too, roles separate); duplicates of name, website, phone, address or email domain are flagged for the reviewer, never blocked or shown; many sign-ups at once must work (no global lock, constraints, load test) | ARCHITECTURE §10.21, `sql/zella_self_signup.sql`, `BIZ-8`, `BIZ-14`, `SEC-12`, `PRV-6` |
@@ -339,6 +339,7 @@ Not found (no record anywhere).
 | [D-347](#d-347) | 21 Dec 2026 | Decided (built, not applied) | The help chat hides only real card numbers: a run that passes the Luhn check, including a card glued to more digits; order numbers that fail the check stay visible | ARCHITECTURE §10.22.3; `zella_support_mask_cards`, `support-assistant/logic.ts` |
 | [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change; layout amended the same day) | Every business that starts signing up shows under Businesses, Signups (a sub item of Businesses; one list with status tabs; a signup opens with the business page's look; a signup is in All businesses only once approved, with Came from); owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
+| [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
 
 ## Each decision
 
@@ -2291,6 +2292,8 @@ counts as a day) at the old plan's price over its period, so the total the owner
 switches to the new Price with a new cycle from now and is told the same moment (`proration_date`), so its one invoice is
 the new price less that credit, settled by the customer credit: nothing is charged twice. A downgrade, or a switch that
 lowers the price, still starts at the renewal date (D-160, D-326); while stopped any choice starts at once. Updates D-326.
+**Changed by D-350 (21 Dec 2026):** the credit is Stripe's own figure for the unused time, not our whole days, because
+Stripe refuses `proration_date` together with `billing_cycle_anchor: now` (sandbox, 21 Dec 2026).
 
 ### D-331
 
@@ -2641,6 +2644,20 @@ Join chat and Open Live chat open the Help assistant page; Live chat's "Create t
 the ticket filled in. Old addresses `/support/chat[/<id>]`, `/support?tab=chat` and `/support?chat=<id>` redirect to
 `/help-assistant/chat[/<id>]`. Permissions are unchanged (`support.manage`). The number may need renumbering if another
 pull request takes D-348 or D-349 first.
+
+### D-350
+
+**An upgrade renewing early is charged Stripe's exact total (owner, 21 Dec 2026).** The Stripe sandbox checks found that
+Stripe refuses `proration_date` together with `billing_cycle_anchor: now`, so Stripe credits the unused time as of the
+moment of the switch, by the second, while D-330 priced whole days (in the sandbox 47 cents apart). Asked which total the
+business should see and pay, the owner chose "Stripe's exact total". So: before the owner agrees, billing-api asks
+Stripe's invoice preview for the very switch (the same item and new price, billing cycle from now, proration
+`always_invoice`, no `proration_date`), the database records it (`renewal_upgrade_quotes`) and the screen shows it; the
+start charges it from a quote at most 10 minutes old (`QUOTE_REQUIRED` otherwise: billing-api asks Stripe again, and a
+different total goes back to the owner to agree again); our whole days figure is kept only as a sanity bound (more than $1
+or 5% away: not offered, an urgent alert). The seconds between the quote and the switch can still leave a few cents:
+up to $1 or 1% of the plan Zella Voice absorbs them (an open remainder marked paid outside Stripe, or a balance left owing
+credited back), so the owner pays exactly what was shown; more is an urgent alert. Changes D-330's credit.
 
 ## Needs a number or conflicts
 

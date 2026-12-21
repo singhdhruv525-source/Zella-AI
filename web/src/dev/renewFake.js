@@ -23,7 +23,9 @@ function choicesOf(tier, prices, paused) {
     const now = paused || up;
     const at = now ? TODAY : RENEWAL;
     const credit = up ? CREDIT.amount_minor : 0;
-    out[iv] = { starts: now ? "now" : "renewal_date", starts_at: at, unused_credit_minor: credit, unused_days: credit ? CREDIT.days : 0, due_at: NEXT[at][iv], total_minor: price - credit };
+    // exact false: an upgrade's credit is our estimate until Stripe's quote comes in (D-350)
+    out[iv] = { starts: now ? "now" : "renewal_date", starts_at: at, unused_credit_minor: credit, unused_days: credit ? CREDIT.days : 0, due_at: NEXT[at][iv], total_minor: price - credit,
+      exact: credit === 0 };
   }
   return out;
 }
@@ -77,7 +79,7 @@ export const RENEW_SCENARIOS = {
 
 // failed: the card is declined at payment (the status answers failed); paid: the payment goes through
 // replacing: the first start answers "replacing" (an earlier checkout closing), then opens; stuck: it keeps closing
-export function createRenewFake(scenario = "renew", { outcome = "paid" } = {}) {
+export function createRenewFake(scenario = "renew", { outcome = "paid", quote = "ok" } = {}) {
   let status = "pending";
   let started = null;
   let starts = 0;
@@ -87,12 +89,29 @@ export function createRenewFake(scenario = "renew", { outcome = "paid" } = {}) {
       if (scenario === "error") throw Object.assign(new Error("ERROR"), { words: "Something went wrong. Please try again." });
       return RENEW_SCENARIOS[scenario] ?? OPEN;
     },
-    renewalStart: async (_b, choice) => {
+    async renewalStart(_b, choice) {
       starts++;
       if (scenario === "stuck") throw Object.assign(new Error("CHECKOUT_REPLACING"), { code: "CHECKOUT_REPLACING", status: 409 });
       if (scenario === "replacing" && starts === 1) return { status: "replacing", command_id: "00000000-0000-4000-8000-0000000000cc" };
+      // quote=changed: Stripe's total moved since the owner agreed (PRICE_CHANGED with the new quote, 3 dollars more)
+      if (quote === "changed" && starts === 1) {
+        const q = await this.renewalQuote(_b, choice.tier, choice.interval);
+        if (q) throw Object.assign(new Error("PRICE_CHANGED"), { code: "PRICE_CHANGED", status: 409, words: "The price changed since this page opened. Check the new total, then pay.", quote: { ...q, total_minor: q.total_minor + 300, unused_credit_minor: q.unused_credit_minor - 300 } });
+      }
       started = choice; status = "pending";
       return { status: "processing", checkout_id: "00000000-0000-4000-8000-0000000000aa" };
+    },
+    // D-350: Stripe's exact total for an upgrade renewing early: Stripe counts the unused time by the second, so its credit
+    // is a little under our whole days (47 cents in the sandbox example)
+    renewalQuote: async (_b, tier, interval) => {
+      // quote=fail: Stripe's exact total can't be had (the page says so, with Try again)
+      if (quote === "fail") throw Object.assign(new Error("STRIPE_UNAVAILABLE"), { words: "We couldn't get the exact total from Stripe right now. You weren't charged. Try again in a minute." });
+      const p = (RENEW_SCENARIOS[scenario]?.plans ?? []).find((x) => x.tier === tier);
+      const ch = p?.choices?.[interval];
+      if (!ch || !ch.unused_credit_minor) return null;
+      const credit = ch.unused_credit_minor - 47;
+      return { status: "quoted", tier, interval, plan_minor: ch.total_minor + ch.unused_credit_minor, total_minor: ch.total_minor + 47, unused_credit_minor: credit,
+        quoted_at: TODAY, valid_until: new Date(Date.now() + 10 * 60 * 1000).toISOString() };
     },
     renewalStatus: async () => {
       status = outcome === "failed" ? "failed" : "paid";

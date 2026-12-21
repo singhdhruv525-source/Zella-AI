@@ -61,13 +61,15 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   if (fn === "zella_owner_invoice_pay_status") return answer(db.invoice);
   if (fn === "zella_owner_invoice_pay_start") return args.p_submit && db.submitError ? answer(db.submitError) : answer(db.invoiceStart);
   if (fn === "zella_billing_stripe_refs") return answer(db.refs);
+  // Stripe sandbox, 21 Dec 2026, check 11: the billing email set on the customer before automatic payment goes off
+  if (fn === "zella_billing_customer_email") return json("owner@test.invalid");
   if (fn === "zella_rate_limit") return json(!db.limited);
   if (fn === "zella_billing_pack_reopen") { (db.reopened ??= []).push(args); return json({ purchase_id: args.p_purchase_id }); }
   if (fn === "zella_billing_pack_reopen_expire") { (db.expired ??= []).push(args.p_purchase_id); return json("expired"); }
   if (fn === "zella_billing_checkout_autopay") { (db.checkoutAutopay ??= []).push(args); return json(null); }
   if (fn === "zella_billing_checkout_use_hosted") { (db.hosted ??= []).push(args.p_checkout_id); return json(true); }
   if (fn === "zella_billing_address_prefill") return json(db.prefill ?? null);
-  if (fn === "zella_owner_billing_access" && db.notOwner) return json({ message: "NOT_ALLOWED" }, 400);
+  if (fn === "zella_owner_billing_access" && (db.notOwner || db.autopay?.owner === false)) return json({ message: "NOT_ALLOWED" }, 400);
   if (fn === "zella_owner_billing_access") return json({ business_id: BIZ, payments_live: true, app_base_url: "https://app.example.test" });
   if (fn === "zella_owner_pack_act_start") return answer(db.packAct);
   if (fn === "zella_owner_pack_status") return answer(db.pack);
@@ -399,6 +401,8 @@ Deno.test("Auto pay off: the database records the choice, Stripe's subscription 
   assertEquals([fake.objects.get(sub.id)!.collection_method, fake.objects.get(sub.id)!.days_until_due], ["send_invoice", 3]);
   assertEquals(db.autopay!.on, false, "off only once customer.subscription.updated was applied");
   assertEquals(r.body.autopay, { on: false, desired: false, pending: false });
+  // Stripe refuses send_invoice for a customer with no email (sandbox, 21 Dec 2026, check 11): the billing email was set first
+  assertEquals(fake.objects.get(sub.customer)!.email, "owner@test.invalid");
   // a double submit: the same key changes nothing at Stripe
   const posts = fake.requests.filter((x) => x.method === "POST").length;
   const again = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0001", ...(await apc(false)) });

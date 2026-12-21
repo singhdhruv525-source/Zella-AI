@@ -62,8 +62,9 @@ export function limitLines(l) {
 function readChoice(x) {
   if (!x || typeof x !== "object" || !["now", "renewal_date"].includes(x.starts) || !Number.isSafeInteger(x.total_minor) || x.total_minor < 0) return null;
   const credit = Number.isSafeInteger(x.unused_credit_minor) && x.unused_credit_minor > 0 ? x.unused_credit_minor : 0;
+  // D-350: a credit for unused days is our estimate until Stripe's exact total for it is in (renewal_quote)
   return { starts: x.starts, startsAt: x.starts_at ?? null, creditMinor: credit, creditDays: credit && Number.isSafeInteger(x.unused_days) ? x.unused_days : 0,
-    dueAt: x.due_at ?? null, totalMinor: x.total_minor };
+    dueAt: x.due_at ?? null, totalMinor: x.total_minor, exact: credit === 0 || x.exact === true };
 }
 
 function readPlan(p) {
@@ -165,10 +166,33 @@ export function addonRows(c, tier) {
   return { paid: [...runRows, ...fromList.map((a) => ({ ...a, quantity: 1, running: false }))], included: list.filter((a) => a.included && !run.has(a.code)) };
 }
 
+// Stripe's quote for this choice (D-350): "ok", "expired" (past its valid_until: asked for again, never used, CodeAnt on
+// #934), "invalid" (another plan or interval, or not whole cents) or "none"
+export function quoteState(quote, choice, now = Date.now()) {
+  if (!quote) return "none";
+  if (!choice || quote.tier !== choice.tier || quote.interval !== choice.interval) return "invalid";
+  if (!Number.isSafeInteger(quote.total_minor) || quote.total_minor <= 0 || !Number.isSafeInteger(quote.unused_credit_minor) || quote.unused_credit_minor < 0) return "invalid";
+  const until = quote.valid_until == null ? NaN : Date.parse(quote.valid_until);
+  if (quote.valid_until != null && (!Number.isFinite(until) || until <= now)) return "expired";
+  return "ok";
+}
+
+// Stripe's quote for this choice (D-350), only while it is valid: the same plan and interval, whole cents, not run out
+export function quoteFor(quote, choice, now = Date.now()) {
+  return quoteState(quote, choice, now) === "ok" ? quote : null;
+}
+
+// D-350, CodeAnt on #934: the note on the choose step when Stripe's total moved at Pay (PRICE_CHANGED)
+export function priceChangedWords(totalMinor) {
+  return Number.isSafeInteger(totalMinor) && totalMinor > 0 ? `The total changed to ${usd(totalMinor)}. Please check it and agree again.` : null;
+}
+
 // The summary and the total the server will charge today: the plan's part as the server worked it out (its price less
 // any unused days' credit), plus each add-on chosen for the same period at its listed price (monthly times 12 on
-// yearly). Null when a figure is missing: Pay stays off, never a guessed total.
-export function summaryOf(c, choice) {
+// yearly). Null when a figure is missing: Pay stays off, never a guessed total. D-350 (owner, 21 Dec 2026, "Stripe's
+// exact total"): an upgrade renewing early takes the plan's part from Stripe's quote; without one the summary says it
+// is not exact yet (exact false) and Pay stays off.
+export function summaryOf(c, choice, quote = null) {
   const plan = c.plans.find((p) => p.tier === choice.tier);
   const planMinor = priceOf(plan, choice.interval);
   const x = plan?.choices?.[choice.interval];
@@ -180,10 +204,13 @@ export function summaryOf(c, choice) {
   // D-331: a running add-on switched off stops at the end of the period already paid for
   const stops = paid.filter((a) => a.running && !choice.addons.includes(a.code)).map((a) => ({ code: a.code, name: a.name, stopsAt: a.stopsAt }));
   const { included: nowIncluded, ending } = runningOn(c, plan.tier);
-  const totalMinor = x.totalMinor + lines.reduce((n, l) => n + l.minor, 0);
+  const q = x.exact ? null : quoteFor(quote, choice);
+  const planPart = q ? q.total_minor : x.totalMinor;
+  const totalMinor = planPart + lines.reduce((n, l) => n + l.minor, 0);
   const cur = c.plans.find((p) => p.tier === c.current.tier);
   return { plan, planMinor, lines, stops, nowIncluded, ending, totalMinor, change: changeOf(c, plan), unit: choice.interval === "yearly" ? "/yr" : "/mo",
-    starts: x.starts, startsAt: x.startsAt, dueAt: x.dueAt, creditMinor: x.creditMinor, creditDays: x.creditDays, currentName: cur?.name ?? tierLabel(c.current.tier) };
+    starts: x.starts, startsAt: x.startsAt, dueAt: x.dueAt, creditMinor: q ? q.unused_credit_minor : x.creditMinor, creditDays: q ? 0 : x.creditDays,
+    exact: x.exact || Boolean(q), currentName: cur?.name ?? tierLabel(c.current.tier) };
 }
 
 // Whether a plan is sold for an interval: the server's price and its choice for it (CodeAnt on #905)
@@ -240,3 +267,35 @@ export function renewalAsPayment(r) {
 
 // Who may do what: only the business's owner renews and pays (TEN-9, D-271); everyone else reads a short note
 export const canRenew = (role) => role === "owner";
+
+// D-350, CodeAnt on #934: the state of Stripe's exact total for the choice shown. Asking (no quote for this choice yet),
+// failed (the words to show, and the page offers Try again), or nothing to ask (exact already). A failure is only this
+// choice's: another tier or interval asks again.
+// Try again keeps the failure shown while asking again (retrying: its words and a disabled Try again stay, so focus is
+// kept on it).
+// A quote that fails the checks is a failure too (Try again shows), and one past its valid_until is asked for again
+// (CodeAnt on #934 at 5c3164300).
+export const QUOTE_INVALID_WORDS = "We couldn't get the exact total right now. You weren't charged.";
+// CodeAnt on #934 (5006536336): a quote that arrives already past its valid_until, or runs out while the page still
+// needs one, is asked for again: fetchKey changes with the expiry, so the fetch fires again even though needsQuote was
+// already true. Only one automatic ask per expiry (auto): a quote that comes back expired again is a failure with
+// Try again, never a loop and never "Getting" forever. Try again is a person's ask, so the automatic count starts over.
+export const QUOTE_EXPIRED_WORDS = "The exact total ran out before we could show it. You weren't charged.";
+export function quoteView(base, quote, key, now = Date.now()) {
+  if (!base || base.exact) return { needsQuote: false, failed: false, retrying: false, words: null, fetchKey: null, auto: 0 };
+  const retrying = quote?.for === key && quote.retrying === true;
+  if (quote?.for === key && quote.words) return { needsQuote: retrying, failed: true, retrying, words: quote.words, fetchKey: retrying ? "retry" : null, auto: 0 };
+  if (quote?.for === key && quote.quote) {
+    const [tier, interval] = String(key).split("|");
+    const state = quoteState(quote.quote, { tier, interval }, now);
+    if (state === "invalid") {
+      return { needsQuote: retrying, failed: true, retrying, words: QUOTE_INVALID_WORDS, fetchKey: retrying ? "retry" : null, auto: 0 };
+    }
+    if (state === "expired") {
+      if (retrying) return { needsQuote: true, failed: true, retrying, words: QUOTE_EXPIRED_WORDS, fetchKey: "retry", auto: 0 };
+      if ((quote.auto ?? 0) >= 1) return { needsQuote: false, failed: true, retrying: false, words: QUOTE_EXPIRED_WORDS, fetchKey: null, auto: 0 };
+      return { needsQuote: true, failed: false, retrying: false, words: null, fetchKey: `expired:${quote.quote.valid_until}`, auto: 1 };
+    }
+  }
+  return { needsQuote: true, failed: false, retrying: false, words: null, fetchKey: "first", auto: 0 };
+}

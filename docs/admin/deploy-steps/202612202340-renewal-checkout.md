@@ -15,3 +15,9 @@ actions) and the CRM screen exist.
 
 Rollback: `sql/rollback/zella_renewal_checkout_rollback.sql` (exact; refuses while a checkout is paid or waiting, or while
 the renewal stop is applied: roll that back first).
+
+**D-350 (21 Dec 2026, after the Stripe sandbox checks).** The same file now also makes `renewal_upgrade_quotes` and two
+server-only functions (`zella_renewal_upgrade_need`, `zella_renewal_quote_record`); deploy billing-api together with it
+(its new `renewal_quote` action, and the start's `QUOTE_REQUIRED` handling), or an upgrade renewing early is refused
+(`QUOTE_REQUIRED`, nothing charged). `sql/zella_autopay_consent.sql` adds `zella_billing_customer_email`: billing-api
+sets the billing email on the Stripe customer before automatic payment goes off.
