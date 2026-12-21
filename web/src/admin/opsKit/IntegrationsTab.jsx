@@ -14,6 +14,7 @@ import { useRefreshable } from "../loadState";
 import { countOf, emptyText, metric } from "../loadStatus";
 import { DataTable, ErrorNote, Metric, Muted, Panel, Pill } from "./kit.jsx";
 import { TAP, vendorWords } from "./opsWords.js";
+import { EmptyValue } from "../adminOps";
 
 const PHONE_LABELS = { new_number: "New number", forward: "Forwarding", call_forwarding: "Forwarding", existing_number: "Forwarding" };
 const LEAD_LABELS = { meta: "Meta, for Facebook and Instagram leads", website: "Website", google: "Google" };
@@ -21,7 +22,7 @@ const clock = (d) => (d ? formatInstant(d, viewerZone(), { style: "time", label:
 
 // Plain text with a small dot (owner approved 25 Nov 2026): green when connected, grey when not yet. The words say it.
 function Need({ wanted, connected, label, available = true }) {
-  if (!wanted) return <span className="tw:text-muted-foreground">None</span>;
+  if (!wanted) return <EmptyValue label="None" />;
   const dot = <span aria-hidden="true" className={`tw:inline-block tw:size-2 tw:shrink-0 tw:rounded-full ${available && connected ? "tw:bg-[var(--zella-success)]" : "tw:bg-muted-foreground"}`} />;
   return (
     <span className="tw:flex tw:items-center tw:gap-1.5" data-need={!available ? "not_available" : connected ? "connected" : "not_connected"}>
@@ -76,8 +77,8 @@ export default function IntegrationsTab({ onOpenBusiness }) {
             ["Voice", (r) => <><Need available={available} wanted={r.voice.wanted} connected={r.voice.connected} label="Linked to the voice provider" />
               {available && r.voice.connected && <div className="tw:text-xs tw:text-muted-foreground">{r.voice.answering ? "Answering" : "No call answered in 7 days"}</div>}</>],
             ["Calendar", (r) => <Need available={available} wanted={r.calendar.wanted} connected={r.calendar.connected} label={r.calendar.wanted === "google" ? "Google Calendar" : "Outlook or Microsoft Calendar"} />],
-            ["Email", (r) => (r.email?.wanted ? <span>{r.email.wanted === "gmail" ? "Gmail" : "Outlook email"}<span className="tw:text-muted-foreground">, {NOT_TRACKED.toLowerCase()}</span></span> : <span className="tw:text-muted-foreground">None</span>)],
-            ["Lead sources", (r) => (r.leads.wanted.length ? <div className="tw:flex tw:flex-col tw:gap-1">{r.leads.wanted.map((l) => <Need key={l} available={available} wanted connected={r.leads.connected.includes(l)} label={LEAD_LABELS[l] ?? humanize(l)} />)}</div> : <span className="tw:text-muted-foreground">None</span>)],
+            ["Email", (r) => (r.email?.wanted ? <span>{r.email.wanted === "gmail" ? "Gmail" : "Outlook email"}<span className="tw:text-muted-foreground">, {NOT_TRACKED.toLowerCase()}</span></span> : <EmptyValue label="None" />)],
+            ["Lead sources", (r) => (r.leads.wanted.length ? <div className="tw:flex tw:flex-col tw:gap-1">{r.leads.wanted.map((l) => <Need key={l} available={available} wanted connected={r.leads.connected.includes(l)} label={LEAD_LABELS[l] ?? humanize(l)} />)}</div> : <EmptyValue label="None" />)],
           ]} />
       </Panel>
 
@@ -89,10 +90,10 @@ export default function IntegrationsTab({ onOpenBusiness }) {
             ["Provider", (c) => vendorWords(c.provider)],
             ["Kind", (c) => humanize(c.integration_type)],
             ["Status", (c) => <Pill tone={c.status === "active" ? "success" : c.status === "error" ? "danger" : "neutral"}>{humanize(c.status)}</Pill>],
-            ["Last sync", (c) => formatDateTime(c.last_synced_at) || <span className="tw:text-muted-foreground">Never</span>],
+            ["Last sync", (c) => (c.last_synced_at ? formatDateTime(c.last_synced_at) : <span className="tw:text-muted-foreground">Never</span>)],
             ["Problem", (c) => (c.error_message
               ? <details data-engineer><summary className={`${TAP} tw:flex tw:cursor-pointer tw:items-center`}>A problem was reported</summary><p className="tw:m-0 tw:text-xs tw:text-muted-foreground">For the engineer: {c.error_message}</p></details>
-              : <span className="tw:text-muted-foreground">None</span>)],
+              : <EmptyValue label="None" />)],
           ]} />
       </Panel>
     </div>
