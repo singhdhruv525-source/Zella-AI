@@ -4,9 +4,12 @@
 // ever reaches api.stripe.com. The key comes from STRIPE_SECRET_KEY in the edge secrets and is never logged.
 // Amounts stay integer cents; nothing here divides or multiplies money.
 
-// Pinned on purpose; changing it is a reviewed change, proven in the sandbox first (§16, §16.8).
-// Confirm in the Stripe sandbox: the version name, and that the webhook endpoints are pinned to the same one.
-export const STRIPE_API_VERSION = "2025-09-30.clover";
+// Pinned on purpose; changing it is a reviewed change, proven in the sandbox first (§16, §16.8). The live webhook
+// destination is pinned to the same version (owner, 21 Dec 2026: Stripe's dashboard offered only 2026-02-25.clover).
+// Clover's monthly releases after 2025-09-30.clover are additive only (docs.stripe.com/changelog/clover), so moving
+// from 2025-09-30.clover changed no field we read. The next major (2026-03-25.dahlia) renames ui_mode custom to
+// elements: don't move past Clover without that change.
+export const STRIPE_API_VERSION = "2026-02-25.clover";
 export const STRIPE_DEFAULT_BASE = "https://api.stripe.com";
 
 type Json = Record<string, unknown>;

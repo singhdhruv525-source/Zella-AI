@@ -28,6 +28,12 @@ Deno.test("live mode comes from the key prefix only", () => {
   assertEquals(keyIsLive("whatever"), false);
 });
 
+Deno.test("the pinned version is the live webhook destination's version (2026-02-25.clover)", () => {
+  // Stripe's dashboard creates the live destination only on 2026-02-25.clover; Clover's monthly releases after
+  // 2025-09-30.clover are additive only (docs.stripe.com/changelog/clover), so requests and events share it
+  assertEquals(STRIPE_API_VERSION, "2026-02-25.clover");
+});
+
 Deno.test("every POST needs an idempotency key; headers pin the version", async () => {
   let seen: Headers | null = null;
   const c = stripeClient({ secretKey: "sk_test_unit", baseUrl: "http://127.0.0.1:1", fetchImpl: ((_u: string, i: RequestInit) => { seen = new Headers(i.headers); return Promise.resolve(Response.json({ id: "cus_1" })); }) as typeof fetch });
@@ -116,6 +122,9 @@ Deno.test("against the local fake: idempotent replay, conflict, checkout events,
     assertEquals(big.code, "amount_too_large");
     assertEquals((await c.post("/v1/refunds", { payment_intent: pi, amount: 29900 }, "refund:r2")).status, "succeeded");
     assert(fake.requests.every((r) => r.version === STRIPE_API_VERSION));
+    // the live webhook destination is pinned to the same version as our requests (owner, 21 Dec 2026): events and
+    // responses share one shape
+    assert(fake.events.every((e) => e.api_version === STRIPE_API_VERSION));
     const live = stripeClient({ secretKey: "sk_live_never_used_here", baseUrl: fake.url });
     assertEquals((await assertRejects(() => live.get(`/v1/customers/${cus.id}`), StripeError)).status, 401);   // the fake refuses live keys
   } finally { await fake.stop(); }

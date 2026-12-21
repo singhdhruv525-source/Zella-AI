@@ -305,7 +305,7 @@ card illustration, a Payment details panel with Stripe's own card fields and bil
 the owner's Zella Voice look. Only the place and the shape of the form changed; the money path above did not:
 
 - **The session body** (stored in the outbox with key `checkout:<id>`, §8.1) asks for `ui_mode: "custom"` (a Checkout
-  Session for Stripe Elements in our own page, on the pinned `2025-09-30.clover`) and a `return_url` back to the Pay
+  Session for Stripe Elements in our own page, on the pinned `2026-02-25.clover`) and a `return_url` back to the Pay
   step, instead of `success_url` and `cancel_url`. Metadata carries the business, the checkout and the plan version;
   `client_reference_id` is our checkout id. One open checkout per business, as before: a double click, a retry, a
   second tab or a reload gets the same session. (An earlier draft of this branch used `ui_mode: "embedded"`, Stripe's
@@ -1909,7 +1909,13 @@ and keeps everything listed as "already follows".
 
 Checked against Stripe's documentation on **13 Nov 2026** (pages in §16.9). Nothing here was tested against Stripe yet:
 every flow is proven in a **sandbox** before it ships (§16.8). Amounts are integer cents in `usd`. The API version is
-pinned in the request header and changed only on purpose.
+pinned in the request header and changed only on purpose: **`2026-02-25.clover`** since 21 Dec 2026 (it was
+`2025-09-30.clover`). The owner created the live webhook destination in Stripe's dashboard, which offered only
+`2026-02-25.clover`, and Stripe renders event payloads in the destination's version, so the request pin moved to match
+it. Clover's monthly releases after `2025-09-30.clover` (2025-10-29, 2025-11-17, 2025-12-15, 2026-01-28, 2026-02-25)
+are additive only ([Clover changelog](https://docs.stripe.com/changelog/clover)): no field we read changed. The next major,
+`2026-03-25.dahlia`, renames `ui_mode` `custom` to `elements` ([changelog](https://docs.stripe.com/changelog/dahlia/2026-03-25/updates-available-checkout-session-ui-modes)),
+so the pin stays on Clover until that change is made.
 
 ### 16.1 Which Stripe product does what
 
@@ -2018,7 +2024,7 @@ yet is kept and applied when its parent arrives, fetching the object from the AP
 | Payment methods | cards, from any country (owner, 27 Nov 2026) | prices in USD; no card country restriction; Stripe's international card and conversion fees apply (§6.1, to confirm) |
 | Radar rules | **owner action**: review | no rule should block or review cards by country, to match the any country decision |
 | Checkout branding (Settings, Branding) | not needed for card entry since `ui_mode: custom`: the card fields take a style object and the Address Element takes the Appearance API, both from the current look's tokens, so Stripe's fields follow each person's Zella Voice look | the account's branding still applies to Stripe's hosted pages (Customer Portal, hosted invoice page) |
-| Separate sandbox and live webhook endpoints | sandbox → staging, live → production; each endpoint pinned to the same API version as our requests | a sandbox event can never grant in live (§6.0a: `livemode` and account checked); payload shapes stay what we tested |
+| Separate sandbox and live webhook endpoints | sandbox → staging, live → production; each endpoint pinned to the same API version as our requests (`2026-02-25.clover`; the live destination exists since 21 Dec 2026, created by the owner) | a sandbox event can never grant in live (§6.0a: `livemode` and account checked); payload shapes stay what we tested |
 
 ### 16.7 The owner's account checklist (needs the owner; nothing here is done by Claude)
 
@@ -2088,6 +2094,10 @@ automatically that wasn't before, the code refuses rather than guesses). The own
    flags each such business for the owner (alert `onboarding_unpaid_before_live`) and changes no access.
 
 ### 16.8 Sandbox proofs before each flow ships
+
+- **Version check (21 Dec 2026):** with the pin at `2026-02-25.clover`, run the sandbox proofs once with a sandbox
+  webhook destination also on `2026-02-25.clover`, and confirm one live `invoice.paid` reaches `billing_events` with
+  `api_version` `2026-02-25.clover`. The live destination as created on 21 Dec 2026 lacks `refund.updated` (§16.5): add it.
 
 **None of these flows or tests exist yet**; they are built in step 4, which needs the owner's approval. Each flow
 ships only with database tests in the isolated test database for its state rules **and** the sandbox proof below.
