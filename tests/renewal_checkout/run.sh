@@ -203,7 +203,26 @@ q "update public.renewal_checkouts set period_start = period_start - interval '2
 OX=$(q "select id from public.billing_outbox where local_id = '$CX'")
 q "update public.billing_outbox set stripe_id = 'pi_resumeX', response = '{\"id\":\"pi_resumeX\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OX';
    select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$OX'" > /dev/null
-[ "$(q "select public.zella_payment_stop('$X') ->> 'stopped'")" = true ] && [ "$(pay "$E3" pi_resumeX 23900 cus_renew5 "$CX")" = applied ] \
+# CodeAnt on #894 (second pass): the resume is paid 3 days after it was started (the owner came back to the same
+# PaymentIntent without starting again): the whole period still runs from the payment, never from the start
+q "update public.renewal_checkouts set period_start = period_start - interval '3 days', period_end = period_end - interval '3 days' where id = '$CX'" > /dev/null
+STOPPED_X=$(q "select public.zella_payment_stop('$X') ->> 'stopped'")
+# CodeAnt on #894 (second pass): one lock order, the subscription before the checkout, as the start takes them, so a
+# start and a payment at once never deadlock. With the subscription held by another session, the payment waits for it
+# and holds nothing else yet: the checkout is still free
+LOCK1=$(mktemp); PAY1=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.subscriptions where business_id = '$X' for update" -c "select pg_sleep(3)" -c "commit" > "$LOCK1" 2>&1 ) &
+HOLD=$!; sleep 1
+( pay "$E3" pi_resumeX 23900 cus_renew5 "$CX" > "$PAY1" 2>&1 ) &
+PAYING=$!; sleep 1
+FREE=$("${P[@]}" -c "begin" -c "select 'free' from public.renewal_checkouts where id = '$CX' for update nowait" -c "rollback" 2>&1 | grep -c '^free$')
+wait $HOLD; wait $PAYING
+[ "$FREE" = 1 ] && [ "$(cat "$PAY1")" = applied ] && ok "a payment waits for the subscription before it locks the checkout (one lock order with the start)" \
+  || bad "lock order: checkout free=$FREE pay=$(cat "$PAY1")"
+rm -f "$LOCK1" "$PAY1"
+[ "$(q "select current_period_start > now() - interval '1 minute' and current_period_end = current_period_start + interval '1 month' from public.subscriptions where business_id = '$X'")|$(q "select period_start > now() - interval '1 minute' from public.renewal_checkouts where id = '$CX'")" = "t|t" ] \
+  && ok "a resume paid later: its whole period runs from the payment, and the checkout records it" || bad "resume period: $(q "select current_period_start || ' ' || current_period_end from public.subscriptions where business_id = '$X'")"
+[ "$STOPPED_X" = true ] \
   && [ "$(q "select status || '|' || (past_due_since is null) from public.subscriptions where business_id = '$X'")|$(q "select public.zella_payment_stop('$X') ->> 'stopped'")" = "active|true|false" ] \
   && ok "resume: paying ends the stop at once" || bad "resume: $(q "select status from public.subscriptions where business_id = '$X'") $(q "select public.zella_payment_stop('$X') ->> 'stopped'")"
 # a card decline

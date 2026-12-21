@@ -15,9 +15,10 @@
 --      unchanged: it stops only when the charge fails (past_due, D-142). When Stripe later marks that unrenewed period
 --      past due (past_due or paused_nonpayment), it is the same stop: reason renewal_unpaid, since the renewal moment, so
 --      no second notice says a payment failed (NN-11). Past due inside the period, or cancelling at period end, stays
---      past_due (CodeAnt on #691); a still-unpaid grace_period subscription is the past_due stop, as in R12a, and so,
---      like past_due, keeps renewal_unpaid when it follows an unrenewed period (the old daily job's step 7 days after
---      past_due: the same stop, its reason and start unchanged, never a second notice; CodeAnt on #891).
+--      past_due (CodeAnt on #691; also once the period end passes: past due before the renewal moment is never
+--      reclassified, CodeAnt on #891); a still-unpaid grace_period subscription is the past_due stop, as in R12a, and
+--      so, like past_due, keeps renewal_unpaid when it follows an unrenewed period (the old daily job's step 7 days
+--      after past_due: the same stop, its reason and start unchanged, never a second notice; CodeAnt on #891).
 --      Automatic payment turned back ON after the renewal moment never lifts it (D-153): only completing the renewal
 --      ends it. Read from the owner's audited change (billing.autopay_changed, on, at or after current_period_end;
 --      zella_owner_autopay_set is the only path that turns it on). Turned on before the renewal moment it is the charge
@@ -64,8 +65,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text; a_txt text; a_md5 text; v_have boolean;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "a70fc547af33997f370bab1c0b14abc4"],
-    "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "0cf8969129f0ad4877554f10f1918c03"],
+    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "111f117d6e3234b8a24e717a730b7efc"],
+    "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "ed2d075206a9c46faa875a6495781c72"],
     "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';
 begin
@@ -151,8 +152,9 @@ begin
   if s.status in ('past_due', 'paused_nonpayment', 'grace_period') then
     v_reason := case when s.status = 'grace_period' then 'past_due' else s.status end; v_since := coalesce(s.past_due_since, s.status_changed_at);
     -- Stripe marking that unrenewed period past due later is the same stop, so it keeps its reason and start (never a
-    -- second, "payment failed" notice, NN-11)
-    if v_renewal then v_reason := 'renewal_unpaid'; v_since := s.current_period_end; end if;
+    -- second, "payment failed" notice, NN-11). Only when it went past due at or after the renewal moment: past due
+    -- inside the period stays that past_due stop, its reason and start unchanged (CodeAnt on #891)
+    if v_renewal and (v_since is null or v_since >= s.current_period_end) then v_reason := 'renewal_unpaid'; v_since := s.current_period_end; end if;
   elsif v_renewal and s.status in ('active', 'renewal_due') and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false) then
     v_reason := 'renewal_unpaid'; v_since := s.current_period_end;
   end if;
@@ -188,6 +190,8 @@ begin
                                                       and exists (select 1 from public.audit_logs a where a.entity_type = 'subscription' and a.entity_id = s.id
                                                                     and a.business_id = s.business_id and a.action = 'billing.autopay_changed'
                                                                     and coalesce((a.new_data ->> 'autopay')::boolean, false) and a.created_at >= s.current_period_end)))
+                                             -- as the check: only past due at or after the renewal moment is the unpaid renewal (CodeAnt on #891)
+                                             and (coalesce(s.past_due_since, s.status_changed_at) is null or coalesce(s.past_due_since, s.status_changed_at) >= s.current_period_end)
                                         then s.current_period_end else coalesce(s.past_due_since, s.status_changed_at) end as since
                from public.subscriptions s
               where s.status in ('past_due', 'paused_nonpayment', 'grace_period')   -- grace_period: still unpaid

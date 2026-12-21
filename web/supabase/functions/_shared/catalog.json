@@ -395,6 +395,7 @@
     "platform.spam_policy_updated": "Updated spam policy",
     "platform.spam_rule_added": "Added spam rule",
     "platform.spam_rule_removed": "Removed spam rule",
+    "platform.test_line_recorded": "Recorded Zella Voice's setup test line",
     "platform_admin_granted": "Platform admin granted",
     "platform_admin_reactivated": "Platform admin reactivated",
     "platform_admin_removed": "Platform admin removed",

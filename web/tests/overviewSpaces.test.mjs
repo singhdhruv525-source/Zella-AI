@@ -93,7 +93,7 @@ test("review fixes: unsaved colors are guarded like the rest of the industry for
 // the same read (zella_admin_setup_resume) and the same words (nextStepNote, savedResume)
 test("Overview: each setup in progress names the step the wizard opens, as the Setups page does", async () => {
   const { resumeFor, nextStepNote } = await import("../src/businessList.js");
-  const answer = { id: "a", status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: false };
+  const answer = { id: "a", status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: true };
   const read = { key: "a,b", byId: { a: answer }, failed: false };
   assert.equal(resumeFor(read, "a,b", "a"), answer);
   assert.equal(resumeFor(read, "a,b", "b"), "failed", "answered without this draft: not available, never guessed");

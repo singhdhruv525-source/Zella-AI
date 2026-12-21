@@ -97,3 +97,24 @@ Deno.test("past the page limit the answer says it is incomplete", async () => {
   assertEquals(out.complete, false);
   assertEquals(out.workflows.length, 10);
 });
+
+// CodeAnt on #862 (4992483253): one workflow's run history that can't be read never makes a reachable n8n unhealthy;
+// that workflow's last run reads "unread", and the whole check has its own deadline
+Deno.test("a workflow whose last run can't be read is said as unread; n8n stays healthy", async () => {
+  const base = stubN8n();
+  const f: FetchLike = async (url, init) => url.includes("workflowId=1") ? new Response("{}", { status: 500 }) : base(url, init);
+  const s = await n8nStatus(full, f) as Record<string, any>;
+  assertEquals(s.ok, true);
+  const w1 = s.workflows.find((w: Record<string, any>) => w.id === "1");
+  assertEquals(w1.lastExecution, { status: "unread", startedAt: null, stoppedAt: null });
+  assertEquals(s.workflows.find((w: Record<string, any>) => w.id === "2").lastExecution, null);
+});
+
+Deno.test("past the check's deadline the remaining run histories are not read, and the list says it isn't complete", async () => {
+  const calls: { url: string; key: string | null }[] = [];
+  const s = await n8nStatus(full, stubN8n(200, calls), { deadlineMs: 0 }) as Record<string, any>;
+  assertEquals(s.ok, true);
+  assertEquals(s.complete, false);
+  assert(s.workflows.every((w: Record<string, any>) => w.lastExecution?.status === "unread"));
+  assertEquals(calls.filter((c) => c.url.includes("/executions")).length, 0);
+});

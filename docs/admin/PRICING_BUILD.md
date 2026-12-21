@@ -174,7 +174,12 @@ Request: `{ action: "pricing_catalog" }`. Answer:
 
 - Plans are in order Core, Nova, Apex, Custom. `yearly` is `null` for Custom (quoted). Custom shows no price at all
   (owner, 20 Dec 2026, D-318): only "For enterprise needs, contact Zella Voice"; a business already on Custom sees its own
-  agreed price. The catalogue's Custom figures are not a floor (`sql/zella_custom_no_minimum.sql`).
+  agreed price. The catalogue's Custom row still stores `monthly_price_cents` 249900 and a setup fee, because the column
+  must hold a positive price (`pricing_plans`, not null, above 0); `zella_admin_pricing_catalog` returns them, but they are
+  never shown (the admin price list, plan cards and chips read `priced_per_business` and say "Agreed per business"; the
+  owner's plan cards show Custom with no price, only Talk to Zella Voice) and never charged or used as a floor: a Custom
+  business pays its own `business_plans` price (`zella_renewal_price`, the renewal checkout), and plan checks have no
+  Custom minimum (`sql/zella_custom_no_minimum.sql`, CodeAnt on #896).
 - `limits`: a number, or the word `"unlimited"`. A key that is missing is **not stated** for that plan: show nothing or
   "Set in the contract" (Custom), never 0. `default_spend_cap_cents` is cents. `recording_retention_days` is what the
   plan promises; recording itself is switched off until counsel reviews it (P4): say so next to it.

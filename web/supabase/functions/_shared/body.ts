@@ -9,7 +9,8 @@ export async function readBodyLimited(req: Request, max: number, ms?: number): P
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  let timer: number | undefined, timedOut = false;
+  // setTimeout's own return type: a number in Deno's types, a Timeout object in Node's, so both type-check
+  let timer: ReturnType<typeof setTimeout> | undefined, timedOut = false;
   const late = ms === undefined ? null : new Promise<never>((_, reject) => {
     timer = setTimeout(() => { timedOut = true; reject(new Error("body_timeout")); reader.cancel().catch(() => {}); }, ms);
   });

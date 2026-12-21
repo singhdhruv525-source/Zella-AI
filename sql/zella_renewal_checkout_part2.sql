@@ -6,7 +6,7 @@
 --      the browser gets anything: its business, status, amount, PaymentIntent and the business's Stripe customer.
 --   3. zella_owner_renewal_checkout_status(business, checkout) (the business's active owner only): pending, paid or
 --      failed, the period paid for and the amount, for the page to poll; paid only once Stripe's payment was applied.
---   4. The pg_cron job zella_renewal_link (every hour at 17 minutes past), running zella_renewal_link_due(50), created
+--   4. The pg_cron job zella_renewal_link (every hour at 17 minutes past), running zella_renewal_link_due(50), always left
 --      SWITCHED OFF: switching it on is its own owner approval, together with the renewal stop. An existing job of that
 --      name is never changed.
 -- Needs sql/zella_renewal_checkout.sql (pending, before this). Read committed only, under the zella_schema_change and
@@ -57,19 +57,25 @@ grant execute on function public.zella_billing_renewal_next_command(uuid), publi
 grant execute on function public.zella_owner_renewal_checkout_status(uuid,uuid) to authenticated;
 grant execute on function public.zella_renewal_link_due(integer) to service_role;
 
--- 4. the renewal link's job, created switched off; an existing job (the owner's choice) is never changed
+-- 4. the renewal link's job, always left switched off by this file (CodeAnt on #896; switching it on is its own owner
+-- approval, the live switch rule): created off, or set off again when this file runs over its own job. A job of that
+-- name running something else is not this file's: the file refuses (JOB_NAME_TAKEN) and changes nothing, so the
+-- rollback stays exact
 do $$
-declare v_id bigint;
+declare v_id bigint; v_cmd text;
 begin
   if to_regnamespace('cron') is not null then
-    execute $q$select jobid from cron.job where jobname = 'zella_renewal_link'$q$ into v_id;
+    execute $q$select jobid, command from cron.job where jobname = 'zella_renewal_link'$q$ into v_id, v_cmd;
+    if v_id is not null and v_cmd is distinct from 'select public.zella_renewal_link_due(50)' then
+      raise exception 'JOB_NAME_TAKEN: a cron job named zella_renewal_link runs something else; nothing was applied';
+    end if;
     if v_id is null then
       v_id := cron.schedule('zella_renewal_link', '17 * * * *', 'select public.zella_renewal_link_due(50)');
-      if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
-        perform cron.alter_job(job_id := v_id, active := false);
-      else
-        execute 'update cron.job set active = false where jobid = $1' using v_id;
-      end if;
+    end if;
+    if to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') is not null then
+      perform cron.alter_job(job_id := v_id, active := false);
+    else
+      execute 'update cron.job set active = false where jobid = $1' using v_id;
     end if;
   end if;
 end $$;

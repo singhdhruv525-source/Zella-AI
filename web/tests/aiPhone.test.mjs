@@ -1,5 +1,5 @@
 // The AI and phone admin area (owner decisions AP1 to AP12, AA1 to AA16, MA1; approved mock-up 2 Dec 2026): the pure
-// rules behind its seven views. Every fact comes from the server's answer; these only turn it into words, tones and
+// rules behind its six views. Every fact comes from the server's answer; these only turn it into words, tones and
 // the action a person can ask for (the database decides again). src/admin/aiPhone.js.
 //   cd web && node --test tests/aiPhone.test.mjs
 import test from "node:test";
@@ -17,9 +17,9 @@ const NOW = Date.parse("2026-12-02T15:10:00Z");
 const BANNED = /[–—·]|\be\.g\.|!|\bZella\b(?! Voice)/;
 const words = (v) => JSON.stringify(v);
 
-test("seven views in one row, in job order, with their own addresses", () => {
-  assert.deepEqual(VIEWS.map(([k]) => k), ["today", "numbers", "receptionists", "calls", "quality", "providers", "switches"]);
-  assert.deepEqual(VIEWS.map(([, l]) => l), ["Today", "Numbers", "Receptionists", "Calls", "Quality", "Providers", "Switches"]);
+test("six views in one row, in job order, with their own addresses (Providers moved to its own page, 16 Dec 2026)", () => {
+  assert.deepEqual(VIEWS.map(([k]) => k), ["today", "numbers", "receptionists", "calls", "quality", "switches"]);
+  assert.deepEqual(VIEWS.map(([, l]) => l), ["Today", "Numbers", "Receptionists", "Calls", "Quality", "Switches"]);
   assert.equal(viewOf(undefined), "today");
   assert.equal(viewOf("calls"), "calls");
   assert.equal(viewOf("constructor"), "today");
@@ -34,7 +34,9 @@ test("old addresses open the view that has them now (AP1)", () => {
   assert.equal(legacyTarget("/voice/numbers"), "/ai-phone/numbers");
   assert.equal(legacyTarget("/voice/calls"), "/ai-phone/calls");
   assert.equal(legacyTarget("/voice/routing"), "/ai-phone/receptionists");
-  assert.equal(legacyTarget("/voice/providers"), "/ai-phone/providers");
+  assert.equal(legacyTarget("/voice/providers"), "/providers/vapi");
+  // the old AI and phone Providers view moved to the Providers page (owner, 16 Dec 2026): saved links open Vapi's page
+  assert.equal(legacyTarget("/ai-phone/providers"), "/providers/vapi");
   assert.equal(legacyTarget("/voice/anything"), "/ai-phone");
   assert.equal(legacyTarget("/businesses"), null);
   assert.equal(legacyTarget("/voicemail"), null);
