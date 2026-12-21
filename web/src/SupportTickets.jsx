@@ -28,7 +28,9 @@ const EMPTY_TICKET = { businessId: "", subject: "", description: "", category: "
 const FILTERS = [["active", "Open and in progress"], ["overdue", "Waiting too long"], ...STATUSES, ["all", "All"]];
 
 // refreshRef: given the page's refresh (a promise that settles when the read has finished), for pull to refresh
-export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, statusReset }) {
+// startTicket: { key, businessId, subject, description } opens a new ticket filled in (Live chat's "Create ticket from
+// this chat", D-342); a new key opens it again
+export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, statusReset, startTicket }) {
   // On a phone the list is rows you can swipe (approved 25 Nov 2026, P19 and P20): Assign to yourself or Resolve, shown
   // at once with Undo, and only sent once the Undo window has passed (navigation/phoneHelpers.js deferChange).
   const ui = usePhoneUi();
@@ -223,6 +225,12 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
 
   const hours = supportHoursText(data?.supportHours, formatTimeZone(data?.supportHours?.timezone));
   const startNew = () => { setCreating(true); selectTicket(null); };
+  useEffect(() => {
+    if (!startTicket?.key) return;
+    setDraft({ ...EMPTY_TICKET, businessId: startTicket.businessId ?? "", subject: startTicket.subject ?? "", description: startTicket.description ?? "" });
+    setCreating(true);
+    setSelectedId(null);
+  }, [startTicket?.key]);   // eslint-disable-line react-hooks/exhaustive-deps
   const ageLine = (t) => [t.business_name, t.category ? categoryText(t.category) : "", timeAgo(t.created_at)].filter(Boolean).join(". ");
   const emptyText = overdueUnknown ? "Waiting too long starts once reply times are recorded." : statusFilter === "active" && !category ? "No open tickets." : "No tickets here.";
 

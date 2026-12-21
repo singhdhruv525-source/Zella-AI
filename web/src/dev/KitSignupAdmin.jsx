@@ -108,12 +108,13 @@ function IdCard() {
 // The AI model the business gets (owner, 21 Dec 2026): the Zella Voice owner chooses it when approving, from the same
 // approved list the Create Business wizard uses, labelled the same way (business/aiModel.js modelRows). Production's list
 // (read only, 21 Dec 2026) has one voice model, the platform default; the last row is an example of a model whose test
-// calls haven't run yet (it can't be chosen). Labels only here: the build reads the list from the server.
-const DEFAULT_MODEL = "Claude Sonnet 5 by Anthropic";
+// calls haven't run yet (it can't be chosen). Labels only here, with no model names (the rule for code and docs): the
+// build reads the list and its names from the server.
+const DEFAULT_MODEL = "the approved voice model";
 const MODEL_ROWS = [
   { value: "", label: `Platform default (${DEFAULT_MODEL})`, badge: "Default", selectable: true },
-  { value: "sonnet", label: DEFAULT_MODEL, badge: "Passed Dec 12, 2026", selectable: true },
-  { value: "example", label: "Claude Opus 5 by Anthropic", badge: "Test calls not run yet", selectable: false },
+  { value: "approved", label: "The approved voice model", badge: "Passed Dec 12, 2026", selectable: true },
+  { value: "example", label: "Another model from the approved list", badge: "Test calls not run yet", selectable: false },
 ];
 const MODEL_PICKED = MODEL_ROWS[0];
 

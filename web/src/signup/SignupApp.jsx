@@ -10,6 +10,7 @@ import { supabase } from "../supabase";
 import { changesGo, decidePage, pathOf, signupError, stepFromPath } from "./signupModel";
 import { loadCatalog, signupAvailable, signupStatus } from "./signupApi";
 import { SignupMessage, TalkLink, TAP } from "./SignupFrame";
+import HelpChat from "./HelpChat";
 import { SignupWelcome } from "./SignupWelcome";
 import { SignupAccount } from "./SignupAccount";
 import { SignupConsent, SignupBusiness, SignupVoice } from "./SignupSteps";
@@ -114,7 +115,13 @@ export default function SignupApp() {
   const props = { status, refresh, go, catalog, session };
   // Zella Voice asked for changes (sql/zella_signup_approval.sql): a reopened step returns to the checklist when saved
   const stepProps = { ...props, go: changesGo(go, status?.application?.status === "changes_requested") };
-  switch (decision.page) {
+  const page = signupPage(decision.page, { props, stepProps, go });
+  // Zella Voice Help on every step once signed in (D-341); it shows nothing while support_chat_live is off
+  return session && decision.page !== "welcome" ? <>{page}<HelpChat step={decision.page} go={go} /></> : page;
+}
+
+function signupPage(name, { props, stepProps, go }) {
+  switch (name) {
     case "welcome": return <SignupWelcome go={go} />;
     case "account": return <SignupAccount {...props} />;
     case "consent": return <SignupConsent {...stepProps} />;

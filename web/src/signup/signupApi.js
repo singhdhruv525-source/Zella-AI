@@ -2,9 +2,11 @@
 // (signed in only; each checks the caller and works only on their own application) and the signup-check function
 // (is sign-up open, does an email have an account, and the voices, consent text, industries and price list).
 import { supabase } from "../supabase";
+import { reportRequest } from "./helpChat";
 
 const rpc = async (fn, args = {}) => {
   const { data, error } = await supabase.rpc(fn, args);
+  reportRequest(fn, !error);   // the same request failing 3 times in a row calls the team in Zella Voice Help (D-341)
   if (error) throw new Error(error.message || "request failed");
   return data;
 };
@@ -59,6 +61,7 @@ export async function signUpWith(provider) {
 // refuses PRICE_CHANGED with its new quote when they differ); at Pay, the sha256 of the approved words it showed.
 async function billing(action, payload) {
   const { data, error } = await supabase.functions.invoke("billing-api", { body: { action, ...payload } });
+  reportRequest(`billing-api:${action}`, !error);
   if (error) {
     let body = null;
     try { body = await error.context?.json(); } catch { body = null; }
@@ -87,6 +90,7 @@ export const submitSignup = () => rpc("zella_signup_submit");
 // application instead of an owner's membership), a one time upload link into the private bucket, then the confirm.
 async function onboarding(action, payload) {
   const { data, error } = await supabase.functions.invoke("owner-onboarding", { body: { action, signup: true, ...payload } });
+  reportRequest(`owner-onboarding:${action}`, !error);
   if (error) {
     let body = null;
     try { body = await error.context?.json(); } catch { body = null; }
