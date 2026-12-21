@@ -45,11 +45,12 @@ O=cb000000-0000-0000-0000-000000000001; ST=cb000000-0000-0000-0000-000000000002
 R=cb000000-0000-0000-0000-0000000000a1; N=cb000000-0000-0000-0000-0000000000a2; W=cb000000-0000-0000-0000-0000000000a3
 E=cb000000-0000-0000-0000-0000000000a8; D=cb000000-0000-0000-0000-0000000000a9; G=cb000000-0000-0000-0000-0000000000b0
 K=cb000000-0000-0000-0000-0000000000a4; X=cb000000-0000-0000-0000-0000000000a5; Y=cb000000-0000-0000-0000-0000000000a6; Z=cb000000-0000-0000-0000-0000000000a7
+C=cb000000-0000-0000-0000-0000000000b2; CC=cb000000-0000-0000-0000-0000000000b3   # Custom monthly, 3 days left, renew with add-ons (CodeAnt on #897)
 S=cb000000-0000-0000-0000-0000000000b1   # S renews early (Core monthly, 4 days left): two starts at once (CodeAnt on #894)
 q "insert into auth.users (id, email, invited_at) values ('$O', 'renewal-owner@test.invalid', now()), ('$ST', 'renewal-staff@test.invalid', now());
    insert into public.platform_settings (key, value) values ('payments_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb;" > /dev/null || { bad "fixtures"; finish; exit 1; }
 i=0
-for b in $R $N $W $K $X $Y $Z $E $D $S $G; do i=$((i + 1))
+for b in $R $N $W $K $X $Y $Z $E $D $S $C $CC $G; do i=$((i + 1))
   q "insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
        ('$b', 'Renewal Test $i', (select id from public.industries where slug = 'beauty-salon'), 'active', '+151255503$(printf %02d $i)', 'America/Chicago');
      insert into public.business_members (business_id, user_id, role, status) values ('$b', '$O', 'owner', 'active'), ('$b', '$ST', 'staff', 'active');
@@ -67,6 +68,8 @@ sub $R active send_invoice '5 days' monthly nova
 sub $N active send_invoice '20 days' monthly nova
 sub $W active charge_automatically '5 days' monthly nova
 sub $K active send_invoice '3 days' monthly custom
+sub $C active send_invoice '3 days' monthly custom
+sub $CC active send_invoice '3 days' monthly custom
 sub $X past_due charge_automatically '10 days' monthly core
 sub $Y past_due charge_automatically '10 days' monthly core
 sub $Z active send_invoice '-1 day' monthly nova
@@ -140,16 +143,16 @@ SQL1="set role authenticated; select set_config('request.jwt.claims', json_build
 RACE=$!; sleep 1
 SECOND=$("${P[@]}" -c "$SQL1" -c "select 'second:' || (public.zella_owner_renewal_checkout_start('$S', 'core', 'monthly', '[]'::jsonb, 'key-race-0001', '$HS') ->> 'checkout_id')" 2>&1)
 wait $RACE
-C1=$(sed -n 's/^ *first:\(.*\)$/\1/p' "$RACE1"); C2=$(sed -n 's/^ *second:\(.*\)$/\1/p' <<< "$SECOND")
-[ -n "$C1" ] && [ "$C1" = "$C2" ] && [ "$(q "select count(*) from public.renewal_checkouts where business_id = '$S'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_payment' and business_id = '$S'")" = "1|1" ] \
-  && ok "two starts at once with the same key: the second answers the first's checkout, one payment" || bad "same key race: first=$C1 second=$(grep -m1 ERROR <<< "$SECOND")"
+RC1=$(sed -n 's/^ *first:\(.*\)$/\1/p' "$RACE1"); RC2=$(sed -n 's/^ *second:\(.*\)$/\1/p' <<< "$SECOND")
+[ -n "$RC1" ] && [ "$RC1" = "$RC2" ] && [ "$(q "select count(*) from public.renewal_checkouts where business_id = '$S'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_payment' and business_id = '$S'")" = "1|1" ] \
+  && ok "two starts at once with the same key: the second answers the first's checkout, one payment" || bad "same key race: first=$RC1 second=$(grep -m1 ERROR <<< "$SECOND")"
 rm -f "$RACE1"
 # a waiting checkout for another amount (the price changed since) still refuses a new one: it is never replaced blind
 q "update public.renewal_checkouts set amount_minor = 22900 where business_id = '$S'" > /dev/null
 [ "$(starterr $S core monthly key-race-0002 "$HS")" = CHECKOUT_WAITING ] && ok "a waiting checkout of another amount: refused, CHECKOUT_WAITING" || bad "other amount: $(starterr $S core monthly key-race-0002 "$HS")"
 q "update public.renewal_checkouts set amount_minor = 23900 where business_id = '$S'" > /dev/null
 # "the same" (D-326): the same plan, interval, add-on set and amount; another plan, interval or add-ons also refuse
-# (Core to Nova renewing early is an upgrade, D-329: its total is Nova less the unused Core days, priced now)
+# (Core to Nova renewing early is an upgrade, D-330: its total is Nova less the unused Core days, priced now)
 SUP=$(q "select 49900 - round(23900 * (4 * 86400.0) / extract(epoch from (current_period_end - current_period_start)))::bigint from public.subscriptions where business_id = '$S'")
 [ "$(starterr $S nova monthly key-race-0003 "$(hash $SUP)")|$(starterr $S core yearly key-race-0004 "$(hash 239000)")" = "CHECKOUT_WAITING|CHECKOUT_WAITING" ] \
   && ok "a waiting checkout and another plan or interval: refused, CHECKOUT_WAITING (never replaced blind)" || bad "other plan: $(starterr $S nova monthly key-race-0003 "$(hash $SUP)")"
@@ -206,7 +209,26 @@ q "update public.renewal_checkouts set period_start = period_start - interval '2
 OX=$(q "select id from public.billing_outbox where local_id = '$CX'")
 q "update public.billing_outbox set stripe_id = 'pi_resumeX', response = '{\"id\":\"pi_resumeX\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OX';
    select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$OX'" > /dev/null
-[ "$(q "select public.zella_payment_stop('$X') ->> 'stopped'")" = true ] && [ "$(pay "$E3" pi_resumeX 23900 cus_renew5 "$CX")" = applied ] \
+# CodeAnt on #894 (second pass): the resume is paid 3 days after it was started (the owner came back to the same
+# PaymentIntent without starting again): the whole period still runs from the payment, never from the start
+q "update public.renewal_checkouts set period_start = period_start - interval '3 days', period_end = period_end - interval '3 days' where id = '$CX'" > /dev/null
+STOPPED_X=$(q "select public.zella_payment_stop('$X') ->> 'stopped'")
+# CodeAnt on #894 (second pass): one lock order, the subscription before the checkout, as the start takes them, so a
+# start and a payment at once never deadlock. With the subscription held by another session, the payment waits for it
+# and holds nothing else yet: the checkout is still free
+LOCK1=$(mktemp); PAY1=$(mktemp)
+( "${P[@]}" -c "begin" -c "select 1 from public.subscriptions where business_id = '$X' for update" -c "select pg_sleep(3)" -c "commit" > "$LOCK1" 2>&1 ) &
+HOLD=$!; sleep 1
+( pay "$E3" pi_resumeX 23900 cus_renew5 "$CX" > "$PAY1" 2>&1 ) &
+PAYING=$!; sleep 1
+FREE=$("${P[@]}" -c "begin" -c "select 'free' from public.renewal_checkouts where id = '$CX' for update nowait" -c "rollback" 2>&1 | grep -c '^free$')
+wait $HOLD; wait $PAYING
+[ "$FREE" = 1 ] && [ "$(cat "$PAY1")" = applied ] && ok "a payment waits for the subscription before it locks the checkout (one lock order with the start)" \
+  || bad "lock order: checkout free=$FREE pay=$(cat "$PAY1")"
+rm -f "$LOCK1" "$PAY1"
+[ "$(q "select current_period_start > now() - interval '1 minute' and current_period_end = current_period_start + interval '1 month' from public.subscriptions where business_id = '$X'")|$(q "select period_start > now() - interval '1 minute' from public.renewal_checkouts where id = '$CX'")" = "t|t" ] \
+  && ok "a resume paid later: its whole period runs from the payment, and the checkout records it" || bad "resume period: $(q "select current_period_start || ' ' || current_period_end from public.subscriptions where business_id = '$X'")"
+[ "$STOPPED_X" = true ] \
   && [ "$(q "select status || '|' || (past_due_since is null) from public.subscriptions where business_id = '$X'")|$(q "select public.zella_payment_stop('$X') ->> 'stopped'")" = "active|true|false" ] \
   && ok "resume: paying ends the stop at once" || bad "resume: $(q "select status from public.subscriptions where business_id = '$X'") $(q "select public.zella_payment_stop('$X') ->> 'stopped'")"
 # a card decline
@@ -216,7 +238,39 @@ OK2=$(q "select id from public.billing_outbox where local_id = '$CK2'")
 q "update public.billing_outbox set response = '{\"type\":\"card_error\",\"code\":\"card_declined\"}'::jsonb where id = '$OK2';
    select public.zella_stripe_failed_renewal_payment(b) from public.billing_outbox b where b.id = '$OK2'" > /dev/null
 [ "$(q "select status || '|' || failure_reason from public.renewal_checkouts where id = '$CK2'")|$(q "select status from public.billing_outbox where id = '$OK2'")" = "failed|card_declined|cancelled" ] && ok "a declined card: the checkout fails, nothing charged, a new one can start" || bad "decline"
-# D-329 (owner, 20 Dec 2026, the owner's example): on Nova, due in 4 days, upgrading to Apex: Apex starts now, a new
+# CodeAnt on #897: a Custom checkout's add-ons (the checkout has no price list version of its own) take the price list's
+# version; an add-on ending exactly when the new period starts is a hand over: its one row runs on; one made current
+# between the start and the payment is never granted twice (recorded for review instead)
+read -r KA1 KP1 KA2 KP2 <<< "$(q "select string_agg(ad.addon_code || ' ' || coalesce(ap.price_cents, ad.price_cents), ' ' order by ad.addon_code)
+   from public.pricing_addons ad join public.pricing_addon_plans ap on ap.catalog_version = ad.catalog_version and ap.addon_code = ad.addon_code and ap.plan_code = 'plan_custom'
+  where ad.catalog_version = public.zella_renewal_catalog() and ad.billing = 'monthly' and ap.availability = 'price' and coalesce(ap.price_cents, ad.price_cents) > 0")"
+[ -n "$KA2" ] || bad "no two add-ons priced for Custom in the price list"
+q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at, stop_at, quantity_after_stop)
+   select '$C', public.zella_renewal_catalog(), '$KA1', 1, 'active', current_period_start, current_period_end, 0 from public.subscriptions where business_id = '$C'" > /dev/null || bad "fixture C add-on"
+KT=$((320000 + KP1 + KP2))
+cpay() { # business, checkout, PaymentIntent, amount, customer
+  local o; o=$(q "select id from public.billing_outbox where local_id = '$2' and kind = 'renewal_payment'")
+  q "update public.billing_outbox set stripe_id = '$3', response = jsonb_build_object('id', '$3', 'livemode', false), status = 'sent' where id = '$o';
+     select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$o'" > /dev/null
+  local ev; ev=$(q "insert into public.billing_events (provider, external_event_id, type, data, status, event_created_at) values ('stripe', 'evt_$3', 'payment_intent.succeeded', '{}'::jsonb, 'received', now()) returning id" | head -1)
+  q "select public.zella_stripe_on_payment_intent_succeeded(e, jsonb_build_object('id', '$3', 'status', 'succeeded', 'amount', $4, 'currency', 'usd', 'customer', '$5',
+       'metadata', jsonb_build_object('renewal_checkout_id', '$2'))) from public.billing_events e where e.id = '$ev'" 2>&1
+}
+CK3=$(as "$O" "select public.zella_owner_renewal_checkout_start('$C', 'custom', 'monthly', '[{\"code\":\"$KA1\"},{\"code\":\"$KA2\"}]'::jsonb, 'key-custom-02', '$(hash $KT)') ->> 'checkout_id'")
+[ -n "$CK3" ] && ok "an add-on ending when the new period starts (a hand over) can be bought again for the next period" || bad "C add-ons start: $(starterr $C custom monthly key-custom-02 "$(hash $KT)" "'[{\"code\":\"$KA1\"},{\"code\":\"$KA2\"}]'::jsonb")"
+KPAY=$(cpay $C "$CK3" pi_customC $KT cus_renew11)
+[ "$(q "select status || '|' || (catalog_version is null) from public.renewal_checkouts where id = '$CK3'")" = "paid|true" ] && ok "a Custom checkout with add-ons is paid (it has no price list version of its own)" || bad "C pay: $KPAY"
+[ "$(q "select count(*) || '|' || bool_and(stop_at = (select period_end from public.renewal_checkouts where id = '$CK3')) from public.business_addons where business_id = '$C' and addon_code = '$KA1'")" = "1|true" ] \
+  && ok "the hand over: the add-on's one row runs on to the new period's end (never a second current row)" || bad "C add-on 1: $(q "select starts_at, stop_at, status from public.business_addons where business_id = '$C' and addon_code = '$KA1'")"
+[ "$(q "select count(*) || '|' || bool_and(catalog_version = public.zella_renewal_catalog()) || '|' || bool_and(starts_at = (select period_start from public.renewal_checkouts where id = '$CK3')) from public.business_addons where business_id = '$C' and addon_code = '$KA2'")" = "1|true|true" ] \
+  && ok "a new add-on on a Custom checkout is granted from the price list's version" || bad "C add-on 2: $(q "select catalog_version, starts_at from public.business_addons where business_id = '$C' and addon_code = '$KA2'")"
+CK4=$(as "$O" "select public.zella_owner_renewal_checkout_start('$CC', 'custom', 'monthly', '[{\"code\":\"$KA1\"}]'::jsonb, 'key-custom-03', '$(hash $((320000 + KP1)))') ->> 'checkout_id'")
+q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at, stop_at, quantity_after_stop)
+   values ('$CC', public.zella_renewal_catalog(), '$KA1', 1, 'active', now(), null, null)" > /dev/null || bad "fixture CC admin add-on"
+KPAY=$(cpay $CC "$CK4" pi_customC2 $((320000 + KP1)) cus_renew12)
+[ "$(q "select status from public.renewal_checkouts where id = '$CK4'")|$(q "select count(*) from public.business_addons where business_id = '$CC' and addon_code = '$KA1'")|$(q "select count(*) from public.audit_logs where entity_id = '$CK4' and action = 'billing.renewal_addon_already_active' and (new_data ->> 'amount_minor')::bigint = $KP1")" = "paid|1|1" ] \
+  && ok "an add-on made current between the start and the payment: the payment applies, never granted twice, recorded for review with its amount" || bad "CC: $KPAY"
+# D-330 (owner, 20 Dec 2026, the owner's example): on Nova, due in 4 days, upgrading to Apex: Apex starts now, a new
 # period from the payment (the due date moves a month on), and the 4 unused Nova days are credited against Apex's price
 ADDS="'[{\"code\":\"extra_phone_number\"}]'::jsonb"
 # the 4 unused Nova days (a part day counts as a day), at Nova's price over the period's length, to the cent
@@ -269,7 +323,7 @@ OG=$(q "select id from public.billing_outbox where local_id = '$CG' and kind = '
 q "update public.billing_outbox set stripe_id = 'pi_downG', response = '{\"id\":\"pi_downG\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OG';
    select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$OG'" > /dev/null
 EG=$(ev evt_downG | head -1)
-[ "$(pay "$EG" pi_downG 49900 cus_renew11 "$CG")" = applied ] && [ "$(q "select tier from public.zella_billing_plan_current('$G')")" = apex ] \
+[ "$(pay "$EG" pi_downG 49900 cus_renew13 "$CG")" = applied ] && [ "$(q "select tier from public.zella_billing_plan_current('$G')")" = apex ] \
   && ok "paid: Apex stays in effect until the renewal date" || bad "downgrade version $(q "select tier from public.zella_billing_plan_current('$G')")"
 PG=$(q "select id from public.billing_outbox where kind = 'renewal_price' and local_id = '$CG'")
 q "update public.billing_outbox set stripe_id = 'price_novaG', response = '{\"id\":\"price_novaG\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$PG';

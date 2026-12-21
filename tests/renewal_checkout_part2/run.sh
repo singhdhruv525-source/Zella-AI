@@ -4,7 +4,7 @@
 # Checks: needs part 1 (refused without it); the checkout's waiting PaymentIntent command for billing-api, server only;
 # the checkout as billing-api checks it (business, status, amount, PaymentIntent, customer), server only, never another
 # business's; the owner's status (pending, then paid once Stripe's payment is applied), owner only; the renewal link's
-# pg_cron job created switched off, an existing job of that name left as it is; rollback exact (functions, grants, the
+# pg_cron job always left switched off, a same-named job running something else refused; rollback exact (functions, grants, the
 # job), twice; applies again. Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is
 # called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -67,12 +67,17 @@ EV=$(q "insert into public.billing_events (provider, external_event_id, type, da
 q "select public.zella_stripe_on_payment_intent_succeeded(e, jsonb_build_object('id', 'pi_part2', 'status', 'succeeded', 'amount', 49900, 'currency', 'usd', 'customer', 'cus_part2_1',
      'metadata', jsonb_build_object('renewal_checkout_id', '$CK'))) from public.billing_events e where e.id = '$EV'" > /dev/null
 [ "$(as "$O" "select public.zella_owner_renewal_checkout_status('$R', '$CK') ->> 'status'")|$(q "select coalesce(public.zella_billing_renewal_next_command('$CK')::text, 'none')")" = "paid|none" ] && ok "paid once Stripe's payment is applied; no command waits" || bad "status paid"
-# an existing job of that name (the owner's choice) is never changed
+# CodeAnt on #896: the file always leaves its job switched off; a same-named job running something else is refused
 "${P[@]}" -f "$RB" > /dev/null 2>&1 || bad "rollback before the job check"
 q "select cron.schedule('zella_renewal_link', '0 9 * * *', 'select public.zella_renewal_link_due(10)')" > /dev/null
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(job)" = "true|0 9 * * *|select public.zella_renewal_link_due(10)" ] && ok "an existing job of that name is left as it is" || bad "existing job changed: $(job)"
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(job)" = "true|0 9 * * *|select public.zella_renewal_link_due(10)" ] && ok "rollback leaves a job that isn't its own" || bad "rollback removed another job: $(job)"
+OUT=$("${P[@]}" -f "$F" 2>&1); [ "$(grep -c JOB_NAME_TAKEN <<< "$OUT")" -ge 1 ] && [ "$(job)" = "true|0 9 * * *|select public.zella_renewal_link_due(10)" ] && [ "$(q "select to_regprocedure('public.zella_billing_renewal_next_command(uuid)') is null")" = t ] \
+  && ok "a same-named job running something else: refused, nothing applied, that job unchanged" || bad "other job: $(job) $(grep -m1 ERROR <<< "$OUT")"
 q "select cron.unschedule('zella_renewal_link')" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 || bad "apply"
+q "update cron.job set active = true where jobname = 'zella_renewal_link'" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(job)" = "false|17 * * * *|select public.zella_renewal_link_due(50)" ] && ok "run again over its own job switched on: switched off again" || bad "own job left on: $(job)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 || bad "rollback after the job check"
+q "select coalesce(cron.unschedule('zella_renewal_link'), true) where exists (select 1 from cron.job where jobname = 'zella_renewal_link')" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "apply again"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback is exact (functions, grants, the job)" || bad "rollback not exact"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "second rollback"

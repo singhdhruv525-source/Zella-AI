@@ -160,3 +160,14 @@ test("the Phone tab gives the Texting card the business, so it knows when making
   assert.match(tab, /export default function PhoneTab\(\{[^}]*\bb\b/);
   assert.match(card, /textingProfileView\(p, \{ manage, now: readAt, business \}\)/);
 });
+
+// #816 moved the business page onto the kit and removed shared.jsx's Card: the Texting card from #823 is on the kit too
+// (Section, Button, StatusBadge), with none of the old owner-page styles
+test("the Texting card is on the kit, with no old owner-page styles", async () => {
+  const { readFileSync } = await import("node:fs");
+  const card = readFileSync(new URL("../src/business/TextingProfileCard.jsx", import.meta.url), "utf8");
+  assert.match(card, /import \{ Section \} from "\.\/kit"/);
+  assert.match(card, /<StatusBadge tone=\{v\.tone\}>\{v\.word\}<\/StatusBadge>/);
+  assert.doesNotMatch(card, /from "\.\/shared"|<Pill|className="(op-|owner-)|<button /);
+  for (const word of ["Check again", "Try again", "Checking the texting profile…"]) assert.ok(card.includes(word), word);
+});

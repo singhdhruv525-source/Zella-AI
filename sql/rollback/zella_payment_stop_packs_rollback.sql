@@ -60,6 +60,12 @@ begin
       if to_regprocedure(s) is not null and made -> s ? md5(pg_get_functiondef(s::regprocedure)) then
         raise exception 'ROLLBACK_ARCHIVE_MISSING: zella_function_archive is missing, so the archived % is too; nothing was changed', s;
       end if;
+      -- missing, or neither this file's result nor a version it was made from: drift, as with the archive there (CodeAnt
+      -- on #891), never a quiet success
+      if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
+      if not exists (select 1 from jsonb_each_text(made -> s) x where x.value = md5(pg_get_functiondef(s::regprocedure))) then
+        raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_payment_stop_packs.sql made', s;
+      end if;
     end loop;
     return;
   end if;

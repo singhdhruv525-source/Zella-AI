@@ -110,11 +110,11 @@ test("four big numbers from the server's totals; a missing total says so, never 
 test("plan cards: Core, Nova, Apex and Custom in order with their tints, price from cents and business counts", () => {
   const cards = planCards(priceCatalog, { by_tier: { core: 21, nova: 14, apex: 6, custom: 3 } }, { approvals: { rows: [discount(), custom()] } });
   assert.deepEqual(cards.map((c) => c.tier), ["core", "nova", "apex", "custom"]);
-  assert.deepEqual(cards.map((c) => c.price), ["$239", "$499", "$1,099", "$2,499"]);
+  assert.deepEqual(cards.map((c) => c.price), ["$239", "$499", "$1,099", "Agreed per business"]);
   assert.equal(cards[3].from, true);
   assert.equal(cards[0].count, "21 businesses");
   assert.equal(cards[0].aria, "Core, $239 a month, 21 businesses");
-  assert.equal(cards[3].aria, "Custom, from $2,499 a month, 3 businesses");
+  assert.equal(cards[3].aria, "Custom, price agreed per business, 3 businesses");
   assert.deepEqual(cards[3].flags, [{ text: "1 price waiting", need: true }]);
   const none = planCards(priceCatalog, null);
   assert.equal(none[0].count, "Count not shown");

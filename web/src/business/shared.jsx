@@ -1,5 +1,5 @@
-// Pieces every tab of one business's page uses (BusinessDetails.jsx and business/*Tab.jsx).
-import { Icon } from "../BusinessUI";
+// Pieces the tabs of one business's page use (BusinessDetails.jsx and business/*Tab.jsx). The section cards, facts and
+// states are the kit's, in business/kit.jsx.
 import { EmptyState } from "../ui/EmptyState";
 import { ZellaLoader } from "../ui/ZellaLoader";
 export const TERM_ROWS = [
@@ -56,52 +56,8 @@ export function describeSettings(settings = {}) {
   return parts.join(", ") || "Default settings";
 }
 
-export function Facts({ items }) {
-  return (
-    <dl className="op-facts">
-      {items.map(([term, value]) => (
-        <div key={term}>
-          <dt>{term}</dt>
-          <dd>{value || <span className="op-muted">Not set</span>}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-export function Card({ title, description, action, children }) {
-  return (
-    <section className="owner-panel op-card">
-      <div className="owner-panel-heading">
-        <div>
-          <h2>{title}</h2>
-          {description && <p>{description}</p>}
-        </div>
-        {action}
-      </div>
-      <div className="op-card-body">{children}</div>
-    </section>
-  );
-}
-
 // A plain "Loading …" message is a wait, not an empty state: it shows the Zella Voice loader with those words.
 export function Empty({ children, title, icon = "inbox", action, alert = false }) {
   if (!title && !action && typeof children === "string" && /^loading\b/i.test(children)) return <ZellaLoader label={children.replace(/[.…]+$/, "")} />;
   return <EmptyState compact icon={icon} title={title} action={action} alert={alert}>{children}</EmptyState>;
-}
-
-// notNeeded: passed without the thing happening (shown neutral, never as done)
-// pending: a check not done yet is grey "to do", not a red failure (go live checks; design review, 1 Dec 2026)
-export function Check({ ok, later, notNeeded, pending, title, detail }) {
-  const kind = notNeeded ? "later" : ok ? "ok" : later ? "later" : pending ? "todo" : "missing";
-  return (
-    <li className="op-check">
-      <span className={`op-check-dot ${kind}`} role="img"
-        aria-label={notNeeded ? "Not needed" : ok ? "Done" : later ? "Not yet, can wait" : pending ? "To do" : "Needed"}><Icon name={notNeeded ? "remove" : ok ? "check" : later ? "more_horiz" : pending ? "radio_button_unchecked" : "priority_high"} size="sm" /></span>
-      <div>
-        <strong>{title}</strong>
-        <span>{detail}</span>
-      </div>
-    </li>
-  );
 }
