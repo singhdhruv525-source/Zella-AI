@@ -31,3 +31,4 @@
   the Continue hint shows on phones; headings take focus on a stage change; the Caller label has full contrast.
 - voice-sample: an applicant hears samples only while self_signup_live is on and the application is open; a failed
   status call is "try again". The preview line keys now match the function's (answer, not answering).
+- CodeAnt on #919, round 2 (21 Dec): voice-sample refusals carry a `limit` (custom_day, custom_minute, samples) and each shows its own words; Teach Ava's saves run one after the other per section (saveQueue), and the parts lock while Continue saves. Web 2613/0; voice-sample 49/0.

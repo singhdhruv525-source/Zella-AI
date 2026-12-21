@@ -90,7 +90,7 @@ async function route(req: Request): Promise<Response> {
 
   const limited = await checkLimits(base, server, [[`voice-sample:user:${user.id}`, USER_LIMIT.max, USER_LIMIT.seconds],
     [`voice-sample:voice:${user.id}:${voiceId}`, VOICE_LIMIT.max, VOICE_LIMIT.seconds]]);
-  if (limited === "limited") return json({ ok: false, error: "rate_limited", message: TOO_MANY_ATTEMPTS }, 429);
+  if (limited === "limited") return json({ ok: false, error: "rate_limited", limit: "samples", message: TOO_MANY_ATTEMPTS }, 429);
   if (limited === "unavailable") return tryAgain();
 
   // only a voice on the approved list
@@ -128,7 +128,9 @@ async function route(req: Request): Promise<Response> {
     if ((await raw("voice_samples_live")) !== true || !Deno.env.get(KEY_ENV[provider])) return notAvailable();
     for (const [limit, words] of [[CUSTOM_MINUTE, "minute_limit"], [CUSTOM_DAY, "day_limit"]] as const) {
       const r = await checkLimits(base, server, [[`voice-sample:custom:${limit.seconds}:${user.id}`, limit.max, limit.seconds]]);
-      if (r === "limited") return json({ ok: false, error: "rate_limited", message: CUSTOM_WORDS[words] }, 429);
+      if (r === "limited") {
+        return json({ ok: false, error: "rate_limited", limit: words === "day_limit" ? "custom_day" : "custom_minute", message: CUSTOM_WORDS[words] }, 429);
+      }
       if (r === "unavailable") return tryAgain();
     }
   }
