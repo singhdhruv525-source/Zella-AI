@@ -46,6 +46,15 @@ export const realBillingApi = {
   // Auto pay (owner, 27 Nov 2026): the database answers what Stripe has (from its events) and checks the owner
   autopayStatus: (businessId) => rpc("zella_owner_autopay_status", { p_business_id: businessId }),
   autopaySet: async (businessId, on, key) => (await billing("autopay_set", { business_id: businessId, on, idempotency_key: key })).autopay,
+  // The Renew plan page (D-217, D-218; owner only, every rule in the database): what is open and offered, starting the
+  // payment (codes only; the server prices the plan and each add-on and rebuilds the "I agree" words), and its status
+  renewalCheckout: async (businessId) => (await billing("renewal_checkout", { business_id: businessId })).checkout,
+  renewalStart: (businessId, { tier, interval, addons = [], key, consentHash }) => billing("renewal_checkout_start", { business_id: businessId, tier, interval,
+    addons, idempotency_key: key, consent: true, consent_hash: consentHash }),
+  renewalStatus: async (businessId, checkoutId) => (await billing("renewal_checkout_status", { business_id: businessId, checkout_id: checkoutId })).renewal,
+  // Changing automatic payment with the owner's recorded consent (D-329, owner, 20 Dec 2026) needs a server endpoint
+  // that records the agreement; it isn't built yet, so this says so and changes nothing (never a pretend success)
+  autopayChangeWithConsent: async () => { throw Object.assign(new Error("NOT_AVAILABLE_YET"), { code: "NOT_AVAILABLE_YET" }); },
   // Stripe's real card fields and billing address come from stripeEmbedded.js (mountCardFields); the stand in brings its own
 };
 

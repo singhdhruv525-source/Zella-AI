@@ -1,4 +1,5 @@
 import PaymentStopPreview from "./PaymentStopPreview.jsx";
+import RenewPlanPreview from "./RenewPlanPreview.jsx";
 // Development only (/dev/mockups/<page>): mock-ups of the admin pages for the owner to approve before they are built,
 // made from the real building blocks with example data. Never in a production bundle (App.jsx, import.meta.env.DEV).
 //   /dev/mockups/menu-today      the admin menu as approved on 29 Nov
@@ -363,6 +364,7 @@ const PAGES = {
 export default function MockupsPage() {
   const key = window.location.pathname.split("/")[3] || "overview";
   if (key === "payment-stop") return <PaymentStopPreview />;   // the CRM's own frame, not the admin shell
+  if (key === "renew-built") return <RenewPlanPreview />;   // the built Renew plan page, in the CRM's own frame
   const p = PAGES[key] ?? PAGES.overview;
   const Body = p.body;
   return (

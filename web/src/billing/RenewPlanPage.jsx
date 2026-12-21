@@ -1,0 +1,512 @@
+// Renew plan (settings/billing/renew), the business owner's prepaid renewal in the CRM (D-217, D-218). The owner
+// approved the mock-up on 21 Dec 2026, with the add-ons as a compact list (a switch per row, the price on the right,
+// what the plan includes on one line). Built from the owner's shadcn UI Kit (Pricing 2: Monthly and Yearly tabs above
+// plan cards; an order summary card), with Zella Voice tokens only.
+//   Automatic payment is on for everyone by default, so there is nothing to pay here then; an owner who turned it off
+//   renews from 7 days before the renewal date; a paused business pays here to turn everything back on at once.
+//   Every price comes from the server (billing-api renewal_checkout); the page sends codes only and the server prices
+//   the choice again, rebuilds the "I agree" words and refuses anything else. Paying opens the same glass checkout as
+//   every other payment (Stripe's own card fields; "Payment confirmed" only when our server says so).
+//   Only the business's owner renews and pays (TEN-9, D-271); anyone else reads a short note.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { Icon } from "@/Icon";
+import { formatDate } from "../lib/format.js";
+import { getBillingApi } from "./billingApi.js";
+import { consentHash } from "./addons.js";
+import { addonCodes, addonRows, canRenew, firstChoice, priceOf, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+
+const GlassCheckout = lazy(() => import("./GlassCheckout.jsx"));
+
+const TAP = "tw:min-h-[var(--zella-tap-min)]";
+// literal class names, so Tailwind sees each one
+const TINT = {
+  core: "tw:bg-[var(--zella-plan-core-tint)] tw:text-[var(--zella-plan-core-ink)]",
+  nova: "tw:bg-[var(--zella-plan-nova-tint)] tw:text-[var(--zella-plan-nova-ink)]",
+  apex: "tw:bg-[var(--zella-plan-apex-tint)] tw:text-[var(--zella-plan-apex-ink)]",
+  custom: "tw:bg-[var(--zella-plan-custom-tint)] tw:text-[var(--zella-plan-custom-ink)]",
+};
+const day = (v) => (v ? formatDate(v) : "");
+const newKey = () => `renew-${(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "")}`.slice(0, 100);
+const SERVER_WORDS = (err) => (typeof err?.words === "string" && err.words ? err.words : "Something went wrong. Please try again.");
+
+// "$499" then a small "/mo" (or "/yr"); never "a month" on this screen
+function Price({ cents, unit, size = "lg" }) {
+  const big = size === "lg" ? "tw:text-[length:var(--zella-text-xl)] tw:font-semibold" : "tw:font-medium";
+  return <span className="tw:whitespace-nowrap tw:tabular-nums"><span className={big}>{usd(cents)}</span><span className="tw:text-sm tw:text-muted-foreground">{unit}</span></span>;
+}
+
+function PlanCard({ plan, interval, selected, current, onSelect, disabled }) {
+  const cents = priceOf(plan, interval);
+  const unit = interval === "yearly" ? "/yr" : "/mo";
+  const saving = interval === "yearly" && plan.monthly && plan.yearly ? plan.monthly * 12 - plan.yearly : 0;
+  const offered = Number.isSafeInteger(cents) && cents > 0;
+  return (
+    <button type="button" disabled={disabled || !offered} onClick={onSelect} aria-pressed={selected}
+      className={`tw:flex tw:h-full tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:bg-card tw:p-5 tw:text-left tw:transition-shadow ${selected ? "tw:border-[var(--zella-live)] tw:ring-2 tw:ring-[var(--zella-live)]" : "tw:border-border tw:hover:shadow-[var(--zella-shadow-sm)]"} tw:disabled:opacity-60`}>
+      <span className="tw:flex tw:items-center tw:justify-between tw:gap-2">
+        <span className={`tw:inline-flex tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-full)] tw:px-2.5 tw:py-0.5 tw:text-sm tw:font-semibold ${TINT[plan.tier] ?? TINT.custom}`}>{plan.tier === "custom" ? "Custom" : plan.name}</span>
+        {current && <StatusBadge tone="info">Your plan</StatusBadge>}
+      </span>
+      <span className="tw:grid tw:gap-0.5">
+        {offered ? <Price cents={cents} unit={unit} /> : <span className="tw:text-sm tw:text-muted-foreground">Not offered {interval === "yearly" ? "yearly" : "monthly"}</span>}
+        <span className="tw:min-h-5 tw:text-sm tw:text-muted-foreground">
+          {plan.agreed ? "Agreed with Zella Voice" : interval === "yearly" ? <>Billed yearly{saving > 0 && <>, <span className="tw:text-[var(--zella-success)]">save {usd(saving)}</span></>}</> : "Billed monthly"}
+        </span>
+      </span>
+      {plan.lines.length > 0 && (
+        <ul className="tw:grid tw:gap-1.5 tw:text-sm tw:text-muted-foreground">
+          {plan.lines.map((l) => <li key={l} className="tw:flex tw:gap-2"><Icon name="check" size="sm" />{l}</li>)}
+        </ul>
+      )}
+      <span className={`tw:mt-auto tw:inline-flex ${TAP} tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-control)] tw:border tw:text-sm tw:font-medium ${selected ? "tw:border-transparent tw:bg-primary tw:text-primary-foreground" : "tw:border-border"}`}>
+        {selected ? "Chosen" : `Choose ${plan.name}`}
+      </span>
+    </button>
+  );
+}
+
+function EnterpriseCard({ onContact }) {
+  return (
+    <div className="tw:flex tw:h-full tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:bg-[var(--zella-subtle)] tw:p-5">
+      <span className={`tw:inline-flex tw:w-fit tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-full)] tw:px-2.5 tw:py-0.5 tw:text-sm tw:font-semibold ${TINT.custom}`}>Enterprise</span>
+      <p className="tw:text-base tw:font-medium">For enterprise needs, contact Zella Voice</p>
+      <p className="tw:text-sm tw:text-muted-foreground">Many locations, large teams or high call volume. We agree a plan with you; there is nothing to pay here.</p>
+      <Button variant="outline" className={`tw:mt-auto ${TAP}`} onClick={onContact}><Icon name="mail" size="sm" />Contact Zella Voice</Button>
+    </div>
+  );
+}
+
+// the compact add-on list (owner, 21 Dec 2026): icon, name, one line, the price on the right, a switch
+function AddonRow({ addon, interval, on, onToggle, disabled }) {
+  const id = `renew-addon-${addon.code}`;
+  const cents = interval === "yearly" ? addon.monthly * 12 : addon.monthly;
+  return (
+    <div className={`tw:flex tw:min-h-[64px] tw:items-center tw:gap-3 tw:px-4 tw:py-3 ${on ? "tw:bg-[var(--zella-primary-soft)]/40" : ""}`}>
+      <span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)]"><Icon name={addon.icon} size="sm" /></span>
+      <label htmlFor={id} className="tw:grid tw:min-w-0 tw:flex-1 tw:cursor-pointer tw:gap-0.5">
+        <span className="tw:text-base tw:font-medium">{addon.name}</span>
+        {addon.desc && <span className="tw:text-sm tw:text-muted-foreground">{addon.desc}</span>}
+      </label>
+      <span className="tw:shrink-0 tw:text-sm tw:font-medium tw:tabular-nums">+{usd(cents)}{interval === "yearly" ? "/yr" : "/mo"}</span>
+      <span className={`tw:grid ${TAP} tw:shrink-0 tw:place-items-center`}>
+        <Switch id={id} checked={on} disabled={disabled} onCheckedChange={onToggle} aria-label={`${addon.name}, ${on ? "added" : "not added"}`} />
+      </span>
+    </div>
+  );
+}
+
+function PackCard({ pack, onBuy }) {
+  return (
+    <div className={`tw:flex ${TAP} tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:bg-card tw:p-3`}>
+      <span aria-hidden="true" className="tw:grid tw:size-9 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)]"><Icon name={pack.resource === "texts" ? "sms" : pack.resource === "emails" ? "mail" : "timer"} size="sm" /></span>
+      <span className="tw:grid tw:flex-1"><span className="tw:text-base tw:font-medium">{pack.label}</span><span className="tw:text-sm tw:text-muted-foreground tw:tabular-nums">{usd(pack.price_cents)}, one time</span></span>
+      <Button size="sm" variant="outline" className={TAP} onClick={onBuy}>Buy</Button>
+    </div>
+  );
+}
+
+// when the choice starts, in the server's words: renewing early starts at the renewal date; while paused, at once
+function ChangeNote({ c, summary }) {
+  const { plan, change } = summary;
+  const now = c.kind === "resume";
+  const at = day(c.periodStart);
+  const words = now
+    ? `${plan.name} starts as soon as you pay.`
+    : change === "same" ? `${plan.name} renews ${at}.`
+      : change === "downgrade" ? `Your current plan stays until ${at}. ${plan.name} starts then.`
+        : `${plan.name} starts ${at}.`;
+  return <p className={`tw:flex tw:gap-2 tw:rounded-[var(--zella-radius-note)] tw:p-3 tw:text-sm ${now ? "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" : "tw:bg-[var(--zella-subtle)] tw:text-foreground"}`}><Icon name={change === "downgrade" ? "schedule" : "bolt"} size="sm" />{words}</p>;
+}
+
+function Summary({ c, summary, interval, onPay, onAutopay, paying }) {
+  const { plan, planMinor, lines, totalMinor, unit } = summary;
+  const starts = c.kind === "resume" ? "As soon as you pay" : day(c.periodStart);
+  return (
+    <Card className="tw:sticky tw:top-4">
+      <CardHeader>
+        <CardTitle>Summary</CardTitle>
+        <CardDescription>{c.kind === "resume" ? "From the day you pay" : `From ${day(c.periodStart)}`}, one {interval === "yearly" ? "year" : "month"}</CardDescription>
+      </CardHeader>
+      <CardContent className="tw:grid tw:gap-3">
+        <div className="tw:flex tw:justify-between tw:gap-3 tw:text-base"><span>{plan.name}, {interval}</span><Price cents={planMinor} unit={unit} size="sm" /></div>
+        {lines.map((l) => <div key={l.code} className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-muted-foreground"><span>{l.name}</span><span className="tw:tabular-nums">+{usd(l.minor)}{unit}</span></div>)}
+        <Separator />
+        <div className="tw:flex tw:items-baseline tw:justify-between tw:gap-3"><span className="tw:text-base tw:font-semibold">Total today</span><span className="tw:text-[length:var(--zella-text-xl)] tw:font-semibold tw:tabular-nums">{usd(totalMinor)}</span></div>
+        <ChangeNote c={c} summary={summary} />
+        <dl className="tw:grid tw:grid-cols-[auto_1fr] tw:gap-x-3 tw:gap-y-1 tw:text-sm">
+          <dt className="tw:text-muted-foreground">Starts</dt><dd className="tw:text-right">{starts}</dd>
+        </dl>
+      </CardContent>
+      <CardFooter className="tw:grid tw:gap-3">
+        <Button className={`tw:w-full ${TAP}`} disabled={paying || !c.paymentsLive} onClick={onPay}>{`Pay ${usd(totalMinor)}`}</Button>
+        {!c.paymentsLive && <p className="tw:text-sm tw:text-muted-foreground">Paying online isn&apos;t on yet. Nothing is charged here.</p>}
+        <div className="tw:flex tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-note)] tw:border tw:border-border tw:p-3">
+          <span className={`tw:grid ${TAP} tw:place-items-center`}><Switch id="renew-autopay" checked={false} onCheckedChange={onAutopay} aria-label="Automatic payment" /></span>
+          <label htmlFor="renew-autopay" className="tw:grid tw:gap-0.5 tw:pt-2.5 tw:text-sm">
+            <span className="tw:font-medium">Turn automatic payment back on</span>
+            <span className="tw:text-muted-foreground">Your card is charged at each renewal from then on, so you never need to come back here.</span>
+          </label>
+        </div>
+        <p className="tw:text-center tw:text-xs tw:text-muted-foreground"><Icon name="lock" size="sm" /> Paid securely with Stripe, the payment service. Card details never reach Zella Voice.</p>
+      </CardFooter>
+    </Card>
+  );
+}
+
+// a phone gets a bottom sheet, wider screens a dialog
+function usePhone() {
+  const q = "(max-width: 640px)";
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia?.(q);
+    if (!m) return undefined;
+    const on = () => setPhone(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
+
+// Changing automatic payment either way asks for consent in a pop-up (owner, 20 Dec 2026). The change is sent only
+// after the tick, with the words shown; until the server records that consent (D-329) the answer says it isn't
+// available yet and nothing changes.
+export function AutopayConsent({ kind, open, onClose, api, businessId, card, renewsAt }) {
+  const phone = usePhone();
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  // closing forgets the tick and any answer, so the next open asks again from the start
+  const close = (changed) => { setOk(false); setError(null); onClose(changed); };
+  const off = kind === "off";
+  const which = card ? `Your card ending ${card}` : "Your saved card";
+  const title = off ? "Turn off automatic payment?" : "Turn automatic payment back on?";
+  const lead = off ? "Your card will no longer be charged by itself." : `${which} is charged automatically at each renewal${renewsAt ? `, starting ${day(renewsAt)}` : ""}.`;
+  const points = off
+    ? [["event", "You pay before each renewal, from 7 days before your renewal date."], ["phone_disabled", "If it isn't paid by the renewal date, your AI receptionist stops answering until you pay."], ["mail", "We remind you 7 days before each renewal."]]
+    : [["event_repeat", "Charged on each renewal date for your plan and add-ons."], ["toggle_off", "You can turn it off again at any time in Billing."]];
+  const tick = off ? "I understand" : "I agree to be charged automatically";
+  async function go() {
+    setBusy(true); setError(null);
+    try {
+      await api.autopayChangeWithConsent(businessId, { on: !off, words: [title, lead, ...points.map(([, t]) => t), tick].join("\n") });
+      close(true);
+    } catch (err) {
+      setError(err?.code === "NOT_AVAILABLE_YET" ? "Changing automatic payment here isn't available yet. Nothing was changed." : SERVER_WORDS(err));
+    } finally { setBusy(false); }
+  }
+  const content = (
+    <div className="tw:grid tw:gap-4">
+      <ul className="tw:m-0 tw:grid tw:list-none tw:gap-3 tw:p-0">
+        {points.map(([icon, text]) => <li key={text} className="tw:flex tw:gap-3 tw:text-base"><span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)]"><Icon name={icon} size="sm" /></span><span className="tw:pt-1.5">{text}</span></li>)}
+      </ul>
+      <label className={`tw:flex ${TAP} tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-note)] tw:border tw:border-border tw:p-3 tw:text-base`}>
+        <Checkbox checked={ok} onCheckedChange={(v) => setOk(Boolean(v))} className="tw:size-5" />{tick}
+      </label>
+      {error && <p role="alert" className="tw:rounded-[var(--zella-radius-note)] tw:bg-[var(--zella-danger-bg)] tw:p-3 tw:text-sm tw:text-[var(--zella-danger)]">{error}</p>}
+    </div>
+  );
+  // the safe choice comes first and keeps focus; the change needs the tick
+  const buttons = (
+    <>
+      <Button variant={off ? "default" : "outline"} className={`${TAP} tw:w-full tw:sm:w-auto`} onClick={() => close(false)} autoFocus>{off ? "Keep it on" : "Cancel"}</Button>
+      <Button variant={off ? "outline" : "default"} className={`${TAP} tw:w-full tw:sm:w-auto`} disabled={!ok || busy} onClick={go}>{off ? "Turn off automatic payment" : "Turn on"}</Button>
+    </>
+  );
+  if (phone) {
+    return (
+      <Sheet open={open} onOpenChange={(v) => !v && close(false)}>
+        <SheetContent side="bottom" className="tw:rounded-t-[var(--zella-radius-card)] tw:p-5">
+          <SheetHeader className="tw:p-0"><SheetTitle>{title}</SheetTitle><SheetDescription>{lead}</SheetDescription></SheetHeader>
+          {content}
+          <SheetFooter className="tw:flex-col-reverse tw:gap-2 tw:p-0">{buttons}</SheetFooter>
+        </SheetContent>
+      </Sheet>
+    );
+  }
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && close(false)}>
+      <DialogContent className="tw:sm:max-w-[520px]">
+        <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{lead}</DialogDescription></DialogHeader>
+        {content}
+        <DialogFooter className="tw:gap-2">{buttons}</DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Note({ icon, title, body, children }) {
+  return (
+    <Card className="tw:mx-auto tw:w-full tw:max-w-[560px]">
+      <CardHeader>
+        <span aria-hidden="true" className="tw:grid tw:size-10 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)]"><Icon name={icon} /></span>
+        <CardTitle>{title}</CardTitle>
+        {body && <CardDescription>{body}</CardDescription>}
+      </CardHeader>
+      {children}
+    </Card>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="tw:grid tw:gap-4" role="status" aria-label="Loading your renewal">
+      <Skeleton className="tw:h-8 tw:w-64" />
+      <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="tw:h-72" />)}</div>
+    </div>
+  );
+}
+
+// Paid: the server's own figures for the period paid for
+function Paid({ renewal, plan, onGo }) {
+  return (
+    <Card className="tw:mx-auto tw:w-full tw:max-w-[560px]">
+      <CardHeader className="tw:items-center tw:text-center">
+        <span className="tw:mx-auto tw:inline-flex tw:size-12 tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-full)] tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]"><Icon name="check_circle" /></span>
+        <CardTitle>Paid. Thank you</CardTitle>
+        <CardDescription>{plan ? `${plan.name}, billed ${renewal?.interval === "yearly" ? "yearly" : "monthly"}.` : "Your plan is renewed."} Your AI receptionist keeps answering.</CardDescription>
+      </CardHeader>
+      <CardContent className="tw:grid tw:gap-2 tw:text-base">
+        {Number.isSafeInteger(renewal?.amount_minor) && <div className="tw:flex tw:justify-between"><span>Paid</span><span className="tw:tabular-nums">{usd(renewal.amount_minor)}</span></div>}
+        {renewal?.period_start && <div className="tw:flex tw:justify-between"><span>From</span><span>{day(renewal.period_start)}</span></div>}
+        {renewal?.period_end && <div className="tw:flex tw:justify-between"><span>Next due date</span><span>{day(renewal.period_end)}</span></div>}
+      </CardContent>
+      <CardFooter className="tw:flex-wrap tw:justify-center tw:gap-2">
+        <Button variant="outline" className={TAP} onClick={() => onGo?.("settings/billing/invoices")}>See invoices and payments</Button>
+        <Button className={TAP} onClick={() => onGo?.("today")}>Back to Today</Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+const PACK_UNIT = { minutes: "minutes", texts: "texts", emails: "emails" };
+
+export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
+  const businessId = workspace?.id ?? null;
+  const owner = canRenew(workspace?.role);
+  const [api, setApi] = useState(given);
+  const [load, setLoad] = useState({ status: "loading" });
+  const [tries, setTries] = useState(0);
+  const [choice, setChoice] = useState(null);
+  const [packs, setPacks] = useState([]);
+  const [card, setCard] = useState(null);
+  const [dialog, setDialog] = useState(null);
+  const [step, setStep] = useState("choose");   // choose, pay, paid
+  const [renewal, setRenewal] = useState(null);
+  const key = useRef(newKey());
+  const checkoutId = useRef(null);
+
+  useEffect(() => { if (!given) getBillingApi().then(setApi); }, [given]);
+  useEffect(() => {
+    if (!api || !owner || !businessId) return undefined;
+    let alive = true;
+    api.renewalCheckout(businessId).then((raw) => {
+      if (!alive) return;
+      const c = readCheckout(raw);
+      if (!c) return setLoad({ status: "error", words: "We couldn't read your renewal. Please try again." });
+      setLoad({ status: "ok", c });
+      if (c.plans.length) setChoice(firstChoice(c));
+    }, (err) => { if (alive) setLoad({ status: "error", words: SERVER_WORDS(err) }); });
+    // packs and the card ending are extras: the page works without them
+    api.addonCatalog?.(businessId).then((list) => { if (alive && Array.isArray(list)) setPacks(list.filter((p) => PACK_UNIT[p?.resource] && Number.isSafeInteger(p?.price_cents) && p.price_cents > 0)
+      .map((p) => ({ ...p, label: `${Number(p.quantity).toLocaleString("en-US")} ${PACK_UNIT[p.resource]}` }))); }, () => {});
+    api.cardSummary?.(businessId).then((s) => { if (alive) setCard(s?.card?.last4 ?? null); }, () => {});
+    return () => { alive = false; };
+  }, [api, owner, businessId, tries]);
+
+  const c = load.status === "ok" ? load.c : null;
+  const summary = useMemo(() => (c && choice ? summaryOf(c, choice) : null), [c, choice]);
+  const consent = summary ? renewalConsent(summary.totalMinor) : null;
+
+  const start = useCallback(async () => {
+    const r = await api.renewalStart(businessId, { tier: choice.tier, interval: choice.interval, addons: addonCodes(c, choice), key: key.current, consentHash: await consentHash(consent) });
+    checkoutId.current = r?.checkout_id ?? null;
+    if (r?.status === "paid") return { status: "processing" };
+    return r;
+  }, [api, businessId, c, choice, consent]);
+  const confirm = useCallback(async () => {
+    const r = await api.renewalStatus(businessId, checkoutId.current);
+    const out = renewalAsPayment(r);
+    if (out.stopped) key.current = newKey();   // that checkout ended without a payment: paying again is a new one
+    if (out.payment.status === "confirmed") setRenewal(r);
+    return out;
+  }, [api, businessId]);
+
+  if (!owner) {
+    return <Note icon="lock" title="Only the business owner can renew the plan" body="Ask your owner to open Billing and subscription. They get a reminder before each renewal." />;
+  }
+  if (!api || load.status === "loading") return <Loading />;
+  if (load.status === "error") {
+    return (
+      <Note icon="error" title="We couldn't open your renewal" body={load.words}>
+        <CardFooter><Button className={TAP} onClick={() => { setLoad({ status: "loading" }); setTries((n) => n + 1); }}>Try again</Button></CardFooter>
+      </Note>
+    );
+  }
+  if (step === "paid") return <Paid renewal={renewal} plan={c.plans.find((p) => p.tier === renewal?.tier)} onGo={onGo} />;
+  if (c.kind === "autopay_on") {
+    return (
+      <>
+        <Note icon="event_available" title="Nothing to pay right now" body={`Automatic payment is on. Your plan renews${c.renewsAt ? ` on ${day(c.renewsAt)}` : " on its renewal date"} and is charged to ${card ? `your card ending ${card}` : "your saved card"}.`}>
+          <CardContent className="tw:grid tw:gap-2 tw:text-base">
+            <div className="tw:flex tw:items-center tw:justify-between"><span>Automatic payment</span><StatusBadge tone="success">On</StatusBadge></div>
+          </CardContent>
+          <CardFooter className="tw:flex-wrap tw:gap-2">
+            <Button variant="outline" className={TAP} onClick={() => setDialog("off")}>Manage payment</Button>
+            <Button variant="ghost" className={TAP} onClick={() => onGo?.("settings/billing/plan")}>Change plan</Button>
+          </CardFooter>
+        </Note>
+        <AutopayConsent kind="off" open={dialog === "off"} onClose={() => setDialog(null)} api={api} businessId={businessId} card={card} renewsAt={c.renewsAt} />
+      </>
+    );
+  }
+  if (c.kind === "not_yet") {
+    return <Note icon="schedule" title="Renewing opens soon" body={`You can renew from ${c.opensAt ? day(c.opensAt) : "7 days before your renewal date"}. Your plan renews${c.renewsAt ? ` on ${day(c.renewsAt)}` : " on its renewal date"}. Nothing is charged until you pay.`} />;
+  }
+  if (c.kind === "no_plan") {
+    return <Note icon="info" title="There's no plan to renew here" body="Your plan isn't one that renews on this page. Contact Zella Voice if this looks wrong." />;
+  }
+  if (c.kind === "pay_invoice") {
+    return (
+      <Note icon="receipt_long" title="Pay your open bill to turn everything back on" body="Your plan has an unpaid bill. Paying it turns your AI receptionist back on at once. You weren't charged here.">
+        <CardFooter><Button className={TAP} onClick={() => onGo?.(`settings/billing/pay/${encodeURIComponent(c.invoiceId)}`)}>Open the bill</Button></CardFooter>
+      </Note>
+    );
+  }
+  if (!summary) return <Note icon="error" title="We couldn't price this choice" body="Choose another plan, or try again in a minute. You weren't charged." />;
+
+  const paused = c.kind === "resume";
+  const interval = choice.interval;
+  const { paid: paidAddons, included } = addonRows(c, choice.tier);
+  const saving = yearlySaving(c.plans);
+  const yearlyOffered = c.plans.some((p) => p.yearly);
+  const monthlyOffered = c.plans.some((p) => p.monthly);
+  const chooseInterval = (v) => setChoice((x) => ({ ...x, interval: v }));
+  const autopayDialog = <AutopayConsent kind="on" open={dialog === "on"} onClose={() => setDialog(null)} api={api} businessId={businessId} card={card} renewsAt={c.renewsAt ?? c.periodStart} />;
+
+  if (step === "pay") {
+    const glass = {
+      title: `${summary.plan.name}, ${interval}`, subtitle: paused ? "Starts as soon as you pay" : `From ${day(c.periodStart)}`,
+      lines: [[`${summary.plan.name}, ${interval}`, usd(summary.planMinor), "workspace_premium"], ...summary.lines.map((l) => [l.name, usd(l.minor), "add_circle"])],
+      totalLabel: "Total today", amountMinor: summary.totalMinor, currency: "usd",
+    };
+    return (
+      <div className="tw:grid tw:gap-4">
+        <Button variant="ghost" className={`tw:w-fit ${TAP}`} onClick={() => setStep("choose")}><Icon name="arrow_back" size="sm" />Change my choice</Button>
+        <Suspense fallback={<Loading />}>
+          <GlassCheckout summary={glass} payment={{ status: "waiting", checkout_available: true }} kind="intent" consentText={consent}
+            payLabel={`Pay ${usd(summary.totalMinor)}`} saveNote="This card is used for this payment only."
+            words={{ confirmed: { label: "Payment confirmed", body: "Thank you. Your receipt is in Billing." } }}
+            start={start} confirm={confirm}
+            onPayment={(p) => { if (p?.status === "confirmed") setStep("paid"); }}
+            mount={api.mountPayment ? (slots, opts) => api.mountPayment(slots, opts) : undefined} />
+        </Suspense>
+      </div>
+    );
+  }
+
+  return (
+    <div className="tw:grid tw:gap-6 tw:pb-28 tw:lg:pb-0">
+      <div className="tw:flex tw:flex-wrap tw:items-end tw:justify-between tw:gap-4">
+        <div>
+          <h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">{paused ? "Pay to resume" : "Renew your plan"}</h1>
+          <p className="tw:text-base tw:text-muted-foreground">{paused ? "Choose a plan and add-ons. Paying turns everything back on at once." : c.custom ? "Your plan renews as agreed with Zella Voice. Add what you need." : "Keep your plan or choose another one, and add what you need."}</p>
+        </div>
+        {!c.custom && yearlyOffered && monthlyOffered && (
+          <Tabs value={interval} onValueChange={chooseInterval}>
+            <TabsList className="tw:h-11">
+              <TabsTrigger value="monthly" className={TAP}>Monthly</TabsTrigger>
+              <TabsTrigger value="yearly" className={TAP}>Yearly {saving ? <StatusBadge tone="success">{`save ${saving}%`}</StatusBadge> : null}</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
+      </div>
+
+      {paused ? (
+        <Alert variant="destructive">
+          <Icon name="error" size="sm" />
+          <AlertTitle>{c.since ? `Your AI receptionist stopped answering on ${day(c.since)}` : "Your AI receptionist stopped answering"}</AlertTitle>
+          <AlertDescription>Calls are being forwarded to your own phone and automations are paused. Paying now turns them back on at once. You can also choose a smaller plan.</AlertDescription>
+        </Alert>
+      ) : (
+        <Alert>
+          <Icon name="event" size="sm" />
+          <AlertTitle>You turned off automatic payment, so you pay before each renewal</AlertTitle>
+          <AlertDescription>Your plan renews {day(c.periodStart)}. Pay by then to keep your AI receptionist answering; if it isn&apos;t paid by {day(c.periodStart)}, it stops answering until you pay.
+            <button type="button" className={`tw:mt-1 tw:block ${TAP} tw:font-medium tw:underline tw:underline-offset-4`} onClick={() => setDialog("on")}>Turn automatic payment back on</button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <div className="tw:grid tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="tw:grid tw:gap-8">
+          <section aria-labelledby="renew-plans" className="tw:grid tw:gap-3">
+            <h2 id="renew-plans" className="tw:text-lg tw:font-semibold">Plan</h2>
+            <div className={`tw:grid tw:gap-4 tw:sm:grid-cols-2 ${c.custom ? "" : "tw:xl:grid-cols-4"}`}>
+              {c.plans.map((p) => <PlanCard key={p.tier} plan={p} interval={interval} selected={p.tier === choice.tier} current={p.tier === c.current.tier}
+                onSelect={() => setChoice((x) => ({ ...x, tier: p.tier }))} />)}
+              {!c.custom && <EnterpriseCard onContact={() => onGo?.("settings/help/tickets")} />}
+            </div>
+          </section>
+
+          {(paidAddons.length > 0 || included.length > 0) && (
+            <section aria-labelledby="renew-addons" className="tw:grid tw:gap-3">
+              <div>
+                <h2 id="renew-addons" className="tw:text-lg tw:font-semibold">Add-ons</h2>
+                <p className="tw:text-sm tw:text-muted-foreground">Extras on top of {summary.plan.name}, charged with each renewal. Turn them on or off any time.</p>
+              </div>
+              <Card className="tw:gap-0 tw:overflow-hidden tw:py-0">
+                {paidAddons.map((a, i) => (
+                  <div key={a.code}>
+                    {i > 0 && <Separator />}
+                    <AddonRow addon={a} interval={interval} on={choice.addons.includes(a.code)}
+                      onToggle={(v) => setChoice((x) => ({ ...x, addons: v ? [...new Set([...x.addons, a.code])] : x.addons.filter((code) => code !== a.code) }))} />
+                  </div>
+                ))}
+                {included.length > 0 && (
+                  <div className={`tw:flex tw:items-start tw:gap-2 ${paidAddons.length ? "tw:border-t" : ""} tw:bg-[var(--zella-subtle)] tw:px-4 tw:py-3 tw:text-sm tw:text-muted-foreground`}>
+                    <Icon name="check_circle" size="sm" className="tw:mt-0.5 tw:shrink-0" />
+                    <span>Included in {summary.plan.name}: {included.map((a) => a.name).join(", ")}</span>
+                  </div>
+                )}
+              </Card>
+            </section>
+          )}
+
+          {packs.length > 0 && (
+            <section aria-labelledby="renew-packs" className="tw:grid tw:gap-3">
+              <div>
+                <h2 id="renew-packs" className="tw:text-lg tw:font-semibold">Packs</h2>
+                <p className="tw:text-sm tw:text-muted-foreground">One time top ups, used within 90 days. Each is bought on its own with your saved card.</p>
+              </div>
+              <div className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
+                {packs.map((p) => <PackCard key={p.code} pack={p} onBuy={() => onGo?.(`settings/billing/pack/${encodeURIComponent(p.code)}`)} />)}
+              </div>
+            </section>
+          )}
+        </div>
+
+        <div className="tw:hidden tw:lg:block">
+          <Summary c={c} summary={summary} interval={interval} onPay={() => setStep("pay")} onAutopay={() => setDialog("on")} paying={false} />
+        </div>
+      </div>
+
+      {/* phone and tablet: the total in a bar at the bottom */}
+      <div className="tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-10 tw:flex tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:bg-card tw:p-4 tw:shadow-[var(--zella-shadow-pop)] tw:lg:hidden">
+        <span><span className="tw:block tw:text-sm tw:text-muted-foreground">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{usd(summary.totalMinor)}</span></span>
+        <Button className={TAP} disabled={!c.paymentsLive} onClick={() => setStep("pay")}>{`Pay ${usd(summary.totalMinor)}`}</Button>
+      </div>
+      {autopayDialog}
+    </div>
+  );
+}

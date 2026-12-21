@@ -73,6 +73,7 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 | List page | Users list, Orders | Status tabs with counts, search and filters, a paged table, row actions |
 | Detail page | User profile, Project detail | A header card with the record's name and status, tabs for its sections |
 | Settings | Settings page | Category tabs in one row, the category's pages in a dropdown under the selected tab (D-222, D-225), cards of fields, a save bar |
+| Checkout (choose and pay) | Pricing 2, order summary | Monthly or Yearly tabs above plan cards (the chosen card in a coral ring), then extras as a compact list in one card: a row each with an icon, name, one line, the price on the right and a `Switch`, and what the plan already includes on one line under it (owner, 21 Dec 2026); a sticky summary card on the right with the total and one Pay button, a bar at the bottom on a phone. Every figure is the server's (`web/src/billing/RenewPlanPage.jsx`) |
 | Dialogs and sheets | Dialog, Sheet | One question, one primary action, Escape closes the top layer, focus returns to the opener |
 
 **One primary action per screen** (`UX-7`): the midnight button. Everything else is outline or ghost.
