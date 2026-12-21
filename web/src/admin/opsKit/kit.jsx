@@ -15,7 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { humanize } from "../../copy/labels";
-import { friendlyError } from "../adminOps";
+import { EmptyValue, friendlyError } from "../adminOps";
 import { formatCount } from "../../lib/format.js";
 import { PAGE, TAP } from "./opsWords.js";
 
@@ -140,7 +140,7 @@ export function Facts({ rows, empty = "Not set" }) {
       {rows.filter(Boolean).map(([k, v]) => (
         <div key={k} className="tw:contents">
           <dt className="tw:text-muted-foreground">{k}</dt>
-          <dd className="tw:m-0 tw:min-w-0 tw:[overflow-wrap:anywhere]">{v === null || v === undefined || v === "" ? <span className="tw:text-muted-foreground">{empty}</span> : v}</dd>
+          <dd className="tw:m-0 tw:min-w-0 tw:[overflow-wrap:anywhere]">{v === null || v === undefined || v === "" ? <EmptyValue label={empty} /> : v}</dd>
         </div>
       ))}
     </dl>

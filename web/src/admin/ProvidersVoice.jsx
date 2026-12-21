@@ -12,7 +12,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { callOwnerFunction } from "../wizard/api";
-import { can, rpc, since } from "./adminOps.jsx";
+import { EmptyValue, can, rpc, since } from "./adminOps.jsx";
 import { moneyText } from "./aiPhone.js";
 import { useRead } from "./aiphone/useRead";
 import { GuardConfirm } from "../ui/ConfirmPopup";
@@ -168,7 +168,7 @@ export function ErrorLog({ provider, me }) {
               <div className="tw:overflow-x-auto"><Table>
                 <TableHeader><TableRow><TableHead>When</TableHead><TableHead>What</TableHead><TableHead>Detail</TableHead><TableHead>Reference</TableHead></TableRow></TableHeader>
                 <TableBody>{part.rows.map((r) => (
-                  <TableRow key={r.ref ?? r.at}><TableCell>{formatDateTime(r.at)}</TableCell><TableCell>{r.code ?? "Unknown"}</TableCell><TableCell>{r.detail ?? r.number ?? "None"}</TableCell><TableCell>{r.ref ? <code>{r.ref}</code> : "None"}</TableCell></TableRow>
+                  <TableRow key={r.ref ?? r.at}><TableCell>{formatDateTime(r.at)}</TableCell><TableCell>{r.code ?? "Unknown"}</TableCell><TableCell>{r.detail ?? r.number ?? <EmptyValue label="None" />}</TableCell><TableCell>{r.ref ? <code>{r.ref}</code> : <EmptyValue label="None" />}</TableCell></TableRow>
                 ))}</TableBody>
               </Table></div>
             ) : !part.error && <p className="tw:m-0 tw:text-muted-foreground">No recent errors at {name}.</p>}
