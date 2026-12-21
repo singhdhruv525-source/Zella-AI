@@ -122,7 +122,8 @@ Deno.test("the whole journey through the fake Stripe", async () => {
   // the fake; on production the billing email facts carry them, sql/MANIFEST), never made up; a notice still missing a
   // fact is held, never filled with a made up value
   assertEquals(await sql(`select count(*) from public.platform_emails where business_id = '${business}' and code = 'A1'`), "1");
-  assertEquals(await sql(`select count(*) from public.billing_email_intents where business_id = '${business}' and data ? 'card' and data ->> 'card' <> '4242'`), "0");
+  assert(Number(await sql(`select count(*) from public.billing_email_intents where business_id = '${business}' and data ->> 'card' = '4242'`)) >= 1);
+  assertEquals(await sql(`select count(*) from public.billing_email_intents where business_id = '${business}' and (data ->> 'card') is distinct from '4242'`), "0");
   assert(Number(await sql(`select count(*) from public.billing_email_intents where status = 'held' and error like 'MISSING_FIELD:%'`)) >= 1);
   assertEquals(await sql(`select count(*) from public.platform_emails where status = 'sent'`), "0");
   await sql(`delete from public.billing_reconcile_runs`);
