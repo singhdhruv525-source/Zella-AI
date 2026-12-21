@@ -1,4 +1,4 @@
-// deno test --no-lock --allow-net=127.0.0.1 web/supabase/functions/_shared/stripe_test.ts
+// deno test --no-lock --allow-net=127.0.0.1 --allow-read web/supabase/functions/_shared/stripe_test.ts
 // Local only: the client runs against tests/stripe_fake (127.0.0.1), and a guard fails the test if anything tries to
 // reach a host other than 127.0.0.1.
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
@@ -171,4 +171,48 @@ Deno.test("the fake models Embedded Checkout: client secret and no hosted url; s
     assertEquals(cardSummary(got.subscription.default_payment_method), { brand: "visa", last4: "4242", issuer: "Test Bank" });
     assertEquals((await assertRejects(() => stripe.get(`/v1/checkout/sessions/${e.id}`, { expand: ["customer.invoice_settings"] }), StripeError)).status, 400);
   } finally { await fake.stop(); }
+});
+
+// Guard (CodeAnt #924): 2026-03-25.dahlia refuses the Clover ui_mode values custom, hosted and embedded (renamed to
+// elements, hosted_page and embedded_page). Fails if the pin moves to dahlia or later while our server code still sends
+// or checks an old value. Reads the functions' own source, tests excluded.
+const OLD_UI_MODE = /ui_mode\b[^\n]{0,40}?["'](custom|hosted|embedded)["']/g;
+function dahliaOrLater(version: string): boolean { return version.slice(0, 10) >= "2026-03-25"; }
+function oldUiModeUses(sources: Array<[string, string]>): string[] {
+  const out: string[] = [];
+  for (const [path, text] of sources) {
+    text.split("\n").forEach((line, i) => {
+      if (line.trimStart().startsWith("//")) return;
+      for (const m of line.matchAll(OLD_UI_MODE)) out.push(`${path}:${i + 1} ui_mode ${m[1]}`);
+    });
+  }
+  return out;
+}
+async function functionSources(): Promise<Array<[string, string]>> {
+  const root = new URL("..", import.meta.url);
+  const out: Array<[string, string]> = [];
+  async function walk(dir: URL) {
+    for await (const e of Deno.readDir(dir)) {
+      const u = new URL(e.name + (e.isDirectory ? "/" : ""), dir);
+      if (e.isDirectory) { if (e.name !== "node_modules") await walk(u); continue; }
+      if (!/\.(ts|js)$/.test(e.name) || /_test\.(ts|js)$/.test(e.name)) continue;
+      out.push([u.pathname.split("/functions/")[1] ?? e.name, await Deno.readTextFile(u)]);
+    }
+  }
+  await walk(root);
+  return out;
+}
+
+Deno.test("the guard itself: it finds an old ui_mode value, and knows dahlia is past Clover", () => {
+  assertEquals(oldUiModeUses([["x.ts", 'const p = { ui_mode: "hosted" };\nif (s.ui_mode !== "custom") {}\n// ui_mode "embedded" in a comment']]),
+    ["x.ts:1 ui_mode hosted", "x.ts:2 ui_mode custom"]);
+  assertEquals([dahliaOrLater("2026-02-25.clover"), dahliaOrLater("2026-03-25.dahlia"), dahliaOrLater("2026-06-01.dahlia")], [false, true, true]);
+});
+
+Deno.test("pin past Clover only after the ui_mode renames (custom, hosted, embedded are refused by dahlia)", async () => {
+  const uses = oldUiModeUses(await functionSources());
+  assert(uses.length > 0 || dahliaOrLater(STRIPE_API_VERSION), "the scan should still see today's custom and hosted values");
+  if (dahliaOrLater(STRIPE_API_VERSION)) {
+    assertEquals(uses, [], `STRIPE_API_VERSION ${STRIPE_API_VERSION} refuses these ui_mode values; rename them first`);
+  }
 });
