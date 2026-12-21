@@ -24,6 +24,12 @@ const names = (list, shown = 3) => {
   return n.length <= shown ? n.join(", ") : `${n.slice(0, shown).join(", ")} and ${n.length - shown} more`;
 };
 
+// the closed days read, only for the business they were read for: while another business's are being read the step
+// shows "checking", never the previous business's days (CodeAnt on #852)
+export function closuresFor(load, businessId) {
+  return load?.for === businessId ? load : { loading: true };
+}
+
 // closed days, as ClosedDays loaded them (useClosures): checking, couldn't check, none, or their names
 export function closedSummary(load, businessId) {
   if (!businessId) return "Added once the business is saved.";
