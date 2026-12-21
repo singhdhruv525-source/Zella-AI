@@ -1,0 +1,5 @@
+# The renewal checkout, server side, part 2 (D-217, D-218; owner, 20 Dec 2026): what billing-api's renewal actions need,
+# and the renewal link's pg_cron job created switched off (switching it on is its own owner approval, with the renewal
+# stop). Needs part 1.
+sql: sql/zella_renewal_checkout_part2.sql
+after: zella_renewal_checkout

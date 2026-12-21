@@ -11,7 +11,20 @@ H=${ZPG_HOST:-/var/lib/postgresql/zella-sec}; P=${ZPG_PORT:-55433}
 B="$(cd "$(dirname "$0")" && pwd)"
 . "$B/../../tests/lib/isolated_guard.sh"; zella_require_isolated "$H" "$P" "$DB" || exit 1
 PSQL=(psql -h "$H" -p "$P" -U postgres -v ON_ERROR_STOP=1 -q -X)   # an array: each value stays one argument
-psql -h "$H" -p "$P" -U postgres -qX -c "drop database if exists \"$DB\"" -c "create database \"$DB\"" >/dev/null || exit 1
+# ZPG_COLLATION: the database's default collation. Unset or C: the server's default (C here). icu:<locale> (for example
+# icu:und, ICU's root order, which sorts text the way production's database does): a database whose text sorts by that
+# ICU locale, so a check that depends on the sort order of text fails here as it would in production (the price list
+# v12's VERSION_MISMATCH, 21 Dec 2026). Any other value is refused, and the database made is checked to have it.
+COLL=${ZPG_COLLATION:-C}; CREATE="create database \"$DB\""
+case "$COLL" in
+  C) ;;
+  icu:*) [[ "${COLL#icu:}" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "ZPG_COLLATION: '$COLL' is not icu:<locale>" >&2; exit 1; }
+         CREATE="$CREATE template template0 encoding 'UTF8' locale_provider icu icu_locale '${COLL#icu:}' locale 'C.UTF-8'";;
+  *) echo "ZPG_COLLATION must be C or icu:<locale> (got '$COLL')" >&2; exit 1;;
+esac
+psql -h "$H" -p "$P" -U postgres -qX -c "drop database if exists \"$DB\"" -c "$CREATE" >/dev/null || exit 1
+HAVE=$("${PSQL[@]}" -d "$DB" -Atc "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()") || exit 1
+[ "$HAVE" = "$COLL" ] || { echo "restore: $DB has collation $HAVE, not $COLL" >&2; exit 1; }
 sed "s/current_database_placeholder/\"$DB\"/" "$B/00_supabase_stubs.sql" | "${PSQL[@]}" -d "$DB" || { echo "FAILED at stubs"; exit 1; }
 run() { # file
   { echo "set check_function_bodies = off; set search_path = public, extensions;"; cat "$1"; } | "${PSQL[@]}" -d "$DB" -f - || { echo "FAILED at $1"; exit 1; }

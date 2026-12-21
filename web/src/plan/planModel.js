@@ -569,7 +569,7 @@ export function refusalView(error, status) {
       if (bad.includes("custom_reason")) return r("Add a short reason for Custom (at least 5 characters). Nothing was saved.", "why");
       return r(bad.length ? `Check the ${words(bad)}. Nothing was saved.` : "Some values aren't valid. Nothing was saved. Check the plan, then save again.");
     }
-    case "BELOW_FROM_PRICE": return r("The price is below the Custom starting price. Nothing was saved. Raise the amounts to at least the ones shown under each field.");
+    case "BELOW_FROM_PRICE": return r("Zella Voice still has a Custom minimum price until an update is applied, so nothing was saved. Try again after it.");
     case "WARNING_NOT_ACKNOWLEDGED": return r(`${WARNING_TEXT[details] ?? "This plan has a warning."} Give a reason to save it. Nothing was saved yet.`, "warning", { code: String(details) });
     case "PENDING_REQUEST_EXISTS": return r("Another Custom request is waiting for approval. Nothing was saved. Choose whether this one replaces it.", "replace", { requestId: String(details) });
     case "STRIPE_PLAN_MANAGED": return r("This business now pays through Stripe. Nothing was saved. Change its plan from the business's Billing tab.");
@@ -612,11 +612,11 @@ export function saveResultView(data) {
   return { state: "unknown", text: LOST };
 }
 
-// the Custom form's hints from the price list's from prices: "Minimum $2,499/month", "Minimum $1,999"
-export function customHints(custom, interval, currency = "USD") {
-  const f = custom?.from ?? {};
-  const price = interval === "yearly" ? f.yearly_price_cents : f.monthly_price_cents;
-  return { price: isInt(price) ? `Minimum ${wholeMoney(price, currency)}${per(interval)}` : "", setup: isInt(f.setup_fee_cents) ? `Minimum ${wholeMoney(f.setup_fee_cents, currency)}` : "" };
+// the Custom form's hints (owner, 20 Dec 2026, D-318): there is no minimum price for Custom, so the hints say the amount
+// is the one agreed with the business; the price list's old "from" prices are never shown as a floor
+export function customHints(custom, interval) {
+  if (!custom) return { price: "", setup: "" };
+  return { price: `The amount agreed with the business, per ${interval === "yearly" ? "year" : "month"}`, setup: "The amount agreed, 0 for none" };
 }
 
 // "Price list v11" (small admin text); "" when the server didn't name one
