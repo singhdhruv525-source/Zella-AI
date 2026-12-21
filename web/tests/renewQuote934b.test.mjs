@@ -35,10 +35,11 @@ test("after a failure the summary's credit line says the exact amount is unavail
 test("phones and tablets: the bar has a short status, the long words are in the page, and the page leaves room", () => {
   // the bar's note is short on a failure (its long words are in the page note above the bar)
   assert.match(PAGE, /compact \? "Exact total unavailable\." : summary\.quoteWords/);
-  // the page note: phones and tablets only (the Summary card has it on a computer), the assertive one
+  // the page note: phones and tablets only (the Summary card has it on a computer); plain words, the bar's note is the alert
   assert.match(PAGE, /<div className="tw:lg:hidden">\{summary && !summary\.exact && summary\.quoteFailed && <QuoteNote id="renew-quote-page"/);
-  // the bar's note is a polite status (the page note is the alert): one alert at a time
-  assert.match(PAGE, /role=\{summary\.quoteFailed && !compact \? "alert" : "status"\}/);
+  // the bar's note is the alert when the exact total failed (a polite status while asking); the page note has no live
+  // role, so one alert at a time
+  assert.match(PAGE, /role=\{!live \? undefined : failed \? "alert" : "status"\}/);
   // room for the taller bar while the exact total isn't in
   assert.match(PAGE, /summary && !summary\.exact \? "tw:pb-44" : "tw:pb-28"/);
 });

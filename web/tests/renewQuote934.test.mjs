@@ -30,8 +30,9 @@ test("a failed quote has Try again, which asks Stripe again", () => {
 });
 
 test("the failure is said assertively (role alert); while asking it is a polite status", () => {
-  // 934b: the page and Summary notes are the alert; the compact bar note is a polite status
-  assert.match(PAGE, /role=\{summary\.quoteFailed && !compact \? "alert" : "status"\}/);
+  // the failed Summary note and the failed compact bar note are the alert, a polite status while asking; the phone page
+  // note has no live role (live false)
+  assert.match(PAGE, /role=\{!live \? undefined : failed \? "alert" : "status"\}/);
   assert.match(PAGE, /<QuoteNote[^>]*id="renew-quote-summary"/);
 });
 
