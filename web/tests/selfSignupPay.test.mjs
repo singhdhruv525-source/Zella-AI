@@ -217,7 +217,7 @@ test("D-340: the quick Teach Ava step is the top questions, one to three, each w
   const teach = readFileSync(new URL("../src/signup/SignupTeach.jsx", import.meta.url), "utf8");
   assert.match(teach, /export function TeachCardsPanel/);
   assert.match(teach, /useTeach\(\[TOP_QUESTIONS\], stored\)/);
-  assert.match(teach, /useTeach\(TEACH, stored, onSaved\)/);
+  assert.match(teach, /useTeach\(TEACH, teachSeed\(status, saved\), onSaved\)/);
   const ck = readFileSync(new URL("../src/signup/SignupChecklist.jsx", import.meta.url), "utf8");
   assert.match(ck, /<TeachCardsPanel status=\{status\}/);
 });

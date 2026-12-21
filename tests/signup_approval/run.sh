@@ -245,6 +245,46 @@ r=$(as "$OPS" "select public.zella_signup_refund_state('$I5')"); [[ "$r" == *"pe
 r=$(q "select count(*) from public.audit_logs where entity_type = 'signup_application' and action in ('signup.approved', 'signup.changes_requested', 'signup.declined')")
 [ "$r" = "9" ] && ok "every decision audited once (4 approvals, 4 changes, 2 declines less the repeats: 9)" || bad "audit count: $r"
 
+# decline when earlier refunds already cover some or all of what was paid (#928 review): nothing left to refund still
+# settles the application. Fully refunded and processed: refunded at once, no new refund. Fully reserved by a refund
+# still on its way: declined until it is processed, then refunded. A mix: one refund for what is left, refunded once
+# it is processed.
+B9=${BB}c1; BA=${BB}c2; BC=${BB}c3; A9=${U}c1; AA=${U}c2; AC=${U}c3
+q "insert into auth.users (id, email, invited_at) values ('$A9','ni@ninthpipe.test',now()), ('$AA','te@tenthpipe.test',now()), ('$AC','el@eleventhpipe.test',now());
+   insert into public.businesses (id, name, industry_id, onboarding_status, is_active, timezone, origin)
+     select b, n, '$IND', 'started', false, 'America/Chicago', 'self_signup' from (values
+       ('$B9'::uuid, 'Ninth Pipe Co'), ('$BA', 'Tenth Pipe Co'), ('$BC', 'Eleventh Pipe Co')) v(b, n);
+   insert into public.signup_applications (user_id, business_id, status, submitted_at, risk_flags, phone_choice, reserved_area_code, draft) values
+     ('$A9', '$B9', 'submitted', now(), '{}', 'new', '512', '{}'), ('$AA', '$BA', 'submitted', now(), '{}', 'new', '512', '{}'),
+     ('$AC', '$BC', 'submitted', now(), '{}', 'new', '512', '{}');
+   insert into public.payments (id, business_id, amount, currency, status, provider, external_payment_id, amount_minor, paid_at) values
+     ('5e000000-0000-0000-0000-0000000009a1', '$B9', 200.00, 'usd', 'succeeded', 'stripe', 'pi_test_nine', 20000, now()),
+     ('5e000000-0000-0000-0000-000000000aa1', '$BA', 200.00, 'usd', 'succeeded', 'stripe', 'pi_test_ten', 20000, now()),
+     ('5e000000-0000-0000-0000-000000000ca1', '$BC', 100.00, 'usd', 'succeeded', 'stripe', 'pi_test_el_a', 10000, now()),
+     ('5e000000-0000-0000-0000-000000000ca2', '$BC', 150.00, 'usd', 'succeeded', 'stripe', 'pi_test_el_b', 15000, now());
+   insert into public.billing_refunds (business_id, payment_id, kind, amount_minor, status, idempotency_key) values
+     ('$B9', '5e000000-0000-0000-0000-0000000009a1', 'error', 20000, 'processed', 'earlier:9'),
+     ('$BA', '5e000000-0000-0000-0000-000000000aa1', 'error', 20000, 'sending', 'earlier:10'),
+     ('$BC', '5e000000-0000-0000-0000-000000000ca1', 'error', 10000, 'processed', 'earlier:11')" > /dev/null || bad "refund fixtures"
+I9=$(APP "$A9"); IA=$(APP "$AA"); IC=$(APP "$AC")
+DECL() { fresh "$OWNER" "select (x ->> 'status') || ':' || (x -> 'refund' ->> 'state') || ':' || (x -> 'refund' ->> 'amount_minor') from (select public.zella_admin_signup_decide('$1', 'decline', 'The name on the ID is not the owner''s.', '{\"reason\": \"identity\"}', null) x) s"; }
+NDEC() { q "select count(*) from public.billing_refunds where business_id = '$1' and idempotency_key like 'signup_decline:%'"; }
+r=$(DECL "$I9"); [ "$r" = "refunded:processed:20000" ] && ok "decline, everything already refunded: refunded at once, the refund shown as done" || bad "fully refunded decline: $r"
+[ "$(NDEC "$B9")" = "0" ] && ok "no second refund when nothing is left" || bad "fully refunded new refunds: $(NDEC "$B9")"
+r=$(as "$A9" "select (x -> 'decided' ->> 'status') || ':' || (x -> 'decided' -> 'refund' ->> 'state') from (select public.zella_signup_checklist_status() x) s")
+[ "$r" = "refunded:processed" ] && ok "the applicant sees the refund done, not nothing" || bad "applicant fully refunded: $r"
+r=$(q "select (text_body ~ 'started a full refund')::text || ':' || (text_body ~ 'already refunded in full')::text from public.platform_emails where business_id = '$B9' and code = 'J3'")
+[ "$r" = "false:true" ] && ok "the email says the payments were already refunded, not that a refund started" || bad "J3 fully refunded: $r"
+r=$(DECL "$IA"); [ "$r" = "declined:sending:20000" ] && ok "decline, an earlier refund still on its way: declined, the refund on its way" || bad "reserved decline: $r"
+[ "$(NDEC "$BA")" = "0" ] && ok "no new refund for a payment already reserved" || bad "reserved new refunds: $(NDEC "$BA")"
+q "update public.billing_refunds set status = 'processed' where business_id = '$BA'" > /dev/null
+[ "$(q "select status from public.signup_applications where id = '$IA'")" = "refunded" ] && ok "the earlier refund processed: refunded" || bad "reserved settle"
+r=$(DECL "$IC"); [ "$r" = "declined:sending:15000" ] && ok "decline, one payment refunded and one not: one refund for what is left" || bad "mix decline: $r"
+[ "$(NDEC "$BC")" = "1" ] && ok "exactly one new refund in the mix" || bad "mix new refunds: $(NDEC "$BC")"
+q "update public.billing_refunds set status = 'processed' where business_id = '$BC' and idempotency_key like 'signup_decline:%'" > /dev/null
+[ "$(q "select status from public.signup_applications where id = '$IC'")" = "refunded" ] && ok "the mix: refunded once its refund is processed" || bad "mix settle"
+r=$(DECL "$I9"); [ "$r" = "refunded:processed:20000" ] && ok "a second decline click changes nothing" || bad "repeat: $r"
+
 # rollback
 r=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR | sed -E 's/^.*ERROR: +([A-Z_]+).*/\1/'); [ "$r" = "ROLLBACK_IN_USE" ] && ok "the rollback refuses while sign-up is on" || bad "rollback on: $r"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'self_signup_live'" > /dev/null

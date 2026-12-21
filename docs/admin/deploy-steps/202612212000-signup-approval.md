@@ -12,7 +12,7 @@ subscription's cancel in the billing outbox, which sends them to Stripe the way 
 2. Check:
    - `select to_regclass('public.signup_provision_jobs');` is not null;
    - `select md5(pg_get_functiondef('public.zella_admin_signup_decide(uuid,text,text,jsonb,text)'::regprocedure));` is
-     `706bab3c378ca3c1f3e84b2061500cef`, and `zella_signup_checklist_gate(text)` is `12ae65f90bfbdac4cc18e35f2e065ffd`;
+     `6a87c24d18c3195b36a6fbffc805ac33`, and `zella_signup_checklist_gate(text)` is `12ae65f90bfbdac4cc18e35f2e065ffd`;
    - `select has_function_privilege('anon', 'public.zella_admin_signup_decide(uuid,text,text,jsonb,text)', 'execute');` is `false`;
    - `select count(*) from public.zella_function_archive where migration = 'zella_signup_approval';` is `3`.
 3. Deploy the web app in the same window: the New sign-ups sidebar item (`/signups`) needs these functions; the

@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { saveTeach } from "./signupApi";
-import { TEACH, TOP_QUESTIONS, cleanContent, contentEmpty, emptyContent, knownCount, quickDone, saveQueue, signupError } from "./signupModel";
+import { TEACH, TOP_QUESTIONS, cleanContent, contentEmpty, emptyContent, knownCount, quickDone, saveQueue, signupError, teachSeed } from "./signupModel";
 import { SignupFrame, TAP } from "./SignupFrame";
 
 function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
@@ -113,7 +113,7 @@ function useTeach(sections, stored, onSaved) {
         await saveTeach(section.key, cleanContent(section, value.content), value.confirmed);
         lastOk.current[section.key] = true;
         setStates((s) => ({ ...s, [section.key]: "saved" }));
-        onSaved?.();
+        onSaved?.(section.key, { content: cleanContent(section, value.content), confirmed: value.confirmed });
         return true;
       } catch (e) {
         lastOk.current[section.key] = false;
@@ -188,10 +188,10 @@ export function SignupTeach({ status, refresh, go }) {
 }
 
 // The seven parts on the setup checklist after payment (D-340): the same cards, saved the same way. Submit needs all
-// seven confirmed (the server checks it again). onSaved: the checklist reads its status again after a save.
-export function TeachCardsPanel({ status, onSaved, locked }) {
-  const stored = status?.teach ?? status?.application?.teach ?? {};
-  const t = useTeach(TEACH, stored, onSaved);
+// seven confirmed (the server checks it again). onSaved(key, answer): the checklist keeps the answer (saved) and reads its
+// status again; the cards start from the stored answers with those saved since on top, so reopening shows the new ones.
+export function TeachCardsPanel({ status, saved, onSaved, locked }) {
+  const t = useTeach(TEACH, teachSeed(status, saved), onSaved);
   const known = knownCount(t.values);
   return (
     <section aria-labelledby="teach-panel-title" className="tw:grid tw:min-w-0 tw:gap-4">
