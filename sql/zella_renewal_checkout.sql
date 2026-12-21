@@ -206,10 +206,43 @@ begin
     'opens_at', case when v_off and s.current_period_end is not null then s.current_period_end - interval '7 days' end, 'renews_at', s.current_period_end);
 end $$;
 
+-- A plan's limits for the renewal screen (server only): AI minutes, texts, emails, users, phone numbers and calls at the
+-- same time, from the price list in force; a number, "unlimited", or null when the plan states none
+create or replace function public.zella_renewal_plan_limits(p_catalog text, p_tier text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('minutes', null, 'texts', null, 'emails', null, 'users', null, 'phone_numbers', null, 'concurrent_calls', null)
+    || coalesce(jsonb_object_agg(case l.limit_key when 'phone_numbers_included' then 'phone_numbers' else l.limit_key end,
+                                 case when l.unlimited then to_jsonb('unlimited'::text) else to_jsonb(l.value) end)
+                filter (where l.limit_key in ('minutes', 'texts', 'emails', 'users', 'phone_numbers_included', 'concurrent_calls')), '{}'::jsonb)
+    from public.pricing_plan_limits l join public.pricing_plans p on p.catalog_version = l.catalog_version and p.plan_code = l.plan_code
+   where l.catalog_version = p_catalog and p.tier = p_tier;
+$$;
+
+-- What one choice means (server only), the same rules the start applies (D-326, D-330, D-160): the same plan and
+-- interval renews from the renewal date; while stopped, any choice starts at the payment; renewing early, an upgrade
+-- (a higher price a month) starts at the payment less the unused days' credit and the due date moves; anything else
+-- starts at the renewal date. due_at: the next due date after that period; total_minor: the plan's part of the total
+create or replace function public.zella_renewal_choice(w jsonb, cur jsonb, u jsonb, p_tier text, p_interval text, p_price bigint) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v_now boolean := false; v_credit bigint := 0; v_start timestamptz; v_len interval := case p_interval when 'yearly' then interval '1 year' else interval '1 month' end;
+begin
+  if p_price is null or p_price <= 0 then return null; end if;
+  if w ->> 'kind' = 'resume' then v_now := true;
+  elsif (cur ->> 'tier' is distinct from p_tier or cur ->> 'interval' is distinct from p_interval) and (u ->> 'monthly_minor') is not null
+        and p_price::numeric / (case p_interval when 'yearly' then 12 else 1 end) > (u ->> 'monthly_minor')::numeric then
+    v_now := true; v_credit := coalesce((u ->> 'amount_minor')::bigint, 0);
+  end if;
+  v_start := case when v_now then now() else (w ->> 'period_start')::timestamptz end;
+  return jsonb_build_object('starts', case when v_now then 'now' else 'renewal_date' end, 'starts_at', v_start,
+    'unused_credit_minor', v_credit, 'unused_days', case when v_credit > 0 then (u ->> 'days')::int else 0 end,
+    'due_at', v_start + v_len, 'total_minor', p_price - v_credit);
+end $$;
+
 -- 2. what the owner may buy now (owner only)
 create or replace function public.zella_owner_renewal_checkout(p_business_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare w jsonb; v_cat text := public.zella_renewal_catalog(); c public.business_plans; v_plans jsonb; v_addons jsonb;
+declare w jsonb; v_cat text := public.zella_renewal_catalog(); c public.business_plans; v_plans jsonb; v_addons jsonb; v_out jsonb := '[]';
+  cur jsonb; u jsonb; p jsonb; v_owned jsonb;
 begin
   perform public.zella_onboarding_authorize(p_business_id, false, false);   -- the business's active owner only (TEN-9, D-271)
   w := public.zella_renewal_window(p_business_id);
@@ -234,8 +267,29 @@ begin
       left join public.pricing_addons a on a.catalog_version = ap.catalog_version and a.addon_code = ap.addon_code and a.billing = 'monthly'
      where p.catalog_version = v_cat
      group by p.tier) t;
+  -- each plan with its limits (what the screen lists under it) and, for each interval it is sold in, what that choice
+  -- means: when it starts, the unused days credited, the next due date and the total the "I agree" words name (the add-ons
+  -- are added by the screen at their listed prices; the start prices it all again, NN-6)
+  if coalesce((w ->> 'open')::boolean, false) and not (w ? 'pay_invoice') then
+    cur := public.zella_renewal_current(p_business_id);
+    u := case when w ->> 'kind' = 'renew_early' then public.zella_renewal_unused(p_business_id) end;
+    for p in select * from jsonb_array_elements(v_plans) loop
+      v_out := v_out || (p || jsonb_build_object(
+        'limits', case when p ->> 'tier' = 'custom'
+          then jsonb_build_object('minutes', c.minutes, 'texts', c.texts, 'emails', c.emails, 'users', c.team_seats, 'phone_numbers', c.phone_numbers, 'concurrent_calls', null)
+          else public.zella_renewal_plan_limits(v_cat, p ->> 'tier') end,
+        'choices', (select coalesce(jsonb_object_agg(i.iv, public.zella_renewal_choice(w, cur, u, p ->> 'tier', i.iv, (p ->> (i.iv || '_minor'))::bigint)), '{}'::jsonb)
+                      from (values ('monthly'), ('yearly')) i(iv) where (p ->> (i.iv || '_minor')) is not null)));
+    end loop;
+    v_plans := v_out;
+  end if;
+  -- the add-ons this business already has (their switches start on; one ending by the new period's start runs on if
+  -- chosen again, CodeAnt on #897)
+  select coalesce(jsonb_agg(jsonb_build_object('code', ba.addon_code, 'quantity', ba.quantity, 'active_until', ba.stop_at) order by ba.addon_code), '[]'::jsonb) into v_owned
+    from public.business_addons ba where ba.business_id = p_business_id and ba.status = 'active';
   -- D-330: renewing early, a plan with a higher price a month starts at once, less this credit for the unused days
   return w || jsonb_build_object('current', public.zella_renewal_current(p_business_id), 'plans', v_plans, 'addons', v_addons,
+    'owned_addons', v_owned,
     'unused_credit', case when w ->> 'kind' = 'renew_early' then public.zella_renewal_unused(p_business_id) - 'prorate_at' end,
     'addons_for_sale', true, 'payments_live', public.zella_payments_live());
 end $$;
@@ -733,7 +787,8 @@ end $$;
 
 -- grants: the owner functions to signed in people (each checks the owner itself); everything else server only
 revoke all on function public.zella_renewal_catalog(), public.zella_renewal_custom_plan(uuid), public.zella_renewal_current(uuid), public.zella_renewal_window(uuid),
-  public.zella_renewal_price(uuid,text,text), public.zella_renewal_unused(uuid), public.zella_renewal_checkout_retire(uuid), public.zella_stripe_after_renewal_cancel(public.billing_outbox),
+  public.zella_renewal_price(uuid,text,text), public.zella_renewal_unused(uuid), public.zella_renewal_checkout_retire(uuid), public.zella_renewal_plan_limits(text,text),
+  public.zella_renewal_choice(jsonb,jsonb,jsonb,text,text,bigint), public.zella_stripe_after_renewal_cancel(public.billing_outbox),
   public.zella_stripe_failed_renewal_cancel(public.billing_outbox), public.zella_stripe_after_renewal_payment(public.billing_outbox), public.zella_stripe_failed_renewal_payment(public.billing_outbox),
   public.zella_billing_renewal_paid(public.billing_events,jsonb,public.billing_stripe_links), public.zella_renewal_link_due(integer),
   public.zella_owner_renewal_checkout(uuid), public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text),

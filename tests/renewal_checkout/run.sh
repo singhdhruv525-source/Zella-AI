@@ -296,6 +296,8 @@ q "insert into public.business_addons (business_id, catalog_version, addon_code,
 KPAY=$(cpay $CC "$CK4" pi_customC2 $((320000 + KP1)) cus_renew12)
 [ "$(q "select status from public.renewal_checkouts where id = '$CK4'")|$(q "select count(*) from public.business_addons where business_id = '$CC' and addon_code = '$KA1'")|$(q "select count(*) from public.audit_logs where entity_id = '$CK4' and action = 'billing.renewal_addon_already_active' and (new_data ->> 'amount_minor')::bigint = $KP1")" = "paid|1|1" ] \
   && ok "an add-on made current between the start and the payment: the payment applies, never granted twice, recorded for review with its amount" || bad "CC: $KPAY"
+[ "$(as "$O" "select string_agg(a ->> 'code', ',' order by a ->> 'code') from jsonb_array_elements(public.zella_owner_renewal_checkout('$C') -> 'owned_addons') a")" = "$(printf '%s\n' "$KA1" "$KA2" | sort | paste -sd,)" ] \
+  && ok "the offer lists the add-ons the business already has, so their switches start on" || bad "owned add-ons: $(as "$O" "select public.zella_owner_renewal_checkout('$C') -> 'owned_addons'")"
 # D-330 (owner, 20 Dec 2026, the owner's example): on Nova, due in 4 days, upgrading to Apex: Apex starts now, a new
 # period from the payment (the due date moves a month on), and the 4 unused Nova days are credited against Apex's price
 ADDS="'[{\"code\":\"extra_phone_number\"}]'::jsonb"
@@ -311,6 +313,20 @@ CE=$(as "$O" "select public.zella_owner_renewal_checkout_start('$E', 'apex', 'mo
   && ok "Stripe is told the moment 4 whole days before the renewal date (proration_date), the same unused time" || bad "prorate_at"
 [ "$(as "$O" "select (x -> 'unused_credit' ->> 'days') || '|' || (x -> 'unused_credit' ->> 'amount_minor') from public.zella_owner_renewal_checkout('$E') x")" = "4|$UNUSED" ] \
   && ok "the offer tells the screen the credit for the 4 unused days, so its total and the start's agree" || bad "offer credit: $(as "$O" "select public.zella_owner_renewal_checkout('$E') -> 'unused_credit'")"
+# what each choice means, for the screen (D-330): Apex starts now less the 4 unused days, due a month on; Nova (the same
+# plan) and Core (a downgrade) start at the renewal date; each plan's limits from the price list
+OFF=$(as "$O" "select public.zella_owner_renewal_checkout('$E')")
+[ "$(jq -r '.plans[] | select(.tier == "apex") | .choices.monthly | [.starts, (.unused_credit_minor|tostring), (.unused_days|tostring), (.total_minor|tostring)] | join("|")' <<< "$OFF")" = "now|$UNUSED|4|$((109900 - UNUSED))" ] \
+  && ok "the offer: Apex monthly starts now, 4 unused days credited, the total less the credit" || bad "apex choice: $(jq -c '.plans[] | select(.tier == "apex") | .choices' <<< "$OFF")"
+[ "$(q "select (('$(jq -r '.plans[] | select(.tier == "apex") | .choices.monthly.due_at' <<< "$OFF")')::timestamptz - (now() + interval '1 month')) < interval '1 minute'")" = t ] \
+  && ok "the offer: Apex's next due date is a month from today (the due date moves)" || bad "apex due"
+[ "$(jq -r '[.plans[] | select(.tier == "nova" or .tier == "core") | .choices.monthly | .starts + ":" + (.unused_credit_minor|tostring)] | join("|")' <<< "$OFF")" = "renewal_date:0|renewal_date:0" ] \
+  && [ "$(q "select '$(jq -r '.plans[] | select(.tier == "nova") | .choices.monthly.due_at' <<< "$OFF")'::timestamptz = current_period_end + interval '1 month' from public.subscriptions where business_id = '$E'")" = t ] \
+  && ok "the offer: the same plan and a downgrade start at the renewal date, no credit, due a period after it" || bad "nova/core choices: $(jq -c '[.plans[] | {tier, choices}]' <<< "$OFF")"
+[ "$(jq -r '.plans[] | select(.tier == "apex") | .limits | [.minutes, .texts, .emails, .users, .phone_numbers, .concurrent_calls] | map(tostring) | join("|")' <<< "$OFF")" \
+    = "$(q "select string_agg(coalesce(case when unlimited then 'unlimited' else value::text end, 'null'), '|' order by array_position(array['minutes','texts','emails','users','phone_numbers_included','concurrent_calls'], limit_key))
+          from public.pricing_plan_limits where catalog_version = public.zella_renewal_catalog() and plan_code = 'plan_apex' and limit_key in ('minutes','texts','emails','users','phone_numbers_included','concurrent_calls')")" ] \
+  && ok "the offer: each plan's limits from the price list (minutes, texts, emails, users, numbers, calls at once)" || bad "limits: $(jq -c '.plans[] | select(.tier == "apex") | .limits' <<< "$OFF")"
 [ "$(as "$O" "select public.zella_owner_renewal_checkout_start('$E', 'apex', 'monthly', $ADDS, 'key-change-02', '$HE') ->> 'checkout_id'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_payment' and business_id = '$E'")" = "$CE|1" ] \
   && ok "the same upgrade started again while it waits: the waiting checkout answers, one payment" || bad "upgrade reuse: $(starterr $E apex monthly key-change-02 "$HE" "$ADDS")"
 AMT=$(q "select amount_minor from public.renewal_checkouts where id = '$CE'")
@@ -367,6 +383,8 @@ q "update public.billing_outbox set status = 'sent' where kind = 'renewal_phases
    select public.zella_stripe_after_renewal_phases(b) from public.billing_outbox b where b.kind = 'renewal_phases' and b.local_id = '$CG'" > /dev/null
 [ "$(q "select change_status from public.renewal_checkouts where id = '$CG'")" = done ] && ok "the downgrade is done once the schedule is set" || bad "downgrade done"
 # stopped: a downgrade (Apex to Core) at once, the stop ends on payment
+[ "$(as "$O" "select string_agg(distinct c.value ->> 'starts', ',') || '|' || max((c.value ->> 'unused_credit_minor')::bigint) from jsonb_array_elements(public.zella_owner_renewal_checkout('$D') -> 'plans') p, jsonb_each(p -> 'choices') c")" = "now|0" ] \
+  && ok "the offer while stopped: every choice starts at the payment, no credit" || bad "resume choices: $(as "$O" "select public.zella_owner_renewal_checkout('$D') -> 'plans'")"
 CD=$(as "$O" "select public.zella_owner_renewal_checkout_start('$D', 'core', 'monthly', '[]'::jsonb, 'key-downgr-01', '$(hash 23900)') ->> 'checkout_id'")
 [ -n "$CD" ] && ok "stopped: a downgrade is allowed (D-217)" || bad "downgrade start: $(starterr $D core monthly key-downgr-01 "$(hash 23900)")"
 OD=$(q "select id from public.billing_outbox where local_id = '$CD' and kind = 'renewal_payment'")

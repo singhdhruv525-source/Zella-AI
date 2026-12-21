@@ -68,6 +68,8 @@ drop function if exists public.zella_renewal_link_due(integer);
 drop function if exists public.zella_renewal_price(uuid,text,text);
 drop function if exists public.zella_renewal_unused(uuid);
 drop function if exists public.zella_renewal_checkout_retire(uuid);
+drop function if exists public.zella_renewal_plan_limits(text,text);
+drop function if exists public.zella_renewal_choice(jsonb,jsonb,jsonb,text,text,bigint);
 drop function if exists public.zella_stripe_after_renewal_cancel(public.billing_outbox);
 drop function if exists public.zella_stripe_failed_renewal_cancel(public.billing_outbox);
 drop function if exists public.zella_renewal_window(uuid);
