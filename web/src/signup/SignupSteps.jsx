@@ -142,7 +142,7 @@ export function SignupBusiness({ status, refresh, go, catalog }) {
   const missing = !f.name.trim() ? "Add your business name to continue." : !f.industry_id ? "Choose your industry to continue." : undefined;
   return (
     <SignupFrame step="business" title="First, the basics" lead="Tell us where you work and what you do." onBack={() => go("consent")} onNext={save} busy={busy}
-      hint={!catalog ? "Loading…" : missing} error={error} saved={saved ? "saved" : undefined}>
+      hint={!catalog ? "Loading…" : missing} error={error} saved={saved ? "stored" : undefined}>
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="biz-web">Your website</FieldLabel>
@@ -241,7 +241,7 @@ export function SignupVoice({ status, refresh, go, catalog }) {
   const labelId = "su-voice-label";
   return (
     <SignupFrame step="voice" title="Give Ava a voice" lead="Pick the one that sounds like your front desk." onBack={() => go("teach")} onNext={save} busy={busy} error={error}
-      hint={!catalog ? "Loading…" : !voice ? "Choose a voice to continue." : !ava.trim() ? "Give your receptionist a name to continue." : undefined} saved={saved ? "saved" : undefined}>
+      hint={!catalog ? "Loading…" : !voice ? "Choose a voice to continue." : !ava.trim() ? "Give your receptionist a name to continue." : undefined} saved={saved ? "stored" : undefined}>
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="su-ava">Her name</FieldLabel>

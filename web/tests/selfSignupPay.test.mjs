@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { AUTOPAY_WORDS, REFUND_PROMISE, decidePage, paymentState, quoteLines, signupError } from "../src/signup/signupModel.js";
 import { autopayConsentText } from "../supabase/functions/_shared/paymentConsent.js";
-import { confirmError, signupAppearance } from "../src/signup/signupStripe.js";
+import { confirmError, confirmResult, signupAppearance } from "../src/signup/signupStripe.js";
+import { fieldAppearance } from "../src/billing/stripeEmbedded.js";
 import { declineOf } from "../src/billing/declines.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
@@ -148,7 +149,7 @@ test("never a trial, automatic payment on and the refund promise on the page", (
 
 test("Stripe's form follows our tokens through the Appearance API", () => {
   const a = signupAppearance(null);
-  assert.equal(a.variables.colorPrimary, "#FF4F2E");   // coral focus
+  assert.equal(a.variables.colorPrimary, "#0B0F1A");   // midnight primary, as the existing Checkout (coral is never text)
   assert.equal(a.variables.colorText, "#0B0F1A");      // midnight
   assert.match(a.variables.fontFamily, /^Geist/);
   assert.ok(a.rules[".Input:focus"].borderColor);
@@ -170,4 +171,23 @@ test("Pay stays focusable when it can't pay yet (aria-disabled, as in GlassCheck
   assert.match(pay, /aria-disabled=\{!canPay && !busy \? "true" : undefined\}/);
   assert.match(pay, /disabled=\{busy\}/);
   assert.match(pay, /if \(!canPay\) \{ setNudge\(true\); return; \}/);
+});
+
+// CodeAnt on #922, round 3
+test("only a confirm that says success is a success; anything else is not taken as paid", () => {
+  assert.equal(confirmResult({ type: "success" }), "success");
+  assert.equal(confirmError({ code: "paymentFailed", paymentFailed: { declineCode: "x" } }).code, "DECLINED");
+  for (const r of [undefined, null, {}, { type: "pending" }, { type: "something_new" }, { type: "error", error: null }]) {
+    let code;
+    try { confirmResult(r); code = "success"; } catch (e) { code = e.code; }
+    assert.notEqual(code, "success", `${JSON.stringify(r)} is not a success`);
+  }
+  try { confirmResult({ type: "something_new" }); } catch (e) { assert.equal(e.code, "UNKNOWN_OUTCOME", "an unknown answer is unconfirmed, never paid"); }
+  assert.doesNotMatch(stripe, /if \(r\?\.type === "error"\) throw confirmError/, "no success by default");
+});
+test("Stripe's form uses the same Appearance base as the existing Checkout, never coral for its primary", () => {
+  const a = signupAppearance(null), base = fieldAppearance(null);
+  assert.equal(a.variables.colorPrimary, base.variables.colorPrimary);
+  assert.doesNotMatch(stripe, /colorPrimary: v\("--zella-live"/);
+  assert.match(stripe, /fieldAppearance\(root\)/, "built on the shared helper");
 });

@@ -141,7 +141,10 @@ test("kit components only, a sidebar item and a route for one signup", () => {
   assert.doesNotMatch(page + review, /forward_number_e164|\.email\b(?!_masked)/);
 });
 
-test("read only for businesses.view; deciding is a Zella Voice owner's", () => {
+test("read only for businesses.view; deciding is a Zella Voice owner's; the photo opens with the desk's permission", () => {
+  assert.match(sql, /'can_open_id', coalesce\(public\.zella_admin_can\('businesses\.manage'\), false\)/);
+  assert.match(review, /<IdCard doc=\{data\.id_document\} canOpen=\{data\.can_open_id === true\} \/>/);
+  assert.match(review, /\{canOpen \? <CardAction>/);
   assert.match(review, /Only a Zella Voice owner can approve, ask for changes or decline\. You can read this signup\./);
   assert.match(review, /const canDecide = Boolean\(data\.can_decide\)/);
   assert.match(sql, /if not coalesce\(public\.zella_platform_is_approver\(v_actor\), false\) then raise exception 'OWNER_REQUIRED'/);
@@ -155,7 +158,7 @@ test("the applicant: the changes asked with where to fix each, then Send back fo
   const seen = []; const go = (s) => seen.push(s);
   changesGo(go, true)("teach"); changesGo(go, true)("waiting"); changesGo(go, false)("plan");
   assert.deepEqual(seen, ["setup", "waiting", "plan"]);
-  assert.match(checklist, /<ChangesAsked changes=\{data\.changes\} go=\{go\} onFix=\{act\} \/>/);
+  assert.match(checklist, /<ChangesAsked changes=\{data\.changes\} message=\{changesList\(data\.application\)\.message\} go=\{go\} onFix=\{act\} \/>/);
   assert.match(checklist, /next=\{changes \? "Send back for review" : "Submit for approval"\}/);
   assert.match(app, /const stepProps = \{ \.\.\.props, go: changesGo\(go, status\?\.application\?\.status === "changes_requested"\) \}/);
   assert.match(app, /<SignupChecklist \{\.\.\.props\} \/>/);

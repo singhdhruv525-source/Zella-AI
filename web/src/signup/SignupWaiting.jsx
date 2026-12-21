@@ -10,8 +10,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { viewerZone } from "../lib/time";
-import { checklistStatus } from "./signupApi";
-import { REFUND_PROMISE, REVIEW_MINUTES, refundStatusWords, signupError, usTime, waitingState } from "./signupModel";
+import { checklistStatus, submitSignup } from "./signupApi";
+import { REFUND_PROMISE, REVIEW_MINUTES, changesList, refundStatusWords, signupError, usTime, waitingState } from "./signupModel";
 import { TalkLink, TAP, TopBar } from "./SignupFrame";
 
 export const POLL_MS = 15_000;
@@ -26,7 +26,7 @@ function Track({ rows }) {
       {rows.map(([t, d, s], k) => (
         <li key={t} className="tw:flex tw:gap-3" aria-current={s === "now" ? "step" : undefined}>
           <span className="tw:flex tw:flex-col tw:items-center">
-            <span className={`tw:grid tw:size-7 tw:place-items-center tw:rounded-full ${s === "done" ? "tw:bg-[var(--zella-success)] tw:text-[var(--zella-on-success)]" : s === "now" ? "tw:bg-[var(--zella-live)] tw:text-[var(--zella-on-primary)]" : "tw:border tw:border-border tw:text-muted-foreground"}`}>{s === "done" ? <Icon name="check" size="sm" /> : k + 1}</span>
+            <span className={`tw:grid tw:size-7 tw:place-items-center tw:rounded-full ${s === "done" ? "tw:bg-[var(--zella-success)] tw:text-[var(--zella-on-success)]" : s === "now" ? "tw:bg-[var(--zella-primary)] tw:text-[var(--zella-on-primary)] tw:ring-2 tw:ring-[var(--zella-live)] tw:ring-offset-1 tw:ring-offset-card" : "tw:border tw:border-border tw:text-muted-foreground"}`}>{s === "done" ? <Icon name="check" size="sm" /> : k + 1}</span>
             {k < rows.length - 1 ? <span aria-hidden="true" className="tw:my-1 tw:w-px tw:flex-1 tw:bg-border" /> : null}
           </span>
           <span className="tw:pb-5"><span className={`tw:block ${s === "now" ? "tw:font-semibold" : ""}`}>{t}</span><span className="tw:text-sm tw:text-muted-foreground">{d}</span></span>
@@ -64,8 +64,10 @@ function Outcome({ icon, tone, badge, title, lead, children, burst }) {
 
 const help = <TalkLink className={`tw:inline-flex tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:bg-card tw:px-4 tw:font-medium ${TAP}`}><Icon name="help" size="sm" />Help</TalkLink>;
 
-export function SignupWaiting({ go, session }) {
+export function SignupWaiting({ go }) {
   const [data, setData] = useState(null);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
   const [problem, setProblem] = useState("");
   const [tick, setTick] = useState(0);
 
@@ -95,19 +97,35 @@ export function SignupWaiting({ go, session }) {
   }
   if (!data || state === "checklist") return <div className="zv tw:grid tw:min-h-screen tw:place-items-center tw:bg-[var(--zella-bg)]" role="status" aria-label="Loading"><Spinner /></div>;
 
-  const email = session?.user?.email;
   if (state === "changes") {
+    const asked = changesList(data.application);
+    const sendBack = async () => {
+      setSendError(""); setSending(true);
+      try { await submitSignup(); setTick((n) => n + 1); }
+      catch (e) { setSendError(signupError(e)); }
+      finally { setSending(false); }
+    };
     return (
       <Outcome icon="edit_note" tone="tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]" badge={<StatusBadge tone="warning">Changes asked</StatusBadge>}
-        title="A few changes, then we approve" lead={<p>Zella Voice reviewed your business and asked for a few changes{email ? `. We emailed the details to ${email}` : ""}. Nothing is charged again.</p>}>
-        <div className="tw:flex tw:flex-wrap tw:justify-center tw:gap-2"><Button className={TAP} onClick={() => go("setup")}><Icon name="edit" size="sm" />Open your checklist</Button>{help}</div>
+        title="A few changes, then we approve" lead={<p>Zella Voice reviewed your business and asked for a few changes. Here's what to change. Nothing is charged again.</p>}>
+        <div className="tw:mx-auto tw:grid tw:w-full tw:max-w-[520px] tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4">
+          {asked.message ? <p>{asked.message}</p> : null}
+          {asked.items.length ? <ul className="tw:list-disc tw:pl-5">{asked.items.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+          {!asked.message && !asked.items.length ? <p className="tw:text-muted-foreground">Open your checklist to see what to change.</p> : null}
+        </div>
+        {sendError ? <p role="alert" className="tw:text-center tw:text-sm tw:text-[var(--zella-danger)]">{sendError}</p> : null}
+        <div className="tw:flex tw:flex-wrap tw:justify-center tw:gap-2">
+          <Button variant="outline" className={TAP} onClick={() => go("setup")}><Icon name="edit" size="sm" />Make the changes</Button>
+          <Button className={TAP} disabled={sending} aria-busy={sending || undefined} onClick={sendBack}>{sending ? <Spinner /> : <Icon name="send" size="sm" />}Send back for review</Button>
+          {help}
+        </div>
       </Outcome>
     );
   }
   if (state === "approved") {
     return (
       <Outcome burst icon="celebration" tone="tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" badge={<StatusBadge tone="success">Approved</StatusBadge>}
-        title="Ava is getting ready" lead={<p>Zella Voice approved your business. We're connecting your number and Ava now{email ? `, and we'll email ${email} when she's live` : ""}. You can close this page.</p>}>
+        title="Ava is getting ready" lead={<p>Zella Voice approved your business. We're connecting your number and Ava now. You can close this page.</p>}>
         <div className="tw:flex tw:justify-center">{help}</div>
       </Outcome>
     );
@@ -115,7 +133,7 @@ export function SignupWaiting({ go, session }) {
   if (state === "declined") {
     return (
       <Outcome icon="block" tone="tw:bg-[var(--zella-danger-bg)] tw:text-[var(--zella-danger)]" badge={<StatusBadge tone="danger">Not approved</StatusBadge>}
-        title="We can't approve your business" lead={<p>{data.decided?.reason ? "Here's why, from the Zella Voice team." : "We emailed you the reason."}</p>}>
+        title="We can't approve your business" lead={<p>{data.decided?.reason ? "Here's why, from the Zella Voice team." : "Use Help if you have a question."}</p>}>
         {data.decided?.reason ? <p className="tw:mx-auto tw:max-w-[520px] tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:p-4">{data.decided.reason}</p> : null}
         <p className="tw:mx-auto tw:flex tw:max-w-[520px] tw:items-start tw:gap-2 tw:text-sm"><Icon name="payments" size="sm" />{data.decided?.refund ? refundStatusWords(data.decided.refund) : REFUND_PROMISE.replace(/^No free trial\. /, "")}</p>
         <div className="tw:flex tw:justify-center">{help}</div>
@@ -134,7 +152,7 @@ export function SignupWaiting({ go, session }) {
     ["Zella Voice review", `Usually about ${REVIEW_MINUTES} minutes`, "now"], ["Live", "We get your number and turn Ava on", "next"]];
   return (
     <Outcome icon="hourglass_top" tone="tw:bg-[var(--zella-primary-soft)]" title="We're looking over your business"
-      lead={<p>This usually takes about {REVIEW_MINUTES} minutes. {email ? `We'll email you at ${email} the moment you're approved.` : "We'll email you the moment you're approved."} You can close this page.</p>}>
+      lead={<p>This usually takes about {REVIEW_MINUTES} minutes. This page shows the answer the moment it's ready, and you can come back to it any time.</p>}>
       <div className="tw:mx-auto tw:w-full tw:max-w-[440px] tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4"><Track rows={rows} /></div>
       <p className="tw:flex tw:items-center tw:justify-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Spinner className="tw:size-3" />This page updates by itself.</p>
       <div className="tw:flex tw:justify-center">{help}</div>

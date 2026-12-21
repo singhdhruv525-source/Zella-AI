@@ -110,6 +110,8 @@ r=$(as "$OPS" "select (x -> 'id_document' ->> 'status') || ':' || (x -> 'owner' 
 [ "$r" = "pending_review:s•••@otherpipe.test:3:false" ] && ok "the review: the ID photo's record, masked email, the models, read only for businesses.view" || bad "get: $r"
 r=$(as "$OPS" "select public.zella_admin_signup_get('$I2')::text ~ '(sam@|file_path|owner_identity/)'"); [ "$r" = "f" ] && ok "the review holds no full email and no file path (the picture opens through the desk's one minute link)" || bad "get leak: $r"
 r=$(as "$OWNER" "select public.zella_admin_signup_get('$I2') ->> 'can_decide'"); [ "$r" = "true" ] && ok "a Zella Voice owner can decide" || bad "owner can_decide: $r"
+r=$(as "$OPS" "select public.zella_admin_signup_get('$I2') ->> 'can_open_id'") ; r2=$(as "$OWNER" "select public.zella_admin_signup_get('$I2') ->> 'can_open_id'")
+[ "$r:$r2" = "false:true" ] && ok "the photo opens only with businesses.manage, as on the Verification desk" || bad "can_open_id: $r:$r2"
 r=$(as "$OPS" "select public.zella_admin_signup_get('$I4')"); [ "$r" = "NOT_FOUND" ] && ok "a sign-up not sent for review is not shown" || bad "get unsubmitted: $r"
 r=$(as "$NOBODY" "select public.zella_admin_signup_get('$I2')"); [ "$r" = "NOT_ALLOWED" ] && ok "without businesses.view: no review" || bad "get nobody: $r"
 
@@ -167,7 +169,11 @@ r=$(su "$A2" "select (public.zella_signup_gate('business', 2)).status"); [ "$r" 
 r=$(su "$A2" "select (public.zella_signup_gate('teach', 3)).status"); [ "$r" = "STEP_CLOSED" ] && ok "Teach Ava stays closed (not asked)" || bad "gate teach: $r"
 r=$(su "$A2" "select (public.zella_signup_gate('plan', 5)).status"); [ "$r" = "STEP_CLOSED" ] && ok "the plan stays closed" || bad "gate plan: $r"
 r=$(su "$A1" "select (public.zella_signup_gate('business', 2)).status"); [ "$r" = "NO_APPLICATION" ] && ok "an approved applicant has nothing open" || bad "gate approved: $r"
+r=$(su "$A4" "select (public.zella_signup_gate('teach', 3)).status"); [ "$r" = "paid" ] && ok "paid, not submitted: the earlier steps still open (D-339)" || bad "gate paid: $r"
+r=$(su "$A4" "select (public.zella_signup_gate('plan', 5)).status"); [ "$r" = "STEP_CLOSED" ] && ok "paid: the plan stays closed (D-339)" || bad "gate paid plan: $r"
+r=$(su "$A3" "select (public.zella_signup_gate('business', 2)).status"); [ "$r" = "NO_APPLICATION" ] && ok "approved: nothing open" || bad "gate approved 3: $r"
 r=$(as "$A2" "select public.zella_signup_submit() ->> 'status'"); [ "$r" = "submitted" ] && ok "sent back for review through Submit" || bad "resubmit: $r"
+r=$(su "$A2" "select (public.zella_signup_gate('business', 2)).status"); [ "$r" = "UNDER_REVIEW" ] && ok "sent back: under review, nothing changes (D-339)" || bad "gate submitted: $r"
 r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I2', 'approve', null, null, 'model-default') ->> 'status'"); [ "$r" = "approved" ] && ok "approved after the changes (the default model chosen by name)" || bad "approve after changes: $r"
 [ "$(q "select model from public.business_ai_models where business_id = '$B2'")" = "model-default" ] && ok "a model chosen by name is kept even when it is the default" || bad "named default"
 
@@ -215,7 +221,7 @@ q "delete from public.signup_provision_jobs" > /dev/null
 r=$(q "select coalesce(to_regprocedure('public.zella_admin_signup_decide(uuid,text,text,jsonb,text)')::text, 'gone') || ':' || coalesce(to_regclass('public.signup_provision_jobs')::text, 'gone')
          || ':' || md5(pg_get_functiondef('public.zella_signup_checklist_status()'::regprocedure)) || ':' || md5(pg_get_functiondef('public.zella_signup_gate(text,integer)'::regprocedure))
          || ':' || (select count(*) from pg_trigger where tgname = 'zella_signup_refund_settled') || ':' || (select count(*) from public.zella_function_archive where migration = 'zella_signup_approval')")
-[ "$r" = "gone:gone:a92478e36a04ed9486c94df98be046ee:16891fbb5d9d5fd174196df31989fcac:0:0" ] && ok "the rollback is exact (the replaced functions back as they were)" || bad "rollback state: $r"
+[ "$r" = "gone:gone:266e39bdea3fe54e5f9d3ba008fbdb1b:2c8d42ada78cc2955a78d48db2d6c756:0:0" ] && ok "the rollback is exact (the replaced functions back as they were)" || bad "rollback state: $r"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "the rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 q "create or replace function public.zella_signup_html(p text) returns text language sql as \$\$ select p \$\$" > /dev/null

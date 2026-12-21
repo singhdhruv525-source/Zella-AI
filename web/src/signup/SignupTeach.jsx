@@ -118,7 +118,7 @@ export function SignupTeach({ status, refresh, go }) {
   };
   // the save note never hides a failure in another section: any failed section shows "Couldn't save" with Try again
   const anyFailed = Object.values(states).includes("failed");
-  const note = anyFailed ? "failed" : saving > 0 ? "saving" : Object.keys(states).length || Object.keys(stored).length ? "saved" : undefined;
+  const note = anyFailed ? "failed" : saving > 0 ? "saving" : Object.keys(states).length ? "saved" : Object.keys(stored).length ? "stored" : undefined;
   const failedNames = TEACH.filter((s) => states[s.key] === "failed").map((s) => s.title);
   // a change: unconfirmed until "That's right" again; saved a moment after typing stops
   const change = (section) => (content) => {

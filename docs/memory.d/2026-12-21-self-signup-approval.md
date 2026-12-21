@@ -21,13 +21,16 @@
   - Decline refunds every succeeded Stripe payment in full as an `error` refund through the existing refund outbox, one
     key per payment, and cancels the subscription at once (the existing cancel path, DELETE). A trigger moves the
     application to refunded when every refund is processed.
-  - Ask for changes may name the business, Teach Ava or the receptionist: those three steps reopen only while asked
-    (`zella_signup_gate` replaced, archived); after saving, a step returns to the checklist. The plan and payment stay
-    closed.
+  - Ask for changes may name the business, Teach Ava or the receptionist: while changes are asked only those steps
+    reopen (D-338, narrowing D-339 for that state; before Submit D-339's editing stays). `zella_signup_gate` and
+    `zella_signup_checklist_status` are replaced from their audit fix versions and archived; after saving, a step returns
+    to the checklist. The plan and payment stay closed.
+  - The ID photo's Open needs `businesses.manage`: the edge action `document_view` requires it (as on the Verification
+    desk). The review says so to a businesses.view admin instead of offering a button that would be refused.
   - Emails G1 (approved), G2 (changes) and G3 (declined) are recorded as mandatory platform emails and sent only while
     `email_live` is on; the in-app notice goes to the applicant's own user.
   - Screen text says "signup" without a hyphen (the no dashes rule; the mock-up's own word).
-- Tests (isolated copy, `ZPG_COLLATION=icu:und`): `tests/signup_approval/run.sh` 89 passed, `BEFORE=1` 12 of 89;
+- Tests (isolated copy, `ZPG_COLLATION=icu:und`): `tests/signup_approval/run.sh` 94 passed, `BEFORE=1` 13 of 94;
   `load.sh` 50 decisions at once and 30 clicks on one signup, all passed; web `tests/signupsAdmin.test.mjs` 12, the web
-  suite 2435; the sign-up suites self_signup 91, signup_checkout 77, signup_checklist 54.
+  suite 2435; the sign-up suites self_signup 101, signup_checkout 78, signup_checklist 60 (after the audit fixes).
 - Lesson: a STABLE plpgsql function can't write to a temporary table; page with a window function instead.

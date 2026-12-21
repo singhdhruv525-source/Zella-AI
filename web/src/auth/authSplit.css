@@ -26,6 +26,11 @@
 .zv-auth-promises li { display: flex; align-items: center; gap: 12px; }
 .zv-auth-promise-mark { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 999px; background: var(--zella-sheen); font-size: 14px; }
 .zv-auth-foot { margin: 0; font-size: 12px; opacity: 0.6; }
+/* the call demo plays once; Play again sits over the panel's corner, outside the hidden picture (WCAG 2.2.2) */
+.zv-auth-replay { position: absolute; right: 40px; bottom: 32px; min-height: var(--zella-tap-min); padding: 0 16px; border: 1px solid var(--zella-sheen);
+  border-radius: 999px; background: transparent; color: var(--zella-on-primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.zv-auth-replay:hover { background: var(--zella-sheen); }
+.zv-auth-replay:focus-visible { outline: 2px solid var(--zella-on-primary); outline-offset: 2px; }
 
 .zv-auth-main { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 40px 16px; }
 .zv-auth-logo-mobile { height: 36px; width: auto; }

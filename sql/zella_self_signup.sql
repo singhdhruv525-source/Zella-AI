@@ -58,7 +58,7 @@ declare f record;
     "public.zella_signup_norm_address(text,text,text,text)": "206d27eaa1212221ea745a6b16518aac",
     "public.zella_signup_rank(text)": "b8a9b676927030c162fba29ca31da682",
     "public.zella_signup_open_states()": "fd515162289a5897f85adb0e14a5265c",
-    "public.zella_signup_gate(text,integer)": "16891fbb5d9d5fd174196df31989fcac",
+    "public.zella_signup_gate(text,integer)": "2c8d42ada78cc2955a78d48db2d6c756",
     "public.zella_signup_audit(public.signup_applications,text,jsonb)": "b88cca3cf52407a24a4cd988c8f4e366",
     "public.zella_signup_flag(uuid)": "9bbe0b0004cfe52a0a6b58ad6485a831",
     "public.zella_signup_live_guard()": "e0146efc737b29e225f9abaa14b43cc7",
@@ -248,8 +248,13 @@ begin
     if p_need > 0 then raise exception 'NO_APPLICATION'; end if;
     return null;
   end if;
-  if a.status in ('paid', 'checklist_done', 'submitted', 'changes_requested') and p_action not in ('start', 'status') then
-    raise exception 'STEP_CLOSED';   -- after payment the steps here are fixed; later parts own them
+  -- under review: nothing changes until Zella Voice decides (or asks for changes)
+  if a.status = 'submitted' and p_action not in ('start', 'status') then raise exception 'UNDER_REVIEW'; end if;
+  -- after payment (owner, 21 Dec 2026, D-339): the owner may still edit the consent, business, Teach Ava and voice
+  -- steps until approval; the plan and the review are paid for and stay closed (plan changes go through Billing)
+  if a.status in ('paid', 'checklist_done', 'changes_requested') then
+    if p_action in ('start', 'status', 'consent', 'business', 'teach', 'voice') then return a; end if;
+    raise exception 'STEP_CLOSED';
   end if;
   if p_need > 0 and coalesce(public.zella_signup_rank(a.status), 0) < p_need then
     raise exception 'STEP_NOT_READY';
@@ -653,7 +658,7 @@ declare f record;
     "public.zella_signup_norm_address(text,text,text,text)": "206d27eaa1212221ea745a6b16518aac",
     "public.zella_signup_rank(text)": "b8a9b676927030c162fba29ca31da682",
     "public.zella_signup_open_states()": "fd515162289a5897f85adb0e14a5265c",
-    "public.zella_signup_gate(text,integer)": "16891fbb5d9d5fd174196df31989fcac",
+    "public.zella_signup_gate(text,integer)": "2c8d42ada78cc2955a78d48db2d6c756",
     "public.zella_signup_audit(public.signup_applications,text,jsonb)": "b88cca3cf52407a24a4cd988c8f4e366",
     "public.zella_signup_flag(uuid)": "9bbe0b0004cfe52a0a6b58ad6485a831",
     "public.zella_signup_live_guard()": "e0146efc737b29e225f9abaa14b43cc7",

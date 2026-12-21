@@ -8,7 +8,7 @@ Needs the owner's approval (NN-4). Applying it changes nothing anyone sees: sign
 2. Check:
    - `select count(*) from information_schema.columns where table_name = 'signup_applications' and column_name in ('reserved_area_code', 'forward_number_e164', 'forward_carrier');`
      is `3`;
-   - `select md5(pg_get_functiondef('public.zella_signup_submit()'::regprocedure));` is `cf47450590f5f813d3785c5add6db443`;
+   - `select md5(pg_get_functiondef('public.zella_signup_submit()'::regprocedure));` is `19364814a1c23863e7eb34192d0d2e0b`;
    - `select has_column_privilege('authenticated', 'public.signup_applications', 'forward_number_e164', 'select');` is `false`.
 3. Deploy owner-onboarding in the same window (its `signup: true` mode calls the two new ID functions; the owner's own
    uploads are unchanged).

@@ -42,17 +42,17 @@ declare f record;
     "public.zella_signup_refund_state(uuid)": "ba93830feace99ddcccc85d16ab6560f",
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
-    "public.zella_admin_signup_get(uuid)": "df18d213624181bb6dd81021726a95dc",
+    "public.zella_admin_signup_get(uuid)": "a8feb2a772bfaf5e203d23eecb0c57ad",
     "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6bd54a573b2b9eb6fedd2a12bf87381c",
     "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e",
-    "public.zella_signup_checklist_status()": "8577d06905137ff91841ab800037f5d0",
-    "public.zella_signup_gate(text,integer)": "9e2235816d681eeefa2ad34ee32f70e6"
+    "public.zella_signup_checklist_status()": "539063eb78fdbeb76d20dfa0edc12f13",
+    "public.zella_signup_gate(text,integer)": "6961ee2f725ea82c55b91b5e02946598"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop
     -- a replaced function already back at the archived version is fine (a second run)
     continue when to_regprocedure(f.key) is not null and f.key in ('public.zella_signup_checklist_status()', 'public.zella_signup_gate(text,integer)')
-      and md5(pg_get_functiondef(f.key::regprocedure)) in ('a92478e36a04ed9486c94df98be046ee', '16891fbb5d9d5fd174196df31989fcac');
+      and md5(pg_get_functiondef(f.key::regprocedure)) in ('266e39bdea3fe54e5f9d3ba008fbdb1b', '2c8d42ada78cc2955a78d48db2d6c756');
     if to_regprocedure(f.key) is not null and md5(pg_get_functiondef(f.key::regprocedure)) <> f.value then
       raise exception 'ROLLBACK_DRIFT: % changed since (md5 %)', f.key, md5(pg_get_functiondef(f.key::regprocedure));
     end if;
@@ -62,8 +62,8 @@ end $$;
 do $$
 declare a record; v_n int := 0;
 begin
-  if md5(pg_get_functiondef('public.zella_signup_checklist_status()'::regprocedure)) = 'a92478e36a04ed9486c94df98be046ee'
-     and md5(pg_get_functiondef('public.zella_signup_gate(text,integer)'::regprocedure)) = '16891fbb5d9d5fd174196df31989fcac' then
+  if md5(pg_get_functiondef('public.zella_signup_checklist_status()'::regprocedure)) = '266e39bdea3fe54e5f9d3ba008fbdb1b'
+     and md5(pg_get_functiondef('public.zella_signup_gate(text,integer)'::regprocedure)) = '2c8d42ada78cc2955a78d48db2d6c756' then
     return;   -- already restored (a second run)
   end if;
   for a in select signature, definition, definition_md5 from public.zella_function_archive where migration = 'zella_signup_approval' loop

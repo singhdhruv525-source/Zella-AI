@@ -70,7 +70,7 @@ async function billing(action, payload) {
 // the form opens when the page loads (no agreement yet); the agreement is recorded when the applicant presses Pay
 export const signupPayStart = (key, shownTotal) => billing("signup_checkout_start", { idempotency_key: key, expected_total_minor: shownTotal });
 export const signupPayAgree = (consentHash, shownTotal) => billing("signup_checkout_agree", { consent: true, consent_hash: consentHash, expected_total_minor: shownTotal });
-// the price before anything is made: a read of the caller's own reviewed application, no Stripe
+// the price before anything is made: a read of the caller's own application once a plan is chosen (Review and Payment), no Stripe
 export const signupPayPreview = () => rpc("zella_signup_checkout_preview");
 export const signupPayReturn = () => billing("signup_checkout_return", {});
 
@@ -79,7 +79,8 @@ export const signupPayReturn = () => billing("signup_checkout_return", {});
 export const checklistStatus = () => rpc("zella_signup_checklist_status");
 export const reserveNumber = (choice, details) => rpc("zella_signup_number_reserve", { p_choice: choice, p: details });
 export const saveNotifications = (prefs) => rpc("zella_signup_notifications_save", { p: prefs });
-export const requestTestCall = (phone) => rpc("zella_signup_test_call_request", { p_phone: phone });
+// the owner calls Ava from their own phone: the request records the intent only and takes no number
+export const requestTestCall = () => rpc("zella_signup_test_call_request");
 export const submitSignup = () => rpc("zella_signup_submit");
 
 // The ID photo: the owner-onboarding function's upload path (signup: true makes it check the applicant's own paid

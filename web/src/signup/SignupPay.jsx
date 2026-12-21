@@ -101,7 +101,7 @@ function PaidBurst({ total, last4 }) {
       </span>
       <span>
         <span className="tw:block tw:font-semibold">Payment received</span>
-        <span className="tw:text-sm tw:text-[var(--zella-text-2)]">{total ? `${total} paid` : "Your payment went through"}{last4 ? ` on the card ending ${last4}` : ""}. A receipt is on its way to your email.</span>
+        <span className="tw:text-sm tw:text-[var(--zella-text-2)]">{total ? `${total} paid` : "Your payment went through"}{last4 ? ` on the card ending ${last4}` : ""}. You'll see the receipt in Billing.</span>
       </span>
     </div>
   );

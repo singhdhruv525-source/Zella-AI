@@ -56,7 +56,11 @@ export function decidePage(requested, { signedIn, status }) {
   // paid: the setup checklist (step 9); submitted: the Waiting screen, and nothing before it can change
   const st = status.application.status;
   if (st === "submitted") return want === "waiting" ? { page: "waiting" } : { page: "waiting", redirect: WAITING_PATH };
-  const furthest = CHECKLIST_STATES.includes(st) ? "setup" : nextStep(status.next);
+  const paid = CHECKLIST_STATES.includes(st);
+  const furthest = paid ? "setup" : nextStep(status.next);
+  // after payment (D-339) the answers stay open until approval and the plan shows locked; the review is done, so it
+  // opens the checklist (the payment page stays: it shows "Paid" and the way on to setup)
+  if (paid && want === "review") return { page: "setup", redirect: pathOf("setup") };
   if (want === "waiting") return { page: furthest, redirect: pathOf(furthest) };
   if (want === "account") return { page: furthest, redirect: pathOf(furthest) };
   if (stepNumber(want) > stepNumber(furthest)) return { page: furthest, redirect: pathOf(furthest) };
@@ -70,7 +74,8 @@ const WORDS = {
   NOT_SIGNED_IN: "Your sign in ended. Sign in again to carry on.",
   RATE_LIMITED: "Too many tries in a short time. Wait a minute and try again.",
   NO_APPLICATION: "We couldn't find your signup. Start again from the first step.",
-  STEP_CLOSED: "This part is already done. Your payment and setup come next.",
+  STEP_CLOSED: "Your plan is paid. You can change it from Billing once you're live.",
+  UNDER_REVIEW: "We're reviewing your business, so nothing can change right now. If we need anything, we'll show it here.",
   STEP_NOT_READY: "Finish the earlier steps first.",
   ADMIN_ACCOUNT: "This is a Zella Voice admin account. Sign up your business with a different email.",
   CONSENT_CHANGED: "The text changed while you were reading it. Read the new version and agree again.",
@@ -99,14 +104,14 @@ const WORDS = {
   PAYMENTS_NOT_LIVE: "Payments aren't switched on yet. You weren't charged.",
   CONSENT_MISMATCH: "The words changed. Please tick the box again. You weren't charged.",
   PLAN_CHANGED: "Your plan or an add-on isn't sold this way any more. Choose your plan again. You weren't charged.",
-  PAYMENT_HELD: "Zella Voice is checking your payment before your setup opens. Please don't pay again; we'll email you.",
+  PAYMENT_HELD: "Zella Voice is checking your payment before your setup opens. Please don't pay again. This page shows the answer.",
   PRICE_CHANGED: "The price changed since this page opened. Check the new total, then tick I agree again. You weren't charged.",
   CHECKOUT_NOT_READY: "We couldn't open the payment form. Please try again in a minute. You weren't charged.",
   CHECKOUT_EXPIRED: "This payment form expired. You weren't charged. Try again for a new one.",
   PAYMENTS_MISCONFIGURED: "Payments can't open right now. You weren't charged. We've been alerted.",
   TOO_MANY: "Too many tries in a short time. Wait a minute and try again.",
   // the setup checklist (sql/zella_signup_checklist.sql)
-  ALREADY_SUBMITTED: "You've sent this for review already. We'll email you when it's done.",
+  ALREADY_SUBMITTED: "We're reviewing your business. You've sent it for review already.",
   CHECKLIST_INCOMPLETE: "Finish your ID, phone and notifications first.",
   BAD_AREA_CODE: "Enter a 3 digit US area code, like 512.",
   BAD_PHONE: "Enter a 10 digit US phone number.",
@@ -173,17 +178,6 @@ export function planAddons(plan) {
   return { priced: list.filter((a) => a.availability === "price"), included: list.filter((a) => a.availability === "included") };
 }
 
-// Total today and what follows, from the price list the server sent (display only: payment charges the server's amount)
-export function totals(plan, interval, addonCodes = []) {
-  if (!plan) return null;
-  const yearly = interval === "yearly" && plan.yearly_cents;
-  const planCents = yearly ? Number(plan.yearly_cents) : Number(plan.monthly_cents);
-  const { priced } = planAddons(plan);
-  const chosen = priced.filter((a) => addonCodes.includes(a.code));
-  const addonsMonthly = chosen.reduce((s, a) => s + Number(a.price_cents), 0);
-  return { planCents, setupCents: Number(plan.setup_cents), chosen, addonsMonthly,
-    today: planCents + Number(plan.setup_cents) + addonsMonthly, unit: yearly ? "yr" : "mo" };
-}
 // "save 17%": the yearly price against twelve months, from the server's prices
 export function yearlySaving(plans = []) {
   const best = plans.filter((p) => p.yearly_cents).map((p) => 1 - Number(p.yearly_cents) / (12 * Number(p.monthly_cents)));
@@ -333,10 +327,11 @@ export function checklistRows(items = {}) {
     : phone.choice === "new" ? `A new local number in area code ${phone.area_code}, picked when you're approved.`
     : `Keep my number ${phone.number_masked ?? ""} and forward calls.`.replace("  ", " ");
   const noteLine = note.state === "done" ? notificationSummary(note.prefs) : "How we tell you about new calls and bookings.";
-  const callLine = call.state === "requested" ? "Requested. Ava calls your phone for up to 2 minutes." : "One call of up to 2 minutes from Ava to your phone.";
+  // the owner calls Ava from their own phone (owner, 21 Dec 2026): no number of theirs is asked for
+  const callLine = call.state === "requested" ? "Requested. Call Ava from your phone once the test line opens, up to 2 minutes." : "Call Ava from your phone, one call of up to 2 minutes.";
   const firstOpen = (s) => s !== "done" && s !== "review";
   const rows = [
-    ["payment", "Payment received", "Your payment went through. A receipt is in your email.", "done", null, "payments", null],
+    ["payment", "Payment received", "Your payment went through. You'll see the receipt in Billing.", "done", null, "payments", null],
     ["id", "Verify your identity", idLine, idState, id.state === "needs_new" ? "Add a new photo" : "Add photo", "badge", "required"],
     ["phone", "Set up your phone", phoneLine, phone.state === "done" ? "done" : "todo", phone.state === "done" ? "Change" : "Set up", "call_split", "required"],
     ["notifications", "Notifications", noteLine, note.state === "done" ? "done" : "todo", note.state === "done" ? "Change" : "Choose", "notifications", "required"],
@@ -346,6 +341,19 @@ export function checklistRows(items = {}) {
   const next = rows.find((r) => r[6] === "required" && firstOpen(r[3]));
   return rows.map((r) => (r === next ? [r[0], r[1], r[2], "action", r[4], r[5], r[6]] : r[3] === "action" ? [r[0], r[1], r[2], "todo", r[4], r[5], r[6]] : r));
 }
+// What Zella Voice asked the owner to change (zella_signup_checklist_status: changes_requested and changes_message):
+// a list of words, or { items, message }, items as words or { text | title | label }. Anything else is left out.
+export function changesList(app) {
+  const raw = app?.changes_requested;
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
+  // the admin approval's items are { area, note } (sql/zella_signup_approval.sql): said with the area's words
+  const words = (x) => (CHANGE_WORDS[x.area] ? `${CHANGE_WORDS[x.area].label}${x.note ? `: ${x.note}` : ""}` : x.text ?? x.title ?? x.label ?? "");
+  const items = list.map((x) => (typeof x === "string" ? x : x && typeof x === "object" ? words(x) : ""))
+    .map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean);
+  const message = [app?.changes_message, raw && !Array.isArray(raw) ? raw.message : null].find((x) => typeof x === "string" && x.trim());
+  return { items, message: message ? message.trim() : "" };
+}
+
 export const checklistDone = (rows) => rows.filter((r) => r[3] === "done" || r[3] === "review").length;
 
 // notifications: where (email and the app now; texts coming soon) and what
@@ -374,6 +382,13 @@ export const phoneDigits = (v) => String(v ?? "").replace(/\D/g, "").replace(/^1
 export const validPhone = (v) => /^[2-9]\d{9}$/.test(phoneDigits(v));
 export const validAreaCode = (v) => /^[2-9]\d{2}$/.test(String(v ?? "").trim());
 export const areaCodeFrom = (phone) => (validPhone(phone) ? phoneDigits(phone).slice(0, 3) : "");
+// keep my number: whether Save has anything to send. The saved number never comes back (only its last four), so a new
+// phone company or forwarding choice is sent with keep_number and the server keeps the number it has.
+export function phoneChanged(saved, { pick, number, carrier, when }) {
+  if (!saved || saved.choice !== "keep" || !saved.number_masked) return true;
+  if (pick !== "keep" || phoneDigits(number)) return true;
+  return (carrier || "") !== (saved.carrier || "") || (when || "always") !== (saved.forward_when || "always");
+}
 export const FORWARD_WHEN = [
   ["always", "All calls", "Every call goes to Ava."],
   ["no_answer", "When you don't answer", "Your phone rings first; Ava answers if you don't."],

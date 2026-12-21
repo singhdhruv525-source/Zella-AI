@@ -65,7 +65,7 @@ function CodeField({ id, value, onChange, disabled }) {
   );
 }
 
-function IdCard({ doc }) {
+function IdCard({ doc, canOpen }) {
   const [state, setState] = useState({ busy: false, error: "", url: "" });
   if (!doc) return <Section title="Photo ID"><p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No photo ID was sent.</p></Section>;
   const [tone, label] = ID_WORDS[doc.status] ?? ["neutral", "Unknown"];
@@ -87,11 +87,12 @@ function IdCard({ doc }) {
       <CardHeader>
         <CardTitle>Photo ID</CardTitle>
         <CardDescription>Sent {usTime(doc.uploaded_at, viewerZone()) ?? EMPTY}. It opens for a minute, and each opening is recorded.</CardDescription>
-        <CardAction><Button variant="outline" className={TAP} onClick={open} disabled={state.busy}><Icon name="open_in_new" size="sm" />{state.busy ? "Opening" : "Open"}</Button></CardAction>
+        {canOpen ? <CardAction><Button variant="outline" className={TAP} onClick={open} disabled={state.busy}><Icon name="open_in_new" size="sm" />{state.busy ? "Opening" : "Open"}</Button></CardAction> : null}
       </CardHeader>
       <CardContent className="tw:grid tw:gap-2 tw:text-sm">
         <span><StatusBadge tone={tone}>{label}</StatusBadge></span>
         {doc.note ? <p className="tw:m-0 tw:text-muted-foreground">Note: {doc.note}</p> : null}
+        {canOpen ? null : <p className="tw:m-0 tw:text-muted-foreground">Opening the photo needs the same access as the Verification desk (managing businesses).</p>}
         {state.url ? <a href={state.url} target="_blank" rel="noreferrer noopener" className="tw:underline">Open the photo</a> : null}
         {state.error ? <p role="alert" className="tw:m-0 tw:text-[var(--zella-danger)]">{state.error}</p> : null}
       </CardContent>
@@ -244,7 +245,7 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
           </Section>
           <Section title="Owner" rows={[["Email", r.email_masked ? `${r.email_masked}, confirmed with a code` : null],
             ["Consents", Object.keys(data.owner?.consents ?? {}).length ? `${Object.keys(data.owner.consents).map((k) => ({ terms: "Terms", privacy: "Privacy", calls: "How calls are handled" }[k] ?? k)).join(", ")}` : null]]} />
-          <IdCard doc={data.id_document} />
+          <IdCard doc={data.id_document} canOpen={data.can_open_id === true} />
           <Section title="AI receptionist" rows={[["Name and voice", [rc.name, rc.voice].filter(Boolean).join(", ")],
             ["Languages", Array.isArray(rc.languages) ? rc.languages.map((l) => (l === "es" ? "Spanish" : "English")).join(" and ") : null], ["Greeting", rc.greeting],
             ...teach.map(([k, v]) => [k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, " "), `${typeof v.items === "number" ? `${v.items} ${v.items === 1 ? "item" : "items"}, ` : ""}${v.confirmed ? "confirmed" : "not confirmed yet"}`])]} />

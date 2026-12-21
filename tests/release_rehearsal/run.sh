@@ -22,6 +22,11 @@
 #             sql/baseline plus its own MIGRATIONS list, so some tests fail on production itself: those are listed
 #             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files; a run that
 #             exits without a PASS line ran no test and is no result, a failure of its own
+#   settings  production's configuration rows that the migrations alone don't give (set in the admin: the voice
+#             settings) are set by the base build itself (tests/lib/build_live.sh, sql/live/production_settings.sql:
+#             just before sql/zella_cartesia_only_voices.sql in the MANIFEST replay, or at its end while that file is
+#             pending; a value a migration changed is left as it is), so a file that guards on production's exact
+#             configuration meets it here as in production; printed as SEED from the build's own log
 #   owner admin  the copy has no data, so before the rollbacks one fake owner admin (rehearsal-owner@example.com, role
 #             zella_owner; SEC-4) is added to this run's own database only, for a rollback that refuses without one on
 #             purpose (sql/zella_partner_equal_owner.sql's); printed as SEED every run. Where sql/zella_rollback_approvals.sql
@@ -261,6 +266,12 @@ if [ "$BASE" = production ]; then
   if zella_collation_matches "$COLL" "$have"; then pass "base: collation $COLL"; else fail "base: the collation is '$have', not $COLL"; result; exit 1; fi
   if [ "$mine" = "$(grep -v '^#' "$REPO/sql/live/production.fingerprint")" ]; then pass "base: production's structure (fingerprint matches sql/live/production.fingerprint)"
   else fail "base: the build's fingerprint differs from production's (run tests/lib/live_check.sh)"; result; exit 1; fi
+  # production's configuration rows that no migration creates (set in the admin): the base build sets them itself
+  # (tests/lib/build_live.sh, sql/live/production_settings.sql; configuration only, never customer data). Its log line
+  # is shown here as SEED; a build that couldn't set them has already failed above
+  seeded=$(grep -m1 "^build_live: production's configuration rows:" "$TMP/base.log" | sed "s/^build_live: production's configuration rows: //")
+  [ -n "$seeded" ] || { fail "base: the build didn't report production's configuration rows (tests/lib/build_live.sh)"; result; exit 1; }
+  echo "SEED production's configuration rows in this run's own copy $WORK, set by the base build (sql/live/production_settings.sql; configuration only): $seeded"
 else
   echo "NOTE ZRR_BASE=empty: the base is an empty database, not production (this script's own tests only)"
   "${P[@]}" -d postgres -c "create database \"$WORK\"" > /dev/null || { fail "base: cannot create $WORK"; result; exit 1; }

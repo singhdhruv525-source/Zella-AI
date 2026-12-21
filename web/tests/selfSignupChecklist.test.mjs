@@ -54,7 +54,7 @@ test("the five rows: payment done, the ID next to do, the phone and notification
   assert.deepEqual(rows.map((r) => r[6]), [null, "required", "required", "required", "recommended"]);
   assert.equal(checklistDone(rows), 1);
   assert.equal(rows[1][2], "A photo of your driver's license, state ID or passport.");
-  assert.equal(rows[0][2], "Your payment went through. A receipt is in your email.", "no amount is made up");
+  assert.equal(rows[0][2], "Your payment went through. You'll see the receipt in Billing.", "no amount is made up, no email promised");
 });
 
 test("rows follow the server: a sent photo is being checked, a rejected one asks again with the reason, the next row moves", () => {
@@ -146,7 +146,7 @@ test("wiring: each save calls its own function, none names a business; the ID go
   assert.match(api, /rpc\("zella_signup_checklist_status"\)/);
   assert.match(api, /rpc\("zella_signup_number_reserve", \{ p_choice: choice, p: details \}\)/);
   assert.match(api, /rpc\("zella_signup_notifications_save", \{ p: prefs \}\)/);
-  assert.match(api, /rpc\("zella_signup_test_call_request", \{ p_phone: phone \}\)/);
+  assert.match(api, /rpc\("zella_signup_test_call_request"\)/);   // the owner calls Ava: no number
   assert.match(api, /rpc\("zella_signup_submit"\)/);
   assert.match(api, /invoke\("owner-onboarding", \{ body: \{ action, signup: true, \.\.\.payload \} \}\)/);
   assert.match(api, /kind: "owner_identity"/);

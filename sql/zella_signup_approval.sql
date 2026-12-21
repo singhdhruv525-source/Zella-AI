@@ -28,7 +28,8 @@
 -- Version guard (DB-3): every function this file owns is absent or exactly this file's version, each replaced one is
 -- the version it was written against or this file's; otherwise VERSION_MISMATCH and nothing changes. Read committed
 -- only, under the zella_schema_change lock. Safe to run twice.
--- Needs, applied first: sql/zella_self_signup.sql, sql/zella_signup_checkout.sql, sql/zella_signup_checklist.sql.
+-- Needs, applied first: sql/zella_self_signup.sql, sql/zella_signup_checkout.sql, sql/zella_signup_checklist.sql (the
+-- versions after the audit fixes, D-339).
 -- Verify: tests/signup_approval/run.sh and load.sh (isolated database only).
 -- Rollback: sql/rollback/zella_signup_approval_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4); nothing here turns a switch on.
@@ -52,14 +53,14 @@ declare d text; f record;
     "public.zella_signup_refund_state(uuid)": "ba93830feace99ddcccc85d16ab6560f",
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
-    "public.zella_admin_signup_get(uuid)": "df18d213624181bb6dd81021726a95dc",
+    "public.zella_admin_signup_get(uuid)": "a8feb2a772bfaf5e203d23eecb0c57ad",
     "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6bd54a573b2b9eb6fedd2a12bf87381c",
     "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e"
   }';
   -- replaced: the version this file was written against, or this file's
   replaced constant jsonb := '{
-    "public.zella_signup_checklist_status()": ["a92478e36a04ed9486c94df98be046ee", "8577d06905137ff91841ab800037f5d0"],
-    "public.zella_signup_gate(text,integer)": ["16891fbb5d9d5fd174196df31989fcac", "9e2235816d681eeefa2ad34ee32f70e6"]
+    "public.zella_signup_checklist_status()": ["266e39bdea3fe54e5f9d3ba008fbdb1b", "539063eb78fdbeb76d20dfa0edc12f13"],
+    "public.zella_signup_gate(text,integer)": ["2c8d42ada78cc2955a78d48db2d6c756", "6961ee2f725ea82c55b91b5e02946598"]
   }';
 begin
   foreach d in array array['public.zella_signup_open_states()', 'public.zella_signup_audit(public.signup_applications,text,jsonb)',
@@ -99,7 +100,7 @@ end $$;
 insert into public.zella_function_archive (migration, signature, definition, definition_md5)
 select 'zella_signup_approval', s, pg_get_functiondef(s::regprocedure), md5(pg_get_functiondef(s::regprocedure))
   from unnest(array['public.zella_signup_checklist_status()', 'public.zella_signup_gate(text,integer)']) s
- where md5(pg_get_functiondef(s::regprocedure)) in ('a92478e36a04ed9486c94df98be046ee', '16891fbb5d9d5fd174196df31989fcac')
+ where md5(pg_get_functiondef(s::regprocedure)) in ('266e39bdea3fe54e5f9d3ba008fbdb1b', '2c8d42ada78cc2955a78d48db2d6c756')
 on conflict (migration, signature) do nothing;
 
 -- 1. the provisioning job an approval writes (one per application). Its steps all wait here: the runner is build step 6.
@@ -289,6 +290,8 @@ begin
     'job', case when j.id is not null then jsonb_build_object('id', j.id, 'status', j.status, 'steps', j.steps,
       'ai_model', j.ai_model, 'ai_model_default', j.ai_model is null, 'created_at', j.created_at) end,
     'can_decide', coalesce(public.zella_platform_is_approver(auth.uid()), false),
+    -- the photo opens through the Verification desk's document_view, which needs businesses.manage
+    'can_open_id', coalesce(public.zella_admin_can('businesses.manage'), false),
     'models', jsonb_build_object('default', v_default,
       'choices', coalesce((select jsonb_agg(jsonb_build_object('value', c.value, 'is_default', c.value is not distinct from v_default,
           'eval_state', coalesce((select case when e.passed then 'passed' else 'failed' end from public.ai_model_eval_runs e
@@ -450,7 +453,9 @@ drop trigger if exists zella_signup_refund_settled on public.billing_refunds;
 create trigger zella_signup_refund_settled after update of status on public.billing_refunds
   for each row execute function public.zella_signup_refund_settled_trg();
 
--- 8. replaced: the applicant's checklist answer now carries the changes asked, and a decision's reason and refund
+-- 8. replaced (from sql/zella_signup_checklist.sql after D-339): the applicant's checklist answer keeps the changes
+-- asked on the application (changes_requested, changes_message) and adds them at the top (changes: items and message),
+-- and a decline's reason and refund on the Waiting screen
 create or replace function public.zella_signup_checklist_status() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare a public.signup_applications; v_on boolean;
@@ -471,18 +476,22 @@ begin
                         'refund', public.zella_signup_refund_state(a.id))
                       else jsonb_build_object('status', a.status) end);
   end if;
+  -- changes asked: what Zella Voice asked the owner to change, shown on the checklist and Waiting screens
   return jsonb_build_object('available', v_on, 'application', jsonb_build_object('id', a.id, 'status', a.status,
-      'business_id', a.business_id, 'submitted_at', a.submitted_at),
+      'business_id', a.business_id, 'submitted_at', a.submitted_at,
+      'changes_requested', case when a.status = 'changes_requested' then a.changes_requested end,
+      'changes_message', case when a.status = 'changes_requested' then a.decision_reason end),
     'items', case when a.status in ('paid', 'checklist_done', 'changes_requested', 'submitted') then public.zella_signup_checklist_items(a) end,
     'changes', case when a.status = 'changes_requested' then jsonb_build_object('items', a.changes_requested -> 'items',
-      'message', a.changes_requested ->> 'message', 'at', a.changes_requested ->> 'at') end,
+      'message', coalesce(a.changes_requested ->> 'message', a.decision_reason), 'at', a.changes_requested ->> 'at') end,
     'number_search_open', coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false),
     'test_calls_open', coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'setup_test_calls_live'), false),
     'review_minutes', 10);
 end $$;
 
--- 9. replaced: while Zella Voice asks for changes, the business, Teach Ava and receptionist steps reopen, each only
--- when it is one of the changes asked (zella_signup_approval); everything else after payment stays closed
+-- 9. replaced (from sql/zella_self_signup.sql after D-339): after payment the owner still edits the consent, business,
+-- Teach Ava and voice steps until Submit (D-339); under review nothing changes; while Zella Voice asks for changes
+-- (D-338) only the business, Teach Ava and receptionist steps named in the request reopen. The plan and review stay closed.
 create or replace function public.zella_signup_gate(p_action text, p_need integer) returns public.signup_applications
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := auth.uid(); a public.signup_applications; v_ip text;
@@ -507,14 +516,24 @@ begin
     if p_need > 0 then raise exception 'NO_APPLICATION'; end if;
     return null;
   end if;
-  if a.status in ('paid', 'checklist_done', 'submitted', 'changes_requested') and p_action not in ('start', 'status') then
-    if a.status = 'changes_requested' and p_action in ('business', 'teach', 'voice')
+  -- under review: nothing changes until Zella Voice decides (or asks for changes)
+  if a.status = 'submitted' and p_action not in ('start', 'status') then raise exception 'UNDER_REVIEW'; end if;
+  -- changes asked (D-338): only the steps named in the request reopen
+  if a.status = 'changes_requested' then
+    if p_action in ('start', 'status') then return a; end if;
+    if p_action in ('business', 'teach', 'voice')
        and exists (select 1 from jsonb_array_elements(case when jsonb_typeof(a.changes_requested -> 'items') = 'array'
                                                            then a.changes_requested -> 'items' else '[]'::jsonb end) x
                     where x ->> 'area' = p_action) then
-      return a;   -- a change Zella Voice asked for
+      return a;
     end if;
-    raise exception 'STEP_CLOSED';   -- after payment the steps here are fixed; later parts own them
+    raise exception 'STEP_CLOSED';
+  end if;
+  -- after payment (owner, 21 Dec 2026, D-339): the owner may still edit the consent, business, Teach Ava and voice
+  -- steps until approval; the plan and the review are paid for and stay closed (plan changes go through Billing)
+  if a.status in ('paid', 'checklist_done') then
+    if p_action in ('start', 'status', 'consent', 'business', 'teach', 'voice') then return a; end if;
+    raise exception 'STEP_CLOSED';
   end if;
   if p_need > 0 and coalesce(public.zella_signup_rank(a.status), 0) < p_need then
     raise exception 'STEP_NOT_READY';
@@ -550,11 +569,11 @@ declare f record;
     "public.zella_signup_refund_state(uuid)": "ba93830feace99ddcccc85d16ab6560f",
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
-    "public.zella_admin_signup_get(uuid)": "df18d213624181bb6dd81021726a95dc",
+    "public.zella_admin_signup_get(uuid)": "a8feb2a772bfaf5e203d23eecb0c57ad",
     "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6bd54a573b2b9eb6fedd2a12bf87381c",
     "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e",
-    "public.zella_signup_checklist_status()": "8577d06905137ff91841ab800037f5d0",
-    "public.zella_signup_gate(text,integer)": "9e2235816d681eeefa2ad34ee32f70e6"
+    "public.zella_signup_checklist_status()": "539063eb78fdbeb76d20dfa0edc12f13",
+    "public.zella_signup_gate(text,integer)": "6961ee2f725ea82c55b91b5e02946598"
   }';
 begin
   for f in select key, value from jsonb_each_text(mine) loop
