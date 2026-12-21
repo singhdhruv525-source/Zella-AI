@@ -2831,6 +2831,57 @@ Dashboard (Developers, Webhooks): **`payment_intent.amount_capturable_updated`**
   the sweep's day 4, day 5 and deadline actions once each under two workers; a lapsed hold after approval; the
   existing sign-up suites kept green.
 
+#### 10.21.16 Signup drafts: the team continues a signup (owner, 21 Dec 2026, D-348; built, not applied)
+
+The owner's words: "every business which starts signing up should show on admin dashboard business draft so we can
+continue doing it from our side". The mock-ups were approved with the Help chat (D-341). File:
+`sql/zella_signup_drafts.sql` (after `zella_support_chat`); screens `web/src/admin/signups/SignupDrafts.jsx`,
+`DraftContinue.jsx`, `drafts.js`, and the business's banner `web/src/signup/TeamFilled.jsx`.
+
+- **Who (D-348, changeable):** Zella Voice owners and support staff (`support.manage`) see and continue drafts. Any
+  draft may be continued, not only one that asked for help. Revealing the contact details is a separate request,
+  audited (`signup_draft.contact_revealed`); the list never carries a phone number and the email is masked.
+- **What a draft is:** an open signup not sent for review (`started` to `checklist_done`, `held`, `hold_released`).
+  New signups has three tabs: Waiting for review (the review queue), Drafts, Decided. Open chats come first, waiting
+  for a person and critical first, then the most recently active.
+- **The team fills in steps as the business would:** `zella_admin_signup_draft_save` runs the business's own step
+  function as the business (`zella_signup_business_save`, `_teach_save`, `_voice_save`, `_plan_choose`,
+  `_number_reserve`, `_notifications_save`): the same rules, limits, locks and audit, so nothing is checked twice in two
+  places. The business details keep any field the form leaves out (the phone number is never sent to the screen).
+  Terms and consent, the review, the payment, the ID photo, the test call and Submit are the business's only
+  (`BUSINESS_ONLY`). Nothing the team saves buys a number or charges a card.
+- **One version, two writers:** `signup_applications.active_at` moves on every change of the draft's content, by the
+  business or the team (`last_edit_by` says who; the trigger `zella_signup_draft_activity`). A team save names the
+  version it opened; a change in between refuses with `CHANGED_BY_BUSINESS` or `CHANGED_BY_TEAM` ("Reload"), checked
+  again under the business's own locks, so a save racing the business is refused too.
+- **The business checks:** every step the team fills is marked (`staff_marks`) and shown to the business on every step
+  as "Filled in by Zella Voice" with Go there and Looks right (`zella_signup_draft_marks`, `_confirm`). Submit is
+  refused while any mark is left (`CONFIRM_ZELLA_VOICE_STEPS`). The business never sees who on the team did it.
+- **The finish link:** recorded and shown in the app; emailed (W3) only while `email_live` is on, and the screen says
+  plainly when no email was sent. Not twice within 10 minutes; not before the Business step.
+- **Removing a draft:** a reason from spam, duplicate or business asked; a card hold is released first through the
+  hold's own path; a charged draft can't be removed (decline it, so it is refunded). The application is closed as
+  `abandoned`, its answers cleared and its Help chat closed. The draft business record stays (inactive, never live).
+- **The draft timer (D-348):** an unpaid draft gets a reminder 1 day (W1) and 3 days (W2) after its last change and is
+  removed 30 days after it; any change by the business or the team starts the 30 days again, and the reminders with
+  them. `zella_signup_draft_sweep`, hourly (pg_cron). A draft with a card hold is the hold timeout's (§10.21.15). A draft
+  before the Business step gets no reminder (notifications and emails belong to a business).
+
+```mermaid
+flowchart LR
+  B([Business signs up]) --> D[Draft in New signups, Drafts]
+  D -->|team fills a step| T["Business's own step function, run as the business<br/>version checked, audited"]
+  T --> M["Marked: Filled in by Zella Voice"]
+  M --> C{Business checks it}
+  C -->|Looks right| S[Submit opens]
+  C -->|changes it| S
+  D -->|no change for 1 and 3 days| R[Reminders W1, W2]
+  D -->|no change for 30 days| X[Removed: abandoned, answers cleared]
+  D -->|team: Delete draft with a reason| H{Card held?}
+  H -->|yes| L[Hold released first] --> X
+  H -->|no| X
+```
+
 ### 10.22 The Zella Voice Help chat (owner, 21 Dec 2026, D-341 to D-346; mock-ups approved; built, not applied; the Help assistant page built 21 Dec 2026)
 
 A message icon on every self sign-up step opens **Zella Voice Help**: a chat with the **Zella Voice assistant**, an AI

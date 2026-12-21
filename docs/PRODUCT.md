@@ -557,6 +557,15 @@ signing out a member's devices, and the app versions in use with a lowest allowe
 The app never shows a compliance claim, "Zella AI", AI medical or insurance decisions, card details beyond brand and last 4,
 or internal system names (REQ-MOB-13). Release to the stores needs the owner's approval (REQ-MOB-14).
 
+### 8.10.1 Signup drafts (D-348; built 21 Dec 2026, not applied or deployed)
+
+| Feature | What it does | Status |
+| --- | --- | --- |
+| New signups, Drafts tab | Every business that has started signing up and not sent it for review: business (or "Not named yet"), masked email, the step reached, last active, open chat, card hold, not paid, reminder sent; open chats first; filters All, Open chat, Not paid, Card held; search by business name. No phone numbers | Built, not applied |
+| Continue this signup | The signup's steps with who did each; the team edits business details, Teach Ava, the receptionist, the plan (before payment), the phone choice and notifications; Terms and consent, ID, card and test call stay the business's; the Help chat beside it; contact details on request (logged); Send finish link; Delete draft with a reason | Built, not applied |
+| Filled in by Zella Voice | The business sees the steps the team filled in on every signup step, with Go there and Looks right; Submit waits until each is checked | Built, not applied |
+| Draft reminders and removal | Unpaid drafts: reminders 1 and 3 days after the last change (in the app; by email only while emails are on), removed 30 days after the last change; any change starts the 30 days again | Built, not applied |
+
 ### 8.11 Zella Voice Help chat (D-341, D-342; mock-ups approved 21 Dec 2026; built, not applied or deployed)
 
 **Status: built, not applied or deployed; behind `support_chat_live` (off).** Tested on the isolated database copy and
