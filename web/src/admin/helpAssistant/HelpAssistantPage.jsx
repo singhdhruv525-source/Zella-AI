@@ -26,7 +26,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { AUDIENCE_KEYS, CRITICAL, DEFAULT_PROTECTED, LOCKED, TABS, TEST_SOURCES, TEST_STEPS, TOPIC_KEYS, addChip, articleChip, articleProblem,
   articleStateChip, audienceWords, canArchive, canPublish, canRestore, countChips, editorDirty, editorForm, editorHeading, errorWords, removeChip,
-  settingsChanges, settingsErrors, settingsForm, firstInvalidField, PHONE_HIDDEN, articleSubline, slugFrom, testProblem, testResult, topicFilters, topicWords, versionBy, versionWords, whenWords } from "./helpAssistant.js";
+  settingsChanges, settingsDirty, settingsErrors, settingsForm, firstInvalidField, PHONE_HIDDEN, articleSubline, slugFrom, testProblem, testResult, topicFilters, topicWords, versionBy, versionWords, whenWords } from "./helpAssistant.js";
 import * as api from "./helpAssistantApi.js";
 import { addLeaveGuard, confirmLeave } from "../../router";
 import LiveChat from "../supportChat/LiveChat";
@@ -136,7 +136,7 @@ function ArticleEditor({ id, onBack, onSaved, focusHeading = true }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState(null);
   const [notice, setNotice] = useState(null);
-  const [confirm, setConfirm] = useState(null);       // "publish" | "archive"
+  const [confirm, setConfirm] = useState(null);       // "publish" | "archive" | { kind: "restore", version }
   const headRef = useRef(null);
   const load = useCallback(async () => {
     if (isNew) return;
@@ -162,6 +162,8 @@ function ArticleEditor({ id, onBack, onSaved, focusHeading = true }) {
       title: form.title.trim(), body: form.body.trim(), sourceNote: form.sourceNote }), "Draft saved. The assistant still uses the published words.");
   };
   const dirty = editorDirty(article, form);
+  // Restore replaces the form and the server draft: with unsaved words it asks first (CodeAnt on #931)
+  const restore = (v) => act("restore", () => api.restoreArticle(article.id, v.id), "Restored into the draft. Check it, then publish.");
   // unsaved words are protected like other forms: Back, the page tabs and every navigation ask first (router.js)
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -228,7 +230,7 @@ function ArticleEditor({ id, onBack, onSaved, focusHeading = true }) {
                   <div key={v.id} className="tw:flex tw:items-center tw:justify-between tw:gap-2">
                     <div className="tw:grid"><span className="tw:font-medium">{versionWords(v)}</span><span className="tw:text-xs tw:text-muted-foreground">{versionBy(v)}, {whenWords(v.at)}</span></div>
                     {canRestore(v) ? <Button variant="ghost" size="sm" className={TAP} disabled={Boolean(busy)}
-                      onClick={() => act("restore", () => api.restoreArticle(article.id, v.id), "Restored into the draft. Check it, then publish.")}>Restore</Button> : null}
+                      onClick={() => { if (dirty) { setConfirm({ kind: "restore", version: v }); return; } restore(v); }}>Restore</Button> : null}
                   </div>
                 )) : <span className="tw:text-muted-foreground">No changes yet.</span>}
               </CardContent>
@@ -239,18 +241,21 @@ function ArticleEditor({ id, onBack, onSaved, focusHeading = true }) {
       <AlertDialog open={Boolean(confirm)} onOpenChange={(o) => { if (!o) setConfirm(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirm === "archive" ? "Archive this article?" : "Publish this draft?"}</AlertDialogTitle>
-            <AlertDialogDescription>{confirm === "archive"
+            <AlertDialogTitle>{confirm?.kind === "restore" ? "Restore this version?" : confirm === "archive" ? "Archive this article?" : "Publish this draft?"}</AlertDialogTitle>
+            <AlertDialogDescription>{confirm?.kind === "restore"
+              ? "You have unsaved changes. Restoring this version replaces them."
+              : confirm === "archive"
               ? "The assistant stops using it from the next question. You can bring it back by saving a draft and publishing it."
               : `Version ${(article?.version ?? 0) + 1} replaces ${article?.version ? `version ${article.version}` : "nothing"} for every business in the Help chat.`}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className={TAP}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel className={TAP}>{confirm?.kind === "restore" ? "Keep editing" : "Cancel"}</AlertDialogCancel>
             <AlertDialogAction className={TAP} disabled={Boolean(busy)} onClick={(e) => {
               e.preventDefault();
-              if (confirm === "archive") act("archive", () => api.archiveArticle(article.id), "Archived. The assistant no longer uses it.");
+              if (confirm?.kind === "restore") restore(confirm.version);
+              else if (confirm === "archive") act("archive", () => api.archiveArticle(article.id), "Archived. The assistant no longer uses it.");
               else act("publish", () => api.publishArticle(article.id), "Published. The assistant uses it from the next question.");
-            }}>{confirm === "archive" ? "Archive" : `Publish version ${(article?.version ?? 0) + 1}`}</AlertDialogAction>
+            }}>{confirm?.kind === "restore" ? "Restore" : confirm === "archive" ? "Archive" : `Publish version ${(article?.version ?? 0) + 1}`}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -285,6 +290,10 @@ function Behavior() {
     try { const s = await api.getSettings(); setSaved(s); setForm(settingsForm(s)); } catch (e) { setLoadError(errorWords(e)); }
   }, []);
   useEffect(() => { load(); }, [load]);
+  // unsaved settings are protected like the article editor: the tabs, Back and every navigation ask first (CodeAnt on #931)
+  const dirtyRef = useRef(false);
+  dirtyRef.current = settingsDirty(saved, form);
+  useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
   if (loadError) return <Problem text={loadError} onRetry={load} />;
   if (!form) return <div className="tw:grid tw:gap-3" aria-busy="true" aria-label="Loading the settings"><Skeleton className="tw:h-40" /><Skeleton className="tw:h-40" /></div>;
   const owner = Boolean(saved?.can_publish);

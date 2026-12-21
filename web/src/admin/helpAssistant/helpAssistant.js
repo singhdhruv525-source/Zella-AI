@@ -178,6 +178,11 @@ export function settingsChanges(saved, form) {
   if (form.model && form.model !== base.model) out.model = form.model;
   return out;
 }
+// true while the Behavior form differs from the saved settings (its leave guard, CodeAnt on #931)
+export function settingsDirty(saved, form) {
+  if (!saved || !form) return false;
+  return Object.keys(settingsChanges(saved, form)).length > 0;
+}
 // Behavior errors, each kept by its field so it shows next to it (#931); settingsProblem is the first one
 export function settingsErrors(form) {
   const g = String(form?.greeting ?? "").trim(), w = String(form?.wait_text ?? "").trim(), out = {};
