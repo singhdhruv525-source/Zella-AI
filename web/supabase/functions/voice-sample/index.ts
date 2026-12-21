@@ -1,7 +1,7 @@
 // Zella Voice - a short sample of an approved receptionist voice, for the voice picker (Settings > Voice, the admin
 // create business wizard and the self sign-up voice step).
 //   POST { voice_id, line?, text?, business_id? }   a signed in member of a business, an active Zella Voice admin, or a
-//   person with a self sign-up application (zella_signup_status)
+//   person with an open self sign-up application while sign-up is open (zella_signup_status)
 //   line: one of the preview lines (logic.ts LINE_KEYS, "answer" when left out) or "custom" with text (at most 120
 //   characters, plain text, no links or phone numbers; 5 a day and 1 a minute per person; needs voice_samples_live).
 //   {business} in a line is the business's name: the member's business named by business_id, or the applicant's.
@@ -17,7 +17,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { withCors } from "../_shared/cors.ts";
 import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { checkLimits, TOO_MANY_ATTEMPTS } from "../_shared/rate_limit.ts";
-import { businessName, checkCustom, CUSTOM_WORDS, hasNativeId, isSupported, lineKey, looksLikeMp3, presetText, providerRequest, sampleLanguage, samplePath, VOICE_ID } from "./logic.ts";
+import { businessName, checkCustom, CUSTOM_WORDS, hasNativeId, isSupported, lineKey, looksLikeMp3, presetText, providerRequest, sampleLanguage, samplePath, signupMayListen, VOICE_ID } from "./logic.ts";
 
 // Per person (any voice) and per person and voice: a person trying voices never reaches these; they stop a loop.
 export const USER_LIMIT = { max: 40, seconds: 600 }, VOICE_LIMIT = { max: 6, seconds: 60 };
@@ -77,17 +77,20 @@ async function route(req: Request): Promise<Response> {
       const mine = businessId ? list.find((w) => w && typeof w === "object" && String(w.id).toLowerCase() === businessId) : null;
       name = businessName(mine?.name);
     } else {
-      // a person signing up: their own open application (sql/zella_self_signup.sql), its business's name if saved
+      // someone signing up (ARCHITECTURE §10.21, D-333): their own sign-up application lets them hear the samples on the
+      // "Give Ava a voice" step, only while sign-up is open and the application is still open; a failed status call is
+      // "try again", not a refusal; {business} is their business's name once saved
       const status = await rpc("zella_signup_status", {}, asUser);
-      const answer = status.ok ? await status.json().catch(() => null) : null;
-      if (!answer || typeof answer !== "object" || !answer.application) return json({ ok: false, error: "not_allowed" }, 403);
+      if (!status.ok) return tryAgain();
+      const answer = await status.json().catch(() => null);
+      if (!signupMayListen(answer)) return json({ ok: false, error: "not_allowed" }, 403);
       name = businessName(answer.application?.business?.name);
     }
   }
 
   const limited = await checkLimits(base, server, [[`voice-sample:user:${user.id}`, USER_LIMIT.max, USER_LIMIT.seconds],
     [`voice-sample:voice:${user.id}:${voiceId}`, VOICE_LIMIT.max, VOICE_LIMIT.seconds]]);
-  if (limited === "limited") return json({ ok: false, error: "rate_limited", message: TOO_MANY_ATTEMPTS }, 429);
+  if (limited === "limited") return json({ ok: false, error: "rate_limited", limit: "samples", message: TOO_MANY_ATTEMPTS }, 429);
   if (limited === "unavailable") return tryAgain();
 
   // only a voice on the approved list
@@ -125,7 +128,9 @@ async function route(req: Request): Promise<Response> {
     if ((await raw("voice_samples_live")) !== true || !Deno.env.get(KEY_ENV[provider])) return notAvailable();
     for (const [limit, words] of [[CUSTOM_MINUTE, "minute_limit"], [CUSTOM_DAY, "day_limit"]] as const) {
       const r = await checkLimits(base, server, [[`voice-sample:custom:${limit.seconds}:${user.id}`, limit.max, limit.seconds]]);
-      if (r === "limited") return json({ ok: false, error: "rate_limited", message: CUSTOM_WORDS[words] }, 429);
+      if (r === "limited") {
+        return json({ ok: false, error: "rate_limited", limit: words === "day_limit" ? "custom_day" : "custom_minute", message: CUSTOM_WORDS[words] }, 429);
+      }
       if (r === "unavailable") return tryAgain();
     }
   }

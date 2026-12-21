@@ -7,6 +7,7 @@
 //   "status", "privacy", "terms"               public pages
 //   "documents"   /documents?d=&t=, a signed document link from an email (DocumentPage.jsx)
 //   "business"    /app and /welcome, the business CRM and its email links
+//   "signup"      /signup and its steps, self sign-up (ARCHITECTURE §10.21; behind self_signup_live)
 //   "admin"       / on any other host, and the admin dashboard's own pages (it shows its own "Page not found" inside)
 //   "unknown"     anything else: "Page not found" for someone signed out (a signed in person keeps the dashboard)
 
@@ -31,6 +32,7 @@ export function publicRoute(pathname, hostname = "") {
   if (/^\/u\/[0-9a-fA-F]{32}\/?$/.test(path)) return "unsubscribe";
   if (/^\/w\/[0-9a-fA-F]{64}\/?$/.test(path)) return "waitlist";
   if (/^\/(app|welcome|pay)(\/|$)/.test(path)) return "business";   // /pay: older Pay now links, redirected into the CRM
+  if (/^\/signup(\/(account|consent|business|teach|voice|plan|review|pay))?\/?$/.test(path)) return "signup";
   const first = path.split("/")[1] ?? "";
   if (ADMIN_PAGES.includes(first) || LEGACY_ADMIN_PAGES.includes(first)) return "admin";
   return "unknown";
