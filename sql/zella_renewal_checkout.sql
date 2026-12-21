@@ -291,11 +291,15 @@ begin
     if y.addon_code is null or y.availability not in ('price', 'included') then raise exception 'ADDON_NOT_OFFERED'; end if;
     if y.availability = 'included' then raise exception 'ADDON_INCLUDED'; end if;
     if y.price is null or y.price <= 0 then raise exception 'ADDON_NOT_OFFERED'; end if;
-    if exists (select 1 from public.business_addons ba where ba.business_id = p_business_id and ba.addon_code = y.addon_code and ba.status = 'active'
-                 and (ba.stop_at is null or ba.stop_at > coalesce((w ->> 'period_start')::timestamptz, now()))) then
+    -- (one that ends by the new period's start is a hand over: bought again, its row runs on; any other current row,
+    -- chosen or active, refuses; payment checks again, CodeAnt on #897)
+    if exists (select 1 from public.business_addons ba where ba.business_id = p_business_id and ba.addon_code = y.addon_code and ba.status <> 'stopped'
+                 and (ba.status <> 'active' or ba.stop_at is null or ba.stop_at > coalesce((w ->> 'period_start')::timestamptz, now()))) then
       raise exception 'ADDON_ACTIVE';
     end if;
-    v_lines := v_lines || jsonb_build_object('code', y.addon_code, 'name', y.name, 'monthly_minor', y.price, 'months', v_months, 'amount_minor', y.price * v_months);
+    -- (each line keeps its price list version: a Custom checkout has none of its own, CodeAnt on #897)
+    v_lines := v_lines || jsonb_build_object('code', y.addon_code, 'name', y.name, 'monthly_minor', y.price, 'months', v_months, 'amount_minor', y.price * v_months,
+      'catalog_version', v_cat);
     v_addons := v_addons + y.price * v_months;
   end loop;
   v_amount := v_plan + v_addons;
@@ -441,7 +445,7 @@ language sql security definer set search_path = public as $$ select public.zella
 create or replace function public.zella_billing_renewal_paid(e public.billing_events, o jsonb, l public.billing_stripe_links) returns text
 language plpgsql security definer set search_path = public as $$
 declare r public.renewal_checkouts; s public.subscriptions; v_amount bigint := (o ->> 'amount')::bigint; v_cus text; cur public.business_plans;
-  v_vals jsonb; v public.business_plans; v_prod text; a jsonb;
+  v_vals jsonb; v public.business_plans; v_prod text; a jsonb; ba public.business_addons;
   v_paid timestamptz := least(coalesce(e.event_created_at, now()), now()); v_start timestamptz; v_end timestamptz;
 begin
   -- one lock order with zella_owner_renewal_checkout_start: the subscription first, then the checkout, so a start and a
@@ -489,9 +493,24 @@ begin
     jsonb_build_object('amount', -r.plan_amount_minor, 'currency', 'usd', 'description', 'Zella Voice renewal paid in advance',
       'metadata', jsonb_build_object('renewal_checkout_id', r.id, 'business_id', r.business_id)), 'renewal', r.id);
   -- the add-ons, granted for the period paid for (from its start: renewing early, at the renewal date)
+  -- each from its own price list version (a Custom checkout has no catalogue version of its own). A business has one
+  -- current row per add-on (business_addons_current_idx), so: one ending by the period's start (the hand over) runs on to
+  -- the period's end; one made current since the start (an admin adding it, say) keeps its row, never a second, and the
+  -- paid line is recorded for review so it can be refunded (CodeAnt on #897)
   for a in select * from jsonb_array_elements(r.addons) loop
+    select * into ba from public.business_addons x where x.business_id = r.business_id and x.addon_code = a ->> 'code' and x.status <> 'stopped' for update;
+    if ba.id is not null then
+      if ba.status = 'active' and ba.stop_at is not null and ba.stop_at <= r.period_start then
+        update public.business_addons set stop_at = r.period_end, quantity_after_stop = 0, updated_by = r.created_by, updated_at = now() where id = ba.id;
+      else
+        insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+        values (r.business_id, r.created_by, 'billing.renewal_addon_already_active', 'renewal_checkout', r.id,
+                jsonb_build_object('addon', a ->> 'code', 'amount_minor', (a ->> 'amount_minor')::bigint, 'needs_review', true));
+      end if;
+      continue;
+    end if;
     insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at, stop_at, quantity_after_stop, created_by)
-    values (r.business_id, r.catalog_version, a ->> 'code', 1, 'active', r.period_start, r.period_end, 0, r.created_by);
+    values (r.business_id, coalesce(a ->> 'catalog_version', r.catalog_version), a ->> 'code', 1, 'active', r.period_start, r.period_end, 0, r.created_by);
   end loop;
   -- D-326: another plan or interval. Its version is written now, in effect from the period paid for (the plan, limits and
   -- entitlements change on the period change, not before: zella_billing_plan_current reads a future version as not yet in
