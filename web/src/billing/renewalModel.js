@@ -299,3 +299,11 @@ export function quoteView(base, quote, key, now = Date.now()) {
   }
   return { needsQuote: true, failed: false, retrying: false, words: null, fetchKey: "first", auto: 0 };
 }
+
+// "1 day", "2 days": the unused time taken off (CodeAnt nitpick on #934)
+export const daysWords = (n) => `${n} ${Number(n) === 1 ? "day" : "days"}`;
+
+// the price-changed alert is on screen (and takes focus) only on the choose step for the choice whose total moved,
+// once Stripe's exact total is in; it can arrive after the owner was sent back (CodeAnt nitpick on #934)
+export const priceAlertShown = ({ step, priceChanged, quoteKey, exact }) =>
+  step === "choose" && priceChanged != null && priceChanged === quoteKey && Boolean(exact);
