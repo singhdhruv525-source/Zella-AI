@@ -27,3 +27,15 @@
   the renewal moment through the plan change path (`zella_plan_change_begin` and its subscription schedule, which allows
   only owner, phone or admin origins and Core, Nova or Apex targets) and each add-on's grant; a half change would bill the
   wrong price next period, so the refusals `PLAN_CHANGE_SEPARATE` and `ADDONS_NOT_YET` stay.
+
+## Part 3: plan change and add-ons (D-326, later the same day)
+
+- **Owner:** a different plan or interval starts at the renewal date (new plan's price for the next period, no proration,
+  nothing charged twice); while stopped it starts at once, a downgrade included.
+- **Built, in `sql/zella_renewal_checkout.sql` (changed in place: it is not applied):** a renewal-specific path, not the plan
+  change path (that one prorates an upgrade at once and allows only Core, Nova or Apex from owner, phone or admin). The
+  version is written at payment in effect from the period paid for; Stripe moves through `renewal_price`, then
+  `renewal_schedule` and `renewal_phases` (renewing early) or `renewal_switch` (stopped). Add-ons are charged and granted for
+  the period. The credit is the plan's part only. `zella_renewal_catalog` now reads the price list in force
+  (`pricing_catalog_versions.is_current`), and the current plan is `zella_billing_plan_current`.
+- **Stripe test mode checks before go-live:** listed in `docs/PAYMENTS_ARCHITECTURE.md` (the renewal checkout, part 3).

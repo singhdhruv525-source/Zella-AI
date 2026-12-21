@@ -19,12 +19,16 @@
 --      catalogue or the agreed Custom plan (never from the browser), the agreement words are rebuilt here
 --      (zella_billing_consent_text 'plan', automatic payment off: no renewal promise) and must match the sha256. Records
 --      the checkout (the same key answers the same checkout, also when two calls race; a checkout left waiting for the
---      same plan, interval and amount is answered again, its period brought up to now, so the owner is never locked out;
---      CodeAnt on #894) and queues ONE Stripe PaymentIntent through the billing outbox (kind renewal_payment, key
+--      same plan, interval, add-ons and amount is answered again, its period brought up to now, so the owner is never
+--      locked out; CodeAnt on #894) and queues ONE Stripe PaymentIntent through the billing outbox (kind renewal_payment, key
 --      renewal:<checkout>), the existing server path: never from the browser.
---   4. Part 1 limits (each refused, nothing recorded): another plan or interval than the current one
---      (PLAN_CHANGE_SEPARATE: the plan change path first), and add-ons (ADDONS_NOT_YET). A different plan needs the
---      Stripe subscription's price changed at the renewal moment, and an add-on needs its grant; both are part 2.
+--   4. Another plan or interval (D-326, owner, 20 Dec 2026): priced on the server, it starts at the renewal date when
+--      renewing early, through a subscription schedule (the current phase, then the new Price for one period, no
+--      proration, then released); while stopped it starts at once (a downgrade included, D-217), the subscription's Price
+--      switched with a new cycle from now, its first invoice settled from the customer credit. The plan's version is
+--      written at payment, in effect from the period paid for. A checkout left waiting is answered again
+--      only for the same plan, interval, add-ons and amount; any other choice refuses with CHECKOUT_WAITING. A Custom
+--      plan renews only as agreed. Add-ons (monthly ones the chosen plan prices, each once, not one already active) are charged for the period paid for and granted for it.
 --   5. zella_stripe_after_renewal_payment / zella_stripe_failed_renewal_payment: the outbox's after steps (the pipeline
 --      calls zella_stripe_after_<kind>): the PaymentIntent is linked with its expected amount (billing_stripe_links, as
 --      packs); a card decline marks the checkout failed and tells the owner, nothing charged.
@@ -101,7 +105,14 @@ create table if not exists public.renewal_checkouts (
   billing_interval text not null check (billing_interval in ('monthly', 'yearly')),
   catalog_version text,
   business_plan_id uuid references public.business_plans(id) on delete restrict,   -- the agreed Custom plan it renews
-  amount_minor bigint not null check (amount_minor > 0),
+  amount_minor bigint not null check (amount_minor > 0),   -- the total charged: the plan and the add-ons
+  plan_amount_minor bigint not null check (plan_amount_minor > 0),   -- the plan's part (the customer credit that settles Stripe's renewal invoice)
+  addons jsonb not null default '[]' check (jsonb_typeof(addons) = 'array'),   -- [{code, name, monthly_minor, months, amount_minor}], priced by the server
+  plan_change boolean not null default false,   -- another plan or interval than the current one (D-326)
+  to_plan_id uuid references public.business_plans(id) on delete restrict,   -- the version written for a change, in effect from period_start
+  stripe_price text,   -- the Stripe Price of that version
+  stripe_schedule_id text,   -- renew early with a change: the subscription schedule that moves to it at the renewal moment
+  change_status text not null default 'none' check (change_status in ('none', 'pending', 'done', 'failed')),
   currency text not null default 'usd' check (currency = 'usd'),
   period_start timestamptz not null,
   period_end timestamptz not null check (period_end > period_start),
@@ -138,28 +149,24 @@ create table if not exists public.renewal_link_notices (
 alter table public.renewal_link_notices enable row level security;
 revoke all on public.renewal_link_notices from anon, authenticated;
 
--- the current catalogue: the highest version number in pricing_plans ("v11" < "v12", never by text)
+-- the current catalogue: the price list in force
 create or replace function public.zella_renewal_catalog() returns text
 language sql stable security definer set search_path = public as $$
-  select catalog_version from public.pricing_plans group by catalog_version
-   order by nullif(regexp_replace(catalog_version, '\D', '', 'g'), '')::int desc nulls last limit 1;
+  select version from public.pricing_catalog_versions where is_current;   -- the price list in force (as the plan change path reads it)
 $$;
 
--- the business's agreed Custom plan, its latest version, or nothing
+-- the business's agreed Custom plan: the version in effect now, or nothing
 create or replace function public.zella_renewal_custom_plan(p_business_id uuid) returns public.business_plans
 language sql stable security definer set search_path = public as $$
-  select bp.* from public.business_plans bp
-   where bp.business_id = p_business_id
-     and bp.version = (select max(x.version) from public.business_plans x where x.business_id = p_business_id)
-     and bp.tier = 'custom' and bp.price_cents > 0;
+  select bp.* from public.zella_billing_plan_current(p_business_id) bp where bp.id is not null and bp.tier = 'custom' and bp.price_cents > 0;
 $$;
 
--- the subscription's plan now: its tier (from the latest business_plans version, else the catalogue plan) and interval
+-- the subscription's plan now: the version in effect (zella_billing_plan_current) and the subscription's interval
 create or replace function public.zella_renewal_current(p_business_id uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('tier', bp.tier, 'interval', coalesce(s.billing_interval, bp.billing_interval))
     from public.subscriptions s
-    left join lateral (select x.tier, x.billing_interval from public.business_plans x where x.business_id = s.business_id order by x.version desc limit 1) bp on true
+    left join lateral (select x.tier, x.billing_interval from public.zella_billing_plan_current(s.business_id) x) bp on true
    where s.business_id = p_business_id;
 $$;
 
@@ -223,7 +230,7 @@ begin
      where p.catalog_version = v_cat
      group by p.tier) t;
   return w || jsonb_build_object('current', public.zella_renewal_current(p_business_id), 'plans', v_plans, 'addons', v_addons,
-    'addons_for_sale', false, 'payments_live', public.zella_payments_live());
+    'addons_for_sale', true, 'payments_live', public.zella_payments_live());
 end $$;
 
 -- the server's price for a choice: catalogue or the agreed Custom plan; null when not offered
@@ -236,16 +243,39 @@ language sql stable security definer set search_path = public as $$
   end;
 $$;
 
+-- a ready plan's values in one price list version (the same mapping as zella_plan_evaluate_internal, pinned to that
+-- version rather than the one in force); null when the version has no such plan or interval (CodeAnt on #897)
+create or replace function public.zella_renewal_plan_values(p_catalog_version text, p_tier text, p_interval text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+      'tier', p.tier, 'billing_interval', p_interval,
+      'price_cents', case p_interval when 'yearly' then p.yearly_price_cents when 'monthly' then p.monthly_price_cents end,
+      'setup_fee_cents', p.setup_fee_cents,
+      'minutes', l -> 'minutes', 'texts', l -> 'texts', 'emails', l -> 'emails',
+      'team_seats', coalesce(nullif(l -> 'users', 'null'::jsonb), '1000'::jsonb),
+      'phone_numbers', l -> 'phone_numbers_included', 'locations', l -> 'locations_included',
+      'overage_cents_per_minute', (select case when o.unit_price_millicents % 1000 = 0 then o.unit_price_millicents / 1000 end
+                                     from public.pricing_overage o where o.catalog_version = p.catalog_version and o.plan_code = p.plan_code and o.resource = 'minutes'))
+    from public.pricing_plans p
+    cross join lateral (select jsonb_object_agg(x.limit_key, case when x.unlimited then null else to_jsonb(x.value) end) l
+                          from public.pricing_plan_limits x where x.catalog_version = p.catalog_version and x.plan_code = p.plan_code) lim(l)
+   where p_catalog_version is not null and p.catalog_version = p_catalog_version and p.tier = p_tier and p.tier <> 'custom' and not p.priced_per_business
+     and case p_interval when 'yearly' then p.yearly_price_cents when 'monthly' then p.monthly_price_cents end is not null;
+$$;
+revoke all on function public.zella_renewal_plan_values(text, text, text) from public, anon, authenticated;
+
 -- 3. the owner starts a checkout (owner only, a code verified session)
 create or replace function public.zella_owner_renewal_checkout_start(p_business_id uuid, p_tier text, p_interval text, p_addons jsonb,
   p_idempotency_key text, p_consent_hash text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare s public.subscriptions; w jsonb; cur jsonb; r public.renewal_checkouts; v_amount bigint; v_text text; v_start timestamptz; v_end timestamptz;
-  v_cus text; o public.billing_outbox; c public.business_plans;
+declare s public.subscriptions; w jsonb; cur jsonb; r public.renewal_checkouts; v_plan bigint; v_amount bigint; v_text text; v_start timestamptz; v_end timestamptz;
+  v_cus text; o public.billing_outbox; c public.business_plans; v_change boolean; v_months int; v_code text; v_lines jsonb := '[]'; v_addons bigint := 0;
+  v_pcode text; x record; y record; v_cat text := public.zella_renewal_catalog();
 begin
   perform public.zella_onboarding_authorize(p_business_id, true, true);
   if p_idempotency_key is null or p_idempotency_key !~ '^[A-Za-z0-9_-]{8,100}$' then raise exception 'INVALID_INPUT'; end if;
   if p_interval is null or p_interval not in ('monthly', 'yearly') or p_tier is null or p_tier not in ('core', 'nova', 'apex', 'custom') then raise exception 'INVALID_INPUT'; end if;
+  if p_addons is not null and jsonb_typeof(p_addons) <> 'array' then raise exception 'INVALID_INPUT'; end if;
   -- one start at a time per business, taken before the key is looked up: a second call with the same key waits for the
   -- first and then finds its checkout, never CHECKOUT_WAITING (CodeAnt on #894; read committed, so the lookup after the
   -- lock sees what the first committed)
@@ -253,25 +283,53 @@ begin
   -- the same key: the same checkout, or a conflict when anything differs (a retry never starts a second payment)
   select * into r from public.renewal_checkouts where business_id = p_business_id and idempotency_key = p_idempotency_key;
   if r.id is not null then
-    if r.tier <> p_tier or r.billing_interval <> p_interval or r.consent_sha256 is distinct from p_consent_hash then raise exception 'IDEMPOTENCY_CONFLICT'; end if;
+    if r.tier <> p_tier or r.billing_interval <> p_interval or r.consent_sha256 is distinct from p_consent_hash
+       or (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(r.addons) a)
+          is distinct from (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(coalesce(p_addons, '[]')) a) then
+      raise exception 'IDEMPOTENCY_CONFLICT';
+    end if;
     return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'period_start', r.period_start, 'period_end', r.period_end);
   end if;
   if not public.zella_payments_live() then raise exception 'PAYMENTS_NOT_LIVE'; end if;
-  if coalesce(jsonb_array_length(case when jsonb_typeof(p_addons) = 'array' then p_addons end), 0) > 0 then raise exception 'ADDONS_NOT_YET'; end if;
-  if p_addons is not null and jsonb_typeof(p_addons) <> 'array' then raise exception 'INVALID_INPUT'; end if;
   w := public.zella_renewal_window(p_business_id);
   if not coalesce((w ->> 'open')::boolean, false) then raise exception 'CHECKOUT_CLOSED'; end if;
   if w ? 'pay_invoice' then raise exception 'PAY_INVOICE'; end if;   -- the open invoice's own Pay now is the way back
   cur := public.zella_renewal_current(p_business_id);
-  -- part 1: the current plan and interval only (a change needs the Stripe price changed at the renewal moment: part 2)
-  if cur ->> 'tier' is distinct from p_tier or cur ->> 'interval' is distinct from p_interval then raise exception 'PLAN_CHANGE_SEPARATE'; end if;
-  v_amount := public.zella_renewal_price(p_business_id, p_tier, p_interval);
-  if v_amount is null or v_amount <= 0 then raise exception 'NOT_OFFERED'; end if;
-  -- the words, rebuilt from the server's own figures; automatic payment is off, so nothing recurs
+  -- D-326 (owner, 20 Dec 2026): another plan or interval is allowed, priced on the server; it starts at the renewal date
+  -- (renewing early) or at once (while stopped, a downgrade included, D-217). A Custom plan is renewed only as agreed.
+  v_change := cur ->> 'tier' is distinct from p_tier or cur ->> 'interval' is distinct from p_interval;
+  if v_change and (p_tier = 'custom' or cur ->> 'tier' = 'custom') then raise exception 'NOT_OFFERED'; end if;
+  v_plan := public.zella_renewal_price(p_business_id, p_tier, p_interval);
+  if v_plan is null or v_plan <= 0 then raise exception 'NOT_OFFERED'; end if;
+  -- add-ons for the period paid for, each once, at the price list's price for the chosen plan (never the browser's)
+  v_months := case p_interval when 'yearly' then 12 else 1 end;
+  v_pcode := case when p_tier = 'custom' then 'plan_custom' else (select plan_code from public.pricing_plans where catalog_version = v_cat and tier = p_tier) end;
+  for x in select a ->> 'code' code, count(*) over (partition by a ->> 'code') n from jsonb_array_elements(coalesce(p_addons, '[]')) a loop
+    if x.code is null or x.code !~ '^[a-z0-9_]{3,60}$' or x.n > 1 then raise exception 'INVALID_INPUT'; end if;
+    select ad.addon_code, ad.name, ap.availability, coalesce(ap.price_cents, ad.price_cents) price into y
+      from public.pricing_addons ad join public.pricing_addon_plans ap on ap.catalog_version = ad.catalog_version and ap.addon_code = ad.addon_code and ap.plan_code = v_pcode
+     where ad.catalog_version = v_cat and ad.addon_code = x.code and ad.billing = 'monthly';
+    if y.addon_code is null or y.availability not in ('price', 'included') then raise exception 'ADDON_NOT_OFFERED'; end if;
+    if y.availability = 'included' then raise exception 'ADDON_INCLUDED'; end if;
+    if y.price is null or y.price <= 0 then raise exception 'ADDON_NOT_OFFERED'; end if;
+    -- (one that ends by the new period's start is a hand over: bought again, its row runs on; any other current row,
+    -- chosen or active, refuses; payment checks again, CodeAnt on #897)
+    if exists (select 1 from public.business_addons ba where ba.business_id = p_business_id and ba.addon_code = y.addon_code and ba.status <> 'stopped'
+                 and (ba.status <> 'active' or ba.stop_at is null or ba.stop_at > coalesce((w ->> 'period_start')::timestamptz, now()))) then
+      raise exception 'ADDON_ACTIVE';
+    end if;
+    -- (each line keeps its price list version: a Custom checkout has none of its own, CodeAnt on #897)
+    v_lines := v_lines || jsonb_build_object('code', y.addon_code, 'name', y.name, 'monthly_minor', y.price, 'months', v_months, 'amount_minor', y.price * v_months,
+      'catalog_version', v_cat);
+    v_addons := v_addons + y.price * v_months;
+  end loop;
+  v_amount := v_plan + v_addons;
+  -- the words, rebuilt from the server's own figures (the total today); automatic payment is off, so nothing recurs
   v_text := public.zella_billing_consent_text('plan', v_amount, false, null, 0);
   perform public.zella_billing_consent_check(v_text, p_consent_hash);
   v_cus := public.zella_stripe_customer(p_business_id);
   if v_cus is null then raise exception 'NOT_PAYABLE'; end if;
+  if v_change and (s.metadata ->> 'stripe_item') is null then raise exception 'NOT_PAYABLE'; end if;   -- a change needs the subscription's item
   v_start := coalesce((w ->> 'period_start')::timestamptz, now());
   v_end := v_start + case p_interval when 'yearly' then interval '1 year' else interval '1 month' end;
   -- a checkout already waiting (its PaymentIntent not paid yet, e.g. the owner left the page): the same plan, interval
@@ -279,19 +337,27 @@ begin
   -- (CodeAnt on #894). Its kind and period are brought up to now (a resume's period starts when it is paid for, so the
   -- owner gets the whole period); its PaymentIntent and amount stay. One for another amount (the price changed since)
   -- is never replaced blind: CHECKOUT_WAITING
-  select * into r from public.renewal_checkouts x where x.subscription_id = s.id and x.status = 'pending' for update;
+  select * into r from public.renewal_checkouts rc where rc.subscription_id = s.id and rc.status = 'pending' for update;
   if r.id is not null then
-    if r.tier <> p_tier or r.billing_interval <> p_interval or r.amount_minor <> v_amount then raise exception 'CHECKOUT_WAITING'; end if;
+    -- "the same" (D-326): the same plan, interval, add-on set and amount; any other choice is never replaced blind
+    if r.tier <> p_tier or r.billing_interval <> p_interval or r.amount_minor <> v_amount
+       or (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(r.addons) a)
+          is distinct from (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(v_lines) a) then
+      raise exception 'CHECKOUT_WAITING';
+    end if;
     update public.renewal_checkouts set kind = w ->> 'kind', period_start = v_start, period_end = v_end where id = r.id returning * into r;
-    return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'period_start', r.period_start, 'period_end', r.period_end);
+    return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'plan_amount_minor', r.plan_amount_minor,
+      'addons', r.addons, 'plan_change', r.plan_change, 'period_start', r.period_start, 'period_end', r.period_end);
   end if;
   c := public.zella_renewal_custom_plan(p_business_id);
   insert into public.renewal_checkouts (business_id, subscription_id, kind, tier, billing_interval, catalog_version, business_plan_id, amount_minor,
-      period_start, period_end, idempotency_key, consent_sha256, created_by)
-  values (p_business_id, s.id, w ->> 'kind', p_tier, p_interval, case when p_tier <> 'custom' then public.zella_renewal_catalog() end,
-      case when p_tier = 'custom' then c.id end, v_amount, v_start, v_end, p_idempotency_key, p_consent_hash, auth.uid())
+      plan_amount_minor, addons, plan_change, change_status, period_start, period_end, idempotency_key, consent_sha256, created_by)
+  values (p_business_id, s.id, w ->> 'kind', p_tier, p_interval, case when p_tier <> 'custom' then v_cat end,
+      case when p_tier = 'custom' then c.id end, v_amount, v_plan, v_lines, v_change, case when v_change then 'pending' else 'none' end,
+      v_start, v_end, p_idempotency_key, p_consent_hash, auth.uid())
   returning * into r;
-  perform public.zella_billing_consent_record(p_business_id, 'checkout', r.id, v_text, p_consent_hash, v_amount, false, null, '[]'::jsonb);
+  perform public.zella_billing_consent_record(p_business_id, 'checkout', r.id, v_text, p_consent_hash, v_amount, false, null,
+    (select coalesce(jsonb_agg(jsonb_build_object('code', a ->> 'code', 'price_cents', (a ->> 'amount_minor')::bigint)), '[]') from jsonb_array_elements(v_lines) a));
   -- ONE PaymentIntent, through the outbox with its own key (the existing server path; the browser never creates one)
   o := public.zella_billing_outbox_add(p_business_id, 'renewal_payment', 'renewal:' || r.id, 'POST', '/v1/payment_intents',
     jsonb_build_object('amount', v_amount, 'currency', 'usd', 'customer', v_cus, 'automatic_payment_methods', jsonb_build_object('enabled', true),
@@ -299,9 +365,10 @@ begin
     'renewal', r.id);
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (p_business_id, auth.uid(), 'billing.renewal_checkout_started', 'renewal_checkout', r.id,
-    jsonb_build_object('kind', r.kind, 'tier', r.tier, 'interval', r.billing_interval, 'amount_minor', r.amount_minor));
-  return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'period_start', r.period_start,
-    'period_end', r.period_end, 'command_id', o.id);
+    jsonb_build_object('kind', r.kind, 'tier', r.tier, 'interval', r.billing_interval, 'amount_minor', r.amount_minor, 'plan_change', r.plan_change,
+      'addons', (select coalesce(jsonb_agg(a ->> 'code'), '[]') from jsonb_array_elements(v_lines) a)));
+  return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'plan_amount_minor', r.plan_amount_minor,
+    'addons', r.addons, 'plan_change', r.plan_change, 'period_start', r.period_start, 'period_end', r.period_end, 'command_id', o.id);
 end $$;
 
 -- 5. the outbox's after steps
@@ -322,10 +389,84 @@ begin
   update public.billing_outbox set status = 'cancelled', updated_at = now() where id = r.id;
 end $$;
 
+-- D-326: the plan change's after steps (each its own outbox command and key; the pipeline calls
+-- zella_stripe_after_<kind> after a send and zella_stripe_failed_<kind> after a refusal)
+-- the Price is made: linked to the version, then the subscription moves to it
+create or replace function public.zella_stripe_after_renewal_price(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare c public.renewal_checkouts; s public.subscriptions;
+begin
+  select * into c from public.renewal_checkouts where id = r.local_id for update;
+  if c.id is null or c.change_status <> 'pending' then return; end if;
+  perform public.zella_stripe_link_add(r.stripe_id, 'price', r.business_id, (r.response ->> 'livemode')::boolean, 'plan_price', c.to_plan_id, c.plan_amount_minor);
+  update public.renewal_checkouts set stripe_price = r.stripe_id where id = c.id;
+  select * into s from public.subscriptions where id = c.subscription_id;
+  if c.kind = 'resume' then
+    -- stopped: the chosen plan at once, a downgrade included (D-217); the new cycle starts now, its invoice settled from the
+    -- customer credit queued before this command, no proration
+    perform public.zella_billing_outbox_add(r.business_id, 'renewal_switch', 'renewal-switch:' || c.id, 'POST', '/v1/subscriptions/' || s.external_subscription_id,
+      jsonb_build_object('items', jsonb_build_array(jsonb_build_object('id', s.metadata ->> 'stripe_item', 'price', r.stripe_id)),
+        'proration_behavior', 'none', 'billing_cycle_anchor', 'now', 'metadata', jsonb_build_object('renewal_checkout_id', c.id)), 'renewal', c.id);
+  else
+    -- renewing early: the change starts at the renewal date, through a subscription schedule made from the subscription
+    perform public.zella_billing_outbox_add(r.business_id, 'renewal_schedule', 'renewal-schedule:' || c.id, 'POST', '/v1/subscription_schedules',
+      jsonb_build_object('from_subscription', s.external_subscription_id), 'renewal', c.id);
+  end if;
+end $$;
+
+-- the schedule is made: its first phase is the period now (its own start, end and price, as Stripe gave them); the next
+-- phase is the new Price for one period, then the schedule lets the subscription go on by itself; no proration
+create or replace function public.zella_stripe_after_renewal_schedule(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare c public.renewal_checkouts; ph jsonb := r.response #> '{phases,0}';
+begin
+  select * into c from public.renewal_checkouts where id = r.local_id for update;
+  if c.id is null or c.change_status <> 'pending' then return; end if;
+  if r.stripe_id !~ '^sub_sched_[A-Za-z0-9_]{1,240}$' or ph is null or (ph ->> 'end_date') is null or (ph #>> '{items,0,price}') is null then
+    raise exception 'BINDING: the subscription schedule answer is not what was asked';
+  end if;
+  update public.renewal_checkouts set stripe_schedule_id = r.stripe_id where id = c.id;
+  perform public.zella_billing_outbox_add(r.business_id, 'renewal_phases', 'renewal-phases:' || c.id, 'POST', '/v1/subscription_schedules/' || r.stripe_id,
+    jsonb_build_object('end_behavior', 'release', 'proration_behavior', 'none', 'phases', jsonb_build_array(
+      jsonb_build_object('items', jsonb_build_array(jsonb_build_object('price', ph #>> '{items,0,price}', 'quantity', 1)),
+        'start_date', (ph ->> 'start_date')::bigint, 'end_date', (ph ->> 'end_date')::bigint, 'proration_behavior', 'none'),
+      jsonb_build_object('items', jsonb_build_array(jsonb_build_object('price', c.stripe_price, 'quantity', 1)), 'iterations', 1, 'proration_behavior', 'none')),
+      'metadata', jsonb_build_object('renewal_checkout_id', c.id)), 'renewal', c.id);
+end $$;
+
+create or replace function public.zella_stripe_after_renewal_phases(r public.billing_outbox) returns void
+language sql security definer set search_path = public as $$
+  update public.renewal_checkouts set change_status = 'done' where id = r.local_id and change_status = 'pending';
+$$;
+create or replace function public.zella_stripe_after_renewal_switch(r public.billing_outbox) returns void
+language sql security definer set search_path = public as $$
+  update public.renewal_checkouts set change_status = 'done' where id = r.local_id and change_status = 'pending';
+$$;
+
+-- a refused change step: the money is taken and the period paid for, but Stripe wasn't moved to the new plan, so a person
+-- sees it at once (one urgent alert per checkout) and the checkout says so; nothing is retried blindly
+create or replace function public.zella_renewal_change_failed(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.renewal_checkouts set change_status = 'failed' where id = r.local_id and change_status = 'pending';
+  perform public.zella_platform_alert('renewal_plan_change_failed', 'A renewal''s plan change didn''t reach Stripe',
+    'The owner paid for another plan in the renewal checkout, but Stripe refused moving the subscription to it (' || r.kind || '). Check the subscription in Stripe before its next invoice.',
+    'urgent', r.business_id, 'renewal_change:' || r.local_id, jsonb_build_object('checkout_id', r.local_id, 'step', r.kind));
+end $$;
+create or replace function public.zella_stripe_failed_renewal_price(r public.billing_outbox) returns void
+language sql security definer set search_path = public as $$ select public.zella_renewal_change_failed(r); $$;
+create or replace function public.zella_stripe_failed_renewal_schedule(r public.billing_outbox) returns void
+language sql security definer set search_path = public as $$ select public.zella_renewal_change_failed(r); $$;
+create or replace function public.zella_stripe_failed_renewal_phases(r public.billing_outbox) returns void
+language sql security definer set search_path = public as $$ select public.zella_renewal_change_failed(r); $$;
+create or replace function public.zella_stripe_failed_renewal_switch(r public.billing_outbox) returns void
+language sql security definer set search_path = public as $$ select public.zella_renewal_change_failed(r); $$;
+
 -- 7. Stripe confirmed the renewal payment (from payment_intent.succeeded, in the event's transaction)
 create or replace function public.zella_billing_renewal_paid(e public.billing_events, o jsonb, l public.billing_stripe_links) returns text
 language plpgsql security definer set search_path = public as $$
-declare r public.renewal_checkouts; s public.subscriptions; v_amount bigint := (o ->> 'amount')::bigint; v_cus text;
+declare r public.renewal_checkouts; s public.subscriptions; v_amount bigint := (o ->> 'amount')::bigint; v_cus text; cur public.business_plans;
+  v_vals jsonb; v public.business_plans; v_prod text; a jsonb; ba public.business_addons;
   v_paid timestamptz := least(coalesce(e.event_created_at, now()), now()); v_start timestamptz; v_end timestamptz;
 begin
   -- one lock order with zella_owner_renewal_checkout_start: the subscription first, then the checkout, so a start and a
@@ -352,6 +493,7 @@ begin
          period_start = v_start, period_end = v_end where id = r.id returning * into r;
   -- a renewal stop ends at once (now < the new end), and a stopped business is active again
   update public.subscriptions set current_period_start = r.period_start, current_period_end = r.period_end,
+         billing_interval = case when r.kind = 'resume' then r.billing_interval else billing_interval end,
          status = case when status in ('past_due', 'paused_nonpayment', 'grace_period', 'renewal_due') then 'active' else status end,
          past_due_since = case when status in ('past_due', 'paused_nonpayment', 'grace_period') then null else past_due_since end,
          status_changed_at = case when status in ('past_due', 'paused_nonpayment', 'grace_period', 'renewal_due') then now() else status_changed_at end,
@@ -367,13 +509,71 @@ begin
     jsonb_build_object('account', 'revenue', 'amount', -v_amount)));
   -- the same amount as a credit on the Stripe customer's balance: the invoice Stripe issues for this period is settled
   -- from it, so nothing is charged twice and it can't go past due (one command, its own key)
+  -- (the plan's part only: add-ons are ours, never on Stripe's renewal invoice)
   perform public.zella_billing_outbox_add(r.business_id, 'renewal_credit', 'renewal-credit:' || r.id, 'POST', '/v1/customers/' || v_cus || '/balance_transactions',
-    jsonb_build_object('amount', -v_amount, 'currency', 'usd', 'description', 'Zella Voice renewal paid in advance',
+    jsonb_build_object('amount', -r.plan_amount_minor, 'currency', 'usd', 'description', 'Zella Voice renewal paid in advance',
       'metadata', jsonb_build_object('renewal_checkout_id', r.id, 'business_id', r.business_id)), 'renewal', r.id);
+  -- the add-ons, granted for the period paid for (from its start: renewing early, at the renewal date)
+  -- each from its own price list version (a Custom checkout has no catalogue version of its own). A business has one
+  -- current row per add-on (business_addons_current_idx), so: one ending by the period's start (the hand over) runs on to
+  -- the period's end; one made current since the start (an admin adding it, say) keeps its row, never a second, and the
+  -- paid line is recorded for review so it can be refunded (CodeAnt on #897)
+  for a in select * from jsonb_array_elements(r.addons) loop
+    select * into ba from public.business_addons x where x.business_id = r.business_id and x.addon_code = a ->> 'code' and x.status <> 'stopped' for update;
+    if ba.id is not null then
+      if ba.status = 'active' and ba.stop_at is not null and ba.stop_at <= r.period_start then
+        update public.business_addons set stop_at = r.period_end, quantity_after_stop = 0, updated_by = r.created_by, updated_at = now() where id = ba.id;
+      else
+        insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+        values (r.business_id, r.created_by, 'billing.renewal_addon_already_active', 'renewal_checkout', r.id,
+                jsonb_build_object('addon', a ->> 'code', 'amount_minor', (a ->> 'amount_minor')::bigint, 'needs_review', true));
+      end if;
+      continue;
+    end if;
+    insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at, stop_at, quantity_after_stop, created_by)
+    values (r.business_id, coalesce(a ->> 'catalog_version', r.catalog_version), a ->> 'code', 1, 'active', r.period_start, r.period_end, 0, r.created_by);
+  end loop;
+  -- D-326: another plan or interval. Its version is written now, in effect from the period paid for (the plan, limits and
+  -- entitlements change on the period change, not before: zella_billing_plan_current reads a future version as not yet in
+  -- effect); its Stripe Price is made through the outbox, and the after steps move the subscription to it: at the
+  -- renewal moment through a subscription schedule (renewing early), or at once while stopped (D-217)
+  if r.plan_change then
+    cur := public.zella_billing_plan_current(r.business_id);
+    -- the values of the price list version the checkout was priced on (r.catalog_version), never the one in force now:
+    -- the version row records that version, so its price and allowances come from it too, and a price list published
+    -- between the start and the payment changes nothing that was paid for (CodeAnt on #897)
+    v_vals := public.zella_renewal_plan_values(r.catalog_version, r.tier, r.billing_interval);
+    if v_vals is null or (v_vals ->> 'price_cents')::bigint is distinct from r.plan_amount_minor then
+      raise exception 'BINDING: the price list % does not give % % at %', r.catalog_version, r.tier, r.billing_interval, r.plan_amount_minor;
+    end if;
+    v_vals := v_vals || jsonb_build_object('languages', to_jsonb(coalesce(cur.languages, array['en'])),
+      'contact_limits', coalesce(cur.contact_limits, '{}'::jsonb), 'catalog_version', r.catalog_version);
+    select * into v from public.business_plans where business_id = r.business_id and idempotency_key = 'renewal:' || r.id;
+    if v.id is null then
+      perform 1 from public.businesses where id = r.business_id for update;   -- versions are numbered one at a time
+      insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, currency, minutes, texts, emails,
+          team_seats, phone_numbers, locations, languages, trial_enabled, overage_cents_per_minute, contact_limits, estimate, acknowledged_warnings,
+          effective_from, idempotency_key, values_hash, created_by, catalog_version)
+      values (r.business_id, coalesce((select max(version) from public.business_plans where business_id = r.business_id), 0) + 1,
+          r.tier, r.billing_interval, r.plan_amount_minor, 0, 'USD', (v_vals ->> 'minutes')::int, (v_vals ->> 'texts')::int, (v_vals ->> 'emails')::int,
+          (v_vals ->> 'team_seats')::int, (v_vals ->> 'phone_numbers')::int, (v_vals ->> 'locations')::int,
+          array(select jsonb_array_elements_text(v_vals -> 'languages')), false, (v_vals ->> 'overage_cents_per_minute')::int,
+          coalesce(v_vals -> 'contact_limits', '{}'::jsonb), '{}'::jsonb, '[]'::jsonb, r.period_start, 'renewal:' || r.id, md5(v_vals::text), r.created_by, r.catalog_version)
+      returning * into v;
+    end if;
+    update public.renewal_checkouts set to_plan_id = v.id where id = r.id;
+    v_prod := (select stripe_id from public.billing_stripe_links where business_id = r.business_id and kind = 'product' order by created_at limit 1);
+    if v_prod is null then raise exception 'BINDING: the business has no Stripe product for its plan price'; end if;
+    perform public.zella_billing_outbox_add(r.business_id, 'renewal_price', 'price:renewal:' || r.id, 'POST', '/v1/prices',
+      jsonb_build_object('product', v_prod, 'currency', 'usd', 'unit_amount', r.plan_amount_minor,
+        'recurring', jsonb_build_object('interval', case r.billing_interval when 'yearly' then 'year' else 'month' end),
+        'metadata', jsonb_build_object('business_id', r.business_id, 'plan_version_id', v.id, 'renewal_checkout_id', r.id, 'kind', 'plan_price')), 'renewal', r.id);
+  end if;
   insert into public.audit_logs (business_id, action, entity_type, entity_id, old_data, new_data)
   values (r.business_id, 'billing.renewal_paid', 'renewal_checkout', r.id,
     jsonb_build_object('current_period_end', s.current_period_end, 'status', s.status),
-    jsonb_build_object('current_period_end', r.period_end, 'amount_minor', r.amount_minor, 'kind', r.kind));
+    jsonb_build_object('current_period_end', r.period_end, 'amount_minor', r.amount_minor, 'kind', r.kind, 'plan_change', r.plan_change,
+      'tier', r.tier, 'interval', r.billing_interval, 'addons', (select coalesce(jsonb_agg(a2 ->> 'code'), '[]') from jsonb_array_elements(r.addons) a2)));
   perform public.zella_notify_owners(r.business_id, 'renewal_paid', 'Your plan is renewed',
     'Paid. Your plan runs until ' || public.zella_when_words(r.period_end, public.zella_subject_time_zone(r.business_id, null)) || '.', 'info', 'settings');
   update public.billing_events set business_id = r.business_id where id = e.id;
@@ -433,6 +633,11 @@ end $$;
 revoke all on function public.zella_renewal_catalog(), public.zella_renewal_custom_plan(uuid), public.zella_renewal_current(uuid), public.zella_renewal_window(uuid),
   public.zella_renewal_price(uuid,text,text), public.zella_stripe_after_renewal_payment(public.billing_outbox), public.zella_stripe_failed_renewal_payment(public.billing_outbox),
   public.zella_billing_renewal_paid(public.billing_events,jsonb,public.billing_stripe_links), public.zella_renewal_link_due(integer),
-  public.zella_owner_renewal_checkout(uuid), public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text) from public, anon, authenticated;
+  public.zella_owner_renewal_checkout(uuid), public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text),
+  public.zella_stripe_after_renewal_price(public.billing_outbox), public.zella_stripe_after_renewal_schedule(public.billing_outbox),
+  public.zella_stripe_after_renewal_phases(public.billing_outbox), public.zella_stripe_after_renewal_switch(public.billing_outbox),
+  public.zella_renewal_change_failed(public.billing_outbox), public.zella_stripe_failed_renewal_price(public.billing_outbox),
+  public.zella_stripe_failed_renewal_schedule(public.billing_outbox), public.zella_stripe_failed_renewal_phases(public.billing_outbox),
+  public.zella_stripe_failed_renewal_switch(public.billing_outbox) from public, anon, authenticated;
 grant execute on function public.zella_owner_renewal_checkout(uuid), public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text) to authenticated;
 commit;

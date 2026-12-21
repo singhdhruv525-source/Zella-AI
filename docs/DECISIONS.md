@@ -308,6 +308,7 @@ Not found (no record anywhere).
 | [D-316](#d-316) | 20 Dec 2026 | Decided (server block: not built, comes with the app's first pull request) | The web CRM is blocked for Core on the server when the Zella Voice app ships; until then, once the gate is applied, the server decides and the web client refuses | ARCHITECTURE REQ-MOB-01a, D-307, PR #774 |
 | [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
 | [D-318](#d-318) | 20 Dec 2026 | Decided (part 1 built, not applied) | Custom has no public price and no minimum: Enterprise is "contact Zella Voice", an admin agrees any Custom price, and a business already on Custom renews at its own agreed amount, monthly or yearly as agreed | `sql/zella_renewal_checkout.sql` (part 1), `sql/zella_custom_no_minimum.sql`; the CRM checkout screen with the CRM rebuild |
+| [D-326](#d-326) | 20 Dec 2026 | Decided (built, not applied) | Another plan or interval in the renewal checkout starts at the renewal date, paid at the new plan's price for the next period, no proration, nothing charged twice; while stopped it starts at once, a downgrade included | `sql/zella_renewal_checkout.sql` |
 
 ## Each decision
 
@@ -2128,6 +2129,18 @@ business have custom plan he wil renew that amount which we have decided".
 2. **A business already on Custom renews at its agreed amount.** The checkout offers that business its own Custom plan, at
    the amount and interval agreed (its latest `business_plans` version with tier `custom`: `price_cents` and
    `billing_interval`), and charges it like any plan. Built in `sql/zella_renewal_checkout.sql` (part 1, not applied).
+
+### D-326
+
+**A plan change in the renewal checkout starts at the renewal date (owner, 20 Dec 2026).** The owner chose "At the
+renewal date". When an owner renewing early (automatic payment off, D-218) picks another plan or interval, they pay the
+new plan's price for the next period; the new plan starts at the renewal date, with no proration and nothing charged
+twice. While the business is stopped (D-217), the chosen plan, a downgrade included, starts at once and paying ends the
+stop. Add-ons chosen in the checkout are charged for the period paid for and granted for it. A Custom plan renews only as
+agreed (D-318). Built in `sql/zella_renewal_checkout.sql`: the new plan's version is written at payment, in effect from the
+period paid for, so the plan, limits and entitlements change on the period change, not before; Stripe moves to the new
+Price at the renewal moment through a subscription schedule (renewing early) or at once with a new cycle (stopped), each
+through the billing outbox with its own key.
 
 ## Needs a number or conflicts
 
