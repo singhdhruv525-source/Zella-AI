@@ -13,14 +13,14 @@ DB=${DB:-zcnm_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zcnm_tpl_$$_$RANDOM}
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
 zella_after_build() { zclaim_record; }
-. "$REPO/tests/lib/aiphone_fixtures.sh"
+. "$REPO/tests/lib/aiphone_fixtures.sh" zella_ai_texting
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_custom_no_minimum.sql"; RB="$REPO/sql/rollback/zella_custom_no_minimum_rollback.sql"
 if [ "${BEFORE:-0}" = 1 ]; then F=$(mktemp); printf 'begin;\ncommit;\n' > "$F"; fi
 code() { sed -nE 's/^(psql:[^:]*:[0-9]+: )?ERROR: +([A-Z_]+).*/\2/p' | head -1; }
 ferr() { "${P[@]}" -f "$1" 2>&1 | code; }
 md() { q "select md5(pg_get_functiondef('public.zella_plan_evaluate_internal(jsonb)'::regprocedure)) || '|' || md5(pg_get_functiondef('public.zella_plan_catalog_differences(business_plans)'::regprocedure))"; }
-ORIG="8374ce32766ae16d1f6f23f7edf5b098|4f25b6c88681b37238fbc97c7e854449"; NEW="1229601b108cc3cbae68fa522407e6ad|088d1e84cd1b24d3a4c129be295214ba"
+ORIG="d31217fb126732245ae40889bf38f6cb|4f25b6c88681b37238fbc97c7e854449"; NEW="6ef5d2c8affbaf5f5cb1afba956a4891|088d1e84cd1b24d3a4c129be295214ba"
 ev() { # tier, interval, price, setup fee -> the evaluator's answer
   q "select public.zella_plan_evaluate_internal(jsonb_build_object('tier', '$1', 'billing_interval', '$2', 'trial_enabled', false, 'price_cents', $3,
        'setup_fee_cents', $4, 'minutes', 4000, 'texts', 2000, 'emails', 5000, 'team_seats', 12, 'phone_numbers', 2, 'locations', 4, 'languages', jsonb_build_array('en'),

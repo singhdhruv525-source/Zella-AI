@@ -2189,6 +2189,9 @@ already paid for, and only once the renewal is paid (an unpaid or abandoned chec
 active with no stop asked for (open ended, or paid to the period's end). It renews at the price it was chosen at (O5),
 for its quantity; on a new plan that includes it, it is not charged (the plan change's own rule stops paying for it); on a
 plan that doesn't sell it, it is listed as ending. Automatic payment on is unchanged.
+**No add-on credit on an early upgrade (owner, 21 Dec 2026, confirmed through the PR session):** when an upgrade starts at
+once, a renewed add-on is charged for the full new period, with no credit for its own unused days; only the plan gets the
+unused-days credit (D-330).
 
 ### D-335
 
