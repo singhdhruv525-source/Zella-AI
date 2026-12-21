@@ -12,7 +12,7 @@ import { Icon } from "@/Icon";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { formatDateTime } from "../../ownerFormat";
 import { formatInstant, viewerZone } from "../../lib/time";
-import { PERIODS, durationText, numText, pct, rpc, since, useLoad, words, whenText } from "../adminOps";
+import { EmptyValue, PERIODS, durationText, numText, pct, rpc, since, useLoad, words, whenText } from "../adminOps";
 import { navigate } from "../../router";
 import { answersByWorkflow, dispatchAnswer } from "../dispatchAnswer";
 import { allJobs, jobLabel, jobState } from "../jobState";
@@ -137,7 +137,7 @@ export function ScheduledJobs({ health, canRecord = false }) {
             return <span data-intent={j.intended ?? "none"} className="tw:text-sm">{st.intent ? plainIntent(st.intent) : <span className="tw:text-muted-foreground">Not recorded</span>}{st.mismatch && <span className="tw:mt-1 tw:block"><Pill tone="warning">Not as intended</Pill></span>}</span>;
           }],
           ["Last run", (j) => (j.last_run ? <span className="tw:text-sm"><Pill tone={j.last_run.status === "succeeded" ? "success" : "danger"}>{words(j.last_run.status)}</Pill> <span className="tw:text-muted-foreground">{whenText(j.last_run.at)}</span></span> : <span className="tw:text-muted-foreground">Never</span>)],
-          ["Failures, 24 hours", (j) => (j.failures_24h ? <Pill tone="danger">{String(j.failures_24h)}</Pill> : j.exists ? "0" : <span className="tw:text-muted-foreground">None</span>), "num"],
+          ["Failures, 24 hours", (j) => (j.failures_24h ? <Pill tone="danger">{String(j.failures_24h)}</Pill> : j.exists ? "0" : <EmptyValue label="No job" />), "num"],
           ...(canRecord ? [["Change", (j) => <Button type="button" variant="outline" size="sm" className={TAP} onClick={() => setEditing(j)} aria-label={`Record intent for ${jobLabel(j.name)}`}>Record intent</Button>]] : []),
         ]} />
       <Muted>You switch jobs on when you go live. Nothing on this page starts sending to customers.</Muted>

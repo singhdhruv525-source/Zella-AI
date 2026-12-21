@@ -94,7 +94,7 @@ test("support access: transcripts and contact details only, a reason of 10 to 30
   assert.match(access, /Support access open until \{timeText\(grant\.expires_at\)\}/);
   assert.match(access, />\{closing \? "Closing" : "Close access"\}</);
   // a phone number comes from the database masked to its last 4 digits and is shown as it comes, never rebuilt
-  assert.match(access, /<TableCell>\{phoneLast4\(r\.phone\) \|\| "None"\}<\/TableCell>/);
+  assert.match(access, /<TableCell>\{phoneLast4\(r\.phone\) \|\| <EmptyValue label="None" \/>\}<\/TableCell>/);
   assert.doesNotMatch(access, /formatPhone/);
   assert.match(access, /Phone numbers show only their last 4 digits\./);
   const mask = readFileSync(new URL("../../sql/zella_support_access_mask.sql", import.meta.url), "utf8");
@@ -153,7 +153,7 @@ test("support access shows a phone number's last 4 digits, before and after the 
   assert.equal(phoneLast4("(555) 010-0123"), "…0123");
   assert.equal(phoneLast4(""), "");
   assert.equal(phoneLast4(null), "");
-  assert.match(src("admin/supportKit/SupportAccess.jsx"), /<TableCell>\{phoneLast4\(r\.phone\) \|\| "None"\}<\/TableCell>/);
+  assert.match(src("admin/supportKit/SupportAccess.jsx"), /<TableCell>\{phoneLast4\(r\.phone\) \|\| <EmptyValue label="None" \/>\}<\/TableCell>/);
 });
 
 // CodeAnt on #879 (4993235355): opening a ticket or the new ticket form moves focus to its heading

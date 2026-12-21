@@ -33,6 +33,7 @@ import { offerCountText, offerCountsFrom, readOfferRules } from "../plans.js";
 import { ruleRow, ruleValueError } from "./plansKit.js";
 import { Chips, H2, Stat } from "./parts.jsx";
 import { TAP, callOwnerFunction, refusal, rpc } from "./io.js";
+import { EmptyValue } from "../adminOps.jsx";
 
 const TONE = { active: "success", paused: "warning", pending_approval: "warning", scheduled: "info", draft: "neutral", expired: "neutral", archived: "neutral" };
 const FILTERS = [["all", "All"], ["active", "Live"], ["scheduled", "Scheduled"], ["pending_approval", "Waiting for approval"], ["draft", "Draft"], ["paused", "Paused"], ["expired", "Ended"]];
@@ -386,7 +387,7 @@ export function AutomationTab({ onChanged, onOpenOffer }) {
                   <div className="tw:text-xs tw:text-muted-foreground">{r.text}</div>
                 </TableCell>
                 <TableCell className="tw:whitespace-normal tw:align-top">
-                  {r.fields.length === 0 ? <span className="tw:text-sm tw:text-muted-foreground">None</span> : (
+                  {r.fields.length === 0 ? <EmptyValue label="No settings" /> : (
                     <div className="tw:flex tw:flex-wrap tw:items-end tw:gap-2">
                       {r.fields.map((fld) => (
                         <div key={fld.key} className="tw:grid tw:gap-1">

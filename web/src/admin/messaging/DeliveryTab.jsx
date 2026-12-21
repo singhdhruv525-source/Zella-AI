@@ -14,6 +14,7 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { formatDateTime } from "../../ownerFormat";
+import { EmptyValue } from "../adminOps.jsx";
 import { textParty } from "../../lib/callerNumber.js";
 import { PAGE, PERIODS, can, rpc, since, useLoad } from "../adminOps";
 import { CHANNELS, STATUSES, channelsFor, kindWords, mergeNewest, statusWords } from "./messagingKit.js";
@@ -84,7 +85,7 @@ export function DeliveryTab({ channel, onChannel, failedOnly, me, options, say, 
                 <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Business</TableHead><TableHead>Message</TableHead><TableHead>Status</TableHead><TableHead className="tw:text-right"><span className="tw:sr-only">Open</span></TableHead></TableRow></TableHeader>
                 <TableBody>{list.data.rows.map((r) => (
                   <TableRow key={`${r.channel}-${r.id}`}>
-                    <TableCell className="tw:whitespace-nowrap">{formatDateTime(r.created_at) || "Not recorded"}</TableCell>
+                    <TableCell className="tw:whitespace-nowrap">{r.created_at ? formatDateTime(r.created_at) : <EmptyValue label="Not recorded" />}</TableCell>
                     <TableCell className="tw:whitespace-normal"><div>{r.business_name}</div><div className="tw:text-xs tw:text-muted-foreground">{r.channel === "sms" ? "Text" : "Email"}. {r.direction === "inbound" ? "From" : "To"} {party(r)}</div></TableCell>
                     <TableCell className="tw:whitespace-normal"><div>{r.channel === "email" && r.subject ? r.subject : kindWords(r.kind)}</div>{r.error && <div className="tw:text-xs tw:text-[var(--zella-danger)]">{r.error}</div>}</TableCell>
                     <TableCell><Status s={r.status} /></TableCell>
