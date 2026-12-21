@@ -437,6 +437,19 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 
 ### 8.10 The Zella Voice app and self sign-up (planned)
 
+**Self sign-up on the web: designed (architecture §10.21, 21 Dec 2026), not built; mock-ups exist** (the local mock-up
+branch, routes `sua-*` and `admin-signup*`). The same steps as the app (D-319, D-324): welcome and a demo with made-up
+data; an account with Google, Apple or an emailed code, no password; one consent screen; the business; the AI
+receptionist; plan (Core, Nova or Apex; Enterprise and Custom are "contact Zella Voice", D-318); review; payment of the
+plan and setup fee, never a trial (D-79), automatic payment on by default; then the setup checklist: photo ID after
+payment (D-321), phone (a new number reserved, or the existing number forwarded; moving it in later, D-332),
+notifications, and one test call of up to 2 minutes, recommended, not required; then Submit. A Zella Voice owner
+approves, asks for changes or declines (D-320); the waiting screen says it usually takes 5 to 10 minutes and the owners
+are alerted at once (D-332). Only at approval is the number bought and the receptionist created; a declined paid
+sign-up is refunded in full, setup fee included, with the reason (D-323). An unpaid draft gets reminders on day 1 and
+day 3 and is removed after 30 days (D-332). Behind a new live switch, `self_signup_live`, off. The regulated industries
+stay closed to self sign-up until their legal review (`BIZ-8`).
+
 Decided by the owner on 4 Dec 2026 (`docs/ARCHITECTURE.md` §23.1f, REQ-LC-03, REQ-MOB-01 and REQ-MOB-13 to 17). The app is published in the United States only (REQ-MOB-16). It is for every business. The web CRM dashboard is
 for Nova, Apex and Custom businesses; Core is app only (owner, 4 Dec 2026, D-77; Nova added 10 Dec 2026, D-278;
 downgrade to Core: D-78). A team-created owner's invite link opens the app on a phone (REQ-MOB-01a).
@@ -466,9 +479,9 @@ codebase (owner, 4 Dec 2026, D-59 closed).
 | Part | What the person does | Status |
 |---|---|---|
 | Download and sign in | Downloads the Zella Voice app from the App Store or Google Play; signs in with email and password, or with Apple or Google (owner, 4 Dec 2026); "Remember this device", forgot password, two step sign in | Planned |
-| Self sign-up | Creates an account, confirms the email, picks the business type and sets up the phone (a new Zella Voice number, bought at once after payment and the ID check with no separate approval, owner 4 Dec 2026; or forwarding the existing number) | Planned. All 28 industries may sign themselves up when this phase opens (owner, 4 Dec 2026); the regulated six stay closed and are created by the team until their legal review (`BIZ-8`) |
+| Self sign-up | The order above (D-324): account with Google, Apple or an emailed code (no password), consent, business, receptionist, plan, review, payment, then the checklist and a Zella Voice owner's approval. The phone: a new Zella Voice number reserved at sign-up and bought only at approval (D-320, replacing "bought at once after payment and the ID check"), or forwarding the existing number | Planned. All 28 industries may sign themselves up when this phase opens (owner, 4 Dec 2026); the regulated six stay closed and are created by the team until their legal review (`BIZ-8`) |
 | Setup | Business profile (can fill in from the business's website), services and answers to common questions, the receptionist's voice and personality, what it may handle and when it hands over, then review | Planned; reuses the setup save functions behind Create Business |
-| Identity, plan and pay | Verifies identity (as in the owner onboarding journey, §8.8), picks Core, Nova or Apex or asks for Custom, then pays, or starts a trial only if an approver gave the business one (a self sign-up never starts a trial on its own, owner 4 Dec 2026). Identity documents are reviewed by hand by the Zella Voice team; an ID service only later, with the owner's approval | Planned; the server side of identity and payment exists (built, not applied) |
+| Identity, plan and pay | Self sign-up: picks Core, Nova or Apex (Custom by contacting Zella Voice), pays, never a trial (D-79), then verifies identity after payment (D-321). A team-created owner verifies identity first (§8.8), then pays, or starts a trial only if an approver gave the business one. Identity documents are reviewed by hand by the Zella Voice team; an ID service only later, with the owner's approval | Planned; the server side of identity and payment exists (built, not applied) |
 | Activate | Sees the go live checklist; the receptionist goes live only when every check passes | Planned |
 | Daily work | Today, calls handled (summaries and recordings where allowed), missed calls to call back, customers and their history, calendar and check-ins, notifications | Planned; same data as the web CRM |
 | Settings | Automations, plan and billing (change plan or add-ons: upgrades at once with a prorated charge, downgrades next period, Custom by approval), security and devices, integrations (email, calendar), help, legal | Planned |
@@ -1028,7 +1041,7 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 
 | Item | Waiting on |
 |---|---|
-| Self sign-up and the Zella Voice app (owner, 4 Dec 2026) | Planned (§8.10); decisions D-58 (look) and D-61 (store accounts); D-59 decided 4 Dec 2026: React Native, one shared codebase. D-60 and D-62 decided 4 Dec 2026: email and password plus Apple and Google; all 28 industries may sign up (the regulated six after their legal review, `BIZ-8`); no automatic trial; documents reviewed by hand first |
+| Self sign-up and the Zella Voice app (owner, 4 Dec 2026) | Planned (§8.10); decisions D-58 (look) and D-61 (store accounts); D-59 decided 4 Dec 2026: React Native, one shared codebase. D-60 and D-62 decided 4 Dec 2026: email and password plus Apple and Google (for self sign-up replaced by D-324: Google, Apple or an emailed code, no password); all 28 industries may sign up (the regulated six after their legal review, `BIZ-8`); no automatic trial; documents reviewed by hand first. Web self sign-up: designed in ARCHITECTURE §10.21 (D-332), not built; approval by a Zella Voice owner (D-320) |
 | Plan and pricing step: pick Core, Nova or Apex, Custom by request (owner, 4 Dec 2026) | Built on `claude/plan-step-ui` (PR #227, with `sql/zella_plan_step_guard.sql`), not merged or applied; main's step is locked and still asks for typed values. While a Stripe payment for the business is in progress the step is read only and says so (`checkout_in_progress`); a checkout that never reached Stripe can hold it until the owner starts one again (known issue, fixed in its own billing PR, D-121). Saving Core, Nova or Apex while a Custom request waits asks first: the dialog names the plan it saves and when the request it withdraws was sent; a Custom request waiting while another plan is in force stays in view. A save from a price list that changed meanwhile (prices or allowances) is refused and the new list is shown. Read only, the summary shows the plan in force at its saved prices. The owner's profit check shows the estimated monthly revenue and cost with the margin |
 | While service is stopped for a failed plan payment, calls go to the fallback number (D-76, decided 5 Dec 2026) | Build: implementation pending; the stop itself is decided (D-63) |
 | Owner changes plan or add-ons in the CRM, prorated upgrades, downgrades next period (owner, 4 Dec 2026) | Build, after the plan step |

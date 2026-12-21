@@ -308,6 +308,15 @@ Not found (no record anywhere).
 | [D-316](#d-316) | 20 Dec 2026 | Decided (server block: not built, comes with the app's first pull request) | The web CRM is blocked for Core on the server when the Zella Voice app ships; until then, once the gate is applied, the server decides and the web client refuses | ARCHITECTURE REQ-MOB-01a, D-307, PR #774 |
 | [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
 | [D-318](#d-318) | 20 Dec 2026 | Decided (part 1 built, not applied) | Custom has no public price: Enterprise is "contact Zella Voice"; a business already on Custom renews at its own agreed amount, monthly or yearly as agreed | `sql/zella_renewal_checkout.sql` (part 1); the CRM checkout screen with the CRM rebuild |
+| [D-319](#d-319) | 20 Dec 2026 | Decided (mock-up only, not built) | Self sign-up runs on the website and in the app together, with the same steps; changes PRODUCT §8.10, which said the app only | the self sign-up mock-up (`claude/self-signup-mockup`) |
+| [D-320](#d-320) | 20 Dec 2026 | Decided (mock-up only, not built) | Every self sign-up waits for a Zella Voice owner's approval on the admin dashboard; no number is bought and nothing goes live until it is approved; replaces the first number bought at once after payment and the ID check (REQ-LC-03, REQ-LC-10) | the self sign-up mock-up |
+| [D-321](#d-321) | 20 Dec 2026 | Decided (mock-up only, not built) | The photo ID check comes right after payment, on the setup checklist screen, before the owner's approval | the self sign-up mock-up |
+| [D-322](#d-322) | 20 Dec 2026 | Decided (mock-up only, not built; updated by D-332: forwarding at sign-up, moving the number later) | "Transfer my current number" is offered at launch; the team does each transfer by hand, and the request shows as under review | the self sign-up mock-up |
+| [D-323](#d-323) | 20 Dec 2026 | Decided (order updated by D-324; mock-up only, not built) | Self sign-up: no call costs money before payment (review, payment, then the checklist: photo ID, one test call of up to 2 minutes, the Zella Voice review); features a plan lacks show with a plan label, never hidden; declining a paid sign-up refunds everything, setup fee included, and sends the reason | the self sign-up mock-up |
+| [D-324](#d-324) | 20 Dec 2026 | Decided (mock-up only, not built) | The sign-up order, the same on the app and the website: welcome (see how it works), account (Apple, Google or an emailed code, no password), a consent screen about calls, business, a quick AI receptionist, plan, review, payment, then the checklist (ID, phone setup, one test call, the review); messaging, integrations and common questions become "Finish setting up" cards after go live; updates D-323 | the self sign-up mock-up |
+| [D-325](#d-325) | 20 Dec 2026 | Decided | Design sources: the web app's screens come from the owner's shadcn UI Kit; the Zella Voice app's screens are designed from UXKIN references, with the owner's Stitch file as their own reference | every screen from now on |
+| [D-328](#d-328) | 20 Dec 2026 | Decided | The Zella Voice app keeps the Zella Voice colours, tokens and Geist with a modern interface; answers D-58 | the app's screens |
+| [D-332](#d-332) | 21 Dec 2026 | Decided (architecture written, not built) | Self sign-up on the web: the complete architecture (ARCHITECTURE §10.21) and the owner's four answers: the review "usually takes 5 to 10 minutes" with an instant alert to the owners; the test call is recommended, not required; unpaid drafts get reminders on day 1 and day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding and moved in later (updates D-322) | ARCHITECTURE §10.21, REQ-LC-03, REQ-LC-10, `BIZ-9` |
 
 ## Each decision
 
@@ -2127,6 +2136,105 @@ business have custom plan he wil renew that amount which we have decided".
 2. **A business already on Custom renews at its agreed amount.** The checkout offers that business its own Custom plan, at
    the amount and interval agreed (its latest `business_plans` version with tier `custom`: `price_cents` and
    `billing_interval`), and charges it like any plan. Built in `sql/zella_renewal_checkout.sql` (part 1, not applied).
+
+### D-319
+
+**Self sign-up on the website and in the app (owner, 20 Dec 2026, relayed by the PR session).** A business can sign
+itself up on the website and in the Zella Voice app, with the same steps in both: get ready (a demo workspace with a
+guided tour, made up data in the web app and the app only, `BIZ-9`), account, business, AI receptionist, phone,
+messaging and integrations, plan, review, payment with add ons, and the setup checklist (the order of the last steps
+is D-323). Changes
+PRODUCT §8.10, which said the app only. _(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-320
+
+**Every self sign-up waits for an owner's approval (owner, 20 Dec 2026).** A self signed-up business appears in the
+admin dashboard's New sign-ups list. A Zella Voice owner reviews it, chooses the business's AI setup and anything else
+needed, then approves, asks for changes or declines. No number is bought, forwarded or transferred and nothing goes
+live until it is approved; the business sees its welcome screen only after approval. Replaces "a self signed-up
+business's first number is bought at once after payment and the ID check, with no separate approval" (4 Dec 2026,
+REQ-LC-03 and REQ-LC-10). _(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-321
+
+**The photo ID check comes right after payment (owner, 20 Dec 2026).** The owner uploads a photo ID on the setup
+checklist screen right after paying, before the Zella Voice owner's approval. The team reviews it by hand (D-62).
+_(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-322
+
+**Transfer my current number at launch (owner, 20 Dec 2026).** The phone step offers four choices: a new number,
+keep the number and forward calls, transfer the number, and "I'm not sure, help me choose". Transfer is offered at
+launch; the team does each transfer by hand, and the request shows its status (submitted, under review, action
+needed, completed). Like every number, nothing starts until the sign-up is approved (D-320). _(20 Dec 2026; Decided;
+mock-up only, not built)_
+
+### D-323
+
+**Self sign-up: the order after the plan, plan labels and declining (owner, 20 Dec 2026).** Asked about the test call
+and the approval, the owner answered "rearrange the order according to you". The order, so that no call costs money
+before payment: 6 plan, 7 review (summaries with Edit, no test call), 8 payment, 9 the setup checklist: (a) verify
+identity (D-321), (b) one test call of up to 2 minutes to the owner's own phone ("you can test more once you're live"),
+(c) the Zella Voice review, waiting for an owner's approval (D-320); then the welcome screen. Steps 3 to 5 come before
+the plan is chosen, so features a plan lacks (two way texting, recordings, more voices, more locations) show with a
+plan label ("Included in Apex", "Nova and up"), never hidden (owner confirmed). Two way texting follows D-313. Declining
+a paid sign-up refunds everything, the setup fee included, and the reason is sent to the business (owner confirmed).
+_(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-324
+
+**The sign-up order, phone first (owner, 20 Dec 2026).** Approved for the Zella Voice app and the website alike (D-319
+stays: the same steps): 0 welcome, "See how it works" (the demo and its guided tour); 1 create account with Apple, with
+Google, or with an email and a one time code (no password on the first screen); 2 one consent screen, "What Zella Voice
+does with your calls" (what is recorded and kept and for how long, that callers hear the recording notice, Terms and
+Privacy), with "Agree and continue" and "Not now", replacing the tick box; 3 the business (location and time zone from
+the device, no phone number here); 4 the AI receptionist, quick (name, voice after listening, hours and services filled
+in from the industry and the website); 5 plan; 6 review; 7 payment with add ons; 8 the setup checklist: verify ID
+(D-321), phone setup (the four options and forwarding versus transferring, one question per screen, a big keypad for
+the number, the transfer tracker; D-322), one test call of up to 2 minutes, and the Zella Voice review (D-320); then
+the welcome after approval. Messaging, integrations, common questions and the service area move after go live, as
+"Finish setting up" cards on the app's home screen with sensible defaults. Updates D-323 (its plan labels and full
+refund on decline stay). Layout ideas come from the owner's Stitch file, used only as a reference: industry tiles with a live
+greeting preview, Import from your website, five tones with a live sample, the phone setup cards, a sticky bottom
+button, "Step X of N" with a thin bar; in the Zella Voice palette and Geist. The app's own look (D-58) is still open. _(20 Dec 2026; Decided; mock-up only, not built)_
+
+### D-325
+
+**Where screen designs come from (owner, 20 Dec 2026).** The web app (the admin dashboard, the CRM on the web, and the
+website's sign-up) is designed from the owner's shadcn UI Kit (shadcnuikit.com). The Zella Voice app's screens are
+designed from UXKIN references (real iOS screens and journeys), following the closest real pattern for each step and
+citing the references used; the owner's Stitch file is their own reference for layout and flow, never for the name,
+colours, fonts, trials, badges or providers it shows. Both use the Zella Voice palette, tokens and Geist; the app's own
+look (D-58) is answered by D-328. _(20 Dec 2026; Decided)_
+
+### D-328
+
+**The app's look (owner, 20 Dec 2026), answering D-58.** "I never meant to update the colors, I meant modern UI, not
+colors." The Zella Voice app keeps the original palette from `web/src/styles/tokens.css` (paper background, midnight
+text and main buttons, coral only for what is selected, live or in progress) and Geist, light by default, with a dark
+mode built from the same tokens. What is modern is the interface: iOS Liquid Glass (frosted bars and sheets, floating
+capsule buttons, large titles, soft depth) and Android Material 3 Expressive, one decision per screen, the voice orb,
+progress rings and sheets. No other palette (the Stitch colours or new gradients). Mock-ups at `/dev/mockups/mod-*`.
+_(20 Dec 2026; Decided; rules: UX-13)_
+
+### D-332
+
+**Self sign-up on the web: architecture and the owner's four answers (21 Dec 2026).** Before any sign-up screen is
+built, the owner asked for the list of everything a smooth self sign-up needs and the complete architecture, web app
+first (shadcn UI Kit for the screens, Supabase for the backend), kept in `docs/ARCHITECTURE.md` and not a separate file
+("everything related to architecture should be in zella voice architecture file"). Written as ARCHITECTURE §10.21: the
+journey, sign-up states, data, server functions, provisioning on approval, security and abuse checks, emails, screens,
+what the owner sets up outside the code, live switches (a new `self_signup_live`, off), what exists and what is new, and
+the build order, with diagrams. The owner's answers the same day:
+1. **Review time:** the waiting screen says "This usually takes 5 to 10 minutes" (owner's words: "5-10 min"); a new
+   sign-up alerts the Zella Voice owners at once. Still open: the wording outside review hours.
+2. **Test call:** recommended, not required, before Submit.
+3. **Unpaid drafts:** reminders on day 1 and day 3, then removed after 30 days with no activity.
+4. **Keep my number:** at sign-up the owner forwards the existing number; moving the number in (porting) comes later
+   from the CRM. Updates D-322, which offered the transfer at launch.
+Still open: whether an owner's authenticator code stays optional or becomes required after go live. The renewal
+checkout decisions D-326, D-327, D-329, D-330 and D-331 are recorded in the renewal checkout pull requests.
+_(21 Dec 2026; Decided; architecture written, not built; ARCHITECTURE §10.21)_
 
 ## Needs a number or conflicts
 
