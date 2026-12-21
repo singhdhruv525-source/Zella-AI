@@ -1770,9 +1770,10 @@ Sign in.
 - After sign-in the server opens the application (`zella_signup_start`), once per user; a second call answers the same
   one.
 - No password is asked (D-324). During sign-up no authenticator code is needed; `zella_mfa_satisfied()` lets a user
-  without a factor through, so the data rules don't block them. **After approval every owner sets up two-step sign-in
-  (an authenticator code) before using the live business** (owner, 21 Dec 2026, D-334): the Welcome screen asks for it
-  before Open my CRM, and the server refuses an owner's CRM session without aal2 once the business is live (step 6).
+  without a factor through, so the data rules don't block them. **After approval every owner is offered two-step sign-in
+  (an authenticator code); it is optional** (owner, 21 Dec 2026, D-337, replacing D-334's "required"): the Welcome screen
+  offers it before Open my CRM with "Skip for now", and it can be turned on any time in Settings, Security. It never
+  blocks go-live.
 
 **3. Consent.** One screen, three items, each with a link to the full text:
 - Terms of Service and Privacy Policy (the current text from `zella_legal_current`);
@@ -2150,7 +2151,7 @@ Create Business already uses; only the joining is new.
 | 7 | Number linked | Vapi and Telnyx | Links the number to the receptionist so calls reach Ava | `dedicated_receptionist_live` and `number_orders_enabled` | Exists in the receptionist sync and number import; to build: call it from the job |
 | 8 | Automations | n8n, the automation workers | Turns on the automations the plan includes | `n8n_dispatch_enabled` (on); anything they send waits for `calls_live`, `sms_live`, `email_live` (off) | The plan rules are built, not applied (`sql/zella_automation_plan_rules.sql`, `owner-provision-business/automation_plan.ts`). To build: call them from the job |
 | 9 | Emails | Resend, the email service | Sets up the business's sender and sends the Welcome email | `email_live` (off): recorded, not sent, while off | Platform emails exist and are applied (`sql/zella_platform_emails.sql`, `platform-emails`, `business-email`). To build: the sign-up emails (§10.21.8) |
-| 10 | Go-live checks | Zella Voice | Runs the go-live checklist (`activation_tests`, `zella_activation_report`, `zella_request_activation`, REQ-LC-14), including test calls on the real line, and checks the owner has set up two-step sign-in (D-334) | `setup_test_calls_live` (off) for the test calls | The checklist exists (applied); test calls exist (`sql/zella_setup_test_calls.sql`). To build: the two-step sign-in check and running the checklist from the job |
+| 10 | Go-live checks | Zella Voice | Runs the go-live checklist (`activation_tests`, `zella_activation_report`, `zella_request_activation`, REQ-LC-14), including test calls on the real line, and offers the owner two-step sign-in, optional (D-337) | `setup_test_calls_live` (off) for the test calls | The checklist exists (applied); test calls exist (`sql/zella_setup_test_calls.sql`). To build: the optional two-step sign-in offer and running the checklist from the job |
 | 11 | Live | Zella Voice | Sets the business live and shows Welcome | the business's own go-live | Exists (`zella_request_activation`); the self sign-up guard (`zella_signup_live_guard_trg`, step 1) allows it only after approval |
 
 ```mermaid
@@ -2165,7 +2166,7 @@ flowchart TD
   S6 --> S7
   S2 --> S8["8 Automations<br/>n8n, the automation workers"]
   S2 --> S9["9 Sender and Welcome email<br/>Resend, the email service"]
-  S7 --> S10["10 Go-live checks<br/>test calls, two-step sign-in"]
+  S7 --> S10["10 Go-live checks<br/>test calls, two-step sign-in offered"]
   S4 --> S10
   S8 --> S10
   S9 --> S10
@@ -2373,7 +2374,7 @@ flowchart LR
    worker, joining what exists: the draft copied into the real business; Telnyx, the phone carrier (number at approval,
    messaging profile, 10DLC started); Vapi, the voice provider (receptionist with the Cartesia voice, number linked);
    n8n, the automation workers (plan automations); Resend, the email service (sender, Welcome); Stripe, the payment
-   service (subscription confirmed, automatic payment on); the go-live checks with two-step sign-in. Each step behind
+   service (subscription confirmed, automatic payment on); the go-live checks, with two-step sign-in offered (optional). Each step behind
    its live switch, with its state on the admin review.
 7. **Abuse and emails:** captcha, limits, risk flags, reminders, all emails.
 8. **Docs and rules:** update REQ-LC-03/14/21, REQ-BIL-12/29, BIZ-9 (D-320), PRODUCT §8.10, MEMORY.

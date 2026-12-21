@@ -24,7 +24,8 @@ case "$COLL" in
 esac
 psql -h "$H" -p "$P" -U postgres -qX -c "drop database if exists \"$DB\"" -c "$CREATE" >/dev/null || exit 1
 HAVE=$("${PSQL[@]}" -d "$DB" -Atc "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()") || exit 1
-[ "$HAVE" = "$COLL" ] || { echo "restore: $DB has collation $HAVE, not $COLL" >&2; exit 1; }
+. "$B/../../tests/lib/collation.sh"
+zella_collation_matches "$COLL" "$HAVE" || { echo "restore: $DB has collation $HAVE, not $COLL" >&2; exit 1; }
 sed "s/current_database_placeholder/\"$DB\"/" "$B/00_supabase_stubs.sql" | "${PSQL[@]}" -d "$DB" || { echo "FAILED at stubs"; exit 1; }
 run() { # file
   { echo "set check_function_bodies = off; set search_path = public, extensions;"; cat "$1"; } | "${PSQL[@]}" -d "$DB" -f - || { echo "FAILED at $1"; exit 1; }

@@ -325,6 +325,7 @@ Not found (no record anywhere).
 | [D-333](#d-333) | 21 Dec 2026 | Decided (mock-ups approved; database part built, not applied) | Self sign-up mock-ups approved after rounds 2 to 4 (Teach Ava step, the existing voice carousel, Stripe's Payment Element with Apple Pay and Google Pay and a brand-only card picture, one split sign-in design for everyone, smooth steps and warm wording, the industry as a dropdown); an email that already has an account is told so at once (the owner's explicit choice, knowing it shows which emails are customers) and then gets "Add another business" (staff of another business too, roles separate); duplicates of name, website, phone, address or email domain are flagged for the reviewer, never blocked or shown; many sign-ups at once must work (no global lock, constraints, load test) | ARCHITECTURE §10.21, `sql/zella_self_signup.sql`, `BIZ-8`, `BIZ-14`, `SEC-12`, `PRV-6` |
 | [D-334](#d-334) | 21 Dec 2026 | Decided (recorded, not built) | Self sign-up: review within 10 minutes at any hour; owners set up two-step sign-in (an authenticator code) before using a live business; the call-handling consent and legal texts approved with counsel (owner's statement); the sign-in code email wording |
 | [D-336](#d-336) | 21 Dec 2026 | Decided (designed, not built) | On approval, one provisioning job connects everything on its own: Stripe, Telnyx, Vapi, n8n, Resend, then the go-live checks; each step behind its live switch |
+| [D-337](#d-337) | 21 Dec 2026 | Decided (mock-ups updated, not built) | Self sign-up: two-step sign-in is optional for owners (replaces D-334's "required"); a Zella Voice admin chooses the AI model for each business when approving its sign-up |
 
 ## Each decision
 
@@ -2286,6 +2287,10 @@ already paid for, and only once the renewal is paid (an unpaid or abandoned chec
 active with no stop asked for (open ended, or paid to the period's end). It renews at the price it was chosen at (O5),
 for its quantity; on a new plan that includes it, it is not charged (the plan change's own rule stops paying for it); on a
 plan that doesn't sell it, it is listed as ending. Automatic payment on is unchanged.
+**No add-on credit on an early upgrade (owner, 21 Dec 2026, confirmed through the PR session):** when an upgrade starts at
+once, a renewed add-on is charged for the full new period, with no credit for its own unused days; only the plan gets the
+unused-days credit (D-330).
+
 ### D-332
 
 **Self sign-up on the web: architecture and the owner's four answers (21 Dec 2026).** Before any sign-up screen is
@@ -2352,6 +2357,7 @@ answered the four points left open by D-332 and D-333:
    they use a live business: right after approval, the Welcome screen asks them to set it up before Open my CRM, and the
    server refuses an owner's CRM session without it once the business is live (aal2). Sign-up itself stays password
    free (D-324). Not built yet: part of step 6 (provisioning and Welcome).
+   **Changed the same day by D-337: two-step sign-in is optional, not required.**
 3. **Legal texts:** the owner says the call-handling consent text, the Terms and the Privacy Policy are approved with
    counsel. Before `self_signup_live` goes on, the approved wording must be the text stored in `signup_calls_consent`
    and published through `zella_legal_current`; if counsel changed the draft, the owner sends the final text.
@@ -2371,11 +2377,24 @@ resend and everything should get connected". Approving a self sign-up starts one
 `zella_signup_provision`, that runs in order and on its own: payment confirmed with automatic payment on (Stripe); the
 draft copied into the real business; the number bought, the messaging profile made and the texting registration
 started (Telnyx); the receptionist created with its Cartesia voice and the number linked (Vapi); the plan's automations
-on (n8n); the sender and the Welcome email (Resend); the go-live checks, with two-step sign-in (D-334). Every step is
+on (n8n); the sender and the Welcome email (Resend); the go-live checks, with two-step sign-in offered, optional (D-337). Every step is
 idempotent and retryable, records Done, Waiting or Failed in words in `provisioning_steps`, shows on the admin's sign-up
 review with Try again, and sits behind its existing live switch: with the switch off it waits and says so, and nothing
 real happens (`NN-3`). It reuses what Create Business already has; only the job that joins them is new. Design:
 ARCHITECTURE §10.21.6. (D-335 is left for the Cartesia only voices change being built in parallel.)
+
+### D-337
+
+**Self sign-up: two-step sign-in optional, and the admin picks the AI model (owner, 21 Dec 2026).**
+1. **Two-step sign-in is optional** ("two factor authentication should be optional"), replacing D-334 item 2. After
+   approval the owner is offered an authenticator code with "Skip for now"; it can be turned on any time in Settings,
+   Security, and it never blocks go-live. Zella Voice admins still always need it.
+2. **The AI model is chosen by a Zella Voice admin at approval** ("ai model will be selected by admin so when they
+   recive requeset they will choose which model thiss businness wi;ll get"). The admin sign-up review has a required "AI
+   model for this business" choice above Approve, from the same approved list as Create Business's Conversation style,
+   with the platform default preselected; the confirm dialog repeats it, and provisioning creates the receptionist with
+   it. Built in step 5 (admin approval) and step 6 (provisioning). The owner approved the provisioning mock-ups
+   otherwise.
 
 ## Needs a number or conflicts
 
