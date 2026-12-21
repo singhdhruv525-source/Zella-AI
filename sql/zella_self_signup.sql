@@ -65,12 +65,12 @@ declare f record;
     "public.zella_signup_email_exists(text,text)": "736527f4b4c8d6b316584342d785da0a",
     "public.zella_signup_start()": "5158a111368bf8dffe3ba638b5c599d8",
     "public.zella_signup_consent(text,text,text,boolean)": "7a86794922875e7e7a19d1962c47437d",
-    "public.zella_signup_business_save(jsonb,uuid)": "31d9ed79ffc4e8a7c4c955af8141fe8c",
+    "public.zella_signup_business_save(jsonb,uuid)": "cbbddf72dcde05bf79f22dd45ce6609e",
     "public.zella_signup_teach_save(text,jsonb,boolean)": "3bf3d8a3c05be21d440c00110078afa6",
-    "public.zella_signup_voice_save(text,text[])": "b25c580c1afda6547fc92e082ffcdc75",
+    "public.zella_signup_voice_save(text,text[],text,text)": "c6f7c2d479fbe5ce720bf499179a7189",
     "public.zella_signup_plan_choose(text,text,text[])": "432a42c68ba0676d3e139c5fe61a63ac",
     "public.zella_signup_review_confirm(jsonb)": "5321891c395d0150f075b8ed20681b43",
-    "public.zella_signup_status()": "1c70203faf206f95558864a7722c1804"
+    "public.zella_signup_status()": "316f2e3dce9483c177239bc5c5e8ef9a"
   }';
 begin
   -- what this file builds on, as production has it
@@ -447,6 +447,7 @@ begin
   if p_key is null then raise exception 'KEY_REQUIRED'; end if;
   if p is null or jsonb_typeof(p) <> 'object' or pg_column_size(p) > 8192 then raise exception 'TOO_LARGE'; end if;
   if length(btrim(coalesce(p ->> 'name', ''))) not between 2 and 120 then raise exception 'NAME_REQUIRED'; end if;
+  if coalesce(p ->> 'locations', 'one') not in ('one', 'several') then raise exception 'BAD_LOCATIONS'; end if;
   v_industry := nullif(p ->> 'industry_id', '')::uuid;
   select i.launch_state, i.regulated into v_state, v_regulated from public.industries i where i.id = v_industry and i.is_active;
   if not found then raise exception 'INDUSTRY_NOT_FOUND'; end if;
@@ -480,6 +481,7 @@ begin
      where id = v_biz and origin = 'self_signup';
   end if;
   update public.signup_applications set business_id = v_biz, business_key = coalesce(business_key, p_key),
+         draft = jsonb_set(draft, '{locations}', to_jsonb(coalesce(p ->> 'locations', 'one')), true),
          norm_name = public.zella_signup_norm_name(v_fields ->> 'name'),
          norm_domain = public.zella_signup_norm_domain(v_fields ->> 'website'),
          norm_phone = public.zella_signup_norm_phone(v_fields ->> 'phone'),
@@ -518,22 +520,29 @@ begin
   return jsonb_build_object('status', a.status, 'section', p_section, 'hash', v_hash, 'all_confirmed', v_all);
 end $$;
 
-create or replace function public.zella_signup_voice_save(p_voice_id text, p_languages text[]) returns jsonb
+-- the voice step: the approved voice, the languages, and the receptionist's name (1 to 40 characters) and greeting (up
+-- to 300), kept in the application's draft until approval
+create or replace function public.zella_signup_voice_save(p_voice_id text, p_languages text[], p_name text, p_greeting text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a public.signup_applications; v_choice jsonb; v_langs text[];
+declare a public.signup_applications; v_choice jsonb; v_langs text[]; v_name text := btrim(coalesce(p_name, ''));
+  v_greeting text := nullif(btrim(coalesce(p_greeting, '')), '');
 begin
   a := public.zella_signup_gate('voice', 4);
+  if length(v_name) not between 1 and 40 then raise exception 'RECEPTIONIST_NAME_REQUIRED'; end if;
+  if length(coalesce(v_greeting, '')) > 300 then raise exception 'GREETING_TOO_LONG'; end if;
   select c into v_choice from jsonb_array_elements(public.zella_voice_choices()) c where c ->> 'id' = p_voice_id limit 1;
   if v_choice is null then raise exception 'VOICE_NOT_APPROVED'; end if;
   v_langs := coalesce(p_languages, array['en']);
   if cardinality(v_langs) not between 1 and 2 or not (v_langs <@ array['en', 'es']) then raise exception 'BAD_LANGUAGES'; end if;
   update public.signup_applications set draft = jsonb_set(draft, '{voice}', jsonb_build_object('voice_id', p_voice_id,
-           'provider', v_choice ->> 'provider', 'name', v_choice ->> 'name', 'languages', to_jsonb(v_langs), 'at', now()), true),
+           'provider', v_choice ->> 'provider', 'name', v_choice ->> 'name', 'languages', to_jsonb(v_langs),
+           'receptionist_name', v_name, 'greeting', v_greeting, 'at', now()), true),
          status = case when public.zella_signup_rank(status) < 5 then 'receptionist_saved' else status end,
          review = case when review is not null then review || '{"stale": true}'::jsonb end,
          updated_at = now()
    where id = a.id returning * into a;
-  perform public.zella_signup_audit(a, 'voice', jsonb_build_object('voice_id', p_voice_id, 'languages', to_jsonb(v_langs)));
+  perform public.zella_signup_audit(a, 'voice', jsonb_build_object('voice_id', p_voice_id, 'languages', to_jsonb(v_langs),
+    'receptionist_name', v_name, 'greeting', v_greeting));
   return jsonb_build_object('status', a.status);
 end $$;
 
@@ -601,6 +610,7 @@ begin
   return jsonb_build_object('available', v_on, 'application', jsonb_build_object(
       'id', a.id, 'status', a.status, 'started_at', a.started_at, 'updated_at', a.updated_at,
       'consents', a.consents, 'business', case when a.business_id is not null then to_jsonb(b) end,
+      'locations', coalesce(a.draft ->> 'locations', 'one'),
       'teach', coalesce(a.draft -> 'teach', '{}'::jsonb), 'voice', a.draft -> 'voice', 'plan', a.draft -> 'plan',
       'review_stale', coalesce((a.review ->> 'stale')::boolean, a.review is null)),
     'next', v_next,
@@ -620,14 +630,14 @@ begin
       'zella_signup_gate(text,integer)', 'zella_signup_audit(public.signup_applications,text,jsonb)', 'zella_signup_flag(uuid)',
       'zella_signup_live_guard()', 'zella_signup_email_exists(text,text)', 'zella_signup_start()',
       'zella_signup_consent(text,text,text,boolean)', 'zella_signup_business_save(jsonb,uuid)',
-      'zella_signup_teach_save(text,jsonb,boolean)', 'zella_signup_voice_save(text,text[])',
+      'zella_signup_teach_save(text,jsonb,boolean)', 'zella_signup_voice_save(text,text[],text,text)',
       'zella_signup_plan_choose(text,text,text[])', 'zella_signup_review_confirm(jsonb)', 'zella_signup_status()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
   foreach f in array array['zella_signup_start()', 'zella_signup_consent(text,text,text,boolean)',
       'zella_signup_business_save(jsonb,uuid)', 'zella_signup_teach_save(text,jsonb,boolean)',
-      'zella_signup_voice_save(text,text[])', 'zella_signup_plan_choose(text,text,text[])',
+      'zella_signup_voice_save(text,text[],text,text)', 'zella_signup_plan_choose(text,text,text[])',
       'zella_signup_review_confirm(jsonb)', 'zella_signup_status()'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
@@ -650,12 +660,12 @@ declare f record;
     "public.zella_signup_email_exists(text,text)": "736527f4b4c8d6b316584342d785da0a",
     "public.zella_signup_start()": "5158a111368bf8dffe3ba638b5c599d8",
     "public.zella_signup_consent(text,text,text,boolean)": "7a86794922875e7e7a19d1962c47437d",
-    "public.zella_signup_business_save(jsonb,uuid)": "31d9ed79ffc4e8a7c4c955af8141fe8c",
+    "public.zella_signup_business_save(jsonb,uuid)": "cbbddf72dcde05bf79f22dd45ce6609e",
     "public.zella_signup_teach_save(text,jsonb,boolean)": "3bf3d8a3c05be21d440c00110078afa6",
-    "public.zella_signup_voice_save(text,text[])": "b25c580c1afda6547fc92e082ffcdc75",
+    "public.zella_signup_voice_save(text,text[],text,text)": "c6f7c2d479fbe5ce720bf499179a7189",
     "public.zella_signup_plan_choose(text,text,text[])": "432a42c68ba0676d3e139c5fe61a63ac",
     "public.zella_signup_review_confirm(jsonb)": "5321891c395d0150f075b8ed20681b43",
-    "public.zella_signup_status()": "1c70203faf206f95558864a7722c1804"
+    "public.zella_signup_status()": "316f2e3dce9483c177239bc5c5e8ef9a"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop

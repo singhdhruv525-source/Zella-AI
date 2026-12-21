@@ -439,7 +439,9 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 
 ### 8.10 The Zella Voice app and self sign-up (planned)
 
-**Self sign-up on the web: designed and approved; database part built, not applied** (architecture §10.21; mock-ups
+**Self sign-up on the web: designed and approved; database part and screens 1 to 7 built, not deployed; behind
+`self_signup_live` (off)** (architecture §10.21; the screens are `web/src/signup/` at `/signup` to `/signup/review`, and
+the `signup-check` function; mock-ups
 approved 21 Dec 2026, D-333, on the mock-up branch, routes `web-su*`, `auth-*` and `admin-signup*`; part 1 is
 `sql/zella_self_signup.sql`, tested on the isolated copy only, with its switch off). The same steps as the app (D-319,
 D-324): welcome and a demo with made-up data; an account with Google, Apple or an emailed code, no password (an email
@@ -487,7 +489,7 @@ codebase (owner, 4 Dec 2026, D-59 closed).
 | Part | What the person does | Status |
 |---|---|---|
 | Download and sign in | Downloads the Zella Voice app from the App Store or Google Play; signs in with email and password, or with Apple or Google (owner, 4 Dec 2026); "Remember this device", forgot password, two step sign in | Planned |
-| Self sign-up | The order above (D-324, D-333): account with Google, Apple or an emailed code (no password), consent, business, Teach Ava, voice, plan, review, payment, then the checklist and a Zella Voice owner's approval. The phone: a new Zella Voice number reserved at sign-up and bought only at approval (D-320, replacing "bought at once after payment and the ID check"), or forwarding the existing number | Designed and approved; database part built, not applied (`sql/zella_self_signup.sql`, D-333). All 28 industries may sign themselves up when this phase opens (owner, 4 Dec 2026); the regulated six stay closed and are created by the team until their legal review (`BIZ-8`) |
+| Self sign-up | The order above (D-324, D-333): account with Google, Apple or an emailed code (no password), consent, business, Teach Ava, voice, plan, review, payment, then the checklist and a Zella Voice owner's approval. The phone: a new Zella Voice number reserved at sign-up and bought only at approval (D-320, replacing "bought at once after payment and the ID check"), or forwarding the existing number | Designed and approved; database part and screens 1 to 7 built, not deployed (`sql/zella_self_signup.sql`, `web/src/signup/`, `signup-check`; D-333), behind `self_signup_live` (off). Payment, the checklist and approval come next. All 28 industries may sign themselves up when this phase opens (owner, 4 Dec 2026); the regulated six stay closed and are created by the team until their legal review (`BIZ-8`) |
 | Setup | Business profile (can fill in from the business's website), services and answers to common questions, the receptionist's voice and personality, what it may handle and when it hands over, then review | Planned; reuses the setup save functions behind Create Business |
 | Identity, plan and pay | Self sign-up: picks Core, Nova or Apex (Custom by contacting Zella Voice), pays, never a trial (D-79), then verifies identity after payment (D-321). A team-created owner verifies identity first (§8.8), then pays, or starts a trial only if an approver gave the business one. Identity documents are reviewed by hand by the Zella Voice team; an ID service only later, with the owner's approval | Planned; the server side of identity and payment exists (built, not applied) |
 | Activate | Sees the go live checklist; the receptionist goes live only when every check passes | Planned |

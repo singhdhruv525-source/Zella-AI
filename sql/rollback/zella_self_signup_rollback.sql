@@ -30,12 +30,12 @@ declare f record; v_in_use boolean := false;
     "public.zella_signup_email_exists(text,text)": "736527f4b4c8d6b316584342d785da0a",
     "public.zella_signup_start()": "5158a111368bf8dffe3ba638b5c599d8",
     "public.zella_signup_consent(text,text,text,boolean)": "7a86794922875e7e7a19d1962c47437d",
-    "public.zella_signup_business_save(jsonb,uuid)": "31d9ed79ffc4e8a7c4c955af8141fe8c",
+    "public.zella_signup_business_save(jsonb,uuid)": "cbbddf72dcde05bf79f22dd45ce6609e",
     "public.zella_signup_teach_save(text,jsonb,boolean)": "3bf3d8a3c05be21d440c00110078afa6",
-    "public.zella_signup_voice_save(text,text[])": "b25c580c1afda6547fc92e082ffcdc75",
+    "public.zella_signup_voice_save(text,text[],text,text)": "c6f7c2d479fbe5ce720bf499179a7189",
     "public.zella_signup_plan_choose(text,text,text[])": "432a42c68ba0676d3e139c5fe61a63ac",
     "public.zella_signup_review_confirm(jsonb)": "5321891c395d0150f075b8ed20681b43",
-    "public.zella_signup_status()": "1c70203faf206f95558864a7722c1804"
+    "public.zella_signup_status()": "316f2e3dce9483c177239bc5c5e8ef9a"
   }';
 begin
   if to_regclass('public.signup_applications') is not null then
@@ -65,7 +65,7 @@ drop trigger if exists zella_signup_live_guard_trg on public.businesses;
 drop function if exists public.zella_signup_status();
 drop function if exists public.zella_signup_review_confirm(jsonb);
 drop function if exists public.zella_signup_plan_choose(text, text, text[]);
-drop function if exists public.zella_signup_voice_save(text, text[]);
+drop function if exists public.zella_signup_voice_save(text, text[], text, text);
 drop function if exists public.zella_signup_teach_save(text, jsonb, boolean);
 drop function if exists public.zella_signup_business_save(jsonb, uuid);
 drop function if exists public.zella_signup_consent(text, text, text, boolean);

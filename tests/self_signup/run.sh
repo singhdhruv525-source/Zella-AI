@@ -100,6 +100,10 @@ r=$(q "update public.businesses set is_active = true where id = '$b1'" 2>&1); [[
 r=$(q "update public.businesses set onboarding_status = 'active' where id = '$b1'" 2>&1); [[ "$r" == *SIGNUP_NOT_APPROVED* ]] && ok "or live" || bad "live guard 2: $r"
 r=$(q "update public.businesses set is_active = false where id = '$L'; update public.businesses set is_active = true where id = '$L'; select 'ok'" 2>&1); [ "$r" = "ok" ] && ok "a team business is not affected" || bad "team: $r"
 r=$(as "$A1" "select public.zella_signup_status() -> 'application' ->> 'status'"); [ "$r" = "business_saved" ] && ok "status: business_saved" || bad "status: $r"
+r=$(as "$A1" "select public.zella_signup_status() -> 'application' ->> 'locations'"); [ "$r" = "one" ] && ok "locations: one when not given" || bad "locations default: $r"
+r=$(as "$A1" "select public.zella_signup_business_save(jsonb_set('$B'::jsonb, '{locations}', '\"many\"'), '$K1')"); [ "$r" = "BAD_LOCATIONS" ] && ok "locations: one or several only" || bad "locations bad: $r"
+as "$A1" "select public.zella_signup_business_save(jsonb_set('$B'::jsonb, '{locations}', '\"several\"'), '$K1')" > /dev/null
+r=$(as "$A1" "select public.zella_signup_status() -> 'application' ->> 'locations'"); [ "$r" = "several" ] && ok "locations: several is kept" || bad "locations: $r"
 [ "$(q "select count(*) from public.business_members where business_id = '$b1'")" = "0" ] && ok "no membership before approval (no CRM access)" || bad "membership"
 
 # duplicates
@@ -185,7 +189,7 @@ r=$(as "$ADM" "select count(*) > 3 from public.signup_applications"); [ "$r" = "
 r=$(as "$ADM" "select risk_flags from public.signup_applications limit 1"); [[ "$r" == *"permission denied"* ]] && ok "risk_flags only through server code (the later admin review)" || bad "admin flags: $r"
 
 # Teach Ava
-r=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en'])"); [ "$r" = "STEP_NOT_READY" ] && ok "voice before Teach Ava: refused" || bad "voice skip: $r"
+r=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en'], 'Ava', null)"); [ "$r" = "STEP_NOT_READY" ] && ok "voice before Teach Ava: refused" || bad "voice skip: $r"
 r=$(as "$A1" "select public.zella_signup_teach_save('services', '{\"items\":[]}', true)"); [ "$r" = "SERVICES_REQUIRED" ] && ok "services need at least one" || bad "services: $r"
 r=$(as "$A1" "select public.zella_signup_teach_save('weather', '{}', true)"); [ "$r" = "BAD_SECTION" ] && ok "an unknown section is refused" || bad "section: $r"
 r=$(as "$A1" "select public.zella_signup_teach_save('questions', jsonb_build_object('pad', repeat('x', 40000)), true)"); [ "$r" = "TOO_LARGE" ] && ok "a large section is refused" || bad "teach size: $r"
@@ -195,9 +199,13 @@ r=$(as "$A1" "select public.zella_signup_status() -> 'application' ->> 'status'"
 r=$(as "$A1" "select public.zella_signup_teach_save('never_say', '{\"items\":[\"Never quote a final price\"]}', true) ->> 'status'"); [ "$r" = "teach_saved" ] && ok "all seven confirmed: teach_saved" || bad "seven: $r"
 
 # voice, plan, review
-r=$(as "$A1" "select public.zella_signup_voice_save('not-a-voice', array['en'])"); [ "$r" = "VOICE_NOT_APPROVED" ] && ok "only approved voices" || bad "voice: $r"
-r=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en','fr'])"); [ "$r" = "BAD_LANGUAGES" ] && ok "English and Spanish only" || bad "langs: $r"
-r=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en','es']) ->> 'status'"); [ "$r" = "receptionist_saved" ] && ok "voice saved" || bad "voice save: $r"
+r=$(as "$A1" "select public.zella_signup_voice_save('not-a-voice', array['en'], 'Ava', null)"); [ "$r" = "VOICE_NOT_APPROVED" ] && ok "only approved voices" || bad "voice: $r"
+r=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en','fr'], 'Ava', null)"); [ "$r" = "BAD_LANGUAGES" ] && ok "English and Spanish only" || bad "langs: $r"
+r=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en'], '   ', null)"); [ "$r" = "RECEPTIONIST_NAME_REQUIRED" ] && ok "the receptionist needs a name" || bad "name: $r"
+r=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en'], repeat('a', 41), null)"); [ "$r" = "RECEPTIONIST_NAME_REQUIRED" ] && ok "a name of 41 characters is refused" || bad "name 41: $r"
+r=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en'], 'Ava', repeat('g', 301))"); [ "$r" = "GREETING_TOO_LONG" ] && ok "a greeting over 300 characters is refused" || bad "greeting: $r"
+r=$(as "$A1" "select public.zella_signup_voice_save('v-katie', array['en','es'], ' Rosa ', 'Thanks for calling Example Pipe Pros, this is Rosa.') ->> 'status'"); [ "$r" = "receptionist_saved" ] && ok "voice saved" || bad "voice save: $r"
+r=$(as "$A1" "select (public.zella_signup_status() -> 'application' -> 'voice' ->> 'receptionist_name') || '|' || (public.zella_signup_status() -> 'application' -> 'voice' ->> 'greeting')"); [ "$r" = "Rosa|Thanks for calling Example Pipe Pros, this is Rosa." ] && ok "the name and greeting are kept in the draft" || bad "kept: $r"
 r=$(as "$A1" "select public.zella_signup_plan_choose('custom', 'monthly', null)"); [ "$r" = "PLAN_NOT_OFFERED" ] && ok "Custom: talk to Zella Voice" || bad "custom: $r"
 r=$(as "$A1" "select public.zella_signup_plan_choose('nova', 'monthly', array['minutes_250'])"); [ "$r" = "ADDON_NOT_OFFERED" ] && ok "a pack isn't a sign-up add-on" || bad "pack: $r"
 r=$(as "$A1" "select public.zella_signup_plan_choose('nova', 'monthly', array['call_recordings'])"); [ "$r" = "ADDON_NOT_OFFERED" ] && ok "an included add-on isn't sold again" || bad "included: $r"
