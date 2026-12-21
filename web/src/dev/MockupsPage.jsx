@@ -12,6 +12,7 @@ import PaymentStopPreview from "./PaymentStopPreview.jsx";
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
+//   /dev/mockups/support-built   the built Support page, for screenshots beside the mock-up
 //   /dev/mockups/ops-built[-golive|-automations|-failed|-integrations]  the built Operations page, for screenshots
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,8 @@ import SecurityAbuse from "../SecurityAbuse.jsx";
 import AuditLogs from "../AuditLogs.jsx";
 import { KitAuditEmpty, KitAuditEntry, KitAuditError, KitAuditList, KitSecCoverage, KitSecIncident, KitSecIncidents, KitSecNotSetUp, KitSecOverview, KitSecReadOnly, KitSecRules } from "./KitSecurityAudit.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
+import { KitSupportList, KitSupportTicket, KitSupportAccess, KitSupportNew } from "./KitSupport.jsx";
+import { SupportBuilt } from "./SupportBuilt.jsx";
 import PlansOffersPage from "../admin/plansKit/PlansOffersPage.jsx";
 import { KitPlansOverview, KitPlansBusinesses, KitPlansPrice, KitPlansApprovals, KitOffers, KitOfferNew, KitOffersAutomation, KitOffersReports } from "./KitPlansOffers.jsx";
 import { KitOpsHealth, KitOpsGoLive, KitOpsAutomations, KitOpsIntegrations } from "./KitOperations.jsx";
@@ -373,6 +376,11 @@ const SecurityBuilt = () => <SecurityAbuse permissions={builtPerms()} onOpenBusi
 const AuditBuilt = () => <AuditLogs onOpenBusiness={() => {}} />;
 
 const PAGES = {
+  "support-list": { crumbs: ["Platform", "Support"], body: KitSupportList, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-ticket": { crumbs: ["Platform", "Support"], body: KitSupportTicket, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-access": { crumbs: ["Platform", "Support"], body: KitSupportAccess, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-new": { crumbs: ["Platform", "Support"], body: KitSupportNew, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-built": { crumbs: ["Platform", "Support"], body: SupportBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "plans-built": { crumbs: ["Platform", "Plans and offers"], body: () => <PlansOffersPage onOpenBusiness={() => {}} />, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "plans-overview": { crumbs: ["Platform", "Plans and offers"], body: KitPlansOverview, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "plans-businesses": { crumbs: ["Platform", "Plans and offers", "Businesses"], body: KitPlansBusinesses, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
