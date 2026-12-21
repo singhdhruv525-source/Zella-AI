@@ -208,6 +208,12 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
 
   // on unmount: stop the sample, and make a sample still on its way find itself out of date (token)
   useEffect(() => () => { cancelAnimationFrame(frame.current); token.current += 1; releaseAudio(owner.current); }, []);
+  // a new preview line or new words: a sample still on its way, or playing, is for the old line, so drop it (CodeAnt #919)
+  const firstLine = useRef(true);
+  useEffect(() => {
+    if (firstLine.current) { firstLine.current = false; return; }
+    token.current += 1; releaseAudio(owner.current); dispatch({ type: "stop" });
+  }, [line, ownText]);
 
   async function play(item) {
     const choice = sampleOf(item);

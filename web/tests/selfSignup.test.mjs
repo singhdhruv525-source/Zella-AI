@@ -168,7 +168,7 @@ test("voice preview: the sixth custom preview is refused in words; the menu is o
   assert.equal(buttonFor(s, "v1", "Marissa").note, "You've used your 5 custom previews for today.");
   const vs = src("settings/VoiceSelect.jsx");
   assert.match(vs, /\{preview && items\[centre\]/);
-  assert.match(vs, /loadVoiceSample\(choice\.id, request \?\? \{\}\)/);
+  assert.match(vs, /loadVoiceSample\(choice\.id, \{ \.\.\.\(request \?\? \{\}\), businessId \}\)/);
   for (const f of ["settings/VoicePanel.jsx", "wizard/ReceptionistStep.jsx"]) assert.doesNotMatch(src(f), /preview=\{/, f);   // off there
   assert.match(src("signup/SignupSteps.jsx"), /preview=\{\{ business:/);
   assert.match(src("settings/VoicePreviewMenu.jsx"), /DropdownMenuRadioGroup/);
@@ -246,4 +246,13 @@ test("voice preview: the client's line keys are the voice-sample function's keys
   const v = src("settings/VoiceSelect.jsx");
   assert.match(v, /if \(!choice \|\| \(blocked && !wasMine\)\) return;/);
   assert.match(v, /useState\("answer"\)/);
+});
+
+test("changing the preview line or the custom words while a sample loads drops that sample (CodeAnt #919)", () => {
+  const v = src("settings/VoiceSelect.jsx");
+  // a change of line or words bumps the token, so a sample still on its way finds itself out of date, and stops what plays
+  const effect = v.match(/useEffect\(\(\) => \{((?:(?!useEffect).)*?)\}, \[line, ownText\]\)/s);
+  assert.ok(effect, "an effect on [line, ownText]");
+  assert.match(effect[1], /token\.current \+= 1;/);
+  assert.match(effect[1], /releaseAudio\(owner\.current\);/);
 });
