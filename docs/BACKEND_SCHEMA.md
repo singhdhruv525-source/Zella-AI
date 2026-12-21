@@ -20,7 +20,7 @@ It reads the catalog only, never rows.
 | Row security policies | 529 |
 | Columns | 4468 |
 | Views | 3 |
-| Functions | 2002 (1803 security definer, 17 callable by `anon`) |
+| Functions | 2003 (1804 security definer, 17 callable by `anon`) |
 
 Rules every table follows:
 
@@ -1121,7 +1121,7 @@ The voice a business chose for its receptionist.
 - Primary key: `business_id`.
 - `business_id` → `public.businesses` (on delete cascade).
 - Row security: on; policies: zella_mfa_required (all).
-- Triggers: `zella_email_voice`, `zella_payment_stop_guard`.
+- Triggers: `zella_email_voice`, `zella_payment_stop_guard`, `zella_voice_cartesia_only`.
 
 ### `business_phone_numbers`
 
@@ -1417,7 +1417,7 @@ Platform-wide switches and settings (live switches, provider choices). No secret
 
 - Primary key: `key`.
 - Row security: on; policies: zella_mfa_required (all).
-- Triggers: `zella_ai_model_guard`, `zella_audit_privileged_trg`, `zella_email_default_voice`, `zella_email_live_on_at`, `zella_live_switch_direct_off`, `zella_live_switch_guard`, `zella_recording_setting_guard`, `zella_retention_setting_guard`, `zella_sender_setting_guard`.
+- Triggers: `zella_ai_model_guard`, `zella_audit_privileged_trg`, `zella_email_default_voice`, `zella_email_live_on_at`, `zella_live_switch_direct_off`, `zella_live_switch_guard`, `zella_recording_setting_guard`, `zella_retention_setting_guard`, `zella_sender_setting_guard`, `zella_voice_cartesia_only`.
 
 ### `business_usage_preferences`
 
@@ -12126,11 +12126,12 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_usage_preferences(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_usage_release(p_business_id uuid, p_resource text, p_quantity numeric, p_key text, p_source_kind text, p_source_id uuid)` | jsonb | yes | server only |
 
-### `zella_voice_*` (6)
+### `zella_voice_*` (7)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_voice_assistant_status()` | jsonb | yes | server only |
+| `zella_voice_cartesia_only_trg()` | trigger | yes | server only |
 | `zella_voice_choices()` | jsonb | yes | server only |
 | `zella_voice_fits(p_business_id uuid, p_choice jsonb)` | boolean | yes | server only |
 | `zella_voice_reliability_status()` | jsonb | yes | server only |

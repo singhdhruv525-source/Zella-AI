@@ -1,8 +1,8 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 21 Dec 2026 after zella_ai_texting, zella_automation_plan_rules and
-# zella_partition_monthly_1: 256 groups, 7,866 items (monthly partitions left out); md5 of the lines below (each followed
-# by a newline) 5b7f3fad6ff3e0efdd8a0c4fa2e10014, the same read only on production and on an isolated build with the
-# same files applied (ZPG_COLLATION=icu:und). It covers functions, columns, triggers, policies and indexes, not grants.
+# the first 8 characters of its hash. Captured 21 Dec 2026 after zella_cartesia_only_voices: 256 groups, 7,869 items
+# (monthly partitions left out); md5 of the lines below (each followed by a newline) 933335340dd81c89913c8e88af03b781,
+# the same read only on production and on an isolated build with the same files applied (ZPG_COLLATION=icu:und).
+# It covers functions, columns, triggers, policies and indexes, not grants.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
 00 483121b8
 01 582e2897
@@ -103,7 +103,7 @@
 60 5741d1df
 61 ae0befca
 62 a2a69bf2
-63 3259e2b3
+63 6a33b316
 64 267c45c5
 65 ccbe9653
 66 54459f17
@@ -175,7 +175,7 @@ a7 885d2108
 a8 7b43ae60
 a9 98d000c8
 aa 38b5ec03
-ab 25c812d3
+ab 97158145
 ac c2134080
 ad 03daf4a7
 ae 62b29366
@@ -259,4 +259,4 @@ fb faf667b2
 fc 52b220a3
 fd f32f4920
 fe e77e9a73
-ff af2071ca
+ff 079836c2
