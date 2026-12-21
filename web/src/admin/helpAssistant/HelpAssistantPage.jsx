@@ -26,7 +26,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { AUDIENCE_KEYS, CRITICAL, DEFAULT_PROTECTED, LOCKED, TABS, TEST_SOURCES, TEST_STEPS, TOPIC_KEYS, addChip, articleChip, articleProblem,
   articleStateChip, audienceWords, canArchive, canPublish, canRestore, countChips, editorDirty, editorForm, editorHeading, errorWords, removeChip,
-  settingsChanges, settingsForm, settingsProblem, slugFrom, testProblem, testResult, topicFilters, topicWords, versionBy, versionWords, whenWords } from "./helpAssistant.js";
+  settingsChanges, settingsErrors, settingsForm, firstInvalidField, PHONE_HIDDEN, articleSubline, slugFrom, testProblem, testResult, topicFilters, topicWords, versionBy, versionWords, whenWords } from "./helpAssistant.js";
 import * as api from "./helpAssistantApi.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
@@ -103,15 +103,16 @@ function KnowledgeList({ onOpen, onNew }) {
       ) : shown.length ? (
         <Card className="tw:py-0"><CardContent className="tw:overflow-x-auto tw:px-0">
           <Table>
-            <TableHeader><TableRow><TableHead>Article</TableHead><TableHead>Topic</TableHead><TableHead>Who sees it</TableHead><TableHead>Status</TableHead><TableHead>Updated</TableHead><TableHead className="tw:text-right"><span className="tw:sr-only">Open</span></TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Article</TableHead><TableHead className={PHONE_HIDDEN}>Topic</TableHead><TableHead className={PHONE_HIDDEN}>Who sees it</TableHead><TableHead>Status</TableHead><TableHead className={PHONE_HIDDEN}>Updated</TableHead><TableHead className="tw:text-right"><span className="tw:sr-only">Open</span></TableHead></TableRow></TableHeader>
             <TableBody>{shown.map((r) => {
               const chip = articleChip(r);
               return (
                 <TableRow key={r.id}>
-                  <TableCell className="tw:font-medium">{r.draft_title && r.status !== "published" ? r.draft_title : r.title ?? r.draft_title}</TableCell>
-                  <TableCell>{topicWords(r.topic)}</TableCell><TableCell className="tw:text-sm">{audienceWords(r.audience)}</TableCell>
+                  <TableCell className="tw:font-medium tw:whitespace-normal">{r.draft_title && r.status !== "published" ? r.draft_title : r.title ?? r.draft_title}
+                    <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground tw:sm:hidden">{articleSubline(r)}</span></TableCell>
+                  <TableCell className={PHONE_HIDDEN}>{topicWords(r.topic)}</TableCell><TableCell className={`${PHONE_HIDDEN} tw:text-sm`}>{audienceWords(r.audience)}</TableCell>
                   <TableCell><StatusBadge tone={chip.tone}>{chip.text}</StatusBadge></TableCell>
-                  <TableCell className="tw:text-sm tw:text-muted-foreground">{whenWords(r.updated_at)}</TableCell>
+                  <TableCell className={`${PHONE_HIDDEN} tw:text-sm tw:text-muted-foreground`}>{whenWords(r.updated_at)}</TableCell>
                   <TableCell className="tw:text-right"><Button variant="ghost" size="sm" className={TAP} onClick={() => onOpen(r.id)}>Open</Button></TableCell>
                 </TableRow>
               );
@@ -271,6 +272,7 @@ function Behavior() {
   const [problem, setProblem] = useState(null);
   const [notice, setNotice] = useState(null);
   const [chip, setChip] = useState("");
+  const [errors, setErrors] = useState({});
   const load = useCallback(async () => {
     setLoadError(null);
     try { const s = await api.getSettings(); setSaved(s); setForm(settingsForm(s)); } catch (e) { setLoadError(errorWords(e)); }
@@ -281,16 +283,20 @@ function Behavior() {
   const owner = Boolean(saved?.can_publish);
   const models = Array.isArray(saved?.models) ? saved.models : [];
   const changes = settingsChanges(saved, form);
-  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setNotice(null); setProblem(null); };
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setNotice(null); setProblem(null); setErrors((e) => (e[k] ? { ...e, [k]: undefined } : e)); };
+  const showErrors = (e) => { setErrors(e); const id = firstInvalidField(e); if (id) requestAnimationFrame(() => document.getElementById(id)?.focus()); };
+  // a field's own error, linked to it by aria-describedby (#931)
+  const bad = (k, id) => (errors[k] ? { "aria-invalid": true, "aria-describedby": `${id}-error` } : {});
+  const fieldError = (id, k) => (errors[k] ? <p id={`${id}-error`} role="alert" className="tw:m-0 tw:text-sm tw:text-destructive">{errors[k]}</p> : null);
   const save = async () => {
-    const p = settingsProblem(form);
-    if (p) { setProblem(p); return; }
-    setBusy(true); setProblem(null);
+    const e = settingsErrors(form);
+    if (Object.keys(e).length) { showErrors(e); return; }
+    setErrors({}); setBusy(true); setProblem(null);
     try { const s = await api.saveSettings(changes); setSaved(s); setForm(settingsForm(s)); setNotice("Saved. The Help chat uses the new settings from the next message."); }
     catch (e) { setProblem(errorWords(e)); }
     finally { setBusy(false); }
   };
-  const add = () => { const r = addChip(form.chips, chip); if (r.problem) { setProblem(r.problem); return; } set("chips", r.list); setChip(""); };
+  const add = () => { const r = addChip(form.chips, chip); if (r.problem) { showErrors({ ...errors, chips: r.problem }); return; } set("chips", r.list); setChip(""); };
   const protectedRules = Array.isArray(saved?.protected) && saved.protected.length ? saved.protected : DEFAULT_PROTECTED;
   return (
     <div className="tw:grid tw:items-start tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_24rem]">
@@ -298,7 +304,8 @@ function Behavior() {
         <Card>
           <CardHeader><CardTitle>What the business sees first</CardTitle></CardHeader>
           <CardContent className="tw:grid tw:gap-4">
-            <Field><FieldLabel htmlFor="ha-greeting">Greeting</FieldLabel><Input id="ha-greeting" className="tw:h-11" maxLength={300} value={form.greeting} onChange={(e) => set("greeting", e.target.value)} />
+            <Field><FieldLabel htmlFor="ha-greeting">Greeting</FieldLabel><Input id="ha-greeting" className="tw:h-11" maxLength={300} value={form.greeting} onChange={(e) => set("greeting", e.target.value)} {...bad("greeting", "ha-greeting")} />
+              {fieldError("ha-greeting", "greeting")}
               <FieldDescription>The "AI" label is added on every message and can't be removed.</FieldDescription></Field>
             <Field>
               <FieldLabel htmlFor="ha-chip">Quick questions (up to 6)</FieldLabel>
@@ -312,12 +319,14 @@ function Behavior() {
               {form.chips.length < 6 ? (
                 <div className="tw:flex tw:flex-wrap tw:gap-2">
                   <Input id="ha-chip" className="tw:h-11 tw:max-w-sm" maxLength={60} placeholder="Add a quick question" value={chip} onChange={(e) => setChip(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} {...bad("chips", "ha-chip")} />
                   <Button variant="outline" className={TAP} onClick={add}><Icon name="add" size="sm" />Add</Button>
                 </div>
               ) : null}
+              {fieldError("ha-chip", "chips")}
             </Field>
-            <Field><FieldLabel htmlFor="ha-wait">Wait shown when the team is called</FieldLabel><Input id="ha-wait" className="tw:h-11" maxLength={120} value={form.wait_text} onChange={(e) => set("wait_text", e.target.value)} /></Field>
+            <Field><FieldLabel htmlFor="ha-wait">Wait shown when the team is called</FieldLabel><Input id="ha-wait" className="tw:h-11" maxLength={120} value={form.wait_text} onChange={(e) => set("wait_text", e.target.value)} {...bad("wait_text", "ha-wait")} />
+              {fieldError("ha-wait", "wait_text")}</Field>
           </CardContent>
         </Card>
         <Card>
@@ -334,10 +343,12 @@ function Behavior() {
           <CardHeader><CardTitle>Limits</CardTitle></CardHeader>
           <CardContent className="tw:grid tw:gap-4 tw:sm:grid-cols-2">
             <Field><FieldLabel htmlFor="ha-abuse">Abusive messages before the assistant pauses</FieldLabel>
-              <Input id="ha-abuse" type="number" inputMode="numeric" className="tw:h-11" min={1} max={10} value={form.abuse_threshold} onChange={(e) => set("abuse_threshold", e.target.value)} />
+              <Input id="ha-abuse" type="number" inputMode="numeric" className="tw:h-11" min={1} max={10} value={form.abuse_threshold} onChange={(e) => set("abuse_threshold", e.target.value)} {...bad("abuse_threshold", "ha-abuse")} />
+              {fieldError("ha-abuse", "abuse_threshold")}
               <FieldDescription>Then the chat goes to the team as "Abusive language".</FieldDescription></Field>
             <Field><FieldLabel htmlFor="ha-misses">Answers it couldn't give before the team is called</FieldLabel>
-              <Input id="ha-misses" type="number" inputMode="numeric" className="tw:h-11" min={1} max={5} value={form.max_misses} onChange={(e) => set("max_misses", e.target.value)} /></Field>
+              <Input id="ha-misses" type="number" inputMode="numeric" className="tw:h-11" min={1} max={5} value={form.max_misses} onChange={(e) => set("max_misses", e.target.value)} {...bad("max_misses", "ha-misses")} />
+              {fieldError("ha-misses", "max_misses")}</Field>
           </CardContent>
         </Card>
         <Card>
