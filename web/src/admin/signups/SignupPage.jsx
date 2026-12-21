@@ -31,6 +31,7 @@ import { draftContact, getDraft, removeDraft, saveDraftStep, sendFinishLink } fr
 import { getSignup } from "./signupsApi.js";
 import { DecisionButtons, DecisionPanels, ReviewMain, ReviewSide, useDecision } from "./SignupReview.jsx";
 import { Activity, RemoveDialog, StepRow } from "./SignupSteps.jsx";
+import { StaffNotes } from "./SignupNotes.jsx";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const NO_ACCESS = "You don't have access to this";
@@ -178,7 +179,12 @@ export function SignupPage({ id, tab, onOpenBusiness }) {
     : draft?.can_edit ? <Button className={TAP} disabled={busy} onClick={finishLink}><Icon name="send" size="sm" />Send finish link</Button> : null;
   const stepsProps = { draft, openKey, setOpenKey, onSave: save, busy };
   const stepsOf = (t) => stepsForTab(t, steps);
-  const sideCard = review ? <ReviewSide data={review} cardRef={side} /> : draft ? <div ref={side}><BeforeSubmit steps={steps} sent={draft.finish_link_sent_at ? usTime(draft.finish_link_sent_at, zone) : ""} /></div> : null;
+  const sideCard = (
+    <div className="tw:grid tw:h-fit tw:min-w-0 tw:gap-4">
+      {review ? <ReviewSide data={review} cardRef={side} /> : draft ? <div ref={side}><BeforeSubmit steps={steps} sent={draft.finish_link_sent_at ? usTime(draft.finish_link_sent_at, zone) : ""} /></div> : null}
+      <StaffNotes id={id} />
+    </div>
+  );
   const editNote = draft?.can_edit ? "Staff edits use the same rules as the business and are logged with your name." : "Read only: the team edits a signup only while the business is still signing up.";
 
   let body;

@@ -32,3 +32,12 @@
   The old `zella_admin_signup_drafts` list function stays (tested) but no screen calls it now.
 - **Proof:** `tests/signup_drafts/run.sh` and `tests/admin_businesses_signups/run.sh` on the isolated database, the
   release rehearsal, and `web/tests/signupsUnderBusiness.test.mjs`. No real provider was called.
+
+## Finished the same day (owner: "finish this")
+
+- **Staff notes on a signup:** `signup_staff_notes` in `sql/zella_signup_drafts.sql` (changed in place, still pending),
+  append only, never the business's (no applicant access). Read with businesses.view, added with support.manage; card
+  numbers masked by the D-347 rule, keys refused; audited without the words; deleted when the signup is removed.
+  16 database checks written first (all failed before the table existed), now part of `tests/signup_drafts/run.sh`.
+- **The decision buttons appear once:** Approve, Ask for changes and Decline only in the signup page's header; the three
+  checks and the AI model moved into the Approve dialog; Overview's decision card is read only.

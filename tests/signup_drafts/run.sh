@@ -190,6 +190,23 @@ r=$(as "$SUP" "select (x ->> 'email_sent') || '|' || (x ->> 'words') from public
 r=$(as "$SUP" "select public.zella_admin_signup_draft_finish_link('$AP1')"); [ "$r" = "SENT_RECENTLY" ] && ok "not twice within 10 minutes" || bad "link twice: $r"
 r=$(as "$SUP" "select public.zella_admin_signup_draft_finish_link('$AP8')"); [ "$r" = "NO_BUSINESS_YET" ] && ok "no finish link before the Business step" || bad "no business link: $r"
 
+# --- staff notes on a signup (owner, 21 Dec 2026: "finish this"): never the business's, append only, cards masked, keys refused
+r=$(as "$SUP" "select x ->> 'body' from public.zella_admin_signup_note_add('$AP1', '  Called the owner, will finish Teach Ava tomorrow  ') x"); [ "$r" = "Called the owner, will finish Teach Ava tomorrow" ] && ok "notes: a team member adds a note (trimmed)" || bad "note add: $r"
+r=$(as "$SUP" "select x ->> 'body' from public.zella_admin_signup_note_add('$AP5', 'Asked for a call back') x"); [ "$r" = "Asked for a call back" ] && ok "notes: a note on another signup" || bad "note add 5: $r"
+r=$(as "$SUP" "select (x ->> 'masked') || '|' || (x ->> 'body' like '%4242 4242 4242 4242%') from public.zella_admin_signup_note_add('$AP1', 'Card 4242 4242 4242 4242 was read out') x"); [ "$r" = "true|false" ] && ok "notes: a card number is masked (D-347)" || bad "note card: $r"
+r=$(as "$SUP" "select public.zella_admin_signup_note_add('$AP1', 'key sk_live_abcdef123456')"); [ "$r" = "NO_KEYS" ] && ok "notes: a key is refused" || bad "note key: $r"
+r=$(as "$SUP" "select public.zella_admin_signup_note_add('$AP1', '   ')"); [ "$r" = "INVALID_INPUT" ] && ok "notes: an empty note is refused" || bad "note empty: $r"
+r=$(as "$SUP" "select public.zella_admin_signup_note_add('$AP1', repeat('x', 2001))"); [ "$r" = "INVALID_INPUT" ] && ok "notes: more than 2000 characters refused" || bad "note long: $r"
+r=$(as "$BILL" "select public.zella_admin_signup_note_add('$AP1', 'from billing')"); [ "$r" = "NOT_ALLOWED" ] && ok "notes: adding needs support.manage" || bad "bill note add: $r"
+r=$(as "$BILL" "select jsonb_array_length(x -> 'notes') from public.zella_admin_signup_notes('$AP1') x"); [ "$r" = "2" ] && ok "notes: reading needs businesses.view only" || bad "bill note list: $r"
+r=$(as "$SUP" "select (x -> 'notes' -> 0 ->> 'author') || '|' || (x -> 'notes' -> 0 ? 'created_at') || '|' || (x ->> 'can_add') from public.zella_admin_signup_notes('$AP1') x"); [[ "$r" == *"|true|true" ]] && [[ "$r" != "|"* ]] && ok "notes: newest first, with the author's name and the time" || bad "note list: $r"
+r=$(as "$A1" "select public.zella_admin_signup_notes('$AP1')"); [ "$r" = "NOT_ALLOWED" ] && ok "notes: the business can't read them through the function" || bad "person notes: $r"
+r=$(as "$A1" "select count(*) from public.signup_staff_notes"); [[ "$r" == *"permission denied"* || "$r" = "0" ]] && ok "notes: the business can't read the table" || bad "person table: $r"
+r=$(anon "select public.zella_admin_signup_notes('$AP1')"); [[ "$r" == *"permission denied"* ]] && ok "notes: signed out, nothing" || bad "anon notes: $r"
+r=$(q "update public.signup_staff_notes set body = 'changed' where application_id = '$AP1'" 2>&1 | pick); [ "$r" = "APPEND_ONLY" ] && ok "notes: append only, no edits" || bad "note update: $r"
+r=$(q "delete from public.signup_staff_notes where application_id = '$AP1'" 2>&1 | pick); [ "$r" = "APPEND_ONLY" ] && ok "notes: append only, no deletes" || bad "note delete: $r"
+[ "$(q "select count(*) from public.audit_logs where action = 'signup_note.added' and entity_id = '$AP1' and user_id = '$SUP' and not (new_data ? 'body')")" = "2" ] && ok "notes: each one audited, without its words" || bad "note audit"
+
 # --- removing a draft
 V6=$(VER "$A6")
 r=$(as "$SUP" "select public.zella_admin_signup_draft_remove('$AP6', null, '$V6')"); [ "$r" = "REASON_REQUIRED" ] && ok "removing needs a reason" || bad "no reason: $r"
@@ -212,6 +229,7 @@ r=$(q "select public.zella_signup_draft_sweep()"); [ "$r" = '{"removed": 1, "rem
 [ "$(q "select count(*) from public.notifications where user_id = '$A4' and metadata ->> 'code' = 'W1'")" = "1" ] && ok "day 1 reminder in the app" || bad "W1"
 r=$(q "select a.status || '|' || a.removed_reason || '|' || (select c.status from public.support_chats c where c.application_id = a.id) from public.signup_applications a where a.id = '$AP5'")
 [ "$r" = "abandoned|inactive|closed" ] && ok "30 days without a change: removed, its chat closed" || bad "removed: $r"
+[ "$(q "select count(*) from public.signup_staff_notes where application_id = '$AP5'")" = "0" ] && ok "notes: removed with the signup's data" || bad "notes kept after removal"
 [ "$(q "select status from public.signup_applications where id = '$AP3'")" = "held" ] && ok "a draft with a card hold is the hold's job, not the timer's" || bad "held swept"
 r=$(q "select public.zella_signup_draft_sweep()"); [ "$r" = '{"removed": 0, "reminded_day_1": 0, "reminded_day_3": 0}' ] && ok "each reminder once" || bad "sweep again: $r"
 q "update public.signup_applications set active_at = now() - interval '4 days' where id = '$AP4'" > /dev/null

@@ -2858,11 +2858,18 @@ business list". The mock-ups `signups2-*` were approved the same day (`web/src/d
 - **One signup, with the business page's look:** the business page's own header (`business/BusinessHeader.jsx`, with a
   back label and its own buttons) and its tabs: Overview, Signup, Business details, Ava and Teach, Phone, Billing,
   Activity and Chat (`/signups/<id>/<tab>`). While it waits for review the header has Approve, Ask for changes and
-  Decline (a Zella Voice owner, with an authenticator code, §10.21.13); Approve opens its dialog once the decision
-  card's three checks and the AI model are chosen, and brings the card into view until then. While the business is still
+  Decline (a Zella Voice owner, with an authenticator code, §10.21.13), and only there (owner, 21 Dec 2026, "finish
+  this"): Approve opens its dialog, where the three checks, the AI model and the code are given; Overview's decision card
+  shows the state read only. While the business is still
   signing up the header has Send finish link. The menu has Refresh, Show contact details (logged) and Delete draft.
   Overview shows the review's cards once it was sent for review, else the business's information, where it is, the
   plan, the card hold, the Help chat and the activity. The step tabs show the steps with who did each.
+- **Staff notes (owner, 21 Dec 2026, "finish this"):** a card in the side panel (`SignupNotes.jsx`), newest first with
+  the author and time. `signup_staff_notes` is append only (a trigger refuses edits and deletes) and has no applicant
+  access at all (RLS on, no policy, no grant). Reading needs businesses.view (`zella_admin_signup_notes`), adding
+  support.manage like a team save (`zella_admin_signup_note_add`, 1 to 2000 characters, rate limited). A card number is
+  masked with the help chat's rule (D-347) and a key refused (NO_KEYS); each note is audited without its words. A
+  removed signup's notes are deleted with its answers (`zella_signup_draft_purge`).
 - **Two reads, each with its own permission:** the steps, content, chat and activity
   (`zella_admin_signup_draft_get`, support.manage: owners and support staff; any signup opens, read only once it was
   sent for review: `can_edit` only for a draft), and the review (`zella_admin_signup_get`, businesses.view; only once

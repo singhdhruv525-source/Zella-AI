@@ -16,3 +16,6 @@ export const saveDraftStep = (id, step, data, version) =>
   call("zella_admin_signup_draft_save", { p_id: id, p_step: step, p_data: data, p_version: version });
 export const sendFinishLink = (id) => call("zella_admin_signup_draft_finish_link", { p_id: id });
 export const removeDraft = (id, reason, version) => call("zella_admin_signup_draft_remove", { p_id: id, p_reason: reason, p_version: version });
+// staff notes: read with businesses.view, added with support.manage; never shown to the business
+export const listNotes = (id) => call("zella_admin_signup_notes", { p_id: id });
+export const addNote = (id, body) => call("zella_admin_signup_note_add", { p_id: id, p_body: body });

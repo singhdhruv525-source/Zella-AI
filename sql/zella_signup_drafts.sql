@@ -29,7 +29,11 @@
 --      released first through the hold's own path (zella_signup_hold_release); a draft that was charged can't be
 --      removed (DRAFT_PAID: decline it instead, so it is refunded). The draft business record is left as it is
 --      (inactive, never live): cancelling it would start the business lifecycle's own steps.
--- What it adds: columns on signup_applications (active_at, last_edit_by, staff_marks, the reminder and finish link
+--   7. Staff notes on a signup (owner, 21 Dec 2026: "finish this"): signup_staff_notes, append only, never the
+--      business's (no applicant access at all: RLS on, no policy, no grant). Reading needs businesses.view; adding
+--      needs support.manage, as a team save does. A card number is masked with the help chat's rule (D-347) and a key is
+--      refused (NO_KEYS). Each note is audited without its words. A removed signup's notes are deleted with its answers.
+-- What it adds: the table signup_staff_notes, columns on signup_applications (active_at, last_edit_by, staff_marks, the reminder and finish link
 -- markers, the removal), the trigger, the cron job zella_signup_draft_sweep, and the functions listed in "owned" below.
 -- Replaces nothing.
 -- Version guard (DB-3): every function this file owns is absent or exactly this file's version; otherwise
@@ -60,13 +64,16 @@ declare d text; f record;
     "public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)": "5dd64125d4490d1f7ac6c4546c27ebf0",
     "public.zella_admin_signup_draft_finish_link(uuid)": "4251dd2f70cc94d65edff0fe7004ec9a",
     "public.zella_admin_signup_draft_remove(uuid,text,timestamp with time zone)": "60e3808c7fcb56f3dc481a9ec59c681a",
-    "public.zella_signup_draft_purge(uuid,text,uuid)": "82e15cb6fb9ba2663ec7aae6d41ab94c",
+    "public.zella_signup_draft_purge(uuid,text,uuid)": "5e701fca08fcf15ae76cfe4823b25df7",
     "public.zella_signup_draft_notice(uuid,text)": "8163283a08408e56bc5e7ae15615e421",
     "public.zella_signup_draft_sweep()": "b6ed7c527ceedc709d04b15c7d322a83",
     "public.zella_signup_draft_marks()": "7e2ba99e4cfd5ad58c7468125e3fc712",
     "public.zella_signup_draft_confirm(text)": "d5f5f342fa41d70c989616a1bf1099a6",
     "public.zella_signup_bucket(public.signup_applications)": "bcec524c560481f12ff34d939c28310e",
-    "public.zella_admin_signups(text,text,integer,integer)": "cb93b588f698006dc263a9b9aa824333"
+    "public.zella_admin_signups(text,text,integer,integer)": "cb93b588f698006dc263a9b9aa824333",
+    "public.zella_signup_staff_notes_append_only()": "3b2752288f88b3ce2c03723562a23299",
+    "public.zella_admin_signup_notes(uuid)": "cf324026f44273699cb53b234b727ba6",
+    "public.zella_admin_signup_note_add(uuid,text)": "a8b608ca77b7569c3b524d6a510719cf"
   }';
 begin
   foreach d in array array['public.zella_signup_gate(text,integer)', 'public.zella_signup_business_save(jsonb,uuid)',
@@ -76,7 +83,7 @@ begin
       'public.zella_signup_hold_state(public.signup_applications)', 'public.zella_signup_mask_email(text)',
       'public.zella_support_admin_name(uuid)', 'public.zella_admin_can(text)', 'public.zella_rate_limit(text,integer,integer)',
       'public.zella_queue_platform_email(uuid,text,text,text,text,text,text,boolean,uuid,text[])', 'public.zella_signup_html(text)',
-      'public.zella_voice_choices()'] loop
+      'public.zella_voice_choices()', 'public.zella_support_mask_cards(text)'] loop
     if to_regprocedure(d) is null then
       raise exception 'VERSION_MISMATCH: % is missing (apply the sign-up files and sql/zella_support_chat.sql first)', d;
     end if;
@@ -91,6 +98,30 @@ begin
     end if;
   end loop;
 end $$;
+
+-- 0. staff notes (server only: read and added through the admin functions below)
+create table if not exists public.signup_staff_notes (
+  id uuid primary key default gen_random_uuid(),
+  application_id uuid not null references public.signup_applications(id) on delete cascade,
+  author_id uuid not null,
+  body text not null check (char_length(body) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+create index if not exists signup_staff_notes_app on public.signup_staff_notes (application_id, created_at desc);
+alter table public.signup_staff_notes enable row level security;
+revoke all on public.signup_staff_notes from public, anon, authenticated;
+grant all on public.signup_staff_notes to service_role;
+
+create or replace function public.zella_signup_staff_notes_append_only() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  -- only the removal of a signup's data may delete its notes (zella_signup_draft_purge sets this for its transaction)
+  if tg_op = 'DELETE' and current_setting('zella.signup_notes_purge', true) = 'on' then return old; end if;
+  raise exception 'APPEND_ONLY';
+end $$;
+drop trigger if exists zella_signup_staff_notes_append_only on public.signup_staff_notes;
+create trigger zella_signup_staff_notes_append_only before update or delete on public.signup_staff_notes
+  for each row execute function public.zella_signup_staff_notes_append_only();
 
 -- 1. the columns (server only: the applicant reads the marks through zella_signup_draft_marks)
 alter table public.signup_applications
@@ -512,6 +543,9 @@ begin
    where id = a.id returning * into a;
   update public.support_chats set status = 'closed', closed_at = now(), closed_by = 'system'
    where application_id = a.id and status <> 'closed';
+  perform set_config('zella.signup_notes_purge', 'on', true);
+  delete from public.signup_staff_notes where application_id = a.id;
+  perform set_config('zella.signup_notes_purge', 'off', true);
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (a.business_id, p_by, 'signup_draft.removed', 'signup_application', a.id,
           jsonb_build_object('reason', p_reason, 'hold', v_released, 'staff_name', case when p_by is not null then public.zella_support_admin_name(p_by) end));
@@ -592,6 +626,39 @@ begin
 end $$;
 
 -- 14. the job, scheduled when pg_cron is there (recorded, so the rollback removes only what this file made)
+-- 12. staff notes: read with businesses.view, added with support.manage (as a team save); never the business's
+create or replace function public.zella_admin_signup_notes(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('businesses.view'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if not exists (select 1 from public.signup_applications where id = p_id) then raise exception 'NOT_FOUND'; end if;
+  return jsonb_build_object(
+    'can_add', coalesce(public.zella_admin_can('support.manage'), false),
+    'notes', coalesce((select jsonb_agg(jsonb_build_object('id', n.id, 'body', n.body, 'author', public.zella_support_admin_name(n.author_id),
+                         'created_at', n.created_at) order by n.created_at desc, n.id desc)
+                       from (select * from public.signup_staff_notes where application_id = p_id order by created_at desc limit 200) n), '[]'::jsonb));
+end $$;
+
+create or replace function public.zella_admin_signup_note_add(p_id uuid, p_body text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_body text := btrim(coalesce(p_body, '')); v_mask jsonb; a public.signup_applications; n public.signup_staff_notes;
+begin
+  if v_uid is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if char_length(v_body) < 1 or char_length(v_body) > 2000 then raise exception 'INVALID_INPUT'; end if;
+  if v_body ~ '(sk|rk|pk)_(live|test)_[A-Za-z0-9]|whsec_[A-Za-z0-9]' then raise exception 'NO_KEYS'; end if;
+  select * into a from public.signup_applications where id = p_id;
+  if a.id is null then raise exception 'NOT_FOUND'; end if;
+  if not public.zella_rate_limit('signup_note:' || v_uid::text, 30, 60) then raise exception 'RATE_LIMITED'; end if;
+  v_mask := public.zella_support_mask_cards(v_body);
+  insert into public.signup_staff_notes (application_id, author_id, body) values (a.id, v_uid, v_mask ->> 'text') returning * into n;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (a.business_id, v_uid, 'signup_note.added', 'signup_application', a.id,
+          jsonb_build_object('note_id', n.id, 'length', char_length(n.body), 'masked', (v_mask ->> 'masked')::boolean,
+                             'staff_name', public.zella_support_admin_name(v_uid)));
+  return jsonb_build_object('id', n.id, 'body', n.body, 'author', public.zella_support_admin_name(v_uid), 'created_at', n.created_at,
+                            'masked', (v_mask ->> 'masked')::boolean);
+end $$;
+
 do $$
 declare v_id bigint;
 begin
@@ -611,14 +678,16 @@ begin
   foreach f in array array['zella_signup_draft_activity_trg()', 'zella_signup_draft_step(public.signup_applications)',
       'zella_signup_is_draft(public.signup_applications)', 'zella_admin_signup_draft_row(public.signup_applications)',
       'zella_signup_bucket(public.signup_applications)',
-      'zella_signup_draft_purge(uuid,text,uuid)', 'zella_signup_draft_notice(uuid,text)', 'zella_signup_draft_sweep()'] loop
+      'zella_signup_draft_purge(uuid,text,uuid)', 'zella_signup_draft_notice(uuid,text)', 'zella_signup_draft_sweep()',
+      'zella_signup_staff_notes_append_only()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
   foreach f in array array['zella_admin_signup_drafts(text,text,integer)', 'zella_admin_signups(text,text,integer,integer)', 'zella_admin_signup_draft_get(uuid)',
       'zella_admin_signup_draft_contact(uuid)', 'zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)',
       'zella_admin_signup_draft_finish_link(uuid)', 'zella_admin_signup_draft_remove(uuid,text,timestamp with time zone)',
-      'zella_signup_draft_marks()', 'zella_signup_draft_confirm(text)'] loop
+      'zella_signup_draft_marks()', 'zella_signup_draft_confirm(text)',
+      'zella_admin_signup_notes(uuid)', 'zella_admin_signup_note_add(uuid,text)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated, service_role', f);
   end loop;
@@ -638,13 +707,16 @@ declare f record;
     "public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)": "5dd64125d4490d1f7ac6c4546c27ebf0",
     "public.zella_admin_signup_draft_finish_link(uuid)": "4251dd2f70cc94d65edff0fe7004ec9a",
     "public.zella_admin_signup_draft_remove(uuid,text,timestamp with time zone)": "60e3808c7fcb56f3dc481a9ec59c681a",
-    "public.zella_signup_draft_purge(uuid,text,uuid)": "82e15cb6fb9ba2663ec7aae6d41ab94c",
+    "public.zella_signup_draft_purge(uuid,text,uuid)": "5e701fca08fcf15ae76cfe4823b25df7",
     "public.zella_signup_draft_notice(uuid,text)": "8163283a08408e56bc5e7ae15615e421",
     "public.zella_signup_draft_sweep()": "b6ed7c527ceedc709d04b15c7d322a83",
     "public.zella_signup_draft_marks()": "7e2ba99e4cfd5ad58c7468125e3fc712",
     "public.zella_signup_draft_confirm(text)": "d5f5f342fa41d70c989616a1bf1099a6",
     "public.zella_signup_bucket(public.signup_applications)": "bcec524c560481f12ff34d939c28310e",
-    "public.zella_admin_signups(text,text,integer,integer)": "cb93b588f698006dc263a9b9aa824333"
+    "public.zella_admin_signups(text,text,integer,integer)": "cb93b588f698006dc263a9b9aa824333",
+    "public.zella_signup_staff_notes_append_only()": "3b2752288f88b3ce2c03723562a23299",
+    "public.zella_admin_signup_notes(uuid)": "cf324026f44273699cb53b234b727ba6",
+    "public.zella_admin_signup_note_add(uuid,text)": "a8b608ca77b7569c3b524d6a510719cf"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop
