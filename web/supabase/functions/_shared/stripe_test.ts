@@ -209,6 +209,53 @@ Deno.test("the guard itself: it finds an old ui_mode value, and knows dahlia is 
   assertEquals([dahliaOrLater("2026-02-25.clover"), dahliaOrLater("2026-03-25.dahlia"), dahliaOrLater("2026-06-01.dahlia")], [false, true, true]);
 });
 
+// The ui_mode Stripe receives is built in SQL, not here: zella_stripe_embedded_checkout.sql queues the Checkout Session
+// body with 'ui_mode', v_mode (defaulting to 'custom', or the onboarding_checkout_mode setting, or 'hosted' for Stripe's
+// page) and checks billing_checkouts.ui_mode in ('custom', 'hosted'); zella_signup_checkout.sql sends 'custom'. The scan
+// reads every sql/*.sql file that names ui_mode (rollbacks excluded: they restore the earlier state), comments excluded.
+const SQL_OLD_UI_MODE = /\b(ui_mode|v_mode|onboarding_checkout_mode)\b[^\n]*?['"](custom|hosted|embedded)['"]/g;
+const SQL_UI_MODE_FILES = ["zella_stripe_embedded_checkout.sql", "zella_signup_checkout.sql"];
+function sqlOldUiModeUses(sources: Array<[string, string]>): string[] {
+  const out: string[] = [];
+  for (const [path, text] of sources) {
+    text.split("\n").forEach((line, i) => {
+      const code = line.replace(/--.*$/, "");
+      for (const m of code.matchAll(SQL_OLD_UI_MODE)) out.push(`${path}:${i + 1} ui_mode ${m[2]}`);
+    });
+  }
+  return out;
+}
+async function sqlSources(): Promise<Array<[string, string]>> {
+  const dir = new URL("../../../../sql/", import.meta.url);
+  const out: Array<[string, string]> = [];
+  for await (const e of Deno.readDir(dir)) {
+    if (!e.isFile || !e.name.endsWith(".sql")) continue;
+    const text = await Deno.readTextFile(new URL(e.name, dir));
+    if (/\bui_mode\b/.test(text)) out.push([`sql/${e.name}`, text]);
+  }
+  return out.sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+Deno.test("the SQL guard itself: it finds a default, a constraint and a body value, and skips comments", () => {
+  assertEquals(sqlOldUiModeUses([["x.sql", [
+    "add column ui_mode text check (ui_mode in ('custom', 'hosted'));",
+    "v_mode := coalesce(c.ui_mode, nullif(public.zella_setting('onboarding_checkout_mode', '\"custom\"'::jsonb) #>> '{}', ''), 'custom');",
+    "'ui_mode', 'embedded', 'return_url', v_back,",
+    "-- ui_mode \"hosted\" in a comment",
+    "'ui_mode', 'elements', -- was 'custom'",
+  ].join("\n")]]), ["x.sql:1 ui_mode custom", "x.sql:2 ui_mode custom", "x.sql:3 ui_mode embedded"]);
+});
+
+Deno.test("pin past Clover only after the SQL that builds and constrains ui_mode is renamed", async () => {
+  const sources = await sqlSources();
+  for (const f of SQL_UI_MODE_FILES) assert(sources.some(([p]) => p === `sql/${f}`), `sql/${f} must be read by the guard`);
+  const uses = sqlOldUiModeUses(sources);
+  assert(uses.length > 0 || dahliaOrLater(STRIPE_API_VERSION), "the scan should still see today's 'custom' and 'hosted' in the SQL");
+  if (dahliaOrLater(STRIPE_API_VERSION)) {
+    assertEquals(uses, [], `STRIPE_API_VERSION ${STRIPE_API_VERSION} refuses these ui_mode values in the SQL; rename them first`);
+  }
+});
+
 Deno.test("pin past Clover only after the ui_mode renames (custom, hosted, embedded are refused by dahlia)", async () => {
   const uses = oldUiModeUses(await functionSources());
   assert(uses.length > 0 || dahliaOrLater(STRIPE_API_VERSION), "the scan should still see today's custom and hosted values");

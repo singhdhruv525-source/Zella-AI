@@ -9,9 +9,12 @@
 // Clover's monthly releases after 2025-09-30.clover are additive only (docs.stripe.com/changelog/clover), so moving
 // from 2025-09-30.clover changed no field we read. The next major (2026-03-25.dahlia) renames every Checkout Session
 // ui_mode and refuses the old values (docs.stripe.com/changelog/dahlia/2026-03-25/updates-available-checkout-session-ui-modes):
-// custom becomes elements, hosted becomes hosted_page, embedded becomes embedded_page. We send custom (our page) and
-// hosted (Stripe's page, the onboarding fallback), so don't move past Clover without renaming both; the guard test in
-// stripe_test.ts fails if the pin moves while the old values are still sent.
+// custom becomes elements, hosted becomes hosted_page, embedded becomes embedded_page. The ui_mode we send is built in
+// SQL, not here: sql/zella_stripe_embedded_checkout.sql queues the Checkout Session body with 'ui_mode', v_mode
+// (defaulting to 'custom', our page, or 'hosted', Stripe's page, the onboarding fallback) and constrains
+// billing_checkouts.ui_mode to those two; sql/zella_signup_checkout.sql sends 'custom'. Don't move past Clover without
+// renaming them there (a new, version guarded migration); the guard tests in stripe_test.ts read that SQL and these
+// functions, and fail if the pin moves while an old value is still sent, allowed or defaulted.
 export const STRIPE_API_VERSION = "2026-02-25.clover";
 export const STRIPE_DEFAULT_BASE = "https://api.stripe.com";
 
