@@ -38,3 +38,11 @@ Deno.test("reading the list needs businesses.view; before the function is instal
   assertEquals((await finishCheck(ok, "b-1")).available, true);
   assertEquals(asked, [["zella_setup_finish_problems", { p_business_id: "b-1" }]]);
 });
+// CodeAnt on #856 (index.ts:883): the database's check refuses a cancelled or suspended business (NOT_ALLOWED), so the
+// finish asks it only for a business that is neither; those keep the finish's own 409 refusal (owner_invite.ts), never a
+// "try again" 503 that can't help
+Deno.test("the finish asks the database's list only for a business that isn't cancelled or suspended", () => {
+  const index = Deno.readTextFileSync(new URL("./index.ts", import.meta.url));
+  const finish = index.slice(index.indexOf("async function finishSetup("), index.indexOf("const result = await finishSetupWith(", index.indexOf("async function finishSetup(")));
+  if (!/if \(!business\.cancelled_at && !business\.suspended_at\) \{\s*let check;/.test(finish)) throw new Error("the database's check isn't skipped for a cancelled or suspended business");
+});

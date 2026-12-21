@@ -875,13 +875,16 @@ async function finishSetup(admin: SupabaseClient, fields: Json, actorId: string)
   const iso = () => new Date().toISOString();
   try {
     // the database's list first (sql/zella_setup_finish_check.sql): anything on it stops the finish before the owner's
-    // invitation is touched; until it is installed the checks below decide, as before
-    let check;
-    try { check = await finishCheck(admin, businessId); } catch (e) {
-      console.error("Finish check failed", e instanceof Error ? e.message : String(e));
-      throw new FinishError("What blocks finishing couldn't be checked, so nothing was changed. Try again.", 503);
+    // invitation is touched; until it is installed the checks below decide, as before. A cancelled or suspended business
+    // isn't asked (the database refuses it, NOT_ALLOWED): the finish's own 409 below says what to do (CodeAnt on #856)
+    if (!business.cancelled_at && !business.suspended_at) {
+      let check;
+      try { check = await finishCheck(admin, businessId); } catch (e) {
+        console.error("Finish check failed", e instanceof Error ? e.message : String(e));
+        throw new FinishError("What blocks finishing couldn't be checked, so nothing was changed. Try again.", 503);
+      }
+      if (check.available && !check.ready) throw new FinishError(`Before finishing: ${check.problems.map((p) => p.text).join(" ")}`, 400);
     }
-    if (check.available && !check.ready) throw new FinishError(`Before finishing: ${check.problems.map((p) => p.text).join(" ")}`, 400);
     const result = await finishSetupWith({
       business: () => Promise.resolve(business),
       async ownerInvitation() {
