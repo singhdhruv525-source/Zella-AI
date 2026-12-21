@@ -6,28 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  DRAFT_EMPTY, DRAFT_FILTERS, GROUPS, REMOVE_REASONS, STEP_LABELS, activityWords, changedElsewhere, chatChip, draftChips, draftFilterOf,
-  draftRefusal, editKind, groupOf, stepLabel, stepState, stepWords,
+  REMOVE_REASONS, STEP_LABELS, activityWords, changedElsewhere, chatChip, draftChips,
+  draftRefusal, editKind, stepLabel, stepState, stepWords,
 } from "../src/admin/signups/drafts.js";
 import { markRows, signupError } from "../src/signup/signupModel.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const sql = readFileSync(new URL("../../sql/zella_signup_drafts.sql", import.meta.url), "utf8");
-
-test("the Signups page has three tabs, and the address keeps the tab", () => {
-  assert.deepEqual(GROUPS.map((g) => g.label), ["Waiting for review", "Drafts", "Decided"]);
-  assert.equal(groupOf("drafts"), "drafts");
-  assert.equal(groupOf("changes"), "review");
-  assert.equal(groupOf("declined"), "decided");
-  assert.equal(groupOf(null), "review");
-});
-
-test("the drafts filters are the server's", () => {
-  assert.deepEqual(DRAFT_FILTERS.map((f) => f.key), ["all", "chat", "not_paid", "held"]);
-  for (const f of DRAFT_FILTERS) assert.match(sql, new RegExp(`'${f.key}'`));
-  assert.equal(draftFilterOf("nope"), "all");
-  for (const f of DRAFT_FILTERS) assert.equal(DRAFT_EMPTY[f.key].length, 2);
-});
 
 test("the step reached in words", () => {
   assert.equal(stepWords({ n: 4, of: 9 }), "Step 4 of 9, Teach Ava");
@@ -109,20 +94,20 @@ test("the business's side: the team's steps in its words, with the page each ope
 });
 
 test("the wiring: kit components, the server calls, the version with every save, no phone number in the list", () => {
-  const list = src("admin/signups/SignupDrafts.jsx"), page = src("admin/signups/DraftContinue.jsx"), api = src("admin/signups/draftsApi.js");
-  const signups = src("admin/signups/SignupsPage.jsx"), frame = src("signup/SignupFrame.jsx"), app = src("signup/SignupApp.jsx");
-  for (const f of [list, page]) {
+  // the rejected Drafts tab is gone (D-348 layout); a signup's steps are on its page under Businesses, Signups
+  const page = src("admin/signups/SignupPage.jsx"), steps = src("admin/signups/SignupSteps.jsx"), api = src("admin/signups/draftsApi.js");
+  const frame = src("signup/SignupFrame.jsx"), app = src("signup/SignupApp.jsx"), dash = src("OwnerDashboard.jsx");
+  for (const f of [page, steps]) {
     assert.match(f, /from "@\/components\/ui\//);
     assert.doesNotMatch(f, /#[0-9a-fA-F]{3,6}\b/);   // tokens only
   }
-  assert.match(list, /Not named yet/);
-  assert.doesNotMatch(list, /\.phone\b/);
+  assert.match(page, /Not named yet|signupHeader/);
   assert.match(api, /zella_admin_signup_draft_save", \{ p_id: id, p_step: step, p_data: data, p_version: version \}/);
   assert.match(page, /saveDraftStep\(id, kind, data, draft\.version\)/);
   assert.match(page, /removeDraft\(id, reason, draft\.version\)/);
-  assert.match(page, /Only the business can do this/);
+  assert.match(steps, /Only the business can do this/);
   assert.match(page, /<ChatThread id=\{draft\.chat\.id\} \/>/);
-  assert.match(signups, /startsWith\("draft-"\)/);
+  assert.match(dash, /signupLegacyTarget\(path\)/);   // the old /signups/draft-<id> address still opens it
   assert.match(frame, /<TeamFilledNote page=\{step\} \/>/g);
   assert.match(app, /<TeamMarksProvider enabled=\{marksOn\} go=\{go\}>/);
   // the list function never selects a phone column; the draft's phone is masked

@@ -1,35 +1,9 @@
-// Signup drafts (D-348; ARCHITECTURE §10.21.16; the owner approved the mock-ups with the Help chat, 21 Dec 2026): the
-// words and rules of the Drafts tab, "Continue this signup" and the business's "Filled in by Zella Voice" marks. The
+// Signup drafts (D-348; ARCHITECTURE §10.21.16): the words and rules of a signup's steps as the team works on them
+// (Businesses, Signups, one signup's page) and of the business's "Filled in by Zella Voice" marks. The
 // rules themselves are the database's (sql/zella_signup_drafts.sql); these only say them in words. Pure:
 // web/tests/signupDrafts.test.mjs.
 import { STEPS, TEACH, TOP_QUESTIONS, errorCode, signupError, usTime } from "../../signup/signupModel.js";
 import { codeOf } from "./signups.js";
-
-// the Signups page's three tabs: the review queue (its own filters), the drafts, and the decided ones
-export const GROUPS = Object.freeze([
-  { key: "review", label: "Waiting for review", filters: ["waiting", "changes"] },
-  { key: "drafts", label: "Drafts" },
-  { key: "decided", label: "Decided", filters: ["approved", "declined", "all"] },
-]);
-// ?show= a queue filter, or "drafts"
-export function groupOf(show) {
-  if (show === "drafts") return "drafts";
-  return GROUPS.find((g) => g.filters?.includes(show))?.key ?? "review";
-}
-
-export const DRAFT_FILTERS = Object.freeze([
-  { key: "all", label: "All" },
-  { key: "chat", label: "Open chat" },
-  { key: "not_paid", label: "Not paid" },
-  { key: "held", label: "Card held" },
-]);
-export const draftFilterOf = (key) => (DRAFT_FILTERS.some((f) => f.key === key) ? key : "all");
-export const DRAFT_EMPTY = {
-  all: ["No drafts", "Every business that starts signing up shows here until it sends its signup for review."],
-  chat: ["No open chats", "Drafts whose business is in the Help chat show here first."],
-  not_paid: ["None unpaid", "Unpaid drafts get reminders after 1 and 3 days and are removed 30 days after their last change."],
-  held: ["No cards held", "Drafts that paid by a card hold and haven't submitted yet show here."],
-};
 
 // "Step 4 of 9, Teach Ava"
 export function stepWords(step) {
@@ -167,5 +141,3 @@ export function draftRefusal(e) {
 }
 export const changedElsewhere = (e) => ["CHANGED_BY_BUSINESS", "CHANGED_BY_TEAM"].includes(codeOf(e));
 
-// the draft page's address (/signups/draft-<id>)
-export const draftPath = (id) => `/signups/draft-${id}`;

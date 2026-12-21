@@ -329,3 +329,11 @@ export function resumeFor(read, idsKey, id) {
   if (!read || read.key !== idsKey) return "loading";
   return read.byId?.[id] ?? "failed";
 }
+
+// Where a business came from (D-348, sql/zella_admin_businesses_signups.sql): its own signup, approved, or created by
+// the Zella Voice team. null when the server doesn't say (an older list): the column is then left out.
+export function cameFromWords(b) {
+  if (b?.cameFrom === "self_signup") return "Self signup";
+  if (b?.cameFrom === "team") return "Created by Zella Voice";
+  return null;
+}

@@ -1,10 +1,9 @@
-// "Continue this signup" (D-348; the owner approved the mock-up, KitSignupDrafts chat-drafts-continue): one signup
-// draft, its steps as the business sees them with who did each, the team's edit forms for the steps the team may fill
-// (business details, Teach Ava, receptionist, plan, phone, notifications), the Help chat beside it and an activity log.
-// Every save goes through the business's own step function on the server, from the version this page opened; the steps
-// only the business can do stay locked. The business checks what the team filled in before Submit.
-import { useCallback, useEffect, useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+// One signup's steps (D-348; Businesses, Signups, the signup's page SignupPage.jsx): each step as the business sees it
+// with who did it, the team's edit forms for the steps the team may fill (business details, Teach Ava, receptionist,
+// plan, phone, notifications), the activity log and the Delete draft dialog. Every save goes through the business's own
+// step function on the server, from the version the page opened; the steps only the business can do stay locked. The
+// business checks what the team filled in before Submit.
+import { useState } from "react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
@@ -15,20 +14,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
-import { navigate } from "../../router";
 import { viewerZone } from "../../lib/time";
 import { FORWARD_WHEN, NOTIFY_EVENTS, TEACH, TIME_ZONES, TOP_QUESTIONS, cleanContent, usTime, validAreaCode, validPhone } from "../../signup/signupModel";
-import { ChatThread } from "../supportChat/LiveChat.jsx";
-import {
-  REMOVE_REASONS, activityWhen, activityWords, changedElsewhere, chatChip, draftChips, draftRefusal, editKind, stepLabel, stepState, stepWords,
-} from "./drafts.js";
-import { codeOf } from "./signups.js";
-import { draftContact, getDraft, removeDraft, saveDraftStep, sendFinishLink } from "./draftsApi.js";
+import { REMOVE_REASONS, activityWhen, activityWords, editKind, stepLabel, stepState } from "./drafts.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const CARRIERS = [["verizon", "Verizon"], ["att", "AT&T"], ["tmobile", "T-Mobile"], ["other", "Another phone company"]];
@@ -205,7 +196,7 @@ function FormCard({ children, onSave, busy, disabled, hint, note }) {
 
 const FORMS = { business: BusinessForm, teach: TeachForm, voice: VoiceForm, plan: PlanForm, phone: PhoneForm, notifications: NotificationsForm };
 
-function StepRow({ step, draft, open, onOpen, onSave, busy }) {
+export function StepRow({ step, draft, open, onOpen, onSave, busy, canEdit = true }) {
   const st = stepState(step);
   const kind = editKind(step);
   const Form = kind ? FORMS[kind] : null;
@@ -221,7 +212,7 @@ function StepRow({ step, draft, open, onOpen, onSave, busy }) {
           <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
           {step.business_only
             ? <span className="tw:flex tw:items-center tw:gap-1 tw:text-sm tw:text-muted-foreground"><Icon name="lock" size="sm" />Only the business can do this</span>
-            : Form ? <Button variant={open ? "secondary" : "outline"} className={TAP} aria-expanded={open} onClick={() => onOpen(open ? null : step.key)}>{open ? "Close" : "Edit"}</Button> : null}
+            : Form && canEdit ? <Button variant={open ? "secondary" : "outline"} className={TAP} aria-expanded={open} onClick={() => onOpen(open ? null : step.key)}>{open ? "Close" : "Edit"}</Button> : null}
         </div>
       </div>
       {open && Form ? <Form step={step} draft={draft} busy={busy} onSave={(data) => onSave(kind, data)} /> : null}
@@ -229,7 +220,7 @@ function StepRow({ step, draft, open, onOpen, onSave, busy }) {
   );
 }
 
-function Activity({ list }) {
+export function Activity({ list }) {
   const zone = viewerZone();
   return (
     <Card className="tw:gap-3">
@@ -245,7 +236,7 @@ function Activity({ list }) {
   );
 }
 
-function RemoveDialog({ open, name, held, onCancel, onRemove, busy, error }) {
+export function RemoveDialog({ open, name, held, onCancel, onRemove, busy, error }) {
   const [reason, setReason] = useState("business_asked");
   return (
     <AlertDialog open={open} onOpenChange={(o) => { if (!o) onCancel(); }}>
@@ -270,114 +261,5 @@ function RemoveDialog({ open, name, held, onCancel, onRemove, busy, error }) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-export function DraftContinue({ id, onBack }) {
-  const [draft, setDraft] = useState(null);
-  const [error, setError] = useState(null);
-  const [openKey, setOpenKey] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState(null);   // { tone, title, text, reload }
-  const [contact, setContact] = useState(null);
-  const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState("");
-  const load = useCallback(async () => {
-    try { setDraft(await getDraft(id)); setError(null); } catch (e) { setError(e); }
-  }, [id]);
-  useEffect(() => { load(); }, [load]);
-
-  const fail = (e) => setNotice({ tone: "danger", title: changedElsewhere(e) ? "This signup changed" : "Not saved", text: draftRefusal(e), reload: changedElsewhere(e) });
-  async function save(kind, data) {
-    setBusy(true); setNotice(null);
-    try {
-      await saveDraftStep(id, kind, data, draft.version);
-      setOpenKey(null);
-      setNotice({ tone: "success", title: "Saved", text: "The business sees this step marked \"Filled in by Zella Voice\" and checks it before Submit." });
-      await load();
-    } catch (e) { fail(e); } finally { setBusy(false); }
-  }
-  async function finishLink() {
-    setBusy(true); setNotice(null);
-    try { const r = await sendFinishLink(id); setNotice({ tone: "success", title: r?.email_sent ? "Finish link sent" : "Finish link ready", text: r?.words ?? "" }); await load(); }
-    catch (e) { fail(e); } finally { setBusy(false); }
-  }
-  async function showContact() {
-    try { setContact(await draftContact(id)); } catch (e) { fail(e); }
-  }
-  async function remove(reason) {
-    setBusy(true); setRemoveError("");
-    try { await removeDraft(id, reason, draft.version); setRemoving(false); navigate("/signups?show=drafts"); }
-    catch (e) { setRemoveError(draftRefusal(e)); } finally { setBusy(false); }
-  }
-
-  const back = <Button variant="ghost" className={`${TAP} tw:w-fit`} onClick={onBack}><Icon name="arrow_back" size="sm" />Drafts</Button>;
-  if (!draft) {
-    return (
-      <section className="zv tw:grid tw:gap-4">
-        {back}
-        {error ? (
-          codeOf(error) === "NOT_ALLOWED"
-            ? <StateView state="denied" title="You can't see signup drafts" detail="Drafts are for Zella Voice owners and support staff." />
-            : <StateView state="error" title="We couldn't open this draft" detail={draftRefusal(error)} onRetry={load} />
-        ) : <div role="status" aria-label="Loading the draft" className="tw:grid tw:gap-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="tw:h-16 tw:w-full" />)}</div>}
-      </section>
-    );
-  }
-  const row = draft.row ?? {};
-  const zone = viewerZone();
-  const chat = chatChip(row.chat);
-  const held = ["held", "ending"].includes(draft.hold?.state);
-  return (
-    <section className="zv tw:grid tw:gap-4">
-      {back}
-      <div className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
-        <div>
-          <h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">Continue this signup</h1>
-          <p className="tw:mt-1 tw:text-muted-foreground">{[row.business_name ?? "Not named yet", row.industry, `Started ${usTime(row.started_at, zone)}`, stepWords(row.step)].filter(Boolean).join(". ")}.</p>
-          <div className="tw:mt-2 tw:flex tw:flex-wrap tw:gap-1">
-            {chat ? <StatusBadge tone={chat.tone}><Icon name="chat" size="sm" />{chat.label}</StatusBadge> : null}
-            {draftChips(row, zone).map((c) => <StatusBadge key={c.label} tone={c.tone}>{c.label}</StatusBadge>)}
-          </div>
-        </div>
-        <div className="tw:flex tw:flex-wrap tw:gap-2">
-          <Button className={TAP} disabled={busy} onClick={finishLink}><Icon name="send" size="sm" />Send finish link</Button>
-          <Button variant="outline" className={`${TAP} tw:text-[var(--zella-danger)]`} disabled={busy} onClick={() => { setRemoveError(""); setRemoving(true); }}><Icon name="delete" size="sm" />Delete draft</Button>
-        </div>
-      </div>
-      {notice ? (
-        <Alert variant={notice.tone === "danger" ? "destructive" : "default"}>
-          <Icon name={notice.tone === "danger" ? "error" : "check_circle"} size="sm" />
-          <AlertTitle>{notice.title}</AlertTitle>
-          <AlertDescription>{notice.text}{notice.reload ? <> <Button variant="outline" size="sm" className={`${TAP} tw:mt-2`} onClick={() => { setNotice(null); setOpenKey(null); load(); }}>Reload</Button></> : null}</AlertDescription>
-        </Alert>
-      ) : (
-        <Alert><Icon name="info" size="sm" /><AlertTitle>You fill in, the business submits</AlertTitle><AlertDescription>Nothing you enter here buys a number or charges a card. The business checks your changes, does the locked steps and presses Submit; approval works as usual.</AlertDescription></Alert>
-      )}
-      <div className="tw:grid tw:items-start tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Card>
-          <CardHeader><CardTitle>Steps</CardTitle><CardDescription>The same steps the business sees, with who did each one.</CardDescription></CardHeader>
-          <CardContent>
-            <ul className="tw:m-0 tw:list-none tw:divide-y tw:divide-border tw:p-0">
-              {(draft.steps ?? []).map((s) => <StepRow key={s.key} step={s} draft={draft} open={openKey === s.key} onOpen={setOpenKey} onSave={save} busy={busy} />)}
-            </ul>
-          </CardContent>
-        </Card>
-        <div className="tw:grid tw:gap-4 tw:lg:sticky tw:lg:top-20">
-          {draft.chat?.id ? <ChatThread id={draft.chat.id} /> : (
-            <Card className="tw:gap-2"><CardHeader><CardTitle>Help chat</CardTitle><CardDescription>No open chat. When the business opens Zella Voice Help, the chat shows here.</CardDescription></CardHeader></Card>
-          )}
-          <Card className="tw:gap-3">
-            <CardHeader><CardTitle>Contact</CardTitle><CardDescription>Shown only when you ask, and logged.</CardDescription></CardHeader>
-            <CardContent className="tw:grid tw:gap-1 tw:text-sm">
-              {contact ? <><span>{contact.email ?? "No email"}</span><span>{contact.phone ?? "No phone number given"}</span></> : <span className="tw:text-muted-foreground">{row.email_masked}</span>}
-            </CardContent>
-            {!contact ? <CardFooter><Button variant="outline" className={TAP} onClick={showContact}><Icon name="visibility" size="sm" />Show contact details</Button></CardFooter> : null}
-          </Card>
-          <Activity list={draft.activity} />
-        </div>
-      </div>
-      <RemoveDialog open={removing} name={row.business_name} held={held} busy={busy} error={removeError} onCancel={() => setRemoving(false)} onRemove={remove} />
-    </section>
   );
 }

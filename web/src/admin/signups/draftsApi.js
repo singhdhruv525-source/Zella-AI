@@ -10,8 +10,6 @@ async function call(fn, args) {
   return data;
 }
 
-export const listDrafts = (filter = "all", search = "", limit = 50) =>
-  call("zella_admin_signup_drafts", { p_filter: filter, p_search: search || null, p_limit: limit });
 export const getDraft = (id) => call("zella_admin_signup_draft_get", { p_id: id });
 export const draftContact = (id) => call("zella_admin_signup_draft_contact", { p_id: id });
 export const saveDraftStep = (id, step, data, version) =>

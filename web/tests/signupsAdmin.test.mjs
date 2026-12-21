@@ -39,7 +39,8 @@ test("states: loading, error with Try again, empty, stale and denied are differe
   assert.equal(pageState({ answer: { rows: [] }, error: null, loading: false }), "empty");
   assert.equal(pageState({ answer: { rows: [{}] }, error: { message: "x" }, loading: false }), "stale");
   assert.equal(pageState({ answer: null, error: { code: "NOT_ALLOWED" }, loading: false }), "denied");
-  assert.match(page, /state === "denied"/);
+  // the Signups list (Businesses, Signups, D-348 layout): denied, error with Try again, empty and loading are different
+  assert.match(page, /const denied = codeOf\(error\) === "NOT_ALLOWED";/);
   assert.match(page, /StateView state="error"[^>]*onRetry=\{retry\}/);
   assert.match(page, /<Empty>/);
   assert.match(page, /Skeleton/);
@@ -86,22 +87,21 @@ test("with no platform default set, the default row can't be picked and Approve 
   assert.equal(chosenModelOf(none, "claude-sample-5")?.value, "claude-sample-5");
   assert.equal(chosenModelOf({ default: "claude-example-5", choices: [] }, "default")?.value, "default");
   assert.equal(chosenModelOf(undefined, "default"), null);
-  assert.match(review, /const chosenModel = chosenModelOf\(data\.models, model\);/);
+  assert.match(review, /const chosenModel = data \? chosenModelOf\(data\.models, model\) : null;/);
 });
 
-test("Show more joins only the page of the list it was asked for (#928 review)", () => {
+test("a page of the list shows only for the request it was asked for (#928 review)", () => {
   const was = { rows: [{ id: "a" }, { id: "b" }], next: "c1", counts: { waiting: 3 } };
   const m = mergePage(was, { rows: [{ id: "b" }, { id: "c" }], next: null, counts: { waiting: 3 } });
   assert.deepEqual(m.rows.map((r) => r.id), ["a", "b", "c"]);
   assert.equal(m.next, null);
   assert.deepEqual(mergePage(null, { rows: [{ id: "x" }] }).rows.map((r) => r.id), ["x"]);
-  // the page answers only while it is still the same list request: a tab change or refresh drops it
-  const more = page.slice(page.indexOf("async function showMore()"), page.indexOf("const state = pageState"));
-  assert.match(more, /const mine = request\.current;/);
-  assert.match(more, /if \(mine === request\.current\) setAnswer\(\(was\) => mergePage\(was, a\)\)/);
-  assert.match(more, /if \(mine === request\.current\) setMoreError/);
-  assert.match(more, /\|\| loading\) return;/);
-  assert.match(page, /const mine = \+\+request\.current;\n\s+setLoading\(true\); setError\(null\); setMore\(false\); setMoreError\(""\);/);
+  // the Signups list (D-348 layout) pages with Previous and Next: one request guard for every read, so an answer for an
+  // older tab, search or page is dropped, never shown; the page buttons are off while a read is on its way
+  assert.match(page, /const mine = \+\+request\.current;\n\s+setLoading\(true\); setError\(null\);/);
+  assert.match(page, /listAllSignups\(status, query, PAGE, offset\)\.then\(\(a\) => \{ if \(mine === request\.current\) \{ setAnswer\(a\)/);
+  assert.match(page, /\.catch\(\(e\) => \{ if \(mine === request\.current\) \{ setError\(e\)/);
+  assert.match(page, /disabled=\{loading \|\| !answer\?\.more\}/);
 });
 
 test("approve needs the three checks, the model and a six digit code in the dialog", () => {
@@ -187,11 +187,12 @@ test("kit components only, a sidebar item and a route for one signup", () => {
   }
   assert.match(review, /from "@\/components\/ui\/sheet"/);
   assert.match(review, /from "@\/components\/ui\/dialog"/);
-  assert.match(page, /from "@\/components\/ui\/tabs"/);
+  assert.match(page, /aria-label="Signup status"/);
   assert.match(page, /from "@\/components\/ui\/table"/);
-  assert.match(dash, /\{ label: "New signups", icon: "how_to_reg", path: "\/signups", group: "Businesses", perm: "businesses.view" \}/);
-  assert.match(dash, /item\.label === "New signups" && second && UUID_RE\.test\(second\) && !third/);
-  assert.match(dash, /<SignupsPage itemId=\{itemId\}/);
+  // Signups is part of Businesses (D-348 layout): /signups, /signups/<id> and /signups/<id>/<tab>
+  assert.match(dash, /\{ label: "Signups", icon: "how_to_reg", path: "\/signups", group: "Businesses", perm: "businesses.view" \}/);
+  assert.match(dash, /item\.label === "Signups" && second && UUID_RE\.test\(second\) && !fourth/);
+  assert.match(dash, /<SignupsPage itemId=\{itemId\} tab=\{sub\}/);
   // the screens never print a full phone number or email: the server masks them
   assert.doesNotMatch(page + review, /forward_number_e164|\.email\b(?!_masked)/);
 });

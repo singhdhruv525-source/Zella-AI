@@ -24,8 +24,10 @@ const DOT = {
 
 // view: headerView(data); icon: the industry's Material Symbol; tabs: tabRow(...); current: the open tab's slug.
 // onEdit: Edit setup; menu: [{ key, label, detail, danger, disabled, run }] (Refresh, then the Manage items); busy turns
-// the menu's actions off while one is saving.
-export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu, busy, tabs, current, onSelect }) {
+// the menu's actions off while one is saving. A signup opened from Businesses, Signups uses the same header (D-348):
+// backLabel names where Back goes, actions are its own buttons (Approve, Ask for changes, Decline; Send finish link),
+// ariaLabel names its row of tabs.
+export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu, busy, tabs, current, onSelect, backLabel = "Businesses", actions = null, ariaLabel = "Business sections" }) {
   const refs = useRef([]);
   // the shared row (ui/TopTabs.jsx): the open tab is brought into the row when it changes and when the row's width
   // changes (a phone turned), never moving the page; fade marks the edge that has more tabs
@@ -35,7 +37,7 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
     <>
       <div>
         <Button type="button" variant="ghost" size="sm" className="tw:-ms-2 tw:text-muted-foreground" onClick={onBack}>
-          <Icon name="arrow_back" size="sm" />Businesses
+          <Icon name="arrow_back" size="sm" />{backLabel}
         </Button>
       </div>
       <Card className="tw:gap-0 tw:overflow-clip tw:py-0 tw:shadow-[var(--zella-shadow-md)]">
@@ -59,7 +61,8 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
                 </ul>
               )}
             </div>
-            <div className="tw:flex tw:shrink-0 tw:gap-2">
+            <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:gap-2">
+              {actions}
               {/* before live, finishing setup is the page's one main action; once live it steps back (UX-7) */}
               {edit && (
                 <Button type="button" variant={edit.primary ? "default" : "outline"} disabled={edit.disabled} title={edit.title} onClick={onEdit}>
@@ -88,7 +91,7 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
         </div>
         <div className={`bd-tabrow${fadeClass(fade)}`}>
           <div ref={row} className="tw:overflow-x-auto tw:px-3 tw:md:px-4">
-          <div role="tablist" aria-label="Business sections" aria-orientation="horizontal" className="tw:flex tw:w-max tw:gap-1">
+          <div role="tablist" aria-label={ariaLabel} aria-orientation="horizontal" className="tw:flex tw:w-max tw:gap-1">
             {tabs.map((t, i) => {
               const on = t.slug === current;
               return (

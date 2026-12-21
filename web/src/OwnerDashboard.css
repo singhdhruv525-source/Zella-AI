@@ -131,6 +131,59 @@
   font-weight: 650;
 }
 
+/* Businesses' pages under it in the sidebar (owner, 21 Dec 2026, D-348): All businesses, Signups and Verification */
+.owner-nav-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 22px;
+  padding-left: 10px;
+  border-left: 1px solid var(--zella-border);
+}
+
+.owner-nav-subitem {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--zella-tap-min);
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.owner-nav-subitem:hover {
+  background: var(--bg-surface-alt);
+  color: var(--text-primary);
+}
+
+.owner-nav-subitem.active {
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+  font-weight: 650;
+}
+
+.owner-nav-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--zella-on-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* the icon rail (narrow sidebar) has no room for sub items; the section's link opens its first page */
+@media (max-width: 900px) {
+  .owner-nav-sub { display: none; }
+  .pn-panel .owner-nav-sub { display: flex; }
+}
+
 .owner-nav-icon {
   width: 20px;
   flex-shrink: 0;
