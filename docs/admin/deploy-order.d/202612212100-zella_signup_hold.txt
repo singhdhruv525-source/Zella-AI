@@ -1,0 +1,6 @@
+# Self sign-up redesign (D-340): the card hold charged only at approval, automatic approval of clean sign-ups and the
+# hold timeout job (ARCHITECTURE §10.21.15). Replaces functions of the four earlier sign-up files, so it goes after the
+# approval (part 5). Applying it changes nothing anyone sees: sign-up stays behind self_signup_live (off) and automatic
+# approval behind signup_auto_approve_live (made off); the sweep finds nothing to do while no card is held.
+sql: sql/zella_signup_hold.sql
+after: zella_signup_approval
