@@ -53,26 +53,24 @@ Deno.test("checks: refused while provider checks are off, and nothing is asked",
   assertEquals(calls.filter((c) => c.fn === "zella_record_provider_check").length, 0);
 });
 
-Deno.test("checks: each of the three asked once, read only, its key only in its own request, recorded by status only", async () => {
+Deno.test("checks: each of the two asked once, read only, its key only in its own request, recorded by status only", async () => {
   const { admin, calls } = db({ zella_provider_checks_live: true, zella_record_provider_check: "ok" });
   const { f, asked } = net([
     ["https://api.stripe.com/v1/balance", 200, { secret_account: "acct_x" }],
     ["https://api.cartesia.ai/voices", 401, { error: "bad key" }],
-    ["https://api.elevenlabs.io/v1/user", "throw"],
   ]);
-  const env = envOf({ STRIPE_SECRET_KEY: SECRET, CARTESIA_API_KEY: SECRET + "c", ELEVENLABS_API_KEY: SECRET + "e" });
+  const env = envOf({ STRIPE_SECRET_KEY: SECRET, CARTESIA_API_KEY: SECRET + "c", ELEVENLABS_API_KEY: SECRET + "e" });   // an old ElevenLabs key is never used (D-335)
   const out = await providerHealthHandlers(admin, {}, "u1", K, env, f, NOW).handlers.provider_check() as { results: Record<string, unknown>[] };
   // n8n is checked last, through its own API (here its key isn't added)
-  assertEquals(out.results.map((r) => [r.provider, r.ok, r.detail]), [["stripe", true, "ok"], ["cartesia", false, "key rejected (401)"], ["elevenlabs", false, "no answer"],
+  assertEquals(out.results.map((r) => [r.provider, r.ok, r.detail]), [["stripe", true, "ok"], ["cartesia", false, "key rejected (401)"],
     ["n8n", false, "key not added"]]);
   assertEquals(out.results[0].checked_at, "2026-12-16T12:00:00.000Z");
-  assertEquals(asked.map((a) => a.url), ["https://api.stripe.com/v1/balance", "https://api.cartesia.ai/voices?limit=1", "https://api.elevenlabs.io/v1/user"]);
+  assertEquals(asked.map((a) => a.url), ["https://api.stripe.com/v1/balance", "https://api.cartesia.ai/voices?limit=1"]);
   assertEquals(asked[0].headers.Authorization, `Bearer ${SECRET}`);
   assertEquals(asked[1].headers["cartesia-version"], CARTESIA_VERSION);
-  assertEquals(asked[2].headers["xi-api-key"], SECRET + "e");
   const recs = calls.filter((c) => c.fn === "zella_record_provider_check").map((c) => c.args);
   assertEquals(recs, [{ p_provider: "stripe", p_ok: true, p_detail: "ok" }, { p_provider: "cartesia", p_ok: false, p_detail: "key rejected (401)" },
-    { p_provider: "elevenlabs", p_ok: false, p_detail: "no answer" }, { p_provider: "n8n", p_ok: false, p_detail: "key not added" }]);
+    { p_provider: "n8n", p_ok: false, p_detail: "key not added" }]);
   // no key and no answer's text ever leaves: not in the result, not in what was recorded
   assert(!JSON.stringify(out).includes(SECRET) && !JSON.stringify(recs).includes(SECRET));
   assert(!JSON.stringify(out).includes("acct_x") && !JSON.stringify(recs).includes("bad key"));
@@ -83,9 +81,9 @@ Deno.test("checks: a service whose key isn't added is recorded as such and never
   const { f, asked } = net([["https://api.stripe.com", 200]]);
   const out = await providerHealthHandlers(admin, {}, "u1", K, envOf({ STRIPE_SECRET_KEY: SECRET }), f, NOW).handlers.provider_check() as { results: Record<string, unknown>[] };
   assertEquals(asked.length, 1);
-  assertEquals(out.results.slice(1).map((r) => [r.provider, r.ok, r.detail]), [["cartesia", false, "key not added"], ["elevenlabs", false, "key not added"],
+  assertEquals(out.results.slice(1).map((r) => [r.provider, r.ok, r.detail]), [["cartesia", false, "key not added"],
     ["n8n", false, "key not added"]]);
-  assertEquals(calls.filter((c) => c.fn === "zella_record_provider_check").length, 4);
+  assertEquals(calls.filter((c) => c.fn === "zella_record_provider_check").length, 3);
 });
 
 Deno.test("checks: only https or a local address replaces a service's address", async () => {
@@ -97,8 +95,8 @@ Deno.test("checks: only https or a local address replaces a service's address", 
   assertEquals(asked[1].url, "https://api.cartesia.ai/voices?limit=1");
 });
 
-Deno.test("the server checks only the three whose keys it holds", () => {
-  assertEquals(SERVER_CHECKED, ["stripe", "cartesia", "elevenlabs"]);
+Deno.test("the server checks only the two whose keys it holds (Cartesia only for voices, D-335)", () => {
+  assertEquals(SERVER_CHECKED, ["stripe", "cartesia"]);
   assertEquals(checkDetail(204), "ok"); assertEquals(checkDetail(403), "key rejected (403)"); assertEquals(checkDetail(500), "HTTP 500");
 });
 
@@ -154,7 +152,7 @@ Deno.test("bills: the month and amount are checked before the database; the data
   await h({ month: "2026-12" }).handlers.provider_bills();
   assertEquals(calls[1], { fn: "zella_provider_bills", args: { p_actor: "u1", p_month: "2026-12-01" } });
   await assertRejects(() => h({ month: "" }).handlers.provider_bills(), InputError);
-  assertEquals(BILL_PROVIDERS.length, 16);
+  assertEquals(BILL_PROVIDERS.length, 15);   // no ElevenLabs (D-335)
 });
 
 Deno.test("bills: a database refusal is said in words, and anyone but the two owners is told so", async () => {
@@ -174,6 +172,6 @@ Deno.test("checks never follow a redirect: every request says redirect error", a
   const f = async (_url: string, init?: RequestInit) => { modes.push(init?.redirect); return new Response("{}", { status: 200 }); };
   const env = envOf({ STRIPE_SECRET_KEY: SECRET, CARTESIA_API_KEY: SECRET + "c", ELEVENLABS_API_KEY: SECRET + "e" });
   await providerHealthHandlers(admin, {}, "u1", K, env, f, NOW).handlers.provider_check();
-  assert(modes.length >= 3);
+  assert(modes.length >= 2);
   assertEquals(modes.filter((m) => m !== "error"), []);
 });

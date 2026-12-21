@@ -20,8 +20,8 @@ Deno.test("every secret the platform reads is listed, including the email key an
     "GOOGLE_CALENDAR_CLIENT_ID", "GOOGLE_CALENDAR_CLIENT_SECRET", "MICROSOFT_CALENDAR_CLIENT_ID", "MICROSOFT_CALENDAR_CLIENT_SECRET", "CALENDAR_REDIRECT_URL",
     // business-email
     "RESEND_DOMAINS_API_KEY", "GOOGLE_MAIL_CLIENT_ID",
-    // the Providers page (web/src/admin/providers.js): the payment key and both voice sample keys
-    "STRIPE_SECRET_KEY", "CARTESIA_API_KEY", "ELEVENLABS_API_KEY", "GOOGLE_MAIL_CLIENT_SECRET", "MICROSOFT_MAIL_CLIENT_ID", "MICROSOFT_MAIL_CLIENT_SECRET", "MAILBOX_REDIRECT_URL"]) {
+    // the Providers page (web/src/admin/providers.js): the payment key and the voice sample key (Cartesia only, D-335)
+    "STRIPE_SECRET_KEY", "CARTESIA_API_KEY", "GOOGLE_MAIL_CLIENT_SECRET", "MICROSOFT_MAIL_CLIENT_ID", "MICROSOFT_MAIL_CLIENT_SECRET", "MAILBOX_REDIRECT_URL"]) {
     assert(keys.includes(k), `${k} missing`);
   }
   assertEquals(new Set(keys).size, keys.length, "no name twice");

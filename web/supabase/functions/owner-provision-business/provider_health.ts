@@ -5,8 +5,8 @@
 // Every action runs after index.ts has checked the caller's sign in, two step sign in, platform role and the
 // permission in PROVIDER_HEALTH_PERMISSIONS. Keys never leave the server: they go only in the request to their own
 // service, and an answer keeps only its status number (never the body, which can hold account details).
-//   provider_check     {}                     -> { results: [{ provider, ok, detail, checked_at }] } (stripe, cartesia, elevenlabs, n8n)
-//                      Stripe GET /v1/balance, Cartesia GET /voices?limit=1, ElevenLabs GET /v1/user; 10 s each;
+//   provider_check     {}                     -> { results: [{ provider, ok, detail, checked_at }] } (stripe, cartesia, n8n)
+//                      Stripe GET /v1/balance, Cartesia GET /voices?limit=1; 10 s each (ElevenLabs is gone, D-335);
 //                      each result recorded by zella_record_provider_check. Refused while provider_checks_live is off.
 //                      A service whose key isn't added is reported, not called: { ok: false, detail: "key not added" }.
 //                      n8n itself is checked last, through its own API (n8nStatus, N8N_API_KEY and N8N_API_URL).
@@ -43,11 +43,9 @@ const SERVER_CHECKS: { provider: string; key: string; url: (env: Env) => string;
     headers: (k) => ({ Authorization: `Bearer ${k}` }) },
   { provider: "cartesia", key: "CARTESIA_API_KEY", url: (e) => `${base(e, "CARTESIA_API_BASE", "https://api.cartesia.ai")}/voices?limit=1`,
     headers: (k) => ({ Authorization: `Bearer ${k}`, "cartesia-version": CARTESIA_VERSION }) },   // as voice-sample sends it
-  { provider: "elevenlabs", key: "ELEVENLABS_API_KEY", url: (e) => `${base(e, "ELEVENLABS_API_BASE", "https://api.elevenlabs.io")}/v1/user`,
-    headers: (k) => ({ "xi-api-key": k }) },
 ];
 export const SERVER_CHECKED = SERVER_CHECKS.map((c) => c.provider);
-export const BILL_PROVIDERS = ["supabase", "telnyx", "vapi", "deepgram", "anthropic", "cartesia", "elevenlabs", "stripe", "resend", "n8n",
+export const BILL_PROVIDERS = ["supabase", "telnyx", "vapi", "deepgram", "anthropic", "cartesia", "stripe", "resend", "n8n",
   "google", "microsoft", "google-business", "google-ads", "meta", "shopify"];
 
 type Env = (name: string) => string | undefined;
