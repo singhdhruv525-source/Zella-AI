@@ -30,7 +30,7 @@ import { AUDIENCE_KEYS, CRITICAL, DEFAULT_PROTECTED, LOCKED, TABS, TEST_SOURCES,
 import * as api from "./helpAssistantApi.js";
 import { addLeaveGuard, confirmLeave } from "../../router";
 import LiveChat from "../supportChat/LiveChat";
-import { helpTabOf } from "./helpAssistantNav.js";
+import { helpTabOf, routeTabChange } from "./helpAssistantNav.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 
@@ -472,7 +472,12 @@ export default function HelpAssistantPage({ initialTab, initialArticle = undefin
   const [opened, setOpened] = useState(false);          // the editor was opened from the list (not directly)
   const [counts, setCounts] = useState(null);
   const onCounts = useCallback((c) => setCounts(c), []);
-  useEffect(() => { if (sub !== undefined) setTab(helpTabOf(sub)); }, [sub]);
+  const lastSub = useRef(sub);
+  useEffect(() => {
+    const next = routeTabChange(lastSub.current, sub);
+    lastSub.current = sub;
+    if (next) setTab(next);
+  }, [sub]);
   useEffect(() => { if (openChat?.id || openChat?.list) setTab("chat"); }, [openChat?.key, openChat?.id, openChat?.list]);
   const waiting = counts?.waiting ?? 0;
   const pick = (key) => {

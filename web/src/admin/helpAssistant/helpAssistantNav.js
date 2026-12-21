@@ -11,6 +11,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // The tab a /help-assistant/<sub> address opens; anything unknown opens Live chat.
 export const helpTabOf = (sub) => (KEYS.includes(sub) ? sub : "chat");
 
+// The tab to show when the address's tab changes (CodeAnt 5005962440 on #931), or null when it didn't. The bare route
+// comes as null or undefined (the dashboard turns null into undefined); both mean Live chat, never "keep the old tab".
+export const routeTabChange = (prev, sub) => ((prev ?? null) === (sub ?? null) ? null : helpTabOf(sub ?? null));
+
 // The address of one chat on Live chat, or of Live chat's list (an id that isn't a chat's opens the list).
 export const chatPath = (id) => (id && UUID_RE.test(id) ? `/help-assistant/chat/${id}` : "/help-assistant/chat");
 
