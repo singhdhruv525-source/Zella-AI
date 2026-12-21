@@ -15,7 +15,7 @@ set local lock_timeout = '2s';
 do $$
 declare s text; v text; a record;
   made constant jsonb := '{
-    "public.zella_plan_evaluate_internal(jsonb)": ["1229601b108cc3cbae68fa522407e6ad", "8374ce32766ae16d1f6f23f7edf5b098"],
+    "public.zella_plan_evaluate_internal(jsonb)": ["6ef5d2c8affbaf5f5cb1afba956a4891", "d31217fb126732245ae40889bf38f6cb"],
     "public.zella_plan_catalog_differences(business_plans)": ["088d1e84cd1b24d3a4c129be295214ba", "4f25b6c88681b37238fbc97c7e854449"]
   }';
 begin
