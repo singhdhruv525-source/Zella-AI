@@ -1,0 +1,5 @@
+# The admin Businesses list lists a self signup only once it is approved, and says where each business came from
+# (D-348, ARCHITECTURE §10.21.16): Businesses, Signups holds everyone still signing up. Replaces the list function
+# applied 9 Dec 2026 (archived, restored exactly by its rollback). Needs businesses.origin and signup_applications.
+sql: sql/zella_admin_businesses_signups.sql
+after: zella_self_signup

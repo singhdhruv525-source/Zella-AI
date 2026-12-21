@@ -122,7 +122,7 @@ G=$(as "$SUP" "select public.zella_admin_signup_draft_get('$AP1')")
 r=$(echo "$G" | python3 -c "import json,sys; d=json.load(sys.stdin); s={x['key']:x for x in d['steps']}; print(s['consent']['by'], s['consent']['business_only'], s['business']['by'], s['voice']['by'], s['payment']['business_only'], d['business']['phone_masked'])")
 [ "$r" = "business True business None True •••0123" ] && ok "a draft: each step done and by whom; business-only steps; the phone masked" || bad "get: $r"
 echo "$G" | grep -qE "5125550123|5550123" && bad "the full phone number in the draft" || ok "no full phone number in the draft"
-r=$(as "$SUP" "select public.zella_admin_signup_draft_get('$AP7')"); [ "$r" = "NOT_FOUND" ] && ok "a signup sent for review is not a draft" || bad "submitted get: $r"
+r=$(as "$SUP" "select (x ->> 'can_edit') || '|' || (x -> 'row' ->> 'bucket') from public.zella_admin_signup_draft_get('$AP7') x"); [ "$r" = "false|waiting" ] && ok "a signup sent for review opens too, read only (its Signup tab)" || bad "submitted get: $r"
 
 # --- the contact details, on request
 r=$(as "$SUP" "select (x ->> 'email') || '|' || (x ->> 'phone') from public.zella_admin_signup_draft_contact('$AP1') x"); [ "$r" = "alex@examplepipe.test|+15125550123" ] && ok "contact details shown on request" || bad "contact: $r"
@@ -227,6 +227,50 @@ as "$A4" "select public.zella_signup_teach_save('hours', '{\"items\": [\"Tue\"]}
 r=$(q "select active_at > now() - interval '1 minute' from public.signup_applications where id = '$AP4'"); [ "$r" = "t" ] && ok "a business change starts the 30 days again" || bad "reset by business: $r"
 r=$(q "select x -> 'rows' -> 0 ->> 'removal_at' is not null from public.zella_admin_signup_drafts('all', 'fourth') x" 2>/dev/null)
 r=$(as "$SUP" "select (x -> 'rows' -> 0 ->> 'removal_at')::timestamptz > now() + interval '29 days' from public.zella_admin_signup_drafts('all', 'fourth') x"); [ "$r" = "t" ] && ok "the list shows when an unpaid draft would be removed" || bad "removal_at: $r"
+
+# --- Businesses, Signups: one list of everyone who started, in every state (D-348 layout, owner 21 Dec 2026)
+A10=${U}b0; A11=${U}b1; A12=${U}b2; A13=${U}b3; A14=${U}b4; B10=${BB}c0; B11=${BB}c1; B12=${BB}c2; B13=${BB}c3; B14=${BB}c4
+q "insert into auth.users (id, email, invited_at) values ('$A10','tenth@approvedpipe.test',now()), ('$A11','eleventh@livepipe.test',now()),
+     ('$A12','twelfth@declinedpipe.test',now()), ('$A13','thirteenth@changespipe.test',now()), ('$A14','fourteenth@refundedpipe.test',now());
+   insert into public.businesses (id, name, industry_id, onboarding_status, is_active, timezone, origin, phone)
+     select b, n, '$IND', 'started', false, 'America/Chicago', 'self_signup', '+15125550199'
+       from (values ('$B10'::uuid, 'Tenth Approved Pipe'), ('$B11', 'Eleventh Live Pipe'), ('$B12', 'Twelfth Declined Pipe'),
+                    ('$B13', 'Thirteenth Changes Pipe'), ('$B14', 'Fourteenth Refunded Pipe')) v(b, n);
+   insert into public.signup_applications (user_id, business_id, status, business_key, submitted_at, decided_at, decided_by, decision, decision_source) values
+     ('$A10', '$B10', 'approved', gen_random_uuid(), now() - interval '2 hours', now() - interval '1 hour', '$OWNER', 'approved', 'person'),
+     ('$A11', '$B11', 'live', gen_random_uuid(), now() - interval '3 days', now() - interval '3 days', null, 'approved', 'auto'),
+     ('$A12', '$B12', 'declined', gen_random_uuid(), now() - interval '2 days', now() - interval '2 days', '$OWNER', 'declined', 'person'),
+     ('$A13', '$B13', 'changes_requested', gen_random_uuid(), now() - interval '1 day', now() - interval '20 hours', '$OWNER', 'changes_requested', 'person'),
+     ('$A14', '$B14', 'refunded', gen_random_uuid(), now() - interval '5 days', now() - interval '5 days', '$OWNER', 'declined', 'person');
+   update public.businesses set onboarding_status = 'active', is_active = true where id = '$B11'" > /dev/null || bad "signups fixtures"
+r=$(as "$A1" "select public.zella_admin_signups()"); [ "$r" = "NOT_ALLOWED" ] && ok "Signups: a business person can't read it" || bad "signups person: $r"
+r=$(anon "select public.zella_admin_signups()"); [[ "$r" == *"permission denied"* ]] && ok "Signups: signed out can't read it" || bad "signups anon: $r"
+r=$(as "$BILL" "select x ->> 'status' from public.zella_admin_signups() x"); [ "$r" = "all" ] && ok "Signups: businesses.view reads it (it is part of Businesses)" || bad "signups bill: $r"
+r=$(as "$SUP" "select public.zella_admin_signups('everything')"); [ "$r" = "INVALID_INPUT" ] && ok "Signups: an unknown status is refused" || bad "signups filter: $r"
+S=$(as "$SUP" "select public.zella_admin_signups('all', null, 100)")
+WANT=$(q "select jsonb_build_object('progress', count(*) filter (where status in ('started','consented','business_saved','teach_saved','receptionist_saved','plan_chosen','reviewed','held','hold_released','paid','checklist_done')),
+            'waiting', count(*) filter (where status = 'submitted'), 'changes', count(*) filter (where status = 'changes_requested'),
+            'approved', count(*) filter (where status in ('approved','live')), 'declined', count(*) filter (where status in ('declined','refunded')),
+            'removed', count(*) filter (where status = 'abandoned'), 'all', count(*)) from public.signup_applications")
+r=$(python3 -c "import json,sys; a=json.loads(sys.argv[1])['counts']; b=json.loads(sys.argv[2]); print(a==b, a)" "$S" "$WANT")
+[[ "$r" == True* ]] && ok "Signups: a count for every status tab, and All" || bad "signups counts: $r"
+r=$(echo "$S" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['rows']), d['rows'][0]['bucket'], d['rows'][0]['business_name'])")
+[ "$r" = "$(q "select count(*) from public.signup_applications") waiting Seventh Pipe Co" ] && ok "Signups: All lists everyone, waiting for review first" || bad "signups all: $r"
+echo "$S" | grep -qE "0123|0199|5550|512555" && bad "Signups: a phone number in the list" || ok "Signups: no phone number anywhere in the list"
+echo "$S" | grep -q "tenth@approvedpipe.test" && bad "Signups: a full email in the list" || ok "Signups: emails masked"
+r=$(echo "$S" | python3 -c "import json,sys; d=json.load(sys.stdin); r={x['business_name']:x for x in d['rows']}; a=r['Tenth Approved Pipe']; l=r['Eleventh Live Pipe']; print(a['bucket'], a['business_id'], a['stage'], a['decided_by_name'] is not None, l['stage'], l['automatic'], r['Thirteenth Changes Pipe']['bucket'], r['Fourteenth Refunded Pipe']['bucket'])")
+[ "$r" = "approved $B10 setting_up True live True changes declined" ] && ok "Signups: approved rows link to the business with its stage (setting up, live), who approved or automatically" || bad "signups approved rows: $r"
+r=$(as "$SUP" "select string_agg(e ->> 'business_name', ',' order by e ->> 'business_name') from public.zella_admin_signups('approved') x, jsonb_array_elements(x -> 'rows') e"); [ "$r" = "Eleventh Live Pipe,Tenth Approved Pipe" ] && ok "Signups: the Approved tab (approved and live)" || bad "approved tab: $r"
+r=$(as "$SUP" "select string_agg(e ->> 'business_name', ',' order by e ->> 'business_name') from public.zella_admin_signups('declined') x, jsonb_array_elements(x -> 'rows') e"); [ "$r" = "Fourteenth Refunded Pipe,Twelfth Declined Pipe" ] && ok "Signups: the Declined tab (declined and refunded)" || bad "declined tab: $r"
+r=$(as "$SUP" "select string_agg((e ->> 'bucket') || ':' || coalesce(e ->> 'removed_reason', 'none'), ',') from public.zella_admin_signups('removed') x, jsonb_array_elements(x -> 'rows') e")
+[[ "$r" =~ ^(removed:(duplicate|inactive),?)+$ ]] && ok "Signups: the Removed tab, each with its reason" || bad "removed tab: $r"
+r=$(as "$SUP" "select jsonb_array_length(x -> 'rows') || ':' || (x -> 'rows' -> 0 ->> 'business_name') from public.zella_admin_signups('changes') x"); [ "$r" = "1:Thirteenth Changes Pipe" ] && ok "Signups: the Changes asked tab" || bad "changes tab: $r"
+r=$(as "$SUP" "select string_agg(e ->> 'bucket', ',') from public.zella_admin_signups('progress') x, jsonb_array_elements(x -> 'rows') e"); [[ "$r" =~ ^(progress,?)+$ ]] && ok "Signups: the In progress tab holds drafts only" || bad "progress tab: $r"
+r=$(as "$SUP" "select x -> 'rows' -> 0 ->> 'business_name' from public.zella_admin_signups('all', 'tenth@approved') x"); [ "$r" = "Tenth Approved Pipe" ] && ok "Signups: search by email" || bad "search email: $r"
+r=$(as "$SUP" "select x -> 'rows' -> 0 ->> 'business_name' from public.zella_admin_signups('all', 'eleventh live') x"); [ "$r" = "Eleventh Live Pipe" ] && ok "Signups: search by business name" || bad "search name: $r"
+r=$(as "$SUP" "select jsonb_array_length(x -> 'rows') from public.zella_admin_signups('all', '%') x"); [ "$r" = "$(q "select count(*) from public.signup_applications")" ] && ok "Signups: a wildcard in the search is plain text" || bad "search wildcard: $r"
+r=$(as "$SUP" "select jsonb_array_length(x -> 'rows') || ':' || (x ->> 'more') || ':' || (x -> 'rows' -> 0 ->> 'id' <> (select y -> 'rows' -> 0 ->> 'id' from public.zella_admin_signups('all', null, 3, 0) y)) from public.zella_admin_signups('all', null, 3, 3) x"); [ "$r" = "3:true:true" ] && ok "Signups: pages of 3 (the second page starts after the first)" || bad "signups page: $r"
+r=$(as "$SUP" "select public.zella_admin_signups('all', repeat('x', 81))"); [ "$r" = "INVALID_INPUT" ] && ok "Signups: a search longer than 80 is refused" || bad "long search: $r"
 
 # --- the rollback waits for unconfirmed team steps
 r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_IN_USE" ] && ok "rollback refused while team steps are unconfirmed" || bad "rollback in use: $r"

@@ -53,9 +53,9 @@ declare d text; f record;
     "public.zella_signup_draft_activity_trg()": "d9c4085f2fb49322fedac1f2c9dd09d5",
     "public.zella_signup_draft_step(public.signup_applications)": "a8fc8cebc3f60d0eac334232826c3fd7",
     "public.zella_signup_is_draft(public.signup_applications)": "dc73a8249bf9b50f4c88100bc51ea58b",
-    "public.zella_admin_signup_draft_row(public.signup_applications)": "c95734acb7221a39dc983b043a97d642",
+    "public.zella_admin_signup_draft_row(public.signup_applications)": "a508afe7f00630f04a301a77df1db599",
     "public.zella_admin_signup_drafts(text,text,integer)": "32564cd55f7e68133ae85a194e694166",
-    "public.zella_admin_signup_draft_get(uuid)": "2f22829277a45618c8a620b6679851a7",
+    "public.zella_admin_signup_draft_get(uuid)": "2b80321e68fa117f22fdeef9fe084699",
     "public.zella_admin_signup_draft_contact(uuid)": "abc539581480e339a662c73364064bb9",
     "public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)": "5dd64125d4490d1f7ac6c4546c27ebf0",
     "public.zella_admin_signup_draft_finish_link(uuid)": "4251dd2f70cc94d65edff0fe7004ec9a",
@@ -64,7 +64,9 @@ declare d text; f record;
     "public.zella_signup_draft_notice(uuid,text)": "8163283a08408e56bc5e7ae15615e421",
     "public.zella_signup_draft_sweep()": "b6ed7c527ceedc709d04b15c7d322a83",
     "public.zella_signup_draft_marks()": "7e2ba99e4cfd5ad58c7468125e3fc712",
-    "public.zella_signup_draft_confirm(text)": "d5f5f342fa41d70c989616a1bf1099a6"
+    "public.zella_signup_draft_confirm(text)": "d5f5f342fa41d70c989616a1bf1099a6",
+    "public.zella_signup_bucket(public.signup_applications)": "bcec524c560481f12ff34d939c28310e",
+    "public.zella_admin_signups(text,text,integer,integer)": "cb93b588f698006dc263a9b9aa824333"
   }';
 begin
   foreach d in array array['public.zella_signup_gate(text,integer)', 'public.zella_signup_business_save(jsonb,uuid)',
@@ -158,11 +160,25 @@ language sql stable set search_path = public as $$
              when 'reviewed' then 'payment' when 'hold_released' then 'payment' else 'setup' end k) x
 $$;
 
+-- the status tab a signup is under in Businesses, Signups (D-348 layout, owner 21 Dec 2026)
+create or replace function public.zella_signup_bucket(a public.signup_applications) returns text
+language sql stable set search_path = public as $$
+  select case when public.zella_signup_is_draft(a) then 'progress' when a.status = 'submitted' then 'waiting'
+              when a.status = 'changes_requested' then 'changes' when a.status in ('approved', 'live') then 'approved'
+              when a.status in ('declined', 'refunded') then 'declined' when a.status = 'abandoned' then 'removed' else 'progress' end
+$$;
+
 -- 4. one row of the Drafts list: never a phone number; the email masked
 create or replace function public.zella_admin_signup_draft_row(a public.signup_applications) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('id', a.id, 'business_name', b.name, 'industry', i.name, 'status', a.status,
+    'bucket', public.zella_signup_bucket(a), 'business_id', a.business_id,
     'email_masked', public.zella_signup_mask_email(u.email),
+    'submitted_at', a.submitted_at, 'decided_at', a.decided_at, 'automatic', a.decision_source = 'auto',
+    'decided_by_name', case when a.decided_by is not null then public.zella_support_admin_name(a.decided_by) end,
+    -- an approved signup is a business now (in All businesses): its stage there
+    'stage', case when a.status in ('approved', 'live') then case when b.onboarding_status = 'active' then 'live' else 'setting_up' end end,
+    'removed_at', a.removed_at, 'removed_reason', a.removed_reason,
     'step', public.zella_signup_draft_step(a), 'last_active_at', a.active_at, 'last_edit_by', a.last_edit_by,
     'started_at', a.started_at,
     'plan', jsonb_build_object('tier', a.draft #>> '{plan,tier}', 'interval', a.draft #>> '{plan,interval}'),
@@ -225,6 +241,48 @@ begin
                   where public.zella_signup_is_draft(a)) s));
 end $$;
 
+-- 5b. Businesses, Signups (D-348 layout, owner 21 Dec 2026): one list of everyone who started signing up, in every state.
+-- p_status: all | progress | waiting | changes | approved | declined | removed. Search by business name or email (the
+-- email is matched, never shown: it is masked in the row). Waiting for review first (strong risk first, then the oldest),
+-- then the most recently active or decided. businesses.view, like All businesses; no phone numbers.
+create or replace function public.zella_admin_signups(p_status text default 'all', p_search text default null, p_limit integer default 50, p_offset integer default 0)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare v_limit int := greatest(1, least(coalesce(p_limit, 50), 100)); v_offset int := greatest(0, least(coalesce(p_offset, 0), 10000));
+        v_q text := nullif(btrim(coalesce(p_search, '')), ''); v_status text := coalesce(p_status, 'all'); v_rows jsonb; n int;
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('businesses.view'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if v_status not in ('all', 'progress', 'waiting', 'changes', 'approved', 'declined', 'removed') or length(coalesce(v_q, '')) > 80 then
+    raise exception 'INVALID_INPUT';
+  end if;
+  v_q := replace(replace(replace(v_q, '\', ''), '%', ''), '_', '');
+  with s as (
+    select a, public.zella_signup_bucket(a) as bucket
+      from public.signup_applications a
+      left join public.businesses b on b.id = a.business_id
+      left join auth.users u on u.id = a.user_id
+     where (v_q is null or v_q = '' or b.name ilike '%' || v_q || '%' or u.email ilike '%' || v_q || '%')
+  ), f as (
+    select s.a, s.bucket,
+           case when s.bucket = 'waiting' then 0 else 1 end o1,
+           case when s.bucket = 'waiting' and coalesce(((s.a).risk_flags ->> 'strong')::boolean, false) then 0 else 1 end o2,
+           case when s.bucket = 'waiting' then (s.a).submitted_at end o3,
+           coalesce((s.a).decided_at, (s.a).active_at) o4
+      from s where v_status = 'all' or s.bucket = v_status
+  )
+  select coalesce(jsonb_agg(public.zella_admin_signup_draft_row(x.a) order by x.o1, x.o2, x.o3 asc nulls last, x.o4 desc, (x.a).id), '[]'::jsonb), count(*)
+    into v_rows, n
+    from (select * from f order by o1, o2, o3 asc nulls last, o4 desc, (f.a).id offset v_offset limit v_limit + 1) x;
+  if n > v_limit then
+    v_rows := v_rows - v_limit;
+  end if;
+  return jsonb_build_object('status', v_status, 'rows', v_rows, 'more', n > v_limit, 'offset', v_offset,
+    'can_edit', coalesce(public.zella_admin_can('support.manage'), false),
+    'counts', (select jsonb_build_object('progress', count(*) filter (where k = 'progress'), 'waiting', count(*) filter (where k = 'waiting'),
+                 'changes', count(*) filter (where k = 'changes'), 'approved', count(*) filter (where k = 'approved'),
+                 'declined', count(*) filter (where k = 'declined'), 'removed', count(*) filter (where k = 'removed'), 'all', count(*))
+                 from (select public.zella_signup_bucket(a) k from public.signup_applications a) c));
+end $$;
+
 -- 6. one draft: its steps (done, and by whom), the content to edit, the Help chat and the activity log
 create or replace function public.zella_admin_signup_draft_get(p_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -233,7 +291,8 @@ declare a public.signup_applications; b public.businesses; v_steps jsonb := '[]'
 begin
   if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   select * into a from public.signup_applications where id = p_id;
-  if a.id is null or not public.zella_signup_is_draft(a) then raise exception 'NOT_FOUND'; end if;
+  -- any signup opens (Businesses, Signups: its Signup tab); only a draft is edited by the team (can_edit)
+  if a.id is null then raise exception 'NOT_FOUND'; end if;
   select * into b from public.businesses where id = a.business_id;
   v_hold := public.zella_signup_hold_state(a);
   select d.status into v_id_status from public.business_verification_documents d
@@ -292,7 +351,7 @@ begin
          order by l.created_at desc limit 50) t),
     'finish_link_sent_at', a.finish_link_sent_at,
     'email_live', coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'email_live'), false),
-    'can_edit', true);
+    'can_edit', public.zella_signup_is_draft(a));
 end $$;
 
 -- 7. the contact details, shown only on request and audited (the list and the draft never show them)
@@ -551,11 +610,12 @@ declare f text;
 begin
   foreach f in array array['zella_signup_draft_activity_trg()', 'zella_signup_draft_step(public.signup_applications)',
       'zella_signup_is_draft(public.signup_applications)', 'zella_admin_signup_draft_row(public.signup_applications)',
+      'zella_signup_bucket(public.signup_applications)',
       'zella_signup_draft_purge(uuid,text,uuid)', 'zella_signup_draft_notice(uuid,text)', 'zella_signup_draft_sweep()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
-  foreach f in array array['zella_admin_signup_drafts(text,text,integer)', 'zella_admin_signup_draft_get(uuid)',
+  foreach f in array array['zella_admin_signup_drafts(text,text,integer)', 'zella_admin_signups(text,text,integer,integer)', 'zella_admin_signup_draft_get(uuid)',
       'zella_admin_signup_draft_contact(uuid)', 'zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)',
       'zella_admin_signup_draft_finish_link(uuid)', 'zella_admin_signup_draft_remove(uuid,text,timestamp with time zone)',
       'zella_signup_draft_marks()', 'zella_signup_draft_confirm(text)'] loop
@@ -571,9 +631,9 @@ declare f record;
     "public.zella_signup_draft_activity_trg()": "d9c4085f2fb49322fedac1f2c9dd09d5",
     "public.zella_signup_draft_step(public.signup_applications)": "a8fc8cebc3f60d0eac334232826c3fd7",
     "public.zella_signup_is_draft(public.signup_applications)": "dc73a8249bf9b50f4c88100bc51ea58b",
-    "public.zella_admin_signup_draft_row(public.signup_applications)": "c95734acb7221a39dc983b043a97d642",
+    "public.zella_admin_signup_draft_row(public.signup_applications)": "a508afe7f00630f04a301a77df1db599",
     "public.zella_admin_signup_drafts(text,text,integer)": "32564cd55f7e68133ae85a194e694166",
-    "public.zella_admin_signup_draft_get(uuid)": "2f22829277a45618c8a620b6679851a7",
+    "public.zella_admin_signup_draft_get(uuid)": "2b80321e68fa117f22fdeef9fe084699",
     "public.zella_admin_signup_draft_contact(uuid)": "abc539581480e339a662c73364064bb9",
     "public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)": "5dd64125d4490d1f7ac6c4546c27ebf0",
     "public.zella_admin_signup_draft_finish_link(uuid)": "4251dd2f70cc94d65edff0fe7004ec9a",
@@ -582,7 +642,9 @@ declare f record;
     "public.zella_signup_draft_notice(uuid,text)": "8163283a08408e56bc5e7ae15615e421",
     "public.zella_signup_draft_sweep()": "b6ed7c527ceedc709d04b15c7d322a83",
     "public.zella_signup_draft_marks()": "7e2ba99e4cfd5ad58c7468125e3fc712",
-    "public.zella_signup_draft_confirm(text)": "d5f5f342fa41d70c989616a1bf1099a6"
+    "public.zella_signup_draft_confirm(text)": "d5f5f342fa41d70c989616a1bf1099a6",
+    "public.zella_signup_bucket(public.signup_applications)": "bcec524c560481f12ff34d939c28310e",
+    "public.zella_admin_signups(text,text,integer,integer)": "cb93b588f698006dc263a9b9aa824333"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop

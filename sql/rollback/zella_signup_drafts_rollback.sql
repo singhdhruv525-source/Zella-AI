@@ -21,9 +21,9 @@ declare f record;
     "public.zella_signup_draft_activity_trg()": "d9c4085f2fb49322fedac1f2c9dd09d5",
     "public.zella_signup_draft_step(public.signup_applications)": "a8fc8cebc3f60d0eac334232826c3fd7",
     "public.zella_signup_is_draft(public.signup_applications)": "dc73a8249bf9b50f4c88100bc51ea58b",
-    "public.zella_admin_signup_draft_row(public.signup_applications)": "c95734acb7221a39dc983b043a97d642",
+    "public.zella_admin_signup_draft_row(public.signup_applications)": "a508afe7f00630f04a301a77df1db599",
     "public.zella_admin_signup_drafts(text,text,integer)": "32564cd55f7e68133ae85a194e694166",
-    "public.zella_admin_signup_draft_get(uuid)": "2f22829277a45618c8a620b6679851a7",
+    "public.zella_admin_signup_draft_get(uuid)": "2b80321e68fa117f22fdeef9fe084699",
     "public.zella_admin_signup_draft_contact(uuid)": "abc539581480e339a662c73364064bb9",
     "public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone)": "5dd64125d4490d1f7ac6c4546c27ebf0",
     "public.zella_admin_signup_draft_finish_link(uuid)": "4251dd2f70cc94d65edff0fe7004ec9a",
@@ -32,7 +32,9 @@ declare f record;
     "public.zella_signup_draft_notice(uuid,text)": "8163283a08408e56bc5e7ae15615e421",
     "public.zella_signup_draft_sweep()": "b6ed7c527ceedc709d04b15c7d322a83",
     "public.zella_signup_draft_marks()": "7e2ba99e4cfd5ad58c7468125e3fc712",
-    "public.zella_signup_draft_confirm(text)": "d5f5f342fa41d70c989616a1bf1099a6"
+    "public.zella_signup_draft_confirm(text)": "d5f5f342fa41d70c989616a1bf1099a6",
+    "public.zella_signup_bucket(public.signup_applications)": "bcec524c560481f12ff34d939c28310e",
+    "public.zella_admin_signups(text,text,integer,integer)": "cb93b588f698006dc263a9b9aa824333"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop
@@ -65,8 +67,10 @@ drop function if exists public.zella_signup_draft_notice(uuid,text);
 drop function if exists public.zella_admin_signup_draft_save(uuid,text,jsonb,timestamp with time zone);
 drop function if exists public.zella_admin_signup_draft_contact(uuid);
 drop function if exists public.zella_admin_signup_draft_get(uuid);
+drop function if exists public.zella_admin_signups(text,text,integer,integer);
 drop function if exists public.zella_admin_signup_drafts(text,text,integer);
 drop function if exists public.zella_admin_signup_draft_row(public.signup_applications);
+drop function if exists public.zella_signup_bucket(public.signup_applications);
 drop function if exists public.zella_signup_draft_step(public.signup_applications);
 drop function if exists public.zella_signup_is_draft(public.signup_applications);
 drop function if exists public.zella_signup_draft_activity_trg();
