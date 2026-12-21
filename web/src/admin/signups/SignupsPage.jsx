@@ -30,8 +30,8 @@ import { SignupPage } from "./SignupPage.jsx";
 export const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const PAGE = 25;
 
-export default function SignupsPage({ itemId, tab, onOpenBusiness }) {
-  if (itemId) return <SignupPage key={itemId} id={itemId} tab={tab} onOpenBusiness={onOpenBusiness} />;
+export default function SignupsPage({ itemId, tab, onOpenBusiness, onCrumb }) {
+  if (itemId) return <SignupPage key={itemId} id={itemId} tab={tab} onOpenBusiness={onOpenBusiness} onCrumb={onCrumb} />;
   return <SignupsList onOpenBusiness={onOpenBusiness} />;
 }
 
@@ -100,9 +100,12 @@ function SignupsList({ onOpenBusiness }) {
               ))}
             </div>
           </nav>
-          <NativeSelect value={status} onChange={(e) => pick(e.target.value)} aria-label="Show" className="tw:md:hidden">
-            {STATUS_TABS.map((t) => <NativeSelectOption key={t.key} value={t.key}>{t.label}{typeof counts[t.key] === "number" ? ` (${counts[t.key]})` : ""}</NativeSelectOption>)}
-          </NativeSelect>
+          {/* the phone picker: hidden as a whole on wider screens (hiding only the select left the kit's arrow showing) */}
+          <div className="tw:md:hidden" data-slot="signups-status-picker">
+            <NativeSelect value={status} onChange={(e) => pick(e.target.value)} aria-label="Show">
+              {STATUS_TABS.map((t) => <NativeSelectOption key={t.key} value={t.key}>{t.label}{typeof counts[t.key] === "number" ? ` (${counts[t.key]})` : ""}</NativeSelectOption>)}
+            </NativeSelect>
+          </div>
           <Card className="zv tw:gap-0 tw:overflow-clip tw:py-0 tw:shadow-[var(--zella-shadow-md)]">
             <CardHeader className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:px-5 tw:py-4">
               <div className="tw:flex tw:min-w-0 tw:flex-[1_1_200px] tw:flex-col tw:gap-1">

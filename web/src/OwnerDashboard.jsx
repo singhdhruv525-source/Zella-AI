@@ -1,5 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { AppearanceSaveNotice } from "./AppearanceSaveNotice";
 import { ErrorBoundary, Icon, loadBusinessFonts } from "./BusinessUI";
 import { DockToggle } from "./navigation/DockToggle";
@@ -9,7 +9,7 @@ import OwnerOverview from "./OwnerOverview";
 import BusinessDetails from "./BusinessDetails";
 import { DEFAULT_TAB, detailTabOf, movedTabPath } from "./business/tabs";
 import { setupPath, wizardStepFromPath } from "./wizardProgress";
-import { SECTION_GROUPS, sectionLinks, sectionOf, subNavOf, visibleSections } from "./navigation/adminSections";
+import { SECTION_GROUPS, crumbsOf, sectionLinks, sectionOf, subNavOf, visibleSections } from "./navigation/adminSections";
 import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
 import IndustriesPage from "./admin/industries/IndustriesPage";
@@ -175,6 +175,7 @@ export default function OwnerDashboard({ onSignOut }) {
     ? next.businessId ? setupPath(next.businessId, next.step) : "/businesses/new"
     : detailId ? `/businesses/${detailId}` : pathFor(activePage ?? "Businesses"));
   const [search, setSearch] = useState("");
+  const [signupCrumb, setSignupCrumb] = useState(null);   // one open signup's name, for the breadcrumb
   // The Businesses list (BusinessesPage.jsx): its state lives here so it survives going to another page and back.
   const businessList = useBusinessList({
     active: activePage === "Businesses" && !wizard && !detailId && hasPermission(access, "businesses.view"),
@@ -467,7 +468,7 @@ export default function OwnerDashboard({ onSignOut }) {
     ) : label === "Support" ? <SupportPage onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} startTicket={ticketToStart} />
       : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
-        : label === "Signups" ? <SignupsPage itemId={itemId} tab={sub} onOpenBusiness={setDetailId} />
+        : label === "Signups" ? <SignupsPage itemId={itemId} tab={sub} onOpenBusiness={setDetailId} onCrumb={setSignupCrumb} />
           : label === "Help assistant" ? <HelpAssistantPage {...helpAssistantProps} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
@@ -567,7 +568,9 @@ export default function OwnerDashboard({ onSignOut }) {
               <span>Businesses</span>
               <span>/</span>
               <strong>Create a business</strong>
-            </> : <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>}
+            </> : activePage ? crumbsOf(activePage, { title: currentItem?.title ?? activePage, item: activePage === "Signups" && itemId ? signupCrumb : null })
+              .map((c, i, all) => i === all.length - 1 ? <strong key={i}>{c}</strong> : <Fragment key={i}><span>{c}</span><span>/</span></Fragment>)
+              : <strong>Page not found</strong>}
           </div>
 
           <div className="owner-top-actions">
@@ -686,7 +689,7 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Verification" ? (
             <VerificationDesk onOpenBusiness={setDetailId} />
           ) : activePage === "Signups" ? (
-            <SignupsPage itemId={itemId} tab={sub} onOpenBusiness={setDetailId} />
+            <SignupsPage itemId={itemId} tab={sub} onOpenBusiness={setDetailId} onCrumb={setSignupCrumb} />
           ) : activePage === "Security & abuse" ? (
             <SecurityAbuse permissions={me?.permissions ?? []} onOpenBusiness={setDetailId} />
           ) : activePage === "Audit logs" ? (

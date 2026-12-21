@@ -84,7 +84,7 @@ function Stat({ label, value, note }) {
   );
 }
 
-export function SignupPage({ id, tab, onOpenBusiness }) {
+export function SignupPage({ id, tab, onOpenBusiness, onCrumb }) {
   const current = signupTabOf(tab);
   const [draft, setDraft] = useState(null);
   const [draftError, setDraftError] = useState(null);
@@ -137,6 +137,11 @@ export function SignupPage({ id, tab, onOpenBusiness }) {
   }
   const select = (slug) => { navigate(signupPath(id, slug), { replace: true }); return true; };
   const back = () => navigate("/signups");
+
+  // the breadcrumb's last part: this signup's name once it has loaded (Platform / Businesses / Signups / <name>)
+  const crumbName = draft || review ? ((draft?.row ?? review?.row)?.business_name || "Not named yet") : null;
+  useEffect(() => { onCrumb?.(crumbName); }, [crumbName, onCrumb]);
+  useEffect(() => () => onCrumb?.(null), [onCrumb]);
 
   const zone = viewerZone();
   if (!loaded || (!draft && !review)) {

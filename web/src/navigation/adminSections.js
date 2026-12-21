@@ -51,3 +51,13 @@ export function subNavOf(section) {
   if (!section?.subNav) return [];
   return section.pages.map((page) => ({ page, label: section.subNav[page] ?? page }));
 }
+
+// The admin header's breadcrumb after "Platform" (owner, 21 Dec 2026): a page shown as a sub item under its section
+// (Businesses: Signups, Verification) names its section first, and one open item (a signup's name) comes last.
+//   crumbsOf("Signups", { title, item }) => ["Businesses", "Signups", "<name>"]
+export function crumbsOf(page, { title, item } = {}) {
+  const s = sectionOf(page);
+  const label = title ?? page;
+  const crumbs = s?.subNav && page !== s.pages[0] ? [s.key, label] : [label];
+  return item ? [...crumbs, item] : crumbs;
+}
