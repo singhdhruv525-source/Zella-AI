@@ -350,6 +350,10 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const [clock, setClock] = useState(() => Date.now());
   // the note is for the choose step it sent the owner back to: it goes once they go on to pay again
   useEffect(() => { if (step === "pay") setPriceChanged(null); }, [step]);
+  // CodeAnt on #934: when PRICE_CHANGED sends the owner back to choose, focus moves to the changed-total alert
+  const priceAlert = useRef(null);
+  const priceShown = step === "choose" && priceChanged != null;
+  useEffect(() => { if (priceShown) priceAlert.current?.focus(); }, [priceShown]);
   const retryQuote = useCallback(() => { setQuote((q) => (q ? { ...q, retrying: true } : q)); setQuoteTries((t) => t + 1); }, []);
   const checkoutId = useRef(null);
 
@@ -386,14 +390,18 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const summary = qv.failed ? { ...base, quoteWords: qv.words, quoteFailed: true, quoteRetrying: qv.retrying } : base;
   const { needsQuote } = qv;
   const quoteTier = choice?.tier, quoteInterval = choice?.interval;
+  // CodeAnt on #934 (5006536336): keyed on the fetch key too, so a quote that arrived already expired (or ran out while
+  // the page still needed one) is asked for again; quoteAuto marks that automatic ask, and one more expired answer is a
+  // failure with Try again (renewalModel quoteView), never a loop
+  const quoteFetchKey = qv.fetchKey, quoteAuto = qv.auto;
   useEffect(() => {
     if (!needsQuote || !api?.renewalQuote) return undefined;
     let alive = true;
     const forKey = quoteKey;
-    api.renewalQuote(businessId, quoteTier, quoteInterval).then((q) => { if (alive) setQuote(q ? { for: forKey, quote: q } : { for: forKey, words: "We couldn't get the exact total right now. You weren't charged." }); },
+    api.renewalQuote(businessId, quoteTier, quoteInterval).then((q) => { if (alive) { setClock(Date.now()); setQuote(q ? { for: forKey, quote: q, auto: quoteAuto } : { for: forKey, words: "We couldn't get the exact total right now. You weren't charged." }); } },
       (err) => { if (alive) setQuote({ for: forKey, words: SERVER_WORDS(err) }); });
     return () => { alive = false; };
-  }, [needsQuote, api, businessId, quoteKey, quoteTier, quoteInterval, quoteTries]);
+  }, [needsQuote, quoteFetchKey, quoteAuto, api, businessId, quoteKey, quoteTier, quoteInterval, quoteTries]);
   const consent = summary ? renewalConsent(summary.totalMinor) : null;
 
   // A waiting checkout of an earlier choice is cancelled with Stripe first ("replacing"): asked again a few times, then
@@ -544,7 +552,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
       </div>
 
       {priceChanged === quoteKey && summary?.exact && priceChangedWords(summary.totalMinor) && (
-        <Alert role="alert">
+        <Alert role="alert" ref={priceAlert} tabIndex={-1} className="tw:outline-none tw:focus-visible:ring-2 tw:focus-visible:ring-ring">
           <Icon name="info" size="sm" />
           <AlertTitle>The total changed</AlertTitle>
           <AlertDescription>{priceChangedWords(summary.totalMinor)}</AlertDescription>
@@ -635,8 +643,9 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
           )}
         </div>
 
-        {/* phones and tablets: the long words of a failed exact total, above the bar (the Summary card has them on a computer) */}
-        <div className="tw:lg:hidden">{summary && !summary.exact && summary.quoteFailed && <QuoteNote id="renew-quote-page" summary={summary} onRetry={retryQuote} />}</div>
+        {/* phones and tablets: the long words of a failed exact total, above the bar (the Summary card has them on a computer);
+            Try again is only in the bar, so a phone shows one (CodeAnt on #934) */}
+        <div className="tw:lg:hidden">{summary && !summary.exact && summary.quoteFailed && <QuoteNote id="renew-quote-page" summary={summary} />}</div>
 
         <div className="tw:hidden tw:lg:block">
           {summary

@@ -8,16 +8,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { quoteView } from "../src/billing/renewalModel.js";
+// quoteView also returns fetchKey and auto (CodeAnt on #934, 5006536336); these checks are about the four below
+const core = ({ needsQuote, failed, retrying, words }) => ({ needsQuote, failed, retrying, words });
 
 const PAGE = readFileSync(new URL("../src/billing/RenewPlanPage.jsx", import.meta.url), "utf8");
 
 test("asking again after a failure keeps the failure on screen (retrying), so Try again stays mounted", () => {
   const notExact = { exact: false };
   const k = "apex|monthly";
-  assert.deepEqual(quoteView(notExact, { for: k, words: "No luck" }, k), { needsQuote: false, failed: true, retrying: false, words: "No luck" });
-  assert.deepEqual(quoteView(notExact, { for: k, words: "No luck", retrying: true }, k), { needsQuote: true, failed: true, retrying: true, words: "No luck" });
-  assert.deepEqual(quoteView(notExact, null, k), { needsQuote: true, failed: false, retrying: false, words: null });
-  assert.deepEqual(quoteView({ exact: true }, null, k), { needsQuote: false, failed: false, retrying: false, words: null });
+  assert.deepEqual(core(quoteView(notExact, { for: k, words: "No luck" }, k)), { needsQuote: false, failed: true, retrying: false, words: "No luck" });
+  assert.deepEqual(core(quoteView(notExact, { for: k, words: "No luck", retrying: true }, k)), { needsQuote: true, failed: true, retrying: true, words: "No luck" });
+  assert.deepEqual(core(quoteView(notExact, null, k)), { needsQuote: true, failed: false, retrying: false, words: null });
+  assert.deepEqual(core(quoteView({ exact: true }, null, k)), { needsQuote: false, failed: false, retrying: false, words: null });
 });
 
 test("Try again marks the failure as retrying instead of clearing it, and is disabled (not removed) while asking", () => {

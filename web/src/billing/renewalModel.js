@@ -276,14 +276,26 @@ export const canRenew = (role) => role === "owner";
 // A quote that fails the checks is a failure too (Try again shows), and one past its valid_until is asked for again
 // (CodeAnt on #934 at 5c3164300).
 export const QUOTE_INVALID_WORDS = "We couldn't get the exact total right now. You weren't charged.";
+// CodeAnt on #934 (5006536336): a quote that arrives already past its valid_until, or runs out while the page still
+// needs one, is asked for again: fetchKey changes with the expiry, so the fetch fires again even though needsQuote was
+// already true. Only one automatic ask per expiry (auto): a quote that comes back expired again is a failure with
+// Try again, never a loop and never "Getting" forever. Try again is a person's ask, so the automatic count starts over.
+export const QUOTE_EXPIRED_WORDS = "The exact total ran out before we could show it. You weren't charged.";
 export function quoteView(base, quote, key, now = Date.now()) {
-  if (!base || base.exact) return { needsQuote: false, failed: false, retrying: false, words: null };
-  if (quote?.for === key && quote.words) return { needsQuote: quote.retrying === true, failed: true, retrying: quote.retrying === true, words: quote.words };
+  if (!base || base.exact) return { needsQuote: false, failed: false, retrying: false, words: null, fetchKey: null, auto: 0 };
+  const retrying = quote?.for === key && quote.retrying === true;
+  if (quote?.for === key && quote.words) return { needsQuote: retrying, failed: true, retrying, words: quote.words, fetchKey: retrying ? "retry" : null, auto: 0 };
   if (quote?.for === key && quote.quote) {
     const [tier, interval] = String(key).split("|");
-    if (quoteState(quote.quote, { tier, interval }, now) === "invalid") {
-      return { needsQuote: quote.retrying === true, failed: true, retrying: quote.retrying === true, words: QUOTE_INVALID_WORDS };
+    const state = quoteState(quote.quote, { tier, interval }, now);
+    if (state === "invalid") {
+      return { needsQuote: retrying, failed: true, retrying, words: QUOTE_INVALID_WORDS, fetchKey: retrying ? "retry" : null, auto: 0 };
+    }
+    if (state === "expired") {
+      if (retrying) return { needsQuote: true, failed: true, retrying, words: QUOTE_EXPIRED_WORDS, fetchKey: "retry", auto: 0 };
+      if ((quote.auto ?? 0) >= 1) return { needsQuote: false, failed: true, retrying: false, words: QUOTE_EXPIRED_WORDS, fetchKey: null, auto: 0 };
+      return { needsQuote: true, failed: false, retrying: false, words: null, fetchKey: `expired:${quote.quote.valid_until}`, auto: 1 };
     }
   }
-  return { needsQuote: true, failed: false, retrying: false, words: null };
+  return { needsQuote: true, failed: false, retrying: false, words: null, fetchKey: "first", auto: 0 };
 }
