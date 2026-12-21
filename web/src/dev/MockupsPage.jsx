@@ -14,7 +14,9 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
 //   /dev/mockups/signups-built[?id=<id>]  the built New signups queue and review, for screenshots with faked answers
-//   /dev/mockups/livechat-built[?id=<id>] the built Support page with Live chat (D-341), for screenshots with faked answers
+//   /dev/mockups/livechat-built[?id=<id>] the built Help assistant page on its Live chat tab (D-341, D-349), for screenshots with faked answers
+//   /dev/mockups/supportpage-built           the built Support page, tickets only (D-349)
+//   /dev/mockups/assistant-built[?tab=<tab>&article=<id|new>] the built Help assistant page (D-346), for screenshots with faked answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
 //   /dev/mockups/mod-*, mod-android-*, mod-dark-*  the app's sign-up, modern interface in the Zella Voice colours
 //   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
@@ -51,6 +53,7 @@ import { SuAlmostReady, SuTwoStep, SuAccount, SuBusiness, SuChanges, SuChecklist
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { DraftAdminContinue, DraftAdminList, DraftCustomerFilled } from "./KitSignupDrafts.jsx";
 import { ChatAdminList, ChatAdminOpen, ChatCustomer } from "./KitSupportChat.jsx";
+import HelpAssistantPage from "../admin/helpAssistant/HelpAssistantPage.jsx";
 import SupportPage from "../admin/supportChat/SupportPage";
 import ChatWaitingToast from "../admin/supportChat/ChatWaitingToast";
 import { AssistBehavior, AssistEditor, AssistKnowledge, AssistTest } from "./KitHelpAssistant.jsx";
@@ -398,7 +401,11 @@ function Settings() {
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
 // The built New signups pages in the admin shell, for screenshots with faked server answers: ?id=<id> opens a review
-const LiveChatBuilt = () => { const id = new URLSearchParams(window.location.search).get("id"); return <><SupportPage openChat={id ? { id, key: 1 } : { id: null, key: 0 }} onOpenBusiness={() => {}} onOpenSignup={() => {}} myEmail="owner@example.com" />{new URLSearchParams(window.location.search).get("toast") ? <ChatWaitingToast onJoin={() => {}} /> : null}</>; };
+const AssistantBuilt = () => { const q = new URLSearchParams(window.location.search); const a = q.get("article");
+  return <HelpAssistantPage initialTab={q.get("tab") || "knowledge"} initialArticle={a === "new" ? null : a || undefined} />; };
+// Live chat is a tab of the Help assistant page, its own item below Support (D-349); Support is tickets only
+const LiveChatBuilt = () => { const id = new URLSearchParams(window.location.search).get("id"); return <><HelpAssistantPage initialTab="chat" openChat={id ? { id, key: 1 } : { id: null, key: 0 }} onOpenBusiness={() => {}} onOpenSignup={() => {}} />{new URLSearchParams(window.location.search).get("toast") ? <ChatWaitingToast onJoin={() => {}} /> : null}</>; };
+const SupportPageBuilt = () => <SupportPage onOpenBusiness={() => {}} myEmail="owner@example.com" />;
 const SignupsBuilt = () => <SignupsPage itemId={new URLSearchParams(window.location.search).get("id")} onOpenBusiness={() => {}} />;
 
 // self sign-up: the customer's screens are full pages (no admin shell)
@@ -537,7 +544,9 @@ const PAGES = {
   "chat-drafts-list": { crumbs: ["Platform", "Businesses", "Signups"], body: DraftAdminList, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   ...Object.fromEntries([["", undefined], ["-delete", "delete"], ["-sent", "sent"]].map(([k, v]) => [`chat-drafts-continue${k}`,
     { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <DraftAdminContinue variant={v} />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
-  "livechat-built": { crumbs: ["Platform", "Support"], body: LiveChatBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "assistant-built": { crumbs: ["Platform", "Help assistant"], body: AssistantBuilt, nav: menuToday, current: "Help assistant", footer: <StatusFooter /> },
+  "livechat-built": { crumbs: ["Platform", "Help assistant", "Live chat"], body: LiveChatBuilt, nav: menuToday, current: "Help assistant", footer: <StatusFooter /> },
+  "supportpage-built": { crumbs: ["Platform", "Support"], body: SupportPageBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "signups-built": { crumbs: ["Platform", "New signups"], body: SignupsBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "industries-built": { crumbs: ["Platform", "Industries"], body: IndustriesBuilt, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "modules-built": { crumbs: ["Platform", "Industries", "Modules & features"], body: ModulesKit, nav: menuToday, current: "Industries", footer: <StatusFooter /> },

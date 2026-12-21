@@ -1,0 +1,6 @@
+# The admin dashboard's Help assistant page (D-346, ARCHITECTURE §10.22.12): the model picker limited to the approved
+# models of the text workers' AI settings, and the Test tab's server step (support.manage, audited, never a chat). It
+# replaces two of the Help chat file's settings functions, so it goes after that file. Applying it changes nothing a
+# business sees.
+sql: sql/zella_help_assistant_admin.sql
+after: zella_support_chat

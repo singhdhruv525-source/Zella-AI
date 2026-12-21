@@ -2831,12 +2831,12 @@ Dashboard (Developers, Webhooks): **`payment_intent.amount_capturable_updated`**
   the sweep's day 4, day 5 and deadline actions once each under two workers; a lapsed hold after approval; the
   existing sign-up suites kept green.
 
-### 10.22 The Zella Voice Help chat (owner, 21 Dec 2026, D-341 to D-346; mock-ups approved; built, not applied; the Help assistant page is mock-ups only)
+### 10.22 The Zella Voice Help chat (owner, 21 Dec 2026, D-341 to D-346; mock-ups approved; built, not applied; the Help assistant page built 21 Dec 2026)
 
 A message icon on every self sign-up step opens **Zella Voice Help**: a chat with the **Zella Voice assistant**, an AI
 that answers anything about Zella Voice from a public help library, and is always labeled "Zella Voice assistant (AI)".
 It never advertises that a person can join. The team is offered only when the business asks for a person, and is called
-in at once when the issue is critical; a Zella Voice owner or support person then joins from **Support, Live chat**,
+in at once when the issue is critical; a Zella Voice owner or support person then joins from **Help assistant, Live chat** (its own sidebar item right below Support, D-349),
 with everything about the business beside the chat. The wait shown is "Usually 5 to 10 minutes", at any hour. The whole
 chat is behind `support_chat_live` (off, `NN-3`). Sign-up pages first; the CRM later (the same icon, D-341 point 7).
 The mock-ups are `web/src/dev/KitSupportChat.jsx` (`/dev/mockups/chat-*`).
@@ -2990,8 +2990,12 @@ customers is shown.
   warning in the composer, the closed state with "Was this helpful?" and "Start a new chat". New messages arrive live,
   or by polling every 4 seconds while open (20 seconds while closed). Three failures of the same sign-up request open
   the chat and call the team (`signupApi.js` reports failures).
-- **The team** (`web/src/admin/supportChat/`): Support has two tabs, **Tickets** and **Live chat** (with a "N waiting"
-  badge). Live chat: the filters (Waiting for a person, With the assistant, With our team, Closed, All), search, the
+- **The team** (`web/src/admin/supportChat/`, shown on the Help assistant page): **Live chat** is the first tab of the
+  **Help assistant** page, its own sidebar item right below Support (owner, 21 Dec 2026: "bot should get own page below
+  support", D-349); Support is tickets only again. The tab has a "N waiting" badge. Old Support chat addresses
+  (`/support/chat[/<id>]`, `/support?tab=chat`, `/support?chat=<id>`) open `/help-assistant/chat[/<id>]`
+  (`helpAssistantNav.js`), and the waiting toast's Join chat and Open Live chat open it there; "Create ticket from this
+  chat" opens Support with the new ticket filled in. Live chat: the filters (Waiting for a person, With the assistant, With our team, Closed, All), search, the
   list with the reason chip ("Critical: billing", "Asked for a person"); one chat with Join chat, Leave chat, Close
   chat, a reply box, internal notes, and the business panel. A toast "A business needs our team in chat" with Join chat
   appears anywhere in the admin for people with `support.manage`.
@@ -3020,18 +3024,60 @@ D-346 (the admin dashboard controls knowledge and behavior). Defaults the owner 
 doesn't change anything; one team member at a time; owners and support staff (`support.manage`) join; sign-up pages
 first, the CRM later; the 5 to 10 minute promise at all hours; closed chats kept a year.
 
-#### 10.22.12 The Help assistant page (D-346; database built, screens mock-ups only)
+#### 10.22.12 The Help assistant page (D-346; mock-ups approved 21 Dec 2026; built, not applied)
+
+Operations, **Help assistant** (`/help-assistant[/<tab>]`), its own sidebar item right below Support (owner, 21 Dec
+2026, D-349; no row of links between them any more), for admins with `support.manage` (`web/src/admin/helpAssistant/`).
+Four tabs: **Live chat** first (§10.22.8, `/help-assistant/chat[/<chat id>]`), then the three below:
 
 | Part | Who | Functions |
 |---|---|---|
 | Knowledge: the articles by topic, status and search; New article | `support.manage` | `zella_admin_help_articles` |
-| One article: draft and published side by side, preview, Publish (with a confirm), Archive, versions and Restore | drafts and Restore `support.manage`; Publish and Archive a Zella Voice owner (`zella_platform_is_approver`), else `OWNER_ONLY` | `zella_admin_help_article_get`, `_save`, `_publish`, `_archive`, `_restore` |
-| Behavior: greeting, quick questions (up to 6), wait text, the critical rules per category, the abuse threshold (1 to 10), misses before the team (1 to 5), the model | `support.manage`; the model a Zella Voice owner, from `ai_model_choices` | `zella_admin_assistant_settings`, `_save` (a protected rule or the switch answers `PROTECTED`) |
-| Test: a question against published (or draft) knowledge, the answer and the articles used; one real AI call, labeled so | `support.manage` | not built (mock-up only) |
+| One article: the draft over the published words, a preview, Publish (with a confirm), Archive, versions and Restore into the draft | drafts and Restore `support.manage`; Publish and Archive a Zella Voice owner (`zella_platform_is_approver`), else `OWNER_ONLY` | `zella_admin_help_article_get`, `_save` (a card number or a key is refused in the title as in the words, `BAD_ARTICLE`; replaced by `sql/zella_help_assistant_admin.sql`, CodeAnt on #931), `_publish`, `_archive`, `_restore` |
+| Behavior: greeting, quick questions (up to 6; an empty list is kept empty, and the chat then shows none), wait text, the critical rules per category, the abuse threshold (1 to 10), misses before the team (1 to 5), the model | `support.manage`; the model a Zella Voice owner, from the approved values of the text workers' AI settings | `zella_admin_assistant_settings`, `_save` (a protected rule or the switch answers `PROTECTED`), replaced by `sql/zella_help_assistant_admin.sql` |
+| Test: a question against the published articles, or with the drafts, and a signup step to pretend to be on; the answer, its buttons and the articles used | `support.manage`; rate limited per admin (20 in 10 minutes) | the `support-assistant` function's Test mode, after `zella_admin_assistant_test_begin` |
 
-An article refuses a card number or a key (`BAD_ARTICLE`). Every change is audited (`help_article.*`,
-`support_assistant.setting`). The mock-ups are `/dev/mockups/assist-knowledge`, `assist-editor`, `assist-behavior` and
-`assist-test` (`web/src/dev/KitHelpAssistant.jsx`); the page is built after the owner approves them.
+```mermaid
+sequenceDiagram
+  autonumber
+  actor A as Admin (support.manage)
+  participant P as Help assistant page
+  participant F as support-assistant (Test mode)
+  participant D as Database
+  participant M as AI provider
+  A->>P: Run test (question, knowledge, step)
+  P->>F: POST mode test, the admin's own sign-in
+  F->>D: rate limit per admin (server key)
+  F->>D: zella_admin_assistant_test_begin, as the admin
+  D-->>F: refused NOT_ALLOWED, or the question with card numbers hidden, the model, the articles
+  Note over D: audit row support_assistant.test: source, step, length, no words
+  alt a card number or a billing problem
+    F-->>P: handover, no AI call
+  else no provider key or no model
+    F-->>P: not set up yet, no AI call
+  else
+    F->>M: the rules, the picked articles, the question, no business at all
+    M-->>F: the answer
+    F-->>P: the answer, the articles used
+  end
+```
+
+- **The model picker** (`sql/zella_help_assistant_admin.sql`): only the approved values (`ai_model_choices`) of the
+  text workers' settings (`zella_assistant_model_keys()`: `call_intel_model`, `knowledge_ai_model`, `review_ai_model`,
+  `spam_ai_model`), which call the same provider's Messages API as the assistant. The voice settings (another
+  provider's models, or a provider's name) never reach the picker; before this file the Help chat file listed every
+  value of every AI model setting. The page shows each value as the list holds it; nothing names a model in code.
+- **A test is never a chat:** it reads no business, sign-up or person, stores nothing but its audit row, and goes
+  through the same rules first (a card number or a billing problem never reaches the provider). Each one is a real AI
+  call when the key and the model are set; without them it says "Not set up yet" and calls nothing.
+- An article refuses a card number or a key (`BAD_ARTICLE`, checked on the page and on the server). Every change is
+  audited (`help_article.*`, `support_assistant.setting`, `support_assistant.test`).
+- Switch rows on the Behavior tab are whole-row labels at least 44px high; the switch sits in a 44px target.
+- Proven: `tests/help_assistant_admin/run.sh` (isolated database: apply, rerun, exact rollback, drift and archive
+  refusals, the picker, the test step's permissions, masking, checks, audit and sources); the function's Deno tests
+  with a fake provider; web unit tests (`web/tests/helpAssistant.test.mjs`). Not proven: a real AI call.
+- Mock-ups: `/dev/mockups/assist-*` (`web/src/dev/KitHelpAssistant.jsx`); the built page with faked answers:
+  `/dev/mockups/assistant-built`.
 
 ## 11. Inbound calls and the AI receptionist
 
