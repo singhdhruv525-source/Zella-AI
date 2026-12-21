@@ -422,7 +422,7 @@ const SIGNUP = {
   "su-26-welcome": SuWelcome,
   // the Zella Voice Help chat and signup drafts (owner, 21 Dec 2026), KitSupportChat.jsx and KitSignupDrafts.jsx
   "chat-bubble": () => <ChatCustomer />,
-  ...Object.fromEntries(["open", "answer", "handoff", "card", "closed"].map((k) => [`chat-${k}`, () => <ChatCustomer state={k} />])),
+  ...Object.fromEntries(["open", "answer", "plans", "ask", "critical", "handoff", "card", "closed"].map((k) => [`chat-${k}`, () => <ChatCustomer state={k} />])),
   "chat-customer-filled": DraftCustomerFilled,
   "su-25b-almost-ready": SuAlmostReady, "su-25c-two-step": SuTwoStep,
   "su-notes": SuNotes,
@@ -522,6 +522,8 @@ const PAGES = {
   "chat-admin-alert": { crumbs: ["Platform", "Support"], body: () => <ChatAdminList alert />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "chat-admin-open": { crumbs: ["Platform", "Support", "Live chat"], body: ChatAdminOpen, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "chat-admin-joined": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen joined />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-context-signup": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="signup" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "chat-admin-context-live": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="live" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "chat-drafts-list": { crumbs: ["Platform", "Businesses", "Signups"], body: DraftAdminList, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   ...Object.fromEntries([["", undefined], ["-delete", "delete"], ["-sent", "sent"]].map(([k, v]) => [`chat-drafts-continue${k}`,
     { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <DraftAdminContinue variant={v} />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
