@@ -57,6 +57,12 @@ BEFORE_SNAP=$(q "$SNAP")
 [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "the rollback is exact (functions, tables, policies, grants, settings, cron, archive)" || bad "rollback not exact"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back twice" || bad "second rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "re-apply"
+SEED="$REPO/sql/seed/zella_help_articles_seed.sql"
+"${P[@]}" -f "$SEED" > /dev/null 2>&1 && ok "the help library seed runs" || bad "seed: $("${P[@]}" -f "$SEED" 2>&1 | grep -m1 ERROR)"
+N_ART=$(q "select count(*) from public.help_articles where status = 'published'"); [ "$N_ART" -ge 15 ] && ok "the seed publishes the library ($N_ART articles)" || bad "seed count: $N_ART"
+"${P[@]}" -f "$SEED" > /dev/null 2>&1; [ "$(q "select count(*) from public.help_article_versions")" = "$N_ART" ] && ok "the seed runs twice without changing anything" || bad "seed twice"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "a seeded library still rolls back exactly" || bad "rollback after seed"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$SEED" > /dev/null 2>&1 && ok "applies and seeds again" || bad "re-apply and seed"
 q "create or replace function public.zella_support_reason_words(p text) returns text language sql immutable set search_path = '' as \$\$ select p \$\$" > /dev/null
 r=$("${P[@]}" -f "$F" 2>&1 | pick); [ "$r" = "VERSION_MISMATCH" ] && ok "drift: apply refused" || bad "drift apply: $r"
 r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_DRIFT" ] && ok "drift: rollback refused" || bad "drift rollback: $r"
@@ -211,6 +217,82 @@ r=$(as "$A3" "select public.zella_support_chat_rate('$C3', 'down')"); [ "$r" = "
 r=$(as "$A3" "select public.zella_support_chat_mine() -> 'chat' ->> 'status'"); [ "$r" = "closed" ] && ok "the closed chat still shows for a day, to rate it" || bad "mine closed: $r"
 r=$(as "$A3" "select (public.zella_support_chat_open(null) -> 'chat' ->> 'id') <> '$C3'"); [ "$r" = "t" ] && ok "a new chat after a closed one" || bad "new chat: $r"
 
+# --- abuse (D-345): polite and firm, flagged, paused at the threshold; a threat is always urgent
+q "insert into auth.users (id, email, invited_at) values ('${U}d1', 'rude@abuse.test', now()), ('${U}d2', 'threat@abuse.test', now()), ('${U}d3', 'mixed@abuse.test', now())" > /dev/null
+as "${U}d1" "select public.zella_support_chat_open(null)" > /dev/null; CD1=$(q "select id from public.support_chats where user_id = '${U}d1'")
+r=$(as "${U}d1" "select (x ->> 'answer') || '|' || (x -> 'messages' -> 1 ->> 'body') from public.zella_support_chat_send('you are useless, you idiots', null) x")
+[ "$r" = "false|I want to help, but please keep this respectful. What can I help you with?" ] && ok "abuse: a polite, firm answer; the assistant is not asked" || bad "abuse reply: $r"
+[ "$(q "select flag from public.support_chat_messages where chat_id = '$CD1' and sender_kind = 'customer'")" = "abusive" ] && ok "abuse: the message is flagged and kept" || bad "abuse flag"
+as "${U}d1" "select public.zella_support_chat_send('shut up', null)" > /dev/null
+[ "$(q "select status || ',' || abuse_count from public.support_chats where id = '$CD1'")" = "assistant,2" ] && ok "abuse: still with the assistant below the threshold" || bad "abuse two"
+as "${U}d1" "select public.zella_support_chat_send('screw you', null)" > /dev/null
+[ "$(q "select status || ',' || escalation_reason || ',' || critical from public.support_chats where id = '$CD1'")" = "waiting,abusive_language,false" ] && ok "abuse: the third pauses replies and marks the chat for the team, not critical" || bad "abuse three: $(q "select status || ',' || coalesce(escalation_reason,'') from public.support_chats where id = '$CD1'")"
+[ "$(q "select severity from public.platform_alerts where dedupe_key = '$CD1' and status = 'open'")" = "warning" ] && ok "abuse: a heads up, not urgent" || bad "abuse alert"
+[ "$(q "select count(*) from public.support_chat_messages where chat_id = '$CD1' and body like 'I''m pausing my replies here.%'")" = "1" ] && ok "abuse: the pause is said politely" || bad "abuse pause line"
+as "${U}d2" "select public.zella_support_chat_open(null)" > /dev/null; CD2=$(q "select id from public.support_chats where user_id = '${U}d2'")
+as "${U}d2" "select public.zella_support_chat_send('I know where you live', null)" > /dev/null
+[ "$(q "select escalation_reason || ',' || critical from public.support_chats where id = '$CD2'")" = "critical_threat,true" ] && [ "$(q "select severity from public.platform_alerts where dedupe_key = '$CD2' and status = 'open'")" = "urgent" ] && ok "a threat: the team at once, urgent" || bad "threat"
+[ "$(q "select flag from public.support_chat_messages where chat_id = '$CD2' and sender_kind = 'customer'")" = "threat" ] && ok "a threat is flagged" || bad "threat flag"
+as "${U}d3" "select public.zella_support_chat_open(null)" > /dev/null; CD3=$(q "select id from public.support_chats where user_id = '${U}d3'")
+as "${U}d3" "select public.zella_support_chat_send('you idiots charged me twice', null)" > /dev/null
+[ "$(q "select escalation_reason || ',' || critical || ',' || abuse_count from public.support_chats where id = '$CD3'")" = "critical_billing,true,1" ] && ok "abuse with a billing problem: critical billing, the abuse flagged too" || bad "mixed: $(q "select escalation_reason || ',' || critical || ',' || abuse_count from public.support_chats where id = '$CD3'")"
+q "insert into auth.users (id, email, invited_at) values ('${U}d4', 'model@abuse.test', now())" > /dev/null
+as "${U}d4" "select public.zella_support_chat_open(null)" > /dev/null; CD4=$(q "select id from public.support_chats where user_id = '${U}d4'")
+as "${U}d4" "select public.zella_support_chat_send('you are all clowns', null)" > /dev/null
+TD4=$(srv "select public.zella_support_assistant_claim('${U}d4') ->> 'token'")
+srv "select public.zella_support_assistant_report('$CD4', '$TD4', '{\"kind\": \"abusive\"}')" > /dev/null
+[ "$(q "select flag from public.support_chat_messages where chat_id = '$CD4' and sender_kind = 'customer'")" = "abusive" ] && [ "$(q "select abuse_count from public.support_chats where id = '$CD4'")" = "1" ] && ok "abuse as the model reads it: the same handling" || bad "model abuse"
+
+# --- the assistant's settings, from the admin dashboard (D-346); the protected rules are not settings
+r=$(as "$SUP" "select public.zella_admin_assistant_settings() ->> 'abuse_threshold'"); [ "$r" = "3" ] && ok "settings: the defaults" || bad "settings get: $r"
+r=$(as "$SUP" "select public.zella_admin_assistant_settings_save('{\"greeting\": \"Hello from Zella Voice. Ask me anything.\"}') ->> 'greeting'"); [ "$r" = "Hello from Zella Voice. Ask me anything." ] && ok "settings: support changes the greeting" || bad "greeting: $r"
+q "insert into auth.users (id, email, invited_at) values ('${U}d5', 'greet@settings.test', now())" > /dev/null
+r=$(as "${U}d5" "select public.zella_support_chat_open(null) -> 'messages' -> 0 ->> 'body'"); [ "$r" = "Hello from Zella Voice. Ask me anything." ] && ok "settings: a new chat uses the new greeting" || bad "new greeting: $r"
+r=$(as "$SUP" "select public.zella_admin_assistant_settings_save('{\"ai_label\": false}')"); [ "$r" = "PROTECTED" ] && ok "settings: the AI label can't be turned off" || bad "protected: $r"
+r=$(as "$SUP" "select public.zella_admin_assistant_settings_save('{\"other_business_rule\": false}')"); [ "$r" = "PROTECTED" ] && ok "settings: the no-other-business rule can't be turned off" || bad "protected 2: $r"
+r=$(as "$SUP" "select public.zella_admin_assistant_settings_save('{\"support_chat_live\": true}')"); [ "$r" = "PROTECTED" ] && ok "settings: the live switch is not a setting here (NN-3)" || bad "switch: $r"
+r=$(as "$SUP" "select public.zella_admin_assistant_settings_save('{\"abuse_threshold\": 50}')"); [ "$r" = "BAD_SETTING" ] && ok "settings: values checked" || bad "bad value: $r"
+q "insert into public.ai_model_choices (setting_key, value, reason) values ('review_ai_model', 'model-listed', 'test') on conflict do nothing" > /dev/null
+r=$(as "$SUP" "select public.zella_admin_assistant_settings_save('{\"model\": \"model-listed\"}')"); [ "$r" = "OWNER_ONLY" ] && ok "settings: only a Zella Voice owner picks the model" || bad "model support: $r"
+r=$(as "$OWNER" "select public.zella_admin_assistant_settings_save('{\"model\": \"model-unlisted\"}')"); [ "$r" = "BAD_SETTING" ] && ok "settings: only a model on the platform's list" || bad "model unlisted: $r"
+r=$(as "$OWNER" "select public.zella_admin_assistant_settings_save('{\"model\": \"model-listed\"}') ->> 'model'"); [ "$r" = "model-listed" ] && ok "settings: the owner picks a listed model" || bad "model owner: $r"
+[ "$(q "select count(*) from public.audit_logs where action = 'support_assistant.setting'")" = "2" ] && ok "settings: every change is audited" || bad "settings audit: $(q "select count(*) from public.audit_logs where action = 'support_assistant.setting'")"
+as "$SUP" "select public.zella_admin_assistant_settings_save('{\"critical_rules\": {\"billing\": false}}')" > /dev/null
+q "insert into auth.users (id, email, invited_at) values ('${U}d6', 'toggle@settings.test', now())" > /dev/null
+as "${U}d6" "select public.zella_support_chat_open(null)" > /dev/null
+r=$(as "${U}d6" "select x ->> 'answer' from public.zella_support_chat_send('I was charged twice', null) x"); [ "$r" = "true" ] && ok "settings: billing switched off goes to the assistant" || bad "toggle: $r"
+r=$(as "${U}d6" "select x -> 'chat' ->> 'status' from public.zella_support_chat_send('card 4242 4242 4242 4242', null) x"); [ "$r" = "waiting" ] && ok "settings: card numbers stay protected" || bad "card protected: $r"
+as "$SUP" "select public.zella_admin_assistant_settings_save('{\"critical_rules\": {\"billing\": true}}')" > /dev/null
+q "update public.platform_settings set value = '\"model-test\"' where key = 'support_chat_ai_model'" > /dev/null
+
+# --- the help library, from the admin dashboard (D-346)
+ART=$(as "$SUP" "select x -> 'article' ->> 'id' from public.zella_admin_help_article_save(null, 'gift-cards', 'billing', 'everyone', 'Gift cards', 'Zella Voice does not sell gift cards.', 'Owner, test') x")
+[ -n "$ART" ] && [ "$(q "select status || ',' || (title is null) from public.help_articles where id = '$ART'")" = "draft,true" ] && ok "library: support writes a draft" || bad "draft: $ART"
+q "insert into auth.users (id, email, invited_at) values ('${U}d7', 'library@help.test', now())" > /dev/null
+as "${U}d7" "select public.zella_support_chat_open(null)" > /dev/null; as "${U}d7" "select public.zella_support_chat_send('Do you sell gift cards?', null)" > /dev/null
+CL7=$(srv "select public.zella_support_assistant_claim('${U}d7')")
+[ "$(jq '[.articles[] | select(.slug == "gift-cards")] | length' <<< "$CL7")" = "0" ] && ok "library: a draft never reaches the assistant" || bad "draft in claim"
+[ "$(jq '[.articles[] | select(.title == null or .body == null)] | length' <<< "$CL7")" = "0" ] && [ "$(jq '.articles | length' <<< "$CL7")" -ge 10 ] && ok "library: the claim carries the published articles" || bad "claim articles"
+[ "$(jq '[.articles[] | select(.slug == "texting-registration")] | length' <<< "$CL7")" = "0" ] && ok "library: an article for live businesses is not given to a sign-up" || bad "audience"
+r=$(as "$SUP" "select public.zella_admin_help_article_publish('$ART')"); [ "$r" = "OWNER_ONLY" ] && ok "library: only a Zella Voice owner publishes" || bad "publish support: $r"
+r=$(as "$OWNER" "select x -> 'article' ->> 'status' from public.zella_admin_help_article_publish('$ART') x"); [ "$r" = "published" ] && ok "library: the owner publishes" || bad "publish: $r"
+q "update public.support_chats set claim_token = null where user_id = '${U}d7'" > /dev/null
+[ "$(srv "select jsonb_path_exists(public.zella_support_assistant_claim('${U}d7'), '\$.articles[*] ? (@.slug == \"gift-cards\")')")" = "t" ] && ok "library: a published article reaches the assistant" || bad "published in claim"
+as "$SUP" "select public.zella_admin_help_article_save('$ART', null, 'billing', 'everyone', 'Gift cards', 'Changed draft words.', null)" > /dev/null
+[ "$(q "select body || '|' || draft_body from public.help_articles where id = '$ART'")" = "Zella Voice does not sell gift cards.|Changed draft words." ] && ok "library: editing a published article keeps the published words until Publish" || bad "draft over published"
+V1=$(q "select id from public.help_article_versions where article_id = '$ART' and action = 'published'")
+r=$(as "$SUP" "select x -> 'article' ->> 'draft_body' from public.zella_admin_help_article_restore('$ART', '$V1') x"); [ "$r" = "Zella Voice does not sell gift cards." ] && ok "library: Restore brings a version back into the draft" || bad "restore: $r"
+r=$(as "$SUP" "select public.zella_admin_help_article_save(null, 'bad-card', 'billing', 'everyone', 'Bad', 'Pay with 4242 4242 4242 4242', null)"); [ "$r" = "BAD_ARTICLE" ] && ok "library: a card number never goes in" || bad "bad article: $r"
+r=$(as "$BILL" "select public.zella_admin_help_articles('all', null, null)"); [ "$r" = "NOT_ALLOWED" ] && ok "library: needs support.manage" || bad "library perm: $r"
+as "$OWNER" "select public.zella_admin_help_article_archive('$ART')" > /dev/null
+q "update public.support_chats set claim_token = null where user_id = '${U}d7'" > /dev/null
+[ "$(srv "select jsonb_path_exists(public.zella_support_assistant_claim('${U}d7'), '\$.articles[*] ? (@.slug == \"gift-cards\")')")" = "f" ] && ok "library: an archived article leaves the assistant" || bad "archived in claim"
+[ "$(q "select count(*) from public.help_article_versions where article_id = '$ART'")" = "5" ] && [ "$(q "select count(*) from public.audit_logs where entity_id = '$ART'")" = "5" ] && ok "library: every change is kept and audited" || bad "versions: $(q "select count(*) from public.help_article_versions where article_id = '$ART'")"
+
+# --- isolation (D-344): the assistant's claim holds only the person's own sign-up
+r=$(srv "select public.zella_support_assistant_claim('$A4')::text")
+grep -q "Example Cool Air\|0199\|sam@coolair" <<< "$r" && bad "the claim holds another business" || ok "isolation: the claim holds nothing about another business"
+
 # --- the business panel
 CL2=$(q "insert into public.support_chats (user_id, business_id, surface, status, escalation_reason, critical, escalated_at) values ('$A2', null, 'crm', 'closed', null, false, null) returning id" 2>&1 | head -1)
 q "update public.support_chats set business_id = '$B2' where id = '$C2'" > /dev/null
@@ -261,6 +343,8 @@ r=$(q "select count(*) || ',' || count(distinct user_id) || ',' || sum(n) from (
 r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_IN_USE" ] && ok "rollback refused while the chat is on" || bad "rollback on: $r"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'support_chat_live'" > /dev/null
 r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_IN_USE" ] && ok "rollback refused while chats exist" || bad "rollback chats: $r"
+q "delete from public.support_chats" > /dev/null
+r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_IN_USE" ] && ok "rollback refused while a help article was changed in the admin dashboard" || bad "rollback articles: $r"
 
 echo "passed $passes, failed $fails"
 [ "$fails" = 0 ]

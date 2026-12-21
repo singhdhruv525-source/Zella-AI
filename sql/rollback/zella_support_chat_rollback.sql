@@ -25,6 +25,10 @@ begin
     execute 'select exists (select 1 from public.support_chats)' into v_busy;
     if v_busy then raise exception 'ROLLBACK_IN_USE: chats exist; a person decides what happens to them first'; end if;
   end if;
+  if to_regclass('public.help_article_versions') is not null then
+    execute 'select exists (select 1 from public.help_article_versions where action <> ''seeded'')' into v_busy;
+    if v_busy then raise exception 'ROLLBACK_IN_USE: a help article was changed in the admin dashboard; export it first'; end if;
+  end if;
 end $$;
 do $$
 declare f record;
@@ -32,22 +36,22 @@ declare f record;
     "public.zella_support_chat_live()": "b0482f29dc984e3f5176158c597b91bf",
     "public.zella_support_luhn(text)": "8d7319404c16be0a93d9dc7d86405808",
     "public.zella_support_mask_cards(text)": "1c22837053acbd1c5eb9801a310cfb15",
-    "public.zella_support_chat_rules(text,boolean)": "3b7469e4312ec3597f68c2a82f784ec3",
-    "public.zella_support_reason_words(text)": "ed2de5b3e993ade5cf0e7a9aeff77b6d",
+    "public.zella_support_chat_rules(text,boolean,jsonb)": "e96a462430aa30b32a520f188221f843",
+    "public.zella_support_reason_words(text)": "d6f6b03db799a159a72d8f09561e7902",
     "public.zella_support_chat_bind(uuid)": "64e97ee411254cb089a763a27a5881d7",
     "public.zella_support_chat_add(uuid,text,text,uuid,text,boolean,jsonb,boolean)": "7f21aece5d4eeb81a10ee5d478848772",
-    "public.zella_support_chat_escalate_to(uuid,text)": "8f72fa0d921f23f6413e298eb556a227",
-    "public.zella_support_message_json(public.support_chat_messages)": "61fbad2517dc9425b8cbe9cbadcd0ebc",
+    "public.zella_support_chat_escalate_to(uuid,text)": "3b24a75b3bb7668beb82770b3870bda7",
+    "public.zella_support_message_json(public.support_chat_messages)": "06281ef45f4a6e2d29d18ca0535746b9",
     "public.zella_support_chat_json(public.support_chats)": "9fbdf984d43a039ddbe951d92753bd1e",
     "public.zella_support_chat_view(uuid,boolean)": "ebd6de9408343be9a932db0d998b3bd5",
-    "public.zella_support_chat_open(text)": "90f26b82d086cfc965b3f5131d991b9f",
-    "public.zella_support_chat_mine()": "bbb78a2402a6ef7f7802fedd18075ffc",
-    "public.zella_support_chat_send(text,text)": "63fc882e507c0e70e18dd7f67169bccb",
-    "public.zella_support_chat_escalate(text)": "b2408ccd8a9e8668acf317cc6054b852",
+    "public.zella_support_chat_open(text)": "784ed4b0ec79a29964a2d50e2ca89dc3",
+    "public.zella_support_chat_mine()": "16478059341156a6c8627e9b551ee3bf",
+    "public.zella_support_chat_send(text,text)": "2650a5528199406a08967b78ae4a7bc5",
+    "public.zella_support_chat_escalate(text)": "bd56cb950893b2d9b19d34b2bbe32fcd",
     "public.zella_support_chat_close()": "462fc6f5b973f883e7301e120b8db221",
     "public.zella_support_chat_rate(uuid,text)": "5f8b03bf4943dafbc67e81519509ddf8",
-    "public.zella_support_assistant_claim(uuid)": "c03a70faa4c063c76e91d8fcc6bd8ee9",
-    "public.zella_support_assistant_report(uuid,uuid,jsonb)": "17777973d8b3db464782e62124b2bea6",
+    "public.zella_support_assistant_claim(uuid)": "a46c1c31bd54cef204f79c1e0512fe30",
+    "public.zella_support_assistant_report(uuid,uuid,jsonb)": "c8ab7130d460c07a96126e577f4c298b",
     "public.zella_support_admin_name(uuid)": "8123dae0ba61b8384672cfea79ac617d",
     "public.zella_support_chat_audit(public.support_chats,text,jsonb)": "6583556e0d0b2c10ed2c22cc7cc447d5",
     "public.zella_admin_support_chats(text,text,integer)": "c1a4502b4b06fe3993121fc22479d682",
@@ -57,6 +61,21 @@ declare f record;
     "public.zella_admin_support_chat_post(uuid,text,boolean)": "9b86b60937688970f357f6715a7ea1e9",
     "public.zella_admin_support_chat_close(uuid)": "e3253c36051271b79f26c4eb4b81aeff",
     "public.zella_admin_support_chat_context(uuid)": "7ffca3105ea109a47271a7d7554531f5",
+    "public.zella_support_setting(text,jsonb)": "cf7de75a05f76058323e5430bd9f82c1",
+    "public.zella_support_wait()": "1050f90f5393d480d3a2d6300eee05e2",
+    "public.zella_support_chat_abuse(text)": "010e24677d585f4df1d1c32c67fb21ea",
+    "public.zella_support_chat_abuse_handle(uuid,uuid,text)": "d4a94b5fcedc8dcd539f48ac53b7023c",
+    "public.zella_help_article_json(public.help_articles,boolean)": "b87419a2b21af85c7463de91e6da11b1",
+    "public.zella_help_article_log(public.help_articles,text)": "cfd1ece32ecaae708f5d53e870c7a4a9",
+    "public.zella_admin_help_articles(text,text,text)": "41dfd341a34ee9923775b351022bd220",
+    "public.zella_admin_help_article_get(uuid)": "33888844dc7e8ac81ea82a98d73eb746",
+    "public.zella_admin_help_article_save(uuid,text,text,text,text,text,text)": "ebfa78da3790b70342163a98c3b72cc8",
+    "public.zella_admin_help_article_publish(uuid)": "79075e9dc12894c6b5faf2709dc2992e",
+    "public.zella_admin_help_article_archive(uuid)": "a7736ebb326226a3ded699f2241b7436",
+    "public.zella_admin_help_article_restore(uuid,uuid)": "1d22c1726eac3902421e93f85dfb9017",
+    "public.zella_help_seed_article(text,text,text,text,text,text)": "7ae71735fb8b91bc12e3c523fafea793",
+    "public.zella_admin_assistant_settings()": "dc0510861e02fa8fe981b138e2fcc899",
+    "public.zella_admin_assistant_settings_save(jsonb)": "0677030534784f11ae4983f4e4be1ee2",
     "public.zella_support_chat_sweep()": "a96c472b27f12e81067c190049a563dd"
   }';
 begin
@@ -92,6 +111,19 @@ end $$;
 
 -- the functions (the person's and the team's first, then the helpers they call)
 drop function if exists public.zella_support_chat_sweep();
+drop function if exists public.zella_admin_assistant_settings_save(jsonb);
+drop function if exists public.zella_admin_assistant_settings();
+drop function if exists public.zella_help_seed_article(text, text, text, text, text, text);
+drop function if exists public.zella_admin_help_article_restore(uuid, uuid);
+drop function if exists public.zella_admin_help_article_archive(uuid);
+drop function if exists public.zella_admin_help_article_publish(uuid);
+drop function if exists public.zella_admin_help_article_save(uuid, text, text, text, text, text, text);
+drop function if exists public.zella_admin_help_article_get(uuid);
+drop function if exists public.zella_admin_help_articles(text, text, text);
+drop function if exists public.zella_support_chat_abuse_handle(uuid, uuid, text);
+drop function if exists public.zella_support_chat_abuse(text);
+drop function if exists public.zella_support_wait();
+drop function if exists public.zella_support_setting(text, jsonb);
 drop function if exists public.zella_admin_support_chat_context(uuid);
 drop function if exists public.zella_admin_support_chat_close(uuid);
 drop function if exists public.zella_admin_support_chat_post(uuid, text, boolean);
@@ -113,7 +145,7 @@ drop function if exists public.zella_support_chat_escalate_to(uuid, text);
 drop function if exists public.zella_support_chat_add(uuid, text, text, uuid, text, boolean, jsonb, boolean);
 drop function if exists public.zella_support_chat_bind(uuid);
 drop function if exists public.zella_support_reason_words(text);
-drop function if exists public.zella_support_chat_rules(text, boolean);
+drop function if exists public.zella_support_chat_rules(text, boolean, jsonb);
 drop function if exists public.zella_support_mask_cards(text);
 drop function if exists public.zella_support_luhn(text);
 drop function if exists public.zella_support_chat_live();
@@ -126,13 +158,25 @@ begin
   if to_regclass('public.support_chat_messages') is not null then
     drop function if exists public.zella_support_message_json(public.support_chat_messages);
   end if;
+  if to_regclass('public.help_articles') is not null then
+    drop function if exists public.zella_help_article_log(public.help_articles, text);
+    drop function if exists public.zella_help_article_json(public.help_articles, boolean);
+  end if;
 end $$;
 
 -- the tables (empty: checked above)
 drop table if exists public.support_chat_messages;
 drop table if exists public.support_chats;
+drop table if exists public.help_article_versions;
+drop table if exists public.help_articles;
 
 -- the switch, only while off; the archive rows this file wrote
 delete from public.platform_settings where key = 'support_chat_live' and value = 'false'::jsonb;
+-- the assistant's settings, only while they still hold this file's defaults (an owner's change is theirs to undo)
+delete from public.platform_settings where (key, value) in (
+  ('support_chat_greeting', '"Hi, I''m the Zella Voice assistant. Ask me anything about Zella Voice."'::jsonb),
+  ('support_chat_chips', '["What does Ava do?", "Which plan fits me?", "Why is my card held?", "I''m stuck on this step"]'::jsonb),
+  ('support_chat_wait_text', '"Usually 5 to 10 minutes."'::jsonb), ('support_chat_abuse_threshold', '3'::jsonb), ('support_chat_max_misses', '2'::jsonb),
+  ('support_chat_critical_rules', '{"billing": true, "upset": true, "service": true, "repeated_error": true}'::jsonb));
 delete from public.zella_function_archive where migration = 'zella_support_chat';
 commit;

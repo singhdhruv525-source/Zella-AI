@@ -51,22 +51,22 @@ declare d text; f record;
     "public.zella_support_chat_live()": "b0482f29dc984e3f5176158c597b91bf",
     "public.zella_support_luhn(text)": "8d7319404c16be0a93d9dc7d86405808",
     "public.zella_support_mask_cards(text)": "1c22837053acbd1c5eb9801a310cfb15",
-    "public.zella_support_chat_rules(text,boolean)": "3b7469e4312ec3597f68c2a82f784ec3",
-    "public.zella_support_reason_words(text)": "ed2de5b3e993ade5cf0e7a9aeff77b6d",
+    "public.zella_support_chat_rules(text,boolean,jsonb)": "e96a462430aa30b32a520f188221f843",
+    "public.zella_support_reason_words(text)": "d6f6b03db799a159a72d8f09561e7902",
     "public.zella_support_chat_bind(uuid)": "64e97ee411254cb089a763a27a5881d7",
     "public.zella_support_chat_add(uuid,text,text,uuid,text,boolean,jsonb,boolean)": "7f21aece5d4eeb81a10ee5d478848772",
-    "public.zella_support_chat_escalate_to(uuid,text)": "8f72fa0d921f23f6413e298eb556a227",
-    "public.zella_support_message_json(public.support_chat_messages)": "61fbad2517dc9425b8cbe9cbadcd0ebc",
+    "public.zella_support_chat_escalate_to(uuid,text)": "3b24a75b3bb7668beb82770b3870bda7",
+    "public.zella_support_message_json(public.support_chat_messages)": "06281ef45f4a6e2d29d18ca0535746b9",
     "public.zella_support_chat_json(public.support_chats)": "9fbdf984d43a039ddbe951d92753bd1e",
     "public.zella_support_chat_view(uuid,boolean)": "ebd6de9408343be9a932db0d998b3bd5",
-    "public.zella_support_chat_open(text)": "90f26b82d086cfc965b3f5131d991b9f",
-    "public.zella_support_chat_mine()": "bbb78a2402a6ef7f7802fedd18075ffc",
-    "public.zella_support_chat_send(text,text)": "63fc882e507c0e70e18dd7f67169bccb",
-    "public.zella_support_chat_escalate(text)": "b2408ccd8a9e8668acf317cc6054b852",
+    "public.zella_support_chat_open(text)": "784ed4b0ec79a29964a2d50e2ca89dc3",
+    "public.zella_support_chat_mine()": "16478059341156a6c8627e9b551ee3bf",
+    "public.zella_support_chat_send(text,text)": "2650a5528199406a08967b78ae4a7bc5",
+    "public.zella_support_chat_escalate(text)": "bd56cb950893b2d9b19d34b2bbe32fcd",
     "public.zella_support_chat_close()": "462fc6f5b973f883e7301e120b8db221",
     "public.zella_support_chat_rate(uuid,text)": "5f8b03bf4943dafbc67e81519509ddf8",
-    "public.zella_support_assistant_claim(uuid)": "c03a70faa4c063c76e91d8fcc6bd8ee9",
-    "public.zella_support_assistant_report(uuid,uuid,jsonb)": "17777973d8b3db464782e62124b2bea6",
+    "public.zella_support_assistant_claim(uuid)": "a46c1c31bd54cef204f79c1e0512fe30",
+    "public.zella_support_assistant_report(uuid,uuid,jsonb)": "c8ab7130d460c07a96126e577f4c298b",
     "public.zella_support_admin_name(uuid)": "8123dae0ba61b8384672cfea79ac617d",
     "public.zella_support_chat_audit(public.support_chats,text,jsonb)": "6583556e0d0b2c10ed2c22cc7cc447d5",
     "public.zella_admin_support_chats(text,text,integer)": "c1a4502b4b06fe3993121fc22479d682",
@@ -76,18 +76,34 @@ declare d text; f record;
     "public.zella_admin_support_chat_post(uuid,text,boolean)": "9b86b60937688970f357f6715a7ea1e9",
     "public.zella_admin_support_chat_close(uuid)": "e3253c36051271b79f26c4eb4b81aeff",
     "public.zella_admin_support_chat_context(uuid)": "7ffca3105ea109a47271a7d7554531f5",
+    "public.zella_support_setting(text,jsonb)": "cf7de75a05f76058323e5430bd9f82c1",
+    "public.zella_support_wait()": "1050f90f5393d480d3a2d6300eee05e2",
+    "public.zella_support_chat_abuse(text)": "010e24677d585f4df1d1c32c67fb21ea",
+    "public.zella_support_chat_abuse_handle(uuid,uuid,text)": "d4a94b5fcedc8dcd539f48ac53b7023c",
+    "public.zella_help_article_json(public.help_articles,boolean)": "b87419a2b21af85c7463de91e6da11b1",
+    "public.zella_help_article_log(public.help_articles,text)": "cfd1ece32ecaae708f5d53e870c7a4a9",
+    "public.zella_admin_help_articles(text,text,text)": "41dfd341a34ee9923775b351022bd220",
+    "public.zella_admin_help_article_get(uuid)": "33888844dc7e8ac81ea82a98d73eb746",
+    "public.zella_admin_help_article_save(uuid,text,text,text,text,text,text)": "ebfa78da3790b70342163a98c3b72cc8",
+    "public.zella_admin_help_article_publish(uuid)": "79075e9dc12894c6b5faf2709dc2992e",
+    "public.zella_admin_help_article_archive(uuid)": "a7736ebb326226a3ded699f2241b7436",
+    "public.zella_admin_help_article_restore(uuid,uuid)": "1d22c1726eac3902421e93f85dfb9017",
+    "public.zella_help_seed_article(text,text,text,text,text,text)": "7ae71735fb8b91bc12e3c523fafea793",
+    "public.zella_admin_assistant_settings()": "dc0510861e02fa8fe981b138e2fcc899",
+    "public.zella_admin_assistant_settings_save(jsonb)": "0677030534784f11ae4983f4e4be1ee2",
     "public.zella_support_chat_sweep()": "a96c472b27f12e81067c190049a563dd"
   }';
 begin
   foreach d in array array['public.zella_admin_can(text)', 'public.zella_setting(text,jsonb)', 'public.zella_signup_open_states()',
       'public.zella_signup_mask_email(text)', 'public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)',
-      'public.zella_resolve_platform_alerts(text,uuid,text,text)'] loop
+      'public.zella_resolve_platform_alerts(text,uuid,text,text)', 'public.zella_platform_is_approver(uuid)'] loop
     if to_regprocedure(d) is null then
       raise exception 'VERSION_MISMATCH: % is missing (apply the sign-up files first)', d;
     end if;
   end loop;
   if to_regclass('public.signup_applications') is null or to_regclass('public.businesses') is null or to_regclass('public.platform_alerts') is null
-     or to_regclass('public.audit_logs') is null or to_regclass('public.zella_function_archive') is null or to_regclass('public.platform_settings') is null then
+     or to_regclass('public.audit_logs') is null or to_regclass('public.zella_function_archive') is null or to_regclass('public.platform_settings') is null
+     or to_regclass('public.ai_model_choices') is null then
     raise exception 'VERSION_MISMATCH: a table this file needs is missing (apply sql/zella_self_signup.sql first)';
   end if;
   for f in select key, value from jsonb_each_text(owned) loop
@@ -110,8 +126,8 @@ create table if not exists public.support_chats (
   surface text not null default 'signup' check (surface in ('signup', 'crm')),
   status text not null default 'assistant' check (status in ('assistant', 'waiting', 'team', 'closed')),
   step text check (step is null or step ~ '^[a-z_]{2,20}$'),
-  escalation_reason text check (escalation_reason is null or escalation_reason in ('asked_for_person', 'critical_billing',
-    'critical_repeated_error', 'critical_service', 'critical_upset', 'critical_security', 'cannot_answer')),
+  escalation_reason text check (escalation_reason is null or escalation_reason in ('asked_for_person', 'abusive_language', 'critical_billing',
+    'critical_repeated_error', 'critical_service', 'critical_upset', 'critical_security', 'critical_threat', 'cannot_answer')),
   critical boolean not null default false,
   escalated_at timestamptz,
   assigned_to uuid references auth.users (id) on delete set null,
@@ -122,6 +138,7 @@ create table if not exists public.support_chats (
   rating text check (rating is null or rating in ('up', 'down')),
   rated_at timestamptz,
   unsure_count integer not null default 0 check (unsure_count >= 0),
+  abuse_count integer not null default 0 check (abuse_count >= 0),   -- abusive messages in this chat (D-345)
   answered_seq bigint not null default 0,          -- the last customer message the assistant answered
   claim_token uuid,                                -- the assistant's lease (server only)
   claimed_at timestamptz,
@@ -155,6 +172,7 @@ create table if not exists public.support_chat_messages (
   author_name text check (author_name is null or length(author_name) <= 80),
   actions jsonb not null default '[]'::jsonb check (jsonb_typeof(actions) = 'array' and pg_column_size(actions) <= 2048),
   card_masked boolean not null default false,
+  flag text check (flag is null or flag in ('abusive', 'threat')),   -- kept in the record (D-345)
   created_at timestamptz not null default now(),
   foreign key (chat_id) references public.support_chats (id) on delete cascade,
   -- a message's business is always its chat's (TEN-2, REQ-DB-ISO-05)
@@ -180,16 +198,80 @@ create policy support_chat_messages_read on public.support_chat_messages for sel
 -- assistant's lease and the team member's id stay server side
 grant select (id, user_id, surface, status, step, escalation_reason, critical, escalated_at, assigned_name, joined_at, closed_at, rating,
   last_message_at, created_at) on public.support_chats to authenticated;
-grant select (id, seq, chat_id, sender_kind, internal, body, author_name, actions, card_masked, created_at)
+grant select (id, seq, chat_id, sender_kind, internal, body, author_name, actions, card_masked, flag, created_at)
   on public.support_chat_messages to authenticated;
 
 -- 2. the switch: off (NN-3; the owner turns it on) ---------------------------------------------------------------------
 insert into public.platform_settings (key, value) values ('support_chat_live', 'false'::jsonb) on conflict (key) do nothing;
 
+-- 2a. the assistant's settings the admin dashboard controls (D-346), with their defaults. The model
+-- (support_chat_ai_model) has no default (AI-19). What is protected is not a setting at all: the "AI" label, the
+-- no-other-business rule, card numbers hidden, threats and abuse handled (D-344, D-345).
+insert into public.platform_settings (key, value) values
+  ('support_chat_greeting', '"Hi, I''m the Zella Voice assistant. Ask me anything about Zella Voice."'::jsonb),
+  ('support_chat_chips', '["What does Ava do?", "Which plan fits me?", "Why is my card held?", "I''m stuck on this step"]'::jsonb),
+  ('support_chat_wait_text', '"Usually 5 to 10 minutes."'::jsonb),
+  ('support_chat_abuse_threshold', '3'::jsonb),
+  ('support_chat_max_misses', '2'::jsonb),
+  ('support_chat_critical_rules', '{"billing": true, "upset": true, "service": true, "repeated_error": true}'::jsonb)
+on conflict (key) do nothing;
+
+-- 2b. the help library the assistant answers from (D-343, D-346): written for businesses, published by a Zella Voice
+-- owner. The assistant reads only the published words (title, body); a draft waits in draft_title and draft_body.
+create table if not exists public.help_articles (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique check (slug ~ '^[a-z0-9][a-z0-9-]{1,60}$'),
+  topic text not null check (topic ~ '^[a-z][a-z_]{1,30}$'),
+  audience text not null default 'everyone' check (audience in ('everyone', 'signup', 'business')),
+  status text not null default 'draft' check (status in ('draft', 'published', 'archived')),
+  title text check (title is null or length(title) between 1 and 120),
+  body text check (body is null or length(body) between 1 and 20000),
+  draft_title text check (draft_title is null or length(draft_title) between 1 and 120),
+  draft_body text check (draft_body is null or length(draft_body) between 1 and 20000),
+  source_note text check (source_note is null or length(source_note) <= 300),
+  version integer not null default 0 check (version >= 0),
+  published_at timestamptz,
+  published_by uuid references auth.users (id) on delete set null,
+  updated_by uuid references auth.users (id) on delete set null,
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  check (status <> 'published' or (title is not null and body is not null))
+);
+comment on table public.help_articles is
+  'The Zella Voice Help library (ARCHITECTURE §10.22.7, D-343, D-346): public articles for businesses the assistant answers from; published by a Zella Voice owner; written only by the zella_admin_help_ functions';
+create index if not exists help_articles_topic on public.help_articles (topic, status);
+create table if not exists public.help_article_versions (
+  id uuid primary key default gen_random_uuid(),
+  article_id uuid not null references public.help_articles (id) on delete cascade,
+  version integer not null,
+  action text not null check (action in ('draft_saved', 'published', 'archived', 'restored', 'seeded')),
+  topic text not null, audience text not null, title text, body text,
+  changed_by uuid references auth.users (id) on delete set null,
+  changed_at timestamptz not null default now()
+);
+comment on table public.help_article_versions is
+  'Every change to a help article (D-346): who, when, what it said; Restore copies a version back into the draft';
+create index if not exists help_article_versions_article on public.help_article_versions (article_id, changed_at desc);
+alter table public.help_articles enable row level security;
+alter table public.help_article_versions enable row level security;
+revoke all on public.help_articles, public.help_article_versions from anon, authenticated;
+
 -- 3. small helpers ---------------------------------------------------------------------------------------------------
 create or replace function public.zella_support_chat_live() returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(public.zella_setting('support_chat_live', 'false'::jsonb) = 'true'::jsonb, false)
+$$;
+
+-- one of the assistant's settings (D-346), or its default
+create or replace function public.zella_support_setting(p_key text, p_default jsonb) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.zella_setting(p_key, p_default), p_default)
+$$;
+
+-- the wait line shown when the team is called ("Usually 5 to 10 minutes.")
+create or replace function public.zella_support_wait() returns text
+language sql stable security definer set search_path = public as $$
+  select coalesce(nullif(btrim(public.zella_support_setting('support_chat_wait_text', '"Usually 5 to 10 minutes."'::jsonb) #>> '{}'), ''), 'Usually 5 to 10 minutes.')
 $$;
 
 -- the Luhn check of a run of digits
@@ -222,30 +304,46 @@ begin
   return jsonb_build_object('text', v_out, 'masked', v_found);
 end $$;
 
--- The rules that never wait for the assistant (D-341). Answers a reason, 'person', or null.
+-- The rules that never wait for the assistant (D-341). Answers a reason, 'person', or null. p_on: the owner's toggles
+-- (support_chat_critical_rules: billing, upset, service); security is always on (protected).
 --   critical_billing   a double or unknown charge, a refund or dispute
 --   critical_security  someone else in the account, a stolen or leaked password
 --   critical_upset     cancelling, or plainly angry
 --   critical_service   a live business: Ava or calls not working
 --   person             asks for a real person (offered the button; not called at once)
-create or replace function public.zella_support_chat_rules(p text, p_live boolean) returns text
+create or replace function public.zella_support_chat_rules(p text, p_live boolean, p_on jsonb default '{}'::jsonb) returns text
 language plpgsql immutable set search_path = '' as $$
-declare t text := lower(coalesce(p, ''));
+declare t text := lower(coalesce(p, '')); v_on jsonb := coalesce(p_on, '{}'::jsonb);
 begin
-  if t ~ '(charged (me )?(twice|two times|double|more than once|again)|double[ -]?charg|two charges|duplicate charge|(do ?n.?t|do not|did ?n.?t|did not) recogni[sz]e (this|the|that|a) charge|unrecogni[sz]ed charge|unknown charge|unauthori[sz]ed (charge|payment)|(did ?n.?t|did not|never) authori[sz]e|charge ?back|dispute|refund me|(want|need|get) (a |my )?refund|money back|stole my money)' then
+  if coalesce((v_on ->> 'billing')::boolean, true) and t ~ '(charged (me )?(twice|two times|double|more than once|again)|double[ -]?charg|two charges|duplicate charge|(do ?n.?t|do not|did ?n.?t|did not) recogni[sz]e (this|the|that|a) charge|unrecogni[sz]ed charge|unknown charge|unauthori[sz]ed (charge|payment)|(did ?n.?t|did not|never) authori[sz]e|charge ?back|dispute|refund me|(want|need|get) (a |my )?refund|money back|stole my money)' then
     return 'critical_billing';
   end if;
   if t ~ '(hack(ed|er|ing)?|someone (else )?(has |is )?(logged|signed|got|getting) (in|into)|not me who|(account|password) (was |got |has been |is )?(stolen|compromised|leaked)|phish|identity theft)' then
     return 'critical_security';
   end if;
-  if t ~ '(cancel (my|the|this) (account|subscription|plan|service|signup)|i.?m cancell?ing|want to cancel|worst|ridiculous|unacceptable|terrible|horrible|furious|lawyer|attorney|sue you|scam|fraud|rip ?off|waste of (my )?(time|money))' then
+  if coalesce((v_on ->> 'upset')::boolean, true) and t ~ '(cancel (my|the|this) (account|subscription|plan|service|signup)|i.?m cancell?ing|want to cancel|worst|ridiculous|unacceptable|terrible|horrible|furious|lawyer|attorney|sue you|scam|fraud|rip ?off|waste of (my )?(time|money))' then
     return 'critical_upset';
   end if;
-  if p_live and t ~ '((ava|receptionist|assistant|phone|line) (is )?(not|is ?n.?t|stopped|won.?t|does ?n.?t|did ?n.?t) (answer|pick|work|ring)|calls? (are |is )?(failing|dropping|not (coming|going) through)|(not|no longer|stopped) (getting|receiving) (any )?calls|phone (is )?down)' then
+  if p_live and coalesce((v_on ->> 'service')::boolean, true) and t ~ '((ava|receptionist|assistant|phone|line) (is )?(not|is ?n.?t|stopped|won.?t|does ?n.?t|did ?n.?t) (answer|pick|work|ring)|calls? (are |is )?(failing|dropping|not (coming|going) through)|(not|no longer|stopped) (getting|receiving) (any )?calls|phone (is )?down)' then
     return 'critical_service';
   end if;
   if t ~ '((real|actual|live) (person|human|agent|people)|talk (to|with) (a |an )?(person|human|agent|someone|somebody)|speak (to|with) (a |an )?(person|human|agent|someone|somebody)|human (please|agent)|(support|service) (rep|agent|person)|your team)' then
     return 'person';
+  end if;
+  return null;
+end $$;
+
+-- Abusive messages (D-345, protected): 'threat' (harm to a person or place: always urgent) or 'abusive' (insults, slurs,
+-- harassment), else null. The model's own reading adds what these words miss (zella_support_assistant_report).
+create or replace function public.zella_support_chat_abuse(p text) returns text
+language plpgsql immutable set search_path = '' as $$
+declare t text := lower(coalesce(p, ''));
+begin
+  if t ~ '(i.?(ll| will|m going to|am going to|''m gonna|m gonna) (kill|hurt|shoot|stab|beat|find) (you|u|your|everyone)|i know where you (live|work)|(bomb|burn down|shoot up) (your|the) (office|building|place)|you.?(ll| will) (regret|pay for) this|watch your back)' then
+    return 'threat';
+  end if;
+  if t ~ '(f+u+c+k+ ?(you|u|off|this|ing)|\mfuck|\mshit|\mbitch|\mbastard|\masshole|\mcunt|\mdickhead|\mmoron|\midiots?\M|\mstupid (bot|ai|people|company)|\mretard|shut (the f.*)?up|you (suck|are useless|are worthless|are garbage)|go to hell|screw you|piece of (shit|crap|garbage))' then
+    return 'abusive';
   end if;
   return null;
 end $$;
@@ -256,7 +354,8 @@ language sql immutable set search_path = '' as $$
   select case p when 'asked_for_person' then 'Asked for a person' when 'critical_billing' then 'Critical: billing'
     when 'critical_repeated_error' then 'Critical: repeated error' when 'critical_service' then 'Critical: Ava or calls'
     when 'critical_upset' then 'Critical: upset' when 'critical_security' then 'Critical: security'
-    when 'cannot_answer' then 'Critical: the assistant could not answer' end
+    when 'cannot_answer' then 'Critical: the assistant could not answer' when 'critical_threat' then 'Critical: threat'
+    when 'abusive_language' then 'Abusive language' end
 $$;
 
 -- ties a chat to its person's open sign-up application and draft business (they appear as the sign-up goes on); the
@@ -299,7 +398,7 @@ end $$;
 -- A chat a person already joined, or a closed one, is left as it is; a waiting chat moves up to critical when needed.
 create or replace function public.zella_support_chat_escalate_to(p_chat uuid, p_reason text) returns boolean
 language plpgsql security definer set search_path = public as $$
-declare c public.support_chats; v_critical boolean := p_reason <> 'asked_for_person'; v_name text;
+declare c public.support_chats; v_critical boolean := p_reason not in ('asked_for_person', 'abusive_language'); v_name text;
 begin
   select * into c from public.support_chats where id = p_chat for update;
   if c.id is null or c.status in ('team', 'closed') then return false; end if;
@@ -326,7 +425,7 @@ end $$;
 create or replace function public.zella_support_message_json(m public.support_chat_messages) returns jsonb
 language sql stable set search_path = public as $$
   select jsonb_build_object('id', m.id, 'seq', m.seq, 'kind', m.sender_kind, 'internal', m.internal, 'body', m.body,
-    'author', m.author_name, 'actions', m.actions, 'card_masked', m.card_masked, 'at', m.created_at)
+    'author', m.author_name, 'actions', m.actions, 'card_masked', m.card_masked, 'flag', m.flag, 'at', m.created_at)
 $$;
 
 -- a chat as its person sees it
@@ -345,6 +444,39 @@ language sql stable security definer set search_path = public as $$
                            where m.chat_id = c.id and (p_team or not m.internal)), '[]'::jsonb))
     from public.support_chats c where c.id = p_chat
 $$;
+
+-- An abusive message or a threat (D-345, protected). The message keeps its flag. A threat calls the team at once
+-- (always urgent). Abuse gets a polite, firm answer; at the owner's threshold (3 by default) in one chat the assistant
+-- pauses its replies and marks the chat for the team ("Abusive language", a heads up, urgent only when the chat is
+-- critical anyway). Answers true when the message was handled here.
+create or replace function public.zella_support_chat_abuse_handle(p_chat uuid, p_message uuid, p_kind text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare c public.support_chats; v_limit integer := greatest(1, coalesce((public.zella_support_setting('support_chat_abuse_threshold', '3'::jsonb) #>> '{}')::integer, 3));
+begin
+  if p_kind not in ('abusive', 'threat') then return false; end if;
+  update public.support_chat_messages set flag = p_kind where id = p_message;
+  select * into c from public.support_chats where id = p_chat for update;
+  if c.id is null then return false; end if;
+  update public.support_chats set abuse_count = abuse_count + 1 where id = c.id returning abuse_count into c.abuse_count;
+  if p_kind = 'threat' then
+    if c.status = 'assistant' then
+      perform public.zella_support_chat_add(c.id, 'assistant', 'I want to help, but please keep this respectful. I''ve passed this chat to the Zella Voice team.',
+        null, null, false, '[]'::jsonb, false);
+    end if;
+    perform public.zella_support_chat_escalate_to(c.id, 'critical_threat');
+    return true;
+  end if;
+  if c.status <> 'assistant' then return true; end if;   -- a person is there or on the way: they read it
+  if c.abuse_count >= v_limit then
+    perform public.zella_support_chat_add(c.id, 'assistant', 'I''m pausing my replies here. The Zella Voice team will look at this chat. '
+      || public.zella_support_wait(), null, null, false, '[]'::jsonb, false);
+    perform public.zella_support_chat_escalate_to(c.id, 'abusive_language');
+  else
+    perform public.zella_support_chat_add(c.id, 'assistant', 'I want to help, but please keep this respectful. What can I help you with?',
+      null, null, false, '[]'::jsonb, false);
+  end if;
+  return true;
+end $$;
 
 -- 4. the person's functions ------------------------------------------------------------------------------------------
 -- open (or find) the person's chat; a new one starts with the assistant's greeting. At most 5 new chats a day.
@@ -365,14 +497,16 @@ begin
     if c.id is null then select * into c from public.support_chats where user_id = v_uid and status <> 'closed'; end if;
     if not exists (select 1 from public.support_chat_messages where chat_id = c.id) then
       perform public.zella_support_chat_bind(c.id);
-      perform public.zella_support_chat_add(c.id, 'assistant', 'Hi, I''m the Zella Voice assistant. Ask me anything about Zella Voice.',
-        null, null, false, '[]'::jsonb, false);
+      perform public.zella_support_chat_add(c.id, 'assistant', coalesce(nullif(btrim(public.zella_support_setting('support_chat_greeting',
+        '"Hi, I''m the Zella Voice assistant. Ask me anything about Zella Voice."'::jsonb) #>> '{}'), ''),
+        'Hi, I''m the Zella Voice assistant. Ask me anything about Zella Voice.'), null, null, false, '[]'::jsonb, false);
     end if;
   elsif p_step ~ '^[a-z_]{2,20}$' then
     update public.support_chats set step = p_step where id = c.id;
   end if;
   perform public.zella_support_chat_bind(c.id);
-  return jsonb_build_object('live', true) || public.zella_support_chat_view(c.id, false);
+  return jsonb_build_object('live', true, 'chips', public.zella_support_setting('support_chat_chips', '[]'::jsonb))
+    || public.zella_support_chat_view(c.id, false);
 end $$;
 
 -- the person's open chat (or their latest closed one from the last day, to rate it), and whether the chat is on
@@ -385,9 +519,9 @@ begin
   select id into v_id from public.support_chats where user_id = v_uid
    order by (status <> 'closed') desc, coalesce(closed_at, created_at) desc limit 1;
   if v_id is null or exists (select 1 from public.support_chats where id = v_id and status = 'closed' and closed_at < now() - interval '1 day') then
-    return jsonb_build_object('live', true, 'chat', null, 'messages', '[]'::jsonb);
+    return jsonb_build_object('live', true, 'chat', null, 'messages', '[]'::jsonb, 'chips', public.zella_support_setting('support_chat_chips', '[]'::jsonb));
   end if;
-  return jsonb_build_object('live', true) || public.zella_support_chat_view(v_id, false);
+  return jsonb_build_object('live', true, 'chips', public.zella_support_setting('support_chat_chips', '[]'::jsonb)) || public.zella_support_chat_view(v_id, false);
 end $$;
 
 -- a message from the person. At most 20 in 10 minutes, 2000 characters each. Answers { chat, messages, answer }: answer
@@ -395,7 +529,8 @@ end $$;
 create or replace function public.zella_support_chat_send(p_body text, p_step text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := auth.uid(); c public.support_chats; v_text text := btrim(coalesce(p_body, '')); v_mask jsonb; v_rule text;
-        v_live boolean := false; v_answer boolean := false; v_from bigint;
+        v_live boolean := false; v_answer boolean := false; v_from bigint; v_msg uuid; v_abuse text;
+        v_on jsonb := public.zella_support_setting('support_chat_critical_rules', '{}'::jsonb);
 begin
   if v_uid is null then raise exception 'NOT_SIGNED_IN'; end if;
   if not public.zella_support_chat_live() then raise exception 'NOT_AVAILABLE'; end if;
@@ -411,31 +546,43 @@ begin
   select * into c from public.support_chats where id = c.id;
   select coalesce(max(seq), 0) into v_from from public.support_chat_messages where chat_id = c.id;
   v_mask := public.zella_support_mask_cards(v_text);
-  perform public.zella_support_chat_add(c.id, 'customer', v_mask ->> 'text', v_uid, null, false, '[]'::jsonb, (v_mask ->> 'masked')::boolean);
+  v_msg := public.zella_support_chat_add(c.id, 'customer', v_mask ->> 'text', v_uid, null, false, '[]'::jsonb, (v_mask ->> 'masked')::boolean);
   select coalesce(b.is_active and b.suspended_at is null, false) into v_live from public.businesses b where b.id = c.business_id;
+  v_abuse := public.zella_support_chat_abuse(v_text);
+  v_rule := public.zella_support_chat_rules(v_text, coalesce(v_live, false), v_on);
   if (v_mask ->> 'masked')::boolean then
     if c.status = 'assistant' then
       perform public.zella_support_chat_add(c.id, 'assistant', 'That looked like a card number, so I hid it and didn''t keep it. '
         || 'Please never send card numbers or passwords here. Card details go only in the payment step. '
-        || 'I''m getting someone from the Zella Voice team to check everything is safe. Usually 5 to 10 minutes.', null, null, false, '[]'::jsonb, false);
+        || 'I''m getting someone from the Zella Voice team to check everything is safe. ' || public.zella_support_wait(), null, null, false, '[]'::jsonb, false);
     end if;
     perform public.zella_support_chat_escalate_to(c.id, 'critical_security');
-  else
-    v_rule := public.zella_support_chat_rules(v_text, coalesce(v_live, false));
-    if v_rule is not null and v_rule <> 'person' then
-      if c.status = 'assistant' then
-        perform public.zella_support_chat_add(c.id, 'assistant', 'I''m sorry about that. This needs our team. I''m getting someone for you now. '
-          || 'Usually 5 to 10 minutes. You can close this; we''ll reply here.', null, null, false, '[]'::jsonb, false);
-      end if;
-      perform public.zella_support_chat_escalate_to(c.id, v_rule);
-    elsif v_rule = 'person' and c.status = 'assistant' then
-      perform public.zella_support_chat_add(c.id, 'assistant', 'Of course. Someone from the Zella Voice team can join this chat. Usually 5 to 10 minutes.',
-        null, null, false, '[{"kind": "connect_team"}]'::jsonb, false);
-      update public.support_chats set answered_seq = (select max(seq) from public.support_chat_messages where chat_id = c.id and sender_kind = 'customer')
-       where id = c.id;
-    elsif c.status = 'assistant' then
-      v_answer := true;
+    if v_abuse is not null then update public.support_chat_messages set flag = v_abuse where id = v_msg; end if;
+  elsif v_abuse = 'threat' then
+    perform public.zella_support_chat_abuse_handle(c.id, v_msg, 'threat');
+  elsif v_rule is not null and v_rule <> 'person' then
+    if c.status = 'assistant' then
+      perform public.zella_support_chat_add(c.id, 'assistant', case when v_abuse is not null
+          then 'I want to help, but please keep this respectful. This needs our team, so I''m getting someone for you now. '
+          else 'I''m sorry about that. This needs our team. I''m getting someone for you now. ' end
+        || public.zella_support_wait() || ' You can close this; we''ll reply here.', null, null, false, '[]'::jsonb, false);
     end if;
+    if v_abuse is not null then
+      update public.support_chat_messages set flag = v_abuse where id = v_msg;
+      update public.support_chats set abuse_count = abuse_count + 1 where id = c.id;
+    end if;
+    perform public.zella_support_chat_escalate_to(c.id, v_rule);
+  elsif v_abuse = 'abusive' then
+    perform public.zella_support_chat_abuse_handle(c.id, v_msg, 'abusive');
+    update public.support_chats set answered_seq = (select max(seq) from public.support_chat_messages where chat_id = c.id and sender_kind = 'customer')
+     where id = c.id;
+  elsif v_rule = 'person' and c.status = 'assistant' then
+    perform public.zella_support_chat_add(c.id, 'assistant', 'Of course. Someone from the Zella Voice team can join this chat. ' || public.zella_support_wait(),
+      null, null, false, '[{"kind": "connect_team"}]'::jsonb, false);
+    update public.support_chats set answered_seq = (select max(seq) from public.support_chat_messages where chat_id = c.id and sender_kind = 'customer')
+     where id = c.id;
+  elsif c.status = 'assistant' then
+    v_answer := true;
   end if;
   return jsonb_build_object('answer', v_answer, 'chat', (select public.zella_support_chat_json(x) from public.support_chats x where x.id = c.id),
     'messages', coalesce((select jsonb_agg(public.zella_support_message_json(m) order by m.seq) from public.support_chat_messages m
@@ -451,6 +598,11 @@ begin
   if not public.zella_support_chat_live() then raise exception 'NOT_AVAILABLE'; end if;
   v_reason := case p_reason when 'asked_for_person' then 'asked_for_person' when 'repeated_error' then 'critical_repeated_error' end;
   if v_reason is null then raise exception 'BAD_REASON'; end if;
+  -- the owner's toggle: a page's repeated failures may be left to the assistant (D-346)
+  if v_reason = 'critical_repeated_error'
+     and not coalesce((public.zella_support_setting('support_chat_critical_rules', '{}'::jsonb) ->> 'repeated_error')::boolean, true) then
+    raise exception 'NOT_AVAILABLE';
+  end if;
   select * into c from public.support_chats where user_id = v_uid and status <> 'closed';
   if c.id is null then
     perform public.zella_support_chat_open(null);
@@ -458,8 +610,8 @@ begin
   end if;
   if c.status = 'assistant' then
     perform public.zella_support_chat_add(c.id, 'assistant', case when v_reason = 'asked_for_person'
-      then 'Connecting you now. Usually 5 to 10 minutes. You can close this; we''ll reply here.'
-      else 'That step keeps failing, so I''m getting someone from the Zella Voice team to help. Usually 5 to 10 minutes.' end,
+      then 'Connecting you now. ' || public.zella_support_wait() || ' You can close this; we''ll reply here.'
+      else 'That step keeps failing, so I''m getting someone from the Zella Voice team to help. ' || public.zella_support_wait() end,
       null, null, false, '[]'::jsonb, false);
   end if;
   perform public.zella_support_chat_escalate_to(c.id, v_reason);
@@ -512,7 +664,7 @@ begin
   if c.claim_token is not null and c.claimed_at > now() - interval '60 seconds' then return jsonb_build_object('state', 'busy'); end if;
   if v_model is null then
     perform public.zella_support_chat_add(c.id, 'assistant', 'I can''t answer right now, so I''m getting someone from the Zella Voice team. '
-      || 'Usually 5 to 10 minutes.', null, null, false, '[]'::jsonb, false);
+      || public.zella_support_wait(), null, null, false, '[]'::jsonb, false);
     update public.support_chats set answered_seq = v_last where id = c.id;
     perform public.zella_support_chat_escalate_to(c.id, 'cannot_answer');
     return jsonb_build_object('state', 'handed_over');
@@ -530,11 +682,16 @@ begin
       'business_name', b.name, 'industry', v_ind, 'plan', a.draft #>> '{plan,tier}', 'interval', a.draft #>> '{plan,interval}',
       'card_held', a.status = 'held' or (a.status in ('checklist_done', 'submitted', 'changes_requested') and a.held_at is not null),
       'hold_ends', a.hold_deadline, 'live', coalesce(b.is_active and b.suspended_at is null, false)),
-    'unsure_count', c.unsure_count);
+    'unsure_count', c.unsure_count,
+    -- the published help library only (D-343, D-346): for everyone, plus sign-up or business articles as fits this person
+    'articles', coalesce((select jsonb_agg(jsonb_build_object('slug', h.slug, 'topic', h.topic, 'title', h.title, 'body', h.body) order by h.topic, h.slug)
+                            from public.help_articles h where h.status = 'published'
+                             and (h.audience = 'everyone' or (h.audience = 'signup' and c.surface = 'signup')
+                                  or (h.audience = 'business' and coalesce(b.is_active, false)))), '[]'::jsonb));
 end $$;
 
 -- The assistant's answer. p_outcome: { kind: 'reply', text, actions } | { kind: 'unsure', text } |
--- { kind: 'handover', reason, text } | { kind: 'failed', why }. Only with the lease of the chat's current claim, and
+-- { kind: 'handover', reason, text } | { kind: 'abusive' | 'threat' } | { kind: 'failed', why }. Only with the lease of the chat's current claim, and
 -- only while the assistant still has the chat (a person joining or the team being called makes it silent).
 -- Answers { state: 'saved' | 'handed_over' | 'stale' }.
 create or replace function public.zella_support_assistant_report(p_chat_id uuid, p_token uuid, p_outcome jsonb) returns jsonb
@@ -562,23 +719,28 @@ begin
   elsif v_kind = 'handover' then
     v_reason := p_outcome ->> 'reason';
     if v_reason = 'asked_for_person' then
-      perform public.zella_support_chat_add(c.id, 'assistant', coalesce(nullif(v_text, ''), 'Of course. Someone from the Zella Voice team can join this chat. Usually 5 to 10 minutes.'),
+      perform public.zella_support_chat_add(c.id, 'assistant', coalesce(nullif(v_text, ''), 'Of course. Someone from the Zella Voice team can join this chat. ' || public.zella_support_wait()),
         null, null, false, '[{"kind": "connect_team"}]'::jsonb, false);
       return jsonb_build_object('state', 'saved');
     end if;
-    if v_reason not in ('critical_billing', 'critical_repeated_error', 'critical_service', 'critical_upset', 'critical_security', 'cannot_answer') then
+    if v_reason not in ('critical_billing', 'critical_repeated_error', 'critical_service', 'critical_upset', 'critical_security', 'critical_threat', 'cannot_answer') then
       v_reason := 'cannot_answer';
     end if;
     perform public.zella_support_chat_add(c.id, 'assistant', 'I''m sorry about that. This needs our team. I''m getting someone for you now. '
-      || 'Usually 5 to 10 minutes. You can close this; we''ll reply here.', null, null, false, '[]'::jsonb, false);
+      || public.zella_support_wait() || ' You can close this; we''ll reply here.', null, null, false, '[]'::jsonb, false);
     perform public.zella_support_chat_escalate_to(c.id, v_reason);
     return jsonb_build_object('state', 'handed_over');
+  elsif v_kind in ('abusive', 'threat') then
+    -- the model read the person's last message as abusive or a threat: the same handling as the rules (D-345)
+    perform public.zella_support_chat_abuse_handle(c.id, (select id from public.support_chat_messages where chat_id = c.id and sender_kind = 'customer'
+      order by seq desc limit 1), v_kind);
+    return jsonb_build_object('state', case when v_kind = 'threat' then 'handed_over' else 'saved' end);
   end if;
   -- unsure, failed, or an empty reply: two in one chat call the team
   update public.support_chats set unsure_count = unsure_count + 1 where id = c.id returning unsure_count into c.unsure_count;
-  if c.unsure_count >= 2 then
+  if c.unsure_count >= greatest(1, coalesce((public.zella_support_setting('support_chat_max_misses', '2'::jsonb) #>> '{}')::integer, 2)) then
     perform public.zella_support_chat_add(c.id, 'assistant', 'I''m not sure about this one, so I''m getting someone from the Zella Voice team. '
-      || 'Usually 5 to 10 minutes.', null, null, false, '[]'::jsonb, false);
+      || public.zella_support_wait(), null, null, false, '[]'::jsonb, false);
     perform public.zella_support_chat_escalate_to(c.id, 'cannot_answer');
     return jsonb_build_object('state', 'handed_over');
   end if;
@@ -812,6 +974,190 @@ begin
     'signup', v_signup, 'billing', v_billing, 'ava', v_ava, 'activity', v_activity);
 end $$;
 
+-- 6b. the help library and the assistant's settings, controlled from the admin dashboard (D-346) ----------------------
+-- Drafts and settings: support.manage. Publishing, archiving and the model: a Zella Voice owner (the owner or the
+-- partner, zella_platform_is_approver). Every change is audited. Protected (not settings): the "AI" label, the
+-- no-other-business rule, card numbers hidden, threats and abuse handled.
+create or replace function public.zella_help_article_json(h public.help_articles, p_full boolean) returns jsonb
+language sql stable set search_path = public as $$
+  select jsonb_build_object('id', h.id, 'slug', h.slug, 'topic', h.topic, 'audience', h.audience, 'status', h.status, 'title', h.title,
+    'has_draft', h.draft_body is not null or h.draft_title is not null, 'draft_title', h.draft_title, 'version', h.version,
+    'published_at', h.published_at, 'updated_at', h.updated_at, 'source_note', h.source_note)
+    || case when p_full then jsonb_build_object('body', h.body, 'draft_body', h.draft_body) else '{}'::jsonb end
+$$;
+
+create or replace function public.zella_help_article_log(h public.help_articles, p_action text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.help_article_versions (article_id, version, action, topic, audience, title, body, changed_by)
+  values (h.id, h.version, p_action, h.topic, h.audience, coalesce(h.draft_title, h.title), coalesce(h.draft_body, h.body), auth.uid());
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (null, auth.uid(), 'help_article.' || p_action, 'help_article', h.id, jsonb_build_object('slug', h.slug, 'version', h.version, 'status', h.status));
+end $$;
+
+-- the library list for the Help assistant page: { rows, counts }
+create or replace function public.zella_admin_help_articles(p_status text default 'all', p_topic text default null, p_search text default null) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v_search text := nullif(btrim(coalesce(p_search, '')), '');
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  return jsonb_build_object(
+    'rows', coalesce((select jsonb_agg(public.zella_help_article_json(h, false) order by h.topic, h.slug) from public.help_articles h
+      where (coalesce(p_status, 'all') = 'all' or h.status = p_status) and (p_topic is null or h.topic = p_topic)
+        and (v_search is null or coalesce(h.title, h.draft_title) ilike '%' || v_search || '%' or coalesce(h.body, h.draft_body) ilike '%' || v_search || '%')), '[]'::jsonb),
+    'counts', (select jsonb_build_object('all', count(*), 'published', count(*) filter (where status = 'published'),
+      'draft', count(*) filter (where status = 'draft' or draft_body is not null), 'archived', count(*) filter (where status = 'archived'))
+      from public.help_articles),
+    'can_publish', coalesce(public.zella_platform_is_approver(auth.uid()), false));
+end $$;
+
+create or replace function public.zella_admin_help_article_get(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare h public.help_articles;
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  select * into h from public.help_articles where id = p_id;
+  if h.id is null then raise exception 'NOT_FOUND'; end if;
+  return jsonb_build_object('article', public.zella_help_article_json(h, true),
+    'versions', coalesce((select jsonb_agg(jsonb_build_object('id', v.id, 'version', v.version, 'action', v.action, 'title', v.title,
+        'at', v.changed_at, 'by', public.zella_support_admin_name(v.changed_by)) order by v.changed_at desc)
+      from (select * from public.help_article_versions where article_id = h.id order by changed_at desc limit 30) v), '[]'::jsonb),
+    'can_publish', coalesce(public.zella_platform_is_approver(auth.uid()), false));
+end $$;
+
+-- a new article (p_id null) or a draft of an existing one; the published words don't change until Publish
+create or replace function public.zella_admin_help_article_save(p_id uuid, p_slug text, p_topic text, p_audience text, p_title text, p_body text,
+  p_source_note text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare h public.help_articles; v_title text := btrim(coalesce(p_title, '')); v_body text := btrim(coalesce(p_body, ''));
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if length(v_title) not between 1 and 120 or length(v_body) not between 1 and 20000 then raise exception 'BAD_ARTICLE'; end if;
+  if coalesce(p_audience, 'everyone') not in ('everyone', 'signup', 'business') or coalesce(p_topic, '') !~ '^[a-z][a-z_]{1,30}$' then raise exception 'BAD_ARTICLE'; end if;
+  -- the library is public: a card number or a key never goes in (NN-9, SEC-4)
+  if (public.zella_support_mask_cards(v_body) ->> 'masked')::boolean or v_body ~ '(sk|rk|pk)_(live|test)_[A-Za-z0-9]|whsec_[A-Za-z0-9]' then raise exception 'BAD_ARTICLE'; end if;
+  if p_id is null then
+    if coalesce(p_slug, '') !~ '^[a-z0-9][a-z0-9-]{1,60}$' then raise exception 'BAD_ARTICLE'; end if;
+    if exists (select 1 from public.help_articles where slug = p_slug) then raise exception 'SLUG_TAKEN'; end if;
+    insert into public.help_articles (slug, topic, audience, status, draft_title, draft_body, source_note, updated_by)
+    values (p_slug, p_topic, coalesce(p_audience, 'everyone'), 'draft', v_title, v_body, left(p_source_note, 300), auth.uid()) returning * into h;
+  else
+    update public.help_articles set topic = p_topic, audience = coalesce(p_audience, audience), draft_title = v_title, draft_body = v_body,
+      source_note = coalesce(left(p_source_note, 300), source_note), updated_by = auth.uid(), updated_at = now(),
+      status = case when status = 'archived' then 'draft' else status end
+     where id = p_id returning * into h;
+    if h.id is null then raise exception 'NOT_FOUND'; end if;
+  end if;
+  perform public.zella_help_article_log(h, 'draft_saved');
+  return public.zella_admin_help_article_get(h.id);
+end $$;
+
+-- publish the draft: what the assistant reads from now on (a Zella Voice owner only)
+create or replace function public.zella_admin_help_article_publish(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare h public.help_articles;
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if not coalesce(public.zella_platform_is_approver(auth.uid()), false) then raise exception 'OWNER_ONLY'; end if;
+  select * into h from public.help_articles where id = p_id for update;
+  if h.id is null then raise exception 'NOT_FOUND'; end if;
+  if h.draft_body is null and h.draft_title is null and h.status = 'published' then raise exception 'NOTHING_TO_PUBLISH'; end if;
+  update public.help_articles set title = coalesce(draft_title, title), body = coalesce(draft_body, body), draft_title = null, draft_body = null,
+    status = 'published', version = version + 1, published_at = now(), published_by = auth.uid(), updated_by = auth.uid(), updated_at = now()
+   where id = h.id returning * into h;
+  perform public.zella_help_article_log(h, 'published');
+  return public.zella_admin_help_article_get(h.id);
+end $$;
+
+-- archive: the assistant stops using it (a Zella Voice owner only)
+create or replace function public.zella_admin_help_article_archive(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare h public.help_articles;
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if not coalesce(public.zella_platform_is_approver(auth.uid()), false) then raise exception 'OWNER_ONLY'; end if;
+  update public.help_articles set status = 'archived', updated_by = auth.uid(), updated_at = now() where id = p_id returning * into h;
+  if h.id is null then raise exception 'NOT_FOUND'; end if;
+  perform public.zella_help_article_log(h, 'archived');
+  return public.zella_admin_help_article_get(h.id);
+end $$;
+
+-- restore an earlier version into the draft (then Publish)
+create or replace function public.zella_admin_help_article_restore(p_id uuid, p_version_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare h public.help_articles; v public.help_article_versions;
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  select * into v from public.help_article_versions where id = p_version_id and article_id = p_id;
+  if v.id is null or v.body is null then raise exception 'NOT_FOUND'; end if;
+  update public.help_articles set draft_title = v.title, draft_body = v.body, updated_by = auth.uid(), updated_at = now() where id = p_id returning * into h;
+  perform public.zella_help_article_log(h, 'restored');
+  return public.zella_admin_help_article_get(h.id);
+end $$;
+
+-- the first published version of each article, from docs/help (sql/seed/zella_help_articles_seed.sql; server only):
+-- an article that already exists is left as it is, so the admin's own changes are never overwritten
+create or replace function public.zella_help_seed_article(p_slug text, p_topic text, p_audience text, p_title text, p_body text, p_source_note text)
+returns boolean
+language plpgsql security definer set search_path = public as $$
+declare h public.help_articles;
+begin
+  if exists (select 1 from public.help_articles where slug = p_slug) then return false; end if;
+  insert into public.help_articles (slug, topic, audience, status, title, body, source_note, version, published_at)
+  values (p_slug, p_topic, p_audience, 'published', p_title, p_body, left(p_source_note, 300), 1, now()) returning * into h;
+  insert into public.help_article_versions (article_id, version, action, topic, audience, title, body) values (h.id, 1, 'seeded', h.topic, h.audience, h.title, h.body);
+  return true;
+end $$;
+
+-- the assistant's settings for the Behavior tab, the protected rules, and the models it may use (the platform's list)
+create or replace function public.zella_admin_assistant_settings() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  return jsonb_build_object(
+    'greeting', public.zella_support_setting('support_chat_greeting', 'null'::jsonb), 'chips', public.zella_support_setting('support_chat_chips', '[]'::jsonb),
+    'wait_text', public.zella_support_setting('support_chat_wait_text', 'null'::jsonb),
+    'abuse_threshold', public.zella_support_setting('support_chat_abuse_threshold', '3'::jsonb),
+    'max_misses', public.zella_support_setting('support_chat_max_misses', '2'::jsonb),
+    'critical_rules', public.zella_support_setting('support_chat_critical_rules', '{}'::jsonb),
+    'model', public.zella_support_setting('support_chat_ai_model', 'null'::jsonb),
+    'models', coalesce((select jsonb_agg(distinct value) from public.ai_model_choices), '[]'::jsonb),
+    'live', public.zella_support_chat_live(),
+    'protected', '["Every assistant message is labeled AI", "Never shares anything about another business", "Card numbers are hidden and never kept", "Threats call the team at once", "Abusive messages get a polite answer and are flagged"]'::jsonb,
+    'can_publish', coalesce(public.zella_platform_is_approver(auth.uid()), false));
+end $$;
+
+-- save settings (support.manage); the model needs a Zella Voice owner and must be on the platform's model list
+create or replace function public.zella_admin_assistant_settings_save(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare k text; v jsonb; v_key text; old jsonb;
+begin
+  if auth.uid() is null or not coalesce(public.zella_admin_can('support.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if jsonb_typeof(p) <> 'object' then raise exception 'BAD_SETTING'; end if;
+  for k, v in select key, value from jsonb_each(p) loop
+    v_key := case k when 'greeting' then 'support_chat_greeting' when 'chips' then 'support_chat_chips' when 'wait_text' then 'support_chat_wait_text'
+      when 'abuse_threshold' then 'support_chat_abuse_threshold' when 'max_misses' then 'support_chat_max_misses'
+      when 'critical_rules' then 'support_chat_critical_rules' when 'model' then 'support_chat_ai_model' end;
+    if v_key is null then raise exception 'PROTECTED: %', k; end if;   -- the protected rules and the switch are not settings
+    if k in ('greeting', 'wait_text') and (jsonb_typeof(v) <> 'string' or length(btrim(v #>> '{}')) not between 1 and case when k = 'greeting' then 300 else 120 end) then raise exception 'BAD_SETTING: %', k; end if;
+    if k = 'chips' and (jsonb_typeof(v) <> 'array' or jsonb_array_length(v) > 6
+        or exists (select 1 from jsonb_array_elements(v) x where jsonb_typeof(x) <> 'string' or length(btrim(x #>> '{}')) not between 1 and 60)) then raise exception 'BAD_SETTING: chips'; end if;
+    if k = 'abuse_threshold' and (jsonb_typeof(v) <> 'number' or (v #>> '{}')::numeric not between 1 and 10) then raise exception 'BAD_SETTING: abuse_threshold'; end if;
+    if k = 'max_misses' and (jsonb_typeof(v) <> 'number' or (v #>> '{}')::numeric not between 1 and 5) then raise exception 'BAD_SETTING: max_misses'; end if;
+    if k = 'critical_rules' and (jsonb_typeof(v) <> 'object' or exists (select 1 from jsonb_each(v) e
+        where e.key not in ('billing', 'upset', 'service', 'repeated_error') or jsonb_typeof(e.value) <> 'boolean')) then raise exception 'BAD_SETTING: critical_rules'; end if;
+    if k = 'model' then
+      if not coalesce(public.zella_platform_is_approver(auth.uid()), false) then raise exception 'OWNER_ONLY'; end if;
+      if jsonb_typeof(v) <> 'string' or not exists (select 1 from public.ai_model_choices c where c.value = v #>> '{}') then raise exception 'BAD_SETTING: model'; end if;
+    end if;
+    select value into old from public.platform_settings where key = v_key;
+    insert into public.platform_settings (key, value) values (v_key, v) on conflict (key) do update set value = excluded.value;
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (null, auth.uid(), 'support_assistant.setting', 'platform_setting', null, jsonb_build_object('key', v_key, 'value', old), jsonb_build_object('key', v_key, 'value', v));
+  end loop;
+  return public.zella_admin_assistant_settings();
+end $$;
+
 -- 7. the sweep (pg_cron, hourly) -------------------------------------------------------------------------------------
 create or replace function public.zella_support_chat_sweep() returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -867,7 +1213,9 @@ end $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['zella_support_chat_live()', 'zella_support_luhn(text)', 'zella_support_mask_cards(text)', 'zella_support_chat_rules(text,boolean)',
+  foreach f in array array['zella_support_chat_live()', 'zella_support_luhn(text)', 'zella_support_mask_cards(text)', 'zella_support_chat_rules(text,boolean,jsonb)',
+      'zella_support_setting(text,jsonb)', 'zella_support_wait()', 'zella_support_chat_abuse(text)', 'zella_support_chat_abuse_handle(uuid,uuid,text)',
+      'zella_help_article_json(public.help_articles,boolean)', 'zella_help_article_log(public.help_articles,text)', 'zella_help_seed_article(text,text,text,text,text,text)',
       'zella_support_reason_words(text)', 'zella_support_chat_bind(uuid)', 'zella_support_chat_add(uuid,text,text,uuid,text,boolean,jsonb,boolean)',
       'zella_support_chat_escalate_to(uuid,text)', 'zella_support_message_json(public.support_chat_messages)', 'zella_support_chat_json(public.support_chats)',
       'zella_support_chat_view(uuid,boolean)', 'zella_support_assistant_claim(uuid)', 'zella_support_assistant_report(uuid,uuid,jsonb)',
@@ -878,7 +1226,10 @@ begin
   foreach f in array array['zella_support_chat_open(text)', 'zella_support_chat_mine()', 'zella_support_chat_send(text,text)', 'zella_support_chat_escalate(text)',
       'zella_support_chat_close()', 'zella_support_chat_rate(uuid,text)', 'zella_admin_support_chats(text,text,integer)', 'zella_admin_support_chat_get(uuid)',
       'zella_admin_support_chat_join(uuid,boolean)', 'zella_admin_support_chat_leave(uuid)', 'zella_admin_support_chat_post(uuid,text,boolean)',
-      'zella_admin_support_chat_close(uuid)', 'zella_admin_support_chat_context(uuid)'] loop
+      'zella_admin_support_chat_close(uuid)', 'zella_admin_support_chat_context(uuid)', 'zella_admin_help_articles(text,text,text)',
+      'zella_admin_help_article_get(uuid)', 'zella_admin_help_article_save(uuid,text,text,text,text,text,text)', 'zella_admin_help_article_publish(uuid)',
+      'zella_admin_help_article_archive(uuid)', 'zella_admin_help_article_restore(uuid,uuid)', 'zella_admin_assistant_settings()',
+      'zella_admin_assistant_settings_save(jsonb)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated, service_role', f);
   end loop;
@@ -891,22 +1242,22 @@ declare f record;
     "public.zella_support_chat_live()": "b0482f29dc984e3f5176158c597b91bf",
     "public.zella_support_luhn(text)": "8d7319404c16be0a93d9dc7d86405808",
     "public.zella_support_mask_cards(text)": "1c22837053acbd1c5eb9801a310cfb15",
-    "public.zella_support_chat_rules(text,boolean)": "3b7469e4312ec3597f68c2a82f784ec3",
-    "public.zella_support_reason_words(text)": "ed2de5b3e993ade5cf0e7a9aeff77b6d",
+    "public.zella_support_chat_rules(text,boolean,jsonb)": "e96a462430aa30b32a520f188221f843",
+    "public.zella_support_reason_words(text)": "d6f6b03db799a159a72d8f09561e7902",
     "public.zella_support_chat_bind(uuid)": "64e97ee411254cb089a763a27a5881d7",
     "public.zella_support_chat_add(uuid,text,text,uuid,text,boolean,jsonb,boolean)": "7f21aece5d4eeb81a10ee5d478848772",
-    "public.zella_support_chat_escalate_to(uuid,text)": "8f72fa0d921f23f6413e298eb556a227",
-    "public.zella_support_message_json(public.support_chat_messages)": "61fbad2517dc9425b8cbe9cbadcd0ebc",
+    "public.zella_support_chat_escalate_to(uuid,text)": "3b24a75b3bb7668beb82770b3870bda7",
+    "public.zella_support_message_json(public.support_chat_messages)": "06281ef45f4a6e2d29d18ca0535746b9",
     "public.zella_support_chat_json(public.support_chats)": "9fbdf984d43a039ddbe951d92753bd1e",
     "public.zella_support_chat_view(uuid,boolean)": "ebd6de9408343be9a932db0d998b3bd5",
-    "public.zella_support_chat_open(text)": "90f26b82d086cfc965b3f5131d991b9f",
-    "public.zella_support_chat_mine()": "bbb78a2402a6ef7f7802fedd18075ffc",
-    "public.zella_support_chat_send(text,text)": "63fc882e507c0e70e18dd7f67169bccb",
-    "public.zella_support_chat_escalate(text)": "b2408ccd8a9e8668acf317cc6054b852",
+    "public.zella_support_chat_open(text)": "784ed4b0ec79a29964a2d50e2ca89dc3",
+    "public.zella_support_chat_mine()": "16478059341156a6c8627e9b551ee3bf",
+    "public.zella_support_chat_send(text,text)": "2650a5528199406a08967b78ae4a7bc5",
+    "public.zella_support_chat_escalate(text)": "bd56cb950893b2d9b19d34b2bbe32fcd",
     "public.zella_support_chat_close()": "462fc6f5b973f883e7301e120b8db221",
     "public.zella_support_chat_rate(uuid,text)": "5f8b03bf4943dafbc67e81519509ddf8",
-    "public.zella_support_assistant_claim(uuid)": "c03a70faa4c063c76e91d8fcc6bd8ee9",
-    "public.zella_support_assistant_report(uuid,uuid,jsonb)": "17777973d8b3db464782e62124b2bea6",
+    "public.zella_support_assistant_claim(uuid)": "a46c1c31bd54cef204f79c1e0512fe30",
+    "public.zella_support_assistant_report(uuid,uuid,jsonb)": "c8ab7130d460c07a96126e577f4c298b",
     "public.zella_support_admin_name(uuid)": "8123dae0ba61b8384672cfea79ac617d",
     "public.zella_support_chat_audit(public.support_chats,text,jsonb)": "6583556e0d0b2c10ed2c22cc7cc447d5",
     "public.zella_admin_support_chats(text,text,integer)": "c1a4502b4b06fe3993121fc22479d682",
@@ -916,6 +1267,21 @@ declare f record;
     "public.zella_admin_support_chat_post(uuid,text,boolean)": "9b86b60937688970f357f6715a7ea1e9",
     "public.zella_admin_support_chat_close(uuid)": "e3253c36051271b79f26c4eb4b81aeff",
     "public.zella_admin_support_chat_context(uuid)": "7ffca3105ea109a47271a7d7554531f5",
+    "public.zella_support_setting(text,jsonb)": "cf7de75a05f76058323e5430bd9f82c1",
+    "public.zella_support_wait()": "1050f90f5393d480d3a2d6300eee05e2",
+    "public.zella_support_chat_abuse(text)": "010e24677d585f4df1d1c32c67fb21ea",
+    "public.zella_support_chat_abuse_handle(uuid,uuid,text)": "d4a94b5fcedc8dcd539f48ac53b7023c",
+    "public.zella_help_article_json(public.help_articles,boolean)": "b87419a2b21af85c7463de91e6da11b1",
+    "public.zella_help_article_log(public.help_articles,text)": "cfd1ece32ecaae708f5d53e870c7a4a9",
+    "public.zella_admin_help_articles(text,text,text)": "41dfd341a34ee9923775b351022bd220",
+    "public.zella_admin_help_article_get(uuid)": "33888844dc7e8ac81ea82a98d73eb746",
+    "public.zella_admin_help_article_save(uuid,text,text,text,text,text,text)": "ebfa78da3790b70342163a98c3b72cc8",
+    "public.zella_admin_help_article_publish(uuid)": "79075e9dc12894c6b5faf2709dc2992e",
+    "public.zella_admin_help_article_archive(uuid)": "a7736ebb326226a3ded699f2241b7436",
+    "public.zella_admin_help_article_restore(uuid,uuid)": "1d22c1726eac3902421e93f85dfb9017",
+    "public.zella_help_seed_article(text,text,text,text,text,text)": "7ae71735fb8b91bc12e3c523fafea793",
+    "public.zella_admin_assistant_settings()": "dc0510861e02fa8fe981b138e2fcc899",
+    "public.zella_admin_assistant_settings_save(jsonb)": "0677030534784f11ae4983f4e4be1ee2",
     "public.zella_support_chat_sweep()": "a96c472b27f12e81067c190049a563dd"
   }';
 begin
