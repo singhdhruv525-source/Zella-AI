@@ -79,7 +79,7 @@ export const RENEW_SCENARIOS = {
 
 // failed: the card is declined at payment (the status answers failed); paid: the payment goes through
 // replacing: the first start answers "replacing" (an earlier checkout closing), then opens; stuck: it keeps closing
-export function createRenewFake(scenario = "renew", { outcome = "paid" } = {}) {
+export function createRenewFake(scenario = "renew", { outcome = "paid", quote = "ok" } = {}) {
   let status = "pending";
   let started = null;
   let starts = 0;
@@ -99,6 +99,8 @@ export function createRenewFake(scenario = "renew", { outcome = "paid" } = {}) {
     // D-350: Stripe's exact total for an upgrade renewing early: Stripe counts the unused time by the second, so its credit
     // is a little under our whole days (47 cents in the sandbox example)
     renewalQuote: async (_b, tier, interval) => {
+      // quote=fail: Stripe's exact total can't be had (the page says so, with Try again)
+      if (quote === "fail") throw Object.assign(new Error("STRIPE_UNAVAILABLE"), { words: "We couldn't get the exact total from Stripe right now. You weren't charged. Try again in a minute." });
       const p = (RENEW_SCENARIOS[scenario]?.plans ?? []).find((x) => x.tier === tier);
       const ch = p?.choices?.[interval];
       if (!ch || !ch.unused_credit_minor) return null;

@@ -11,23 +11,25 @@ const PAGE = readFileSync(new URL("../src/billing/RenewPlanPage.jsx", import.met
 
 test("the quote's state: asking, failed (with its words), or in hand; a failure never blocks asking again", () => {
   const notExact = { exact: false };
-  assert.deepEqual(quoteView(notExact, null, "apex|monthly"), { needsQuote: true, failed: false, words: null });
-  assert.deepEqual(quoteView(notExact, { for: "apex|monthly", words: "No luck" }, "apex|monthly"), { needsQuote: false, failed: true, words: "No luck" });
+  assert.deepEqual(quoteView(notExact, null, "apex|monthly"), { needsQuote: true, failed: false, retrying: false, words: null });
+  assert.deepEqual(quoteView(notExact, { for: "apex|monthly", words: "No luck" }, "apex|monthly"), { needsQuote: false, failed: true, retrying: false, words: "No luck" });
   // a failure for another choice is not this choice's: ask
-  assert.deepEqual(quoteView(notExact, { for: "apex|yearly", words: "No luck" }, "apex|monthly"), { needsQuote: true, failed: false, words: null });
+  assert.deepEqual(quoteView(notExact, { for: "apex|yearly", words: "No luck" }, "apex|monthly"), { needsQuote: true, failed: false, retrying: false, words: null });
   // exact (no credit, or the quote is in): nothing to ask
-  assert.deepEqual(quoteView({ exact: true }, null, "core|monthly"), { needsQuote: false, failed: false, words: null });
-  assert.deepEqual(quoteView(null, null, null), { needsQuote: false, failed: false, words: null });
+  assert.deepEqual(quoteView({ exact: true }, null, "core|monthly"), { needsQuote: false, failed: false, retrying: false, words: null });
+  assert.deepEqual(quoteView(null, null, null), { needsQuote: false, failed: false, retrying: false, words: null });
 });
 
 test("a failed quote has Try again, which asks Stripe again", () => {
-  assert.match(PAGE, /const retryQuote = useCallback\(\(\) => \{ setQuote\(null\); setQuoteTries\(\(t\) => t \+ 1\); \}, \[\]\)/);
+  // 934b: Try again keeps the failure shown (retrying) instead of clearing it
+  assert.match(PAGE, /const retryQuote = useCallback\(\(\) => \{ setQuote\(\(q\) => \(q \? \{ \.\.\.q, retrying: true \} : q\)\); setQuoteTries\(\(t\) => t \+ 1\); \}, \[\]\)/);
   assert.match(PAGE, /quoteTries\]\);/, "the quote effect runs again on each try");
   assert.match(PAGE, /onRetryQuote=\{retryQuote\}/);
 });
 
 test("the failure is said assertively (role alert); while asking it is a polite status", () => {
-  assert.match(PAGE, /role=\{summary\.quoteFailed \? "alert" : "status"\}/);
+  // 934b: the page and Summary notes are the alert; the compact bar note is a polite status
+  assert.match(PAGE, /role=\{summary\.quoteFailed && !compact \? "alert" : "status"\}/);
   assert.match(PAGE, /<QuoteNote[^>]*id="renew-quote-summary"/);
 });
 

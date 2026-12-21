@@ -137,11 +137,17 @@ function ChangeNote({ c, summary }) {
 
 // D-350, CodeAnt on #934: Stripe's exact total while it is asked for (a polite status) or after it failed (an alert, with
 // Try again); shown in the Summary and in the phone and tablet bar, each tied to its disabled Pay
+// CodeAnt on #934 (5006248708): the compact one, in the phone and tablet bar, is a short polite status (the page note
+// above the bar has the long words and is the alert), so the bar stays low. Try again stays mounted, disabled, while
+// asking again, so focus stays on it.
 function QuoteNote({ id, summary, onRetry, compact = false }) {
+  const failed = summary.quoteFailed;
+  const words = failed ? (compact ? "Exact total unavailable." : summary.quoteWords)
+    : (compact ? "Getting the exact total" : "Getting the exact total from Stripe, the payment service.");
   return (
-    <div id={id} role={summary.quoteFailed ? "alert" : "status"} className={`tw:grid tw:gap-2 tw:text-sm ${summary.quoteFailed ? "tw:text-destructive" : "tw:text-muted-foreground"}`}>
-      <p>{summary.quoteWords ?? (compact ? "Getting the exact total" : "Getting the exact total from Stripe, the payment service.")}</p>
-      {summary.quoteFailed && onRetry && <Button variant="outline" className={TAP} onClick={onRetry}>Try again</Button>}
+    <div id={id} role={summary.quoteFailed && !compact ? "alert" : "status"} className={`tw:text-sm ${compact ? "tw:flex tw:flex-wrap tw:items-center tw:gap-x-3" : "tw:grid tw:gap-2"} ${failed ? "tw:text-destructive" : "tw:text-muted-foreground"}`}>
+      <p>{words}</p>
+      {failed && onRetry && <Button variant="outline" className={TAP} disabled={summary.quoteRetrying} aria-busy={summary.quoteRetrying || undefined} onClick={onRetry}>Try again</Button>}
     </div>
   );
 }
@@ -162,7 +168,7 @@ function Summary({ c, summary, interval, onPay, onAutopay, paying, onRetryQuote 
         {stops.map((l) => <div key={l.code} className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-muted-foreground"><span>{l.name}</span><span>Stops {day(l.stopsAt)}</span></div>)}
         {creditMinor > 0 && (
           <div className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-[var(--zella-success)]">
-            <span>Unused time of {currentName}{creditDays ? ` (${creditDays} ${creditDays === 1 ? "day" : "days"})` : ""}</span><span className="tw:tabular-nums">{summary.exact ? `minus ${usd(creditMinor)}` : "Getting the exact amount"}</span>
+            <span>Unused time of {currentName}{creditDays ? ` (${creditDays} ${creditDays === 1 ? "day" : "days"})` : ""}</span><span className="tw:tabular-nums">{summary.exact ? `minus ${usd(creditMinor)}` : summary.quoteFailed ? "Exact amount unavailable" : "Getting the exact amount"}</span>
           </div>
         )}
         <Separator />
@@ -338,7 +344,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   // D-350: Stripe's exact total for an upgrade renewing early ({ for: "tier|interval", quote } or { for, words } on a failure)
   const [quote, setQuote] = useState(null);
   const [quoteTries, setQuoteTries] = useState(0);
-  const retryQuote = useCallback(() => { setQuote(null); setQuoteTries((t) => t + 1); }, []);
+  const retryQuote = useCallback(() => { setQuote((q) => (q ? { ...q, retrying: true } : q)); setQuoteTries((t) => t + 1); }, []);
   const checkoutId = useRef(null);
 
   useEffect(() => { if (!given) getBillingApi().then(setApi); }, [given]);
@@ -363,7 +369,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const quoteKey = choice ? `${choice.tier}|${choice.interval}` : null;
   const base = useMemo(() => (c && choice ? summaryOf(c, choice, quote?.for === quoteKey ? quote.quote : null) : null), [c, choice, quote, quoteKey]);
   const qv = quoteView(base, quote, quoteKey);
-  const summary = qv.failed ? { ...base, quoteWords: qv.words, quoteFailed: true } : base;
+  const summary = qv.failed ? { ...base, quoteWords: qv.words, quoteFailed: true, quoteRetrying: qv.retrying } : base;
   const { needsQuote } = qv;
   const quoteTier = choice?.tier, quoteInterval = choice?.interval;
   useEffect(() => {
@@ -502,7 +508,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   }
 
   return (
-    <div className="tw:grid tw:gap-6 tw:pb-28 tw:lg:pb-0">
+    <div className={`tw:grid tw:gap-6 ${summary && !summary.exact ? "tw:pb-44" : "tw:pb-28"} tw:lg:pb-0`}>
       <div className="tw:flex tw:flex-wrap tw:items-end tw:justify-between tw:gap-4">
         <div>
           <h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">{paused ? "Pay to resume" : "Renew your plan"}</h1>
@@ -601,6 +607,9 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
             </section>
           )}
         </div>
+
+        {/* phones and tablets: the long words of a failed exact total, above the bar (the Summary card has them on a computer) */}
+        <div className="tw:lg:hidden">{summary && !summary.exact && summary.quoteFailed && <QuoteNote id="renew-quote-page" summary={summary} onRetry={retryQuote} />}</div>
 
         <div className="tw:hidden tw:lg:block">
           {summary
