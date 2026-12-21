@@ -47,3 +47,12 @@ test("a failed draft total's Try again re-asks for the draft, keeping the choice
   assert.match(step, /const retryDraft = \(\) => setRetry\(\(n\) => n \+ 1\);/);
   assert.match(step, /\}, \[listKey, saved, dirty, businessId, catalog, retry\]\);/);
 });
+
+// CodeAnt on #855 (AddonsStep.jsx:209): each group's title and the summary's are real h3 headings inside the kit's
+// CardTitle (a div), as the other kit steps do, so a screen reader can move by heading
+test("the add on groups and the summary have h3 headings", () => {
+  const s = readFileSync(new URL("../src/wizard/AddonsStep.jsx", import.meta.url), "utf8");
+  assert.match(s, /<CardTitle><h3 className="tw:m-0 tw:text-base tw:font-semibold">\{g\.title\}<\/h3><\/CardTitle>/);
+  assert.match(s, /<CardTitle><h3 className="tw:m-0 tw:text-base tw:font-semibold">Each month<\/h3><\/CardTitle>/);
+  assert.doesNotMatch(s, /<CardTitle>\{g\.title\}<\/CardTitle>/);
+});
