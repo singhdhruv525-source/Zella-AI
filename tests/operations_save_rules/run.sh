@@ -67,6 +67,9 @@ refusals() {   # each must FAIL before the file and PASS after it
   # CodeAnt on #852 (sql:86): a missing time was read as unknown, not refused
   chk "$1: a range with no opening time is refused" "$(saved '[{"weekday":5,"closes":"17:00"}]' '[]')" "INVALID_INPUT"
   chk "$1: a range with no closing time is refused" "$(saved '[{"weekday":5,"opens":"09:00"}]' '[]')" "INVALID_INPUT"
+  # CodeAnt on #852 (sql:87): a time shaped right but not a time of day is refused in the step's words, not a raw error
+  chk "$1: an opening time of 99:99 is refused" "$(saved '[{"weekday":5,"opens":"99:99","closes":"17:00"}]' '[]')" "INVALID_INPUT"
+  chk "$1: a closing time of 24:30 is refused" "$(saved '[{"weekday":5,"opens":"09:00","closes":"24:30"}]' '[]')" "INVALID_INPUT"
   chk "$1: a range with null times is refused" "$(saved '[{"weekday":5,"opens":null,"closes":null}]' '[]')" "INVALID_INPUT"
   chk "$1: a description of the business over 3000 characters is refused" "$(saved "$HOURS" '[]' "$ABOUT")" "ABOUT_TOO_LONG"
   chk "$1: a usual length the step doesn't offer is refused" "$(saved "$HOURS" '[]' "A family salon." '{"default_minutes":1000,"buffer_minutes":0,"min_notice_hours":2,"max_days_ahead":60}')" "BOOKING_INVALID"
@@ -115,7 +118,7 @@ chk "the save is still server only" "$(q "select has_function_privilege('authent
 # a half installed rule (the rule function missing while the save is this file's) is drift: the rollback refuses
 q "alter function public.zella_service_problem(jsonb) rename to zz_osr_away" > /dev/null
 chk "the rollback refuses a half installed rule (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
-chk "the refused rollback changed nothing" "$(save_def)" "27c43820ae802a81627f129366384b1c"
+chk "the refused rollback changed nothing" "$(save_def)" "8190a660a6b95b4ec9f16a13afd08384"
 q "alter function public.zz_osr_away(jsonb) rename to zella_service_problem" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"

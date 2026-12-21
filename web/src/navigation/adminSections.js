@@ -7,7 +7,8 @@ export const ADMIN_SECTIONS = [
   { key: "Overview", icon: "space_dashboard", group: null, pages: ["Overview"] },
   { key: "Businesses", icon: "storefront", group: "Businesses", pages: ["Businesses", "Verification"] },
   { key: "Industries", icon: "category", group: "Configuration", pages: ["Industry configuration", "Modules & features"] },
-  { key: "Plans and offers", icon: "credit_card", group: "Configuration", pages: ["Plans & subscriptions", "Offers & promotions"] },
+  // one screen with its own tabs (owner, 20 Dec 2026): /plans and /offers both open it, so no row of links on top
+  { key: "Plans and offers", icon: "credit_card", group: "Configuration", pages: ["Plans & subscriptions", "Offers & promotions"], oneScreen: true },
   { key: "AI and phone", icon: "smart_toy", group: "AI & communications", pages: ["AI and phone"] },
   { key: "Messaging", icon: "forum", group: "AI & communications", pages: ["Messaging"] },
   // its own item (owner, 14 Dec 2026: "make a providers tab in side bar not in settings")
