@@ -477,7 +477,7 @@ approves, asks for changes or declines (D-320); the waiting screen says it usual
 are alerted at once (D-332). Only at approval is the number bought and the receptionist created; a declined paid
 sign-up is refunded in full, setup fee included, with the reason (D-323).
 
-**Redesign approved 21 Dec 2026 (D-340; designed in ARCHITECTURE §10.21.15, not built).** Three changes to the above:
+**Redesign approved 21 Dec 2026 (D-340; ARCHITECTURE §10.21.15; built on `claude/self-signup-hold`, not applied, every switch off).** Three changes to the above:
 - **A shorter path before payment.** Teach Ava before payment is quick: Ava reads the website (when that is on) and the
   owner writes the top 3 questions callers ask, with answers. The seven Teach Ava cards (services and prices, hours,
   service area, common questions, emergencies, transfers, things Ava never says) move to the checklist after payment,

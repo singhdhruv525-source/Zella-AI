@@ -1832,7 +1832,7 @@ Total today = plan + setup fee + add-ons, from the server. An edit after the rev
 marks the review stale, and payment needs a fresh review.
 
 **9. Payment ("Hold and start setup").**
-- **Redesigned by D-340 (owner, 21 Dec 2026; designed, not built): a card hold, charged only at approval.** The
+- **Redesigned by D-340 (owner, 21 Dec 2026; built, not applied: `sql/zella_signup_hold.sql`): a card hold, charged only at approval.** The
   session below changes from subscription mode to payment mode with `capture_method: manual`, and the subscription is
   made at approval; everything else on this page (the total first, the agreement at Pay, `PRICE_CHANGED`, the layout)
   stays. Stripe can't hold a subscription's first invoice, so the hold is a one-time payment and the subscription
@@ -1976,7 +1976,7 @@ flowchart TD
 
 #### 10.21.3 Sign-up states
 
-With the card hold and automatic approval (D-340; designed, not built):
+With the card hold and automatic approval (D-340; built, not applied: `sql/zella_signup_hold.sql`):
 
 ```mermaid
 stateDiagram-v2
@@ -2582,11 +2582,22 @@ flowchart LR
    card hold charged only at approval instead of charge and refund, released after 6 days without a decision (the
    owner is told and can pay again), and automatic approval of clean sign-ups (§10.21.15).
 
-#### 10.21.15 Card hold, automatic approval and the hold timeout (owner, 21 Dec 2026, D-340; designed, not built)
+#### 10.21.15 Card hold, automatic approval and the hold timeout (owner, 21 Dec 2026, D-340; built, not applied)
 
 The owner approved three changes on 21 Dec 2026: a shorter path before payment (§10.21.2, steps 5 and 10), a card hold
-charged only at approval instead of charge and refund, and automatic approval of clean sign-ups. Built today on main
-and the branches is the charge and refund design; this section is what replaces it.
+charged only at approval instead of charge and refund, and automatic approval of clean sign-ups. On main the charge and
+refund design is built; this section replaces it.
+
+**Build status (21 Dec 2026, branch `claude/self-signup-hold`): built, not applied.** One new pending file,
+`sql/zella_signup_hold.sql`, after `zella_signup_approval` (it replaces 22 functions of the four earlier sign-up files
+rather than editing them, archived for its exact rollback); the billing worker fetches the hold's PaymentIntent with its
+latest charge; billing-api answers held and released; the screens follow below. Differences from the plan below, as
+built: the hold emails are codes U1 to U5 (the billing catalogue already uses G4 to G8); the first period's grant
+records the payment, the ledger, our invoice record (`zv_signup_<payment intent>`, kind first, which queues A1) and a
+receipt document, and opens the first period from the capture to the first renewal; the queue keeps its order (oldest
+first) and shows the hold's deadline as a badge instead of sorting by it. Proven on the isolated copy only
+(`tests/signup_hold/run.sh`, the release rehearsal); nothing has run against Stripe: §16.8 of PAYMENTS_ARCHITECTURE
+lists the sandbox proofs that come first.
 
 ##### What Stripe supports (Stripe's documentation, read through the Stripe connector, 21 Dec 2026)
 
