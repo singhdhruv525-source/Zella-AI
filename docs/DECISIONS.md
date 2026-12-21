@@ -2171,6 +2171,8 @@ _(20 Dec 2026; Decided; mock-up only, not built)_
 
 ### D-322
 
+> **Partly superseded by D-332 (21 Dec 2026): at sign-up the owner keeps their number by forwarding; moving (transferring) the number comes later from the CRM.**
+
 **Transfer my current number at launch (owner, 20 Dec 2026).** The phone step offers four choices: a new number,
 keep the number and forward calls, transfer the number, and "I'm not sure, help me choose". Transfer is offered at
 launch; the team does each transfer by hand, and the request shows its status (submitted, under review, action
