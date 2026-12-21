@@ -243,7 +243,9 @@ test("Configuration tab: the kit's Settings layout with Modules, Industry record
   for (const id of ["bd-config-modules", "bd-config-records", "bd-config-terms"]) assert.match(tab, new RegExp(`id="${id}"`), id);
   assert.match(tab, /<BusinessModulesCard key=\{data\.modules\.map\(\(m\) => `\$\{m\.id\}\$\{m\.enabled\}`\)\.join\(\)\} businessId=\{businessId\} modules=\{data\.modules\} onSaved=\{load\} canEdit=\{canManage\} \/>/);
   assert.match(tab, /<BusinessRecordsCard businessId=\{businessId\} canEdit=\{canManage\} \/>/);
-  assert.match(tab, /edit\("crm", "Edit in setup", true\)/);
+  // CRM setup was removed from the wizard (owner, 16 Dec 2026, #854): Terminology has no Edit in setup to open
+  assert.doesNotMatch(tab, /edit\("crm"/);
+  assert.match(tab, /The words come from its industry\./);
   // no strip on Configuration (owner-approved density, 13 Dec 2026): the mock-up has none
   assert.doesNotMatch(tab, /sectionTodo\(checks, "configuration"\)/);
   const controls = src("BusinessAdminControls.jsx");

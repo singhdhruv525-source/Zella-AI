@@ -1,6 +1,6 @@
 // One business's page, Configuration tab, in the kit's Settings layout (owner-approved mock-up KitBusinessTabs2.jsx,
 // Configuration): a section menu on the left, then Modules and Industry records (switched here, saved and audited by the
-// server) and Terminology (changed in setup). The page shell passes what it worked out from business_detail.
+// server) and Terminology (from its industry; CRM setup was removed, 16 Dec 2026). The page shell passes what it worked out from business_detail.
 import { BusinessModulesCard, BusinessRecordsCard } from "../BusinessAdminControls";
 import { TERM_ROWS } from "./shared";
 import { Facts, Section, SettingsLayout } from "./kit";
@@ -14,7 +14,7 @@ const SECTIONS = [
   { id: "bd-config-terms", icon: "translate", label: "Terminology" },
 ];
 
-export default function ConfigurationTab({ data, terms, term, enabledModules, canManage, businessId, load, edit = () => null }) {
+export default function ConfigurationTab({ data, terms, term, enabledModules, canManage, businessId, load }) {
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
       <SettingsLayout sections={SECTIONS} label="Configuration sections">
@@ -28,7 +28,8 @@ export default function ConfigurationTab({ data, terms, term, enabledModules, ca
           <BusinessRecordsCard businessId={businessId} canEdit={canManage} />
         </Section>
 
-        <Section id="bd-config-terms" title="Terminology" description="How this business's CRM names things." action={edit("crm", "Edit in setup", true)}>
+        {/* no Edit: the wizard's CRM setup step was removed (owner, 16 Dec 2026); the words come from the industry */}
+        <Section id="bd-config-terms" title="Terminology" description="How this business's CRM names things. The words come from its industry.">
           <Facts rows={TERMS.map(([singular, plural, name]) => {
             const custom = terms.overrides?.[singular] || terms.overrides?.[plural];
             // the saved word: the plural when it was changed, else the singular when only that was

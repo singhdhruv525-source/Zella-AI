@@ -64,16 +64,15 @@ import { RESUME_AT, WIZARD_STEPS, resumeKey, sameStep, visibleSteps } from "./wi
 
 test("the wizard's steps follow the journey order", () => {
   assert.deepEqual(WIZARD_STEPS.map((s) => s.key),
-    ["business", "plan", "owner", "integrations", "texting", "connections", "receptionist", "operations", "team", "automations", "crm",
-     "addons", "locations", "review"]);
+    ["business", "plan", "owner", "integrations", "texting", "connections", "receptionist", "operations", "team", "automations", "addons", "locations", "review"]);
   // the plan right after Business (owner, 15 Dec 2026, D-311): what later steps offer follows the plan
   assert.equal(WIZARD_STEPS[1].key, "plan");
 });
 
 test("Locations is a step only when the server says the business can have more than one location", () => {
-  assert.deepEqual(visibleSteps(WIZARD_STEPS).map((s) => s.key).slice(-3), ["crm", "addons", "review"]);
+  assert.deepEqual(visibleSteps(WIZARD_STEPS).map((s) => s.key).slice(-3), ["automations", "addons", "review"]);
   assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: false }).some((s) => s.key === "locations"), false);
-  assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: true }).map((s) => s.key).slice(-4), ["crm", "addons", "locations", "review"]);
+  assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: true }).map((s) => s.key).slice(-4), ["automations", "addons", "locations", "review"]);
 });
 
 test("when Locations comes or goes, the step on screen stays the same step, and never points past the end", () => {
@@ -121,7 +120,7 @@ test("the list's next step from status alone follows the journey order where the
   assert.equal(RESUME_AT.business_info, "plan", "Plan comes right after Business (D-311)");
   for (const s of ["owner_setup", "industry_setup", "ai_setup"]) assert.equal(RESUME_AT[s], "integrations", s);
   assert.equal(RESUME_AT.communications_setup, "receptionist", "ambiguous: the earlier of the two flows' next steps");
-  assert.equal(RESUME_AT.automation_setup, "crm");
+  assert.equal(RESUME_AT.automation_setup, "addons", "CRM setup was removed (owner, 16 Dec 2026)");
   for (const s of ["testing", "ready", "active"]) assert.equal(RESUME_AT[s], "review", s);
 });
 
@@ -184,21 +183,11 @@ test("a draft reopens at its first step not done only once the saved-plan check 
   assert.equal(resumeKey(WIZARD_STEPS, done), "review", "every step saved, the plan included: Review");
 });
 
-// review 6167018733 follow-up: the CRM step is two saves (modules, then terminology) and only the second records the
-// "crm" marker. A draft whose modules save went through but whose terminology save failed has modules enabled (its CRM
-// row passes) and no crm marker: reopened, CRM is not done. Older drafts with no markers keep the earlier rule.
-test("a partial CRM save (modules saved, terminology failed) reopens with CRM not done", () => {
-  const marked = { business: "t", owner: "t", operations: "t", receptionist: "t", automations: "t" };
-  const ok = { operations: { ok: true } };
-  assert.notEqual(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), marked).crm, "done", "no crm marker: not done");
-  assert.equal(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), { ...marked, crm: "t" }).crm, "done", "both saves: done");
-  assert.equal(stepProgress(STEPS, rows(ok), "automation_setup", new Set(["crm"]), marked).crm, "done", "saved in this session");
-  assert.notEqual(stepProgress(STEPS, rows({ ...ok, crm: { ok: false } }), "automation_setup", new Set(), { ...marked, crm: "t" }).crm, "done", "marker but no module");
-  // an older draft (no markers, or its first marker kept the older ladder) keeps the earlier rule: its saved data
-  assert.equal(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), {}).crm, "done");
-  assert.equal(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), { business: "t" }, "ai_setup").crm, "done");
-  // a draft begun in the journey order (baseline "started") needs the marker
-  assert.notEqual(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), marked, "started").crm, "done");
+// the CRM setup step was removed (owner, 16 Dec 2026): a business keeps its industry's modules, work and words, so no
+// step or resume point names it any more
+test("CRM setup is no longer a step (owner, 16 Dec 2026): a business keeps its industry's modules, work and words", () => {
+  assert.equal(WIZARD_STEPS.some((s) => s.key === "crm"), false);
+  assert.equal(Object.values(RESUME_AT).includes("crm"), false);
 });
 
 // ---- the card and the wizard agree (owner decision, 4 Dec 2026): one resume step from what the server saved
@@ -212,10 +201,10 @@ test("savedResume: the first step not saved in the journey order, from the marke
   // the plan comes right after Business (D-311): a draft without a saved plan reopens there
   assert.equal(at("communications_setup", { business: "t", owner: "t", integrations: "t", receptionist: "t" }, { planSaved: false }), "plan");
   assert.equal(at("communications_setup", { business: "t", owner: "t", integrations: "t", receptionist: "t" }, { planSaved: true }), "operations");
-  // optional steps (Phone, Team, CRM) can wait
+  // optional steps (Phone, Team) can wait
   assert.equal(at("ai_setup", { business: "t", owner: "t", receptionist: "t", operations: "t" }, { planSaved: true }), "automations");
   // the plan is saved or not by its own record
-  const all = { business: "t", owner: "t", integrations: "t", receptionist: "t", operations: "t", team: "t", automations: "t", crm: "t" };
+  const all = { business: "t", owner: "t", integrations: "t", receptionist: "t", operations: "t", team: "t", automations: "t" };
   assert.equal(at("automation_setup", all, { planSaved: false }), "plan");
   assert.equal(at("automation_setup", all), "review");
   // an older draft (no markers): the ladder in the older order says what was saved
