@@ -330,6 +330,8 @@ Not found (no record anywhere).
 | [D-338](#d-338) | 21 Dec 2026 | Decided (owner, 21 Dec 2026; built, not applied) | Self sign-up approval: a Zella Voice owner decides each sign-up with a fresh authenticator code; reasons are picked from a list, never typed; while changes are asked only the steps named reopen; a decline refunds everything and cancels the subscription | `sql/zella_signup_approval.sql`, `web/src/admin/signups/` |
 | [D-339](#d-339) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up: after payment the owner can still edit the business, Teach Ava, the receptionist and the consents until approval; the plan stays locked; the owner calls Ava for the test call | `sql/zella_self_signup.sql`, `sql/zella_signup_checklist.sql`, `web/src/signup/` |
 | [D-340](#d-340) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up redesign: a quick Teach Ava before payment (the seven cards move to the checklist); a card hold captured only at approval instead of charge and refund, released on decline or after 6 days without a decision (the owner told, can pay again); clean sign-ups approved automatically | ARCHITECTURE §10.21.15, PAYMENTS_ARCHITECTURE §16.5 and §16.8, PRODUCT §8.10; replaces D-323's refund on decline; built in `sql/zella_signup_hold.sql`, tests `tests/signup_hold/run.sh` |
+| [D-341](#d-341) | 21 Dec 2026 | Decided (mock-ups approved; built, not applied) | The Zella Voice Help chat: a message icon on every sign-up step; the Zella Voice assistant (AI, always labeled) answers anything about Zella Voice from a public help library; it never advertises a person; the team is offered only when asked and called at once when critical; "Usually 5 to 10 minutes" | ARCHITECTURE §10.22, PRODUCT §8.11; `sql/zella_support_chat.sql`, `support-assistant`, tests `tests/support_chat/run.sh` |
+| [D-342](#d-342) | 21 Dec 2026 | Decided (mock-ups approved; built, not applied) | Opening a chat in Support shows everything about that business beside it, each section behind its own permission, no customer data | ARCHITECTURE §10.22.6; `zella_admin_support_chat_context` |
 
 ## Each decision
 
@@ -2502,6 +2504,44 @@ them").**
    the checklist, released, declined, pay again) have no template yet and are to be added.
 
 Design: ARCHITECTURE §10.21.15.
+
+### D-341
+
+**The Zella Voice Help chat (owner, 21 Dec 2026, relayed by the builder session: "better than this we should build a
+zella voice bot which will stay like a message icon ... if they want any support, any support or owner can join that
+chat"; "zella voice assistant bot should know everything about zella voice ... it should not say a person can join, it
+should show inside if anyone asks for real person or issue gets critical ... wait time will show 5 to 10 min";
+mock-ups approved: "Approve chat mock-ups").**
+1. A message icon on every self sign-up step opens Zella Voice Help with the Zella Voice assistant, an AI, labeled
+   "Zella Voice assistant (AI)" on every message (honesty).
+2. It answers anything about Zella Voice, from a public help library written for businesses (`docs/help/`): never from
+   internal or admin documents, secrets or another business's data; no prices in chat (the Plan step shows them).
+3. It never advertises that a person can join (no line, hint or chip). When the business asks for a person, it offers
+   "Connect me to the Zella Voice team". When the issue is critical, it calls the team at once: billing problems, the
+   same step failing 3 times, Ava or calls failing for a live business, an upset business or one cancelling, security
+   worries or a card number sent, and two answers it couldn't give.
+4. The wait shown is "Usually 5 to 10 minutes", at any hour.
+5. A Zella Voice owner or support person (`support.manage`) joins from Support, Live chat. Once a person joins, the
+   assistant is silent. The owners get an alert: urgent for a critical chat.
+6. Card numbers are hidden before they are stored or reach the AI model (`NN-9`).
+7. Defaults given to the owner, changeable: the assistant explains and links, it changes nothing; one team member owns
+   a chat at a time, others can read and take over; sign-up pages first, the CRM later; closed chats kept a year.
+Behind `support_chat_live` (off). The model is the setting `support_chat_ai_model` (`AI-19`) and the provider key the
+function secret `ANTHROPIC_API_KEY`, both added by the owner. Built in `sql/zella_support_chat.sql`, the
+`support-assistant` function and the screens, not applied or deployed; tested on the isolated copy and with a fake AI
+provider only.
+
+### D-342
+
+**The business panel beside a chat (owner, 21 Dec 2026, relayed by the builder session: "in admin dashboard when we
+open support when any chat comes, everything related to that business gets popped up on that screen"; mock-ups
+approved: "Approve chat mock-ups").** Opening a chat in Support, Live chat shows beside it: the business (name,
+industry, plan, state, owner, masked email, time zone and local time, quick actions), its sign-up (steps, the card
+hold, ID, the decision), billing (last payment, next renewal, open bills, refunds, payments this month), Ava and phone
+(answering, voice, the number's last 4 digits) and recent activity (calls as a count, alerts, tickets, past chats).
+Each section needs the permission that reads it elsewhere (`support.manage`, `businesses.view`, `billing.view`,
+`telephony.manage` or `ai.configure`) and otherwise says "You don't have access to this". Nothing about the business's
+own customers. Built in `zella_admin_support_chat_context` (`sql/zella_support_chat.sql`), not applied.
 
 ## Needs a number or conflicts
 
