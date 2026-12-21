@@ -2130,9 +2130,16 @@ automatically that wasn't before, the code refuses rather than guesses). The own
 
 ### 16.8 Sandbox proofs before each flow ships
 
-- **Version check (21 Dec 2026):** with the pin at `2026-02-25.clover`, run the sandbox proofs once with a sandbox
-  webhook destination also on `2026-02-25.clover`, and confirm one live `invoice.paid` reaches `billing_events` with
-  `api_version` `2026-02-25.clover`. The live destination (21 Dec 2026) has all 25 events of §16.5, `refund.updated` included (read through the Stripe connector, read only).
+- **Version check, sandbox (21 Dec 2026):** with the pin at `2026-02-25.clover`, run the sandbox proofs below once
+  with a sandbox webhook destination also on `2026-02-25.clover`. A sandbox sends only test mode events, so this proves
+  the flows on the pinned version and nothing about the live destination.
+- **Version check, live (separate, after deploy):** a live payment can't be part of a sandbox proof. When the first
+  real `invoice.paid` arrives after the deploy, confirm read only that `billing_events` holds it as a live event
+  (`livemode` true) and processed it, then read that event (its `external_event_id`) from Stripe through the connector
+  and check its `api_version` is `2026-02-25.clover`. `billing_events` keeps neither the event's `api_version` nor the
+  whole event, so the version is read from Stripe, not from our table. Until then the live destination is known only from its
+  settings: on 21 Dec 2026 it was on `2026-02-25.clover` with all 25 events of §16.5, `refund.updated` included (read
+  through the Stripe connector, read only).
 
 **None of these flows or tests exist yet**; they are built in step 4, which needs the owner's approval. Each flow
 ships only with database tests in the isolated test database for its state rules **and** the sandbox proof below.

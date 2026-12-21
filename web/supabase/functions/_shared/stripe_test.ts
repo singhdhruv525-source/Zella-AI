@@ -211,17 +211,131 @@ Deno.test("the guard itself: it finds an old ui_mode value, and knows dahlia is 
 
 // The ui_mode Stripe receives is built in SQL, not here: zella_stripe_embedded_checkout.sql queues the Checkout Session
 // body with 'ui_mode', v_mode (defaulting to 'custom', or the onboarding_checkout_mode setting, or 'hosted' for Stripe's
-// page) and checks billing_checkouts.ui_mode in ('custom', 'hosted'); zella_signup_checkout.sql sends 'custom'. The scan
-// reads every sql/*.sql file that names ui_mode (rollbacks excluded: they restore the earlier state), comments excluded.
-const SQL_OLD_UI_MODE = /\b(ui_mode|v_mode|onboarding_checkout_mode)\b[^\n]*?['"](custom|hosted|embedded)['"]/g;
+// page) and checks billing_checkouts.ui_mode in ('custom', 'hosted'); zella_signup_checkout.sql inserts 'custom' into
+// billing_checkouts.ui_mode (a column list and a values list on different lines) and sends 'custom'. The scan reads every
+// sql/*.sql file that names ui_mode (rollbacks excluded: they restore the earlier state) as whole statements (CodeAnt
+// #924: a line by line read missed that insert): comments are blanked, the text is split on semicolons outside string
+// literals, and in each statement an old value counts only where it is tied to ui_mode (or v_mode, or the
+// onboarding_checkout_mode setting): the value under that column in an insert, a key and value pair, a default, a
+// comparison or in list, or the right side of an assignment.
 const SQL_UI_MODE_FILES = ["zella_stripe_embedded_checkout.sql", "zella_signup_checkout.sql"];
+const OLD_MODE = "(custom|hosted|embedded)";
+const MODE_KEY = "(?:ui_mode|v_mode|onboarding_checkout_mode)";
+const OLD_LITERAL = new RegExp(`'"?${OLD_MODE}"?'`, "g");
+const SQL_MODE_PATTERNS: RegExp[] = [
+  new RegExp(`['"]${MODE_KEY}['"]\\s*[,:]\\s*('"?${OLD_MODE}"?'|"${OLD_MODE}")`, "gi"),   // 'ui_mode', 'custom' / "ui_mode": "custom"
+  new RegExp(`\\b${MODE_KEY}\\b\\s*(?:=|<>|!=)\\s*'${OLD_MODE}'`, "gi"),                 // ui_mode = 'custom'
+  new RegExp(`'${OLD_MODE}'\\s*(?:=|<>|!=)\\s*\\b${MODE_KEY}\\b`, "gi"),                 // 'custom' = ui_mode
+  new RegExp(`\\b${MODE_KEY}\\b[^;,()]*?\\bdefault\\s+'${OLD_MODE}'`, "gi"),             // ui_mode text default 'custom'
+];
+// Blank comments (keeping every newline and offset) outside string literals and dollar quotes' strings.
+function blankSqlComments(text: string): string {
+  const out = text.split("");
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "'") { i++; while (i < text.length && !(text[i] === "'" && text[i + 1] !== "'")) i += text[i] === "'" ? 2 : 1; i++; continue; }
+    if (ch === "-" && text[i + 1] === "-") { while (i < text.length && text[i] !== "\n") out[i++] = " "; continue; }
+    if (ch === "/" && text[i + 1] === "*") {
+      const e = text.indexOf("*/", i + 2), stop = e < 0 ? text.length : e + 2;
+      for (; i < stop; i++) if (text[i] !== "\n") out[i] = " ";
+      continue;
+    }
+    i++;
+  }
+  return out.join("");
+}
+// Statements as [start offset, text], split on semicolons outside string literals. A dollar quoted body is read as the
+// statements inside it, which is what we want: the function bodies are where ui_mode is built.
+function sqlStatements(code: string): Array<[number, string]> {
+  const out: Array<[number, string]> = [];
+  let start = 0, i = 0;
+  while (i < code.length) {
+    if (code[i] === "'") { i++; while (i < code.length && !(code[i] === "'" && code[i + 1] !== "'")) i += code[i] === "'" ? 2 : 1; i++; continue; }
+    if (code[i] === ";") { out.push([start, code.slice(start, i)]); start = i + 1; }
+    i++;
+  }
+  if (start < code.length) out.push([start, code.slice(start)]);
+  return out;
+}
+// Split a parenthesised list's inside at top level commas, outside strings: [offset in s, item].
+function topLevelItems(s: string, from: number, to: number): Array<[number, string]> {
+  const out: Array<[number, string]> = [];
+  let depth = 0, start = from, i = from;
+  while (i < to) {
+    const ch = s[i];
+    if (ch === "'") { i++; while (i < to && !(s[i] === "'" && s[i + 1] !== "'")) i += s[i] === "'" ? 2 : 1; i++; continue; }
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === "," && depth === 0) { out.push([start, s.slice(start, i)]); start = i + 1; }
+    i++;
+  }
+  out.push([start, s.slice(start, to)]);
+  return out;
+}
+function closingParen(s: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    if (s[i] === "'") { i++; while (i < s.length && !(s[i] === "'" && s[i + 1] !== "'")) i += s[i] === "'" ? 2 : 1; continue; }
+    if (s[i] === "(") depth++;
+    else if (s[i] === ")" && --depth === 0) return i;
+  }
+  return -1;
+}
+function statementHits(st: string): Array<[number, string]> {
+  const hits: Array<[number, string]> = [];
+  for (const re of SQL_MODE_PATTERNS) {
+    for (const m of st.matchAll(re)) {
+      const lit = m.slice(1).find((g) => g && /^["']/.test(g)) ?? `'${m.slice(1).find(Boolean)}'`;
+      const mode = m.slice(1).filter(Boolean).pop()!;
+      hits.push([m.index! + m[0].lastIndexOf(lit), mode]);
+    }
+  }
+  // in lists: ui_mode [not] in ('custom', 'hosted')
+  for (const m of st.matchAll(new RegExp(`\\b${MODE_KEY}\\b\\s+(?:not\\s+)?in\\s*\\(`, "gi"))) {
+    const open = m.index! + m[0].length - 1, close = closingParen(st, open);
+    for (const l of st.slice(open, close).matchAll(OLD_LITERAL)) hits.push([open + l.index!, l[1]]);
+  }
+  // assignments: v_mode := <expression to the end of the statement>
+  for (const m of st.matchAll(new RegExp(`\\b${MODE_KEY}\\b\\s*:=`, "gi"))) {
+    const from = m.index! + m[0].length;
+    for (const l of st.slice(from).matchAll(OLD_LITERAL)) hits.push([from + l.index!, l[1]]);
+  }
+  // inserts: the value under the ui_mode column, in each values tuple
+  for (const m of st.matchAll(/\binsert\s+into\s+[\w."]+\s*\(/gi)) {
+    const open = m.index! + m[0].length - 1, close = closingParen(st, open);
+    if (close < 0) continue;
+    const cols = topLevelItems(st, open + 1, close).map(([, c]) => c.trim().replace(/"/g, "").toLowerCase());
+    const at = cols.indexOf("ui_mode");
+    if (at < 0) continue;
+    const rest = st.slice(close + 1).match(/^\s*values\s*/i);
+    if (!rest) continue;
+    let p = close + 1 + rest[0].length;
+    while (st[p] === "(") {
+      const end = closingParen(st, p);
+      if (end < 0) break;
+      const item = topLevelItems(st, p + 1, end)[at];
+      const l = item && item[1].trim().match(new RegExp(`^'${OLD_MODE}'$`));
+      if (l) hits.push([item[0] + item[1].indexOf("'"), l[1]]);
+      const next = st.slice(end + 1).match(/^\s*,\s*/);
+      if (!next) break;
+      p = end + 1 + next[0].length;
+    }
+  }
+  return hits;
+}
 function sqlOldUiModeUses(sources: Array<[string, string]>): string[] {
   const out: string[] = [];
   for (const [path, text] of sources) {
-    text.split("\n").forEach((line, i) => {
-      const code = line.replace(/--.*$/, "");
-      for (const m of code.matchAll(SQL_OLD_UI_MODE)) out.push(`${path}:${i + 1} ui_mode ${m[2]}`);
-    });
+    const code = blankSqlComments(text);
+    const seen = new Map<number, string>();
+    for (const [start, st] of sqlStatements(code)) {
+      if (!new RegExp(`\\b${MODE_KEY}\\b`, "i").test(st)) continue;
+      for (const [off, mode] of statementHits(st)) seen.set(start + off, mode);
+    }
+    for (const [off, mode] of [...seen].sort((a, b) => a[0] - b[0])) {
+      out.push(`${path}:${code.slice(0, off).split("\n").length} ui_mode ${mode.toLowerCase()}`);
+    }
   }
   return out;
 }
@@ -243,7 +357,37 @@ Deno.test("the SQL guard itself: it finds a default, a constraint and a body val
     "'ui_mode', 'embedded', 'return_url', v_back,",
     "-- ui_mode \"hosted\" in a comment",
     "'ui_mode', 'elements', -- was 'custom'",
-  ].join("\n")]]), ["x.sql:1 ui_mode custom", "x.sql:2 ui_mode custom", "x.sql:3 ui_mode embedded"]);
+  ].join("\n")]]), ["x.sql:1 ui_mode custom", "x.sql:1 ui_mode hosted", "x.sql:2 ui_mode custom", "x.sql:2 ui_mode custom", "x.sql:3 ui_mode embedded"]);
+});
+
+Deno.test("the SQL guard reads whole statements: a multi-line insert, defaults, comparisons, and no unrelated literal", () => {
+  assertEquals(sqlOldUiModeUses([["y.sql", [
+    "insert into public.billing_checkouts (business_id, mode, created_by,", // 1
+    "    selection_key, ui_mode)",                                          // 2
+    "values (a.business_id, 'pay', auth.uid(),",                            // 3
+    "    v_key, 'custom')",                                                 // 4
+    "returning * into c;",                                                  // 5
+    "insert into t (kind, ui_mode) values ('custom', 'elements'), ('x', 'hosted');", // 6: only the ui_mode column counts
+    "alter table t add column ui_mode text not null",                       // 7
+    "  default 'embedded';",                                                // 8
+    "if v_mode not in ('custom',",                                          // 9
+    "  'hosted') then v_mode :=",                                           // 10
+    "  'custom'; end if;",                                                  // 11
+    "update t set ui_mode", "  = 'hosted' where id = 1;",                   // 12, 13
+    "select jsonb_build_object('ui_mode',", "  'embedded');",               // 14, 15
+    "update t set ui_mode = 'elements', note = 'custom';",                  // 16: unrelated literal
+    "select 'it''s; -- not a comment', 'ui_mode', 'custom';",               // 17: a string with ; and -- is still a string
+    "/* ui_mode = 'hosted' */ select 1;",                                   // 18: block comment
+  ].join("\n")]]), ["y.sql:4 ui_mode custom", "y.sql:6 ui_mode hosted", "y.sql:8 ui_mode embedded", "y.sql:9 ui_mode custom",
+    "y.sql:10 ui_mode hosted", "y.sql:11 ui_mode custom", "y.sql:13 ui_mode hosted", "y.sql:15 ui_mode embedded", "y.sql:17 ui_mode custom"]);
+});
+
+Deno.test("with the pin flipped to dahlia, the SQL guard catches the signup checkout's multi-line insert", async () => {
+  const uses = sqlOldUiModeUses(await sqlSources());
+  const insertLine = (await Deno.readTextFile(new URL("../../../../sql/zella_signup_checkout.sql", import.meta.url)))
+    .split("\n").findIndex((l) => /^\s*v_key, true, auth\.uid\(\), 'custom'\)/.test(l)) + 1;
+  assert(insertLine > 0, "the signup checkout's insert values line is where this test expects it");
+  assert(uses.includes(`sql/zella_signup_checkout.sql:${insertLine} ui_mode custom`), `missed the multi-line insert: ${uses.join(", ")}`);
 });
 
 Deno.test("pin past Clover only after the SQL that builds and constrains ui_mode is renamed", async () => {
