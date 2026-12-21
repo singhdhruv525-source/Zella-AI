@@ -35,14 +35,14 @@ test("the approvers' queue is read strictly: not on this server is null, a broke
 test("a waiting discount says the percent big, the plan fee only, who asked and that it stays at list price until approved", inNewYork(() => {
   const [c] = waitingCards({ rows: [discount()], can_approve: true });
   assert.equal(c.big, "15% off");
-  assert.equal(c.kind, "Setup discount above 10%");
+  assert.equal(c.kind, "Setup discount");   // every discount waits for an approver (owner, 20 Dec 2026)
   assert.match(c.line, /plan fee only/);
   assert.match(c.line, /list price until it's approved/);
   assert.match(c.by, /Asked by dana@example\.com on Nov 30, 2026/);
   assert.equal(c.canDecide, true);
   const [o] = waitingCards({ rows: [discount({ detail: { source: "offer", percent_bp: null, amount_off_minor: 10000, currency: "USD" } })] });
   assert.equal(o.big, "$100.00 off");
-  assert.equal(o.kind, "Offer claim above 10%");
+  assert.equal(o.kind, "Offer claim");
 }));
 
 test("a waiting Custom price shows the price from cents and never the owner's estimate (O3 stays off this card)", () => {
@@ -167,13 +167,14 @@ test("Approvers: owners approve as owners, granted admins are listed, others can
 });
 
 test("the home reads the approvers' queue and decides with the two decide actions", () => {
-  const s = src("admin/PlansHome.jsx");
-  // the first page is page 0; later pages are reached with Next page
-  assert.match(s, /maybe\("approvals_page", \{ page: qPage, size: 25 \}\)/);
-  assert.match(s, /const \[qPage, setQPage\] = useState\(0\)/);
+  // the Plans and offers page in the UI Kit (admin/plansKit, owner, 20 Dec 2026)
+  const page = src("admin/plansKit/PlansOffersPage.jsx"), s = src("admin/plansKit/PlansTabs.jsx");
+  // the first page is page 0; later pages are reached with Next
+  assert.match(page, /maybe\("approvals_page", \{ page: approvalsPage, size: 25 \}\)/);
+  assert.match(page, /const \[approvalsPage, setApprovalsPage\] = useState\(0\)/);
   assert.match(s, /callOwnerFunction\(item\.type === "custom_plan" \? "custom_plan_decide" : "discount_decide"/);
   assert.match(s, /callOwnerFunction\("approver_grant"/);
-  assert.doesNotMatch(s, /estimate|margin/);
+  assert.doesNotMatch(page + s, /estimate|margin/);
 });
 
 // PR 177 review fixes
@@ -189,18 +190,19 @@ test("approvers: the count is unknown while any admin's status is unknown, never
   // a valid list always holds the signed-in owner: an empty one (an answer without admins) is unknown, never zero
   assert.equal(approverCount([]), null);
   assert.equal(approverCount(approverRows({})), null);
-  const h = src("admin/PlansHome.jsx");
+  const h = src("admin/plansKit/PlansTabs.jsx");
   assert.match(h, /approverCount\(/);
 });
 
 test("plans overview: a malformed price list answer is an error in its own place; the queue and the rest still show", () => {
-  const h = src("admin/PlansHome.jsx");
-  // the catalog is read inside its own try, after the other states are set
-  assert.match(h, /try \{ cat = val\(c\) \? readPriceList\(val\(c\)\) : null; \} catch \(e\) \{ catError = /);
-  assert.match(h, /setError\(failed \? failed\.reason\?\.message \|\| "Plans didn't load\. Try again\." : catError\)/);
-  // and is never shown as "not on this server"; an admins list with nobody in it is shown as not loaded
-  assert.match(h, /error \? null : <p className="po-note" role="status">The price list isn't on this server yet/);
-  assert.match(h, /const rows = all\.length \? all : null;/);
+  const page = src("admin/plansKit/PlansOffersPage.jsx"), h = src("admin/plansKit/PlansTabs.jsx");
+  // every read is settled on its own; the catalog is checked inside its own try, so a malformed one is an error in its
+  // own place and the approvals, offers and the rest still show
+  assert.match(page, /Promise\.allSettled/);
+  assert.match(page, /try \{\s*const v = settled\(c\);\s*setCatalog\(c\.status === "rejected" \? \{ state: "error"[^\n]*readPriceList\(v\)[^\n]*\{ state: "empty", value: null \}\);\s*\} catch \{ setCatalog\(\{ state: "error", value: null \}\); \}/);
+  // only no answer at all is "not on this server"; an admins list with nobody in it is shown as not loaded
+  assert.match(h, /catalogState === "empty" \? "The price list isn't on this server yet"/);
+  assert.match(h, /!rows\.length \? <StateView state="error" title="The list of admins didn't load"/);
 });
 
 test("a yearly fee says a year", () => {
@@ -214,9 +216,10 @@ test("the plan's businesses: an answer without a rows list is an error; pages go
   assert.throws(() => readPlanBusinesses({ total: 3 }), /didn't load/);
   assert.throws(() => readPlanBusinesses(null), /didn't load/);
   assert.deepEqual(readPlanBusinesses({ rows: [], total: 0, page: 0, size: 25 }), { rows: [], total: 0, page: 0, size: 25 });
-  const h = src("admin/PlansHome.jsx");
-  assert.match(h, /readPlanBusinesses\(/);
-  assert.match(h, /maybe\("plans_page", \{ view: "business", page: bizPage, size: 25, tier \}\)/);
+  // the Businesses tab pages through plans_page with its filter; an answer without rows is an error (readPlansPage)
+  const h = src("admin/plansKit/PlansTabs.jsx");
+  assert.match(h, /maybe\("plans_page", \{ view: "business", search: query, page, size: PAGE, \.\.\.planChipFilter\(chip\) \}\)/);
+  assert.match(h, /readPlansPage\(a\)/);
 });
 
 test("waiting for you: the next card is found by request id, skipped and decided ones are passed", () => {
@@ -224,16 +227,16 @@ test("waiting for you: the next card is found by request id, skipped and decided
   assert.deepEqual(nextWaiting(items, []), { item: items[0], index: 0 });
   assert.deepEqual(nextWaiting(items, ["a"]), { item: items[1], index: 1 });
   assert.deepEqual(nextWaiting(items, ["a", "b", "c"]), { item: null, index: -1 });
-  const h = src("admin/PlansHome.jsx");
+  const page = src("admin/plansKit/PlansOffersPage.jsx"), h = src("admin/plansKit/PlansTabs.jsx");
   // the queue is read on its own, so a refused pricing read doesn't hide it; and it pages
-  assert.match(h, /Promise\.allSettled/);
-  assert.match(h, /maybe\("approvals_page", \{ page: qPage, size: 25 \}\)/);
-  // a decision refreshes the queue; a refusal offers Refresh
+  assert.match(page, /Promise\.allSettled/);
+  assert.match(page, /maybe\("approvals_page", \{ page: approvalsPage, size: 25 \}\)/);
+  // a decision refreshes the queue
   assert.match(h, /onDecided\(\);\s*\} catch/);
-  assert.match(h, /Next page/);
+  assert.match(h, /onPage\(page \+ 1\)/);
   // the reason is cleared when the confirmation's target changes, and row actions wait while one runs
-  assert.match(h, /setNote\(""\)[^\n]*setAsk\(\{ row: r/);
-  assert.match(h, /disabled=\{busy\}>\{r\.action === "grant"/);
+  assert.match(h, /setAsk\(\{ row: r, grant: r\.action === "grant" \}\); setNote\(""\)/);
+  assert.match(h, /disabled=\{busy\} onClick=\{\(\) => \{ setAsk/);
 });
 
 test("approvers: another owner counts as an approver for your request; you and inactive owners don't", () => {
@@ -266,9 +269,9 @@ test("approvers: when the list doesn't refresh after a change, status is shown a
   assert.deepEqual(rows.slice(1).map((r) => [r.state, r.action]), [["Not known: the list didn't refresh", null], ["Not known: the list didn't refresh", null]]);
   assert.equal(approverCount(rows), null);
   assert.equal(staleApprovers(null), null);
-  const h = src("admin/PlansHome.jsx");
+  const h = src("admin/plansKit/PlansTabs.jsx");
   // a refresh that fails after a grant or revoke marks the list stale, never keeps the old status
-  assert.match(h, /refreshAdmins\(\(\) => callOwnerFunction\("admins_list"\), setAdmins\)/);
+  assert.match(h, /refresh\(\(\) => callOwnerFunction\("admins_list"\), setList\)/);
   assert.match(h, /list\?\.stale && !list\?\.checking/);
 });
 
@@ -305,9 +308,9 @@ test("approvers: while the refresh after a change is on its way, status is check
   old(before);
   assert.equal(await first, false);
   assert.equal(approverRows(list)[1].state, "Approver");
-  const h = src("admin/PlansHome.jsx");
+  const h = src("admin/plansKit/PlansTabs.jsx");
   assert.match(h, /useState\(approversRefresher\)/);
-  assert.match(h, /await onChanged\(\)/);
+  assert.match(h, /grantText\(a, ask\.row\.email\)[^]*await load\(\)/);
 });
 
 test("the approver's written reason (owner, 4 Dec 2026, option A): asked for only when the server says so, 5 to 500 characters", () => {
@@ -341,8 +344,8 @@ test("the approval reason field never carries one request's reason to another", 
   assert.deepEqual(reasonPromptFor(typed, "C"), { reasonFor: "C", reason: "", reasonError: "" });
   assert.deepEqual(reasonPromptFor(typed, "B"), typed);
   assert.deepEqual(reasonPromptFor({ reasonFor: null, reason: "", reasonError: "" }, "B"), { reasonFor: "B", reason: "", reasonError: "" });
-  const s = src("admin/PlansHome.jsx");
-  assert.match(s, /reasonPromptFor\(\{ reasonFor, reason, reasonError \}, item\.id\)/);
+  const s = src("admin/plansKit/PlansTabs.jsx");
+  assert.match(s, /reasonPromptFor\(\{ reasonFor, reason, reasonError: reasonErr \}, item\.id\)/);
 });
 
 // CodeAnt on #227: the reason is counted in characters as the database counts them (length()), not UTF-16 units
