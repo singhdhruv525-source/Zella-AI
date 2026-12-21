@@ -288,3 +288,21 @@ Deno.test("hours and services: an object service with fields that aren't text go
     .handlers.setup_save_operations();
   assertEquals(sent[0], [{ price: 123 }, { name: "Cut", duration: 30 }]);
 });
+// CodeAnt on #852 (onboarding.ts:130, :155): services sent but not a list, or a booking sent but not an object, is a
+// malformed request, refused in words with nothing saved; never read as no services or the default booking
+Deno.test("hours and services: services that aren't a list, or a booking that isn't an object, are refused", async () => {
+  const saves: unknown[] = [];
+  const saving = { ...kit, save: async (_a: string, args: unknown) => { saves.push(args); return {}; } } as unknown as OnboardingKit;
+  for (const services of ["Cut", 3, { name: "Cut" }, true]) {
+    const e = await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services } }, "u", saving).handlers.setup_save_operations(), InputError);
+    assertEquals((e as { code?: string }).code, "INVALID_INPUT");
+  }
+  for (const booking of ["yes", 60, [30], true]) {
+    await assertRejects(() => onboardingHandlers(noWrites, { operations: { hours: {}, services: [], booking } }, "u", saving).handlers.setup_save_operations(), InputError);
+  }
+  assertEquals(saves.length, 0, "nothing reached the database");
+  // absent (or null) stays as before: no services, and the step's default booking
+  await onboardingHandlers(noWrites, { operations: { hours: {}, services: null, booking: null } }, "u", saving).handlers.setup_save_operations();
+  await onboardingHandlers(noWrites, { operations: { hours: {} } }, "u", saving).handlers.setup_save_operations();
+  assertEquals(saves.length, 2);
+});

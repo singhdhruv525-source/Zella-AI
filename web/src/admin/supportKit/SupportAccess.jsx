@@ -16,6 +16,7 @@ import { Icon } from "@/Icon";
 import { formatInstant, viewerZone } from "../../lib/time.js";
 import { ACCESS_AREAS, ACCESS_PAGE, TAP, accessRefusal, areaText, grantOpen, phoneLast4, reasonProblem } from "./supportWords.js";
 import { closeAccess, openAccess, readAccess } from "./io.js";
+import { EmptyValue } from "../adminOps.jsx";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
 const timeText = (iso) => formatInstant(iso, viewerZone(), { style: "time" });
@@ -175,8 +176,8 @@ function AccessViewer({ grant, onEnded }) {
                 <TableBody>{rows.map((r, i) => (
                   <TableRow key={r.customer_id ?? i}>
                     <TableCell className="tw:whitespace-normal">{r.name || "No name"}</TableCell>
-                    <TableCell>{phoneLast4(r.phone) || "None"}</TableCell>
-                    <TableCell className="tw:whitespace-normal tw:break-all">{r.email || "None"}</TableCell>
+                    <TableCell>{phoneLast4(r.phone) || <EmptyValue label="None" />}</TableCell>
+                    <TableCell className="tw:whitespace-normal tw:break-all">{r.email || <EmptyValue label="None" />}</TableCell>
                   </TableRow>))}</TableBody>
               </Table>
               <p className="tw:m-0 tw:mt-2 tw:text-xs tw:text-muted-foreground">Phone numbers show only their last 4 digits.</p>

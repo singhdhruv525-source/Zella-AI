@@ -9,5 +9,6 @@
   note size); `SettingsKit.jsx` `Facts` keeps "None", since the settings kit is shared with the business app; `check-dashes.mjs` allows a lone dash only as a whole string or JSX text on its own.
 - **Not changed on purpose:** the string helpers used in sentences (`whenText`, `numText`, `durationText`, `pct`,
   `SettingsKit` `when` and `money`) keep their words, so a dash never lands inside a sentence.
-- **Still to move:** many pages write their own empty words in cells; they move to `EmptyValue` or `orDash` in their
+- **Swept (20 Dec 2026, `claude/empty-value-sweep`):** every admin page now uses `EmptyValue` for a missing value; `web/tests/adminEmptyValue.test.mjs` guards it. The business app and CRM keep their words.
+- **Was still to move:** many pages write their own empty words in cells; they move to `EmptyValue` or `orDash` in their
   own changes (several pages are being restyled in open kit pull requests).

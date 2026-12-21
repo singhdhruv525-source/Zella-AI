@@ -79,7 +79,8 @@ test("Spam & abuse recalculates its start at the business's midnight", () => {
 });
 
 test("date editors keep the zone their fields were filled in: the hint names it and the save reads it", () => {
-  const s = src("settings/AdminPanels.jsx");
+  // Settings in the UI Kit (owner, 20 Dec 2026): maintenance in kit/PlatformSection.jsx, legal in kit/LegalSection.jsx
+  const s = src("settings/kit/PlatformSection.jsx") + src("settings/kit/LegalSection.jsx");
   assert.doesNotMatch(s, /const (localInput|fromLocal|fromLocalKeeping) = \([^)]*\) => [^;]*viewerZone\(\)/, "no helper reads the zone at save time");
   assert.match(s, /const zone = viewerZone\(\);\s*return \{ zone, message: initial\.message \?\? "", starts: localInput\(initial\.starts_at, zone\), ends: localInput\(initial\.ends_at, zone\) \};/);
   // a field nobody changed saves the stored instant (a repeated-hour time never moves on an unrelated save)

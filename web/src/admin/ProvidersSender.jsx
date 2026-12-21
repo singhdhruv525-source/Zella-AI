@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { callOwnerFunction } from "../wizard/api";
 import { senderCheck } from "./messaging/messagingKit.js";
+import { EmptyValue } from "./adminOps.jsx";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const WORDS = {
@@ -47,7 +48,7 @@ export function SenderCard({ settingKey, settings, onSaved }) {
     <Card>
       <CardHeader><CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{w.title}</h2></CardTitle><CardDescription>{w.what}</CardDescription></CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-3 tw:text-sm">
-        <div><span className="tw:text-muted-foreground">Now: </span>{!settings ? "Loading" : now || "Not set"}</div>
+        <div><span className="tw:text-muted-foreground">Now: </span>{!settings ? "Loading" : now || <EmptyValue />}</div>
         {said && <p role="status" className="tw:m-0">{said}</p>}
         {!canEdit ? <p className="tw:m-0 tw:text-muted-foreground">Only a Zella Voice owner changes it, with a reason.</p>
           : !editing ? <div><Button variant="outline" className={TAP} onClick={() => { setSaid(""); setEditing(true); }}>Change</Button></div> : (

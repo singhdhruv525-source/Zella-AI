@@ -127,6 +127,11 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     // (sql/zella_operations_save_rules.sql: a name, at most 100, no two the same, length limits), never cut short here.
     // A list past the request's bound is refused whole in the database's own words (SERVICES_TOO_MANY), never cut to its
     // first rows (CodeAnt on #852).
+    // services sent but not a list, or a booking sent but not an object, is a malformed request: refused, nothing saved,
+    // never read as no services or the default booking (CodeAnt on #852); absent or null stays "none sent"
+    const invalid = (words: string) => Object.assign(new InputError(words), { code: "INVALID_INPUT" });
+    if (input.services != null && !Array.isArray(input.services)) throw invalid("The services couldn't be read. Nothing was saved.");
+    if (input.booking != null && (typeof input.booking !== "object" || Array.isArray(input.booking))) throw invalid("The booking choices couldn't be read. Nothing was saved.");
     const rawServices = Array.isArray(input.services) ? input.services : [];
     if (rawServices.length > 1000) throw new InputError("A business can list up to 100 services. Remove some to save. Nothing was saved.");
     // Each kept with its place on the screen's list, so a refusal names the screen's row though empty rows were skipped;

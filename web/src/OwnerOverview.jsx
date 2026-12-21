@@ -17,6 +17,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { StatCard, StatRow } from "./admin/overview/StatCard.jsx";
 import CallsTodayCard from "./admin/overview/CallsTodayCard.jsx";
 import AiShareCard from "./admin/overview/AiShareCard.jsx";
+import PlatformNumbers from "./admin/overview/PlatformNumbers.jsx";
 import { callsByIndustry } from "./admin/overview/callsByIndustry.js";
 import { aiSharePct } from "./admin/overview/aiShare.js";
 import { Icon } from "./BusinessUI";
@@ -91,7 +92,7 @@ function staleNote(r) {
 // refreshRef: given the page's refresh (a promise that settles when the reads have finished), for pull to refresh
 // links: where each number leads ({ businesses, drafts, receptionists, calls, support }), each with an href and
 // an optional same-tab action, or null when this admin may not open that page.
-export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onContinueSetup, onOpenIndustry, onNavigate, refreshRef, links = {} }) {
+export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onContinueSetup, onOpenIndustry, onNavigate, refreshRef, links = {}, showNumbers = false }) {
   // the last good answer stays on screen when a refresh fails, marked as possibly out of date (admin/loadState.jsx)
   const r = useRefreshable(loadOverview);
   const { data, loading } = r;
@@ -195,6 +196,8 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
         <CardContent><NeedsChips rows={needsYou} status={needsStatus} /></CardContent>
       </Card>
       <LocationsOverview s={pilotLocs} onOpenBusiness={onOpenBusiness} />
+      {/* six months of platform numbers and data quality (owner, 20 Dec 2026: moved here from Settings); analytics.view */}
+      {showNumbers && <PlatformNumbers />}
 
       <section className="sp-spaces" aria-labelledby="sp-spaces-title">
         <div className="sp-spaces-head">

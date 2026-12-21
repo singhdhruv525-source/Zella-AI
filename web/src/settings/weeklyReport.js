@@ -60,7 +60,7 @@ export function scheduleFacts(schedule, when) {
 // The server's refusal in words.
 export function reportError(message) {
   return /NOT_ALLOWED/.test(String(message ?? ""))
-    ? "Your admin role can't read the weekly platform report. A Zella Voice owner can give it the Weekly platform report permission in Platform roles."
+    ? "Your admin role can't read the weekly platform report. A Zella Voice owner can give it the Weekly platform report permission in Security, Users and access."
     : String(message ?? "Something went wrong.");
 }
 
