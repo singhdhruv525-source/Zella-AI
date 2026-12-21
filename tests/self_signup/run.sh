@@ -135,6 +135,27 @@ wait
 r=$(q "select count(*) from public.signup_applications s where s.user_id in ('${U}d1','${U}d2') and exists (select 1 from jsonb_array_elements(s.risk_flags -> 'matches') e where e ->> 'kind' = 'application' and e -> 'matched' ? 'website')")
 [ "$r" = "2" ] && ok "two saves of the same website at once: both flagged" || bad "concurrent flags: $r"
 
+# CodeAnt on #914: the live guard also covers INSERT; a creation key another business used is refused; the owner's
+# email domain against another applicant's website is matched in both directions
+r=$(q "insert into public.businesses (name, industry_id, origin, is_active, onboarding_status, timezone) values ('Sneaky Insert', '$IND', 'self_signup', true, 'active', 'America/Chicago')" 2>&1)
+[[ "$r" == *SIGNUP_NOT_APPROVED* ]] && ok "an INSERT of an active self sign-up business is refused too" || bad "insert guard: $r"
+r=$(q "insert into public.businesses (name, industry_id, origin, is_active, onboarding_status, timezone) values ('Draft Insert', '$IND', 'self_signup', false, 'business_info', 'America/Chicago'); select 'ok'" 2>&1)
+[ "$r" = "ok" ] && ok "an INSERT of an inactive self sign-up draft is allowed" || bad "insert draft: $r"
+KT=5e000000-0000-0000-0000-00000000ac01
+tb=$(q "select public.zella_create_business_draft(jsonb_build_object('name','Team Draft Co','industry_id','$IND','timezone','America/Chicago'), '$KT') ->> 'business_id'" 2>&1 | tail -1)
+q "insert into auth.users (id, email) values ('${U}e1','kim@keyreuse.test')" > /dev/null
+as "${U}e1" "select public.zella_signup_start(); select public.zella_signup_consent('terms', '$TV', '$TH'); select public.zella_signup_consent('privacy', '$PV', '$PH'); select public.zella_signup_consent('calls', '$CV', '$CH')" > /dev/null
+r=$(as "${U}e1" "select public.zella_signup_business_save('{\"name\":\"Key Reuse\",\"industry_id\":\"$IND\"}', '$KT')")
+r2=$(q "select origin from public.businesses where id = '$tb'"); r3=$(q "select coalesce(business_id::text, 'none') from public.signup_applications where user_id = '${U}e1'")
+[ "$r" = "KEY_USED" ] && [ "$r2" = "team" ] && [ "$r3" = "none" ] && ok "a key a team draft used is refused; the team draft stays team" || bad "key reuse: $r $r2 $r3"
+q "insert into auth.users (id, email) values ('${U}f1','pat@revdomain.test'), ('${U}f2','lee@othershop.test')" > /dev/null
+for u in ${U}f1 ${U}f2; do as "$u" "select public.zella_signup_start(); select public.zella_signup_consent('terms', '$TV', '$TH'); select public.zella_signup_consent('privacy', '$PV', '$PH'); select public.zella_signup_consent('calls', '$CV', '$CH')" > /dev/null; done
+as "${U}f1" "select public.zella_signup_business_save('{\"name\":\"Rev One\",\"industry_id\":\"$IND\"}', '5e000000-0000-0000-0000-00000000ad01')" > /dev/null
+as "${U}f2" "select public.zella_signup_business_save('{\"name\":\"Rev Two\",\"industry_id\":\"$IND\",\"website\":\"https://revdomain.test\"}', '5e000000-0000-0000-0000-00000000ad02')" > /dev/null
+r=$(q "select count(*) from public.signup_applications s, jsonb_array_elements(s.risk_flags -> 'matches') e where s.user_id = '${U}f2' and e ->> 'kind' = 'application' and e -> 'matched' ? 'email_domain'")
+r2=$(q "select count(*) from public.signup_applications s, jsonb_array_elements(s.risk_flags -> 'matches') e where s.user_id = '${U}f1' and e ->> 'kind' = 'application' and e -> 'matched' ? 'email_domain'")
+[ "$r" = "1" ] && [ "$r2" = "1" ] && ok "a website matching another applicant's email domain is flagged both ways" || bad "reverse domain: $r $r2"
+
 # isolation
 r=$(as "$A2" "select count(*) from public.signup_applications"); [ "$r" = "1" ] && ok "an applicant reads only their own row" || bad "rls: $r"
 r=$(as "$A2" "update public.signup_applications set status = 'reviewed' where user_id = '$A1'"); [[ "$r" == *"permission denied"* ]] && ok "and can't write anyone's" || bad "write: $r"
