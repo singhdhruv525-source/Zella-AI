@@ -36,6 +36,7 @@ import { KitTeamStep } from "./KitTeamStep.jsx";
 import { SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { AppNotes, AppRoute } from "./KitAppSignup.jsx";
+import { AuthAdmin, AuthAdminCode, AuthCode, AuthForgot, AuthInvite, AuthPassword, AuthReset, AuthSignIn } from "./KitAuthScreens.jsx";
 import { ModernRoute } from "./KitAppModern.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
@@ -352,6 +353,12 @@ const SIGNUP = {
   "su-04-business": SuBusiness, "su-05-business-industries": () => <SuBusiness open />,
   "su-06-teach-importing": () => <SuTeach state="importing" />, "su-07-teach": SuTeach, "su-08-teach-failed": () => <SuTeach state="failed" />,
   "su-09-receptionist": SuReceptionist,
+  "su-09-receptionist-playing": () => <SuReceptionist playing="Burt" chosen="Marissa" />,
+  "su-09-receptionist-spanish": () => <SuReceptionist lang="both" chosen="Lucía" playing="Mateo" slide={5} />,
+  // every sign-in and sign-up screen on the one split layout (owner, 21 Dec 2026)
+  "auth-signin": AuthSignIn, "auth-code": AuthCode, "auth-password": AuthPassword, "auth-forgot": AuthForgot, "auth-reset": AuthReset,
+  "auth-signup": SuAccount, "auth-admin": AuthAdmin, "auth-admin-code": AuthAdminCode, "auth-invite": AuthInvite,
+  "auth-demo-mid": () => <AuthSignIn frame={3} />, "auth-demo-booked": () => <AuthSignIn frame={6} />,
   "su-10-plan": SuPlan, "su-11-plan-yearly": () => <SuPlan initialYearly />,
   "su-12-review": SuReview,
   "su-13-payment": SuPayment, "su-14-payment-declined": () => <SuPayment declined />,

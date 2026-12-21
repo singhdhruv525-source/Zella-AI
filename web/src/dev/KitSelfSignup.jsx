@@ -26,7 +26,9 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Tilt } from "@/components/zv/Tilt.jsx";
 import { Icon } from "@/Icon";
 import { ADDONS, EXAMPLE, INDUSTRIES, PLANS, VOICES, money } from "./signup/signupData.js";
+import { AuthSplit } from "./signup/AuthSplit.jsx";
 import { PlanLabel, SignupFrame, TAP, TopBar } from "./signup/SignupParts.jsx";
+import { Carousel } from "@/components/zv/Carousel.jsx";
 
 // a choice card: a whole card is the target, with a radio mark (the kit's ChoiceGroup)
 function Choice({ id, value, title, icon, children, badge, checked }) {
@@ -105,57 +107,37 @@ export function SuDemo() {
   );
 }
 
-/* ---------------- 1. Create your account: the kit's register page (auth split layout) ---------------- */
-
-const PROMISES = [["support_agent", "Every call answered, day and night"], ["event_available", "Bookings straight into your calendar"], ["bolt", "Live after a quick review by Zella Voice"]];
+/* ---------------- 1. Create your account: the shared split layout (owner, 21 Dec 2026) ---------------- */
 
 export function SuAccount({ code = false }) {
   return (
-    <div className="zv tw:min-h-screen tw:bg-[var(--zella-bg)] tw:text-foreground">
-      <TopBar step="account" />
-      <div className="tw:grid tw:min-h-[calc(100vh-65px)] tw:lg:grid-cols-2">
-        <div className="tw:relative tw:hidden tw:flex-col tw:justify-end tw:gap-6 tw:bg-primary tw:p-10 tw:text-primary-foreground tw:lg:flex">
-          <span className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:opacity-80"><span className="tw:size-2 tw:rounded-full tw:bg-[var(--zella-live)]" />Ava is answering</span>
-          <p className="tw:max-w-[440px] tw:text-[length:var(--zella-text-xl)] tw:font-semibold tw:leading-snug">"Thanks for calling Example Pipe Pros, this is Ava. Is this an emergency, or can I help you book a visit?"</p>
-          <ul className="tw:grid tw:gap-3">
-            {PROMISES.map(([icon, t]) => <li key={t} className="tw:flex tw:items-center tw:gap-3 tw:text-sm"><span className="tw:grid tw:size-8 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-sheen)]"><Icon name={icon} size="sm" /></span>{t}</li>)}
-          </ul>
-        </div>
-        <div className="tw:flex tw:items-center tw:justify-center tw:p-4 tw:py-10">
-          <div className="tw:flex tw:w-full tw:max-w-sm tw:flex-col tw:gap-6">
-            <div className="tw:grid tw:gap-1 tw:text-center">
-              <div className="tw:mb-2 tw:text-xs tw:tabular-nums tw:text-muted-foreground">Step 1 of 9</div>
-              <h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold tw:tracking-tight">{code ? "Check your email" : "Create your account"}</h1>
-              <p className="tw:text-muted-foreground">{code ? <>We sent a 6 digit code to <span className="tw:font-semibold tw:text-foreground">{EXAMPLE.email}</span>.</> : "Your AI receptionist is about 10 minutes away."}</p>
-            </div>
-            {code ? (
-              <>
-                <div className="tw:flex tw:justify-center tw:gap-2" role="group" aria-label="6 digit code">
-                  {["4", "8", "1", "", "", ""].map((d, i) => (
-                    <span key={i} className={`tw:grid tw:h-14 tw:w-12 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:border tw:bg-card tw:text-2xl tw:font-semibold ${i === 3 ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-[var(--zella-border-strong)]"}`}>{d}</span>
-                  ))}
-                </div>
-                <Button className={`tw:w-full ${TAP}`} disabled>Continue</Button>
-                <div className="tw:flex tw:justify-between tw:text-sm"><Button variant="link" className={`tw:px-0 ${TAP}`}>Send a new code</Button><Button variant="link" className={`tw:px-0 ${TAP}`}>Use another email</Button></div>
-              </>
-            ) : (
-              <>
-                <div className="tw:grid tw:gap-3">
-                  <Button variant="outline" className={`tw:w-full ${TAP}`}><Icon name="account_circle" size="sm" />Continue with Google</Button>
-                  <Button variant="outline" className={`tw:w-full ${TAP}`}><Icon name="ios" size="sm" />Continue with Apple</Button>
-                </div>
-                <div className="tw:flex tw:items-center tw:gap-3 tw:text-sm tw:text-muted-foreground"><Separator className="tw:flex-1" />or<Separator className="tw:flex-1" /></div>
-                <FieldGroup>
-                  <Field><FieldLabel htmlFor="su-email">Work email</FieldLabel><Input id="su-email" type="email" defaultValue={EXAMPLE.email} autoComplete="email" className="tw:h-11" /><FieldDescription>We email you a 6 digit code. No password needed.</FieldDescription></Field>
-                </FieldGroup>
-                <Button className={`tw:w-full ${TAP}`}>Continue with email</Button>
-                <p className="tw:text-center tw:text-sm tw:text-muted-foreground">Already have an account? <a href="#signin" className="tw:font-semibold tw:text-foreground tw:underline">Sign in</a></p>
-              </>
-            )}
+    <AuthSplit eyebrow="Step 1 of 9" title={code ? "Check your email" : "Create your account"}
+      lead={code ? <>We sent a 6 digit code to <span className="tw:font-semibold tw:text-foreground">{EXAMPLE.email}</span>.</> : "Your AI receptionist is about 10 minutes away."}>
+      {code ? (
+        <>
+          <div className="tw:flex tw:justify-center tw:gap-2" role="group" aria-label="6 digit code">
+            {["4", "8", "1", "", "", ""].map((d, i) => (
+              <span key={i} className={`tw:grid tw:h-14 tw:w-12 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:border tw:bg-card tw:text-2xl tw:font-semibold ${i === 3 ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-[var(--zella-border-strong)]"}`}>{d}</span>
+            ))}
           </div>
-        </div>
-      </div>
-    </div>
+          <Button className={`tw:w-full ${TAP}`} disabled>Continue</Button>
+          <div className="tw:flex tw:justify-between tw:text-sm"><Button variant="link" className={`tw:px-0 ${TAP}`}>Send a new code</Button><Button variant="link" className={`tw:px-0 ${TAP}`}>Use another email</Button></div>
+        </>
+      ) : (
+        <>
+          <div className="tw:grid tw:gap-3">
+            <Button variant="outline" className={`tw:w-full ${TAP}`}><Icon name="account_circle" size="sm" />Continue with Google</Button>
+            <Button variant="outline" className={`tw:w-full ${TAP}`}><Icon name="ios" size="sm" />Continue with Apple</Button>
+          </div>
+          <div className="tw:flex tw:items-center tw:gap-3 tw:text-sm tw:text-muted-foreground"><Separator className="tw:flex-1" />or<Separator className="tw:flex-1" /></div>
+          <FieldGroup>
+            <Field><FieldLabel htmlFor="su-email">Work email</FieldLabel><Input id="su-email" type="email" defaultValue={EXAMPLE.email} autoComplete="email" className="tw:h-11" /><FieldDescription>We email you a 6 digit code. No password needed.</FieldDescription></Field>
+          </FieldGroup>
+          <Button className={`tw:w-full ${TAP}`}>Continue with email</Button>
+          <p className="tw:text-center tw:text-sm tw:text-muted-foreground">Already have an account? <a href="#signin" className="tw:font-semibold tw:text-foreground tw:underline">Sign in</a></p>
+        </>
+      )}
+    </AuthSplit>
   );
 }
 
@@ -357,13 +339,45 @@ export function SuTeach({ state = "done" }) {
   );
 }
 
-/* ---------------- 5. Your AI receptionist: how it sounds ---------------- */
+/* ---------------- 5. Your AI receptionist: how it sounds, the voice in a carousel (owner, 21 Dec 2026) ---------------- */
 
 const LANGS = [["en", "English"], ["es", "Spanish"], ["both", "English and Spanish"]];
+// the English voices are production's names (voice_tts_choices); the Spanish ones are placeholders until the voice list
+// for Spanish is read from production
+const SPANISH = [["Lucía", "Warm and calm", "Spanish, Mexico"], ["Mateo", "Clear and friendly", "Spanish, United States"]];
+const ACCENT = { Marissa: "American English", Burt: "American English", Andrea: "American English", Steve: "American English", Sarah: "British English", Ryan: "American English" };
+const BARS = [0.3, 0.6, 0.9, 0.5, 1, 0.7, 0.4, 0.8, 0.55, 0.9, 0.35, 0.65, 0.85, 0.45, 0.7, 0.3, 0.6, 0.9, 0.5, 0.75];
 
-export function SuReceptionist() {
-  const [voice, setVoice] = useState("Marissa");
-  const [lang, setLang] = useState("en");
+function VoiceCard({ name, feel, accent, plan, playing, chosen, onPlay, onChoose }) {
+  return (
+    <div className={`tw:grid tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:bg-card tw:p-5 ${chosen ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-border"}`}>
+      <div className="tw:flex tw:items-start tw:justify-between tw:gap-3">
+        <div><div className="tw:text-lg tw:font-semibold">{name}</div><div className="tw:text-sm tw:text-muted-foreground">{accent}</div></div>
+        {chosen ? <StatusBadge tone="success">Chosen</StatusBadge> : plan ? <PlanLabel>{plan}</PlanLabel> : null}
+      </div>
+      <p className="tw:text-sm">{feel}</p>
+      <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)] tw:p-3">
+        <Button size="icon" className="tw:size-12 tw:shrink-0 tw:rounded-full" aria-label={playing ? `Pause ${name}` : `Play ${name}`} aria-pressed={playing} onClick={onPlay}><Icon name={playing ? "pause" : "play_arrow"} /></Button>
+        <span className="tw:flex tw:h-10 tw:min-w-0 tw:flex-1 tw:items-center tw:justify-between tw:overflow-hidden" aria-hidden="true">
+          {BARS.map((h, i) => <span key={i} className={`tw:w-1 tw:shrink-0 tw:rounded-full ${playing && i < 9 ? "tw:bg-[var(--zella-live)]" : "tw:bg-[var(--zella-border-strong)]"} ${playing ? "tw:motion-safe:animate-pulse" : ""}`} style={{ height: `${h * 100}%`, animationDelay: `${i * 60}ms` }} />)}
+        </span>
+        <span className="tw:text-xs tw:tabular-nums tw:text-muted-foreground">{playing ? "0:03" : "0:08"}</span>
+      </div>
+      <Button variant={chosen ? "default" : "outline"} className={TAP} onClick={onChoose}>{chosen ? <><Icon name="check" size="sm" />Chosen</> : "Choose this voice"}</Button>
+    </div>
+  );
+}
+
+// playing, chosen, slide, lang: starting states for the screenshots
+export function SuReceptionist({ playing: p0 = null, chosen: c0 = "Marissa", slide = 0, lang: l0 = "en" }) {
+  const [lang, setLang] = useState(l0);
+  const [playing, setPlaying] = useState(p0);
+  const [chosen, setChosen] = useState(c0);
+  const [index, setIndex] = useState(slide);
+  const voices = [
+    ...(lang === "es" ? [] : VOICES.map(([n, feel], k) => ({ name: n, feel, accent: ACCENT[n], plan: k >= 2 ? "Nova and up" : null }))),
+    ...(lang === "en" ? [] : SPANISH.map(([n, feel, accent]) => ({ name: n, feel, accent, plan: null }))),
+  ];
   return (
     <SignupFrame step="receptionist" title="How your receptionist sounds" lead="Her name, voice and greeting. What she knows comes from the last step.">
       <FieldGroup>
@@ -371,24 +385,18 @@ export function SuReceptionist() {
           <Field><FieldLabel htmlFor="rc-name">Name</FieldLabel><Input id="rc-name" defaultValue="Ava" className="tw:h-11" /></Field>
           <Field>
             <FieldLabel htmlFor="rc-lang">Languages</FieldLabel>
-            <NativeSelect id="rc-lang" value={lang} onChange={(e) => setLang(e.target.value)} className="tw:w-full">
+            <NativeSelect id="rc-lang" value={lang} onChange={(e) => { setLang(e.target.value); setIndex(0); }} className="tw:w-full">
               {LANGS.map(([v, l]) => <NativeSelectOption key={v} value={v}>{l}</NativeSelectOption>)}
             </NativeSelect>
             <FieldDescription>Included in every plan.</FieldDescription>
           </Field>
         </div>
         <Field>
-          <FieldLabel>Voice</FieldLabel>
-          <div className="tw:grid tw:gap-2 tw:sm:grid-cols-3" role="radiogroup" aria-label="Voice">
-            {VOICES.map(([n, feel], k) => (
-              <button key={n} type="button" role="radio" aria-checked={voice === n} onClick={() => setVoice(n)}
-                className={`tw:flex tw:min-h-[var(--zella-tap-primary)] tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:bg-card tw:px-3 tw:py-2 tw:text-left ${voice === n ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-border"}`}>
-                <span className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-subtle)]"><Icon name={voice === n ? "graphic_eq" : "play_arrow"} size="sm" /></span>
-                <span className="tw:min-w-0"><span className="tw:block tw:font-semibold">{n}</span><span className="tw:text-sm tw:text-muted-foreground">{feel}</span>{k >= 2 ? <span className="tw:mt-1 tw:block"><PlanLabel>Nova and up</PlanLabel></span> : null}</span>
-              </button>
-            ))}
-          </div>
-          <FieldDescription>Tap a voice to hear it. Core includes 2 voices, Nova 6, Apex 12.</FieldDescription>
+          <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><FieldLabel>Voice</FieldLabel><span className="tw:text-sm tw:text-muted-foreground">{voices.length} voices, {chosen} chosen</span></div>
+          <Carousel label="Voices" index={index} onIndex={setIndex}>
+            {voices.map((v) => <VoiceCard key={v.name} {...v} playing={playing === v.name} chosen={chosen === v.name} onPlay={() => setPlaying(playing === v.name ? null : v.name)} onChoose={() => setChosen(v.name)} />)}
+          </Carousel>
+          <FieldDescription>Play a sample, then choose. Core includes 2 voices, Nova 6, Apex 12.</FieldDescription>
         </Field>
         <Field><FieldLabel htmlFor="rc-greet">Greeting</FieldLabel><Textarea id="rc-greet" rows={2} defaultValue="Thanks for calling Example Pipe Pros, this is Ava. Is this an emergency, or can I help you book a visit?" /></Field>
       </FieldGroup>

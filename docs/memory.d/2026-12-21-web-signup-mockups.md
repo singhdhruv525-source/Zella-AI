@@ -27,3 +27,19 @@
   "Step N of M" with a bar, Back and Continue with a hint) for the narrow steps, checkout1 (two columns, sticky muted
   summary with label rows) for Review and Payment, and the onboarding completion step for Waiting, Changes, Declined
   and Welcome.
+
+## Third round, the same day (owner review)
+
+- One split sign-in layout for everyone (`web/src/dev/signup/AuthSplit.jsx`, dev only): business sign-in (email code,
+  password, forgot password, set a new password), the self sign-up account, the Zella Voice admin sign-in and its
+  authenticator code (its own wording, no sign-up link), and invite setup. Routes `/dev/mockups/auth-*`.
+- The dark panel carries the real light logo and a looping live call (made-up data): the caller's words and Ava's
+  replies appear line by line, then "Booked: Tuesday 10:00 AM, Drain cleaning" lands in a mini calendar, and it starts
+  again. Still for reduced motion. On a phone the panel is hidden and the logo sits above the form.
+- Receptionist voice is chosen in a carousel ported by hand from the UI Kit's `carousel3` (Dots) to
+  `web/src/components/zv/Carousel.jsx`, with no new package (the kit uses Embla, which this project doesn't have): arrows,
+  dots, arrow keys and swipe. Each slide is a voice card with a play button and waveform (a visual state in the mock-up;
+  the build uses the existing voice samples) and Choose this voice. Spanish voices show when Spanish is on; their names
+  are placeholders until production's Spanish voice list is read.
+- Payment keeps the Stripe card placeholder and the tilt card for now; the owner wants the real checkout built with
+  Stripe's own tools.
