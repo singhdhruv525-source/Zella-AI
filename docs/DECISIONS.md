@@ -76,7 +76,7 @@ Not found (no record anywhere).
 | [D-55](#d-55) | n/a | Not found | No record on any branch | none |
 | [D-56](#d-56) | 25 Nov 2026 | Decided (later work) | Owners choosing their own phone tabs | main (merged), ARCHITECTURE §23.1d |
 | [D-57](#d-57) | 25 Nov 2026 | Decided (later work) | Live call strip and unread counts | main (merged), ARCHITECTURE §23.1d |
-| [D-58](#d-58) | 4 Dec 2026 | Open | The Zella Voice app's look | open question (ARCHITECTURE §23.2) |
+| [D-58](#d-58) | 4 Dec 2026 | Decided (by D-328) | The Zella Voice app's look | open question (ARCHITECTURE §23.2) |
 | [D-59](#d-59) | 4 Dec 2026 | Decided | How the app is built | main (merged), ARCHITECTURE §23.2 |
 | [D-60](#d-60) | 4 Dec 2026 | Decided | Sign-in methods | main (merged), ARCHITECTURE §10.3 |
 | [D-61](#d-61) | 4 Dec 2026 | Open | Store accounts | open question (ARCHITECTURE §23.2) |
@@ -322,6 +322,7 @@ Not found (no record anywhere).
 | [D-330](#d-330) | 20 Dec 2026 | Decided (built, not applied) | An upgrade in the renewal checkout starts at once with a new period (the due date moves), the unused days of the old plan credited against the new price | `sql/zella_renewal_checkout.sql` |
 | [D-331](#d-331) | 21 Dec 2026 | Decided (built, not applied) | With automatic payment off, an add-on that keeps running is paid in the renewal with the plan, switched on by default; switched off, it stops at the end of the period already paid for | `sql/zella_renewal_checkout.sql`, the Renew plan page |
 | [D-332](#d-332) | 21 Dec 2026 | Decided (architecture written, not built) | Self sign-up on the web: the complete architecture (ARCHITECTURE §10.21) and the owner's four answers: the review "usually takes 5 to 10 minutes" with an instant alert to the owners; the test call is recommended, not required; unpaid drafts get reminders on day 1 and day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding and moved in later (updates D-322) | ARCHITECTURE §10.21, REQ-LC-03, REQ-LC-10, `BIZ-9` |
+| [D-335](#d-335) | 21 Dec 2026 | Decided (built, not applied) | Cartesia voices only, never ElevenLabs; Katie is the default voice; voice cards get preview lines and Write your own | `sql/zella_cartesia_only_voices.sql`, `voice-sample` |
 
 ## Each decision
 
@@ -555,7 +556,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-58
 
-**The Zella Voice app's look.** The current Zella Voice theme or a new one from the Stitch file. _(4 Dec 2026; Open; rules: UX-13; open question (ARCHITECTURE §23.2))_ Owner's words: "we will decide theme later"; "wer will decide theme and everything first update the docs" (4 Dec 2026).
+**The Zella Voice app's look.** The current Zella Voice theme or a new one from the Stitch file. _(4 Dec 2026; Decided by D-328 on 20 Dec 2026: the app keeps the Zella Voice colours, tokens and Geist with a modern interface; rules: UX-13; ARCHITECTURE §23.2)_ Owner's words: "we will decide theme later"; "wer will decide theme and everything first update the docs" (4 Dec 2026).
 
 ### D-59
 
@@ -2210,7 +2211,7 @@ the welcome after approval. Messaging, integrations, common questions and the se
 "Finish setting up" cards on the app's home screen with sensible defaults. Updates D-323 (its plan labels and full
 refund on decline stay). Layout ideas come from the owner's Stitch file, used only as a reference: industry tiles with a live
 greeting preview, Import from your website, five tones with a live sample, the phone setup cards, a sticky bottom
-button, "Step X of N" with a thin bar; in the Zella Voice palette and Geist. The app's own look (D-58) is still open. _(20 Dec 2026; Decided; mock-up only, not built)_
+button, "Step X of N" with a thin bar; in the Zella Voice palette and Geist. The app's own look (D-58) is answered by D-328. _(20 Dec 2026; Decided; mock-up only, not built)_
 
 ### D-325
 
@@ -2285,6 +2286,10 @@ already paid for, and only once the renewal is paid (an unpaid or abandoned chec
 active with no stop asked for (open ended, or paid to the period's end). It renews at the price it was chosen at (O5),
 for its quantity; on a new plan that includes it, it is not charged (the plan change's own rule stops paying for it); on a
 plan that doesn't sell it, it is listed as ending. Automatic payment on is unchanged.
+**No add-on credit on an early upgrade (owner, 21 Dec 2026, confirmed through the PR session):** when an upgrade starts at
+once, a renewed add-on is charged for the full new period, with no credit for its own unused days; only the plan gets the
+unused-days credit (D-330).
+
 ### D-332
 
 **Self sign-up on the web: architecture and the owner's four answers (21 Dec 2026).** Before any sign-up screen is
@@ -2303,6 +2308,29 @@ the build order, with diagrams. The owner's answers the same day:
 Still open: whether an owner's authenticator code stays optional or becomes required after go live. The renewal
 checkout decisions D-326, D-327, D-329, D-330 and D-331 are recorded in the renewal checkout pull requests.
 _(21 Dec 2026; Decided; architecture written, not built; ARCHITECTURE §10.21)_
+
+### D-335
+
+**Cartesia voices only; Katie is the default; preview lines on the voice cards (owner, 21 Dec 2026).** The owner said
+"i am not using elavan labs i am using cartesia". Production (read 21 Dec 2026) still had ElevenLabs everywhere: the
+platform default voice was "Burt", one of Vapi's preset ElevenLabs voices (`voice_tts_provider` "11labs",
+`voice_tts_model` "eleven_v4_turbo"), and 15 of the 21 approved voices were those presets; no business had chosen a voice.
+Asked what should happen, the owner chose **Cartesia only** and **Katie** (English, female) as the default:
+1. `sql/zella_cartesia_only_voices.sql` (built, not applied; guarded on production's exact values, exact rollback) makes
+   Katie the default for every business that hasn't chosen one, keeps only the six Cartesia voices (Katie, Kiefer,
+   Jacqueline, Blake; Daniela, Pedro for Spanish) and makes the server refuse anything else (`CARTESIA_ONLY`).
+2. The ElevenLabs paths are removed from `voice-sample`, the voice picker, the Providers page and the server's provider
+   checks and balances. Applied migrations stay as they are; this file supersedes them.
+3. Calls reach Cartesia through Vapi with the Cartesia key saved in Vapi's dashboard; the `CARTESIA_API_KEY` edge function
+   secret is only for the picker's samples. The deploy steps say so, and a test call with the owner's approval confirms it.
+4. **Preview lines** (owner, same day: "i need this prevoiew on our voice cards for signups", like Cartesia's own preview
+   menu, "first one but sales customer service like that"): `voice-sample` takes `line`: answer (the default), customer
+   service, booking, sales, emergency or after hours, each a fixed English line with a Spanish twin, naming the business
+   ("your business" when there is none yet), each made once per voice and business name and kept. People signing up can
+   listen too (their own open application). **Write your own** (owner: "Yes, with limits"): up to 120 characters of plain
+   text, no links or phone numbers, a small blocklist, 5 a day and 1 a minute per person, only while `voice_samples_live`
+   is on, the text never logged or stored, only its hash.
+**Spanish default (owner, 21 Dec 2026):** Daniela (Cartesia, Spanish, female) is the default voice for Spanish callers, paired with Katie for English. It takes effect when the language follows the caller (D-251, not built yet); no setting changes now.
 
 ## Needs a number or conflicts
 

@@ -33,7 +33,7 @@ provider error codes).
 
 - **Sentence case** for navigation, page titles, section headings, buttons, tabs, filters, column headers, badges
   and labels: "Calls & messages", "Sending failed", "Retry sending", "Needs a person".
-- **Proper nouns keep their capitals:** Zella Voice, Google Calendar, Vapi, Telnyx, Resend, Stripe, ElevenLabs.
+- **Proper nouns keep their capitals:** Zella Voice, Google Calendar, Vapi, Telnyx, Resend, Stripe, Cartesia.
 - **The brand is always "Zella Voice" in full**, in running sentences too: "Couldn't reach Zella Voice", never
   "Couldn't reach Zella", "Zella" alone or "Zella AI" (`NN-12`, `BRD-1`).
 - **Feature names:** "AI Receptionist" is the name of the module in navigation; in running text it is "your AI
