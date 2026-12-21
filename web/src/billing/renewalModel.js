@@ -307,3 +307,7 @@ export const daysWords = (n) => `${n} ${Number(n) === 1 ? "day" : "days"}`;
 // once Stripe's exact total is in; it can arrive after the owner was sent back (CodeAnt nitpick on #934)
 export const priceAlertShown = ({ step, priceChanged, quoteKey, exact }) =>
   step === "choose" && priceChanged != null && priceChanged === quoteKey && Boolean(exact);
+
+// the price-changed alert takes focus once per price-changed episode (each PRICE_CHANGED is a new one): not again when
+// the owner picks another plan and comes back to the one whose total moved (CodeAnt on PR 936)
+export const focusPriceAlert = ({ shown, episode, focused }) => Boolean(shown) && episode > 0 && episode !== focused;

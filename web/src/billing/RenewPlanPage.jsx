@@ -24,7 +24,7 @@ import { Icon } from "@/Icon";
 import { formatDate } from "../lib/format.js";
 import { getBillingApi } from "./billingApi.js";
 import { consentHash } from "./addons.js";
-import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, daysWords, firstChoice, priceAlertShown, priceChangedWords, priceOf, quoteView, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, daysWords, firstChoice, focusPriceAlert, priceAlertShown, priceChangedWords, priceOf, quoteView, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
 import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 
 const GlassCheckout = lazy(() => import("./GlassCheckout.jsx"));
@@ -137,9 +137,9 @@ function ChangeNote({ c, summary }) {
 
 // D-350, CodeAnt on #934: Stripe's exact total while it is asked for (a polite status) or after it failed (an alert, with
 // Try again); shown in the Summary and in the phone and tablet bar, each tied to its disabled Pay
-// CodeAnt on #934 (5006248708): the compact one, in the phone and tablet bar, is a short polite status (the page note
-// above the bar has the long words and is the alert), so the bar stays low. Try again stays mounted, disabled, while
-// asking again, so focus stays on it.
+// CodeAnt on #934 (5006248708): the compact one, in the phone and tablet bar, is short, so the bar stays low; when the
+// exact total failed it is the alert, with Try again. The page note above the bar has the long words and no live role.
+// Try again stays mounted, disabled, while asking again, so focus stays on it.
 // live: the note is announced (status while asking, alert when it failed); the long words above the phone bar are
 // plain text, because the bar's note with Try again is the one announced (CodeAnt nitpick on #934)
 function QuoteNote({ id, summary, onRetry, compact = false, live = true }) {
@@ -170,7 +170,7 @@ function Summary({ c, summary, interval, onPay, onAutopay, paying, onRetryQuote 
         {stops.map((l) => <div key={l.code} className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-muted-foreground"><span>{l.name}</span><span>Stops {day(l.stopsAt)}</span></div>)}
         {creditMinor > 0 && (
           <div className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-[var(--zella-success)]">
-            <span>Unused time of {currentName}{creditDays ? ` (${creditDays} ${creditDays === 1 ? "day" : "days"})` : ""}</span><span className="tw:tabular-nums">{summary.exact ? `minus ${usd(creditMinor)}` : summary.quoteFailed ? "Exact amount unavailable" : "Getting the exact amount"}</span>
+            <span>Unused time of {currentName}{creditDays ? ` (${daysWords(creditDays)})` : ""}</span><span className="tw:tabular-nums">{summary.exact ? `minus ${usd(creditMinor)}` : summary.quoteFailed ? "Exact amount unavailable" : "Getting the exact amount"}</span>
           </div>
         )}
         <Separator />
@@ -348,6 +348,9 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const [quoteTries, setQuoteTries] = useState(0);
   // D-350, CodeAnt on #934: the choice whose total moved at Pay (PRICE_CHANGED): the choose step explains it
   const [priceChanged, setPriceChanged] = useState(null);
+  // each PRICE_CHANGED is a new episode; the alert takes focus once per episode (CodeAnt on PR 936)
+  const [priceEpisode, setPriceEpisode] = useState(0);
+  const priceFocused = useRef(null);
   // re-render when a quote runs out (valid_until), so it is asked for again and Pay is never on with an old figure
   const [clock, setClock] = useState(() => Date.now());
   // the note is for the choose step it sent the owner back to: it goes once they go on to pay again
@@ -390,7 +393,12 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const summary = qv.failed ? { ...base, quoteWords: qv.words, quoteFailed: true, quoteRetrying: qv.retrying } : base;
   // focus the price-changed alert once it is on screen, also when the exact total arrives later (CodeAnt nitpick on #934)
   const priceShown = priceAlertShown({ step, priceChanged, quoteKey, exact: Boolean(summary?.exact) });
-  useEffect(() => { if (priceShown) priceAlert.current?.focus(); }, [priceShown]);
+  // once per episode: picking another plan and coming back doesn't take the focus again (CodeAnt on PR 936)
+  useEffect(() => {
+    if (!focusPriceAlert({ shown: priceShown, episode: priceEpisode, focused: priceFocused.current })) return;
+    priceFocused.current = priceEpisode;
+    priceAlert.current?.focus();
+  }, [priceShown, priceEpisode]);
   const { needsQuote } = qv;
   const quoteTier = choice?.tier, quoteInterval = choice?.interval;
   // CodeAnt on #934 (5006536336): keyed on the fetch key too, so a quote that arrived already expired (or ran out while
@@ -423,7 +431,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
         // part of the pay step, so it is unticked again when the owner comes back to it
         if (err?.code === "PRICE_CHANGED" && err.quote) {
           const k = `${choice.tier}|${choice.interval}`;
-          setQuote({ for: k, quote: err.quote }); setClock(Date.now()); setPriceChanged(k); setStep("choose");
+          setQuote({ for: k, quote: err.quote }); setClock(Date.now()); setPriceChanged(k); setPriceEpisode((n) => n + 1); setStep("choose");
         }
         if (err?.code !== "CHECKOUT_REPLACING") { setReplacing(null); throw err; }
         r = { status: "replacing" };
