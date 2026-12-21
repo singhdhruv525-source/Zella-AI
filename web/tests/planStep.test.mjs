@@ -926,3 +926,20 @@ test("reasons are counted in characters, as the database counts them", () => {
   assert.match(cf, /charCount\(/);
   assert.doesNotMatch(src("admin/PlansHome.jsx"), /<textarea rows=\{3\} maxLength=\{500\}/);
 });
+
+// CodeAnt on #848 (PlanStep.jsx:61): a banner's title wraps on a phone instead of being cut to one line
+test("the plan step's banner titles wrap", () => {
+  assert.match(src("PlanStep.jsx"), /<AlertTitle className="tw:line-clamp-none">\{title\}<\/AlertTitle>/);
+});
+
+// CodeAnt on #848 (PlanCards.jsx:31): Monthly or Yearly is a choice, so it is a radio group (role radiogroup, arrow keys
+// move and choose), drawn exactly as the approved mock-up's tabs (the kit's tab list and trigger classes)
+test("Billing is a radio group that looks like the mock-up's tabs", () => {
+  const cards = src("plan/PlanCards.jsx");
+  const fn = cards.slice(cards.indexOf("export function BillingChoice"), cards.indexOf("\n}\n", cards.indexOf("export function BillingChoice")));
+  assert.doesNotMatch(fn, /<Tabs|<TabsTrigger/);
+  assert.match(fn, /<RadioGroupPrimitive\.Root value=\{value\} onValueChange=\{\(v\) => \{ if \(!disabled\) onPick\(v\); \}\} aria-label="Billing"/);
+  assert.match(fn, /<RadioGroupPrimitive\.Item value="monthly" disabled=\{disabled\} className=\{SEGMENT\}>Monthly<\/RadioGroupPrimitive\.Item>/);
+  assert.match(cards, /const SEGMENT = cn\(/);
+  assert.match(cards, /tw:data-\[state=checked\]:bg-\[var\(--zella-nav-active\)\] tw:data-\[state=checked\]:font-semibold tw:data-\[state=checked\]:text-foreground/);
+});

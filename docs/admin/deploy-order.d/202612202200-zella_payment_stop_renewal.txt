@@ -1,0 +1,10 @@
+# Failed payment stop R12f, rebuilt from #691 on production's state (20 Dec 2026): the stop on the renewal date with
+# automatic payment off (D-137 as changed by D-218). No stop without a way back (owner, 20 Dec 2026): the file refuses
+# (CHECKOUT_MISSING) until the renewal checkout (D-217, D-218) creates public.zella_owner_renewal_checkout(uuid):
+# sql/zella_renewal_checkout.sql, part 1 (server side). Still held: an owner can't pay until part 2 (billing-api's
+# start and status actions, sending the PaymentIntent and handing the browser its client secret) and the CRM screen
+# exist. The pull request that ships them removes the skip: line.
+sql: sql/zella_payment_stop_renewal.sql
+after: zella_payment_stop_notice
+after: zella_renewal_checkout
+skip: held until owners can pay the renewal checkout (part 2: billing-api actions and the CRM screen); part 1 is sql/zella_renewal_checkout.sql

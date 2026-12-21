@@ -50,7 +50,7 @@ Not found (no record anywhere).
 | [D-29](#d-29) | 9 Nov 2026 | Open | Waitlist ranking and offers | open question (ARCHITECTURE §23.2) |
 | [D-30](#d-30) | 9 Nov 2026 | Open | Expiry of abandoned Create Business drafts | open question (ARCHITECTURE §23.2) |
 | [D-31](#d-31) | 9 Nov 2026 | Open | Monitoring and pager provider | open question (ARCHITECTURE §23.2) |
-| [D-32](#d-32) | 9 Nov 2026 | Open | AI replies per conversation per hour | open question (ARCHITECTURE §23.2) |
+| [D-32](#d-32) | 9 Nov 2026 | Decided (20 Dec 2026) | No hourly cap on AI text replies: the texts the business has are the only limit | ARCHITECTURE REQ-MSG-42, #851 |
 | [D-33](#d-33) | 9 Nov 2026 | Open | Default AI budget per business | open question (ARCHITECTURE §23.2) |
 | [D-34](#d-34) | 13 Nov 2026 | Decided | Payment provider: Stripe | main (merged), ARCHITECTURE §17, §19, §39 |
 | [D-35](#d-35) | 9 Nov 2026 | Open | Overriding a resource conflict | open question (ARCHITECTURE §23.2) |
@@ -303,9 +303,11 @@ Not found (no record anywhere).
 | [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
 | [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
+| [D-314](#d-314) | 16 Dec 2026 | Decided (built, not applied) | Two way AI texting, how the AI answers: any time, a new number saved as a lead, keyword replies held while the AI answers, and an undo that keeps every text | `sql/zella_ai_texting.sql`, PR #851 |
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
 | [D-316](#d-316) | 20 Dec 2026 | Decided (server block: not built, comes with the app's first pull request) | The web CRM is blocked for Core on the server when the Zella Voice app ships; until then, once the gate is applied, the server decides and the web client refuses | ARCHITECTURE REQ-MOB-01a, D-307, PR #774 |
 | [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
+| [D-318](#d-318) | 20 Dec 2026 | Decided (part 1 built, not applied) | Custom has no public price: Enterprise is "contact Zella Voice"; a business already on Custom renews at its own agreed amount, monthly or yearly as agreed | `sql/zella_renewal_checkout.sql` (part 1); the CRM checkout screen with the CRM rebuild |
 
 ## Each decision
 
@@ -435,7 +437,7 @@ Not found (no record anywhere).
 
 ### D-32
 
-**AI replies per conversation per hour.** The cap on AI replies in one conversation per hour. _(9 Nov 2026; Open; rules: COM-12; open question (ARCHITECTURE §23.2))_
+**AI replies per conversation per hour.** No hourly cap (owner, 20 Dec 2026: "there is nothing like hourly limit it is depends on how many text business have"). The AI answers every text it may answer; the texts the business has (plan, packs, overage, checked by the message gate before every reply) are the only limit, and each inbound text gets at most one reply (REQ-MSG-42). The setup's "Most AI replies an hour" setting is removed (#851, #846). _(9 Nov 2026; Decided 20 Dec 2026; rules: COM-12, REQ-MSG-42)_
 
 ### D-33
 
@@ -2046,6 +2048,25 @@ overage as every text (no allowance or overage changes). The texting rules (`sql
 item 3; content md5 `bb5cbc99`). _(15 Dec 2026; Decided; rules: BIL-1, BIL-8, ARC-6, DB-3; built, not applied;
 [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open))_
 
+### D-314
+
+**Two way AI texting: how the AI answers (owner, 16 Dec 2026).** Owner's words: "two way texting buid it completely",
+"build two way texring first", and four answers relayed by the main session the same day. 1. Night texts: the AI replies
+any time, day or night (the customer texted first); when the business is closed it says so and offers to book or take a
+message. 2. A number that isn't a customer yet: the AI replies normally and the number is saved as a new lead (source
+text_message, lead stage new). 3. Keyword auto replies, "AI answers all": while the AI really answers a customer's texts,
+a keyword rule's own reply (CONFIRM, a new time, after hours) is not sent and the AI is told what the rule did (an
+appointment confirmed, the team told); its action still happens. STOP, START, HELP and the other carrier words stay
+with the carrier compliance path, before any AI, and the AI never texts a number that opted out. While the AI can't
+really answer (a switch off, the team owns the conversation, and so on) the rule replies as before. 4. Undo: the
+rollback turns AI replies off and removes the AI's parts; every text, conversation, lead and work record stays. Also
+built (the owner's standing rule, every automation event based, 15 Dec 2026): the reply worker is woken by the text,
+a once a minute job is only the safety net, customer replies have their own queue apart from bulk texting, and texts
+waiting more than 5 minutes raise an alert; a load test on the isolated copy (50 businesses, 200 texts at once) queued
+them in about 0.5 s and cleared them in about 2.4 s, the AI's own time left out. Built in `sql/zella_ai_texting.sql`
+and `n8n/workflows/zella-ai-text-replies.json` (branch `claude/two-way-texting`). _(16 Dec 2026; Decided; rules: NN-3,
+NN-6, NN-8, ARC-2, ARC-4, ARC-7, COM-1, COM-3, AI-1, AI-3, AI-6, DB-4; built, not applied)_
+
 ### D-315
 
 **Spending caps, auto reload and moving down to Core (owner, 16 Dec 2026).** The business owner sets the spending cap
@@ -2088,6 +2109,24 @@ app, keeps "None"); `check-dashes.mjs` allows only a lone dash (a whole
 string or JSX text on its own). Rules updated: `BRD-6`, `docs/WRITING.md`, `docs/DESIGN_SYSTEM.md`, ARCHITECTURE
 REQ-ADM-21. Pages that write their own empty words move over in their own changes.
 _(20 Dec 2026; Decided; rules: BRD-6, UX-1, UX-9; built on `claude/empty-value-dash`, not merged)_
+
+### D-318
+
+**Custom has no public price; a Custom business renews at its agreed amount (owner, 20 Dec 2026).** Owner's words:
+"custom plan doesnt have any amount where it starts it should only show for enterprise contact zella voice" and "if any
+business have custom plan he wil renew that amount which we have decided".
+
+1. **No starting price.** Wherever plans are offered to a business (the renewal checkout of D-217 and D-218 first), Custom
+   shows no amount and no "from" price: only an Enterprise card, "For enterprise needs, contact Zella Voice", with a way to
+   contact Zella Voice. This replaces the "Custom from $2,499" wording for business facing screens. Still to change in
+   follow-ups (not changed here): `docs/ARCHITECTURE.md` (the plans table, "from $2,499, quoted per deal"), `docs/PRODUCT.md`
+   (the price table, "from $2,499/month, quoted"), `docs/admin/PRICING_BUILD.md` ("For Custom show \"from\" before"),
+   `web/src/plan/planModel.js` (the Custom form's "Minimum $2,499/month" hints, an admin setup screen). The database's
+   minimum for a Custom price (`sql/zella_plan_catalog_lock.sql`, O4) and the catalogue row (`pricing_plans`, `plan_custom`,
+   249900) are unchanged: whether the admin side keeps that floor is a separate question for the owner.
+2. **A business already on Custom renews at its agreed amount.** The checkout offers that business its own Custom plan, at
+   the amount and interval agreed (its latest `business_plans` version with tier `custom`: `price_cents` and
+   `billing_interval`), and charges it like any plan. Built in `sql/zella_renewal_checkout.sql` (part 1, not applied).
 
 ## Needs a number or conflicts
 

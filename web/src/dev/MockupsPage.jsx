@@ -12,6 +12,7 @@ import PaymentStopPreview from "./PaymentStopPreview.jsx";
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
+//   /dev/mockups/ops-built[-golive|-automations|-failed|-integrations]  the built Operations page, for screenshots
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +33,9 @@ import { SidebarBrand } from "@/navigation/SidebarBrand.jsx";
 import { KitOverview } from "./KitOverview.jsx";
 import { KitBusinesses } from "./KitBusinesses.jsx";
 import { KitBusinessProfile } from "./KitBusinessProfile.jsx";
+import { KitLiveEdit } from "./KitLiveEdit.jsx";
+import { KitTextInbox } from "./KitTextInbox.jsx";
+import { CrmFrame } from "./CrmFrame.jsx";
 import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
 import SecurityAbuse from "../SecurityAbuse.jsx";
@@ -41,6 +45,10 @@ import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
 import { KitPlanStep } from "./KitPlanStep.jsx";
 import { KitReceptionistStep } from "./KitReceptionistStep.jsx";
 import { KitHoursStep } from "./KitHoursStep.jsx";
+import { KitOpsHealth, KitOpsGoLive, KitOpsAutomations, KitOpsIntegrations } from "./KitOperations.jsx";
+import OperationsPage from "../admin/opsKit/OperationsPage.jsx";
+// the built Operations page as a Zella Voice owner sees it (every button), for screenshots beside the mock-up
+const PREVIEW_ME = { platform_owner: true, permissions: ["businesses.view", "integrations.manage", "support.manage", "platform.configure"] };
 import { KitAutomationsStep } from "./KitAutomationsStep.jsx";
 import { KitMsgOverview, KitMsgDelivery, KitMsgTemplates, KitMsgBusinessEmails, KitMsgConsent, KitMsgSender } from "./KitMessaging.jsx";
 import { KitAiToday, KitAiNumbers, KitAiReceptionists, KitAiCalls, KitAiQuality, KitAiSwitches } from "./KitAiPhone.jsx";
@@ -366,6 +374,13 @@ const SecurityBuilt = () => <SecurityAbuse permissions={builtPerms()} onOpenBusi
 const AuditBuilt = () => <AuditLogs onOpenBusiness={() => {}} />;
 
 const PAGES = {
+  "ops-health": { crumbs: ["Platform", "Operations"], body: KitOpsHealth, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  "ops-golive": { crumbs: ["Platform", "Operations"], body: KitOpsGoLive, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  "ops-automations": { crumbs: ["Platform", "Operations"], body: KitOpsAutomations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  "ops-integrations": { crumbs: ["Platform", "Operations"], body: KitOpsIntegrations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  ...Object.fromEntries([["", "health"], ["-golive", "go-live"], ["-automations", "automations"], ["-failed", "automations", "failed"], ["-integrations", "integrations"]].map(([suffix, tab, view]) => [`ops-built${suffix}`,
+    { crumbs: ["Platform", "Operations"], body: () => <OperationsPage me={PREVIEW_ME} preview={{ tab, view: view ?? "directory" }} onNavigate={() => {}} onOpenBusiness={() => {}} />, nav: menuToday, current: "Operations", footer: <StatusFooter /> }])),
+  "crm-text-inbox": { body: KitTextInbox, crm: "inbox" },
   "messaging-overview": { crumbs: ["Platform", "Messaging"], body: KitMsgOverview, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "messaging-delivery": { crumbs: ["Platform", "Messaging"], body: KitMsgDelivery, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "messaging-templates": { crumbs: ["Platform", "Messaging"], body: KitMsgTemplates, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
@@ -412,6 +427,7 @@ const PAGES = {
   "modules-v2": { crumbs: ["Platform", "Industries", "Modules & features"], body: KitModulesPage, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "create-team-built": { crumbs: ["Platform", "Businesses", "Example Salon"], body: TeamStepBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-team": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitTeamStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "business-live-edit": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitLiveEdit, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile-live": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: () => <KitBusinessProfile live />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "business-profile": { crumbs: ["Platform", "Businesses", "Example Pipe Pros"], body: KitBusinessProfile, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   // the built page with fake server answers, for screenshots (BuiltBusinessPage.jsx)
@@ -431,6 +447,8 @@ export default function MockupsPage() {
   if (key === "payment-stop") return <PaymentStopPreview />;   // the CRM's own frame, not the admin shell
   const p = PAGES[key] ?? PAGES.overview;
   const Body = p.body;
+  // a CRM page (the business's own app): the CRM's frame, sidebar and look, not the admin dashboard's
+  if (p.crm) return <CrmFrame current={p.crm}><Body /></CrmFrame>;
   return (
     <div className="owner-app">
       <AppShell nav={p.nav(p.current)} current={p.current} brand={<Brand withAction={p.action} />} footer={p.footer} header={<TopBar crumbs={p.crumbs} />}>
