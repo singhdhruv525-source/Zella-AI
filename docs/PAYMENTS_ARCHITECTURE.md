@@ -607,9 +607,22 @@ credit is the plan's part only; add-ons are granted from our own record (`busine
    invoice's own Pay now instead, so check no open invoice is left behind).
 6. `customer.subscription.updated` after each step records the new Price and period, and a late event never moves our
    `current_period_end` back before the period paid for while that period is running (a short window after the renewal
-   moment can read as an unpaid renewal until Stripe's event arrives; decide whether the renewal stop should also read a
-   paid renewal checkout covering now).
+   moment can read as an unpaid renewal until Stripe's event arrives; the renewal stop also reads a paid renewal
+   checkout covering now, D-327).
 7. A declined renewal payment (`card_error`) leaves nothing half done: no credit, no Price, no schedule.
+8. An upgrade renewing early (D-330): `renewal_switch` with the new Price, `billing_cycle_anchor: now`,
+   `proration_behavior: always_invoice` and `proration_date` (the period end less the unused whole days) produces exactly
+   ONE invoice, equal to the new Price less Stripe's credit for that unused time, to the cent the same as our
+   `plan_amount_minor - prorate_minor`, settled in full by the customer credit queued before it (amount due 0, never
+   charged to the card); the subscription's new period starts now (the due date moves), and that invoice's
+   `invoice.paid` grants the new plan's allowances for the new period (check the current period's allowances are not
+   granted twice, and say what happens to the old plan's unused allowance).
+9. A `proration_date` before now (the start of the last unused whole day) inside the current period is accepted.
+10. Replacing a waiting renewal checkout: `POST /v1/payment_intents/{id}/cancel` answers `status: canceled` for an
+    unconfirmed PaymentIntent, and refuses with `payment_intent_unexpected_state` once it succeeded or is processing (the
+    checkout then waits again and its `payment_intent.succeeded` makes it paid).
+11. Automatic payment off and on with the consent pop up (D-329): one `collection_method` update each, and
+    `customer.subscription.updated` records it.
 
 ### 6.4 Packs and auto-reload, race-free (`REQ-BIL-23`)
 
@@ -901,7 +914,7 @@ added). The screen must show:
 8. a business admin or anyone else gets no screen (the read refuses: NOT_ALLOWED).
 
 **The screens (branch claude/billing-screens; words in `web/src/lib/extraLines.js`, tested in
-`web/tests/extraLines.test.mjs`; screenshots in `docs/admin/screenshots/billing/`).** Only additions inside the three
+`web/tests/extraLines.test.mjs`; screenshots removed on 9 Dec 2026, in git history at `docs/admin/screenshots/billing/`).** Only additions inside the three
 existing screens. CRM, Current plan: a "Please confirm a charge" card per previewed line with the card from
 `zella_owner_billing_card`, a card for each line that needs the owner (pay again, finish with the bank, get a new
 amount), the extra lines and monthly total on the plan card, the other lines with what happens next, and Documents

@@ -29,7 +29,10 @@
 //   POST { action: "pack_act_start", business_id, purchase_id, consent, consent_hash } -> the pack's own PaymentIntent for Stripe's card fields,
 //        when the bank asked to confirm or the saved card was declined: checked with Stripe first, then reopened and
 //        linked (never a second charge)
-//   POST { action: "autopay_set", business_id, on, idempotency_key } -> { autopay } (owner decision, 27 Nov 2026: "Auto pay
+//   POST { action: "autopay_set", business_id, on, idempotency_key, consent: true, consent_hash } -> { autopay } (D-329,
+//        20 Dec 2026: only through the consent pop up; consent_hash is the sha256 of autopayConsentText(on) in
+//        _shared/paymentConsent.js, which the database rebuilds and records with who, when and the direction)
+//        (owner decision, 27 Nov 2026: "Auto pay
 //        switch, on by default"): the database checks the owner and records the choice; turning it on needs a usable
 //        saved card (checked with Stripe here and in the database); the Stripe subscription update is sent from the
 //        outbox with its stored body (§8.1). Our record of Auto pay changes only from customer.subscription.updated.
@@ -60,7 +63,7 @@ import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { applyEvents, type Rpc, rpcClient, sendOutboxNow } from "../_shared/billingWorker.ts";
 import { checkLimits, idKey } from "../_shared/rate_limit.ts";
 import { cardSummary, invoicePaymentIntent, keyIsLive, publishableKeyLive, type StripeClient, stripeClient } from "../_shared/stripe.ts";
-import { consentHash, consentText } from "../_shared/paymentConsent.js";
+import { autopayConsentText, consentHash, consentText } from "../_shared/paymentConsent.js";
 import { refreshNextBill } from "../_shared/billingPreview.ts";
 
 const WORDS: Record<string, string> = {
@@ -100,6 +103,7 @@ const WORDS: Record<string, string> = {
   ADDON_INCLUDED: "That add on is already included in this plan. You weren't charged.",
   ADDON_ACTIVE: "You already have that add on for this period. You weren't charged.",
   CHECKOUT_WAITING: "A renewal payment is already in progress. Wait a moment, then reload this page.",
+  CHECKOUT_REPLACING: "Your earlier renewal payment is being cancelled with the payment provider. Try again in a moment. You weren't charged twice.",
   NOT_OFFERED: "That plan can't be renewed here. Contact Zella Voice. You weren't charged.",
 };
 // per person, per minute (§9): starting a payment or a change, and the confirming polls
@@ -453,8 +457,12 @@ export async function handle(req: Request): Promise<Response> {
       if (typeof body.autopay === "boolean" && /^[A-Za-z0-9_-]{8,100}$/.test(String(body.autopay_key ?? ""))) {
         // turning it on needs the same check with Stripe as autopay_set (review): a usable saved card, recorded for the database
         const cardOk = body.autopay ? await checkSavedCard(business) : true;
-        if (!cardOk) autopayError = "NO_SAVED_CARD";
-        else await asOwner(url, anon, jwt, "zella_owner_autopay_set", { p_business_id: business, p_on: body.autopay, p_idempotency_key: String(body.autopay_key) })
+        // D-329: a change of Auto pay needs its own pop up's words agreed (autopay_consent_hash); without them the payment
+        // still goes ahead and Auto pay stays as it was
+        const apHash = String(body.autopay_consent_hash ?? "");
+        if (!HEX64.test(apHash)) autopayError = "CONSENT_REQUIRED";
+        else if (!cardOk) autopayError = "NO_SAVED_CARD";
+        else await asOwner(url, anon, jwt, "zella_owner_autopay_set_consent", { p_business_id: business, p_on: body.autopay, p_idempotency_key: String(body.autopay_key), p_consent_hash: apHash })
           .catch((e) => { autopayError = e instanceof DbRefusal ? e.code : "ERROR"; });
         const next = await rpc("zella_billing_autopay_next_command", { p_business_id: business }).catch(() => null) as string | null;
         if (next) await sendOutboxNow(rpc, stripe, next).catch(() => null);
@@ -573,6 +581,9 @@ export async function handle(req: Request): Promise<Response> {
     if (action === "autopay_set") {
       const key = String(body.idempotency_key ?? "");
       if (typeof body.on !== "boolean" || !/^[A-Za-z0-9_-]{8,100}$/.test(key)) return refuse("INVALID_INPUT");
+      // D-329: the pop up's words, agreed (checked again and recorded by the database)
+      if (!consentGiven(body)) return refuse("CONSENT_REQUIRED");
+      if (String(body.consent_hash) !== await consentHash(autopayConsentText(body.on))) return refuse("CONSENT_MISMATCH", 409);
       if (body.on) {
         // turning Auto pay on needs a saved card Stripe can charge (the owner check first)
         await asOwner(url, anon, jwt, "zella_owner_billing_access", { p_business_id: business, p_write: true });
@@ -582,7 +593,7 @@ export async function handle(req: Request): Promise<Response> {
         if (!sub || sub.customer !== ref?.customer || !usableCard(sub.default_payment_method)) return refuse("NO_SAVED_CARD", 409);
         await rpc("zella_billing_card_checked", { p_business_id: business, p_payment_method: String(sub.default_payment_method?.id ?? "") });   // the database requires it to turn Auto pay on
       }
-      try { await asOwner(url, anon, jwt, "zella_owner_autopay_set", { p_business_id: business, p_on: body.on, p_idempotency_key: key }); }
+      try { await asOwner(url, anon, jwt, "zella_owner_autopay_set_consent", { p_business_id: business, p_on: body.on, p_idempotency_key: key, p_consent_hash: String(body.consent_hash) }); }
       catch (e) { if (e instanceof DbRefusal && e.code === "IDEMPOTENCY_CONFLICT") return refuse("IDEMPOTENCY_CONFLICT", 409); throw e; }
       const next = await rpc("zella_billing_autopay_next_command", { p_business_id: business }) as string | null;
       if (next) {
@@ -631,8 +642,18 @@ export async function handle(req: Request): Promise<Response> {
       if (!Array.isArray(addons) || addons.length > 30 || !addons.every((a) => typeof a === "string" && ADDON_CODE.test(a)) || new Set(addons).size !== addons.length) {
         return refuse("INVALID_INPUT");
       }
-      const started = await asOwner(url, anon, jwt, "zella_owner_renewal_checkout_start", { p_business_id: business, p_tier: tier, p_interval: interval,
+      const startOnce = async () => await asOwner(url, anon, jwt, "zella_owner_renewal_checkout_start", { p_business_id: business, p_tier: tier, p_interval: interval,
         p_addons: (addons as string[]).map((code) => ({ code })), p_idempotency_key: key, p_consent_hash: String(body.consent_hash) }) as Record<string, any>;
+      let started = await startOnce();
+      // a waiting checkout of another choice, or a stale one, whose PaymentIntent Stripe has: the database queued that
+      // PaymentIntent's cancel; it is sent now and the start asked once more. Only Stripe's confirmed cancel lets the new
+      // choice start; a cancel Stripe refuses (the payment went through) keeps the old one, which then applies as paid
+      if (started?.status === "replacing") {
+        const cancel = String(started.command_id ?? "");
+        if (UUID.test(cancel)) await sendOutboxNow(rpc, stripe, cancel);
+        started = await startOnce();
+        if (started?.status === "replacing") return refuse("CHECKOUT_REPLACING", 409);
+      }
       // the words again, from the figures the database answered: automatic payment is off, so nothing recurs
       if (!(await consentMatches(String(body.consent_hash), { kind: "plan", todayMinor: started?.amount_minor, autopay: false }))) return refuse("CONSENT_MISMATCH", 409);
       const publishable = await browserKey();   // after the owner check

@@ -75,6 +75,7 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 | Settings | Settings page | Category tabs in one row, the category's pages in a dropdown under the selected tab (D-222, D-225), cards of fields, a save bar |
 | Checkout (choose and pay) | Pricing 2, order summary | Monthly or Yearly tabs above plan cards (the chosen card in a coral ring), then extras as a compact list in one card: a row each with an icon, name, one line, the price on the right and a `Switch`, and what the plan already includes on one line under it (owner, 21 Dec 2026); a sticky summary card on the right with the total and one Pay button, a bar at the bottom on a phone. Every figure is the server's (`web/src/billing/RenewPlanPage.jsx`) |
 | Dialogs and sheets | Dialog, Sheet | One question, one primary action, Escape closes the top layer, focus returns to the opener |
+| Log and incident detail | Sheet | Security and abuse and Audit logs (20 Dec 2026): the list stays in place and one row opens a side panel on the right (full screen on a phone); shared parts in `web/src/admin/secaudit/parts.jsx` (heading, one row of tabs with the tab keyboard, number cards, fact rows, the empty value, a failed read in words with Try again) |
 
 **One primary action per screen** (`UX-7`): the midnight button. Everything else is outline or ghost.
 
@@ -90,6 +91,7 @@ one of those two apps (or a `/dev/` page).
 | --- | --- |
 | `PageHeader` | Title, a one line summary, at most one primary action |
 | `StatusBadge` | Always a word; colour only supports it (`UX-14`) |
+| Empty value | One small en dash "–" for a value that is empty or not set, in the muted text colour, with a spoken name for screen readers (`EmptyValue` in `admin/adminOps.jsx`; owner decision D-317, 20 Dec 2026). `EMPTY` and `orDash` in `lib/format.js` are the bare dash as plain text, without the muted colour or the spoken name, for where only text fits (an export, a `title`); on a page, use `EmptyValue`. Admin pages only: the settings kit, shared with the business app, keeps its words. Never for a value that failed to load (that says so in words, with Try again, `UX-1`), never inside a sentence (`docs/WRITING.md`) |
 | Count badge (a tab's number) | Midnight behind white text (`--zella-primary`, `--zella-on-primary`), never coral (D-285) |
 | `StateView` | Loading (skeletons in the real layout), empty (what will appear and how), error (what happened, was anything saved, Try again), stale, denied. An unknown state is an error, never empty (`UX-1`) |
 | `DataTable` | Paged on the server, sortable, scrolls inside itself, shows a state instead of rows until loaded |

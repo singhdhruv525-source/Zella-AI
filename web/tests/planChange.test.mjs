@@ -13,7 +13,7 @@ test("the owner's cards: upgrade, switch, current and Custom to talk about, with
   const c = planCards(opts());
   assert.deepEqual(c.map((x) => [x.name, x.price, x.action?.label ?? null]), [
     ["Core", "$239.00 a month", "Switch to Core"], ["Nova", "$499.00 a month", "Current plan"], ["Apex", "$1,099.00 a month", "Upgrade to Apex"],
-    ["Custom", "From $2,499.00 a month", "Talk to Zella Voice"]]);
+    ["Custom", null, "Talk to Zella Voice"]]);
   assert.equal(c[2].facts, "1,750 AI minutes, 3 locations");
   assert.equal(c[1].action.disabled, true);
   assert.equal(c[3].action.kind, "talk");
@@ -99,9 +99,9 @@ test("CodeAnt on #811: the Billing tab's time zone reaches the plan change, a fa
   const { readFileSync } = await import("node:fs");
   const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
   const billing = read("business/BillingTab.jsx");
-  assert.match(billing, /function PlanAction\(\{ businessId, edit, zone \}\)/);
+  assert.match(billing, /function PlanAction\(\{ businessId, hasPlan, zone \}\)/);
   assert.match(billing, /<PlanChangeAction businessId=\{businessId\} zone=\{zone\} \/>/);
-  assert.match(billing, /<PlanAction key=\{businessId\} businessId=\{businessId\} edit=\{edit\} zone=\{zone\} \/>/);
+  assert.match(billing, /<PlanAction key=\{businessId\} businessId=\{businessId\} hasPlan=\{hasPlan\} zone=\{zone\} \/>/);
   const dialog = read("business/PlanChangeDialog.jsx");
   assert.match(dialog, /const \[plansError, setPlansError\] = useState\(false\);/);
   assert.match(dialog, /plansError \? <Alert tone="d" title="The plans didn't load">/);

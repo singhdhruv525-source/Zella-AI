@@ -110,11 +110,18 @@ Deno.test("a dispatch step that can't be reached is reported as a failure, never
   };
   assertEquals(await runOnce(deps, true), { done: 0, not_found: 0, failed: 0, unrecorded: 0, held: 1, dispatch_failed: 2 });
   assertEquals([deleted, results], [[], []]);
-  // the run answers with a failure status, so the scheduler and the logs see it
-  const res = await handle(new Request("http://fn", { method: "POST", headers: { authorization: "Bearer server-key-for-tests-0123456789" } }), deps);
-  Deno.env.set("VAPI_API_KEY", "test-secret");
-  const res2 = await handle(new Request("http://fn", { method: "POST", headers: { authorization: "Bearer server-key-for-tests-0123456789" } }), deps);
+  // the run answers with a failure status, so the scheduler and the logs see it. The key is cleared first and put back
+  // after: another test file in the same run may have set it (assistant-sync), and this check needs it unset first
+  const before = Deno.env.get("VAPI_API_KEY");
   Deno.env.delete("VAPI_API_KEY");
+  let res: Response, res2: Response;
+  try {
+    res = await handle(new Request("http://fn", { method: "POST", headers: { authorization: "Bearer server-key-for-tests-0123456789" } }), deps);
+    Deno.env.set("VAPI_API_KEY", "test-secret");
+    res2 = await handle(new Request("http://fn", { method: "POST", headers: { authorization: "Bearer server-key-for-tests-0123456789" } }), deps);
+  } finally {
+    if (before === undefined) Deno.env.delete("VAPI_API_KEY"); else Deno.env.set("VAPI_API_KEY", before);
+  }
   assertEquals([res.status, (await res.json()).error], [200, "not_configured"]);
   assertEquals([res2.status, (await res2.json()).error], [502, "dispatch_failed"]);
 });

@@ -10,12 +10,17 @@
   - Every price is the server's (billing-api `renewal_checkout`).
   - Pay sends codes only (`renewal_checkout_start`) and opens the usual glass checkout.
   - The status comes from `renewal_checkout_status`.
-- **Waiting on the server:**
-  1. The instant upgrade with a new due date and the credit for unused days (backend part 4). Until then, the page
-     shows the start date the server gives.
-  2. Plan limits in the checkout answer.
-  3. The add-ons a business already has (today the server refuses them with ADDON_ACTIVE).
-  4. The consent-recording endpoint for automatic payment (D-329). Until it exists, the pop-up says changing it here
-     isn't available yet, and nothing changes.
-- **Preview:** `/dev/mockups/renew-built?s=renew|custom|paused|bill|autopay|notyet|error&role=...&outcome=paid|failed`,
+- **Merged with backend part 4** (`claude/renewal-checkout-backend-4`), the same day:
+  - The cards list each plan's limits from the server.
+  - The summary takes when each choice starts, the unused days' credit and the next due date from the server's
+    `choices`. An upgrade starts today, less "Unused days of <plan>".
+  - The add-ons a business has start switched on. One that runs on past the new period is shown on, and is neither
+    charged nor sent again: the server refuses it with ADDON_ACTIVE.
+  - Changing automatic payment goes through `autopayChangeWithConsent` with the exact words of `autopayConsentText(on)`
+    (D-329).
+  - An earlier checkout still closing ("replacing", CHECKOUT_REPLACING) is asked again three times, then said in words
+    with Try again.
+- **Open question for the server:** how an add-on that runs on is charged for the new period while automatic payment
+  is off. This page doesn't charge it again; the server decides.
+- **Preview:** `/dev/mockups/renew-built?s=renew|custom|paused|bill|autopay|notyet|error|owned|replacing|stuck&role=...&outcome=paid|failed` and `/dev/mockups/paynow-built`,
   answered by a stand-in (`web/src/dev/renewFake.js`). It is dev only and never in a production build.

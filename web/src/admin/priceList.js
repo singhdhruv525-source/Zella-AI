@@ -39,7 +39,8 @@ const missing = (p) => (custom(p) ? "Set in the contract" : "Not stated");
 export function planChips(c) {
   return [
     ...plansOf(c).map((p) => {
-      const price = isAmount(p.monthly) ? `${custom(p) ? "from " : ""}${whole(p.monthly)}` : "";
+      // Custom has no price (D-318): the catalogue's stored figure is never shown, each business's price is agreed
+      const price = !custom(p) && isAmount(p.monthly) ? whole(p.monthly) : "";
       return { key: p.tier, name: nameOf(p), price, aria: price ? `${nameOf(p)}, ${price} a month` : nameOf(p) };
     }),
     { key: ALL, name: "All plans", price: "", aria: "All plans" },
@@ -78,9 +79,9 @@ function eligibility(l) {
   const either = [n("eligibility_min_locations") && `${n("eligibility_min_locations")} or more locations`, n("eligibility_min_minutes") && `${n("eligibility_min_minutes")} or more minutes a month`].filter(Boolean);
   return `For businesses with ${n("eligibility_min_users")} or more users${either.length ? ` and ${either.join(" or ")}` : ""}`;
 }
-const monthly = (p) => (isAmount(p.monthly) ? `${custom(p) ? "From " : ""}${whole(p.monthly)} a month` : "Price not set");
-const yearly = (p) => (isAmount(p.yearly) ? `${whole(p.yearly)} a year` : custom(p) ? "Quoted per business" : "Not set");
-const setup = (p) => (isAmount(p.setup_fee) ? `${custom(p) ? "From " : ""}${whole(p.setup_fee)}, once` : "Not set");
+const monthly = (p) => (custom(p) ? "Agreed per business" : isAmount(p.monthly) ? `${whole(p.monthly)} a month` : "Price not set");
+const yearly = (p) => (custom(p) ? "Agreed per business" : isAmount(p.yearly) ? `${whole(p.yearly)} a year` : "Not set");
+const setup = (p) => (custom(p) ? "Agreed per business" : isAmount(p.setup_fee) ? `${whole(p.setup_fee)}, once` : "Not set");
 
 export function planIdentity(c, tier) {
   if (tier === ALL) return { name: "All plans", lines: [`${plansOf(c).map(nameOf).join(", ").replace(/, ([^,]*)$/, " and $1")} side by side.`] };
@@ -88,8 +89,7 @@ export function planIdentity(c, tier) {
   if (!p) return { name: "", lines: [] };
   const l = p.limits ?? {};
   if (custom(p)) {
-    return { name: nameOf(p), lines: [monthly(p), isAmount(p.yearly) ? yearly(p) : "Yearly quoted per business",
-      isAmount(p.setup_fee) ? `Setup fee from ${whole(p.setup_fee)}, once` : "Setup fee not set", eligibility(l)].filter(Boolean) };
+    return { name: nameOf(p), lines: ["Price agreed per business", "Setup fee agreed per business", eligibility(l)].filter(Boolean) };
   }
   const act = activation(l, p);
   return { name: nameOf(p), lines: [monthly(p), yearly(p), isAmount(p.setup_fee) ? `Setup fee ${whole(p.setup_fee)}, once` : "Setup fee not set",

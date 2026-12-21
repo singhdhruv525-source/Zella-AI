@@ -5,6 +5,7 @@ import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
 import { autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
+import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
 import { fromServer } from "./checkoutMachine";
@@ -158,6 +159,8 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
             {ask.on
               ? <p>{needCard ? "Auto pay needs a saved card that works. Update your card first." : `We'll charge ${which ? `your ${which}` : "your saved card"} on each renewal date.`}</p>
               : <><p>{autopayWords(autopay?.email_live === true).offText}</p><p>An unpaid bill pauses your AI receptionist 5 days after it's due.</p></>}
+            {/* D-329: the words the owner agrees to by choosing Turn on or Turn off (their sha256 goes to the server, which records them) */}
+            {!(ask.on && needCard) && <p className="zpay-consent">{autopayConsentText(ask.on)}</p>}
             {apError && <p className="ba-error" role="alert">{apError}</p>}
           </div>
         </Modal>
@@ -373,7 +376,9 @@ export function InvoiceCheckout({ api, invoiceId, onBack, onUpdateCard, backLabe
       {back}
       <GlassCheckout summary={summary} payment={payment} words={over} payLabel={(a) => `Pay ${a}`} onUpdateCard={onUpdateCard} returned={returned}
         fallbackUrl={i.status !== "paid" ? safeUrl(i.hosted_invoice_url) : null} onPayment={onPayment}
-        autopay={ap && !paidBefore ? { on: apOn, onChange: setApOn, ...autopayWords(ap.email_live === true, "your saved card") } : null}
+        autopay={ap && !paidBefore ? { on: apOn, onChange: setApOn, ...autopayWords(ap.email_live === true, "your saved card"),
+          // D-329: a changed choice shows the exact words the server records with it (autopay_consent_hash)
+          ...(apOn !== ap.on ? { onText: autopayConsentText(true), offText: autopayConsentText(false) } : {}) } : null}
         addons={!paidBefore && i.payable ? { offer, selected, onChange: (code, on) => setSelected((cur) => toggle(cur, code, on)), note: ADDON_NOTE,
           onRetry: () => { setOffer([]); setCatalogTry((n) => n + 1); } } : null}
         consentText={consent}

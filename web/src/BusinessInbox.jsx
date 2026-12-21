@@ -70,7 +70,8 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const opening = useRef(null);
   useEffect(() => {
     let live = true;
-    if (isUnread(c)) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else if (live) onChanged(); else onListChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
+    // never while stopped: the database refuses the write, so no "couldn't mark read" error either (CodeAnt on #888)
+    if (isUnread(c) && !stopped) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else if (live) onChanged(); else onListChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.id]);
@@ -224,6 +225,7 @@ function CallPane({ item, person, personStatus, workspace, onChanged, onNotice, 
   const phone = person?.phone ?? call.from_number;
   // Call, like the conversation pane, only once the caller's preferences loaded and they have not opted out (NN-8)
   const callerCanCall = Boolean(phone) && personStatus === "ok" && !person?.do_not_contact && !person?.do_not_call;
+  const stopped = useStopped();   // the failed payment stop: no callback can be scheduled (R12b; CodeAnt on #888)
 
   async function schedule(event) {
     event.preventDefault();
@@ -252,12 +254,12 @@ function CallPane({ item, person, personStatus, workspace, onChanged, onNotice, 
         <div className="ba-kn-head">
           {isOpenEscalation(call) && <Pill tone="danger">Needs a person</Pill>}
           {callerCanCall && <a className="ba-btn sm" href={`tel:${phone}`}><Icon name="call" size="sm" />Call</a>}
-          <button type="button" className="ba-btn sm" onClick={() => setCb({ date: todayInput(tz), time: "10:00" })}>Schedule callback</button>
+          {!stopped && <button type="button" className="ba-btn sm" onClick={() => setCb({ date: todayInput(tz), time: "10:00" })}>Schedule callback</button>}
           {person && <button type="button" className="ba-btn sm" onClick={() => onOpenPerson(person.id)}>Open profile</button>}
         </div>
       </header>
       {error && <p className="ba-error" role="alert">{error}</p>}
-      {cb && (
+      {cb && !stopped && (
         <form className="ba-form-grid ba-finish" onSubmit={schedule}>
           <Field label="Day"><input type="date" min={todayInput(tz)} value={cb.date} onChange={(e) => setCb({ ...cb, date: e.target.value })} required /></Field>
           <Field label="Time"><input type="time" value={cb.time} onChange={(e) => setCb({ ...cb, time: e.target.value })} required /></Field>
@@ -265,7 +267,7 @@ function CallPane({ item, person, personStatus, workspace, onChanged, onNotice, 
         </form>
       )}
       {full.error && <Notice error={`Couldn't load this call's summary and transcript. ${full.error}`} onRetry={full.reload} />}
-      {isOpenEscalation(call) && <EscalationControls call={call} onChanged={onChanged} onNotice={onNotice} />}
+      {!stopped && isOpenEscalation(call) && <EscalationControls call={call} onChanged={onChanged} onNotice={onNotice} />}
       {call.summary && <section><h3 className="ba-sub">Summary</h3><p className="ba-item-text">{call.summary}</p></section>}
       {call.recording_url && recordingAllowed(call) && <section><h3 className="ba-sub">Recording</h3><audio controls preload="none" src={call.recording_url} style={{ width: "100%" }} /></section>}
       {(call.transcript || !["owner", "admin", "manager"].includes(workspace.role)) && <section><h3 className="ba-sub">Transcript</h3><Transcript transcript={call.transcript} role={workspace.role} /></section>}

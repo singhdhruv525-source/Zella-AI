@@ -1,0 +1,4 @@
+# Fixture: as reapply_copy, but the copy also holds one row per log row that is not a log row: a row the
+# drift does not explain, so the apply after the rollback still fails
+zrrfx_audit  keeps: zrrfx_audit; the rollback keeps the log (DB-4) and records itself in it, as an audited rollback does
+zrrfx_copy

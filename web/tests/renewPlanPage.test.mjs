@@ -5,8 +5,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { consentText } from "../supabase/functions/_shared/paymentConsent.js";
-import { addonCodes, addonRows, canRenew, changeOf, firstChoice, plainName, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
+import { autopayConsentText, consentText } from "../supabase/functions/_shared/paymentConsent.js";
+import { addonCodes, addonRows, canRenew, changeOf, firstChoice, limitLines, plainName, readCheckout, renewalAsPayment, renewalConsent, runsOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
 import { RENEW_SCENARIOS, createRenewFake } from "../src/dev/renewFake.js";
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -50,7 +50,7 @@ test("the total is the plan for the period plus each add-on for the same period,
   assert.equal(yearly.unit, "/yr");
   // an add-on the chosen plan includes or doesn't sell is never charged or sent
   const apex = { tier: "apex", interval: "monthly", addons: ["call_intelligence", "extra_location"] };
-  assert.equal(summaryOf(c, apex).totalMinor, 109900 + 3900);
+  assert.equal(summaryOf(c, apex).totalMinor, 109900 - 6653 + 3900);
   assert.deepEqual(addonCodes(c, apex), ["extra_location"]);
 });
 
@@ -60,24 +60,63 @@ test("the add-ons: a switch for what can be added, one line for what the plan in
   assert.ok(paid.every((a) => Number.isSafeInteger(a.monthly) && a.monthly > 0));
   assert.deepEqual(included.map((a) => a.code), ["call_recordings", "website_google_leads", "follow_up_plus_pack"]);
   assert.match(PAGE, /Included in \{summary\.plan\.name\}: \{included\.map\(\(a\) => a\.name\)\.join\(", "\)\}/);
-  assert.match(PAGE, /<Switch id=\{id\} checked=\{on\}/);
+  assert.match(PAGE, /<Switch id=\{id\} checked=\{on \|\| kept\}/);
   // the price list's hyphens never reach the screen
   assert.equal(plainName("Follow-up Plus"), "Follow up Plus");
   assert.equal(plainName("Toll-free number"), "Toll free number");
 });
 
-test("the words when it starts come from the server's dates; a bigger or smaller plan is named as such", () => {
+test("when it starts, the credit and the next due date are the server's, for each choice", () => {
   const c = readCheckout(RENEW_SCENARIOS.renew);
   assert.equal(changeOf(c, c.plans.find((p) => p.tier === "nova")), "same");
   assert.equal(changeOf(c, c.plans.find((p) => p.tier === "apex")), "upgrade");
   assert.equal(changeOf(c, c.plans.find((p) => p.tier === "core")), "downgrade");
-  assert.equal(c.periodStart, RENEW_SCENARIOS.renew.period_start);
-  // no credit or proration is worked out in the browser: the server alone prices a change
-  assert.doesNotMatch(MODEL + PAGE, /prorat|DAYS_LEFT|PERIOD_DAYS|credit_minor/i);
+  // an upgrade starts today, less the unused days of the current plan, and the due date moves
+  const up = summaryOf(c, { tier: "apex", interval: "monthly", addons: [] });
+  assert.deepEqual([up.starts, up.creditMinor, up.creditDays, up.dueAt, up.totalMinor, up.currentName], ["now", 6653, 4, "2027-01-23T17:00:00Z", 103247, "Nova"]);
+  // the same plan renews, and a smaller one starts, on the renewal date
+  const same = summaryOf(c, { tier: "nova", interval: "monthly", addons: [] });
+  assert.deepEqual([same.starts, same.startsAt, same.creditMinor, same.dueAt], ["renewal_date", "2026-12-27T17:00:00Z", 0, "2027-01-27T17:00:00Z"]);
+  const down = summaryOf(c, { tier: "core", interval: "monthly", addons: [] });
+  assert.deepEqual([down.starts, down.creditMinor, down.totalMinor], ["renewal_date", 0, 23900]);
+  // a choice the server didn't work out can't be paid: never a guessed date or credit
+  const bare = readCheckout({ ...RENEW_SCENARIOS.renew, plans: RENEW_SCENARIOS.renew.plans.map(({ choices: _c, ...p }) => p) });
+  assert.equal(summaryOf(bare, { tier: "nova", interval: "monthly", addons: [] }), null);
+  // nothing about a change is worked out in the browser
+  assert.doesNotMatch(MODEL + PAGE, /prorat|DAYS_LEFT|PERIOD_DAYS|new Date\(|setMonth|setFullYear|86400/i);
+  assert.match(PAGE, /Unused days of \{currentName\}/);
+});
+
+test("the plan cards list the server's limits; a missing one is left out", () => {
+  assert.deepEqual(limitLines({ minutes: 600, texts: 800, emails: 2500, users: 5, phone_numbers: 1, concurrent_calls: 5 }),
+    ["600 AI minutes", "800 texts and 2,500 emails", "5 users, 1 phone number", "5 calls at the same time"]);
+  assert.deepEqual(limitLines({ minutes: 1750, texts: 1750, emails: 5000, users: "unlimited", phone_numbers: 3, concurrent_calls: null }),
+    ["1,750 AI minutes", "1,750 texts and 5,000 emails", "Unlimited users, 3 phone numbers"]);
+  assert.deepEqual(limitLines({ minutes: null, texts: null }), []);
+  assert.deepEqual(limitLines(null), []);
+  assert.equal(readCheckout(RENEW_SCENARIOS.renew).plans.find((p) => p.tier === "nova").lines[0], "600 AI minutes");
+});
+
+test("the add-ons the business has start switched on; one that runs on is neither charged nor sent again", () => {
+  const c = readCheckout(RENEW_SCENARIOS.owned);
+  const first = firstChoice(c);
+  assert.deepEqual(first.addons, ["call_intelligence", "extra_user"]);
+  const s = summaryOf(c, first);
+  // Call intelligence runs on (shown on, already yours); Extra user ends on the renewal date, so it is bought again
+  assert.deepEqual(s.kept.map((k) => k.code), ["call_intelligence"]);
+  assert.deepEqual(s.lines.map((l) => [l.code, l.minor]), [["extra_user", 1500]]);
+  assert.equal(s.totalMinor, 49900 + 1500);
+  assert.deepEqual(addonCodes(c, first), ["extra_user"]);
+  assert.equal(runsOn(c, "call_intelligence", "2026-12-27T17:00:00Z"), true);
+  assert.equal(runsOn(c, "extra_user", "2026-12-27T17:00:00Z"), false);
+  assert.match(PAGE, /checked=\{on \|\| kept\} disabled=\{disabled \|\| kept\}/);
 });
 
 test("the I agree words are the server's own: the total today, nothing that recurs", () => {
   assert.equal(renewalConsent(52400), consentText({ kind: "plan", todayMinor: 52400, autopay: false }));
+  // an upgrade's words name the total less the unused days, as the server's start does
+  const c = readCheckout(RENEW_SCENARIOS.renew);
+  assert.equal(renewalConsent(summaryOf(c, { tier: "apex", interval: "monthly", addons: [] }).totalMinor), "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge this card $1,032.47 today.");
   assert.equal(renewalConsent(52400), "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge this card $524 today.");
   assert.equal(renewalConsent(null), null);   // a missing total can't be agreed to, so nothing can start
   assert.match(PAGE, /consentHash: await consentHash\(consent\)/);
@@ -121,14 +160,33 @@ test("only the business owner renews and pays; anyone else reads a note and noth
   assert.match(PAGE, /if \(!owner\) \{\s*return <Note icon="lock" title="Only the business owner can renew the plan"/);
 });
 
-test("changing automatic payment needs the tick, and says honestly it isn't available yet", () => {
+test("changing automatic payment needs the tick on the exact words the server records (D-329)", async () => {
+  // the words ticked are autopayConsentText(on), shown as they are
+  assert.match(PAGE, /<span>\{autopayConsentText\(on\)\}<\/span>/);
+  assert.match(autopayConsentText(true), /charge my saved card for my plan on each renewal date/);
   // the change button stays off until the box is ticked; the safe choice comes first and keeps focus
   assert.match(PAGE, /disabled=\{!ok \|\| busy\} onClick=\{go\}/);
   assert.match(PAGE, /onClick=\{\(\) => close\(false\)\} autoFocus/);
-  assert.match(PAGE, /Changing automatic payment here isn't available yet\. Nothing was changed\./);
-  // the client says so too until the server records the consent (D-329): never a pretend success
+  assert.match(PAGE, /await api\.autopayChangeWithConsent\(businessId, \{ on, key: keys\.current\[kind\] \}\)/);
+  assert.doesNotMatch(PAGE, /NOT_AVAILABLE_YET|isn't available yet/);
+  // the client sends the sha256 of those same words with consent: true
   const api = src("../src/billing/billingApi.js");
-  assert.match(api, /autopayChangeWithConsent: async \(\) => \{ throw Object\.assign\(new Error\("NOT_AVAILABLE_YET"\)/);
+  assert.match(api, /autopayChangeWithConsent: async \(businessId, \{ on, key \}\) => \(await billing\("autopay_set", \{ business_id: businessId, on, idempotency_key: key, consent: true,\s*consent_hash: await consentHash\(autopayConsentText\(on\)\) \}\)\)\.autopay/);
+  // Pay now shows the same words once its automatic payment choice changes
+  assert.match(src("../src/billing/PaymentsPanel.jsx"), /apOn !== ap\.on \? \{ onText: autopayConsentText\(true\), offText: autopayConsentText\(false\) \}/);
+  const fake = createRenewFake("autopay");
+  assert.deepEqual(await fake.autopayChangeWithConsent("b", { on: false, key: "autopay-abcdefgh" }), { on: false, pending: true });
+});
+
+test("an earlier checkout being replaced: asked again a few times, then said in words with Try again", async () => {
+  assert.match(PAGE, /const REPLACE_TRIES = 3;/);
+  assert.match(PAGE, /err\?\.code !== "CHECKOUT_REPLACING"/);
+  assert.match(PAGE, /label: "Replacing your earlier checkout…"/);
+  assert.match(PAGE, /label: "Your earlier checkout is still closing", body: "Try again in a minute\. You weren't charged\.", action: "Try again"/);
+  const fake = createRenewFake("replacing");
+  assert.equal((await fake.renewalStart("b", {})).status, "replacing");
+  assert.equal((await fake.renewalStart("b", {})).status, "processing");
+  await assert.rejects(createRenewFake("stuck").renewalStart("b", {}), { code: "CHECKOUT_REPLACING" });
 });
 
 test("the payment's status from the server: paid, still confirming, or not taken (pay again)", () => {

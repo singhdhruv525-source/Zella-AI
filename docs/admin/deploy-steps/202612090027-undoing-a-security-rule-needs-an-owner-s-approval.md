@@ -1,6 +1,6 @@
 ## Undoing a security rule needs an owner's approval (owner decision D-119, 5 Dec 2026)
 
-**Done, 8 Dec 2026 (owner's approval, card 01; migration log 20261208180927).** `sql/zella_rollback_approvals.sql` is applied: the three functions (1f8da0f7, 4772fd23, b28d1dba) and the empty table `rollback_approvals`. Checked read only afterwards; every value is in `docs/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
+**Done, 8 Dec 2026 (owner's approval, card 01; migration log 20261208180927).** `sql/zella_rollback_approvals.sql` is applied: the three functions (1f8da0f7, 4772fd23, b28d1dba) and the empty table `rollback_approvals`. Checked read only afterwards; every value is in `docs/archive/admin/handoff/deploy-8dec/evidence/deploy-log.md`. **What an operator does now: nothing.** The steps below are kept as the record of the apply, not as instructions: their pre-checks describe production before it. A rollback needs the owner's approval.
 
 `sql/zella_rollback_approvals.sql` was built, not applied, when the steps below were written; it is applied now (above). Each step needs the owner's approval (`NN-4`).
 

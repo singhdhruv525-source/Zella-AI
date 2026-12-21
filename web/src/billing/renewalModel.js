@@ -44,13 +44,37 @@ export const ADDON_WORDS = Object.freeze({
 
 // ---------- the server's answer, adapted once ----------
 
+const count = (n) => Number(n).toLocaleString("en-US");
+const amount = (v, one, many) => (v === "unlimited" ? `Unlimited ${many}` : Number.isSafeInteger(v) && v >= 0 ? `${count(v)} ${v === 1 ? one : many}` : null);
+
+// A plan's limits as the card's lines (the server's numbers; "unlimited" in words; a missing one is left out)
+export function limitLines(l) {
+  if (!l || typeof l !== "object") return [];
+  const texts = amount(l.texts, "text", "texts"), emails = amount(l.emails, "email", "emails");
+  const users = amount(l.users, "user", "users"), numbers = amount(l.phone_numbers, "phone number", "phone numbers");
+  const calls = l.concurrent_calls === "unlimited" ? "Unlimited calls at the same time" : amount(l.concurrent_calls, "call at the same time", "calls at the same time");
+  return [amount(l.minutes, "AI minute", "AI minutes"), [texts, emails].filter(Boolean).join(" and "), [users, numbers].filter(Boolean).join(", "), calls]
+    .filter(Boolean);
+}
+
+// One choice as the server worked it out (zella_renewal_choice): when it starts, the unused days credited, the next due
+// date and the plan's part of the total. Null when it isn't sold that way or a figure is missing.
+function readChoice(x) {
+  if (!x || typeof x !== "object" || !["now", "renewal_date"].includes(x.starts) || !Number.isSafeInteger(x.total_minor) || x.total_minor < 0) return null;
+  const credit = Number.isSafeInteger(x.unused_credit_minor) && x.unused_credit_minor > 0 ? x.unused_credit_minor : 0;
+  return { starts: x.starts, startsAt: x.starts_at ?? null, creditMinor: credit, creditDays: credit && Number.isSafeInteger(x.unused_days) ? x.unused_days : 0,
+    dueAt: x.due_at ?? null, totalMinor: x.total_minor };
+}
+
 function readPlan(p) {
   if (!p || typeof p !== "object" || typeof p.tier !== "string") return null;
   const monthly = Number.isSafeInteger(p.monthly_minor) ? p.monthly_minor : null;
   const yearly = Number.isSafeInteger(p.yearly_minor) ? p.yearly_minor : null;
   if (!isCents(monthly) && !isCents(yearly)) return null;   // a plan without a price never shows as $0
-  const lines = Array.isArray(p.lines) ? p.lines.filter((l) => typeof l === "string" && l.trim()).map(plainName) : [];
-  return { tier: p.tier, name: p.tier === "custom" ? "Your Custom plan" : plainName(p.name) || tierLabel(p.tier), monthly, yearly, agreed: p.agreed === true, lines };
+  const choices = {};
+  for (const iv of ["monthly", "yearly"]) { const c = readChoice(p.choices?.[iv]); if (c) choices[iv] = c; }
+  return { tier: p.tier, name: p.tier === "custom" ? "Your Custom plan" : plainName(p.name) || tierLabel(p.tier), monthly, yearly, agreed: p.agreed === true,
+    lines: limitLines(p.limits), choices };
 }
 
 function readAddons(list) {
@@ -73,9 +97,9 @@ export function readCheckout(raw) {
   const base = { renewsAt: raw.renews_at ?? null, opensAt: raw.opens_at ?? null, periodStart: raw.period_start ?? null, paymentsLive: raw.payments_live === true };
   if (!raw.open) {
     const why = ["autopay_on", "not_yet", "no_plan"].includes(raw.why) ? raw.why : "no_plan";
-    return { ...base, kind: why, plans: [], addons: {}, current: null };
+    return { ...base, kind: why, plans: [], addons: {}, current: null, owned: [] };
   }
-  if (raw.kind === "resume" && typeof raw.pay_invoice === "string") return { ...base, kind: "pay_invoice", invoiceId: raw.pay_invoice, since: raw.since ?? null, plans: [], addons: {}, current: null };
+  if (raw.kind === "resume" && typeof raw.pay_invoice === "string") return { ...base, kind: "pay_invoice", invoiceId: raw.pay_invoice, since: raw.since ?? null, plans: [], addons: {}, current: null, owned: [] };
   if (raw.kind !== "resume" && raw.kind !== "renew_early") return null;
   const plans = (Array.isArray(raw.plans) ? raw.plans : []).map(readPlan).filter(Boolean)
     .sort((a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier));
@@ -85,7 +109,10 @@ export function readCheckout(raw) {
   for (const [tier, list] of Object.entries(raw.addons && typeof raw.addons === "object" ? raw.addons : {})) addons[tier] = readAddons(list);
   // a business on its agreed Custom plan renews only that plan, as agreed (D-318): no plan picker
   const custom = current.tier === "custom";
-  return { ...base, kind: raw.kind === "resume" ? "resume" : "renew", since: raw.since ?? null, custom,
+  // the add-ons this business already has, with when each ends (null: it runs on)
+  const owned = (Array.isArray(raw.owned_addons) ? raw.owned_addons : []).filter((o) => o && typeof o.code === "string")
+    .map((o) => ({ code: o.code, activeUntil: o.active_until ?? null }));
+  return { ...base, kind: raw.kind === "resume" ? "resume" : "renew", since: raw.since ?? null, custom, owned,
     plans: custom ? plans.filter((p) => p.tier === "custom") : plans.filter((p) => p.tier !== "custom"), addons, current };
 }
 
@@ -93,7 +120,19 @@ export function readCheckout(raw) {
 export function firstChoice(c) {
   const own = c.plans.find((p) => p.tier === c.current.tier) ?? c.plans[0];
   const interval = c.custom ? (isCents(own.yearly) ? "yearly" : "monthly") : c.current.interval;
-  return { tier: own.tier, interval, addons: [] };
+  // the add-ons the business already has start switched on
+  const sold = new Set(addonRows(c, own.tier).paid.map((a) => a.code));
+  return { tier: own.tier, interval, addons: c.owned.map((o) => o.code).filter((code) => sold.has(code)).sort() };
+}
+
+// An add-on the business has that runs on past the new period's start: shown on, and neither charged nor sent again
+// (the server refuses it, ADDON_ACTIVE). One ending by then is a hand over: chosen again, it is bought for the period.
+export function runsOn(c, code, startsAt) {
+  const o = (c.owned ?? []).find((x) => x.code === code);
+  if (!o) return false;
+  if (!o.activeUntil) return true;
+  const end = Date.parse(o.activeUntil), start = Date.parse(startsAt ?? "");
+  return !(Number.isFinite(end) && Number.isFinite(start) && end <= start);
 }
 
 export const priceOf = (plan, interval) => (interval === "yearly" ? plan?.yearly : plan?.monthly) ?? null;
@@ -112,17 +151,22 @@ export function addonRows(c, tier) {
   return { paid: list.filter((a) => !a.included), included: list.filter((a) => a.included) };
 }
 
-// The summary and the total the server will charge today: the plan for the period, plus each add-on chosen for the
-// same period (monthly price times 12 on yearly). Null when a figure is missing: Pay stays off, never a guessed total.
+// The summary and the total the server will charge today: the plan's part as the server worked it out (its price less
+// any unused days' credit), plus each add-on chosen for the same period at its listed price (monthly times 12 on
+// yearly). Null when a figure is missing: Pay stays off, never a guessed total.
 export function summaryOf(c, choice) {
   const plan = c.plans.find((p) => p.tier === choice.tier);
   const planMinor = priceOf(plan, choice.interval);
-  if (!plan || !isCents(planMinor)) return null;
+  const x = plan?.choices?.[choice.interval];
+  if (!plan || !isCents(planMinor) || !x) return null;
   const months = choice.interval === "yearly" ? 12 : 1;
   const { paid } = addonRows(c, plan.tier);
-  const lines = paid.filter((a) => choice.addons.includes(a.code)).map((a) => ({ code: a.code, name: a.name, minor: a.monthly * months }));
-  const totalMinor = planMinor + lines.reduce((n, l) => n + l.minor, 0);
-  return { plan, planMinor, lines, totalMinor, change: changeOf(c, plan), unit: choice.interval === "yearly" ? "/yr" : "/mo" };
+  const lines = paid.filter((a) => choice.addons.includes(a.code) && !runsOn(c, a.code, x.startsAt)).map((a) => ({ code: a.code, name: a.name, minor: a.monthly * months }));
+  const kept = paid.filter((a) => choice.addons.includes(a.code) && runsOn(c, a.code, x.startsAt)).map((a) => ({ code: a.code, name: a.name }));
+  const totalMinor = x.totalMinor + lines.reduce((n, l) => n + l.minor, 0);
+  const cur = c.plans.find((p) => p.tier === c.current.tier);
+  return { plan, planMinor, lines, kept, totalMinor, change: changeOf(c, plan), unit: choice.interval === "yearly" ? "/yr" : "/mo",
+    starts: x.starts, startsAt: x.startsAt, dueAt: x.dueAt, creditMinor: x.creditMinor, creditDays: x.creditDays, currentName: cur?.name ?? tierLabel(c.current.tier) };
 }
 
 // The "I agree" words the server rebuilds from its own figures (automatic payment is off here, so nothing recurs)
@@ -131,7 +175,8 @@ export const renewalConsent = (totalMinor) => consentText({ kind: "plan", todayM
 // The add-on codes the server takes: only ones the chosen plan prices (switching plans drops the rest)
 export function addonCodes(c, choice) {
   const allowed = new Set(addonRows(c, choice.tier).paid.map((a) => a.code));
-  return choice.addons.filter((code) => allowed.has(code)).sort();
+  const startsAt = c.plans.find((p) => p.tier === choice.tier)?.choices?.[choice.interval]?.startsAt;
+  return choice.addons.filter((code) => allowed.has(code) && !runsOn(c, code, startsAt)).sort();
 }
 
 // The save a year shows, from the server's two prices ("save 17%" when every plan saves the same share)

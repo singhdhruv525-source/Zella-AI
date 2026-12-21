@@ -3,11 +3,34 @@
 // The figures are price list v11's shape (Core $239 or $2,390 a year, Nova $499 or $4,990, Apex $1,099 or $10,990);
 // the dates are examples.
 
-const PLANS = [
-  { tier: "core", name: "Core", monthly_minor: 23900, yearly_minor: 239000 },
-  { tier: "nova", name: "Nova", monthly_minor: 49900, yearly_minor: 499000 },
-  { tier: "apex", name: "Apex", monthly_minor: 109900, yearly_minor: 1099000 },
-];
+const LIMITS = {
+  core: { minutes: 200, texts: 400, emails: 1000, users: 2, phone_numbers: 1, concurrent_calls: 2 },
+  nova: { minutes: 600, texts: 800, emails: 2500, users: 5, phone_numbers: 1, concurrent_calls: 5 },
+  apex: { minutes: 1750, texts: 1750, emails: 5000, users: "unlimited", phone_numbers: 3, concurrent_calls: 10 },
+};
+// the example: today Dec 23, 2026; Nova monthly renews Dec 27 (4 unused days, $66.53 at Nova's price)
+const TODAY = "2026-12-23T17:00:00Z", RENEWAL = "2026-12-27T17:00:00Z";
+const NEXT = { [TODAY]: { monthly: "2027-01-23T17:00:00Z", yearly: "2027-12-23T17:00:00Z" }, [RENEWAL]: { monthly: "2027-01-27T17:00:00Z", yearly: "2027-12-27T17:00:00Z" } };
+const CREDIT = { days: 4, amount_minor: 6653, monthly_minor: 49900 };
+// what each choice means, as zella_renewal_choice answers it (renewing early from Nova monthly; while paused, all now)
+function choicesOf(tier, prices, paused) {
+  const out = {};
+  for (const iv of ["monthly", "yearly"]) {
+    const price = prices[iv];
+    if (!price) continue;
+    const changed = tier !== "nova" || iv !== "monthly";
+    const up = !paused && changed && price / (iv === "yearly" ? 12 : 1) > CREDIT.monthly_minor;
+    const now = paused || up;
+    const at = now ? TODAY : RENEWAL;
+    const credit = up ? CREDIT.amount_minor : 0;
+    out[iv] = { starts: now ? "now" : "renewal_date", starts_at: at, unused_credit_minor: credit, unused_days: credit ? CREDIT.days : 0, due_at: NEXT[at][iv], total_minor: price - credit };
+  }
+  return out;
+}
+const plan = (tier, name, monthly, yearly, paused = false) => ({ tier, name, monthly_minor: monthly, yearly_minor: yearly, limits: LIMITS[tier],
+  choices: choicesOf(tier, { monthly, yearly }, paused) });
+const PLANS = [plan("core", "Core", 23900, 239000), plan("nova", "Nova", 49900, 499000), plan("apex", "Apex", 109900, 1099000)];
+const PAUSED_PLANS = [plan("core", "Core", 23900, 239000, true), plan("nova", "Nova", 49900, 499000, true), plan("apex", "Apex", 109900, 1099000, true)];
 const A = (code, name, plan) => ({ code, name, kind: "service", included: plan === 0, monthly_minor: plan || null });
 const ADDONS = {
   core: [A("call_recordings", "Call recordings", 1900), A("call_intelligence", "Call intelligence", 2500), A("facebook_instagram_leads", "Facebook and Instagram leads", 3900),
@@ -25,37 +48,55 @@ const PACKS = [
   { code: "texts_1000", resource: "texts", quantity: 1000, price_cents: 3400, currency: "usd" },
 ];
 
-const OPEN = { open: true, kind: "renew_early", renews_at: "2026-12-27T17:00:00Z", period_start: "2026-12-27T17:00:00Z", current: { tier: "nova", interval: "monthly" },
-  plans: PLANS, addons: ADDONS, addons_for_sale: true, payments_live: true };
+const OPEN = { open: true, kind: "renew_early", renews_at: RENEWAL, period_start: RENEWAL, current: { tier: "nova", interval: "monthly" },
+  plans: PLANS, addons: ADDONS, owned_addons: [], unused_credit: CREDIT, addons_for_sale: true, payments_live: true };
 
 export const RENEW_SCENARIOS = {
   renew: OPEN,
-  custom: { ...OPEN, current: { tier: "custom", interval: "monthly" }, plans: [{ tier: "custom", name: "Custom", agreed: true, monthly_minor: 320000, yearly_minor: null }, ...PLANS] },
-  paused: { open: true, kind: "resume", reason: "renewal_unpaid", since: "2026-12-12T17:00:00Z", period_start: "2026-12-21T17:00:00Z", current: { tier: "nova", interval: "monthly" },
-    plans: PLANS, addons: ADDONS, addons_for_sale: true, payments_live: true },
+  // the add-ons the business has: Call intelligence runs on; Extra user ends on the renewal date (a hand over)
+  owned: { ...OPEN, owned_addons: [{ code: "call_intelligence", quantity: 1, active_until: null }, { code: "extra_user", quantity: 1, active_until: RENEWAL }] },
+  replacing: OPEN,
+  stuck: OPEN,
+  custom: { ...OPEN, current: { tier: "custom", interval: "monthly" }, unused_credit: null, plans: [{ tier: "custom", name: "Custom", agreed: true, monthly_minor: 320000, yearly_minor: null,
+    limits: { minutes: 4000, texts: 3000, emails: 8000, users: 12, phone_numbers: 4, concurrent_calls: null },
+    choices: { monthly: { starts: "renewal_date", starts_at: RENEWAL, unused_credit_minor: 0, unused_days: 0, due_at: NEXT[RENEWAL].monthly, total_minor: 320000 } } }, ...PLANS] },
+  paused: { open: true, kind: "resume", reason: "renewal_unpaid", since: "2026-12-12T17:00:00Z", period_start: TODAY, current: { tier: "nova", interval: "monthly" },
+    plans: PAUSED_PLANS, addons: ADDONS, owned_addons: [], unused_credit: null, addons_for_sale: true, payments_live: true },
   bill: { open: true, kind: "resume", pay_invoice: "00000000-0000-4000-8000-000000000001", reason: "payment_failed", since: "2026-12-12T17:00:00Z" },
-  autopay: { open: false, why: "autopay_on", renews_at: "2026-12-27T17:00:00Z", payments_live: true },
+  autopay: { open: false, why: "autopay_on", renews_at: RENEWAL, payments_live: true },
   notyet: { open: false, why: "not_yet", opens_at: "2027-01-20T17:00:00Z", renews_at: "2027-01-27T17:00:00Z", payments_live: true },
   error: null,
 };
 
 // failed: the card is declined at payment (the status answers failed); paid: the payment goes through
+// replacing: the first start answers "replacing" (an earlier checkout closing), then opens; stuck: it keeps closing
 export function createRenewFake(scenario = "renew", { outcome = "paid" } = {}) {
   let status = "pending";
   let started = null;
+  let starts = 0;
+  const changes = [];
   return {
     renewalCheckout: async () => {
       if (scenario === "error") throw Object.assign(new Error("ERROR"), { words: "Something went wrong. Please try again." });
       return RENEW_SCENARIOS[scenario] ?? OPEN;
     },
-    renewalStart: async (_b, choice) => { started = choice; status = "pending"; return { status: "processing", checkout_id: "00000000-0000-4000-8000-0000000000aa" }; },
+    renewalStart: async (_b, choice) => {
+      starts++;
+      if (scenario === "stuck") throw Object.assign(new Error("CHECKOUT_REPLACING"), { code: "CHECKOUT_REPLACING", status: 409 });
+      if (scenario === "replacing" && starts === 1) return { status: "replacing", command_id: "00000000-0000-4000-8000-0000000000cc" };
+      started = choice; status = "pending";
+      return { status: "processing", checkout_id: "00000000-0000-4000-8000-0000000000aa" };
+    },
     renewalStatus: async () => {
       status = outcome === "failed" ? "failed" : "paid";
       return { status, tier: started?.tier ?? "nova", interval: started?.interval ?? "monthly", amount_minor: 49900, period_start: "2026-12-27T17:00:00Z", period_end: "2027-01-27T17:00:00Z" };
     },
     addonCatalog: async () => PACKS,
     cardSummary: async () => ({ card: { brand: "visa", last4: "4242" } }),
-    autopayChangeWithConsent: async () => { throw Object.assign(new Error("NOT_AVAILABLE_YET"), { code: "NOT_AVAILABLE_YET" }); },
+    // as billing-api autopay_set answers (the automatic payment status); the stand in only records what was asked
+    autopayChangeWithConsent: async (_b, { on, key }) => { changes.push({ on, key }); return { on, pending: true }; },
     get lastStart() { return started; },
+    get starts() { return starts; },
+    get autopayChanges() { return changes; },
   };
 }

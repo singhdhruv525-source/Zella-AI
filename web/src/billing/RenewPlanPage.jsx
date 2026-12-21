@@ -24,7 +24,8 @@ import { Icon } from "@/Icon";
 import { formatDate } from "../lib/format.js";
 import { getBillingApi } from "./billingApi.js";
 import { consentHash } from "./addons.js";
-import { addonCodes, addonRows, canRenew, firstChoice, priceOf, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+import { addonCodes, addonRows, canRenew, firstChoice, priceOf, readCheckout, renewalAsPayment, renewalConsent, runsOn, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 
 const GlassCheckout = lazy(() => import("./GlassCheckout.jsx"));
 
@@ -38,6 +39,8 @@ const TINT = {
 };
 const day = (v) => (v ? formatDate(v) : "");
 const newKey = () => `renew-${(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "")}`.slice(0, 100);
+const REPLACE_TRIES = 3;
+const REPLACE_WAIT_MS = 2000;
 const SERVER_WORDS = (err) => (typeof err?.words === "string" && err.words ? err.words : "Something went wrong. Please try again.");
 
 // "$499" then a small "/mo" (or "/yr"); never "a month" on this screen
@@ -88,7 +91,7 @@ function EnterpriseCard({ onContact }) {
 }
 
 // the compact add-on list (owner, 21 Dec 2026): icon, name, one line, the price on the right, a switch
-function AddonRow({ addon, interval, on, onToggle, disabled }) {
+function AddonRow({ addon, interval, on, onToggle, disabled, kept = false }) {
   const id = `renew-addon-${addon.code}`;
   const cents = interval === "yearly" ? addon.monthly * 12 : addon.monthly;
   return (
@@ -97,10 +100,11 @@ function AddonRow({ addon, interval, on, onToggle, disabled }) {
       <label htmlFor={id} className="tw:grid tw:min-w-0 tw:flex-1 tw:cursor-pointer tw:gap-0.5">
         <span className="tw:text-base tw:font-medium">{addon.name}</span>
         {addon.desc && <span className="tw:text-sm tw:text-muted-foreground">{addon.desc}</span>}
+        {kept && <span className="tw:text-sm tw:text-[var(--zella-success)]">You already have this. It isn&apos;t charged again here.</span>}
       </label>
       <span className="tw:shrink-0 tw:text-sm tw:font-medium tw:tabular-nums">+{usd(cents)}{interval === "yearly" ? "/yr" : "/mo"}</span>
       <span className={`tw:grid ${TAP} tw:shrink-0 tw:place-items-center`}>
-        <Switch id={id} checked={on} disabled={disabled} onCheckedChange={onToggle} aria-label={`${addon.name}, ${on ? "added" : "not added"}`} />
+        <Switch id={id} checked={on || kept} disabled={disabled || kept} onCheckedChange={onToggle} aria-label={`${addon.name}, ${on ? "added" : "not added"}`} />
       </span>
     </div>
   );
@@ -116,36 +120,44 @@ function PackCard({ pack, onBuy }) {
   );
 }
 
-// when the choice starts, in the server's words: renewing early starts at the renewal date; while paused, at once
+// when the choice starts, from the server's answer for it (starts, starts_at, due_at, the unused days credited)
 function ChangeNote({ c, summary }) {
-  const { plan, change } = summary;
-  const now = c.kind === "resume";
-  const at = day(c.periodStart);
+  const { plan, change, starts, startsAt, dueAt, creditDays, currentName } = summary;
+  const now = starts === "now";
   const words = now
-    ? `${plan.name} starts as soon as you pay.`
-    : change === "same" ? `${plan.name} renews ${at}.`
-      : change === "downgrade" ? `Your current plan stays until ${at}. ${plan.name} starts then.`
-        : `${plan.name} starts ${at}.`;
+    ? c.kind === "resume" ? `${plan.name} starts as soon as you pay. Next due date ${day(dueAt)}.`
+      : `${plan.name} starts today. Next due date ${day(dueAt)}.${creditDays ? ` The ${creditDays} unused ${currentName} days are taken off.` : ""}`
+    : change === "same" ? `${plan.name} renews ${day(startsAt)}. Next due date ${day(dueAt)}.`
+      : change === "downgrade" ? `Your current plan stays until ${day(startsAt)}. ${plan.name} starts then.`
+        : `${plan.name} starts ${day(startsAt)}. Next due date ${day(dueAt)}.`;
   return <p className={`tw:flex tw:gap-2 tw:rounded-[var(--zella-radius-note)] tw:p-3 tw:text-sm ${now ? "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" : "tw:bg-[var(--zella-subtle)] tw:text-foreground"}`}><Icon name={change === "downgrade" ? "schedule" : "bolt"} size="sm" />{words}</p>;
 }
 
 function Summary({ c, summary, interval, onPay, onAutopay, paying }) {
-  const { plan, planMinor, lines, totalMinor, unit } = summary;
-  const starts = c.kind === "resume" ? "As soon as you pay" : day(c.periodStart);
+  const { plan, planMinor, lines, kept, totalMinor, unit, creditMinor, creditDays, currentName } = summary;
+  const now = summary.starts === "now";
+  const starts = now ? (c.kind === "resume" ? "As soon as you pay" : "Today") : day(summary.startsAt);
   return (
     <Card className="tw:sticky tw:top-4">
       <CardHeader>
         <CardTitle>Summary</CardTitle>
-        <CardDescription>{c.kind === "resume" ? "From the day you pay" : `From ${day(c.periodStart)}`}, one {interval === "yearly" ? "year" : "month"}</CardDescription>
+        <CardDescription>{now ? (c.kind === "resume" ? "From the day you pay" : "From today") : `From ${day(summary.startsAt)}`}, one {interval === "yearly" ? "year" : "month"}</CardDescription>
       </CardHeader>
       <CardContent className="tw:grid tw:gap-3">
         <div className="tw:flex tw:justify-between tw:gap-3 tw:text-base"><span>{plan.name}, {interval}</span><Price cents={planMinor} unit={unit} size="sm" /></div>
         {lines.map((l) => <div key={l.code} className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-muted-foreground"><span>{l.name}</span><span className="tw:tabular-nums">+{usd(l.minor)}{unit}</span></div>)}
+        {kept.map((l) => <div key={l.code} className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-muted-foreground"><span>{l.name}</span><span>Already yours</span></div>)}
+        {creditMinor > 0 && (
+          <div className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-[var(--zella-success)]">
+            <span>Unused days of {currentName}{creditDays ? ` (${creditDays} ${creditDays === 1 ? "day" : "days"})` : ""}</span><span className="tw:tabular-nums">minus {usd(creditMinor)}</span>
+          </div>
+        )}
         <Separator />
         <div className="tw:flex tw:items-baseline tw:justify-between tw:gap-3"><span className="tw:text-base tw:font-semibold">Total today</span><span className="tw:text-[length:var(--zella-text-xl)] tw:font-semibold tw:tabular-nums">{usd(totalMinor)}</span></div>
         <ChangeNote c={c} summary={summary} />
         <dl className="tw:grid tw:grid-cols-[auto_1fr] tw:gap-x-3 tw:gap-y-1 tw:text-sm">
           <dt className="tw:text-muted-foreground">Starts</dt><dd className="tw:text-right">{starts}</dd>
+          {summary.dueAt && <><dt className="tw:text-muted-foreground">Next due date</dt><dd className="tw:text-right">{day(summary.dueAt)}</dd></>}
         </dl>
       </CardContent>
       <CardFooter className="tw:grid tw:gap-3">
@@ -178,31 +190,32 @@ function usePhone() {
   return phone;
 }
 
-// Changing automatic payment either way asks for consent in a pop-up (owner, 20 Dec 2026). The change is sent only
-// after the tick, with the words shown; until the server records that consent (D-329) the answer says it isn't
-// available yet and nothing changes.
+// Changing automatic payment either way asks for consent in a pop-up (owner, 20 Dec 2026; D-329). The words the owner
+// ticks are exactly autopayConsentText(on); the server rebuilds them, checks their sha256 and records them. One key per
+// value, so a retry never changes it twice.
 export function AutopayConsent({ kind, open, onClose, api, businessId, card, renewsAt }) {
   const phone = usePhone();
   const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const keys = useRef({});
+  const on = kind !== "off";
   // closing forgets the tick and any answer, so the next open asks again from the start
   const close = (changed) => { setOk(false); setError(null); onClose(changed); };
-  const off = kind === "off";
   const which = card ? `Your card ending ${card}` : "Your saved card";
-  const title = off ? "Turn off automatic payment?" : "Turn automatic payment back on?";
-  const lead = off ? "Your card will no longer be charged by itself." : `${which} is charged automatically at each renewal${renewsAt ? `, starting ${day(renewsAt)}` : ""}.`;
-  const points = off
-    ? [["event", "You pay before each renewal, from 7 days before your renewal date."], ["phone_disabled", "If it isn't paid by the renewal date, your AI receptionist stops answering until you pay."], ["mail", "We remind you 7 days before each renewal."]]
-    : [["event_repeat", "Charged on each renewal date for your plan and add-ons."], ["toggle_off", "You can turn it off again at any time in Billing."]];
-  const tick = off ? "I understand" : "I agree to be charged automatically";
+  const title = on ? "Turn automatic payment back on?" : "Turn off automatic payment?";
+  const lead = on ? `${which} is charged automatically at each renewal${renewsAt ? `, starting ${day(renewsAt)}` : ""}.` : "Your card will no longer be charged by itself.";
+  const points = on
+    ? [["event_repeat", "Charged on each renewal date for your plan and add-ons."], ["toggle_off", "You can turn it off again at any time in Billing."]]
+    : [["event", "You pay before each renewal, from 7 days before your renewal date."], ["phone_disabled", "If it isn't paid by the renewal date, your AI receptionist stops answering until you pay."], ["mail", "We remind you 7 days before each renewal."]];
   async function go() {
     setBusy(true); setError(null);
+    keys.current[kind] ??= newKey().replace("renew-", "autopay-");
     try {
-      await api.autopayChangeWithConsent(businessId, { on: !off, words: [title, lead, ...points.map(([, t]) => t), tick].join("\n") });
+      await api.autopayChangeWithConsent(businessId, { on, key: keys.current[kind] });
       close(true);
     } catch (err) {
-      setError(err?.code === "NOT_AVAILABLE_YET" ? "Changing automatic payment here isn't available yet. Nothing was changed." : SERVER_WORDS(err));
+      setError(err?.code === "NO_SAVED_CARD" ? "Automatic payment needs a working saved card. Update your card first. Nothing was changed." : `${SERVER_WORDS(err)} Nothing was changed.`.replace(/Nothing was changed\. Nothing was changed\./, "Nothing was changed."));
     } finally { setBusy(false); }
   }
   const content = (
@@ -210,8 +223,8 @@ export function AutopayConsent({ kind, open, onClose, api, businessId, card, ren
       <ul className="tw:m-0 tw:grid tw:list-none tw:gap-3 tw:p-0">
         {points.map(([icon, text]) => <li key={text} className="tw:flex tw:gap-3 tw:text-base"><span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)]"><Icon name={icon} size="sm" /></span><span className="tw:pt-1.5">{text}</span></li>)}
       </ul>
-      <label className={`tw:flex ${TAP} tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-note)] tw:border tw:border-border tw:p-3 tw:text-base`}>
-        <Checkbox checked={ok} onCheckedChange={(v) => setOk(Boolean(v))} className="tw:size-5" />{tick}
+      <label className={`tw:flex ${TAP} tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-note)] tw:border tw:border-border tw:p-3 tw:text-sm`}>
+        <Checkbox checked={ok} onCheckedChange={(v) => setOk(Boolean(v))} className="tw:mt-0.5 tw:size-5" /><span>{autopayConsentText(on)}</span>
       </label>
       {error && <p role="alert" className="tw:rounded-[var(--zella-radius-note)] tw:bg-[var(--zella-danger-bg)] tw:p-3 tw:text-sm tw:text-[var(--zella-danger)]">{error}</p>}
     </div>
@@ -219,8 +232,8 @@ export function AutopayConsent({ kind, open, onClose, api, businessId, card, ren
   // the safe choice comes first and keeps focus; the change needs the tick
   const buttons = (
     <>
-      <Button variant={off ? "default" : "outline"} className={`${TAP} tw:w-full tw:sm:w-auto`} onClick={() => close(false)} autoFocus>{off ? "Keep it on" : "Cancel"}</Button>
-      <Button variant={off ? "outline" : "default"} className={`${TAP} tw:w-full tw:sm:w-auto`} disabled={!ok || busy} onClick={go}>{off ? "Turn off automatic payment" : "Turn on"}</Button>
+      <Button variant={on ? "outline" : "default"} className={`${TAP} tw:w-full tw:sm:w-auto`} onClick={() => close(false)} autoFocus>{on ? "Cancel" : "Keep it on"}</Button>
+      <Button variant={on ? "default" : "outline"} className={`${TAP} tw:w-full tw:sm:w-auto`} disabled={!ok || busy} onClick={go}>{on ? "Turn on" : "Turn off automatic payment"}</Button>
     </>
   );
   if (phone) {
@@ -304,6 +317,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const [step, setStep] = useState("choose");   // choose, pay, paid
   const [renewal, setRenewal] = useState(null);
   const key = useRef(newKey());
+  const [replacing, setReplacing] = useState(null);   // null, "waiting" (asking again) or "stuck" (still closing)
   const checkoutId = useRef(null);
 
   useEffect(() => { if (!given) getBillingApi().then(setApi); }, [given]);
@@ -328,11 +342,26 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const summary = useMemo(() => (c && choice ? summaryOf(c, choice) : null), [c, choice]);
   const consent = summary ? renewalConsent(summary.totalMinor) : null;
 
+  // A waiting checkout of an earlier choice is cancelled with Stripe first ("replacing"): asked again a few times, then
+  // said in words with Try again (never a second payment)
   const start = useCallback(async () => {
-    const r = await api.renewalStart(businessId, { tier: choice.tier, interval: choice.interval, addons: addonCodes(c, choice), key: key.current, consentHash: await consentHash(consent) });
-    checkoutId.current = r?.checkout_id ?? null;
-    if (r?.status === "paid") return { status: "processing" };
-    return r;
+    const body = { tier: choice.tier, interval: choice.interval, addons: addonCodes(c, choice), key: key.current, consentHash: await consentHash(consent) };
+    for (let attempt = 0; ; attempt++) {
+      let r;
+      try { r = await api.renewalStart(businessId, body); }
+      catch (err) { if (err?.code !== "CHECKOUT_REPLACING") { setReplacing(null); throw err; } r = { status: "replacing" }; }
+      if (r?.status !== "replacing") {
+        setReplacing(null);
+        checkoutId.current = r?.checkout_id ?? null;
+        return r?.status === "paid" ? { status: "processing" } : r;
+      }
+      if (attempt >= REPLACE_TRIES) {
+        setReplacing("stuck");
+        throw Object.assign(new Error("CHECKOUT_REPLACING"), { code: "CHECKOUT_REPLACING" });
+      }
+      setReplacing("waiting");
+      await new Promise((ok) => { setTimeout(ok, REPLACE_WAIT_MS); });
+    }
   }, [api, businessId, c, choice, consent]);
   const confirm = useCallback(async () => {
     const r = await api.renewalStatus(businessId, checkoutId.current);
@@ -341,6 +370,11 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
     if (out.payment.status === "confirmed") setRenewal(r);
     return out;
   }, [api, businessId]);
+
+  function afterAutopay(changed) {
+    setDialog(null);
+    if (changed) { setLoad({ status: "loading" }); setTries((n) => n + 1); }   // the server's answer again: the page follows it
+  }
 
   if (!owner) {
     return <Note icon="lock" title="Only the business owner can renew the plan" body="Ask your owner to open Billing and subscription. They get a reminder before each renewal." />;
@@ -366,7 +400,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
             <Button variant="ghost" className={TAP} onClick={() => onGo?.("settings/billing/plan")}>Change plan</Button>
           </CardFooter>
         </Note>
-        <AutopayConsent kind="off" open={dialog === "off"} onClose={() => setDialog(null)} api={api} businessId={businessId} card={card} renewsAt={c.renewsAt} />
+        <AutopayConsent kind="off" open={dialog === "off"} onClose={afterAutopay} api={api} businessId={businessId} card={card} renewsAt={c.renewsAt} />
       </>
     );
   }
@@ -392,7 +426,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const yearlyOffered = c.plans.some((p) => p.yearly);
   const monthlyOffered = c.plans.some((p) => p.monthly);
   const chooseInterval = (v) => setChoice((x) => ({ ...x, interval: v }));
-  const autopayDialog = <AutopayConsent kind="on" open={dialog === "on"} onClose={() => setDialog(null)} api={api} businessId={businessId} card={card} renewsAt={c.renewsAt ?? c.periodStart} />;
+  const autopayDialog = <AutopayConsent kind="on" open={dialog === "on"} onClose={afterAutopay} api={api} businessId={businessId} card={card} renewsAt={c.renewsAt ?? c.periodStart} />;
 
   if (step === "pay") {
     const glass = {
@@ -406,7 +440,9 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
         <Suspense fallback={<Loading />}>
           <GlassCheckout summary={glass} payment={{ status: "waiting", checkout_available: true }} kind="intent" consentText={consent}
             payLabel={`Pay ${usd(summary.totalMinor)}`} saveNote="This card is used for this payment only."
-            words={{ confirmed: { label: "Payment confirmed", body: "Thank you. Your receipt is in Billing." } }}
+            words={{ confirmed: { label: "Payment confirmed", body: "Thank you. Your receipt is in Billing." },
+              ...(replacing === "waiting" ? { submitting: { label: "Replacing your earlier checkout…", body: "One moment. You won't be charged twice." } } : {}),
+              ...(replacing === "stuck" ? { server: { label: "Your earlier checkout is still closing", body: "Try again in a minute. You weren't charged.", action: "Try again" } } : {}) }}
             start={start} confirm={confirm}
             onPayment={(p) => { if (p?.status === "confirmed") setStep("paid"); }}
             mount={api.mountPayment ? (slots, opts) => api.mountPayment(slots, opts) : undefined} />
@@ -469,7 +505,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
                 {paidAddons.map((a, i) => (
                   <div key={a.code}>
                     {i > 0 && <Separator />}
-                    <AddonRow addon={a} interval={interval} on={choice.addons.includes(a.code)}
+                    <AddonRow addon={a} interval={interval} on={choice.addons.includes(a.code)} kept={runsOn(c, a.code, summary.startsAt)}
                       onToggle={(v) => setChoice((x) => ({ ...x, addons: v ? [...new Set([...x.addons, a.code])] : x.addons.filter((code) => code !== a.code) }))} />
                   </div>
                 ))}
