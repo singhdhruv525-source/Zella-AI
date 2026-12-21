@@ -26,6 +26,7 @@ import MessagingPage from "./admin/MessagingPage";
 import ProvidersPage from "./admin/ProvidersPage";
 import ModulesKit from "./admin/industries/ModulesKit";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
+import SignupsPage from "./admin/signups/SignupsPage.jsx";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
@@ -57,6 +58,8 @@ loadBusinessFonts();
 const NAVIGATION = [
   { label: "Overview", icon: "space_dashboard", path: "/", group: null, perm: "businesses.view" },
   { label: "Businesses", icon: "storefront", path: "/businesses", group: "Businesses", perm: "businesses.view" },
+  // New signups (ARCHITECTURE §10.21.13 step 5): /signups, and /signups/<id> for one signup's review
+  { label: "New signups", icon: "how_to_reg", path: "/signups", group: "Businesses", perm: "businesses.view" },
   { label: "Verification", icon: "verified_user", path: "/verification", group: "Businesses", perm: "businesses.manage" },
   { label: "Industry configuration", icon: "category", path: "/industries", group: "Configuration", perm: "businesses.view" },
   { label: "Modules & features", icon: "widgets", path: "/modules", group: "Configuration", perm: "businesses.view" },
@@ -116,6 +119,8 @@ function readRoute(path) {
     // /industries/<slug> and /industries/<slug>/<tab> (admin/industries/industries.js); an unknown tab opens Overview
     route.sub = second;
     route.itemId = third ?? null;
+  } else if (item.label === "New signups" && second && UUID_RE.test(second) && !third) {
+    route.itemId = second;
   } else if (item.label === "AI and phone" && second && (!third || UUID_RE.test(third)) && !fourth) {
     route.sub = second;
     route.itemId = third ?? null;
@@ -403,6 +408,7 @@ export default function OwnerDashboard({ onSignOut }) {
     ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
       : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
+        : label === "New signups" ? <SignupsPage itemId={itemId} onOpenBusiness={setDetailId} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
   const sheetRow = bizSheet ? businessList.list?.rows?.find((r) => r.id === bizSheet) : null;
@@ -618,6 +624,8 @@ export default function OwnerDashboard({ onSignOut }) {
             />
           ) : activePage === "Verification" ? (
             <VerificationDesk onOpenBusiness={setDetailId} />
+          ) : activePage === "New signups" ? (
+            <SignupsPage itemId={itemId} onOpenBusiness={setDetailId} />
           ) : activePage === "Security & abuse" ? (
             <SecurityAbuse permissions={me?.permissions ?? []} onOpenBusiness={setDetailId} />
           ) : activePage === "Audit logs" ? (
