@@ -1654,6 +1654,47 @@ first number bought at once): the new order is D-324, the number is bought only 
 comes after payment (D-321), and there is never a trial (D-79). Rests on D-319 to D-325, D-328, D-326, D-329,
 D-330, `BIZ-8`, `BIZ-9`, `NN-3`, `PRV-6`, `SEC-12`, REQ-LC-03/05/14/21, REQ-BIL-01/12/29.
 
+##### 10.21.0 The whole picture
+
+Who and what takes part, and where each boundary is. Nothing on the right of the dotted line is touched before a
+Zella Voice owner approves the business.
+
+```mermaid
+flowchart LR
+  subgraph Browser["Owner's browser (web app, shadcn UI Kit)"]
+    SU["/signup pages<br/>steps 1 to 10"]
+  end
+  subgraph Supabase["Supabase (Zella Voice backend)"]
+    AUTH["Auth<br/>email code · Google · Apple<br/>bot check"]
+    RPC["Sign-up functions<br/>zella_signup_*<br/>(rules in the database)"]
+    DB[("Postgres<br/>signup_applications · businesses<br/>owner_onboarding · consents<br/>number_orders · billing")]
+    EF["Edge functions<br/>billing-api · owner-onboarding<br/>owner-provision-business<br/>platform-emails"]
+    ST[("Private storage<br/>ID photos")]
+  end
+  subgraph Admin["Zella Voice admin (web)"]
+    Q["New sign-ups queue<br/>review · approve · decline"]
+  end
+  subgraph After["Only after approval"]
+    TX["Telnyx, the phone carrier<br/>buy the number"]
+    VP["Vapi, the voice provider<br/>create the receptionist"]
+  end
+  STRIPE["Stripe, the payment service<br/>card · subscription · refund"]
+  RS["Resend, the email service"]
+  SU --> AUTH
+  SU --> RPC
+  SU --> EF
+  RPC --> DB
+  EF --> DB
+  EF --> ST
+  EF <--> STRIPE
+  EF --> RS
+  Q --> RPC
+  Q -. approve .-> EF
+  EF -. after approval .-> TX
+  EF -. after approval .-> VP
+```
+
+
 
 #### 10.21.1 Principles
 
@@ -1771,16 +1812,59 @@ Total today = plan + setup fee + add-ons, from the server.
 - Declined: the full refund starts automatically, and the email says why and what happens to the data.
 
 
+##### The journey at a glance
+
+```mermaid
+flowchart TD
+  A([Visitor]) --> W["1 Welcome and demo<br/>sample call, made-up data"]
+  W --> ACC["2 Account<br/>Google · Apple · email code"]
+  ACC --> CON["3 Consent<br/>Terms · Privacy · how calls are handled"]
+  CON --> BIZ["4 Business details"]
+  BIZ -->|regulated industry| TALK(["Talk to Zella Voice<br/>team creates it"])
+  BIZ --> REC["5 Receptionist<br/>name · voice · greeting · services"]
+  REC --> PLAN["6 Plan<br/>Core · Nova · Apex · add-ons"]
+  PLAN -->|Enterprise or Custom| TALK
+  PLAN --> REV["7 Review<br/>confirm each section"]
+  REV --> PAY["8 Payment<br/>plan + setup fee, no trial<br/>automatic payment on"]
+  PAY -->|card declined| PAY
+  PAY --> CL["9 Checklist<br/>ID · phone · notifications<br/>test call recommended"]
+  CL --> SUB["Submit for approval"]
+  SUB --> WAIT["Waiting<br/>usually 5 to 10 minutes"]
+  WAIT -->|approved| LIVE["10 Welcome<br/>Open my CRM"]
+  WAIT -->|changes requested| FIX["Fix what was asked"] --> SUB
+  WAIT -->|declined| REF(["Full refund<br/>with the reason"])
+```
+
 #### 10.21.3 Sign-up states
 
+```mermaid
+stateDiagram-v2
+  [*] --> started: account created
+  started --> consented
+  consented --> business_saved
+  business_saved --> receptionist_saved
+  receptionist_saved --> plan_chosen
+  plan_chosen --> reviewed
+  reviewed --> paid: Stripe confirms
+  paid --> checklist_done
+  checklist_done --> submitted
+  submitted --> approved: owner approves
+  submitted --> changes_requested: owner asks for changes
+  changes_requested --> submitted: owner fixes and resubmits
+  submitted --> declined: owner declines
+  declined --> refunded: full refund settles
+  approved --> live: provisioning and go-live checks pass
+  started --> abandoned: 30 days, unpaid
+  consented --> abandoned
+  business_saved --> abandoned
+  receptionist_saved --> abandoned
+  plan_chosen --> abandoned
+  reviewed --> abandoned
+  abandoned --> [*]: data removed
+  refunded --> [*]
+  live --> [*]
 ```
-started -> account_ready -> consented -> business_saved -> receptionist_saved -> plan_chosen
-  -> reviewed -> paid -> checklist_done -> submitted
-  -> approved -> live
-  -> changes_requested -> submitted (again)
-  -> declined -> refunded
-abandoned (no activity for 30 days before payment; data removed per retention)
-```
+
 
 Rules:
 - Only the server moves the state, and only forward, except `changes_requested -> submitted`.
@@ -1800,6 +1884,39 @@ RLS: the owner reads their own row; admins with `businesses.review` read all; wr
 **New column `businesses.origin`** ('team' | 'self_signup'), default 'team'.
 
 **New consent kind** in the existing consent store for "how calls are handled", plus the optional marketing consent.
+
+##### Data at a glance
+
+```mermaid
+erDiagram
+  AUTH_USERS ||--o| SIGNUP_APPLICATIONS : "starts one"
+  BUSINESSES ||--|| SIGNUP_APPLICATIONS : "has (origin self_signup)"
+  BUSINESSES ||--|| OWNER_ONBOARDING : "progress"
+  BUSINESSES ||--o{ OWNER_ONBOARDING_SECTIONS : "confirmed sections"
+  BUSINESSES ||--o{ LEGAL_ACCEPTANCES : "consents"
+  BUSINESSES ||--o{ BILLING_PAYMENT_CONSENTS : "payment consent"
+  BUSINESSES ||--o{ SUBSCRIPTIONS : "plan"
+  BUSINESSES ||--o{ BUSINESS_VERIFICATION_DOCUMENTS : "ID photos"
+  BUSINESSES ||--o{ NUMBER_ORDERS : "reserved, then bought"
+  BUSINESSES ||--o{ SETUP_TEST_CALLS : "test call"
+  BUSINESSES ||--o{ BILLING_REFUNDS : "refund on decline"
+  BUSINESSES ||--o{ PROVISIONING_STEPS : "after approval"
+  SIGNUP_APPLICATIONS {
+    uuid business_id PK
+    uuid user_id
+    text status
+    text source
+    jsonb risk_flags
+    text phone_choice
+    text reserved_number_masked
+    text decision
+    text decision_reason
+    jsonb changes_requested
+    timestamptz submitted_at
+    timestamptz decided_at
+    uuid decided_by
+  }
+```
 
 **Reused:**
 - `owner_onboarding`, `owner_onboarding_steps`, `owner_onboarding_sections` (progress and confirmed sections);
@@ -1831,6 +1948,89 @@ migration file with an exact rollback.
 | `zella_signup_on_declined` | server | Starts the full refund (plan + setup fee) through `billing_refunds` |
 | `zella_signup_abandon_sweep` | cron | Marks unpaid drafts abandoned after 30 days and removes their data per retention |
 
+##### Sequences
+
+**Account and start**
+
+```mermaid
+sequenceDiagram
+  actor O as Owner
+  participant W as Web app
+  participant A as Supabase Auth
+  participant R as zella_signup_start
+  O->>W: Continue with email
+  W->>A: request code (bot check token)
+  A-->>O: 6-digit code by email
+  O->>W: enters code
+  W->>A: verify code
+  A-->>W: session
+  W->>R: start (once per user)
+  R-->>W: application, current step
+```
+
+**Payment**
+
+```mermaid
+sequenceDiagram
+  actor O as Owner
+  participant W as Web app
+  participant B as billing-api
+  participant D as Database
+  participant S as Stripe
+  O->>W: Pay (ticks consent words)
+  W->>B: checkout_start mode self_signup, consent hash, key
+  B->>D: check state reviewed, price, consent
+  B->>S: subscription + setup fee, no trial
+  S-->>W: card form
+  O->>S: card details (never reach Zella Voice)
+  S-->>B: webhook payment succeeded
+  B->>D: state paid, consent recorded
+  W->>B: checkout_return
+  B-->>W: paid, show checklist
+```
+
+**Submit, review and approve**
+
+```mermaid
+sequenceDiagram
+  actor O as Owner
+  participant W as Web app
+  participant D as Database
+  participant N as Notices and email
+  actor Z as Zella Voice owner
+  participant P as owner-provision-business
+  O->>W: Submit for approval
+  W->>D: zella_signup_submit
+  D->>N: alert the Zella Voice owners now
+  N-->>Z: New sign-up to review
+  Z->>D: zella_admin_signup_decide approve (authenticator code)
+  D->>P: start provisioning
+  P->>P: buy number, create receptionist, link, go-live checks
+  P->>D: business live
+  D->>N: Approved email
+  N-->>O: You're live
+```
+
+**Decline and full refund**
+
+```mermaid
+sequenceDiagram
+  actor Z as Zella Voice owner
+  participant D as Database
+  participant B as billing-api
+  participant S as Stripe
+  participant N as Email
+  actor O as Owner
+  Z->>D: decline with a reason
+  D->>D: state declined, refund row (plan + setup fee)
+  D->>B: refund command
+  B->>S: refund the payment
+  S-->>B: refund succeeded
+  B->>D: state refunded
+  D->>N: Declined email with the reason
+  N-->>O: refund started, what happens to your data
+```
+
 Edge functions: `billing-api` (new mode), `owner-onboarding` (ID upload, reused), `owner-provision-business` (called
 on approval to buy the number and create the assistant, reusing the admin path), `platform-emails` (the emails in
 section 8).
@@ -1845,10 +2045,45 @@ Order, each step recorded in `provisioning_steps` and safe to retry:
 4. Run the go-live checks (`activation_tests`, `zella_activation_report`).
 5. Set the business live and send the Welcome email.
 
+
+```mermaid
+flowchart LR
+  AP["Approved"] --> N1["1 Buy the reserved number<br/>Telnyx, the phone carrier"]
+  N1 --> N2["2 Create the receptionist<br/>Vapi, the voice provider"]
+  N2 --> N3["3 Link number to receptionist"]
+  N3 --> N4["4 Go-live checks<br/>test calls on the real line"]
+  N4 --> N5["5 Business live<br/>Welcome email"]
+  N1 -. fails .-> RT["Shown on the admin's business page<br/>Try again, step by step"]
+  N2 -. fails .-> RT
+  N3 -. fails .-> RT
+  N4 -. fails .-> RT
+```
+
 A failed step shows on the admin's business page with Try again. The owner sees "Almost ready".
 
 
 #### 10.21.7 Security and abuse
+
+
+```mermaid
+flowchart LR
+  subgraph Public["Public, untrusted"]
+    V["Visitor"]
+  end
+  subgraph Gate["Gates on every public door"]
+    G1["Bot check"] --> G2["Rate limits<br/>per IP and email"] --> G3["Size limits"]
+  end
+  subgraph Applicant["Signed-in applicant"]
+    O["Own draft only<br/>(row-level security)"]
+  end
+  subgraph Review["Zella Voice owners"]
+    Z["Queue with risk flags<br/>authenticator code to decide"]
+  end
+  V --> G1
+  G3 --> O
+  O -->|submit| Z
+  Z -->|approve| LIVE["Outside actions allowed:<br/>number, receptionist, messages"]
+```
 
 - **Bot check:** Turnstile on the email code request and on `zella_signup_start`.
 - **Rate limits:** per IP and per email on code requests (Supabase Auth limits plus our own), 1 open application per
@@ -1892,6 +2127,22 @@ While `email_live` is off, emails are recorded but not sent, and the screens nev
 - **Every screen has these states:** loading, saved, error in words with Try again, and "not available yet" when a
   switch is off.
 
+
+##### Screen map
+
+```mermaid
+flowchart LR
+  subgraph Owner["Owner (public, /signup)"]
+    s1["/signup"] --> s2["/signup/account"] --> s3["/signup/consent"] --> s4["/signup/business"]
+    s4 --> s5["/signup/receptionist"] --> s6["/signup/plan"] --> s7["/signup/review"] --> s8["/signup/pay"]
+    s8 --> s9["/signup/checklist"] --> s10["/signup/status"] --> crm["CRM"]
+  end
+  subgraph AdminS["Zella Voice admin"]
+    a1["New sign-ups queue"] --> a2["Sign-up review<br/>Approve · Ask for changes · Decline"]
+  end
+  s10 -. submitted .-> a1
+  a2 -. decision .-> s10
+```
 
 #### 10.21.10 What the owner must set up (outside the code)
 
@@ -1954,6 +2205,21 @@ While `email_live` is off, emails are recorded but not sent, and the screens nev
 
 Nothing goes to production without the owner's approval of each deploy and each switch.
 
+
+##### Build order at a glance
+
+```mermaid
+flowchart LR
+  B1["1 Database: applications,<br/>step functions, switch"] --> B2["2 Screens 1 to 7"]
+  B1 --> B3["3 Payment mode<br/>no trial, no ID lock"]
+  B2 --> B3
+  B3 --> B4["4 Checklist<br/>number reserve, test call, submit"]
+  B4 --> B5["5 Admin approval<br/>queue, decide, refund"]
+  B5 --> B6["6 Provisioning<br/>and Welcome"]
+  B1 --> B7["7 Abuse checks<br/>and emails"]
+  B6 --> B8["8 Docs and rules"]
+  B7 --> B8
+```
 
 #### 10.21.14 Decisions (owner, 21 Dec 2026) and what is still open
 
