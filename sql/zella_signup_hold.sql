@@ -91,7 +91,7 @@ declare d text; f record;
     "public.zella_signup_submit()": ["19364814a1c23863e7eb34192d0d2e0b", "55415ada3dd5d45d53219c824fd858d0"],
     "public.zella_admin_signup_row(public.signup_applications)": ["53161c6eb2b1b38d6f1a36ef7e2573f1", "2138e2caa803041149ce79ae4887098f"],
     "public.zella_admin_signup_get(uuid)": ["87e50d47bbfd5b028ce9e99a872c970d", "9c40f8d5eae2ecdad59c86834ab7296c"],
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["6a87c24d18c3195b36a6fbffc805ac33", "9ee9cc0d8412d972d1b7a830e9e717d3"],
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["893dd55539685aed1df4195811ebbcef", "6e7a201c3f14d728aa4ddfb51e084610"],
     "public.zella_stripe_on_checkout_session_completed(public.billing_events,jsonb)": ["02e0e712449f8c36e35777ba760ea618", "9cef2f7621648dacf457f107350083e2"],
     "public.zella_stripe_on_payment_intent_succeeded(public.billing_events,jsonb)": ["e23581f356b3bf09c0f116b2cee6b1f3", "0562735611ceb2fa2eeb08052ad0cdcf"]
   }';
@@ -160,7 +160,7 @@ select 'zella_signup_hold', s.sig, pg_get_functiondef(s.sig::regprocedure), md5(
     "public.zella_signup_submit()": ["19364814a1c23863e7eb34192d0d2e0b", "55415ada3dd5d45d53219c824fd858d0"],
     "public.zella_admin_signup_row(public.signup_applications)": ["53161c6eb2b1b38d6f1a36ef7e2573f1", "2138e2caa803041149ce79ae4887098f"],
     "public.zella_admin_signup_get(uuid)": ["87e50d47bbfd5b028ce9e99a872c970d", "9c40f8d5eae2ecdad59c86834ab7296c"],
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["6a87c24d18c3195b36a6fbffc805ac33", "9ee9cc0d8412d972d1b7a830e9e717d3"],
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["893dd55539685aed1df4195811ebbcef", "6e7a201c3f14d728aa4ddfb51e084610"],
     "public.zella_stripe_on_checkout_session_completed(public.billing_events,jsonb)": ["02e0e712449f8c36e35777ba760ea618", "9cef2f7621648dacf457f107350083e2"],
     "public.zella_stripe_on_payment_intent_succeeded(public.billing_events,jsonb)": ["e23581f356b3bf09c0f116b2cee6b1f3", "0562735611ceb2fa2eeb08052ad0cdcf"]
   }'::jsonb)) s
@@ -1552,7 +1552,7 @@ begin
                          and (select coalesce(sum(rx.amount_minor), 0) from public.billing_refunds rx
                                where rx.payment_id = py.id and rx.status = 'processed') < py.amount_minor)
        and not exists (select 1 from public.billing_refunds rx where rx.business_id = a.business_id
-                         and rx.idempotency_key like 'signup_decline:%' and rx.status <> 'processed');
+                         and rx.idempotency_key like 'signup_decline:%' and rx.status not in ('processed', 'failed', 'rejected'));
     select * into a from public.signup_applications where id = a.id;
     v_total := coalesce((select sum(x.amount_minor) from public.billing_refunds x where x.business_id = a.business_id
                           and x.idempotency_key like 'signup_decline:%'), 0);
@@ -1699,7 +1699,7 @@ declare f record;
     "public.zella_signup_submit()": ["19364814a1c23863e7eb34192d0d2e0b", "55415ada3dd5d45d53219c824fd858d0"],
     "public.zella_admin_signup_row(public.signup_applications)": ["53161c6eb2b1b38d6f1a36ef7e2573f1", "2138e2caa803041149ce79ae4887098f"],
     "public.zella_admin_signup_get(uuid)": ["87e50d47bbfd5b028ce9e99a872c970d", "9c40f8d5eae2ecdad59c86834ab7296c"],
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["6a87c24d18c3195b36a6fbffc805ac33", "9ee9cc0d8412d972d1b7a830e9e717d3"],
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": ["893dd55539685aed1df4195811ebbcef", "6e7a201c3f14d728aa4ddfb51e084610"],
     "public.zella_stripe_on_checkout_session_completed(public.billing_events,jsonb)": ["02e0e712449f8c36e35777ba760ea618", "9cef2f7621648dacf457f107350083e2"],
     "public.zella_stripe_on_payment_intent_succeeded(public.billing_events,jsonb)": ["e23581f356b3bf09c0f116b2cee6b1f3", "0562735611ceb2fa2eeb08052ad0cdcf"]
   }';
