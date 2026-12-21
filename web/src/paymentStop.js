@@ -1,3 +1,5 @@
+import { formatDate } from "./lib/format.js";
+
 // The failed payment stop (sql/zella_payment_stop_automations.sql, R12d). While a business is paused for a failed plan
 // payment, its texts, emails, callbacks and follow-up calls are skipped with the outcome message_only. Such an item
 // skipped since the pause started reads "Paused: plan payment needed"; every other message_only skip keeps today's
@@ -63,6 +65,25 @@ export function paymentStopBanner(role, stop) {
       : null;
   }
   const mark = stop.stale ? { stale: OUT_OF_DATE, retry: true } : {};
+  // D-137 as changed by D-218 (owner, 20 Dec 2026): with automatic payment off, the renewal wasn't completed by the
+  // renewal date. Prepaid, with no separate plan bill, so never "bill" and never a failed payment (NN-11); the owner's
+  // one action opens the renewal checkout (settings/billing/renew), never Invoices. The reason comes only to owners and
+  // admins (D-152); everyone else gets the short notice below.
+  if ((role === "owner" || role === "admin") && stop.reason === "renewal_unpaid") {
+    const on = stop.since ? ` on ${formatDate(stop.since)}` : "";
+    return {
+      kicker: "Action needed",
+      title: "Your plan renewal wasn't paid. Calls are being forwarded to your own phone.",
+      body: `Your AI receptionist stopped answering${on} and automations are paused. `
+        + (role === "owner" ? "Renew your plan to turn it back on. " : "")
+        + `${PAYMENT_STOP_READ_ONLY} Opt outs, billing, support and exports still work.`
+        + (role === "admin" ? " An owner can renew the plan on the Billing page." : ""),
+      // owners only, and only on a fresh answer (D-271)
+      action: role === "owner" && !stop.stale ? "Renew plan" : null,
+      page: role === "owner" && !stop.stale ? "settings/billing/renew" : null,
+      ...mark,
+    };
+  }
   if (role === "owner" || role === "admin") {
     return {
       kicker: "Action needed",

@@ -1,0 +1,5 @@
+# The prepaid renewal checkout, server side, part 1 (D-217, D-218, D-219; owner, 20 Dec 2026; D-318). Needs only applied
+# files (the billing chain, zella_payment_stop, zella_pricing_v11, zella_money_dates). Creates the entry point that the
+# renewal stop's CHECKOUT_MISSING gate names. Applying it changes no payment by itself: nothing calls the start until
+# billing-api's actions and the CRM screen exist (part 2).
+sql: sql/zella_renewal_checkout.sql
