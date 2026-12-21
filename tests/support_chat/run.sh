@@ -73,9 +73,9 @@ q "drop function public.zella_support_reason_words(text)" > /dev/null
 r=$(q "select public.zella_support_luhn('4242424242424242')::text || public.zella_support_luhn('4242424242424241')::text || public.zella_support_luhn('12345')::text")
 [ "$r" = "truefalsefalse" ] && ok "Luhn check" || bad "luhn: $r"
 r=$(q "select (public.zella_support_mask_cards('card 4242 4242 4242 4242 thanks') ->> 'text') || '|' || (public.zella_support_mask_cards('order 1234 5678 9012 3456') ->> 'masked') || '|' || (public.zella_support_mask_cards('call 555 123 4567') ->> 'masked')")
-[ "$r" = "card [card number hidden] thanks|true|false" ] && ok "a card number is hidden; a long number too; a phone number stays" || bad "mask: $r"
-# CodeAnt on #930 (critical): a card inside a longer run of digits was left showing. Any run of 13 or more digits (one
-# space, dash or dot between digits) is hidden whole; 12 digits and phone numbers stay. The same rule as logic.ts.
+[ "$r" = "card [card number hidden] thanks|false|false" ] && ok "a card number is hidden; an order number and a phone number stay (D-347)" || bad "mask: $r"
+# CodeAnt on #930 (critical) and D-347 (only real card numbers): a card glued to more digits is hidden whole; order
+# numbers that fail the Luhn check, 12 digits and phone numbers stay. The same rule as logic.ts.
 mk() { q "select (public.zella_support_mask_cards(\$m\$$1\$m\$) ->> 'text') || '|' || (public.zella_support_mask_cards(\$m\$$1\$m\$) ->> 'masked')"; }
 H='[card number hidden]'
 [ "$(mk '4242 4242 4242 4242 9999')" = "$H|true" ] && ok "mask: a card with digits after it" || bad "mask 20: $(mk '4242 4242 4242 4242 9999')"
@@ -87,7 +87,12 @@ H='[card number hidden]'
 [ "$(mk 'first 4242 4242 4242 4242 then 4000-0566-5566-5556 ok')" = "first $H then $H ok|true" ] && ok "mask: two cards in one message" || bad "mask two: $(mk 'first 4242 4242 4242 4242 then 4000-0566-5566-5556 ok')"
 [ "$(mk '4222222222222')" = "$H|true" ] && ok "mask: 13 digits" || bad "mask 13"
 [ "$(mk '4242 4242 4242 4242 999')" = "$H|true" ] && ok "mask: 19 digits" || bad "mask 19"
-[ "$(mk '1234567890123 and 12345678901234567')" = "$H and $H|true" ] && ok "mask: a short run inside a longer one leaves nothing" || bad "mask nested: $(mk '1234567890123 and 12345678901234567')"
+[ "$(mk '12 4242 4242 4242 4242')" = "$H|true" ] && ok "mask: a card with digits before it" || bad "mask before: $(mk '12 4242 4242 4242 4242')"
+[ "$(mk 'amex 3782 822463 10005')" = "amex $H|true" ] && ok "mask: a 15 digit card" || bad "mask amex: $(mk 'amex 3782 822463 10005')"
+[ "$(mk '4567 8901 2345 6789 012')" = "$H|true" ] && ok "mask: a valid 19 digit card" || bad "mask 19 valid"
+[ "$(mk '4222222222222 and 4242 4242 4242 4242 9999')" = "$H and $H|true" ] && ok "mask: a short card then a longer run, nothing left" || bad "mask nested: $(mk '4222222222222 and 4242 4242 4242 4242 9999')"
+[ "$(mk 'order 1234567890123456')" = "order 1234567890123456|false" ] && ok "mask: a 16 digit order number that fails the check stays" || bad "mask order 16"
+[ "$(mk 'tracking 9400 1000 0000 0000 0000 00')" = "tracking 9400 1000 0000 0000 0000 00|false" ] && ok "mask: a long number with no card inside stays" || bad "mask tracking: $(mk 'tracking 9400 1000 0000 0000 0000 00')"
 [ "$(mk 'ref 1234 5678 9012')" = "ref 1234 5678 9012|false" ] && ok "mask: 12 digits stay" || bad "mask 12"
 [ "$(mk 'call 555-123-4567 or +1 555 123 4567')" = "call 555-123-4567 or +1 555 123 4567|false" ] && ok "mask: phone numbers stay" || bad "mask phone"
 r=$(q "select concat_ws(',', public.zella_support_chat_rules('I was charged twice this month', false), public.zella_support_chat_rules('I don''t recognize this charge', false),

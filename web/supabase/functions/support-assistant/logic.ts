@@ -28,15 +28,32 @@ export function luhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
-// Card numbers (NN-9; CodeAnt on #930). A run of digits may have one space, dash or dot between digits. Any run of 13 or
-// more digits is hidden whole as "[card number hidden]" (nothing of it is kept), and counts as a card shared (the team is
-// called, critical_security), whether or not it passes the Luhn check: a card inside a longer run (a 16 digit card with
-// more digits after it) can never show, and a long number in a support chat is treated as a card. Phone numbers (10 or
-// 11 digits) and shorter numbers stay. sql/zella_support_chat.sql's zella_support_mask_cards is the same rule.
-export const CARD_RUN = /\d(?:[ .-]?\d){12,}/g;
+// Card numbers (NN-9; CodeAnt on #930; only real card numbers, owner D-347). A run of digits may have one space, dash
+// or dot between digits. A run is hidden whole as "[card number hidden]" (nothing of it is kept) and counts as a card
+// shared (critical_security) when:
+//   13 to 19 digits: the whole run passes the Luhn check, or a 15 or 16 digit stretch inside it starting with 3, 4, 5
+//     or 6 does (a card glued to a few more digits, "12 4242 4242 4242 4242");
+//   20 or more digits: a 13 to 19 digit stretch inside it starting with 3, 4, 5 or 6 passes (a card with digits after
+//     it, "4242 4242 4242 4242 9999").
+// Anything else stays: order numbers that fail the check, phone numbers, shorter numbers. sql/zella_support_chat.sql's
+// zella_support_mask_cards is the same rule.
+export const DIGIT_RUN = /\d(?:[ .-]?\d)*/g;
+function cardWindow(d: string, sizes: number[]): boolean {
+  for (const n of sizes) for (let i = 0; i + n <= d.length; i++) if ("3456".includes(d[i]) && luhn(d.slice(i, i + n))) return true;
+  return false;
+}
+export function isCardRun(d: string): boolean {
+  if (d.length < 13) return false;
+  if (d.length <= 19) return luhn(d) || cardWindow(d, [15, 16]);
+  return cardWindow(d, [13, 14, 15, 16, 17, 18, 19]);
+}
 export function maskCards(text: string): { text: string; masked: boolean } {
   let masked = false;
-  const out = String(text ?? "").replace(CARD_RUN, () => { masked = true; return "[card number hidden]"; });
+  const out = String(text ?? "").replace(DIGIT_RUN, (m) => {
+    if (!isCardRun(m.replace(/\D/g, ""))) return m;
+    masked = true;
+    return "[card number hidden]";
+  });
   return { text: out, masked };
 }
 

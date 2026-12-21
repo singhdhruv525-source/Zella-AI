@@ -336,6 +336,7 @@ Not found (no record anywhere).
 | [D-344](#d-344) | 21 Dec 2026 | Decided (built, not applied) | The assistant never shares or confirms anything about another business, even asked by name or with a claimed authority; its only private input is the person's own sign-up; messages can't change its rules | ARCHITECTURE §10.22.7; `support-assistant`, `zella_support_assistant_claim` |
 | [D-345](#d-345) | 21 Dec 2026 | Decided (built, not applied) | Abusive messages get a polite, firm answer and are flagged; 3 in a chat pause the assistant and mark the chat "Abusive language" for the team; a threat of harm is always urgent | ARCHITECTURE §10.22.3; `zella_support_chat_abuse`, `zella_support_chat_abuse_handle` |
 | [D-346](#d-346) | 21 Dec 2026 | Decided (database built, not applied; screens mock-ups only) | The admin dashboard controls the assistant's knowledge (articles: drafts, publish by a Zella Voice owner, versions, restore) and behavior (greeting, chips, wait text, critical toggles, limits, model from the platform list); the protected rules are not settings | ARCHITECTURE §10.22.12; `help_articles`, `zella_admin_help_*`, `zella_admin_assistant_settings*`; mock-ups `web/src/dev/KitHelpAssistant.jsx` |
+| [D-347](#d-347) | 21 Dec 2026 | Decided (built, not applied) | The help chat hides only real card numbers: a run that passes the Luhn check, including a card glued to more digits; order numbers that fail the check stay visible | ARCHITECTURE §10.22.3; `zella_support_mask_cards`, `support-assistant/logic.ts` |
 
 ## Each decision
 
@@ -2590,6 +2591,18 @@ the model from the platform's approved list (a Zella Voice owner only). Every ch
 settings: the "AI" label, the no-other-business rule, prompt injection defenses, card numbers hidden, threats and abuse
 handled; `support_chat_live` stays a live switch (NN-3). The database side is built, not applied; the Help assistant
 page is mock-ups for the owner's approval (`/dev/mockups/assist-*`).
+
+### D-347
+
+**Only real card numbers are hidden in the help chat (owner, 21 Dec 2026, asked whether any run of 13 or more digits
+should be hidden even if it is an order number: "Only real card numbers").** After CodeAnt on #930 found a card with
+digits after it ("4242 4242 4242 4242 9999") left showing, the rule is, the same in `sql/zella_support_chat.sql`
+(`zella_support_mask_cards`) and `support-assistant/logic.ts` (`maskCards`): one space, dash or dot is allowed between
+digits; a run of 13 to 19 digits is a card when the whole run passes the Luhn check, or when a 15 or 16 digit stretch
+inside it starting with 3, 4, 5 or 6 does (a card glued to a few more digits); a run of 20 or more digits is a card when
+a 13 to 19 digit stretch inside it starting with 3, 4, 5 or 6 passes. A card is hidden whole ("[card number hidden]",
+nothing of it kept) before it is stored or sent to the assistant, and calls the team (`critical_security`). Anything
+else stays visible: order numbers that fail the check, phone numbers, shorter numbers.
 
 ## Needs a number or conflicts
 

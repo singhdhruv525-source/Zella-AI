@@ -35,7 +35,7 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_support_chat_live()": "b0482f29dc984e3f5176158c597b91bf",
     "public.zella_support_luhn(text)": "8d7319404c16be0a93d9dc7d86405808",
-    "public.zella_support_mask_cards(text)": "529b95af4b765702f2fa8e467e6f96d8",
+    "public.zella_support_mask_cards(text)": "1f7f152f7ea28189c6f1ea85e7e0476f",
     "public.zella_support_chat_rules(text,boolean,jsonb)": "e96a462430aa30b32a520f188221f843",
     "public.zella_support_reason_words(text)": "d6f6b03db799a159a72d8f09561e7902",
     "public.zella_support_chat_bind(uuid)": "64e97ee411254cb089a763a27a5881d7",
