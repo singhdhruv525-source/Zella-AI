@@ -61,10 +61,10 @@ test("what every business starts with, in words, from the industry's own data", 
   assert.equal(rows["Modules offered"], "2 of 3");
   assert.equal(rows["Automations on at start"], "1 of 2");
   assert.equal(rows["Safety lines"], "2 lines");
-  // nothing set: said as such, never an empty cell or 0
+  // nothing set: left empty, so Facts shows the small dash with a spoken "Not set" (D-317), never an empty cell or 0
   const empty = Object.fromEntries(startsWith(ind({ bookingModel: null })));
-  assert.equal(empty.Booking, "Not set");
-  assert.equal(empty["Customers are called"], "Not set");
+  assert.equal(empty.Booking, null);
+  assert.equal(empty["Customers are called"], null);
   assert.equal(empty["Automations on at start"], "The standard set");
   assert.equal(empty["Safety lines"], "Not known");
   assert.ok(BOOKING_WORDS.consultation);

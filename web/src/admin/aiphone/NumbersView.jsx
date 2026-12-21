@@ -4,7 +4,7 @@
 // number_moves_list. Pausing, releasing, linking, moves and setup test calls are asked of the server, which decides.
 import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
-import { can, rpc, since } from "../adminOps.jsx";
+import { EmptyValue, can, rpc, since } from "../adminOps.jsx";
 import ProviderOrders, { OrderDialog } from "../ProviderOrders";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { formatPhone } from "../voiceView.js";
@@ -139,14 +139,14 @@ function NumberPanel({ row, ctx, manage, onBack, onAction }) {
       <p className="zp-muted">{s.sentence}</p>
       <Minis>
         <Mini tint="core" label="Calls, 30 days" value={(row.calls_30d ?? 0).toLocaleString("en-US")} />
-        <Mini label="Last call" value={row.last_call_at ? new Date(row.last_call_at).toLocaleTimeString("en-US", { timeZone: viewerZone(), hour: "numeric", minute: "2-digit" }) : "None"} note={row.last_call_at ? new Date(row.last_call_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" }) : "No calls yet"} />
+        <Mini label="Last call" value={row.last_call_at ? new Date(row.last_call_at).toLocaleTimeString("en-US", { timeZone: viewerZone(), hour: "numeric", minute: "2-digit" }) : <EmptyValue label="Never" />} note={row.last_call_at ? new Date(row.last_call_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" }) : "No calls yet"} />
         <Mini tint="cust" label="Reaches" value={row.agent ? (row.agent.status === "active" ? "On" : "Off") : "No one"} note={row.agent ? "Receptionist" : "No receptionist"} />
       </Minis>
       {s.word === "Not linked to voice" && manage && <div><button type="button" className="zp-btn" onClick={() => onAction({ kind: "link", row })}>Link to voice</button></div>}
       <IconRows>
         <IconRow icon="support_agent" label="Reaches" value={reaches} right={row.agent ? <Tag tone={row.agent.status === "active" ? "on" : ""}>{row.agent.status === "active" ? "On" : "Off"}</Tag> : <Tag tone="w">Missing</Tag>} />
         <IconRow icon="verified_user" label="Carrier status" value="Carrier checks aren't built" right={<Tag>Unknown</Tag>} />
-        <IconRow icon="sell" label="Label" value={row.label || "None"} />
+        <IconRow icon="sell" label="Label" value={row.label || <EmptyValue label="No label" />} />
       </IconRows>
       <Box title="History">
         <Timeline label="History">

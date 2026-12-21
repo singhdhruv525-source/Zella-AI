@@ -5,7 +5,7 @@
 // them. The database decides each one (sql/zella_platform_approvers.sql).
 import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
-import { rpc } from "../adminOps.jsx";
+import { EmptyValue, rpc } from "../adminOps.jsx";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { allJobs, jobLabel, jobState } from "../jobState.js";
 import { askStopWords, cancelFailWords, switchDecideWords, switchGroups, switchLists, switchName, switchSummary } from "../aiPhone.js";
@@ -143,7 +143,7 @@ export default function SwitchesView({ ctx }) {
                 <table className={K.table}>
                   <thead><tr><th>Job</th><th>Runs</th><th>Status</th><th>Last ran</th></tr></thead>
                   <tbody>{rows.map((j) => { const st = jobState(h, j.name); return (
-                    <tr key={j.name}><td>{jobLabel(j.name)}</td><td>{j.schedule ?? "Not set"}</td><td><St tone={st.on ? "ok" : "grey"}>{st.label}</St></td>
+                    <tr key={j.name}><td>{jobLabel(j.name)}</td><td>{j.schedule ?? <EmptyValue />}</td><td><St tone={st.on ? "ok" : "grey"}>{st.label}</St></td>
                       <td>{j.last_run?.at ? clock(j.last_run.at) : "Never"}</td></tr>); })}</tbody>
                 </table>
               </div>

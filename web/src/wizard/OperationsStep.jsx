@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { EmptyValue } from "../admin/adminOps.jsx";
 
 const MAX_RANGES = 3; // onboarding.ts MAX_RANGES_A_DAY
 
@@ -183,7 +184,7 @@ export function OperationsStep({ value, onChange, config, terminology, industryN
                 {value.services.map((svc, i) => (
                   <TableRow key={`${svc.name}-${i}`}>
                     <TableCell className="tw:font-medium">{svc.name}</TableCell>
-                    <TableCell>{svc.duration || <span className="tw:text-muted-foreground">Not set</span>}</TableCell>
+                    <TableCell>{svc.duration || <EmptyValue />}</TableCell>
                     <TableCell>{svc.price || <span className="tw:text-muted-foreground">Not quoted</span>}</TableCell>
                     <TableCell className="tw:text-right">
                       <Button type="button" variant="ghost" size="icon" aria-label={`Change ${svc.name}`} onClick={() => setEditing({ index: i })}><Icon name="edit" size="sm" /></Button>
