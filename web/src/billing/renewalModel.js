@@ -166,11 +166,25 @@ export function addonRows(c, tier) {
   return { paid: [...runRows, ...fromList.map((a) => ({ ...a, quantity: 1, running: false }))], included: list.filter((a) => a.included && !run.has(a.code)) };
 }
 
-// Stripe's quote for this choice (D-350): it must name the same plan and interval and give whole cents
-export function quoteFor(quote, choice) {
-  if (!quote || !choice || quote.tier !== choice.tier || quote.interval !== choice.interval) return null;
-  if (!Number.isSafeInteger(quote.total_minor) || quote.total_minor <= 0 || !Number.isSafeInteger(quote.unused_credit_minor) || quote.unused_credit_minor < 0) return null;
-  return quote;
+// Stripe's quote for this choice (D-350): "ok", "expired" (past its valid_until: asked for again, never used, CodeAnt on
+// #934), "invalid" (another plan or interval, or not whole cents) or "none"
+export function quoteState(quote, choice, now = Date.now()) {
+  if (!quote) return "none";
+  if (!choice || quote.tier !== choice.tier || quote.interval !== choice.interval) return "invalid";
+  if (!Number.isSafeInteger(quote.total_minor) || quote.total_minor <= 0 || !Number.isSafeInteger(quote.unused_credit_minor) || quote.unused_credit_minor < 0) return "invalid";
+  const until = quote.valid_until == null ? NaN : Date.parse(quote.valid_until);
+  if (quote.valid_until != null && (!Number.isFinite(until) || until <= now)) return "expired";
+  return "ok";
+}
+
+// Stripe's quote for this choice (D-350), only while it is valid: the same plan and interval, whole cents, not run out
+export function quoteFor(quote, choice, now = Date.now()) {
+  return quoteState(quote, choice, now) === "ok" ? quote : null;
+}
+
+// D-350, CodeAnt on #934: the note on the choose step when Stripe's total moved at Pay (PRICE_CHANGED)
+export function priceChangedWords(totalMinor) {
+  return Number.isSafeInteger(totalMinor) && totalMinor > 0 ? `The total changed to ${usd(totalMinor)}. Please check it and agree again.` : null;
 }
 
 // The summary and the total the server will charge today: the plan's part as the server worked it out (its price less
@@ -259,8 +273,17 @@ export const canRenew = (role) => role === "owner";
 // choice's: another tier or interval asks again.
 // Try again keeps the failure shown while asking again (retrying: its words and a disabled Try again stay, so focus is
 // kept on it).
-export function quoteView(base, quote, key) {
+// A quote that fails the checks is a failure too (Try again shows), and one past its valid_until is asked for again
+// (CodeAnt on #934 at 5c3164300).
+export const QUOTE_INVALID_WORDS = "We couldn't get the exact total right now. You weren't charged.";
+export function quoteView(base, quote, key, now = Date.now()) {
   if (!base || base.exact) return { needsQuote: false, failed: false, retrying: false, words: null };
   if (quote?.for === key && quote.words) return { needsQuote: quote.retrying === true, failed: true, retrying: quote.retrying === true, words: quote.words };
+  if (quote?.for === key && quote.quote) {
+    const [tier, interval] = String(key).split("|");
+    if (quoteState(quote.quote, { tier, interval }, now) === "invalid") {
+      return { needsQuote: quote.retrying === true, failed: true, retrying: quote.retrying === true, words: QUOTE_INVALID_WORDS };
+    }
+  }
   return { needsQuote: true, failed: false, retrying: false, words: null };
 }

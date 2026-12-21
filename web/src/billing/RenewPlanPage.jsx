@@ -24,7 +24,7 @@ import { Icon } from "@/Icon";
 import { formatDate } from "../lib/format.js";
 import { getBillingApi } from "./billingApi.js";
 import { consentHash } from "./addons.js";
-import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, firstChoice, priceOf, quoteView, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, firstChoice, priceChangedWords, priceOf, quoteView, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
 import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 
 const GlassCheckout = lazy(() => import("./GlassCheckout.jsx"));
@@ -344,6 +344,12 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   // D-350: Stripe's exact total for an upgrade renewing early ({ for: "tier|interval", quote } or { for, words } on a failure)
   const [quote, setQuote] = useState(null);
   const [quoteTries, setQuoteTries] = useState(0);
+  // D-350, CodeAnt on #934: the choice whose total moved at Pay (PRICE_CHANGED): the choose step explains it
+  const [priceChanged, setPriceChanged] = useState(null);
+  // re-render when a quote runs out (valid_until), so it is asked for again and Pay is never on with an old figure
+  const [clock, setClock] = useState(() => Date.now());
+  // the note is for the choose step it sent the owner back to: it goes once they go on to pay again
+  useEffect(() => { if (step === "pay") setPriceChanged(null); }, [step]);
   const retryQuote = useCallback(() => { setQuote((q) => (q ? { ...q, retrying: true } : q)); setQuoteTries((t) => t + 1); }, []);
   const checkoutId = useRef(null);
 
@@ -367,8 +373,16 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
 
   const c = load.status === "ok" ? load.c : null;
   const quoteKey = choice ? `${choice.tier}|${choice.interval}` : null;
-  const base = useMemo(() => (c && choice ? summaryOf(c, choice, quote?.for === quoteKey ? quote.quote : null) : null), [c, choice, quote, quoteKey]);
-  const qv = quoteView(base, quote, quoteKey);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- clock re-reads the quote's valid_until against now
+  const base = useMemo(() => (c && choice ? summaryOf(c, choice, quote?.for === quoteKey ? quote.quote : null) : null), [c, choice, quote, quoteKey, clock]);
+  const qv = quoteView(base, quote, quoteKey, clock);
+  const validUntil = quote?.for === quoteKey ? quote?.quote?.valid_until : null;
+  useEffect(() => {
+    const until = validUntil ? Date.parse(validUntil) : NaN;
+    if (!Number.isFinite(until)) return undefined;
+    const t = setTimeout(() => setClock(Date.now()), Math.max(0, Math.min(until - Date.now() + 50, 2 ** 31 - 1)));
+    return () => clearTimeout(t);
+  }, [validUntil]);
   const summary = qv.failed ? { ...base, quoteWords: qv.words, quoteFailed: true, quoteRetrying: qv.retrying } : base;
   const { needsQuote } = qv;
   const quoteTier = choice?.tier, quoteInterval = choice?.interval;
@@ -394,7 +408,12 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
       try { r = await api.renewalStart(businessId, body); }
       catch (err) {
         // D-350: Stripe's total moved since the owner agreed: the new figure is shown and they agree again
-        if (err?.code === "PRICE_CHANGED" && err.quote) { setQuote({ for: `${choice.tier}|${choice.interval}`, quote: err.quote }); setStep("choose"); }
+        // CodeAnt on #934: the choose step says the total changed (the new total from the server's quote); the agreement is
+        // part of the pay step, so it is unticked again when the owner comes back to it
+        if (err?.code === "PRICE_CHANGED" && err.quote) {
+          const k = `${choice.tier}|${choice.interval}`;
+          setQuote({ for: k, quote: err.quote }); setClock(Date.now()); setPriceChanged(k); setStep("choose");
+        }
         if (err?.code !== "CHECKOUT_REPLACING") { setReplacing(null); throw err; }
         r = { status: "replacing" };
       }
@@ -524,6 +543,14 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
         )}
       </div>
 
+      {priceChanged === quoteKey && summary?.exact && priceChangedWords(summary.totalMinor) && (
+        <Alert role="alert">
+          <Icon name="info" size="sm" />
+          <AlertTitle>The total changed</AlertTitle>
+          <AlertDescription>{priceChangedWords(summary.totalMinor)}</AlertDescription>
+        </Alert>
+      )}
+
       {paused ? (
         <Alert variant="destructive">
           <Icon name="error" size="sm" />
@@ -625,8 +652,8 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
         style={{ bottom: "calc(var(--pn-bar-h, 0px) + var(--pn-safe, 0px) + var(--pn-strip-h, 0px))",
           paddingBottom: "calc(16px + max(0px, env(safe-area-inset-bottom, 0px) - var(--pn-safe, 0px)))" }}>
         {summary
-          ? <span className="tw:grid tw:min-w-0 tw:gap-1"><span className="tw:block tw:text-sm tw:text-muted-foreground">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{summary.exact ? usd(summary.totalMinor) : "–"}</span>
-            {!summary.exact && <QuoteNote id="renew-quote-bar" summary={summary} onRetry={retryQuote} compact />}</span>
+          ? <div className="tw:grid tw:min-w-0 tw:gap-1"><span className="tw:block tw:text-sm tw:text-muted-foreground">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{summary.exact ? usd(summary.totalMinor) : "–"}</span>
+            {!summary.exact && <QuoteNote id="renew-quote-bar" summary={summary} onRetry={retryQuote} compact />}</div>
           : <span className="tw:text-sm tw:text-muted-foreground">{problem}</span>}
         <Button className={TAP} disabled={!c.paymentsLive || !summary?.exact} aria-describedby={summary && !summary.exact ? "renew-quote-bar" : undefined} onClick={() => setStep("pay")}>{summary?.exact ? `Pay ${usd(summary.totalMinor)}` : "Pay"}</Button>
       </div>

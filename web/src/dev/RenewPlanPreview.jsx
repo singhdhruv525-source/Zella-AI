@@ -3,7 +3,7 @@
 //   ?s=renew|owned|custom|paused|bill|autopay|notyet|replacing|stuck|error
 //   &role=owner|admin|staff
 //   &outcome=paid|failed (what the payment does)
-//   &quote=ok|fail (whether Stripe's exact total comes back)
+//   &quote=ok|fail|changed (whether Stripe's exact total comes back; changed: it moved at Pay)
 // Also Pay now for an open bill (/dev/mockups/paynow-built), the existing screen, with the stand in billing API.
 // Nothing is read from a server.
 import { useEffect, useState } from "react";

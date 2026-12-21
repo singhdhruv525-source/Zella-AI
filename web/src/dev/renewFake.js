@@ -89,10 +89,15 @@ export function createRenewFake(scenario = "renew", { outcome = "paid", quote = 
       if (scenario === "error") throw Object.assign(new Error("ERROR"), { words: "Something went wrong. Please try again." });
       return RENEW_SCENARIOS[scenario] ?? OPEN;
     },
-    renewalStart: async (_b, choice) => {
+    async renewalStart(_b, choice) {
       starts++;
       if (scenario === "stuck") throw Object.assign(new Error("CHECKOUT_REPLACING"), { code: "CHECKOUT_REPLACING", status: 409 });
       if (scenario === "replacing" && starts === 1) return { status: "replacing", command_id: "00000000-0000-4000-8000-0000000000cc" };
+      // quote=changed: Stripe's total moved since the owner agreed (PRICE_CHANGED with the new quote, 3 dollars more)
+      if (quote === "changed" && starts === 1) {
+        const q = await this.renewalQuote(_b, choice.tier, choice.interval);
+        if (q) throw Object.assign(new Error("PRICE_CHANGED"), { code: "PRICE_CHANGED", status: 409, words: "The price changed since this page opened. Check the new total, then pay.", quote: { ...q, total_minor: q.total_minor + 300, unused_credit_minor: q.unused_credit_minor - 300 } });
+      }
       started = choice; status = "pending";
       return { status: "processing", checkout_id: "00000000-0000-4000-8000-0000000000aa" };
     },
@@ -106,7 +111,7 @@ export function createRenewFake(scenario = "renew", { outcome = "paid", quote = 
       if (!ch || !ch.unused_credit_minor) return null;
       const credit = ch.unused_credit_minor - 47;
       return { status: "quoted", tier, interval, plan_minor: ch.total_minor + ch.unused_credit_minor, total_minor: ch.total_minor + 47, unused_credit_minor: credit,
-        quoted_at: TODAY, valid_until: TODAY };
+        quoted_at: TODAY, valid_until: new Date(Date.now() + 10 * 60 * 1000).toISOString() };
     },
     renewalStatus: async () => {
       status = outcome === "failed" ? "failed" : "paid";
