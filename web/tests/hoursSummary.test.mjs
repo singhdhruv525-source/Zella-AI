@@ -51,3 +51,18 @@ test("rows that need attention: a required question left empty once a save was t
   assert.deepEqual([...problemRows({ details: { license: "123" } }, details, { showErrors: true })], []);
   assert.deepEqual([...problemRows({ details: { license: "1" } }, details, { refused: { service: 2, message: "x" } })], ["services"]);
 });
+
+// CodeAnt on #852 (useClosures.js:11): while another business's closed days are being read, the step never shows the
+// previous business's: an answer counts only for the business it was read for
+import { closuresFor } from "../src/wizard/hoursSummary.js";
+import { readFileSync } from "node:fs";
+test("closed days read for one business are never shown for another", () => {
+  const read = { rows: [{ date: "2026-12-25" }], for: "b1" };
+  assert.deepEqual(closuresFor(read, "b1"), read);
+  assert.deepEqual(closuresFor(read, "b2"), { loading: true });
+  assert.deepEqual(closuresFor({ loading: true }, "b1"), { loading: true });
+  const hook = readFileSync(new URL("../src/wizard/useClosures.js", import.meta.url), "utf8");
+  assert.match(hook, /setLoad\(\{ rows: d\?\.closures \?\? \[\], for: businessId \}\)/);
+  assert.match(hook, /setLoad\(\{ error: e\.message, for: businessId \}\)/);
+  assert.match(hook, /return \{ load: closuresFor\(load, businessId\), reload \};/);
+});
