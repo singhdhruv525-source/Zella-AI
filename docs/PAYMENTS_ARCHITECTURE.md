@@ -2146,6 +2146,51 @@ automatically that wasn't before, the code refuses rather than guesses). The own
   settings: on 21 Dec 2026 it was on `2026-02-25.clover` with all 25 events of §16.5, `refund.updated` included (read
   through the Stripe connector, read only).
 
+#### Sandbox results, 21 Dec 2026 (the one payments go-live; Stripe sandbox only, never live)
+
+Run from the build session against the owner's Stripe sandbox ("Zella Voice LLc sandbox", `livemode` false), through the
+Stripe CLI's sign-in (no key typed or stored in the repo), every request sent with `Stripe-Version: 2026-02-25.clover`.
+**Kind of test:** Stripe's own API in the sandbox, with the exact request bodies our SQL queues (copied from
+`sql/zella_renewal_checkout.sql`, `sql/zella_stripe_owner_pay.sql` and `sql/zella_signup_hold.sql`), test clocks for
+renewals and server side confirms with Stripe's test cards standing in for Stripe.js. **Not** our billing-worker,
+billing-webhook or database running against the sandbox: the database side of each step stays proven by the isolated
+database suites with made up Stripe objects. Webhooks could not reach the build session; events were read with
+`GET /v1/events`. All test clocks were deleted afterwards (their customers and subscriptions with them).
+
+| Check | Result | Evidence |
+|---|---|---|
+| Hold: the session body (mode payment, `ui_mode: custom`, `return_url`, cards only, `capture_method: manual`, `setup_future_usage: off_session`, `price_data` lines) | **Passed** | `cs_test_b00HkUC9CSup2C5jQ8BBX9sOFQc6o0A5PGJdicJ3lpF1WtxkuQ5FvFdwEv`: open, `ui_mode` custom, `amount_total` 39800, a client secret; expired afterwards |
+| Hold: held, then `capture_before`, risk and country | **Passed** (server side confirm) | `pi_3UpATyRvdt02m2S20sfmdcQa` `requires_capture`, `amount_capturable` 39800; `latest_charge` `capture_before` 7.0 days after the charge (our deadline, the earlier of 6 days and that less 12 hours, is 6 days); `risk_level` normal; card country US; the card saved to the customer |
+| Hold: capture with `{}` and our key `signup-capture:<pi>` | **Passed** | `succeeded`, `amount_received` 39800; the same key sent again answers the same PaymentIntent |
+| Hold: the subscription after the capture (`billing_cycle_anchor` one period ahead, `proration_behavior` none) | **Passed** | `sub_1UpAU2Rvdt02m2S2bIPDhYd9` active, `anchor` as sent, **no invoice at all now** (`latest_invoice` null); cancelled afterwards |
+| Hold: the release (`cancellation_reason: abandoned`) | **Passed** | `pi_3UpAU3Rvdt02m2S20ht96U2R` canceled, nothing charged; capture after release and release after capture both answer 400 `payment_intent_unexpected_state` |
+| Hold: a declined card never holds | **Passed** | `pm_card_chargeDeclined`: 402 `card_declined`, `generic_decline` |
+| Hold: events | **Passed** (types) | `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.canceled`, `charge.captured` |
+| Hold: Stripe.js `initCheckout` and `confirm`, Apple Pay and Google Pay, 3D Secure in Stripe's frame | **Not run** | needs a browser, the sandbox publishable key (`pk_test_…`) and Stripe.js's hosts in the environment's network (at least `js.stripe.com`, `m.stripe.network`, `hooks.stripe.com`, `checkout.stripe.com`; Google Pay adds `pay.google.com`) |
+| 1. A `send_invoice` renewal settled from the credit, never sent | **Passed** | `in_1UpAXMRvdt02m2S2MmzGipvf`: `subscription_cycle`, `send_invoice`, total 2900, `starting_balance` -2900, amount due 0, paid; no `invoice.sent` event |
+| 2. `invoice.paid` with `amount_paid` 0 | **Passed** (Stripe side) | the same invoice: `amount_paid` 0. The grant of the period's allowances from it is the database's (isolated suites), not run on the sandbox object |
+| 3. The schedule from the subscription, then the new Price for one period | **Failed (our body)** | `phases[1][iterations]` is refused: 400 `parameter_unknown` "phases[iterations]" on **both** `2025-09-30.clover` and `2026-02-25.clover`. With `duration: {interval, interval_count: 1}` instead (not our code): `sub_sched_1UpAWeRvdt02m2S22jkFCrQY` answers `phases[0]` start, end and price as our code reads them, keeps the current phase, and at the renewal moment `in_1UpAXPRvdt02m2S2oDsKx5tg` (one invoice, 4900, amount due 0 from the credit) |
+| 4. Monthly to yearly through the schedule | **Failed** | Our body is refused (as 3). With `duration` and no anchor: no yearly invoice, the subscription's period was stretched to a year from the ORIGINAL start and the 49000 credit stayed unused (`sub_1UpAWZRvdt02m2S2KTU3nKnb`). With `billing_cycle_anchor: phase_start` on the new phase: the yearly period starts at the renewal moment, one 49000 invoice, settled from the credit |
+| 5. Stopped: the new Price with `billing_cycle_anchor: now`, no proration, on a past due subscription | **Passed, with a condition** | one new invoice `in_1UpAXnRvdt02m2S2kUJf95ah` (4900, amount due 0 from the credit); the earlier past due invoice `in_1UpAXTRvdt02m2S29VVwFIRK` **stays open** (2900 due). Our code must never take this path while a plan invoice is open: it doesn't (`PAY_INVOICE`, the open invoice's own Pay now) |
+| 6. `customer.subscription.updated` after each step | **Passed** (Stripe side) | sent after every switch and phase change; recording it is the database's (isolated suites) |
+| 7. A declined renewal payment | **Passed** (Stripe side) | 402 `card_error`, `generic_decline`; our code queues the credit only after `payment_intent.succeeded` |
+| 8. An upgrade renewing early (D-330) | **Failed (our body)** | `billing_cycle_anchor: now` with `proration_date` is refused: 400 "You cannot specify `proration_date` when `billing_cycle_anchor=now`". Without `proration_date` (not our code): one invoice `in_1UpAYGRvdt02m2S2hqPdazxG` of 2982 (4900 less Stripe's 1918 for the unused time as of now) against our 2935 (4900 less 1965 for 21 whole days), so the credit fell 47 cents short and Stripe left +47 on the customer's balance for the next invoice |
+| 9. A `proration_date` before now | **Not applicable** | refused together with `billing_cycle_anchor: now` (8) |
+| 10. Cancelling a waiting renewal PaymentIntent | **Passed** | unconfirmed: `canceled`; succeeded: 400 `payment_intent_unexpected_state` |
+| 11. Automatic payment off and on | **Passed, with a condition** | one update each, each with its own `customer.subscription.updated` (`previous_attributes` `collection_method`, `days_until_due`). **Stripe refuses `send_invoice` for a customer with no email** ("The customer needs a valid email when `collection_method=send_invoice`"), and our code creates Stripe customers with metadata only. Whether Checkout saves the email it collects onto the customer was not proven (needs the browser) |
+| 12. Add-ons in the renewal (D-331) | **Passed** (Stripe side) | one PaymentIntent of plan plus add-on (`pi_3UpAWPRvdt02m2S21hdvmJBR`, 4400, succeeded); the credit is the plan's 2900 only; Stripe's renewal invoice carries the plan line alone |
+| Version: events on `2026-02-25.clover` | **Not run** | events read with `GET /v1/events` come in the sandbox account's own version (`2026-11-18.endive`); a webhook destination pinned to `2026-02-25.clover` could not deliver to the build session. Our requests carried the pinned version and Stripe accepted every body except the three failures above |
+| Webhooks: forged or stale signatures, duplicates, out of order | **Not run on the sandbox** | covered by `billing-webhook`'s own tests (unit) |
+
+**What must change before the go-live** (each needs its fix and a new sandbox run; the failing tests are in
+`web/supabase/functions/_shared/stripe_sandbox_findings_test.ts`):
+1. `zella_stripe_after_renewal_schedule`: replace `iterations: 1` with `duration: {interval: <the new Price's interval>,
+   interval_count: 1}`, and give the new phase `billing_cycle_anchor: phase_start`.
+2. `zella_stripe_after_renewal_price` (D-330): `proration_date` can't go with `billing_cycle_anchor: now`. Either drop
+   `proration_date` and price the upgrade from Stripe's own figure (an invoice preview, seconds, not whole days), or
+   change the owner's rule; this needs the owner's decision because the screen's total would change.
+3. Stripe customers need an email before Auto pay can be turned off, unless a browser run proves Checkout saves it.
+
 **The sign-up card hold (D-340, `sql/zella_signup_hold.sql`, built, not applied)** needs its own sandbox proofs before any live sign-up: a session in payment mode with a manual capture is held (`payment_intent.amount_capturable_updated`, `latest_charge.payment_method_details.card.capture_before`); the capture sends `payment_intent.succeeded`; the subscription made with `billing_cycle_anchor` one period ahead and `proration_behavior` none makes no invoice now; a cancel sends `payment_intent.canceled`; Stripe sends no receipt email with customer emails off.
 
 **None of these flows or tests exist yet**; they are built in step 4, which needs the owner's approval. Each flow
