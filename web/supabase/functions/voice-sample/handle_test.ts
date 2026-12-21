@@ -310,3 +310,32 @@ Deno.test("Write your own needs voice_samples_live, even for a line made before"
     assertEquals(calls.some((c) => c.url.includes("/storage/")), false);
   })();
 });
+Deno.test("Write your own: a refused request never uses up the custom previews (CodeAnt #918)", async () => {
+  const customKeys = (calls: Call[]) => calls.filter((c) => c.url.endsWith("zella_rate_limit")).map((c) => JSON.parse(c.body).p_key).filter((k: string) => k.startsWith("voice-sample:custom:"));
+  // a voice that isn't Cartesia, a voice not on the list, voice_samples_live off, no provider key: none counts
+  await mock({ ...MEMBER }, async (calls) => {
+    Deno.env.set("CARTESIA_API_KEY", "ck");
+    assertEquals((await (await call({ voice_id: "burt", line: "custom", text: "Hello there" })).json()).state, "not_available");
+    assertEquals(customKeys(calls), []);
+  })();
+  await mock({ ...MEMBER }, async (calls) => {
+    Deno.env.set("CARTESIA_API_KEY", "ck");
+    assertEquals((await call({ voice_id: "9f000000-0000-4000-8000-000000000000", line: "custom", text: "Hello there" })).status, 400);
+    assertEquals(customKeys(calls), []);
+  })();
+  await mock({ ...MEMBER, settings: { voice_cartesia_model: "cm", voice_samples_live: false } }, async (calls) => {
+    Deno.env.set("CARTESIA_API_KEY", "ck");
+    assertEquals((await (await call({ voice_id: KATIE, line: "custom", text: "Hello there" })).json()).state, "not_available");
+    assertEquals(customKeys(calls), []);
+  })();
+  await mock({ ...MEMBER }, async (calls) => {
+    assertEquals((await (await call({ voice_id: KATIE, line: "custom", text: "Hello there" })).json()).state, "not_available");
+    assertEquals(customKeys(calls), []);
+  })();
+  // a request that passes every check counts once each for the minute and the day
+  await mock({ ...MEMBER }, async (calls) => {
+    Deno.env.set("CARTESIA_API_KEY", "ck");
+    assertEquals((await (await call({ voice_id: KATIE, line: "custom", text: "Hello there" })).json()).ok, true);
+    assertEquals(customKeys(calls), ["voice-sample:custom:60:u1", "voice-sample:custom:86400:u1"]);
+  })();
+});

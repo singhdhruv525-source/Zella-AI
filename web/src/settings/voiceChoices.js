@@ -133,3 +133,13 @@ export function cardLook(distance) {
   const d = Math.min(1, Math.abs(Number(distance) || 0));
   return { scale: +(1 - 0.16 * d).toFixed(4), opacity: +(1 - 0.5 * d).toFixed(4), glow: +(1 - d).toFixed(4) };
 }
+
+// The voice-sample function's request: the voice, a preview line ("answer" when left out, or "custom" with the person's
+// text) and the business whose name is spoken
+export function sampleRequest(voiceId, options = {}) {
+  const body = { voice_id: voiceId };
+  if (options.line) body.line = options.line;
+  if (options.line === "custom") body.text = options.text ?? "";
+  if (options.businessId) body.business_id = options.businessId;
+  return body;
+}

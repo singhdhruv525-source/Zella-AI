@@ -59,11 +59,18 @@ V=$(q "select (public.zella_assistant_config('$B') #> '{assistant,voice}')::text
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies twice" || bad "second apply"
 [ "$(err "update public.platform_settings set value = '\"11labs\"' where key = 'voice_tts_provider'")" = CARTESIA_ONLY ] && ok "the provider can't go back to ElevenLabs" || bad "provider guard"
 [ "$(err "update public.platform_settings set value = value || '[{\"id\": \"burt\", \"name\": \"Burt\"}]'::jsonb where key = 'voice_tts_choices'")" = CARTESIA_ONLY ] && ok "an ElevenLabs voice can't join the approved list" || bad "list guard"
+[ "$(err "update public.platform_settings set value = '[]'::jsonb where key = 'voice_tts_choices'")" = CARTESIA_ONLY ] && ok "the approved list can't be emptied" || bad "empty list accepted"
+[ "$(err "update public.platform_settings set value = (select jsonb_agg(c) from jsonb_array_elements(value) c where c ->> 'id' <> '$KATIE') where key = 'voice_tts_choices'")" = CARTESIA_ONLY ] && ok "the list can't drop the default voice (Katie)" || bad "list without the default accepted"
+L0=$(setting voice_tts_choices)
+[ "$(err "update public.platform_settings set value = (select jsonb_agg(c order by n) from jsonb_array_elements(value) with ordinality x(c, n) where c ->> 'name' <> 'Blake') where key = 'voice_tts_choices'")" = "" ] && ok "a voice nobody uses can still leave the list" || bad "valid narrowing refused"
+q "update public.platform_settings set value = '$L0'::jsonb where key = 'voice_tts_choices'" > /dev/null
+[ "$(err "insert into public.business_voice (business_id, voice_id, provider, updated_at) values ('$B', '00000000-0000-4000-8000-000000000000', 'cartesia', now())")" = CARTESIA_ONLY ] && ok "a business voice must be on the approved list" || bad "business voice off the list accepted"
 [ "$(err "update public.platform_settings set value = '\"burt\"' where key = 'voice_tts_voice_id'")" = CARTESIA_ONLY ] && ok "the default can't be a voice that isn't an approved Cartesia voice" || bad "default guard"
 [ "$(err "insert into public.business_voice (business_id, voice_id, provider, updated_at) values ('$B', 'burt', '11labs', now())")" = CARTESIA_ONLY ] && ok "a business voice from ElevenLabs is refused" || bad "business voice trigger"
 [ "$(as "$O" "select public.zella_business_voice_save('$B', 'burt')")" = UNKNOWN_VOICE ] && ok "an owner can't save an ElevenLabs voice" || bad "owner save burt: $(as "$O" "select public.zella_business_voice_save('$B', 'burt')")"
 [ "$(as "$O" "select public.zella_business_voice_save('$B', '228fca29-3a0a-435c-8728-5cb483251068')")" = "" ] && [ "$(q "select provider from public.business_voice where business_id = '$B'")" = cartesia ] \
   && ok "an owner can save a Cartesia voice (Kiefer)" || bad "owner save kiefer: $(as "$O" "select public.zella_business_voice_save('$B', '228fca29-3a0a-435c-8728-5cb483251068')")"
+[ "$(err "update public.platform_settings set value = (select jsonb_agg(c) from jsonb_array_elements(value) c where c ->> 'name' <> 'Kiefer') where key = 'voice_tts_choices'")" = CARTESIA_ONLY ] && ok "the list can't drop a voice a business uses (Kiefer)" || bad "list dropped a used voice"
 q "delete from public.business_voice where business_id = '$B'" > /dev/null
 # rollback
 q "update public.platform_settings set value = 'null' where key = 'voice_tts_voice_id'" > /dev/null

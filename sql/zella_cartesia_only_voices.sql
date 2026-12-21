@@ -7,8 +7,9 @@
 --   2. keeps only the six Cartesia voices in the approved list voice_tts_choices (Katie, Kiefer, Jacqueline, Blake;
 --      Daniela, Pedro for Spanish);
 --   3. the server refuses anything else, with the code CARTESIA_ONLY: a platform voice provider other than Cartesia, an
---      approved list entry that isn't Cartesia, a default voice that isn't on the list, and a business voice
---      (business_voice) from another provider.
+--      approved list entry that isn't Cartesia, an empty list, a list without the default voice or without a voice a
+--      business uses, a default voice that isn't on the list, and a business voice (business_voice) from another
+--      provider or not on the list.
 -- The order matters: the default voice changes while Burt is still on the list, so the M24 notice each owner without a
 -- voice of their own gets (zella_email_must) reads "Burt" to "Katie". With email_live off it is recorded, not sent.
 -- zella_assistant_config (production 6d603e06...) already sends a Cartesia platform voice as Vapi's CartesiaVoice
@@ -81,6 +82,11 @@ declare v_list jsonb;
 begin
   if tg_table_name = 'business_voice' then
     if new.provider is distinct from 'cartesia' then raise exception 'CARTESIA_ONLY: a business voice must be a Cartesia voice'; end if;
+    v_list := (select value from public.platform_settings where key = 'voice_tts_choices');
+    if not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(v_list) = 'array' then v_list else '[]'::jsonb end) c
+                   where c ->> 'id' = new.voice_id and c ->> 'provider' = 'cartesia') then
+      raise exception 'CARTESIA_ONLY: a business voice must be on the approved list';
+    end if;
     return new;
   end if;
   if new.key = 'voice_tts_provider' and new.value is distinct from '"cartesia"'::jsonb then
@@ -88,6 +94,17 @@ begin
   elsif new.key = 'voice_tts_choices' and (jsonb_typeof(new.value) <> 'array'
         or exists (select 1 from jsonb_array_elements(new.value) c where jsonb_typeof(c) <> 'object' or c ->> 'provider' is distinct from 'cartesia')) then
     raise exception 'CARTESIA_ONLY: every approved voice is a Cartesia voice';
+  elsif new.key = 'voice_tts_choices' and jsonb_array_length(new.value) = 0 then
+    raise exception 'CARTESIA_ONLY: the approved list can''t be empty';
+  elsif new.key = 'voice_tts_choices' and exists (
+        select 1 from public.platform_settings d
+        where d.key = 'voice_tts_voice_id' and nullif(nullif(d.value #>> '{}', ''), 'null') is not null
+          and not exists (select 1 from jsonb_array_elements(new.value) c where c ->> 'id' = d.value #>> '{}')) then
+    raise exception 'CARTESIA_ONLY: the default voice must stay on the approved list';
+  elsif new.key = 'voice_tts_choices' and exists (
+        select 1 from public.business_voice b
+        where not exists (select 1 from jsonb_array_elements(new.value) c where c ->> 'id' = b.voice_id)) then
+    raise exception 'CARTESIA_ONLY: a voice a business uses must stay on the approved list';
   elsif new.key = 'voice_tts_voice_id' and nullif(nullif(new.value #>> '{}', ''), 'null') is not null then
     v_list := (select value from public.platform_settings where key = 'voice_tts_choices');
     if not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(v_list) = 'array' then v_list else '[]'::jsonb end) c
@@ -102,7 +119,7 @@ drop trigger if exists zella_voice_cartesia_only on public.platform_settings;
 create trigger zella_voice_cartesia_only before insert or update of value on public.platform_settings for each row
   when (new.key in ('voice_tts_provider', 'voice_tts_choices', 'voice_tts_voice_id')) execute function public.zella_voice_cartesia_only_trg();
 drop trigger if exists zella_voice_cartesia_only on public.business_voice;
-create trigger zella_voice_cartesia_only before insert or update of provider on public.business_voice for each row
+create trigger zella_voice_cartesia_only before insert or update of provider, voice_id on public.business_voice for each row
   execute function public.zella_voice_cartesia_only_trg();
 
 -- after: the values this file promises
@@ -110,7 +127,9 @@ do $$ begin
   if (select value from public.platform_settings where key = 'voice_tts_provider') is distinct from '"cartesia"'::jsonb
      or (select value from public.platform_settings where key = 'voice_tts_voice_id') is distinct from '"f786b574-daa5-4673-aa0c-cbe3e8534c02"'::jsonb
      or exists (select 1 from jsonb_array_elements((select value from public.platform_settings where key = 'voice_tts_choices')) c where c ->> 'provider' is distinct from 'cartesia')
-     or jsonb_array_length((select value from public.platform_settings where key = 'voice_tts_choices')) <> 6 then
+     or jsonb_array_length((select value from public.platform_settings where key = 'voice_tts_choices')) <> 6
+     or not exists (select 1 from jsonb_array_elements((select value from public.platform_settings where key = 'voice_tts_choices')) c
+                    where c ->> 'id' = 'f786b574-daa5-4673-aa0c-cbe3e8534c02') then
     raise exception 'POST_CHECK: the voice settings are not the ones this file wrote';
   end if;
 end $$;

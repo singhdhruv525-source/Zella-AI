@@ -13,3 +13,13 @@
 - Lesson: the isolated test server's default collation is C.UTF-8, so `sql/baseline/restore.sh` refuses its default C
   check; run the SQL suites with `ZPG_COLLATION=icu:und` (production's sort order) here.
 - Spanish default: Daniela (owner, 21 Dec 2026), used once the language follows the caller (D-251).
+
+## CodeAnt on #918 (21 Dec 2026)
+- The Cartesia-only guard also refuses an empty approved list, a list without the default voice, a list that drops a
+  voice a business uses, and a business voice that isn't on the list (`CARTESIA_ONLY`). File md5 now
+  `f8240201bf8d31cbea6ba1cacf98bdf0`; the rollback is unchanged. SQL suite 23/0 (BEFORE=1 7/16; on the previous file
+  15/8).
+- voice-sample counts a person's custom previews only after every check has passed (an approved Cartesia voice,
+  `voice_samples_live` on, the provider key set), so a refused request never uses one up.
+- The voice picker passes the preview line, the custom text and the business to voice-sample (`sampleRequest`);
+  Settings > Voice and Create Business pass their business, so the sample says its name.

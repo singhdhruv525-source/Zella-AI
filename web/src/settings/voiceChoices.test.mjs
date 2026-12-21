@@ -111,3 +111,24 @@ test("the centred card and how its neighbours look", () => {
   assert.deepEqual(cardLook(-3), cardLook(1));
   assert.deepEqual(cardLook(0.5), { scale: 0.92, opacity: 0.75, glow: 0.5 });
 });
+
+// CodeAnt #918: the picker passes the preview options to the voice-sample function
+test("sampleRequest builds the voice-sample body: line, the custom text and the business", async () => {
+  const { sampleRequest } = await import("./voiceChoices.js");
+  const K = "f786b574-daa5-4673-aa0c-cbe3e8534c02", B = "b1000000-0000-0000-0000-000000000001";
+  assert.deepEqual(sampleRequest(K), { voice_id: K });
+  assert.deepEqual(sampleRequest(K, { line: "booking", businessId: B }), { voice_id: K, line: "booking", business_id: B });
+  assert.deepEqual(sampleRequest(K, { line: "custom", text: "Hello there" }), { voice_id: K, line: "custom", text: "Hello there" });
+  assert.deepEqual(sampleRequest(K, { line: "custom" }), { voice_id: K, line: "custom", text: "" });
+  assert.deepEqual(sampleRequest(K, { text: "ignored without the custom line" }), { voice_id: K });
+});
+
+test("VoiceSelect plays with the preview options; Settings > Voice and Create Business pass the business", async () => {
+  const { readFileSync } = await import("node:fs");
+  const select = readFileSync(new URL("./VoiceSelect.jsx", import.meta.url), "utf8");
+  assert.match(select, /loadVoiceSample\(choice\.id, \{ line: sampleLine, text: sampleText, businessId \}\)/);
+  assert.match(select, /export function VoiceSelect\(\{[^}]*sampleLine[^}]*sampleText[^}]*businessId[^}]*\}\)/);
+  assert.match(readFileSync(new URL("./voiceApi.js", import.meta.url), "utf8"), /sampleRequest\(voiceId, options\)/);
+  assert.match(readFileSync(new URL("./VoicePanel.jsx", import.meta.url), "utf8"), /<VoiceSelect[^\n]*\n?[^\n]*businessId=\{businessId\} \/>/);
+  assert.match(readFileSync(new URL("../wizard/ReceptionistStep.jsx", import.meta.url), "utf8"), /<VoiceSelect[^\n]*\n?[^\n]*businessId=\{businessId\} \/>/);
+});

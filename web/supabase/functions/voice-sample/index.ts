@@ -89,13 +89,6 @@ async function route(req: Request): Promise<Response> {
     [`voice-sample:voice:${user.id}:${voiceId}`, VOICE_LIMIT.max, VOICE_LIMIT.seconds]]);
   if (limited === "limited") return json({ ok: false, error: "rate_limited", message: TOO_MANY_ATTEMPTS }, 429);
   if (limited === "unavailable") return tryAgain();
-  if (custom !== null) {
-    for (const [limit, words] of [[CUSTOM_MINUTE, "minute_limit"], [CUSTOM_DAY, "day_limit"]] as const) {
-      const r = await checkLimits(base, server, [[`voice-sample:custom:${limit.seconds}:${user.id}`, limit.max, limit.seconds]]);
-      if (r === "limited") return json({ ok: false, error: "rate_limited", message: CUSTOM_WORDS[words] }, 429);
-      if (r === "unavailable") return tryAgain();
-    }
-  }
 
   // only a voice on the approved list
   const choicesRes = await rpc("zella_voice_choices", {}, asServer);
@@ -126,8 +119,16 @@ async function route(req: Request): Promise<Response> {
     if (!r.ok) throw new Error("setting");
     return await r.json().catch(() => null);
   };
-  // a line the person wrote needs the owner's switch even when it was made before
-  if (custom !== null && (await raw("voice_samples_live")) !== true) return notAvailable();
+  // a line the person wrote needs the owner's switch even when it was made before, and counts against the person's custom
+  // previews only once every check has passed (a refused request never uses one up)
+  if (custom !== null) {
+    if ((await raw("voice_samples_live")) !== true || !Deno.env.get(KEY_ENV[provider])) return notAvailable();
+    for (const [limit, words] of [[CUSTOM_MINUTE, "minute_limit"], [CUSTOM_DAY, "day_limit"]] as const) {
+      const r = await checkLimits(base, server, [[`voice-sample:custom:${limit.seconds}:${user.id}`, limit.max, limit.seconds]]);
+      if (r === "limited") return json({ ok: false, error: "rate_limited", message: CUSTOM_WORDS[words] }, 429);
+      if (r === "unavailable") return tryAgain();
+    }
+  }
   const cached = await sign();
   if (cached === null) return tryAgain();
   if (cached !== "missing") return json({ ok: true, url: cached, expires_in: LINK_SECONDS }, 200);

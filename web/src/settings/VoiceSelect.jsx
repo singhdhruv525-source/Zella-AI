@@ -71,7 +71,9 @@ function CardBody({ item, defaultName, checked, note }) {
   );
 }
 
-export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy }) {
+// sampleLine / sampleText: the preview line the play buttons say ("answer" when left out, or "custom" with the text);
+// businessId: the business whose name the line speaks
+export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, sampleLine, sampleText, businessId }) {
   const current = value ?? "";
   const [provider, setProvider] = useState("all");
   const providers = useMemo(() => providersPresent(choices), [choices]);
@@ -209,7 +211,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
     dispatch({ type: "press", voiceId: key });
     if (wasMine) return;
     let data = null, error = null;
-    try { ({ data, error } = await loadVoiceSample(choice.id)); } catch (e) { error = e; }
+    try { ({ data, error } = await loadVoiceSample(choice.id, { line: sampleLine, text: sampleText, businessId })); } catch (e) { error = e; }
     if (mine !== token.current) return;   // pressed again, or another card, meanwhile
     const action = answerToAction(key, data, error);
     if (action.type === "failed") { dispatch(action); return; }

@@ -47,7 +47,7 @@ function Editor({ businessId, data }) {
       <div className="zs tw:flex tw:min-w-0 tw:flex-col tw:gap-2">
         <span id={labelId} className="tw:text-sm tw:font-medium tw:text-foreground">Voice</span>
         <VoiceSelect value={form.values.voice} disabled={!data.can_edit} onChange={form.set("voice")} choices={choices} defaultName={defaultName}
-          defaultId={data.default_voice_id} labelledBy={labelId} />
+          defaultId={data.default_voice_id} labelledBy={labelId} businessId={businessId} />
         <span className="tw:text-sm tw:text-muted-foreground">{chosen ? voiceLabel(chosen) : form.values.voice ? "The saved voice isn't offered any more. Choose one to replace it."
           : data.unfit_voice_id && !form.values.voice ? `The saved voice doesn't speak this business's languages, so calls use Zella Voice's default${defaultName ? `, ${defaultName}` : ""}. Choose one to replace it.` : defaultName ? `Zella Voice's default is ${defaultName}.` : "Zella Voice's default voice isn't chosen yet."}</span>
       </div>
