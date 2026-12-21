@@ -1757,11 +1757,14 @@ Total today = plan + setup fee + add-ons, from the server.
 - **Notifications:** email address and in-app notices for new calls, bookings and messages; texts to the owner later.
 - **One test call (2 minutes):** the owner calls the receptionist from their own phone. It runs only after payment,
   at most 2 minutes and 3 a day, using a temporary test line or a web call. It needs `setup_test_calls_live`.
-- **Submit for approval:** enabled when ID, phone choice and notifications are done; the test call is recommended.
+- **Submit for approval:** enabled when ID, phone choice and notifications are done; the test call is recommended,
+  not required (owner, 21 Dec 2026), and the reviewer sees whether it was made.
 
 **10. Waiting and Welcome.**
-- Waiting screen: "We're reviewing your business. Most reviews finish within one business day." The owner can still
-  edit receptionist settings.
+- Waiting screen: "We're reviewing your business. This usually takes 5 to 10 minutes." (owner, 21 Dec 2026). The
+  owner can still edit receptionist settings. To keep that promise, a new sign-up alerts the Zella Voice owners at once
+  (in-app and email), and the queue shows how long each sign-up has waited. Outside review hours the screen says when
+  the review will happen instead of promising minutes (wording for the owner to approve).
 - Ask for changes: the owner sees what to fix, fixes it, and submits again.
 - Approved: the number is bought, the assistant is created, test calls run on the real line, then Welcome with
   "Finish setting up" cards (texting registration, integrations, common questions) and Open my CRM.
@@ -1952,14 +1955,14 @@ While `email_live` is off, emails are recorded but not sent, and the screens nev
 Nothing goes to production without the owner's approval of each deploy and each switch.
 
 
-#### 10.21.14 Open decisions for the owner
+#### 10.21.14 Decisions (owner, 21 Dec 2026) and what is still open
 
-1. **Review time promise:** "within one business day", or another wording.
-2. **Test call:** required before Submit, or only recommended.
-3. **Abandoned drafts:** remove unpaid drafts after 30 days?
-4. **Reminder emails** for unfinished sign-ups: day 1 and day 3?
-5. **Owner sign-in security:** offer an authenticator code as optional, or require it after go-live?
-6. **Keep my number:** forwarding only at sign-up, with moving the number (porting) later?
+1. **Review time:** the waiting screen says "This usually takes 5 to 10 minutes". New sign-ups alert the owners at
+   once. Still open: the wording outside review hours.
+2. **Test call:** recommended, not required, before Submit.
+3. **Unpaid drafts:** reminders on day 1 and day 3, then removed after 30 days with no activity.
+4. **Keep my number:** forwarding at sign-up; moving the number (porting) later from the CRM.
+5. **Still open:** owner sign-in security, whether an authenticator code stays optional or becomes required after go-live.
 
 ## 11. Inbound calls and the AI receptionist
 
