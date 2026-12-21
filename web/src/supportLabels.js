@@ -5,8 +5,14 @@ export const PRIORITIES = [["low", "Low"], ["normal", "Normal"], ["high", "High"
 export const STATUS_TONE = { open: "warning", in_progress: "info", resolved: "success", closed: "neutral" };
 export const PRIORITY_TONE = { low: "neutral", normal: "neutral", high: "warning", urgent: "danger" };
 export const label = (pairs, key) => pairs.find(([k]) => k === key)?.[1] ?? key;
-// categories are stored as typed ("technical", "billing"); show them with a capital ("Technical", "Billing")
+// Categories are a fixed list (owner, 20 Dec 2026): the stable key is stored (the database checks it,
+// sql/zella_support_ticket_categories.sql, and so does the edge function) and these words are shown.
+export const CATEGORIES = [["calls", "Calls"], ["texts_email", "Texts and email"], ["calendar", "Calendar and bookings"], ["billing", "Billing"],
+  ["setup", "Setup"], ["account", "Account and access"], ["other", "Other"]];
+// a listed key shows its words; an older ticket's free typed category shows as typed, with a capital, never as a key
 export const categoryText = (c) => {
+  const listed = CATEGORIES.find(([k]) => k === c);
+  if (listed) return listed[1];
   const t = String(c ?? "").replace(/_/g, " ").trim();
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 };
