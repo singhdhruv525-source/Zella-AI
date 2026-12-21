@@ -15,12 +15,12 @@ It reads the catalog only, never rows.
 
 | What | Count |
 |---|---|
-| Tables (schema `public`) | 315 |
-| Tables with row security on | 315 of 315 |
-| Row security policies | 514 |
-| Columns | 3470 |
+| Tables (schema `public`) | 398 |
+| Tables with row security on | 398 of 398 |
+| Row security policies | 529 |
+| Columns | 4468 |
 | Views | 3 |
-| Functions | 1979 (1780 security definer, 17 callable by `anon`) |
+| Functions | 2002 (1803 security definer, 17 callable by `anon`) |
 
 Rules every table follows:
 
@@ -70,13 +70,14 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Calls and the AI receptionist](#calls-and-the-ai-receptionist): `released_phone_numbers`, `released_phone_ids`, `ai_call_verification_failures`, `concurrent_call_limit_reasons`, `calls`, `call_costs`, `call_messages`, `call_insights`, `callbacks`, `callback_attempts`, `ai_agents`, `ai_agent_configs`, `agent_config_versions`, `assistant_deliveries`, `ai_tool_calls`, `ai_answer_reports`, `ai_response_samples`, `ai_eval_cases`, `ai_eval_runs`, `vapi_request_receipts`, `vapi_refusals`, `on_call_settings`, `on_call_shifts`, `on_call_reminders_sent`, `store_lookup_guards`, `business_message_only`, `ai_model_choices`, `ai_model_eval_runs`, `business_ai_models`, `ai_model_change_requests`, `ai_change_rollouts`, `call_samples`, `emergency_ack_alerts`, `setup_test_calls`
 - [Knowledge](#knowledge): `knowledge_items`, `knowledge_versions`, `knowledge_gaps`
 - [Scheduling](#scheduling): `appointments`, `appointment_confirmation_codes`, `appointment_reminders`, `appointment_reschedule_links`, `blocked_times`, `resources`, `resource_needs`, `recurring_plans`, `recurring_visits`, `job_dispatch`, `waitlist_entries`, `waitlist_offer_links`, `calendar_connections`, `business_email_senders`, `business_email_mailbox_links`, `business_email_domain_removals`, `calendar_sync_queue`, `restaurant_tables`, `table_combinations`, `table_states`, `table_blocks`, `table_events`
-- [Messages and conversations](#messages-and-conversations): `texting_registrations`, `texting_registration_details`, `irs_ein_prefixes`, `business_messaging_profiles`, `sms_range_counters`, `sms_range_holds`, `business_texting_pauses`, `business_document_links`, `business_documents`, `business_purge_notices`, `conversations`, `conversation_messages`, `conversation_notes`, `message_templates`, `message_drafts`, `inbound_sms_routes`, `sms_messages`, `zella_sms_stop_line_days`, `email_messages`, `platform_emails`, `email_events`, `email_unsubscribe_tokens`, `followup_tasks`, `automation_channel_reviews`, `meta_connections`, `meta_contacts`, `meta_events`, `meta_outbox`, `meta_templates`, `social_flows`, `live_notices`
+- [Messages and conversations](#messages-and-conversations): `texting_registrations`, `business_ai_texting`, `ai_text_replies`, `texting_registration_details`, `irs_ein_prefixes`, `business_messaging_profiles`, `sms_range_counters`, `sms_range_holds`, `business_texting_pauses`, `business_document_links`, `business_documents`, `business_purge_notices`, `conversations`, `conversation_messages`, `conversation_notes`, `message_templates`, `message_drafts`, `inbound_sms_routes`, `sms_messages`, `zella_sms_stop_line_days`, `email_messages`, `platform_emails`, `email_events`, `email_unsubscribe_tokens`, `followup_tasks`, `automation_channel_reviews`, `meta_connections`, `meta_contacts`, `meta_events`, `meta_outbox`, `meta_templates`, `social_flows`, `live_notices`
 - [Spam and abuse](#spam-and-abuse): `spam_settings`, `spam_incidents`, `spam_incident_events`, `spam_list_entries`
 - [Automations and background work](#automations-and-background-work): `automations`, `automation_runs`, `automation_events`, `automation_dead_letters`, `workflow_executions`, `n8n_dispatch_state`, `scheduled_job_intents`, `integrations`, `integration_secrets`, `provider_health`, `provider_bills`, `provider_budgets`
 - [Locations (sql/zella_location*.sql)](#locations-sqlzella_locationsql): `locations`, `location_settings`, `member_locations`, `staff_locations`, `resource_reservations`, `business_book_anyway`, `book_anyway_uses`, `location_requests`, `location_number_holds`, `location_extra_periods`, `location_go_live_checks`, `location_test_calls`, `location_number_choices`, `location_close_moves`
 - [Offers, reviews and growth](#offers-reviews-and-growth): `offers`, `offer_rules`, `offer_redemptions`, `offer_events`, `offer_job_runs`, `cross_sell_rules`, `review_sources`, `reviews`
 - [Billing and usage](#billing-and-usage): `billing_extra_lines`, `billing_next_bill_previews`, `payment_stop_notices`, `payment_stop_events`, `plans`, `business_plans`, `billing_pack_catalog`, `pricing_catalog_versions`, `pricing_plans`, `pricing_plan_limits`, `pricing_addons`, `pricing_addon_plans`, `pricing_overage`, `pricing_automation_packs`, `pricing_automation_pack_plans`, `pricing_automations`, `business_plan_discounts`, `business_plan_discount_receipts`, `billing_discount_policy`, `discount_approvals`, `custom_plan_requests`, `business_addons`, `business_addon_requests`, `business_addon_notices`, `price_change_notices`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `payment_stop_tables`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_owner_requests`, `billing_payment_consents`, `billing_checkout_addons`, `billing_checkout_holds`, `auto_reload_cap_overrides`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `plan_change_verifications`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
 - [Notifications, reports and support](#notifications-reports-and-support): `notifications`, `notification_preferences`, `staff_notifications`, `admin_alert_prefs`, `platform_alerts`, `platform_alert_rules`, `platform_incidents`, `platform_incident_updates`, `business_report_schedules`, `business_report_runs`, `support_tickets`, `support_ticket_notes`, `business_staff_notes`, `business_recording_policies`, `data_retention_policies`, `retention_removed_files`, `retention_purge_runs`, `business_deletion_requests`, `provider_deletions`, `business_assistants`, `business_assistant_events`, `assistant_sync_wakes`, `call_recording_optouts`, `legal_holds`, `number_orders`, `number_moves`, `support_ticket_messages`
+- [Not yet described](#not-yet-described): `audit_logs_default`, `audit_logs_pre_partition`, `audit_logs_y2026m12`, `audit_logs_y2027m01`, `audit_logs_y2027m02`, `audit_logs_y2027m03`, `audit_logs_y2027m04`, `audit_logs_y2027m05`, `audit_logs_y2027m06`, `audit_logs_y2027m07`, `audit_logs_y2027m08`, `audit_logs_y2027m09`, `audit_logs_y2027m10`, `audit_logs_y2027m11`, `audit_logs_y2027m12`, `audit_logs_y2028m01`, `audit_logs_y2028m02`, `audit_logs_y2028m03`, `audit_logs_y2028m04`, `audit_logs_y2028m05`, `audit_logs_y2028m06`, `audit_logs_y2028m07`, `audit_logs_y2028m08`, `audit_logs_y2028m09`, `audit_logs_y2028m10`, `audit_logs_y2028m11`, `audit_logs_y2028m12`, `automation_runs_default`, `automation_runs_pre_partition`, `automation_runs_y2026m12`, `automation_runs_y2027m01`, `automation_runs_y2027m02`, `automation_runs_y2027m03`, `automation_runs_y2027m04`, `automation_runs_y2027m05`, `automation_runs_y2027m06`, `automation_runs_y2027m07`, `automation_runs_y2027m08`, `automation_runs_y2027m09`, `automation_runs_y2027m10`, `automation_runs_y2027m11`, `automation_runs_y2027m12`, `automation_runs_y2028m01`, `automation_runs_y2028m02`, `automation_runs_y2028m03`, `automation_runs_y2028m04`, `automation_runs_y2028m05`, `automation_runs_y2028m06`, `automation_runs_y2028m07`, `automation_runs_y2028m08`, `automation_runs_y2028m09`, `automation_runs_y2028m10`, `automation_runs_y2028m11`, `automation_runs_y2028m12`, `notifications_default`, `notifications_pre_partition`, `notifications_y2026m12`, `notifications_y2027m01`, `notifications_y2027m02`, `notifications_y2027m03`, `notifications_y2027m04`, `notifications_y2027m05`, `notifications_y2027m06`, `notifications_y2027m07`, `notifications_y2027m08`, `notifications_y2027m09`, `notifications_y2027m10`, `notifications_y2027m11`, `notifications_y2027m12`, `notifications_y2028m01`, `notifications_y2028m02`, `notifications_y2028m03`, `notifications_y2028m04`, `notifications_y2028m05`, `notifications_y2028m06`, `notifications_y2028m07`, `notifications_y2028m08`, `notifications_y2028m09`, `notifications_y2028m10`, `notifications_y2028m11`, `notifications_y2028m12`
 - [Functions](#functions)
 
 ## Tenancy, people and access
@@ -535,10 +536,11 @@ Append-only record of every privileged action. Only the server can write it.
 | `user_agent` | text |  |  |
 | `created_at` | timestamp with time zone | yes | now() |
 
-- Primary key: `id`.
+- Primary key: `id, created_at`.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; policies: business members can view audit logs (select), zella_audit_billing_roles (select), zella_audit_hide_plan_saves (select), zella_mfa_required (all).
+- Triggers: `zella_partition_id_guard`.
 
 ### `rollback_approvals`
 
@@ -3851,6 +3853,60 @@ A business's texting registration (10DLC), a record only; no row means not start
 - Row security: on; policies: texting_registrations_member_read (select), zella_mfa_required (all).
 - Triggers: `zella_email_texting_registration`, `zella_payment_stop_guard`, `zella_texting_rejection_seq`.
 
+### `business_ai_texting`
+
+A business's two way AI texting settings (D-313, D-314): its switch, bookings by text, the most AI replies an hour per conversation; server written.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `business_id` | uuid | yes |  |
+| `enabled` | boolean | yes | false |
+| `bookings_by_text` | boolean | yes | true |
+| `updated_by` | uuid |  |  |
+| `updated_at` | timestamp with time zone | yes | now() |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `business_id`.
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; policies: business_ai_texting_read (select), zella_mfa_required (all).
+
+### `ai_text_replies`
+
+The two way AI texting work queue (D-314): one item per inbound customer text, its own queue apart from bulk texting, with what the AI did; server only.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `conversation_id` | uuid | yes |  |
+| `inbound_sms_id` | uuid | yes |  |
+| `customer_id` | uuid |  |  |
+| `status` | text | yes | 'pending' |
+| `reason` | text |  |  |
+| `handover_note` | text |  |  |
+| `attempts` | integer | yes | 0 |
+| `max_attempts` | integer | yes | 3 |
+| `due_at` | timestamp with time zone | yes | now() |
+| `claim_token` | uuid |  |  |
+| `claimed_at` | timestamp with time zone |  |  |
+| `claim_expires_at` | timestamp with time zone |  |  |
+| `tool_log` | jsonb | yes | '[]' |
+| `reply_sms_id` | uuid |  |  |
+| `finished_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `updated_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id`.
+- Unique: `(business_id, id)`.
+- Unique: `(inbound_sms_id)`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `business_id, conversation_id` → `public.conversations` (on delete cascade).
+- `business_id, customer_id` → `public.customers` (on delete no action).
+- `business_id, inbound_sms_id` → `public.sms_messages` (on delete cascade).
+- `business_id, reply_sms_id` → `public.sms_messages` (on delete no action).
+- Row security: on; policies: ai_text_replies_read (select), zella_mfa_required (all).
+- Triggers: `zella_kick_ai_text_replies`.
+
 ### `texting_registration_details`
 
 Create Business step 3's texting registration details (business type, tax ID with who confirmed it as the business's EIN, uses, opt-in and sample text) and the second Zella Voice owner's decision to submit them (sql/zella_texting_details.sql; server only).
@@ -4199,7 +4255,7 @@ Every text prepared, sent, skipped or received, with status.
 - `customer_id` → `public.customers` (on delete set null).
 - `business_id, customer_id` → `public.customers` (on delete no action).
 - Row security: on; policies: business members can create sms (insert), business members can view sms (select), zella_mfa_required (all).
-- Triggers: `zella_billing_sms_trg`, `zella_dispatch_destination`, `zella_erased_customer_link_guard`, `zella_payment_stop_guard`, `zella_plan_code_sms`, `zella_sms_stop_line_release`, `zella_spam_sms`, `zella_texting_pause_guard`, `zz_tenant_links`.
+- Triggers: `zella_ai_text_enqueue`, `zella_billing_sms_trg`, `zella_dispatch_destination`, `zella_erased_customer_link_guard`, `zella_payment_stop_guard`, `zella_plan_code_sms`, `zella_sms_stop_line_release`, `zella_spam_sms`, `zella_texting_pause_guard`, `zz_tenant_links`.
 
 ### `zella_sms_stop_line_days`
 
@@ -4361,7 +4417,7 @@ Follow-ups due (no-show, thank-you, quote, reactivation, callback fallback).
 - `customer_id` → `public.customers` (on delete cascade).
 - `business_id, customer_id` → `public.customers` (on delete no action).
 - Row security: on; policies: followup_tasks_member_select (select), zella_mfa_required (all).
-- Triggers: `zella_erased_customer_link_guard`, `zella_followup_envelope_guard`, `zella_kick_dispatch`, `zella_message_policy`, `zella_payment_stop_guard`, `zella_spam_reply_guard`, `zz_tenant_links`.
+- Triggers: `zella_ai_text_keyword`, `zella_erased_customer_link_guard`, `zella_followup_envelope_guard`, `zella_kick_dispatch`, `zella_message_policy`, `zella_payment_stop_guard`, `zella_spam_reply_guard`, `zz_tenant_links`.
 
 ### `automation_channel_reviews`
 
@@ -4716,7 +4772,7 @@ A business's automations and whether each is on.
 - `business_id` → `public.businesses` (on delete cascade).
 - `created_by` → `public.profiles` (on delete set null).
 - Row security: on; policies: authorized managers can create automations (insert), authorized managers can delete automations (delete), authorized managers can update automations (update), business members can view automations (select), zella_mfa_required (all), zella_module_automations_delete (delete), zella_module_automations_insert (insert), zella_module_automations_read (select), zella_module_automations_update (update).
-- Triggers: `zella_audit_privileged_trg`, `zella_automation_attempts_cap`, `zella_automation_bulk_mark`, `zella_automations_admin_pause_guard_trg`, `zella_business_id_parent_trg`, `zella_channel_review_trg`, `zella_payment_stop_guard`, `zella_reminder_hours_check`, `zella_reminder_settings_trg`.
+- Triggers: `zella_audit_privileged_trg`, `zella_automation_attempts_cap`, `zella_automation_bulk_mark`, `zella_automation_plan_trg`, `zella_automations_admin_pause_guard_trg`, `zella_business_id_parent_trg`, `zella_channel_review_trg`, `zella_payment_stop_guard`, `zella_reminder_hours_check`, `zella_reminder_settings_trg`.
 
 ### `automation_runs`
 
@@ -4740,12 +4796,12 @@ Each run of an automation.
 | `attempt_count` | integer | yes | 0 |
 | `last_action_status` | text |  |  |
 
-- Primary key: `id`.
+- Primary key: `id, created_at`.
 - `automation_id` → `public.automations` (on delete cascade).
 - `automation_id, business_id` → `public.automations` (on delete no action).
 - `business_id` → `public.businesses` (on delete cascade).
 - Row security: on; policies: business members can view automation runs (select), zella_mfa_required (all).
-- Triggers: `zz_tenant_links`.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
 
 ### `automation_events`
 
@@ -5678,6 +5734,7 @@ Each business's own plan, versioned: tier label, price, setup fee, allowances, l
 | `created_at` | timestamp with time zone | yes | now() |
 | `catalog_version` | text |  |  |
 | `request_hash` | text |  |  |
+| `ai_texting` | boolean | yes | false |
 
 - Primary key: `id`.
 - Unique: `(business_id, idempotency_key)`.
@@ -5685,7 +5742,7 @@ Each business's own plan, versioned: tier label, price, setup fee, allowances, l
 - `business_id` → `public.businesses` (on delete cascade).
 - `catalog_version` → `public.pricing_catalog_versions` (on delete no action).
 - Row security: on; policies: zella_mfa_required (all).
-- Triggers: `zella_billing_email_plan`, `zella_business_addons_on_plan`, `zella_business_plans_immutable`, `zella_location_plan_guard`.
+- Triggers: `zella_billing_email_plan`, `zella_business_addons_on_plan`, `zella_business_plans_ai_texting`, `zella_business_plans_immutable`, `zella_location_plan_guard`.
 
 ### `billing_pack_catalog`
 
@@ -6960,10 +7017,11 @@ In-app notifications for business members.
 | `metadata` | jsonb | yes | '{}' |
 | `created_at` | timestamp with time zone | yes | now() |
 
-- Primary key: `id`.
+- Primary key: `id, created_at`.
 - `business_id` → `public.businesses` (on delete cascade).
 - `user_id` → `auth.users` (on delete cascade).
 - Row security: on; policies: business members can create notifications (insert), users can delete their notifications (delete), users can update their notifications (update), users can view their notifications (select), zella_mfa_required (all).
+- Triggers: `zella_partition_id_guard`.
 
 ### `notification_preferences`
 
@@ -7577,6 +7635,2060 @@ The conversation on a support ticket that the business sees: Zella Voice replies
 - `ticket_id, business_id` → `public.support_tickets` (on delete no action).
 - Row security: on; policies: business members read their ticket messages (select), zella_mfa_required (all).
 
+## Not yet described
+
+Add a purpose for each in `docs/generators/backend_schema.py`.
+
+### `audit_logs_default`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_pre_partition`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; policies: business members can view audit logs (select), zella_audit_billing_roles (select), zella_audit_hide_plan_saves (select), zella_mfa_required (all).
+
+### `audit_logs_y2026m12`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m01`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m02`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m03`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m04`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m05`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m06`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m07`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m08`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m09`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m10`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m11`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2027m12`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m01`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m02`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m03`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m04`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m05`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m06`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m07`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m08`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m09`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m10`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m11`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `audit_logs_y2028m12`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid |  |  |
+| `user_id` | uuid |  |  |
+| `action` | text | yes |  |
+| `entity_type` | text |  |  |
+| `entity_id` | uuid |  |  |
+| `old_data` | jsonb |  |  |
+| `new_data` | jsonb |  |  |
+| `ip_address` | inet |  |  |
+| `user_agent` | text |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete set null).
+- `user_id` → `auth.users` (on delete set null).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `automation_runs_default`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_pre_partition`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; policies: business members can view automation runs (select), zella_mfa_required (all).
+- Triggers: `zz_tenant_links`.
+
+### `automation_runs_y2026m12`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m01`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m02`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m03`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m04`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m05`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m06`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m07`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m08`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m09`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m10`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m11`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2027m12`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m01`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m02`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m03`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m04`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m05`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m06`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m07`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m08`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m09`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m10`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m11`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `automation_runs_y2028m12`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `automation_id` | uuid | yes |  |
+| `business_id` | uuid | yes |  |
+| `status` | text | yes | 'running' |
+| `trigger_data` | jsonb | yes | '{}' |
+| `execution_log` | jsonb | yes | '[]' |
+| `error_message` | text |  |  |
+| `started_at` | timestamp with time zone | yes | now() |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+| `customer_id` | uuid |  |  |
+| `current_action_index` | integer | yes | 0 |
+| `next_run_at` | timestamp with time zone |  |  |
+| `attempt_count` | integer | yes | 0 |
+| `last_action_status` | text |  |  |
+
+- Primary key: `id, created_at`.
+- `automation_id` → `public.automations` (on delete cascade).
+- `automation_id, business_id` → `public.automations` (on delete no action).
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`, `zz_tenant_links`.
+
+### `notifications_default`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_pre_partition`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; policies: business members can create notifications (insert), users can delete their notifications (delete), users can update their notifications (update), users can view their notifications (select), zella_mfa_required (all).
+
+### `notifications_y2026m12`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m01`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m02`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m03`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m04`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m05`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m06`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m07`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m08`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m09`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m10`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m11`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2027m12`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m01`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m02`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m03`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m04`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m05`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m06`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m07`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m08`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m09`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m10`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m11`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
+### `notifications_y2028m12`
+
+No description yet.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `user_id` | uuid |  |  |
+| `type` | text | yes |  |
+| `title` | text | yes |  |
+| `message` | text |  |  |
+| `is_read` | boolean | yes | false |
+| `action_url` | text |  |  |
+| `metadata` | jsonb | yes | '{}' |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id, created_at`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `user_id` → `auth.users` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_partition_id_guard`.
+
 ## Functions
 
 Most rules live here. `SD` = security definer (runs with the owner's rights, so it must check the caller
@@ -7816,7 +9928,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_agent_config_current(p_agent_id uuid)` | jsonb | yes | signed in |
 | `zella_agent_routing_guard()` | trigger | yes | server only |
 
-### `zella_ai_*` (25)
+### `zella_ai_*` (36)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -7842,6 +9954,17 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_ai_rollouts(p_actor uuid)` | jsonb | yes | server only |
 | `zella_ai_rollouts_tick()` | integer | yes | server only |
 | `zella_ai_save_record(p_business_id uuid, p_type_key text, p_customer_id uuid, p_title text, p_data jsonb, p_follow_up_title text, p_follow_up_at timestamp with time zone)` | jsonb | yes | server only |
+| `zella_ai_text_answers(p_business_id uuid, p_customer_id uuid)` | boolean | yes | server only |
+| `zella_ai_text_claim(p_limit integer)` | jsonb | yes | server only |
+| `zella_ai_text_decide(p_item_id uuid)` | jsonb | yes | server only |
+| `zella_ai_text_enqueue_trg()` | trigger | yes | server only |
+| `zella_ai_text_handover(p_item_id uuid, p_reason text, p_note text)` | void | yes | server only |
+| `zella_ai_text_keyword_trg()` | trigger | yes | server only |
+| `zella_ai_text_queue_check()` | integer | yes | server only |
+| `zella_ai_text_report(p_item_id uuid, p_claim_token uuid, p_outcome jsonb)` | jsonb | yes | server only |
+| `zella_ai_text_tool(p_item_id uuid, p_claim_token uuid, p_tool text, p_action text, p_args jsonb)` | jsonb | yes | server only |
+| `zella_ai_texting_offer(p_business_id uuid)` | jsonb | yes | server only |
+| `zella_ai_texting_state(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_ai_tool(p_provider_call_id text, p_business_id uuid, p_tool text, p_args jsonb, p_idempotency_key text)` | jsonb | yes | server only |
 | `zella_ai_tool_log(p_business_id uuid, p_limit integer)` | jsonb | yes | signed in |
 | `zella_ai_voice(p_provider_call_id text, p_business_id uuid, p_action text, p_args jsonb)` | jsonb | yes | server only |
@@ -7954,12 +10077,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_auto_reload_save(p_business_id uuid, p_resource text, p_enabled boolean, p_threshold integer, p_pack_code text, p_monthly_cap_cents bigint)` | jsonb | yes | signed in |
 | `zella_auto_reload_spent(p_business uuid, p_at timestamp with time zone)`<br>What auto reload spent in the business's own calendar month (the monthly cap). | bigint | yes | server only |
 
-### `zella_automation_*` (3)
+### `zella_automation_*` (5)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_automation_attempts_cap_trg()` | trigger |  | server only |
 | `zella_automation_bulk_mark_trg()` | trigger |  | server only |
+| `zella_automation_pack(p_business_id uuid, p_trigger_type text, p_name text)` | text | yes | server only |
+| `zella_automation_plan_guard()` | trigger | yes | server only |
 | `zella_automation_readiness()` | jsonb | yes | signed in |
 
 ### `zella_b3_*` (3)
@@ -8089,7 +10214,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_brain_search(p_business_id uuid, p_query text, p_limit integer)` | jsonb | yes | server only |
 | `zella_brain_tool_defs()` | jsonb |  | signed in |
 
-### `zella_business_*` (91)
+### `zella_business_*` (92)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -8159,6 +10284,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_business_number_move_stop(p_move uuid, p_reason text)` | jsonb | yes | signed in |
 | `zella_business_number_moves(p_business uuid)` | jsonb | yes | signed in |
 | `zella_business_open(p_business_id uuid, p_at timestamp with time zone)` | jsonb | yes | server only |
+| `zella_business_plans_ai_texting_trg()` | trigger | yes | server only |
 | `zella_business_pricing_flags(p_search text)` | TABLE(id uuid, name text, has_plan boolean, setup boolean, offer boolean, pending boolean, differs boolean) | yes | server only |
 | `zella_business_pricing_summary(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_business_purge_execute(p_actor uuid, p_run uuid, p_confirm_name text)` | jsonb | yes | server only |
@@ -8491,10 +10617,11 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_discount_daily_digest()` | jsonb | yes | server only |
 | `zella_discount_policy()` | billing_discount_policy | yes | server only |
 
-### `zella_dispatch_*` (10)
+### `zella_dispatch_*` (11)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
+| `zella_dispatch_ai_text_replies()` | text | yes | server only |
 | `zella_dispatch_assign(p_appointment_id uuid, p_staff_id uuid, p_crew uuid[])` | void | yes | signed in |
 | `zella_dispatch_assistant_sync(p_task text)` | text | yes | server only |
 | `zella_dispatch_board(p_business_id uuid, p_day date)` | jsonb | yes | signed in |
@@ -8701,6 +10828,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_keep_an_owner_partner_trg()` | trigger | yes | server only |
 | `zella_keep_an_owner_trg()` | trigger | yes | server only |
 | `zella_keep_an_owner_turn_trg()` | trigger | yes | server only |
+
+### `zella_kick_*` (3)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_kick_ai_text_replies()` | trigger | yes | server only |
+| `zella_kick_dispatch()` | trigger | yes | server only |
+| `zella_kick_platform_emails()` | trigger | yes | server only |
 
 ### `zella_knowledge_*` (11)
 
@@ -9172,7 +11307,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_people_panel(p_business_id uuid, p_customer_id uuid, p_record_id uuid)` | jsonb | yes | signed in |
 | `zella_people_subject_ok(p_business_id uuid, p_customer_id uuid, p_record_id uuid)` | boolean | yes | server only |
 
-### `zella_plan_*` (32)
+### `zella_plan_*` (33)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -9204,6 +11339,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_plan_evaluate(p_values jsonb)` | jsonb | yes | signed in |
 | `zella_plan_evaluate_internal(p_values jsonb)` | jsonb | yes | server only |
 | `zella_plan_fee_after_discount(p_list_cents bigint, p_discount_bp integer)` | bigint |  | server only |
+| `zella_plan_includes_pack(p_business_id uuid, p_pack text)` | boolean | yes | server only |
 | `zella_plan_invoice_paid(p_business_id uuid)` | boolean | yes | server only |
 | `zella_plan_limit_state(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_plan_limits(p_business_id uuid)` | jsonb | yes | server only |
@@ -9651,10 +11787,11 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_set_report_schedule(p_business_id uuid, p_kind text, p_patch jsonb)` | jsonb | yes | signed in |
 | `zella_set_review_link(p_business_id uuid, p_url text)` | void | yes | signed in |
 
-### `zella_setup_*` (30)
+### `zella_setup_*` (33)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
+| `zella_setup_automation_plan(p_actor uuid, p_business_id uuid)` | jsonb | yes | server only |
 | `zella_setup_automation_status(p_kind text, p_enabled boolean, p_current text, p_onboarding_status text, p_is_active boolean, p_suspended_at timestamp with time zone, p_cancelled_at timestamp with time zone, p_start_on_save boolean, OUT status text, OUT paused_by_suspension boolean)` | record |  | server only |
 | `zella_setup_closure_add(p_actor uuid, p_business_id uuid, p_starts_on date, p_ends_on date, p_label text, p_opens time without time zone, p_closes time without time zone)` | uuid | yes | server only |
 | `zella_setup_closure_delete(p_actor uuid, p_business_id uuid, p_closure_id uuid)` | boolean | yes | server only |
@@ -9666,7 +11803,9 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setup_language_apply(p_business_id uuid, p_language text, p_greeting text)` | jsonb | yes | server only |
 | `zella_setup_language_check(p_language text, p_greeting text)` | jsonb |  | server only |
 | `zella_setup_live_sync(p_business_id uuid)` | jsonb | yes | server only |
+| `zella_setup_load_ai_texting(p_actor uuid, p_business_id uuid)` | jsonb | yes | server only |
 | `zella_setup_plan_saved(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_setup_save_ai_texting(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb)` | jsonb | yes | server only |
 | `zella_setup_save_authorize(p_actor uuid)` | uuid | yes | server only |
 | `zella_setup_save_automations(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb)` | jsonb | yes | server only |
 | `zella_setup_save_business(p_actor uuid, p_business_id uuid, p_values jsonb, p_creation_key uuid, p_context jsonb)` | jsonb | yes | server only |
@@ -9695,7 +11834,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_skip_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_reason text)` | text | yes | server only |
 | `zella_skip_reminder(p_reminder_id uuid, p_reason text)` | text | yes | server only |
 
-### `zella_sms_*` (17)
+### `zella_sms_*` (18)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -9708,6 +11847,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_sms_has_stop_line(p_body text, p_locale text)` | boolean |  | server only |
 | `zella_sms_log_body(p_body text)` | text |  | server only |
 | `zella_sms_parts(p_body text)` | integer |  | signed in |
+| `zella_sms_queue_reply(p_business_id uuid, p_customer_id uuid, p_conversation_id uuid, p_body text)` | uuid | yes | server only |
 | `zella_sms_range(p_phone text)` | text |  | server only |
 | `zella_sms_range_check(p_to text)` | jsonb | yes | server only |
 | `zella_sms_stop_keyword(p_body text)` | text |  | server only |
@@ -10148,8 +12288,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_invite_staff(p_business_id uuid, p_email text, p_name text, p_role text)` | uuid | yes | signed in |
 | `zella_issue_quote(p_customer_id uuid, p_title text, p_expires_in_days integer)` | uuid | yes | signed in |
 | `zella_join_waitlist(p_business_id uuid, p_customer_id uuid, p_title text, p_duration_minutes integer, p_earliest timestamp with time zone, p_latest timestamp with time zone, p_staff_id uuid, p_notes text)` | uuid | yes | signed in |
-| `zella_kick_dispatch()` | trigger | yes | server only |
-| `zella_kick_platform_emails()` | trigger | yes | server only |
 | `zella_languages_status()` | jsonb | yes | server only |
 | `zella_latest_audit_at(p_business_ids uuid[], p_action text)` | TABLE(business_id uuid, latest timestamp with time zone) | yes | server only |
 | `zella_launch_place_problem(p_country text, p_state text, p_timezone text)` | text |  | server only |
@@ -10187,6 +12325,8 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_opening_seconds(p_business_id uuid)` | integer | yes | server only |
 | `zella_order_lookup_report(p_business_id uuid, p_days integer)` | jsonb | yes | signed in |
 | `zella_parent_business_id_trg()` | trigger | yes | server only |
+| `zella_partition_id_guard()` | trigger | yes | server only |
+| `zella_partitions_extend(p_months integer)` | integer | yes | server only |
 | `zella_patch_function(p_signature text, p_marker text, p_anchor text, p_replacement text)` | text |  | server only |
 | `zella_payments_live()` | boolean | yes | signed in |
 | `zella_payments_switch(p_on boolean, p_worker_url text)` | jsonb | yes | server only |
