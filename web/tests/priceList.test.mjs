@@ -5,6 +5,7 @@
 // section. Money only from integer minor units (BIL-7, DB-11); a limit the documents don't state is "Not stated",
 // never 0; a limit the system doesn't enforce yet keeps its value and says "Not built yet" (UX-1, UX-14).
 //   cd web && node --test tests/priceList.test.mjs
+import { tabFrom } from "../src/admin/plansKit/plansKit.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -72,8 +73,10 @@ test("the rail: Plan, Add ons, Usage and Automations groups; a section can be li
   assert.equal(sectionFromHash("#limits"), "limits");
   assert.equal(sectionFromHash("#nothing"), "summary");
   assert.equal(sectionFromHash(""), "summary");
-  // a link to a price list section opens the Price list tab (PlansPage reads it)
-  assert.match(src("PlansPage.jsx"), /SECTION_KEYS/);
+  // a link to a price list section opens the Price list tab, at that section (the Plans and offers page reads it)
+  assert.equal(tabFrom("/plans", "#limits"), "price");
+  assert.equal(tabFrom("/plans", "#nothing"), "overview");
+  assert.match(src("admin/plansKit/PlansTabs.jsx"), /useState\(\(\) => sectionFromHash\(window\.location\.hash\)\)/);
 });
 
 test("identity: the plan's price lines; Custom's who it's for; All plans says what it is", () => {
@@ -223,9 +226,10 @@ test("All plans: one table per section; money right aligned; shared prices in on
 });
 
 test("the page never shows internal costs, margins or vendor rates; reads pricing_catalog; no selection tint on a card", () => {
-  const s = src("admin/priceList.js") + src("admin/PriceList.jsx");
+  const page = src("admin/plansKit/PlansOffersPage.jsx"), tabs = src("admin/plansKit/PlansTabs.jsx");
+  const s = src("admin/priceList.js") + page + tabs;
   assert.doesNotMatch(s, /margin|cost_|vendor|profit/i);
-  assert.match(src("admin/PriceList.jsx"), /"pricing_catalog"/);
-  assert.match(src("admin/PriceList.jsx"), /isUnknownAction/);
+  assert.match(page, /maybe\("pricing_catalog"\)/);
+  assert.match(src("admin/plansKit/io.js"), /isUnknownAction/);
   assert.doesNotMatch(src("PlansPage.css"), /\.pr-card\.is-custom/);
 });
