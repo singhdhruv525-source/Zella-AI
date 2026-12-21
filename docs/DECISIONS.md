@@ -317,6 +317,7 @@ Not found (no record anywhere).
 | [D-325](#d-325) | 20 Dec 2026 | Decided | Design sources: the web app's screens come from the owner's shadcn UI Kit; the Zella Voice app's screens are designed from UXKIN references, with the owner's Stitch file as their own reference | every screen from now on |
 | [D-328](#d-328) | 20 Dec 2026 | Decided | The Zella Voice app keeps the Zella Voice colours, tokens and Geist with a modern interface; answers D-58 | the app's screens |
 | [D-332](#d-332) | 21 Dec 2026 | Decided (architecture written, not built) | Self sign-up on the web: the complete architecture (ARCHITECTURE §10.21) and the owner's four answers: the review "usually takes 5 to 10 minutes" with an instant alert to the owners; the test call is recommended, not required; unpaid drafts get reminders on day 1 and day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding and moved in later (updates D-322) | ARCHITECTURE §10.21, REQ-LC-03, REQ-LC-10, `BIZ-9` |
+| [D-333](#d-333) | 21 Dec 2026 | Decided (mock-ups approved; database part built, not applied) | Self sign-up mock-ups approved after rounds 2 to 4 (Teach Ava step, the existing voice carousel, Stripe's Payment Element with Apple Pay and Google Pay and a brand-only card picture, one split sign-in design for everyone, smooth steps and warm wording, the industry as a dropdown); an email that already has an account is told so at once (the owner's explicit choice, knowing it shows which emails are customers) and then gets "Add another business" (staff of another business too, roles separate); duplicates of name, website, phone, address or email domain are flagged for the reviewer, never blocked or shown; many sign-ups at once must work (no global lock, constraints, load test) | ARCHITECTURE §10.21, `sql/zella_self_signup.sql`, `BIZ-8`, `BIZ-14`, `SEC-12`, `PRV-6` |
 
 ## Each decision
 
@@ -2241,6 +2242,42 @@ the build order, with diagrams. The owner's answers the same day:
 Still open: whether an owner's authenticator code stays optional or becomes required after go live. The renewal
 checkout decisions D-326, D-327, D-329, D-330 and D-331 are recorded in the renewal checkout pull requests.
 _(21 Dec 2026; Decided; architecture written, not built; ARCHITECTURE §10.21)_
+
+
+### D-333
+
+**Self sign-up: the mock-ups approved, an existing email, the same details twice, and many sign-ups at once (owner,
+21 Dec 2026).** After three more rounds of web mock-ups the owner approved them ("Approve mock-ups") and asked to build
+step 1, the database, with the Supabase connection. What was decided along the way:
+1. **Round 2:** the payment step uses the UI Kit's credit card tilt; a new step "Teach your receptionist" (now "Teach
+   Ava", "Show Ava the ropes") after Business: Ava reads the website, the owner confirms seven cards (what you do and
+   what it costs, when you're open, where you work, what callers ask, emergencies, who Ava passes calls to, things Ava
+   never says) and tries a short chat; the "Protected by a bot check" line removed (the check runs invisibly);
+   integrations come after go-live, not in sign-up; the industry is a simple dropdown (the tiles were not liked).
+2. **Round 3:** one split sign-in design for everyone (sign-up, business sign-in, invite, Zella Voice admin), with the
+   logo and a looping live call demo in the dark panel; the voice step uses the existing voice carousel of Create
+   Business and Settings, Voice.
+3. **Round 4:** it must feel like smooth onboarding (steps slide in, "Saved just now", "About N minutes left", answers
+   prefilled, a small celebration after payment and at go-live) with creative, warm wording; payment follows Stripe's
+   own documentation (read through the Stripe connector): Stripe's Payment Element styled with our tokens, Apple Pay
+   and Google Pay above it, and a card picture that shows only the brand, the name and dots, because the number never
+   reaches Zella Voice.
+4. **An email that already has an account (the owner's explicit choice, replacing "never say whether an email
+   exists"):** the Account step says at once "This email already has a Zella Voice account. Sign in instead." The
+   owner chose it knowing that anyone can then learn which emails are customers. Kept narrow on the server: a boolean
+   only, behind the bot check, 10 a minute and 50 a day per IP and 20 a day per email, audited with a sha256 only.
+5. **Add another business:** a new business signed up with an existing account's email (an owner of another
+   business, or staff of one: "Yes, same rule") becomes a new application on the same account, one open application
+   at a time; owner details come from the account, never from the other business; the reviewer sees "Already owns"
+   or "Staff at"; roles never cross between the businesses.
+6. **The same name, website, phone, address or email domain as another business or sign-up:** never blocks and is
+   never shown to the applicant; flagged for the reviewer (a name alone is low; website and phone, or phone and
+   address, with a live business is strong); two applicants saving the same details at once are both flagged.
+7. **Many sign-ups at once and strict tenant isolation:** no global lock or hot row; uniqueness by constraints; per
+   user locks and limits; indexes for every lookup; no function takes another tenant's id; a load test of hundreds
+   of sign-ups at once on the isolated copy, and the real plan's limits checked before the switch goes on.
+Built (part 1, not applied): `sql/zella_self_signup.sql` with its rollback, `tests/self_signup/run.sh` and
+`tests/self_signup/load.sh`. Recorded in ARCHITECTURE §10.21.
 
 ## Needs a number or conflicts
 
