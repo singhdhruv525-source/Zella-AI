@@ -61,7 +61,6 @@ export const HISTORY_ACTIONS: Record<string, string[]> = {
   // no service has an action of its own below: a shared pattern (platform.voice_%, integrations.%) would show another
   // service's changes as this one's, so they read as not tracked (CodeAnt on #862)
   cartesia: [],
-  elevenlabs: [],
   stripe: ["billing.%"],
   resend: ["business_email.%"],
   n8n: ["automation.%", "automations.%"],

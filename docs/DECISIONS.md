@@ -76,7 +76,7 @@ Not found (no record anywhere).
 | [D-55](#d-55) | n/a | Not found | No record on any branch | none |
 | [D-56](#d-56) | 25 Nov 2026 | Decided (later work) | Owners choosing their own phone tabs | main (merged), ARCHITECTURE §23.1d |
 | [D-57](#d-57) | 25 Nov 2026 | Decided (later work) | Live call strip and unread counts | main (merged), ARCHITECTURE §23.1d |
-| [D-58](#d-58) | 4 Dec 2026 | Open | The Zella Voice app's look | open question (ARCHITECTURE §23.2) |
+| [D-58](#d-58) | 4 Dec 2026 | Decided (by D-328) | The Zella Voice app's look | open question (ARCHITECTURE §23.2) |
 | [D-59](#d-59) | 4 Dec 2026 | Decided | How the app is built | main (merged), ARCHITECTURE §23.2 |
 | [D-60](#d-60) | 4 Dec 2026 | Decided | Sign-in methods | main (merged), ARCHITECTURE §10.3 |
 | [D-61](#d-61) | 4 Dec 2026 | Open | Store accounts | open question (ARCHITECTURE §23.2) |
@@ -324,6 +324,7 @@ Not found (no record anywhere).
 | [D-332](#d-332) | 21 Dec 2026 | Decided (architecture written, not built) | Self sign-up on the web: the complete architecture (ARCHITECTURE §10.21) and the owner's four answers: the review "usually takes 5 to 10 minutes" with an instant alert to the owners; the test call is recommended, not required; unpaid drafts get reminders on day 1 and day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding and moved in later (updates D-322) | ARCHITECTURE §10.21, REQ-LC-03, REQ-LC-10, `BIZ-9` |
 | [D-333](#d-333) | 21 Dec 2026 | Decided (mock-ups approved; database part built, not applied) | Self sign-up mock-ups approved after rounds 2 to 4 (Teach Ava step, the existing voice carousel, Stripe's Payment Element with Apple Pay and Google Pay and a brand-only card picture, one split sign-in design for everyone, smooth steps and warm wording, the industry as a dropdown); an email that already has an account is told so at once (the owner's explicit choice, knowing it shows which emails are customers) and then gets "Add another business" (staff of another business too, roles separate); duplicates of name, website, phone, address or email domain are flagged for the reviewer, never blocked or shown; many sign-ups at once must work (no global lock, constraints, load test) | ARCHITECTURE §10.21, `sql/zella_self_signup.sql`, `BIZ-8`, `BIZ-14`, `SEC-12`, `PRV-6` |
 | [D-334](#d-334) | 21 Dec 2026 | Decided (recorded, not built) | Self sign-up: review within 10 minutes at any hour; owners set up two-step sign-in (an authenticator code) before using a live business; the call-handling consent and legal texts approved with counsel (owner's statement); the sign-in code email wording |
+| [D-335](#d-335) | 21 Dec 2026 | Decided (built, not applied) | Cartesia voices only, never ElevenLabs; Katie is the default voice; voice cards get preview lines and Write your own | `sql/zella_cartesia_only_voices.sql`, `voice-sample` |
 | [D-336](#d-336) | 21 Dec 2026 | Decided (designed, not built) | On approval, one provisioning job connects everything on its own: Stripe, Telnyx, Vapi, n8n, Resend, then the go-live checks; each step behind its live switch |
 | [D-337](#d-337) | 21 Dec 2026 | Decided (mock-ups updated, not built) | Self sign-up: two-step sign-in is optional for owners (replaces D-334's "required"); a Zella Voice admin chooses the AI model for each business when approving its sign-up |
 
@@ -559,7 +560,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-58
 
-**The Zella Voice app's look.** The current Zella Voice theme or a new one from the Stitch file. _(4 Dec 2026; Open; rules: UX-13; open question (ARCHITECTURE §23.2))_ Owner's words: "we will decide theme later"; "wer will decide theme and everything first update the docs" (4 Dec 2026).
+**The Zella Voice app's look.** The current Zella Voice theme or a new one from the Stitch file. _(4 Dec 2026; Decided by D-328 on 20 Dec 2026: the app keeps the Zella Voice colours, tokens and Geist with a modern interface; rules: UX-13; ARCHITECTURE §23.2)_ Owner's words: "we will decide theme later"; "wer will decide theme and everything first update the docs" (4 Dec 2026).
 
 ### D-59
 
@@ -2175,6 +2176,8 @@ _(20 Dec 2026; Decided; mock-up only, not built)_
 
 ### D-322
 
+> **Partly superseded by D-332 (21 Dec 2026): at sign-up the owner keeps their number by forwarding; moving (transferring) the number comes later from the CRM.**
+
 **Transfer my current number at launch (owner, 20 Dec 2026).** The phone step offers four choices: a new number,
 keep the number and forward calls, transfer the number, and "I'm not sure, help me choose". Transfer is offered at
 launch; the team does each transfer by hand, and the request shows its status (submitted, under review, action
@@ -2212,7 +2215,7 @@ the welcome after approval. Messaging, integrations, common questions and the se
 "Finish setting up" cards on the app's home screen with sensible defaults. Updates D-323 (its plan labels and full
 refund on decline stay). Layout ideas come from the owner's Stitch file, used only as a reference: industry tiles with a live
 greeting preview, Import from your website, five tones with a live sample, the phone setup cards, a sticky bottom
-button, "Step X of N" with a thin bar; in the Zella Voice palette and Geist. The app's own look (D-58) is still open. _(20 Dec 2026; Decided; mock-up only, not built)_
+button, "Step X of N" with a thin bar; in the Zella Voice palette and Geist. The app's own look (D-58) is answered by D-328. _(20 Dec 2026; Decided; mock-up only, not built)_
 
 ### D-325
 
@@ -2368,6 +2371,29 @@ answered the four points left open by D-332 and D-333:
      ask you for this code by phone, text or email." Signed "The Zella Voice team". The code lifetime is set to 10
      minutes in Supabase Auth.
 Recorded in ARCHITECTURE §10.21 and the self sign-up deploy steps.
+
+### D-335
+
+**Cartesia voices only; Katie is the default; preview lines on the voice cards (owner, 21 Dec 2026).** The owner said
+"i am not using elavan labs i am using cartesia". Production (read 21 Dec 2026) still had ElevenLabs everywhere: the
+platform default voice was "Burt", one of Vapi's preset ElevenLabs voices (`voice_tts_provider` "11labs",
+`voice_tts_model` "eleven_v4_turbo"), and 15 of the 21 approved voices were those presets; no business had chosen a voice.
+Asked what should happen, the owner chose **Cartesia only** and **Katie** (English, female) as the default:
+1. `sql/zella_cartesia_only_voices.sql` (built, not applied; guarded on production's exact values, exact rollback) makes
+   Katie the default for every business that hasn't chosen one, keeps only the six Cartesia voices (Katie, Kiefer,
+   Jacqueline, Blake; Daniela, Pedro for Spanish) and makes the server refuse anything else (`CARTESIA_ONLY`).
+2. The ElevenLabs paths are removed from `voice-sample`, the voice picker, the Providers page and the server's provider
+   checks and balances. Applied migrations stay as they are; this file supersedes them.
+3. Calls reach Cartesia through Vapi with the Cartesia key saved in Vapi's dashboard; the `CARTESIA_API_KEY` edge function
+   secret is only for the picker's samples. The deploy steps say so, and a test call with the owner's approval confirms it.
+4. **Preview lines** (owner, same day: "i need this prevoiew on our voice cards for signups", like Cartesia's own preview
+   menu, "first one but sales customer service like that"): `voice-sample` takes `line`: answer (the default), customer
+   service, booking, sales, emergency or after hours, each a fixed English line with a Spanish twin, naming the business
+   ("your business" when there is none yet), each made once per voice and business name and kept. People signing up can
+   listen too (their own open application). **Write your own** (owner: "Yes, with limits"): up to 120 characters of plain
+   text, no links or phone numbers, a small blocklist, 5 a day and 1 a minute per person, only while `voice_samples_live`
+   is on, the text never logged or stored, only its hash.
+**Spanish default (owner, 21 Dec 2026):** Daniela (Cartesia, Spanish, female) is the default voice for Spanish callers, paired with Katie for English. It takes effect when the language follows the caller (D-251, not built yet); no setting changes now.
 
 ### D-336
 

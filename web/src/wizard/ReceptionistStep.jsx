@@ -42,7 +42,7 @@ function Field({ label, hint, labelId, children, htmlFor }) {
 
 // The receptionist's voice in the wizard: the same approved list and carousel as Settings > Voice (VoiceSelect), voices
 // in the chosen language first. Saved with the step; it becomes the business's voice (zella_setup_voice_apply).
-function VoiceField({ value, onChange, voice }) {
+function VoiceField({ value, onChange, voice, businessId }) {
   const labelId = useId();
   if (!voice || voice.state === "loading") {
     return <Field label="Voice" labelId={labelId} hint="Loading the approved voices…"><VoiceSelect value="" choices={[]} disabled labelledBy={labelId} /></Field>;
@@ -63,7 +63,7 @@ function VoiceField({ value, onChange, voice }) {
   return (
     <Field label="Voice" labelId={labelId} hint={note ?? (chosen ? `${voiceLabel(chosen)}. Every approved voice, on every plan. The owner can change it later in Settings.` : "Every approved voice, on every plan. Press play to hear a sample. Voices in the chosen language come first. The owner can change it later.")}>
       <VoiceSelect value={value.voiceId} onChange={(e) => onChange({ ...value, voiceId: e.target.value })} choices={choices}
-        languages={languagesOf(value.language)} defaultName={defaultName} defaultId={data.default_voice_id} labelledBy={labelId} />
+        languages={languagesOf(value.language)} defaultName={defaultName} defaultId={data.default_voice_id} labelledBy={labelId} businessId={businessId} />
     </Field>
   );
 }
@@ -142,7 +142,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
           </Field>
         </FieldGroup>
         <FieldSeparator />
-        <VoiceField value={value} onChange={onChange} voice={voice} />
+        <VoiceField value={value} onChange={onChange} voice={voice} businessId={businessId} />
         <FieldSeparator />
         <Field label="Greeting" htmlFor="rec-greeting" hint="The first thing callers hear. Leave it empty to use the approved greeting; the recording sentence is said only while recording is on.">
           <Textarea id="rec-greeting" value={value.greeting} onChange={set("greeting")} rows={3} placeholder="Leave empty to use the approved greeting" />

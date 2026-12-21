@@ -1,5 +1,5 @@
 import { supabase } from "../supabase";
-import { voiceError } from "./voiceChoices";
+import { sampleRequest, voiceError } from "./voiceChoices";
 
 // The voice and the approved list for one business (zella_business_voice_get), for Settings > Voice and the admin wizard
 export async function loadVoice(businessId) {
@@ -11,12 +11,11 @@ export async function loadVoice(businessId) {
 }
 
 // A short sample of an approved voice (the voice-sample edge function): { ok, url } or { ok: false, state: "not_available" }.
-// extra: { line } (a preview line, see voicePreview.js) or { line: "custom", text } (your own words, 5 a day). A
-// function that doesn't know `line` yet plays its usual sample. Its refusal of a sixth custom preview comes back as
-// { ok: false, error: "custom_limit" }.
-export async function loadVoiceSample(voiceId, extra = {}) {
-  const answer = await supabase.functions.invoke("voice-sample", { body: { voice_id: voiceId, ...extra } });
-  if (answer.error && extra.line === "custom") {
+// options: line (a preview line key, "answer" when left out, or "custom" with text, 5 a day) and businessId (its name is
+// spoken). A refusal of a sixth custom preview comes back as { ok: false, error: "custom_limit" }.
+export async function loadVoiceSample(voiceId, options = {}) {
+  const answer = await supabase.functions.invoke("voice-sample", { body: sampleRequest(voiceId, options) });
+  if (answer.error && options.line === "custom") {
     let detail = null;
     try { detail = await answer.error.context?.json?.(); } catch { detail = null; }
     if (detail?.error === "custom_limit" || detail?.error === "rate_limited") return { data: { ok: false, error: "custom_limit" }, error: null };

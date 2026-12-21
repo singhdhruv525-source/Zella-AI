@@ -215,10 +215,8 @@ const ZS = { "--zs-surface": "var(--zella-card)", "--zs-subtle": "var(--zella-al
   "--zs-success-bg": "var(--zella-success-bg)", "--zs-warning": "var(--zella-warning)", "--zs-warning-bg": "var(--zella-warning-bg)",
   "--zs-danger": "var(--zella-danger)", "--zs-danger-bg": "var(--zella-danger-bg)", "--zs-radius": "var(--zella-radius-card)", "--zs-radius-sm": "var(--zella-radius-sm)" };
 
-// "Write your own" previews need the voice-sample function that reads `line` and `text` (branch
-// claude/cartesia-only-voices); until it is merged here the option shows as available soon, and the preset lines play
-// the function's usual sample.
-const CUSTOM_PREVIEWS = "soon";
+// "Write your own" previews: the voice-sample function reads `line` and `text` since D-335 (merged with #918)
+const CUSTOM_PREVIEWS = "on";
 
 export function SignupVoice({ status, refresh, go, catalog }) {
   const saved = status?.application?.voice ?? null;
