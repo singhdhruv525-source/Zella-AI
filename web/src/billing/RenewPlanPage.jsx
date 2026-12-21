@@ -24,7 +24,7 @@ import { Icon } from "@/Icon";
 import { formatDate } from "../lib/format.js";
 import { getBillingApi } from "./billingApi.js";
 import { consentHash } from "./addons.js";
-import { addonCodes, addonRows, canRenew, firstChoice, priceOf, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, firstChoice, priceOf, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
 import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 
 const GlassCheckout = lazy(() => import("./GlassCheckout.jsx"));
@@ -283,12 +283,12 @@ function Loading() {
 }
 
 // Paid: the server's own figures for the period paid for
-function Paid({ renewal, plan, onGo }) {
+function Paid({ renewal, plan, onGo, headingRef }) {
   return (
     <Card className="tw:mx-auto tw:w-full tw:max-w-[560px]">
       <CardHeader className="tw:items-center tw:text-center">
         <span className="tw:mx-auto tw:inline-flex tw:size-12 tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-full)] tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]"><Icon name="check_circle" /></span>
-        <CardTitle>Paid. Thank you</CardTitle>
+        <CardTitle><h1 ref={headingRef} tabIndex={-1} className="tw:outline-none">Paid. Thank you</h1></CardTitle>
         <CardDescription>{plan ? `${plan.name}, billed ${renewal?.interval === "yearly" ? "yearly" : "monthly"}.` : "Your plan is renewed."} Your AI receptionist keeps answering.</CardDescription>
       </CardHeader>
       <CardContent className="tw:grid tw:gap-2 tw:text-base">
@@ -318,7 +318,10 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const [dialog, setDialog] = useState(null);
   const [step, setStep] = useState("choose");   // choose, pay, paid
   const [renewal, setRenewal] = useState(null);
-  const key = useRef(newKey());
+  // one idempotency key per choice (tier, interval, add-ons and what the server's answer was for): a new choice, after
+  // "Change my choice" too, is a new checkout, never the old one's key (CodeAnt on #905)
+  const key = useRef({ sig: null, value: newKey() });
+  const stepHeading = useRef(null);
   const [replacing, setReplacing] = useState(null);   // null, "waiting" (asking again) or "stuck" (still closing)
   const checkoutId = useRef(null);
 
@@ -347,7 +350,10 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   // A waiting checkout of an earlier choice is cancelled with Stripe first ("replacing"): asked again a few times, then
   // said in words with Try again (never a second payment)
   const start = useCallback(async () => {
-    const body = { tier: choice.tier, interval: choice.interval, addons: addonCodes(c, choice), key: key.current, consentHash: await consentHash(consent) };
+    const sig = choiceSignature(c, choice);
+    if (key.current.sig !== sig) key.current = { sig, value: key.current.sig === null && !key.current.used ? key.current.value : newKey() };
+    key.current.used = true;
+    const body = { tier: choice.tier, interval: choice.interval, addons: addonCodes(c, choice), key: key.current.value, consentHash: await consentHash(consent) };
     for (let attempt = 0; ; attempt++) {
       let r;
       try { r = await api.renewalStart(businessId, body); }
@@ -368,10 +374,13 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const confirm = useCallback(async () => {
     const r = await api.renewalStatus(businessId, checkoutId.current);
     const out = renewalAsPayment(r);
-    if (out.stopped) key.current = newKey();   // that checkout ended without a payment: paying again is a new one
+    if (out.stopped) key.current = { sig: null, value: newKey() };   // that checkout ended without a payment: paying again is a new one
     if (out.payment.status === "confirmed") setRenewal(r);
     return out;
   }, [api, businessId]);
+
+  // the new step's heading takes the focus when the pay or paid step replaces the choose step (CodeAnt on #905)
+  useEffect(() => { if (step !== "choose") stepHeading.current?.focus(); }, [step]);
 
   function afterAutopay(changed) {
     setDialog(null);
@@ -389,7 +398,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
       </Note>
     );
   }
-  if (step === "paid") return <Paid renewal={renewal} plan={c.plans.find((p) => p.tier === renewal?.tier)} onGo={onGo} />;
+  if (step === "paid") return <Paid renewal={renewal} plan={c.plans.find((p) => p.tier === renewal?.tier)} onGo={onGo} headingRef={stepHeading} />;
   if (c.kind === "autopay_on") {
     return (
       <>
@@ -419,7 +428,10 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
       </Note>
     );
   }
-  if (!summary) return <Note icon="error" title="We couldn't price this choice" body="Choose another plan, or try again in a minute. You weren't charged." />;
+  if (!choice) return <Note icon="error" title="We couldn't price this choice" body="Choose another plan, or try again in a minute. You weren't charged." />;
+  // a choice the page can't price keeps the choose step, with the problem said where the total would be (CodeAnt on #905)
+  const problem = summary ? null : choiceProblem(c, choice);
+  const shownPlan = summary?.plan ?? c.plans.find((p) => p.tier === choice.tier) ?? c.plans[0];
 
   const paused = c.kind === "resume";
   const interval = choice.interval;
@@ -427,10 +439,11 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const saving = yearlySaving(c.plans);
   const yearlyOffered = c.plans.some((p) => p.yearly);
   const monthlyOffered = c.plans.some((p) => p.monthly);
-  const chooseInterval = (v) => setChoice((x) => ({ ...x, interval: v }));
+  // only the two intervals the page knows; a plan that isn't sold for the one chosen is said inline (choiceProblem)
+  const chooseInterval = (v) => { if (v === "monthly" || v === "yearly") setChoice((x) => ({ ...x, interval: v })); };
   const autopayDialog = <AutopayConsent kind="on" open={dialog === "on"} onClose={afterAutopay} api={api} businessId={businessId} card={card} renewsAt={c.renewsAt ?? c.periodStart} />;
 
-  if (step === "pay") {
+  if (step === "pay" && summary) {
     const glass = {
       title: `${summary.plan.name}, ${interval}`, subtitle: paused ? "Starts as soon as you pay" : `From ${day(c.periodStart)}`,
       lines: [[`${summary.plan.name}, ${interval}`, usd(summary.planMinor), "workspace_premium"], ...summary.lines.map((l) => [l.name, usd(l.minor), "add_circle"])],
@@ -439,6 +452,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
     return (
       <div className="tw:grid tw:gap-4">
         <Button variant="ghost" className={`tw:w-fit ${TAP}`} onClick={() => setStep("choose")}><Icon name="arrow_back" size="sm" />Change my choice</Button>
+        <h1 ref={stepHeading} tabIndex={-1} className="tw:text-[length:var(--zella-text-page)] tw:font-semibold tw:outline-none">Pay for {summary.plan.name}</h1>
         <Suspense fallback={<Loading />}>
           <GlassCheckout summary={glass} payment={{ status: "waiting", checkout_available: true }} kind="intent" consentText={consent}
             payLabel={`Pay ${usd(summary.totalMinor)}`} saveNote="This card is used for this payment only."
@@ -497,7 +511,15 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
             </div>
           </section>
 
-          {(paidAddons.length > 0 || included.length > 0 || summary.nowIncluded.length > 0 || summary.ending.length > 0) && (
+          {problem && (
+            <Alert variant="destructive" role="status">
+              <Icon name="error" size="sm" />
+              <AlertTitle>This choice can&apos;t be paid</AlertTitle>
+              <AlertDescription>{problem}</AlertDescription>
+            </Alert>
+          )}
+
+          {summary && (paidAddons.length > 0 || included.length > 0 || summary.nowIncluded.length > 0 || summary.ending.length > 0) && (
             <section aria-labelledby="renew-addons" className="tw:grid tw:gap-3">
               <div>
                 <h2 id="renew-addons" className="tw:text-lg tw:font-semibold">Add-ons</h2>
@@ -547,14 +569,22 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
         </div>
 
         <div className="tw:hidden tw:lg:block">
-          <Summary c={c} summary={summary} interval={interval} onPay={() => setStep("pay")} onAutopay={() => setDialog("on")} paying={false} />
+          {summary
+            ? <Summary c={c} summary={summary} interval={interval} onPay={() => setStep("pay")} onAutopay={() => setDialog("on")} paying={false} />
+            : <Note icon="error" title={`${shownPlan?.name ?? "This plan"}, ${interval}`} body={problem} />}
         </div>
       </div>
 
       {/* phone and tablet: the total in a bar at the bottom */}
-      <div className="tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-10 tw:flex tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:bg-card tw:p-4 tw:shadow-[var(--zella-shadow-pop)] tw:lg:hidden">
-        <span><span className="tw:block tw:text-sm tw:text-muted-foreground">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{usd(summary.totalMinor)}</span></span>
-        <Button className={TAP} disabled={!c.paymentsLive} onClick={() => setStep("pay")}>{`Pay ${usd(summary.totalMinor)}`}</Button>
+      {/* above the CRM's phone tab bar (and its strip) and the safe area; outside the phone layout those are 0 and the
+          bar sits on the safe area itself (CodeAnt on #905) */}
+      <div data-renew-bar className="tw:fixed tw:inset-x-0 tw:z-10 tw:flex tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:bg-card tw:px-4 tw:pt-4 tw:shadow-[var(--zella-shadow-pop)] tw:lg:hidden"
+        style={{ bottom: "calc(var(--pn-bar-h, 0px) + var(--pn-safe, 0px) + var(--pn-strip-h, 0px))",
+          paddingBottom: "calc(16px + max(0px, env(safe-area-inset-bottom, 0px) - var(--pn-safe, 0px)))" }}>
+        {summary
+          ? <span><span className="tw:block tw:text-sm tw:text-muted-foreground">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{usd(summary.totalMinor)}</span></span>
+          : <span className="tw:text-sm tw:text-muted-foreground">{problem}</span>}
+        <Button className={TAP} disabled={!c.paymentsLive || !summary} onClick={() => setStep("pay")}>{summary ? `Pay ${usd(summary.totalMinor)}` : "Pay"}</Button>
       </div>
       {autopayDialog}
     </div>

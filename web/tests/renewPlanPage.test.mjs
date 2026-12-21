@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { autopayConsentText, consentText } from "../supabase/functions/_shared/paymentConsent.js";
-import { addonCodes, addonRows, canRenew, changeOf, firstChoice, limitLines, plainName, readCheckout, renewalAsPayment, renewalConsent, runningOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
+import { addonCodes, addonRows, canRenew, changeOf, choiceProblem, choiceSignature, firstChoice, limitLines, offersInterval, plainName, readCheckout, renewalAsPayment, renewalConsent, runningOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
 import { RENEW_SCENARIOS, createRenewFake } from "../src/dev/renewFake.js";
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -198,7 +198,7 @@ test("changing automatic payment needs the tick on the exact words the server re
   const api = src("../src/billing/billingApi.js");
   assert.match(api, /autopayChangeWithConsent: async \(businessId, \{ on, key \}\) => \(await billing\("autopay_set", \{ business_id: businessId, on, idempotency_key: key, consent: true,\s*consent_hash: await consentHash\(autopayConsentText\(on\)\) \}\)\)\.autopay/);
   // Pay now shows the same words once its automatic payment choice changes
-  assert.match(src("../src/billing/PaymentsPanel.jsx"), /apOn !== ap\.on \? \{ onText: autopayConsentText\(true\), offText: autopayConsentText\(false\) \}/);
+  assert.match(src("../src/billing/PaymentsPanel.jsx"), /apOn !== apSaved \? \{ onText: autopayConsentText\(true\), offText: autopayConsentText\(false\) \}/);
   const fake = createRenewFake("autopay");
   assert.deepEqual(await fake.autopayChangeWithConsent("b", { on: false, key: "autopay-abcdefgh" }), { on: false, pending: true });
 });
@@ -220,7 +220,7 @@ test("the payment's status from the server: paid, still confirming, or not taken
   assert.deepEqual(renewalAsPayment(null), { payment: { status: "waiting", reason: "processing" } });
   assert.deepEqual(renewalAsPayment({ status: "failed" }), { payment: { status: "waiting", checkout_available: true }, stopped: "not_taken" });
   // a failed checkout is over: paying again starts a new one with a new key
-  assert.match(PAGE, /if \(out\.stopped\) key\.current = newKey\(\);/);
+  assert.match(PAGE, /if \(out\.stopped\) key\.current = \{ sig: null, value: newKey\(\) \};/);
 });
 
 test("the stand in answers like billing-api: codes only go out", async () => {
@@ -242,4 +242,61 @@ test("the screen's words have no dashes", () => {
   const DASH = /[—–]|[A-Za-z]-[A-Za-z]/;
   const words = [...PAGE.matchAll(/>([^<>{}]+)</g)].map((m) => m[1]).filter((t) => t.trim() && !/^Add-ons$/.test(t.trim()));
   for (const t of words) assert.doesNotMatch(t, DASH, t);
+});
+
+// CodeAnt on #905
+test("a new choice is a new checkout: the key changes with the tier, interval, add-ons or the server's answer", () => {
+  const c = readCheckout(RENEW_SCENARIOS.renew);
+  const base = firstChoice(c);
+  const sig = choiceSignature(c, base);
+  assert.equal(choiceSignature(c, { ...base }), sig, "the same choice keeps its key");
+  const other = c.plans.find((p) => p.tier !== base.tier);
+  assert.notEqual(choiceSignature(c, { ...base, tier: other.tier }), sig);
+  assert.notEqual(choiceSignature(c, { ...base, interval: base.interval === "monthly" ? "yearly" : "monthly" }), sig);
+  const extra = addonRows(c, base.tier).paid.find((a) => !base.addons.includes(a.code));
+  assert.notEqual(choiceSignature(c, { ...base, addons: [...base.addons, extra.code] }), sig);
+  assert.notEqual(choiceSignature(readCheckout(RENEW_SCENARIOS.paused), base), sig, "another answer from the server (paused since): a new key");
+  const page = src("../src/billing/RenewPlanPage.jsx");
+  assert.match(page, /choiceSignature\(c, choice\)/, "the start reads the choice's signature");
+  assert.match(page, /key\.current\.sig !== sig/, "the key turns when the choice changes");
+  assert.doesNotMatch(page, /key: key\.current,/, "never one key for the whole visit");
+});
+
+test("an interval a plan isn't sold for: the choose step stays, with the problem in words", () => {
+  const c = readCheckout(RENEW_SCENARIOS.renew);
+  const choice = firstChoice(c);
+  const plan = c.plans.find((p) => p.tier === choice.tier);
+  const cut = { ...c, plans: c.plans.map((p) => (p.tier === plan.tier ? { ...p, yearly: null, choices: { monthly: p.choices.monthly } } : p)) };
+  assert.equal(offersInterval(cut, plan.tier, "yearly"), false);
+  assert.equal(offersInterval(cut, plan.tier, "monthly"), true);
+  assert.equal(summaryOf(cut, { ...choice, interval: "yearly" }), null);
+  assert.equal(choiceProblem(cut, { ...choice, interval: "yearly" }), `${plan.name} isn't offered yearly. Choose monthly or another plan.`);
+  assert.doesNotMatch(choiceProblem(cut, { ...choice, interval: "yearly" }), /[\u2010-\u2014-]/);
+  const page = src("../src/billing/RenewPlanPage.jsx");
+  assert.doesNotMatch(page, /if \(!summary\) return <Note/, "never a dead end page");
+  assert.match(page, /choiceProblem\(c, choice\)/);
+  assert.match(page, /disabled=\{!c\.paymentsLive \|\| !summary\}/, "Pay is off while the choice can't be priced");
+});
+
+test("the pay and paid steps take the focus to their heading", () => {
+  const page = src("../src/billing/RenewPlanPage.jsx");
+  assert.match(page, /if \(step !== "choose"\) stepHeading\.current\?\.focus\(\)/);
+  assert.match(page, /<h1 ref=\{stepHeading\} tabIndex=\{-1\}/, "the pay step's heading");
+  assert.match(page, /<h1 ref=\{headingRef\} tabIndex=\{-1\}/, "the paid step's heading");
+});
+
+test("the phone bar sits above the CRM's tab bar, its strip and the safe area", () => {
+  const page = src("../src/billing/RenewPlanPage.jsx");
+  assert.match(page, /bottom: "calc\(var\(--pn-bar-h, 0px\) \+ var\(--pn-safe, 0px\) \+ var\(--pn-strip-h, 0px\)\)"/);
+  assert.match(page, /env\(safe-area-inset-bottom, 0px\)/);
+  assert.doesNotMatch(page, /tw:fixed tw:inset-x-0 tw:bottom-0/);
+});
+
+test("Pay now shows the exact automatic payment words against what the server has from the page", () => {
+  const panel = src("../src/billing/PaymentsPanel.jsx");
+  assert.match(panel, /apSaved !== null && apOn !== apSaved \? \{ onText: autopayConsentText\(true\)/);
+  // apSaved follows apSent at both places the page sets it: the loaded status and each change the server took
+  assert.match(panel, /apSent\.current = a\.on; setApSaved\(a\.on\);/);
+  assert.match(panel, /apSent\.current = apOn; setApSaved\(apOn\);/);
+  assert.doesNotMatch(panel, /apOn !== ap\.on/);
 });

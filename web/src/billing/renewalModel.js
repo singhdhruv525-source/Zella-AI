@@ -186,6 +186,31 @@ export function summaryOf(c, choice) {
     starts: x.starts, startsAt: x.startsAt, dueAt: x.dueAt, creditMinor: x.creditMinor, creditDays: x.creditDays, currentName: cur?.name ?? tierLabel(c.current.tier) };
 }
 
+// Whether a plan is sold for an interval: the server's price and its choice for it (CodeAnt on #905)
+export function offersInterval(c, tier, interval) {
+  const plan = c?.plans?.find((p) => p.tier === tier);
+  return Boolean(plan && isCents(priceOf(plan, interval)) && plan.choices?.[interval]);
+}
+
+// What is wrong with a choice the page can't price, in words (the choose step stays, never a dead end)
+export function choiceProblem(c, choice) {
+  const plan = c?.plans?.find((p) => p.tier === choice?.tier);
+  if (!plan) return "Choose a plan to see your total.";
+  if (!offersInterval(c, choice.tier, choice.interval)) {
+    const other = choice.interval === "yearly" ? "monthly" : "yearly";
+    return offersInterval(c, choice.tier, other)
+      ? `${plan.name} isn't offered ${choice.interval}. Choose ${other} or another plan.`
+      : `${plan.name} can't be renewed here right now. Choose another plan, or try again in a minute.`;
+  }
+  return "We couldn't price this choice. Choose another plan, or try again in a minute. You weren't charged.";
+}
+
+// Everything the server prices a checkout from: a new value means a new checkout, so a new idempotency key
+// (CodeAnt on #905: a key kept for the whole visit made a changed choice answer the old checkout)
+export function choiceSignature(c, choice) {
+  return JSON.stringify([c?.kind ?? null, c?.periodStart ?? null, choice?.tier ?? null, choice?.interval ?? null, choice ? addonCodes(c, choice) : []]);
+}
+
 // The "I agree" words the server rebuilds from its own figures (automatic payment is off here, so nothing recurs)
 export const renewalConsent = (totalMinor) => consentText({ kind: "plan", todayMinor: totalMinor, autopay: false });
 
