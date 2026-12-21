@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { supabase } from "../supabase";
-import { decidePage, pathOf, signupError, stepFromPath } from "./signupModel";
+import { changesGo, decidePage, pathOf, signupError, stepFromPath } from "./signupModel";
 import { loadCatalog, signupAvailable, signupStatus } from "./signupApi";
 import { SignupMessage, TalkLink, TAP } from "./SignupFrame";
 import { SignupWelcome } from "./SignupWelcome";
@@ -112,15 +112,17 @@ export default function SignupApp() {
     );
   }
   const props = { status, refresh, go, catalog, session };
+  // Zella Voice asked for changes (sql/zella_signup_approval.sql): a reopened step returns to the checklist when saved
+  const stepProps = { ...props, go: changesGo(go, status?.application?.status === "changes_requested") };
   switch (decision.page) {
     case "welcome": return <SignupWelcome go={go} />;
     case "account": return <SignupAccount {...props} />;
-    case "consent": return <SignupConsent {...props} />;
-    case "business": return <SignupBusiness {...props} />;
-    case "teach": return <SignupTeach {...props} />;
-    case "voice": return <SignupVoice {...props} />;
-    case "plan": return <SignupPlan {...props} />;
-    case "review": return <SignupReview {...props} />;
+    case "consent": return <SignupConsent {...stepProps} />;
+    case "business": return <SignupBusiness {...stepProps} />;
+    case "teach": return <SignupTeach {...stepProps} />;
+    case "voice": return <SignupVoice {...stepProps} />;
+    case "plan": return <SignupPlan {...stepProps} />;
+    case "review": return <SignupReview {...stepProps} />;
     case "pay": return <SignupPay {...props} />;
     case "setup": return <SignupChecklist {...props} />;
     case "waiting": return <SignupWaiting {...props} />;

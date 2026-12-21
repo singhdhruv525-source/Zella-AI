@@ -13,6 +13,7 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/create-automations  Create a business, the Automations step
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
+//   /dev/mockups/signups-built[?id=<id>]  the built New signups queue and review, for screenshots with faked answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
 //   /dev/mockups/mod-*, mod-android-*, mod-dark-*  the app's sign-up, modern interface in the Zella Voice colours
 //   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
@@ -75,6 +76,7 @@ import { KitAutomationsStep } from "./KitAutomationsStep.jsx";
 import { KitMsgOverview, KitMsgDelivery, KitMsgTemplates, KitMsgBusinessEmails, KitMsgConsent, KitMsgSender } from "./KitMessaging.jsx";
 import { KitAiToday, KitAiNumbers, KitAiReceptionists, KitAiCalls, KitAiQuality, KitAiSwitches } from "./KitAiPhone.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
+import SignupsPage from "../admin/signups/SignupsPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
 import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLaunch, KitIndustryModules, KitIndustryPlumbing, KitIndustryWords, KitModulesPage } from "./KitIndustriesV2.jsx";
 import ProvidersPage from "../admin/ProvidersPage.jsx";
@@ -389,6 +391,9 @@ function Settings() {
 // The built Industries pages in the admin shell, for screenshots next to the mock-up: ?i=<slug>&t=<tab>
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
+// The built New signups pages in the admin shell, for screenshots with faked server answers: ?id=<id> opens a review
+const SignupsBuilt = () => <SignupsPage itemId={new URLSearchParams(window.location.search).get("id")} onOpenBusiness={() => {}} />;
+
 // self sign-up: the customer's screens are full pages (no admin shell)
 // the website's sign-up at desktop width (the owner's UI Kit, D-325); the app's screens are app-ios-* and app-android-*
 const SIGNUP = {
@@ -507,6 +512,7 @@ const PAGES = {
   "industry-v2-words": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryWords, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-ai": { crumbs: ["Platform", "Industries", "Healthcare"], body: KitIndustryAi, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "industry-v2-modules": { crumbs: ["Platform", "Industries", "Plumbing"], body: KitIndustryModules, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
+  "signups-built": { crumbs: ["Platform", "New signups"], body: SignupsBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "industries-built": { crumbs: ["Platform", "Industries"], body: IndustriesBuilt, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "modules-built": { crumbs: ["Platform", "Industries", "Modules & features"], body: ModulesKit, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "modules-v2": { crumbs: ["Platform", "Industries", "Modules & features"], body: KitModulesPage, nav: menuToday, current: "Industries", footer: <StatusFooter /> },

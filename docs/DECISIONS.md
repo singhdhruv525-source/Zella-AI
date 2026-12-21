@@ -327,6 +327,7 @@ Not found (no record anywhere).
 | [D-335](#d-335) | 21 Dec 2026 | Decided (built, not applied) | Cartesia voices only, never ElevenLabs; Katie is the default voice; voice cards get preview lines and Write your own | `sql/zella_cartesia_only_voices.sql`, `voice-sample` |
 | [D-336](#d-336) | 21 Dec 2026 | Decided (designed, not built) | On approval, one provisioning job connects everything on its own: Stripe, Telnyx, Vapi, n8n, Resend, then the go-live checks; each step behind its live switch |
 | [D-337](#d-337) | 21 Dec 2026 | Decided (mock-ups updated, not built) | Self sign-up: two-step sign-in is optional for owners (replaces D-334's "required"); a Zella Voice admin chooses the AI model for each business when approving its sign-up |
+| [D-338](#d-338) | 21 Dec 2026 | Decided (owner, 21 Dec 2026; built, not applied) | Self sign-up approval: a Zella Voice owner decides each sign-up with a fresh authenticator code; reasons are picked from a list, never typed; while changes are asked only the steps named reopen; a decline refunds everything and cancels the subscription | `sql/zella_signup_approval.sql`, `web/src/admin/signups/` |
 | [D-339](#d-339) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up: after payment the owner can still edit the business, Teach Ava, the receptionist and the consents until approval; the plan stays locked; the owner calls Ava for the test call | `sql/zella_self_signup.sql`, `sql/zella_signup_checklist.sql`, `web/src/signup/` |
 
 ## Each decision
@@ -2423,6 +2424,34 @@ ARCHITECTURE §10.21.6. (D-335 is left for the Cartesia only voices change being
    it. Built in step 5 (admin approval) and step 6 (provisioning). The owner approved the provisioning mock-ups
    otherwise.
 
+### D-338
+
+**Self sign-up: how the admin approval decides (owner, 21 Dec 2026; built, not applied).** Step 5 (ARCHITECTURE
+§10.21.13). The owner confirmed point 2 ("Only the steps you named"); points 1 and 3 follow D-80, D-320, D-323 and D-337:
+1. **Who decides:** a Zella Voice owner (`zella_platform_is_approver`, D-80, D-320), with a code from the authenticator
+   app entered in the last 5 minutes for every decision (approve, ask for changes, decline). Anyone with
+   `businesses.view` reads the New signups queue and reviews. The ID photo opens only with `businesses.manage`, as on the
+   Verification desk.
+2. **While changes are asked, only the steps the admin named reopen** (owner, 21 Dec 2026: "Only the steps you named"):
+   the business, Teach Ava or the receptionist; the ID photo, phone, notifications and test call are checklist rows.
+   This narrows D-339 item 1 while the application is changes requested; before Submit (paid, checklist done) every
+   step D-339 opens stays open.
+3. **Decline** refunds every payment of the sign-up in full (plan, setup fee, add-ons) through the existing refund
+   outbox, one refund per payment, and ends the subscription at once. Approve records the AI model (D-337) and one
+   provisioning job whose steps wait for step 6.
+4. **Admins pick reasons from a list, never type them** (owner, 21 Dec 2026: "Pick from a list"). The list is the
+   server's (`zella_signup_reasons()`), which the decision validates; the business's screens and emails show the words,
+   the audit records the codes.
+   - Ask for changes, tick at least one: "Your ID photo is hard to read" (the owner sends a new photo), "Your business
+     details don't match" and "Your website or business name needs checking" (the business step), "Ava needs more about
+     your services or prices", "Check what counts as an emergency" and "Who to transfer calls to is missing" (Teach
+     Ava), "Your greeting needs a change" (the receptionist), "Your phone choice needs a change" (the phone row). An
+     optional note of up to 500 characters shows under the list.
+   - Decline, choose one: "We couldn't verify your identity", "Your industry needs our team to set it up" (`BIZ-8`),
+     "This business already uses Zella Voice", "The details look incomplete or not genuine", "We can't support this type
+     of business yet", "Other (add a note)". "Other" needs the note; otherwise it is optional (up to 500 characters). The
+     full refund stays automatic.
+
 ### D-339
 
 **Self sign-up: editing after payment, and who places the test call (owner, 21 Dec 2026).** (D-338 is left for the
@@ -2434,6 +2463,7 @@ approval step being built in parallel.)
    live."; the server refuses with `STEP_CLOSED`), and so does the review. After Submit, while the application is
    submitted, nothing changes (`UNDER_REVIEW`, "We're reviewing your business") unless Zella Voice asks for changes.
    Later these edits also live in CRM Settings, designed with the CRM.
+   While changes are requested, D-338 (owner, 21 Dec 2026) narrows this to the steps the admin named.
 2. **The owner calls Ava for the test call** (the owner chose "Owner calls Ava"; it matches ARCHITECTURE §10.21 step
    10): the screens say "Call Ava from your phone"; no owner number is asked for or stored; the request records the
    intent only, behind `setup_test_calls_live`.

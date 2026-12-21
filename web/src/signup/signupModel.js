@@ -346,9 +346,11 @@ export function checklistRows(items = {}) {
 export function changesList(app) {
   const raw = app?.changes_requested;
   const list = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
-  const items = list.map((x) => (typeof x === "string" ? x : x && typeof x === "object" ? x.text ?? x.title ?? x.label ?? "" : ""))
+  // the admin approval's items are { area, note } (sql/zella_signup_approval.sql): said with the area's words
+  const words = (x) => (x.words ? x.words : CHANGE_WORDS[x.area] ? `${CHANGE_WORDS[x.area].label}${x.note ? `: ${x.note}` : ""}` : x.text ?? x.title ?? x.label ?? "");
+  const items = list.map((x) => (typeof x === "string" ? x : x && typeof x === "object" ? words(x) : ""))
     .map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean);
-  const message = [app?.changes_message, raw && !Array.isArray(raw) ? raw.message : null].find((x) => typeof x === "string" && x.trim());
+  const message = [app?.changes_message, raw && !Array.isArray(raw) ? raw.message ?? raw.note : null].find((x) => typeof x === "string" && x.trim());
   return { items, message: message ? message.trim() : "" };
 }
 
@@ -414,4 +416,35 @@ export function usTime(iso, timeZone, now = new Date()) {
   const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
   const day = (x) => x.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone });
   return day(d) === day(now) ? `Today, ${time}` : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone })}, ${time}`;
+}
+
+// What Zella Voice asked to change (sql/zella_signup_approval.sql), as the applicant reads it, and where each is fixed:
+// a step of the sign-up (reopened by the server only while it is asked) or a row of the checklist.
+export const CHANGE_WORDS = Object.freeze({
+  id: { label: "Your photo ID", row: "id" },
+  phone: { label: "Your phone", row: "phone" },
+  notifications: { label: "Notifications", row: "notifications" },
+  test_call: { label: "The test call", row: "call" },
+  business: { label: "Your business", step: "business" },
+  teach: { label: "What Ava knows", step: "teach" },
+  voice: { label: "Your receptionist", step: "voice" },
+});
+// What was asked, from the checklist answer: its own `changes`, else the application's changes_requested (one place, so
+// the list of asked areas and the words shown can't drift apart; #928 review)
+export const askedChanges = (data) => data?.changes ?? data?.application?.changes_requested ?? null;
+export const askedAreas = (changes) => (Array.isArray(changes?.items) ? changes.items.map((x) => x?.area).filter(Boolean) : []);
+// While changes are asked, a step page's Back, Save and Continue lead back to the checklist (never on to the plan or
+// payment, which stay closed); the checklist and the Waiting screen move as usual.
+export const changesGo = (go, changesAsked) => (changesAsked
+  ? (step, opts) => go(["setup", "waiting", "welcome"].includes(step) ? step : "setup", opts)
+  : go);
+
+// The refund of a declined sign-up (zella_signup_checklist_status decided.refund), in words for the applicant
+export function refundStatusWords(refund) {
+  const amount = typeof refund?.amount_minor === "number" && refund.amount_minor > 0
+    ? `$${(refund.amount_minor / 100).toLocaleString("en-US", { minimumFractionDigits: refund.amount_minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}` : "";
+  if (!refund || refund.state === "none") return "Nothing was charged, so there is nothing to refund.";
+  if (refund.state === "processed") return `Your refund of ${amount} is done. It usually shows on your card in 5 to 10 business days.`;
+  if (refund.state === "failed") return `Your refund of ${amount} is taking longer than usual. Zella Voice is on it and will email you.`;
+  return `Your full refund of ${amount} has started, the setup fee included. It usually shows on your card in 5 to 10 business days.`;
 }
