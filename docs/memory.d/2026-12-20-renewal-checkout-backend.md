@@ -13,3 +13,17 @@
   check for a credit settled invoice, a Stripe test mode check, the renewal link's schedule, the CRM screen. The first
   mock-up of the screen is kept on branch `claude/renewal-checkout-kit` (`web/src/dev/KitRenewalCheckout.jsx`, not pushed) for the CRM rebuild.
 - **Lesson:** a deploy-order key is a real date and time: 2026122025xx is refused (hour 25); 202612202340 was used.
+
+## Part 2 and the Custom minimum (later the same day)
+
+- **Owner:** "Remove the minimum": an admin can agree any Custom price (D-318). `sql/zella_custom_no_minimum.sql` removes the
+  floor from `zella_plan_evaluate_internal` and `zella_plan_catalog_differences`; the admin's Custom hints and the docs no
+  longer give a starting price.
+- **Part 2 built:** `sql/zella_renewal_checkout_part2.sql` and billing-api's three renewal actions (tests:
+  `tests/renewal_checkout_part2/run.sh`, `billing-api/renewal_test.ts`); the renewal link's job created off.
+- **invoice.paid:** no change needed: production's handler posts cash only from `amount_paid`, 0 for an invoice paid from
+  the customer's balance (read, not run end to end).
+- **Not built:** a plan or interval change and add-ons inside the checkout. Doing it right needs the Stripe price changed at
+  the renewal moment through the plan change path (`zella_plan_change_begin` and its subscription schedule, which allows
+  only owner, phone or admin origins and Core, Nova or Apex targets) and each add-on's grant; a half change would bill the
+  wrong price next period, so the refusals `PLAN_CHANGE_SEPARATE` and `ADDONS_NOT_YET` stay.

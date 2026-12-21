@@ -167,7 +167,7 @@ test("every refusal in plain words, with what to do next; a lost answer never sa
   assert.equal(r("PRICE_LOCKED").kind, "pricechanged");
   assert.match(r("INVALID_PLAN", '["minutes"]').text, /AI minutes.*Nothing was saved/);
   assert.equal(r("INVALID_PLAN", '["catalog"]').kind, "pricechanged");
-  assert.match(r("BELOW_FROM_PRICE").text, /below the Custom starting price/);
+  assert.match(r("BELOW_FROM_PRICE").text, /still has a Custom minimum price/);
   const w = r("WARNING_NOT_ACKNOWLEDGED", "minutes_high");
   assert.equal(w.kind, "warning");
   assert.equal(w.code, "minutes_high");
@@ -358,10 +358,11 @@ test("the step's source: old copy and hand typed ready plan prices are gone; one
   assert.match(src("PlanStep.jsx"), /saveResultView\(data\)/);
 });
 
-test("Custom hints from the price list's from prices, and the price list's name", async () => {
+test("Custom hints: no minimum price (D-318), and the price list's name", async () => {
   const { customHints, priceListLabel } = await import("../src/plan/planModel.js");
-  assert.deepEqual(customHints(OPTIONS.custom, "monthly"), { price: "Minimum $2,499/month", setup: "Minimum $1,999" });
-  assert.deepEqual(customHints(OPTIONS.custom, "yearly"), { price: "Minimum $24,990/year", setup: "Minimum $1,999" });
+  assert.deepEqual(customHints(OPTIONS.custom, "monthly"), { price: "The amount agreed with the business, per month", setup: "The amount agreed, 0 for none" });
+  assert.deepEqual(customHints(OPTIONS.custom, "yearly"), { price: "The amount agreed with the business, per year", setup: "The amount agreed, 0 for none" });
+  assert.doesNotMatch(JSON.stringify(customHints(OPTIONS.custom, "monthly")), /Minimum|2,499/);
   assert.deepEqual(customHints(null, "monthly"), { price: "", setup: "" });
   assert.equal(priceListLabel("v11"), "Price list v11");
   assert.equal(priceListLabel(11), "Price list v11");
