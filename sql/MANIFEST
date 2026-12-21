@@ -390,3 +390,4 @@ zella_spend_cap_owner                    # 21 Dec 2026, migration log 2026122107
 zella_ai_texting                         # 21 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #851 + #909)
 zella_automation_plan_rules              # 21 Dec 2026, migration log 20261221084014 (owner approved, #846)
 zella_partition_monthly_1                # 21 Dec 2026, migration log 20261221084418 (owner approved, applied last)
+zella_cartesia_only_voices               # 21 Dec 2026, migration log 20261221095502 (owner approved, #918)
