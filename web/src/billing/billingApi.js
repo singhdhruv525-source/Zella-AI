@@ -19,7 +19,8 @@ async function billing(action, payload) {
     const status = error.context?.status;
     let body = null;
     try { body = await error.context?.json(); } catch { /* not JSON */ }
-    throw Object.assign(new Error(body?.error || "Something went wrong. Please try again."), { status, code: typeof body?.code === "string" ? body.code : undefined, words: typeof body?.error === "string" ? body.error : undefined });
+    throw Object.assign(new Error(body?.error || "Something went wrong. Please try again."), { status, code: typeof body?.code === "string" ? body.code : undefined, words: typeof body?.error === "string" ? body.error : undefined,
+      quote: body?.quote && typeof body.quote === "object" ? body.quote : undefined });
   }
   return data;
 }
@@ -58,6 +59,8 @@ export const realBillingApi = {
   renewalCheckout: async (businessId) => (await billing("renewal_checkout", { business_id: businessId })).checkout,
   renewalStart: (businessId, { tier, interval, addons = [], key, consentHash }) => billing("renewal_checkout_start", { business_id: businessId, tier, interval,
     addons, idempotency_key: key, consent: true, consent_hash: consentHash }),
+  // D-350: Stripe's exact total for an upgrade renewing early (null when the choice has no credit to price)
+  renewalQuote: async (businessId, tier, interval) => (await billing("renewal_quote", { business_id: businessId, tier, interval })).quote ?? null,
   renewalStatus: async (businessId, checkoutId) => (await billing("renewal_checkout_status", { business_id: businessId, checkout_id: checkoutId })).renewal,
   // Stripe's real card fields and billing address come from stripeEmbedded.js (mountCardFields); the stand in brings its own
 };

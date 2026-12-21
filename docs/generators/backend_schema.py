@@ -282,6 +282,8 @@ GROUPS = [
         "billing_next_bill_previews": "Stripe's preview of each business's next bill, kept with the time it was read.",
         "renewal_checkouts": "The prepaid renewal checkouts an owner starts (D-217, D-218): the plan, interval, the server's price and the period it pays for, pending, paid or failed, with its PaymentIntent. The business's owner reads; no client writes.",
         "renewal_link_notices": "The renewal link told once per period from 7 days before renewal with automatic payment off, sent or a dry run. Server only.",
+        "renewal_upgrade_quotes": "Stripe's invoice preview total for an upgrade renewing early (D-350), one row per business and choice, the latest quote; the renewal checkout charges from a quote at most 10 minutes old. Server only.",
+        "renewal_change_invoices": "Each Stripe invoice for a renewal plan change (billing_reason subscription_update, settled from the renewal credit) granted once: its checkout, total and the billing period it opened. Server only.",
         "payment_stop_notices": "One row per business, failed payment stop and mode: whether its owners and admins were told (sent) or it was only a dry run while payment_stop_live is off, so no one is told twice (server only, sql/zella_payment_stop_notice.sql).",
         "signup_checkouts": "Self sign-up payment (ARCHITECTURE §10.21 step 8): which application a sign-up checkout pays for, the server's priced choice, the agreement's sha256 and the refund promise. Server only.",
         "billing_checkout_plan_addons": "The monthly add-ons a self sign-up checkout charges, one recurring Stripe price each, at the application's price list version. Server only.",

@@ -3,7 +3,7 @@
 // and tests/renewal_checkout_part2). Nothing reaches Supabase or Stripe; no money moves.
 // Run: deno test --no-check -A web/supabase/functions/billing-api/renewal_test.ts
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { consentHash, consentText } from "../_shared/paymentConsent.js";
+import { autopayConsentText, consentHash, consentText } from "../_shared/paymentConsent.js";
 
 const BACKEND = "http://supabase.renewal.test", STRIPE = "http://stripe.renewal.test";
 const CANCEL = "66666666-6666-4666-8666-666666666666";
@@ -16,7 +16,10 @@ type Pi = { id: string; object: string; amount: number; currency: string; custom
 type World = {
   start?: Record<string, unknown> | Error; starts?: Record<string, unknown>[]; status?: Record<string, unknown> | Error; options?: Record<string, unknown>;
   row?: Record<string, unknown> | null; pi?: Pi; piStatus?: string; piMeta?: Record<string, string>; piAmount?: number; noCommand?: boolean;
-  calls: { fn: string; args: Record<string, unknown>; as: string }[]; stripe: { method: string; path: string; body: string }[];
+  calls: { fn: string; args: Record<string, unknown>; as: string }[]; stripe: { method: string; path: string; body: string; key: string }[];
+  // D-350 and check 11
+  need?: Record<string, unknown> | null; sub?: Record<string, unknown>; preview?: Record<string, unknown>; quoteRec?: Record<string, unknown>;
+  customer?: Record<string, unknown>; email?: string | null;
 };
 let w: World;
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
@@ -26,7 +29,7 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   const url = String(input instanceof Request ? input.url : input);
   if (url.startsWith(STRIPE)) {
     const path = url.slice(STRIPE.length).split("?")[0];
-    w.stripe.push({ method: init?.method ?? "GET", path, body: String(init?.body ?? "") });
+    w.stripe.push({ method: init?.method ?? "GET", path, body: String(init?.body ?? ""), key: new Headers(init?.headers).get("idempotency-key") ?? "" });
     if (path === "/v1/payment_intents" && init?.method === "POST") {
       const b = new URLSearchParams(String(init.body));
       w.pi = { id: "pi_renew_1", object: "payment_intent", amount: Number(b.get("amount")), currency: b.get("currency") ?? "", customer: b.get("customer") ?? "",
@@ -34,6 +37,10 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
         metadata: { renewal_checkout_id: b.get("metadata[renewal_checkout_id]") ?? "", business_id: b.get("metadata[business_id]") ?? "" } };
       return json(w.pi);
     }
+    if (path === "/v1/subscriptions/sub_q" && w.sub) return json(w.sub);
+    if (path === "/v1/invoices/create_preview" && w.preview) return json(w.preview);
+    if (path === "/v1/customers/cus_q" && (init?.method ?? "GET") === "GET" && w.customer) return json(w.customer);
+    if (path === "/v1/customers/cus_q" && init?.method === "POST") return json({ ...(w.customer ?? {}), email: new URLSearchParams(String(init.body)).get("email") });
     if (path === "/v1/payment_intents/pi_old_1/cancel") return json({ id: "pi_old_1", object: "payment_intent", status: "canceled" });
     if (path === "/v1/payment_intents/pi_renew_1" && w.pi) {
       return json({ ...w.pi, status: w.piStatus ?? w.pi.status, metadata: w.piMeta ?? w.pi.metadata, amount: w.piAmount ?? w.pi.amount });
@@ -46,6 +53,11 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   const auth = new Headers(init?.headers).get("authorization") ?? "";
   w.calls.push({ fn, args, as: auth.endsWith("server-test") ? "server" : "owner" });
   if (fn === "zella_rate_limit") return json(true);
+  if (fn === "zella_renewal_upgrade_need") return json(w.need ?? null);
+  if (fn === "zella_renewal_quote_record") return json(w.quoteRec ?? { status: "quoted", total_minor: args.p_total_minor, unused_credit_minor: 109900 - Number(args.p_total_minor) });
+  if (fn === "zella_billing_stripe_refs") return json({ customer: "cus_q", subscription: "sub_q" });
+  if (fn === "zella_billing_customer_email") return json(w.email === undefined ? "owner@test.invalid" : w.email);
+  if (fn === "zella_owner_autopay_status") return json({ on: false });
   if (fn === "zella_owner_renewal_checkout") return json(w.options ?? { open: true, kind: "renew_early" });
   if (fn === "zella_owner_renewal_checkout_start" && w.starts?.length) return json(w.starts.shift());
   if (fn === "zella_owner_renewal_checkout_start") return w.start instanceof Error ? refused(w.start.message)
@@ -198,4 +210,122 @@ Deno.test("renewal_checkout_start: still replacing after the cancel was sent: CH
   const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "nova", interval: "monthly", idempotency_key: "renew-key-0001", consent: true, consent_hash: await hashFor(49900) });
   assertEquals(r.status, 409);
   assert(!w.stripe.some((x) => x.path === "/v1/payment_intents" && x.method === "POST"), "no new PaymentIntent");
+});
+
+// D-350 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early is priced by Stripe's invoice preview
+const NEED = { subscription: "sub_q", item: "si_q", customer: "cus_q", plan_minor: 109900, interval: "month", estimate_credit_minor: 6653 };
+const SUB = { id: "sub_q", object: "subscription", livemode: false, customer: "cus_q", items: { data: [{ id: "si_q", price: { id: "price_nova", product: "prod_q" } }] } };
+
+Deno.test("renewal_quote: Stripe's preview of the very switch (same item, new price, cycle from now, always_invoice, no proration_date) is recorded and answered", async () => {
+  w = fresh({ need: NEED, sub: SUB, preview: { id: "upcoming_in_q", object: "invoice", total: 103200, currency: "usd" } });
+  const r = await post({ action: "renewal_quote", business_id: BIZ, tier: "apex", interval: "monthly" });
+  assertEquals(r.status, 200);
+  assertEquals((await r.json()).quote.total_minor, 103200);
+  assertEquals(w.calls.find((c) => c.fn === "zella_owner_renewal_checkout")?.as, "owner");   // the owner check first
+  const pv = w.stripe.find((s) => s.path === "/v1/invoices/create_preview")!;
+  const b = new URLSearchParams(pv.body);
+  assertEquals([b.get("customer"), b.get("subscription"), b.get("subscription_details[billing_cycle_anchor]"), b.get("subscription_details[proration_behavior]"),
+    b.get("subscription_details[items][0][id]"), b.get("subscription_details[items][0][price_data][product]"), b.get("subscription_details[items][0][price_data][unit_amount]"),
+    b.get("subscription_details[items][0][price_data][recurring][interval]")], ["cus_q", "sub_q", "now", "always_invoice", "si_q", "prod_q", "109900", "month"]);
+  assert(![...b.keys()].some((k) => k.includes("proration_date")), "never proration_date with billing_cycle_anchor now");
+  const rec = w.calls.find((c) => c.fn === "zella_renewal_quote_record")!;
+  assertEquals([rec.as, rec.args.p_total_minor, rec.args.p_livemode], ["server", 103200, false]);
+});
+
+// CodeAnt on #934 (nitpick at index.ts:701): the preview's idempotency key carries a hash of what is asked, so a second
+// quote in the same minute for another price (or item, or customer) is never answered with Stripe's stored first reply
+Deno.test("renewal_quote: the preview's idempotency key changes with the body, not only with the minute", async () => {
+  const keyFor = async (need: Record<string, unknown>) => {
+    w = fresh({ need, sub: SUB, preview: { id: "upcoming_in_q", object: "invoice", total: 103200, currency: "usd" } });
+    await post({ action: "renewal_quote", business_id: BIZ, tier: "apex", interval: "monthly" });
+    return w.stripe.find((s) => s.path === "/v1/invoices/create_preview")!.key;
+  };
+  const a = await keyFor(NEED), a2 = await keyFor(NEED), b = await keyFor({ ...NEED, plan_minor: 119900 });
+  assert(a.length > 0 && a.length <= 255, "a key is sent");
+  assertEquals(a, a2, "the same body in the same minute: the same key");
+  assert(a !== b, "another price: another key");
+});
+
+Deno.test("renewal_quote: a choice with no credit asks Stripe nothing", async () => {
+  w = fresh({ need: null });
+  const r = await post({ action: "renewal_quote", business_id: BIZ, tier: "core", interval: "monthly" });
+  assertEquals([r.status, (await r.json()).quote], [200, null]);
+  assertEquals(w.stripe.length, 0);
+});
+
+Deno.test("renewal_quote: a figure the database doesn't accept (far from ours) is not offered", async () => {
+  w = fresh({ need: NEED, sub: SUB, preview: { id: "upcoming_in_q", object: "invoice", total: 80000, currency: "usd" }, quoteRec: { status: "unexpected" } });
+  const r = await post({ action: "renewal_quote", business_id: BIZ, tier: "apex", interval: "monthly" });
+  assertEquals([r.status, (await r.json()).code], [409, "QUOTE_UNAVAILABLE"]);
+});
+
+Deno.test("renewal_quote: another customer's subscription or product never priced", async () => {
+  for (const sub of [{ ...SUB, customer: "cus_other" }, { ...SUB, livemode: true }, { ...SUB, items: { data: [] } }]) {
+    w = fresh({ need: NEED, sub, preview: { id: "upcoming_in_q", object: "invoice", total: 103200, currency: "usd" } });
+    const r = await post({ action: "renewal_quote", business_id: BIZ, tier: "apex", interval: "monthly" });
+    assert(r.status >= 400, `refused (${r.status})`);
+    assertEquals(w.stripe.filter((s) => s.path === "/v1/invoices/create_preview").length, 0);
+    assertEquals(w.calls.filter((c) => c.fn === "zella_renewal_quote_record").length, 0);
+  }
+});
+
+Deno.test("renewal_checkout_start: no quote yet: Stripe is asked, the same total starts at once", async () => {
+  w = fresh({ need: NEED, sub: SUB, preview: { id: "upcoming_in_q", object: "invoice", total: 103200, currency: "usd" } });
+  w.starts = [];
+  let n = 0;
+  w.start = undefined;
+  const realStart = { checkout_id: CK, status: "pending", amount_minor: 103200 };
+  // first call refuses QUOTE_REQUIRED, the second (after the quote) starts
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.endsWith("/rpc/zella_owner_renewal_checkout_start")) { n++; return n === 1 ? json({ message: "QUOTE_REQUIRED" }, 400) : json(realStart); }
+    return orig(input, init);
+  };
+  try {
+    const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "apex", interval: "monthly", idempotency_key: "renew-key-q001", consent: true, consent_hash: await hashFor(103200) });
+    assertEquals(r.status, 200);
+    assertEquals(n, 2);
+    assertEquals(w.calls.filter((c) => c.fn === "zella_renewal_quote_record").length, 1);
+  } finally { globalThis.fetch = orig; }
+});
+
+Deno.test("renewal_checkout_start: no quote yet and Stripe's total differs from what the owner agreed: back to the owner with the new total, nothing charged", async () => {
+  w = fresh({ need: NEED, sub: SUB, preview: { id: "upcoming_in_q", object: "invoice", total: 103250, currency: "usd" } });
+  let n = 0;
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.endsWith("/rpc/zella_owner_renewal_checkout_start")) { n++; return json({ message: n === 1 ? "QUOTE_REQUIRED" : "CONSENT_MISMATCH" }, 400); }
+    return orig(input, init);
+  };
+  try {
+    const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "apex", interval: "monthly", idempotency_key: "renew-key-q002", consent: true, consent_hash: await hashFor(103200) });
+    const out = await r.json();
+    assertEquals([r.status, out.code, out.quote.total_minor], [409, "PRICE_CHANGED", 103250]);
+    assertEquals(w.stripe.filter((s) => s.path === "/v1/payment_intents").length, 0);
+  } finally { globalThis.fetch = orig; }
+});
+
+// Stripe sandbox, 21 Dec 2026, check 11: Stripe refuses send_invoice for a customer with no email
+Deno.test("autopay_set off: a customer with no email gets the billing email first; one with an email is left alone", async () => {
+  const off = async () => post({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-01", consent: true, consent_hash: await consentHash(autopayConsentText(false) as string) });
+  w = fresh({ customer: { id: "cus_q", object: "customer", livemode: false, email: null } });
+  let r = await off();
+  assertEquals(r.status, 200);
+  const set = w.stripe.find((s) => s.path === "/v1/customers/cus_q" && s.method === "POST");
+  assertEquals(new URLSearchParams(set?.body ?? "").get("email"), "owner@test.invalid");
+  const order = w.calls.map((c) => c.fn);
+  assert(order.indexOf("zella_billing_customer_email") < order.indexOf("zella_owner_autopay_set_consent"), "the email is set before automatic payment goes off");
+  w = fresh({ customer: { id: "cus_q", object: "customer", livemode: false, email: "already@test.invalid" } });
+  r = await off();
+  assertEquals(r.status, 200);
+  assertEquals(w.stripe.filter((s) => s.method === "POST" && s.path === "/v1/customers/cus_q").length, 0);
+});
+
+Deno.test("autopay_set off: no billing email to give Stripe: refused in words, automatic payment stays on", async () => {
+  w = fresh({ customer: { id: "cus_q", object: "customer", livemode: false, email: null }, email: null });
+  const r = await post({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-02", consent: true, consent_hash: await consentHash(autopayConsentText(false) as string) });
+  assertEquals([r.status, (await r.json()).code], [409, "NO_BILLING_EMAIL"]);
+  assertEquals(w.calls.filter((c) => c.fn === "zella_owner_autopay_set_consent").length, 0);
 });
