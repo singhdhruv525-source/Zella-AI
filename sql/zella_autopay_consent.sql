@@ -12,6 +12,11 @@
 --      records nothing new.
 --   3. The old switch is no longer callable by signed in people (revoked from authenticated); it is unchanged and stays
 --      the server's (billing-api's Pay now path calls the consent version too). Its definition is md5 guarded.
+--   4. zella_billing_customer_email(business) (server only; Stripe sandbox, 21 Dec 2026, check 11): Stripe refuses
+--      send_invoice for a customer with no email, and our Stripe customers are made with metadata only, so billing-api
+--      sets the customer's email before automatic payment goes off: the business's billing email, which is its active
+--      owner's sign in email (the address billing emails go to, docs/PAYMENTS_ARCHITECTURE.md), the earliest owner when
+--      there are several. Stripe is the listed payments sub-processor that receives billing details (PRV-8).
 -- Read committed only, under the zella_schema_change lock. Rollback: sql/rollback/zella_autopay_consent_rollback.sql.
 -- Tests: tests/autopay_consent/run.sh.
 begin;
@@ -61,6 +66,15 @@ begin
   end if;
   return public.zella_owner_autopay_status(p_business_id);
 end $$;
+
+-- 4. the email Stripe's customer needs before invoices are sent instead of charged (server only)
+create or replace function public.zella_billing_customer_email(p_business_id uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select u.email from public.business_members m join auth.users u on u.id = m.user_id
+   where m.business_id = p_business_id and m.role = 'owner' and m.status = 'active' and u.email is not null and u.email <> ''
+   order by m.created_at, m.user_id limit 1;
+$$;
+revoke all on function public.zella_billing_customer_email(uuid) from public, anon, authenticated;
 
 -- 3. grants: the consent version to signed in people (it checks the owner itself); the old switch to the server only
 revoke all on function public.zella_billing_autopay_consent_text(boolean) from public, anon, authenticated;

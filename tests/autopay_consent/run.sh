@@ -68,6 +68,9 @@ q "update public.subscriptions set metadata = metadata || '{\"collection_method\
 [ "$(set_c true autopay-key-0002 "$HON")" = "" ] && [ "$(q "select desired_autopay from public.subscriptions where business_id = '$B'")" = t ] \
   && [ "$(q "select string_agg(new_data ->> 'direction', ',' order by created_at) from public.audit_logs where business_id = '$B' and action = 'billing.autopay_consent'")" = "off,on" ] \
   && ok "the owner turns it back on with the pop up's words, recorded" || bad "on: $(set_c true autopay-key-0002 "$HON")"
+# Stripe sandbox, 21 Dec 2026, check 11: the email billing-api gives Stripe's customer before invoices are sent
+[ "$(q "select public.zella_billing_customer_email('$B')")" = "autopay-owner@test.invalid" ] && ok "the billing email is the active owner's sign in email, never a staff member's" || bad "billing email: $(q "select public.zella_billing_customer_email('$B')")"
+[ "$("${P[@]}" -c "set role authenticated; select public.zella_billing_customer_email('$B')" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "the billing email is the server's only" || bad "billing email readable by signed in people"
 # drift and rollback
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback is exact (functions and grants)" || bad "rollback not exact: $(fp)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "second rollback"

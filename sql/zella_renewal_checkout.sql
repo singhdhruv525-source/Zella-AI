@@ -125,6 +125,10 @@ create table if not exists public.renewal_checkouts (
   change_when text not null default 'none' check (change_when in ('none', 'now', 'renewal')),
   prorate_minor bigint not null default 0 check (prorate_minor >= 0),
   prorate_at timestamptz,
+  -- D-349 (owner, 21 Dec 2026, "Stripe's exact total"): what Stripe's switch invoice came to less what the owner paid for
+  -- the plan (plan_amount_minor - prorate_minor), seen in the switch's answer; a few cents from the seconds between the
+  -- quote and the switch are absorbed by Zella Voice, anything more is an urgent alert
+  stripe_gap_minor bigint,
   currency text not null default 'usd' check (currency = 'usd'),
   period_start timestamptz not null,
   period_end timestamptz not null check (period_end > period_start),
@@ -160,6 +164,25 @@ create table if not exists public.renewal_link_notices (
 );
 alter table public.renewal_link_notices enable row level security;
 revoke all on public.renewal_link_notices from anon, authenticated;
+
+-- D-349 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early is priced by Stripe, not by our whole
+-- days: billing-api asks Stripe's invoice preview (the same items, billing_cycle_anchor now, proration always_invoice)
+-- and records its total here; the start takes the credit from a quote at most 10 minutes old, never from the browser.
+-- One row per business and choice (the latest quote). Server only.
+create table if not exists public.renewal_upgrade_quotes (
+  business_id uuid not null references public.businesses(id) on delete cascade,
+  tier text not null check (tier in ('core', 'nova', 'apex')),
+  billing_interval text not null check (billing_interval in ('monthly', 'yearly')),
+  plan_minor bigint not null check (plan_minor > 0),   -- the new plan's price for the period
+  total_minor bigint not null check (total_minor > 0 and total_minor <= plan_minor),   -- Stripe's total for the switch invoice
+  credit_minor bigint not null check (credit_minor >= 0),   -- plan_minor - total_minor: Stripe's credit for the unused time
+  estimate_credit_minor bigint not null check (estimate_credit_minor >= 0),   -- our whole days figure, a sanity bound only
+  livemode boolean not null,
+  quoted_at timestamptz not null default now(),
+  primary key (business_id, tier, billing_interval)
+);
+alter table public.renewal_upgrade_quotes enable row level security;
+revoke all on public.renewal_upgrade_quotes from anon, authenticated;
 
 -- the current catalogue: the price list in force
 create or replace function public.zella_renewal_catalog() returns text
@@ -278,7 +301,10 @@ begin
   v_start := case when v_now then now() else (w ->> 'period_start')::timestamptz end;
   return jsonb_build_object('starts', case when v_now then 'now' else 'renewal_date' end, 'starts_at', v_start,
     'unused_credit_minor', v_credit, 'unused_days', case when v_credit > 0 then (u ->> 'days')::int else 0 end,
-    'due_at', v_start + v_len, 'total_minor', p_price - v_credit);
+    'due_at', v_start + v_len, 'total_minor', p_price - v_credit,
+    -- D-349: an upgrade renewing early shows our whole days figure only as an estimate; Stripe's exact total comes from
+    -- billing-api's renewal_quote for the chosen plan before the owner agrees
+    'exact', v_credit = 0);
 end $$;
 
 -- 2. what the owner may buy now (owner only)
@@ -400,6 +426,66 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.zella_renewal_plan_values(text, text, text) from public, anon, authenticated;
 
+-- D-349 (owner, 21 Dec 2026, "Stripe's exact total"): whether a choice is an upgrade renewing early (it starts at once
+-- and Stripe credits the unused time), and what billing-api needs to ask Stripe's invoice preview for it: the
+-- subscription, its item, the Price's interval and the new plan's price. Null for anything else (it has no credit).
+-- Server only; the caller checked the owner (billing-api calls zella_owner_renewal_checkout as the owner first).
+create or replace function public.zella_renewal_upgrade_need(p_business_id uuid, p_tier text, p_interval text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare s public.subscriptions; w jsonb; cur jsonb; u jsonb; v_plan bigint;
+begin
+  if p_tier is null or p_tier not in ('core', 'nova', 'apex') or p_interval is null or p_interval not in ('monthly', 'yearly') then return null; end if;
+  w := public.zella_renewal_window(p_business_id);
+  if not coalesce((w ->> 'open')::boolean, false) or w ->> 'kind' is distinct from 'renew_early' or w ? 'pay_invoice' then return null; end if;
+  cur := public.zella_renewal_current(p_business_id);
+  if cur ->> 'tier' = 'custom' or (cur ->> 'tier' is not distinct from p_tier and cur ->> 'interval' is not distinct from p_interval) then return null; end if;
+  v_plan := public.zella_renewal_price(p_business_id, p_tier, p_interval);
+  if v_plan is null or v_plan <= 0 then return null; end if;
+  u := public.zella_renewal_unused(p_business_id);
+  if (u ->> 'monthly_minor') is null
+     or (v_plan::numeric / (case p_interval when 'yearly' then 12 else 1 end)) <= (u ->> 'monthly_minor')::numeric then
+    return null;
+  end if;
+  select * into s from public.subscriptions where business_id = p_business_id;
+  if s.external_subscription_id is null or (s.metadata ->> 'stripe_item') is null then return null; end if;
+  return jsonb_build_object('subscription', s.external_subscription_id, 'item', s.metadata ->> 'stripe_item',
+    'customer', public.zella_stripe_customer(p_business_id), 'plan_minor', v_plan,
+    'interval', case p_interval when 'yearly' then 'year' else 'month' end,
+    'estimate_credit_minor', coalesce((u ->> 'amount_minor')::bigint, 0));
+end $$;
+
+-- D-349: Stripe's preview total for an upgrade renewing early, recorded for the start (server only, billing-api after
+-- the preview). The total must be more than nothing and at most the new plan's price; our whole days figure is only a
+-- sanity bound: a credit more than $1 or 5% of the price away from it is refused (status unexpected) with an urgent alert,
+-- since one of the two is wrong and the owner must not be charged on a guess (NN-11).
+create or replace function public.zella_renewal_quote_record(p_business_id uuid, p_tier text, p_interval text, p_total_minor bigint, p_livemode boolean)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare n jsonb := public.zella_renewal_upgrade_need(p_business_id, p_tier, p_interval); v_plan bigint; v_credit bigint; v_est bigint; q public.renewal_upgrade_quotes;
+begin
+  if n is null then raise exception 'NOT_OFFERED'; end if;
+  v_plan := (n ->> 'plan_minor')::bigint;
+  v_est := (n ->> 'estimate_credit_minor')::bigint;
+  if p_total_minor is null or p_total_minor <= 0 or p_total_minor > v_plan or p_livemode is null then raise exception 'QUOTE_UNEXPECTED'; end if;
+  v_credit := v_plan - p_total_minor;
+  if abs(v_credit - v_est) > greatest(100, v_plan / 20) then
+    perform public.zella_platform_alert('renewal_quote_gap', 'An upgrade''s price from Stripe is far from ours',
+      'Stripe''s preview for an upgrade renewing early credits ' || public.zella_minor_to_amount(v_credit, 'usd') || ' for the unused time; our whole days figure is '
+      || public.zella_minor_to_amount(v_est, 'usd') || '. The upgrade was not offered. Check the subscription''s period in Stripe.',
+      'urgent', p_business_id, 'renewal_quote_gap:' || p_business_id, jsonb_build_object('tier', p_tier, 'interval', p_interval, 'stripe_credit_minor', v_credit, 'estimate_credit_minor', v_est));
+    -- answered, not raised, so the alert is kept; nothing is recorded and the start keeps refusing (QUOTE_REQUIRED)
+    delete from public.renewal_upgrade_quotes where business_id = p_business_id and tier = p_tier and billing_interval = p_interval;
+    return jsonb_build_object('status', 'unexpected');
+  end if;
+  insert into public.renewal_upgrade_quotes (business_id, tier, billing_interval, plan_minor, total_minor, credit_minor, estimate_credit_minor, livemode, quoted_at)
+  values (p_business_id, p_tier, p_interval, v_plan, p_total_minor, v_credit, v_est, p_livemode, now())
+  on conflict (business_id, tier, billing_interval) do update set plan_minor = excluded.plan_minor, total_minor = excluded.total_minor,
+    credit_minor = excluded.credit_minor, estimate_credit_minor = excluded.estimate_credit_minor, livemode = excluded.livemode, quoted_at = excluded.quoted_at
+  returning * into q;
+  return jsonb_build_object('status', 'quoted', 'tier', q.tier, 'interval', q.billing_interval, 'plan_minor', q.plan_minor, 'total_minor', q.total_minor,
+    'unused_credit_minor', q.credit_minor, 'quoted_at', q.quoted_at, 'valid_until', q.quoted_at + interval '10 minutes');
+end $$;
+
 -- 3. the owner starts a checkout (owner only, a code verified session)
 create or replace function public.zella_owner_renewal_checkout_start(p_business_id uuid, p_tier text, p_interval text, p_addons jsonb,
   p_idempotency_key text, p_consent_hash text) returns jsonb
@@ -448,8 +534,11 @@ begin
       if (u ->> 'monthly_minor') is not null
          and (v_plan::numeric / (case p_interval when 'yearly' then 12 else 1 end)) > (u ->> 'monthly_minor')::numeric then
         v_when := 'now';
-        v_unused := (u ->> 'amount_minor')::bigint;
-        v_pat := (u ->> 'prorate_at')::timestamptz;
+        -- D-349: Stripe's own figure, from a quote at most 10 minutes old for this plan and price (never our whole days):
+        -- none, or an old one, and billing-api asks Stripe again and shows the owner the new total before anyone pays
+        select q.credit_minor, q.quoted_at into v_unused, v_pat from public.renewal_upgrade_quotes q
+         where q.business_id = p_business_id and q.tier = p_tier and q.billing_interval = p_interval and q.plan_minor = v_plan
+           and q.quoted_at > now() - interval '10 minutes';
       else
         v_when := 'renewal';
       end if;
@@ -497,6 +586,9 @@ begin
     from public.zella_renewal_running_addons(p_business_id, v_ref) z
    where public.zella_renewal_addon_on_plan(z, p_tier) ->> 'status' = 'renewing'
      and not exists (select 1 from jsonb_array_elements(coalesce(p_addons, '[]')) a where a ->> 'code' = z.addon_code);
+  -- D-349: an upgrade renewing early needs Stripe's quote (checked after the choice itself, so a wrong add-on is still
+  -- named first)
+  if v_when = 'now' and w ->> 'kind' = 'renew_early' and v_pat is null then raise exception 'QUOTE_REQUIRED'; end if;
   v_amount := v_plan - v_unused + v_addons;
   if v_amount <= 0 then raise exception 'NOT_OFFERED'; end if;
   -- the words, rebuilt from the server's own figures (the total today); automatic payment is off, so nothing recurs
@@ -651,17 +743,19 @@ begin
     -- customer credit queued before this command, no proration
     perform public.zella_billing_outbox_add(r.business_id, 'renewal_switch', 'renewal-switch:' || c.id, 'POST', '/v1/subscriptions/' || s.external_subscription_id,
       jsonb_build_object('items', jsonb_build_array(jsonb_build_object('id', s.metadata ->> 'stripe_item', 'price', r.stripe_id)),
-        'proration_behavior', 'none', 'billing_cycle_anchor', 'now', 'metadata', jsonb_build_object('renewal_checkout_id', c.id)), 'renewal', c.id);
+        'proration_behavior', 'none', 'billing_cycle_anchor', 'now', 'expand', jsonb_build_array('latest_invoice'),
+        'metadata', jsonb_build_object('renewal_checkout_id', c.id)), 'renewal', c.id);
   elsif c.change_when = 'now' then
-    -- D-330: an upgrade renewing early: the new Price at once with a new cycle from now; Stripe credits the unused time
-    -- of the old Price as of prorate_at (the unused whole days the checkout priced), so its one invoice is the new price less that
-    -- credit, which is what the owner paid and the customer credit queued before this command settles
+    -- D-330 as changed by D-349 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early: the new Price at
+    -- once with a new cycle from now; Stripe credits the unused time of the old Price as of now (Stripe refuses
+    -- proration_date together with billing_cycle_anchor now: sandbox, 21 Dec 2026), so its one invoice is the new price
+    -- less Stripe's credit, the figure the owner was quoted (renewal_upgrade_quotes) and paid, settled from the customer
+    -- credit queued before this command. The seconds between the quote and now leave at most a few cents, which the
+    -- switch's answer shows (its latest invoice, expanded) and zella_stripe_after_renewal_switch absorbs
     perform public.zella_billing_outbox_add(r.business_id, 'renewal_switch', 'renewal-switch:' || c.id, 'POST', '/v1/subscriptions/' || s.external_subscription_id,
       jsonb_build_object('items', jsonb_build_array(jsonb_build_object('id', s.metadata ->> 'stripe_item', 'price', r.stripe_id)),
-        'billing_cycle_anchor', 'now', 'metadata', jsonb_build_object('renewal_checkout_id', c.id))
-      || case when c.prorate_minor > 0 and c.prorate_at is not null
-              then jsonb_build_object('proration_behavior', 'always_invoice', 'proration_date', extract(epoch from c.prorate_at)::bigint)
-              else jsonb_build_object('proration_behavior', 'none') end, 'renewal', c.id);
+        'billing_cycle_anchor', 'now', 'expand', jsonb_build_array('latest_invoice'), 'metadata', jsonb_build_object('renewal_checkout_id', c.id),
+        'proration_behavior', case when c.prorate_minor > 0 then 'always_invoice' else 'none' end), 'renewal', c.id);
   else
     -- renewing early with a downgrade (or a switch that lowers the price): it starts at the renewal date (D-160), through a
     -- subscription schedule made from the subscription
@@ -671,7 +765,10 @@ begin
 end $$;
 
 -- the schedule is made: its first phase is the period now (its own start, end and price, as Stripe gave them); the next
--- phase is the new Price for one period, then the schedule lets the subscription go on by itself; no proration
+-- phase is the new Price for one period of its own interval (duration: Stripe refuses phases[iterations] on the pinned
+-- version, sandbox 21 Dec 2026), its billing cycle anchored at the phase's start so a monthly to yearly change starts a
+-- yearly period, and is invoiced, at the renewal moment (without the anchor Stripe stretched the old period and billed
+-- nothing); then the schedule lets the subscription go on by itself; no proration
 create or replace function public.zella_stripe_after_renewal_schedule(r public.billing_outbox) returns void
 language plpgsql security definer set search_path = public as $$
 declare c public.renewal_checkouts; ph jsonb := r.response #> '{phases,0}';
@@ -686,7 +783,9 @@ begin
     jsonb_build_object('end_behavior', 'release', 'proration_behavior', 'none', 'phases', jsonb_build_array(
       jsonb_build_object('items', jsonb_build_array(jsonb_build_object('price', ph #>> '{items,0,price}', 'quantity', 1)),
         'start_date', (ph ->> 'start_date')::bigint, 'end_date', (ph ->> 'end_date')::bigint, 'proration_behavior', 'none'),
-      jsonb_build_object('items', jsonb_build_array(jsonb_build_object('price', c.stripe_price, 'quantity', 1)), 'iterations', 1, 'proration_behavior', 'none')),
+      jsonb_build_object('items', jsonb_build_array(jsonb_build_object('price', c.stripe_price, 'quantity', 1)),
+        'duration', jsonb_build_object('interval', case c.billing_interval when 'yearly' then 'year' else 'month' end, 'interval_count', 1),
+        'billing_cycle_anchor', 'phase_start', 'proration_behavior', 'none')),
       'metadata', jsonb_build_object('renewal_checkout_id', c.id)), 'renewal', c.id);
 end $$;
 
@@ -694,10 +793,51 @@ create or replace function public.zella_stripe_after_renewal_phases(r public.bil
 language sql security definer set search_path = public as $$
   update public.renewal_checkouts set change_status = 'done' where id = r.local_id and change_status = 'pending';
 $$;
+-- the switch is made (D-349): Stripe's invoice for it (expanded in the answer) against what the owner paid for the plan
+-- (plan_amount_minor - prorate_minor, the quote). The seconds between the quote and the switch leave a few cents: up to
+-- $1 or 1% of the plan, whichever is more, Zella Voice absorbs them so the owner pays exactly what was shown (an open
+-- remainder is marked paid outside Stripe, a balance left owing is credited back, each one command with its own key);
+-- more than that is an urgent alert and nothing is done blindly. Credit left over (Stripe's total lower) stays on the
+-- customer's balance and lowers the next invoice. No invoice in the answer: an alert, a person checks
 create or replace function public.zella_stripe_after_renewal_switch(r public.billing_outbox) returns void
-language sql security definer set search_path = public as $$
-  update public.renewal_checkouts set change_status = 'done' where id = r.local_id and change_status = 'pending';
-$$;
+language plpgsql security definer set search_path = public as $$
+declare c public.renewal_checkouts; inv jsonb := r.response -> 'latest_invoice'; v_gap bigint; v_cap bigint; v_cus text;
+begin
+  select * into c from public.renewal_checkouts where id = r.local_id for update;
+  if c.id is null or c.change_status <> 'pending' then return; end if;
+  update public.renewal_checkouts set change_status = 'done' where id = c.id;
+  if inv is null or jsonb_typeof(inv) <> 'object' or (inv ->> 'total') is null then
+    perform public.zella_platform_alert('renewal_switch_unchecked', 'A renewal''s plan change could not be checked against the payment',
+      'Stripe moved the subscription to the new plan, but its answer had no invoice to compare with what the owner paid. Check the subscription''s latest invoice in Stripe.',
+      'warning', r.business_id, 'renewal_switch:' || c.id, jsonb_build_object('checkout_id', c.id));
+    return;
+  end if;
+  v_gap := (inv ->> 'total')::bigint - (c.plan_amount_minor - c.prorate_minor);
+  update public.renewal_checkouts set stripe_gap_minor = v_gap where id = c.id;
+  if v_gap <= 0 then return; end if;
+  v_cap := greatest(100, c.plan_amount_minor / 100);
+  if v_gap > v_cap then
+    perform public.zella_platform_alert('renewal_switch_gap', 'A renewal''s plan change cost more than the owner paid',
+      'Stripe''s invoice for the plan change is ' || public.zella_minor_to_amount(v_gap, 'usd') || ' more than the owner paid for it. Nothing was done automatically: check the invoice in Stripe before it is sent or charged.',
+      'urgent', r.business_id, 'renewal_switch_gap:' || c.id, jsonb_build_object('checkout_id', c.id, 'gap_minor', v_gap, 'invoice', inv ->> 'id'));
+    return;
+  end if;
+  if inv ->> 'status' = 'open' and coalesce((inv ->> 'amount_remaining')::bigint, 0) = v_gap and coalesce(inv ->> 'id', '') ~ '^in_[A-Za-z0-9_]{1,250}$' then
+    -- the invoice waits for the few cents: marked paid outside Stripe (no card, no email asking for it)
+    perform public.zella_billing_outbox_add(r.business_id, 'renewal_rounding', 'renewal-rounding:' || c.id, 'POST', '/v1/invoices/' || (inv ->> 'id') || '/pay',
+      jsonb_build_object('paid_out_of_band', true), 'renewal', c.id);
+  else
+    -- the few cents were left owing on the customer's balance: credited back
+    v_cus := public.zella_stripe_customer(r.business_id);
+    if v_cus is null then return; end if;
+    perform public.zella_billing_outbox_add(r.business_id, 'renewal_rounding', 'renewal-rounding:' || c.id, 'POST', '/v1/customers/' || v_cus || '/balance_transactions',
+      jsonb_build_object('amount', -v_gap, 'currency', 'usd', 'description', 'Zella Voice rounding on your plan change',
+        'metadata', jsonb_build_object('renewal_checkout_id', c.id, 'business_id', r.business_id)), 'renewal', c.id);
+  end if;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (r.business_id, null, 'billing.renewal_rounding_absorbed', 'renewal_checkout', c.id,
+    jsonb_build_object('gap_minor', v_gap, 'invoice', inv ->> 'id'));
+end $$;
 
 -- a refused change step: the money is taken and the period paid for, but Stripe wasn't moved to the new plan, so a person
 -- sees it at once (one urgent alert per checkout) and the checkout says so; nothing is retried blindly
@@ -927,6 +1067,7 @@ revoke all on function public.zella_renewal_catalog(), public.zella_renewal_cust
   public.zella_stripe_after_renewal_phases(public.billing_outbox), public.zella_stripe_after_renewal_switch(public.billing_outbox),
   public.zella_renewal_change_failed(public.billing_outbox), public.zella_stripe_failed_renewal_price(public.billing_outbox),
   public.zella_stripe_failed_renewal_schedule(public.billing_outbox), public.zella_stripe_failed_renewal_phases(public.billing_outbox),
-  public.zella_stripe_failed_renewal_switch(public.billing_outbox) from public, anon, authenticated;
+  public.zella_stripe_failed_renewal_switch(public.billing_outbox), public.zella_renewal_upgrade_need(uuid,text,text),
+  public.zella_renewal_quote_record(uuid,text,text,bigint,boolean) from public, anon, authenticated;
 grant execute on function public.zella_owner_renewal_checkout(uuid), public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text) to authenticated;
 commit;

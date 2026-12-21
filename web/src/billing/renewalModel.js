@@ -62,8 +62,9 @@ export function limitLines(l) {
 function readChoice(x) {
   if (!x || typeof x !== "object" || !["now", "renewal_date"].includes(x.starts) || !Number.isSafeInteger(x.total_minor) || x.total_minor < 0) return null;
   const credit = Number.isSafeInteger(x.unused_credit_minor) && x.unused_credit_minor > 0 ? x.unused_credit_minor : 0;
+  // D-349: a credit for unused days is our estimate until Stripe's exact total for it is in (renewal_quote)
   return { starts: x.starts, startsAt: x.starts_at ?? null, creditMinor: credit, creditDays: credit && Number.isSafeInteger(x.unused_days) ? x.unused_days : 0,
-    dueAt: x.due_at ?? null, totalMinor: x.total_minor };
+    dueAt: x.due_at ?? null, totalMinor: x.total_minor, exact: credit === 0 || x.exact === true };
 }
 
 function readPlan(p) {
@@ -165,10 +166,19 @@ export function addonRows(c, tier) {
   return { paid: [...runRows, ...fromList.map((a) => ({ ...a, quantity: 1, running: false }))], included: list.filter((a) => a.included && !run.has(a.code)) };
 }
 
+// Stripe's quote for this choice (D-349): it must name the same plan and interval and give whole cents
+export function quoteFor(quote, choice) {
+  if (!quote || !choice || quote.tier !== choice.tier || quote.interval !== choice.interval) return null;
+  if (!Number.isSafeInteger(quote.total_minor) || quote.total_minor <= 0 || !Number.isSafeInteger(quote.unused_credit_minor) || quote.unused_credit_minor < 0) return null;
+  return quote;
+}
+
 // The summary and the total the server will charge today: the plan's part as the server worked it out (its price less
 // any unused days' credit), plus each add-on chosen for the same period at its listed price (monthly times 12 on
-// yearly). Null when a figure is missing: Pay stays off, never a guessed total.
-export function summaryOf(c, choice) {
+// yearly). Null when a figure is missing: Pay stays off, never a guessed total. D-349 (owner, 21 Dec 2026, "Stripe's
+// exact total"): an upgrade renewing early takes the plan's part from Stripe's quote; without one the summary says it
+// is not exact yet (exact false) and Pay stays off.
+export function summaryOf(c, choice, quote = null) {
   const plan = c.plans.find((p) => p.tier === choice.tier);
   const planMinor = priceOf(plan, choice.interval);
   const x = plan?.choices?.[choice.interval];
@@ -180,10 +190,13 @@ export function summaryOf(c, choice) {
   // D-331: a running add-on switched off stops at the end of the period already paid for
   const stops = paid.filter((a) => a.running && !choice.addons.includes(a.code)).map((a) => ({ code: a.code, name: a.name, stopsAt: a.stopsAt }));
   const { included: nowIncluded, ending } = runningOn(c, plan.tier);
-  const totalMinor = x.totalMinor + lines.reduce((n, l) => n + l.minor, 0);
+  const q = x.exact ? null : quoteFor(quote, choice);
+  const planPart = q ? q.total_minor : x.totalMinor;
+  const totalMinor = planPart + lines.reduce((n, l) => n + l.minor, 0);
   const cur = c.plans.find((p) => p.tier === c.current.tier);
   return { plan, planMinor, lines, stops, nowIncluded, ending, totalMinor, change: changeOf(c, plan), unit: choice.interval === "yearly" ? "/yr" : "/mo",
-    starts: x.starts, startsAt: x.startsAt, dueAt: x.dueAt, creditMinor: x.creditMinor, creditDays: x.creditDays, currentName: cur?.name ?? tierLabel(c.current.tier) };
+    starts: x.starts, startsAt: x.startsAt, dueAt: x.dueAt, creditMinor: q ? q.unused_credit_minor : x.creditMinor, creditDays: q ? 0 : x.creditDays,
+    exact: x.exact || Boolean(q), currentName: cur?.name ?? tierLabel(c.current.tier) };
 }
 
 // Whether a plan is sold for an interval: the server's price and its choice for it (CodeAnt on #905)

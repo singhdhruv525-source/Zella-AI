@@ -194,6 +194,13 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
     const metadata = b.metadata ?? {};
     if (method === "POST" && r0 === "customers" && !r1) return ok(put({ id: id("cus"), object: "customer", email: b.email ?? null, metadata, livemode, created: clock }));
     if (method === "GET" && r0 === "customers" && r1) { const c = need(r1, "customer"); return c ? ok(clone(c)) : err(404, "invalid_request_error", "No such customer", "resource_missing"); }
+    // updating a customer's email (billing-api sets it before automatic payment goes off: Stripe refuses send_invoice without one)
+    if (method === "POST" && r0 === "customers" && r1 && !r2) {
+      const c = need(r1, "customer");
+      if (!c) return err(404, "invalid_request_error", "No such customer", "resource_missing");
+      if (typeof b.email === "string") c.email = b.email;
+      return ok(clone(c));
+    }
     if (method === "POST" && r0 === "products" && !r1) return ok(put({ id: id("prod"), object: "product", name: b.name, metadata, livemode }));
     if (method === "POST" && r0 === "prices" && !r1) {
       const amount = Number(b.unit_amount);
@@ -250,6 +257,10 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
         if (b.collection_method) {
           if (!["charge_automatically", "send_invoice"].includes(b.collection_method)) return err(400, "invalid_request_error", "Invalid collection_method", "parameter_invalid_string");
           if (b.collection_method === "send_invoice" && b.days_until_due === undefined) return err(400, "invalid_request_error", "days_until_due is required with send_invoice", "parameter_missing");
+          // as at Stripe (sandbox, 21 Dec 2026, check 11): send_invoice needs a customer with an email
+          if (b.collection_method === "send_invoice" && !(objects.get(String(sub.customer)) as Record<string, unknown> | undefined)?.email) {
+            return err(400, "invalid_request_error", "The customer needs a valid email when collection_method=send_invoice", "parameter_missing");
+          }
           sub.collection_method = b.collection_method;
           sub.days_until_due = b.collection_method === "send_invoice" ? Number(b.days_until_due) : null;
         }

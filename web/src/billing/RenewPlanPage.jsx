@@ -128,7 +128,7 @@ function ChangeNote({ c, summary }) {
   const now = starts === "now";
   const words = now
     ? c.kind === "resume" ? `${plan.name} starts as soon as you pay. Next due date ${day(dueAt)}.`
-      : `${plan.name} starts today. Next due date ${day(dueAt)}.${creditDays ? ` The ${creditDays} unused ${currentName} days are taken off.` : ""}`
+      : `${plan.name} starts today. Next due date ${day(dueAt)}.${summary.creditMinor ? ` The unused time of ${currentName} is taken off${creditDays ? ` (${creditDays} days)` : ""}.` : ""}`
     : change === "same" ? `${plan.name} renews ${day(startsAt)}. Next due date ${day(dueAt)}.`
       : change === "downgrade" ? `Your current plan stays until ${day(startsAt)}. ${plan.name} starts then.`
         : `${plan.name} starts ${day(startsAt)}. Next due date ${day(dueAt)}.`;
@@ -151,11 +151,12 @@ function Summary({ c, summary, interval, onPay, onAutopay, paying }) {
         {stops.map((l) => <div key={l.code} className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-muted-foreground"><span>{l.name}</span><span>Stops {day(l.stopsAt)}</span></div>)}
         {creditMinor > 0 && (
           <div className="tw:flex tw:justify-between tw:gap-3 tw:text-sm tw:text-[var(--zella-success)]">
-            <span>Unused days of {currentName}{creditDays ? ` (${creditDays} ${creditDays === 1 ? "day" : "days"})` : ""}</span><span className="tw:tabular-nums">minus {usd(creditMinor)}</span>
+            <span>Unused time of {currentName}{creditDays ? ` (${creditDays} ${creditDays === 1 ? "day" : "days"})` : ""}</span><span className="tw:tabular-nums">{summary.exact ? `minus ${usd(creditMinor)}` : "Getting the exact amount"}</span>
           </div>
         )}
         <Separator />
-        <div className="tw:flex tw:items-baseline tw:justify-between tw:gap-3"><span className="tw:text-base tw:font-semibold">Total today</span><span className="tw:text-[length:var(--zella-text-xl)] tw:font-semibold tw:tabular-nums">{usd(totalMinor)}</span></div>
+        <div className="tw:flex tw:items-baseline tw:justify-between tw:gap-3"><span className="tw:text-base tw:font-semibold">Total today</span><span className="tw:text-[length:var(--zella-text-xl)] tw:font-semibold tw:tabular-nums">{summary.exact ? usd(totalMinor) : "–"}</span></div>
+        {!summary.exact && <p role="status" className="tw:text-sm tw:text-muted-foreground">{summary.quoteWords ?? "Getting the exact total from Stripe, the payment service."}</p>}
         <ChangeNote c={c} summary={summary} />
         <dl className="tw:grid tw:grid-cols-[auto_1fr] tw:gap-x-3 tw:gap-y-1 tw:text-sm">
           <dt className="tw:text-muted-foreground">Starts</dt><dd className="tw:text-right">{starts}</dd>
@@ -163,7 +164,7 @@ function Summary({ c, summary, interval, onPay, onAutopay, paying }) {
         </dl>
       </CardContent>
       <CardFooter className="tw:grid tw:gap-3">
-        <Button className={`tw:w-full ${TAP}`} disabled={paying || !c.paymentsLive} onClick={onPay}>{`Pay ${usd(totalMinor)}`}</Button>
+        <Button className={`tw:w-full ${TAP}`} disabled={paying || !c.paymentsLive || !summary.exact} onClick={onPay}>{summary.exact ? `Pay ${usd(totalMinor)}` : "Pay"}</Button>
         {!c.paymentsLive && <p className="tw:text-sm tw:text-muted-foreground">Paying online isn&apos;t on yet. Nothing is charged here.</p>}
         <div className="tw:flex tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-note)] tw:border tw:border-border tw:p-3">
           <span className={`tw:grid ${TAP} tw:place-items-center`}><Switch id="renew-autopay" checked={false} onCheckedChange={onAutopay} aria-label="Automatic payment" /></span>
@@ -323,6 +324,8 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const key = useRef({ sig: null, value: newKey() });
   const stepHeading = useRef(null);
   const [replacing, setReplacing] = useState(null);   // null, "waiting" (asking again) or "stuck" (still closing)
+  // D-349: Stripe's exact total for an upgrade renewing early ({ for: "tier|interval", quote } or { for, words } on a failure)
+  const [quote, setQuote] = useState(null);
   const checkoutId = useRef(null);
 
   useEffect(() => { if (!given) getBillingApi().then(setApi); }, [given]);
@@ -344,7 +347,18 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   }, [api, owner, businessId, tries]);
 
   const c = load.status === "ok" ? load.c : null;
-  const summary = useMemo(() => (c && choice ? summaryOf(c, choice) : null), [c, choice]);
+  const quoteKey = choice ? `${choice.tier}|${choice.interval}` : null;
+  const base = useMemo(() => (c && choice ? summaryOf(c, choice, quote?.for === quoteKey ? quote.quote : null) : null), [c, choice, quote, quoteKey]);
+  const summary = base && !base.exact && quote?.for === quoteKey && quote.words ? { ...base, quoteWords: quote.words } : base;
+  const needsQuote = Boolean(base && !base.exact && !(quote?.for === quoteKey && quote.words));
+  useEffect(() => {
+    if (!needsQuote || !api?.renewalQuote) return undefined;
+    let alive = true;
+    const forKey = quoteKey;
+    api.renewalQuote(businessId, choice.tier, choice.interval).then((q) => { if (alive) setQuote(q ? { for: forKey, quote: q } : { for: forKey, words: "We couldn't get the exact total right now. You weren't charged. Try again in a minute." }); },
+      (err) => { if (alive) setQuote({ for: forKey, words: SERVER_WORDS(err) }); });
+    return () => { alive = false; };
+  }, [needsQuote, api, businessId, quoteKey, choice]);
   const consent = summary ? renewalConsent(summary.totalMinor) : null;
 
   // A waiting checkout of an earlier choice is cancelled with Stripe first ("replacing"): asked again a few times, then
@@ -357,7 +371,12 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
     for (let attempt = 0; ; attempt++) {
       let r;
       try { r = await api.renewalStart(businessId, body); }
-      catch (err) { if (err?.code !== "CHECKOUT_REPLACING") { setReplacing(null); throw err; } r = { status: "replacing" }; }
+      catch (err) {
+        // D-349: Stripe's total moved since the owner agreed: the new figure is shown and they agree again
+        if (err?.code === "PRICE_CHANGED" && err.quote) { setQuote({ for: `${choice.tier}|${choice.interval}`, quote: err.quote }); setStep("choose"); }
+        if (err?.code !== "CHECKOUT_REPLACING") { setReplacing(null); throw err; }
+        r = { status: "replacing" };
+      }
       if (r?.status !== "replacing") {
         setReplacing(null);
         checkoutId.current = r?.checkout_id ?? null;
@@ -584,7 +603,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
         {summary
           ? <span><span className="tw:block tw:text-sm tw:text-muted-foreground">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{usd(summary.totalMinor)}</span></span>
           : <span className="tw:text-sm tw:text-muted-foreground">{problem}</span>}
-        <Button className={TAP} disabled={!c.paymentsLive || !summary} onClick={() => setStep("pay")}>{summary ? `Pay ${usd(summary.totalMinor)}` : "Pay"}</Button>
+        <Button className={TAP} disabled={!c.paymentsLive || !summary?.exact} onClick={() => setStep("pay")}>{summary?.exact ? `Pay ${usd(summary.totalMinor)}` : "Pay"}</Button>
       </div>
       {autopayDialog}
     </div>

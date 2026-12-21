@@ -84,7 +84,34 @@ test("when it starts, the credit and the next due date are the server's, for eac
   assert.equal(summaryOf(bare, { tier: "nova", interval: "monthly", addons: [] }), null);
   // nothing about a change is worked out in the browser
   assert.doesNotMatch(MODEL + PAGE, /prorat|DAYS_LEFT|PERIOD_DAYS|new Date\(|setMonth|setFullYear|86400/i);
-  assert.match(PAGE, /Unused days of \{currentName\}/);
+  assert.match(PAGE, /Unused time of \{currentName\}/);
+});
+
+// D-349 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early shows and charges Stripe's own figure
+test("an upgrade renewing early is not exact until Stripe's quote is in; then the total is Stripe's to the cent", async () => {
+  const c = readCheckout(RENEW_SCENARIOS.renew);
+  const apex = { tier: "apex", interval: "monthly", addons: ["extra_phone_number"] };
+  const est = summaryOf(c, apex);
+  assert.equal(est.exact, false);   // our whole days figure is only an estimate: Pay stays off
+  // the same plan and a downgrade have no credit: exact at once, no quote needed
+  assert.equal(summaryOf(c, { tier: "nova", interval: "monthly", addons: [] }).exact, true);
+  assert.equal(summaryOf(c, { tier: "core", interval: "monthly", addons: [] }).exact, true);
+  const fake = createRenewFake("renew");
+  assert.equal(await fake.renewalQuote(null, "core", "monthly"), null);
+  const q = await fake.renewalQuote(null, "apex", "monthly");
+  const exact = summaryOf(c, apex, q);
+  assert.deepEqual([exact.exact, exact.creditMinor, exact.totalMinor], [true, 6653 - 47, 109900 - 6653 + 47 + 1500]);
+  // the words the owner agrees to name Stripe's total, not ours
+  assert.match(renewalConsent(exact.totalMinor), /\$1,047\.94 today/);
+  // a quote for another plan or interval, or one without whole cents, is never used
+  for (const bad of [{ ...q, tier: "core" }, { ...q, interval: "yearly" }, { ...q, total_minor: 1.5 }, { ...q, total_minor: 0 }, null]) {
+    assert.equal(summaryOf(c, apex, bad).exact, false, JSON.stringify(bad));
+  }
+  // the page asks for the quote, keeps Pay off without it, and goes back to the choice when the total moved
+  assert.match(PAGE, /api\.renewalQuote\(businessId, choice\.tier, choice\.interval\)/);
+  assert.match(PAGE, /disabled=\{paying \|\| !c\.paymentsLive \|\| !summary\.exact\}/);
+  assert.match(PAGE, /err\?\.code === "PRICE_CHANGED" && err\.quote/);
+  assert.match(PAGE, /Getting the exact total from Stripe, the payment service\./);
 });
 
 test("the plan cards list the server's limits; a missing one is left out", () => {
@@ -275,7 +302,7 @@ test("an interval a plan isn't sold for: the choose step stays, with the problem
   const page = src("../src/billing/RenewPlanPage.jsx");
   assert.doesNotMatch(page, /if \(!summary\) return <Note/, "never a dead end page");
   assert.match(page, /choiceProblem\(c, choice\)/);
-  assert.match(page, /disabled=\{!c\.paymentsLive \|\| !summary\}/, "Pay is off while the choice can't be priced");
+  assert.match(page, /disabled=\{!c\.paymentsLive \|\| !summary\?\.exact\}/, "Pay is off while the choice can't be priced, or isn't exact yet (D-349)");
 });
 
 test("the pay and paid steps take the focus to their heading", () => {
