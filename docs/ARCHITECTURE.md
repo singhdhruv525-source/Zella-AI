@@ -2920,7 +2920,7 @@ flowchart LR
 A message icon on every self sign-up step opens **Zella Voice Help**: a chat with the **Zella Voice assistant**, an AI
 that answers anything about Zella Voice from a public help library, and is always labeled "Zella Voice assistant (AI)".
 It never advertises that a person can join. The team is offered only when the business asks for a person, and is called
-in at once when the issue is critical; a Zella Voice owner or support person then joins from **Support, Live chat**,
+in at once when the issue is critical; a Zella Voice owner or support person then joins from **Help assistant, Live chat** (its own sidebar item right below Support, D-349),
 with everything about the business beside the chat. The wait shown is "Usually 5 to 10 minutes", at any hour. The whole
 chat is behind `support_chat_live` (off, `NN-3`). Sign-up pages first; the CRM later (the same icon, D-341 point 7).
 The mock-ups are `web/src/dev/KitSupportChat.jsx` (`/dev/mockups/chat-*`).
@@ -3074,8 +3074,12 @@ customers is shown.
   warning in the composer, the closed state with "Was this helpful?" and "Start a new chat". New messages arrive live,
   or by polling every 4 seconds while open (20 seconds while closed). Three failures of the same sign-up request open
   the chat and call the team (`signupApi.js` reports failures).
-- **The team** (`web/src/admin/supportChat/`): Support has two tabs, **Tickets** and **Live chat** (with a "N waiting"
-  badge). Live chat: the filters (Waiting for a person, With the assistant, With our team, Closed, All), search, the
+- **The team** (`web/src/admin/supportChat/`, shown on the Help assistant page): **Live chat** is the first tab of the
+  **Help assistant** page, its own sidebar item right below Support (owner, 21 Dec 2026: "bot should get own page below
+  support", D-349); Support is tickets only again. The tab has a "N waiting" badge. Old Support chat addresses
+  (`/support/chat[/<id>]`, `/support?tab=chat`, `/support?chat=<id>`) open `/help-assistant/chat[/<id>]`
+  (`helpAssistantNav.js`), and the waiting toast's Join chat and Open Live chat open it there; "Create ticket from this
+  chat" opens Support with the new ticket filled in. Live chat: the filters (Waiting for a person, With the assistant, With our team, Closed, All), search, the
   list with the reason chip ("Critical: billing", "Asked for a person"); one chat with Join chat, Leave chat, Close
   chat, a reply box, internal notes, and the business panel. A toast "A business needs our team in chat" with Join chat
   appears anywhere in the admin for people with `support.manage`.
@@ -3106,14 +3110,15 @@ first, the CRM later; the 5 to 10 minute promise at all hours; closed chats kept
 
 #### 10.22.12 The Help assistant page (D-346; mock-ups approved 21 Dec 2026; built, not applied)
 
-Operations, **Help assistant** (`/help-assistant`), in the Support section beside Support (one row of links between
-them), for admins with `support.manage` (`web/src/admin/helpAssistant/`). Three tabs:
+Operations, **Help assistant** (`/help-assistant[/<tab>]`), its own sidebar item right below Support (owner, 21 Dec
+2026, D-349; no row of links between them any more), for admins with `support.manage` (`web/src/admin/helpAssistant/`).
+Four tabs: **Live chat** first (§10.22.8, `/help-assistant/chat[/<chat id>]`), then the three below:
 
 | Part | Who | Functions |
 |---|---|---|
 | Knowledge: the articles by topic, status and search; New article | `support.manage` | `zella_admin_help_articles` |
-| One article: the draft over the published words, a preview, Publish (with a confirm), Archive, versions and Restore into the draft | drafts and Restore `support.manage`; Publish and Archive a Zella Voice owner (`zella_platform_is_approver`), else `OWNER_ONLY` | `zella_admin_help_article_get`, `_save`, `_publish`, `_archive`, `_restore` |
-| Behavior: greeting, quick questions (up to 6), wait text, the critical rules per category, the abuse threshold (1 to 10), misses before the team (1 to 5), the model | `support.manage`; the model a Zella Voice owner, from the approved values of the text workers' AI settings | `zella_admin_assistant_settings`, `_save` (a protected rule or the switch answers `PROTECTED`), replaced by `sql/zella_help_assistant_admin.sql` |
+| One article: the draft over the published words, a preview, Publish (with a confirm), Archive, versions and Restore into the draft | drafts and Restore `support.manage`; Publish and Archive a Zella Voice owner (`zella_platform_is_approver`), else `OWNER_ONLY` | `zella_admin_help_article_get`, `_save` (a card number or a key is refused in the title as in the words, `BAD_ARTICLE`; replaced by `sql/zella_help_assistant_admin.sql`, CodeAnt on #931), `_publish`, `_archive`, `_restore` |
+| Behavior: greeting, quick questions (up to 6; an empty list is kept empty, and the chat then shows none), wait text, the critical rules per category, the abuse threshold (1 to 10), misses before the team (1 to 5), the model | `support.manage`; the model a Zella Voice owner, from the approved values of the text workers' AI settings | `zella_admin_assistant_settings`, `_save` (a protected rule or the switch answers `PROTECTED`), replaced by `sql/zella_help_assistant_admin.sql` |
 | Test: a question against the published articles, or with the drafts, and a signup step to pretend to be on; the answer, its buttons and the articles used | `support.manage`; rate limited per admin (20 in 10 minutes) | the `support-assistant` function's Test mode, after `zella_admin_assistant_test_begin` |
 
 ```mermaid

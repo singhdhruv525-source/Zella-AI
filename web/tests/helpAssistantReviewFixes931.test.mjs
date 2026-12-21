@@ -46,3 +46,11 @@ test("on a phone the article list keeps Status and Open in view", () => {
   assert.equal(ha.articleSubline({ topic: "plans", audience: "everyone", updated_at: null }).includes("Plans"), true);
   assert.match(page, /articleSubline\(/);
 });
+
+test("unsaved article words are not lost: Back, the tabs and navigation ask first", () => {
+  assert.match(page, /addLeaveGuard\(\(\) => dirtyRef\.current\)/, "the editor registers its unsaved check");
+  // the tab buttons go through pick(), whose first step is the same question (D-349 added the Live chat tab)
+  assert.match(page, /role="tab"[^\n]*onClick=\{\(\) => pick\(key\)\}/, "a tab change goes through pick");
+  assert.match(page, /const pick = \(key\) => \{\s*if \(!confirmLeave\(\)\) return;/, "a tab change asks first");
+  assert.match(page, /onBack=\{\(\) => \{ if \(!confirmLeave\(\)\) return;/, "Back asks first");
+});

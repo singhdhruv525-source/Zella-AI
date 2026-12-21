@@ -16,7 +16,8 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/signups-built[?id=<id>&tab=<tab>|?show=<status>]  the built Signups list and one signup (D-348 layout), faked answers
 //   /dev/mockups/businesses-built[?approved=<id>]  the built All businesses list with Came from (faked rows)
 //   /dev/mockups/drafts-customer-built  the business's real "Filled in by Zella Voice" banner on the real step frame, faked answers
-//   /dev/mockups/livechat-built[?id=<id>] the built Support page with Live chat (D-341), for screenshots with faked answers
+//   /dev/mockups/livechat-built[?id=<id>] the built Help assistant page on its Live chat tab (D-341, D-349), for screenshots with faked answers
+//   /dev/mockups/supportpage-built           the built Support page, tickets only (D-349)
 //   /dev/mockups/assistant-built[?tab=<tab>&article=<id|new>] the built Help assistant page (D-346), for screenshots with faked answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
 //   /dev/mockups/mod-*, mod-android-*, mod-dark-*  the app's sign-up, modern interface in the Zella Voice colours
@@ -410,7 +411,9 @@ const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.se
 // opens one signup, &tab=<tab> its tab
 const AssistantBuilt = () => { const q = new URLSearchParams(window.location.search); const a = q.get("article");
   return <HelpAssistantPage initialTab={q.get("tab") || "knowledge"} initialArticle={a === "new" ? null : a || undefined} />; };
-const LiveChatBuilt = () => { const id = new URLSearchParams(window.location.search).get("id"); return <><SupportPage openChat={id ? { id, key: 1 } : { id: null, key: 0 }} onOpenBusiness={() => {}} onOpenSignup={() => {}} myEmail="owner@example.com" />{new URLSearchParams(window.location.search).get("toast") ? <ChatWaitingToast onJoin={() => {}} /> : null}</>; };
+// Live chat is a tab of the Help assistant page, its own item below Support (D-349); Support is tickets only
+const LiveChatBuilt = () => { const id = new URLSearchParams(window.location.search).get("id"); return <><HelpAssistantPage initialTab="chat" openChat={id ? { id, key: 1 } : { id: null, key: 0 }} onOpenBusiness={() => {}} onOpenSignup={() => {}} />{new URLSearchParams(window.location.search).get("toast") ? <ChatWaitingToast onJoin={() => {}} /> : null}</>; };
+const SupportPageBuilt = () => <SupportPage onOpenBusiness={() => {}} myEmail="owner@example.com" />;
 const SignupsBuilt = () => { const q = new URLSearchParams(window.location.search); return <SignupsPage itemId={q.get("id")} tab={q.get("tab")} onOpenBusiness={() => {}} />; };
 // the built All businesses list with faked rows, to show Came from and the banner after an approval
 const BUILT_BIZ = [
@@ -580,8 +583,9 @@ const PAGES = {
   "chat-drafts-list": { crumbs: ["Platform", "Businesses", "Signups"], body: DraftAdminList, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   ...Object.fromEntries([["", undefined], ["-delete", "delete"], ["-sent", "sent"]].map(([k, v]) => [`chat-drafts-continue${k}`,
     { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <DraftAdminContinue variant={v} />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
-  "assistant-built": { crumbs: ["Platform", "Support", "Help assistant"], body: AssistantBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
-  "livechat-built": { crumbs: ["Platform", "Support"], body: LiveChatBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "assistant-built": { crumbs: ["Platform", "Help assistant"], body: AssistantBuilt, nav: menuToday, current: "Help assistant", footer: <StatusFooter /> },
+  "livechat-built": { crumbs: ["Platform", "Help assistant", "Live chat"], body: LiveChatBuilt, nav: menuToday, current: "Help assistant", footer: <StatusFooter /> },
+  "supportpage-built": { crumbs: ["Platform", "Support"], body: SupportPageBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "signups-built": { crumbs: ["Platform", "Businesses", "Signups"], body: SignupsBuilt, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
   "businesses-built": { crumbs: ["Platform", "Businesses", "All businesses"], body: BusinessesBuilt, nav: menuSignups, current: "Businesses:All businesses", footer: <StatusFooter /> },
   "industries-built": { crumbs: ["Platform", "Industries"], body: IndustriesBuilt, nav: menuToday, current: "Industries", footer: <StatusFooter /> },

@@ -338,6 +338,7 @@ Not found (no record anywhere).
 | [D-346](#d-346) | 21 Dec 2026 | Decided (built, not applied: the database, the Test mode and the Help assistant page) | The admin dashboard controls the assistant's knowledge (articles: drafts, publish by a Zella Voice owner, versions, restore) and behavior (greeting, chips, wait text, critical toggles, limits, model from the platform list); the protected rules are not settings | ARCHITECTURE §10.22.12; `help_articles`, `zella_admin_help_*`, `zella_admin_assistant_settings*`; mock-ups `web/src/dev/KitHelpAssistant.jsx` |
 | [D-347](#d-347) | 21 Dec 2026 | Decided (built, not applied) | The help chat hides only real card numbers: a run that passes the Luhn check, including a card glued to more digits; order numbers that fail the check stay visible | ARCHITECTURE §10.22.3; `zella_support_mask_cards`, `support-assistant/logic.ts` |
 | [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change; layout amended the same day) | Every business that starts signing up shows under Businesses, Signups (a sub item of Businesses; one list with status tabs; a signup opens with the business page's look; a signup is in All businesses only once approved, with Came from); owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
+| [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 
 ## Each decision
 
@@ -2629,6 +2630,17 @@ Billing, Activity, Chat); Approve, Ask for changes and Decline are in its header
 the business is still signing up. A signup appears in All businesses only once approved (then Setting up, later Live),
 with a "Came from" column (Self signup or Created by Zella Voice). Built in `sql/zella_signup_drafts.sql` and
 `sql/zella_admin_businesses_signups.sql` (both built, not applied); ARCHITECTURE §10.21.16.
+
+### D-349
+
+**The Help assistant gets its own page below Support (owner, 21 Dec 2026: "bot should get own page below support").**
+The admin sidebar's Operations group shows **Help assistant** as its own item directly below **Support** (no row of
+links between them). The page holds everything about the Zella Voice assistant: **Live chat** (first, moved out of
+Support, with its "N waiting" badge), Knowledge, Behavior and Test. Support is tickets only again. The waiting toast's
+Join chat and Open Live chat open the Help assistant page; Live chat's "Create ticket from this chat" opens Support with
+the ticket filled in. Old addresses `/support/chat[/<id>]`, `/support?tab=chat` and `/support?chat=<id>` redirect to
+`/help-assistant/chat[/<id>]`. Permissions are unchanged (`support.manage`). The number may need renumbering if another
+pull request takes D-348 or D-349 first.
 
 ## Needs a number or conflicts
 

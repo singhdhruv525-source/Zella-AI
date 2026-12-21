@@ -1,4 +1,4 @@
-// The admin menu's eleven sections (admin dashboard review, 29 Nov 2026): pages that do one job share one menu item, and
+// The admin menu's twelve sections (admin dashboard review, 29 Nov 2026): pages that do one job share one menu item, and
 // a row of links at the top of each page moves between them. Every page keeps its own address, permission and
 // phone tab, so saved links and the server's checks don't change. Pure: tested in web/tests/adminSections.test.mjs.
 // `pages` are NAVIGATION labels (OwnerDashboard.jsx), in the order the row shows them; the menu opens the first one
@@ -16,8 +16,10 @@ export const ADMIN_SECTIONS = [
   { key: "Providers", icon: "hub", group: "AI & communications", pages: ["Providers"] },
   // one screen with four tabs (owner, 20 Dec 2026): Health, Go live, Automations and Integrations, so no row of links
   { key: "Operations", icon: "monitor_heart", group: "Operations", pages: ["Platform operations", "Automations", "Integrations"], oneScreen: true },
-  // the Help assistant page sits with Support (D-346): the chats and what the assistant knows, one row of links apart
-  { key: "Support", icon: "support_agent", group: "Operations", pages: ["Support", "Help assistant"] },
+  { key: "Support", icon: "support_agent", group: "Operations", pages: ["Support"] },
+  // its own item right below Support (owner, 21 Dec 2026: "bot should get own page below support"): Live chat, Knowledge,
+  // Behavior and Test of the Zella Voice assistant (D-346, D-349)
+  { key: "Help assistant", icon: "smart_toy", group: "Operations", pages: ["Help assistant"] },
   { key: "Security", icon: "gpp_maybe", group: "Administration", pages: ["Security & abuse", "Users & access", "Audit logs"] },
   { key: "Settings", icon: "settings", group: "Administration", pages: ["Settings"] },
 ];

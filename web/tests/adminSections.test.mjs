@@ -1,4 +1,4 @@
-// The admin menu's eleven sections (navigation/adminSections.js).
+// The admin menu's twelve sections (navigation/adminSections.js).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -7,8 +7,8 @@ import { ADMIN_SECTIONS, SECTION_GROUPS, sectionLinks, sectionOf, visibleSection
 const dash = readFileSync(new URL("../src/OwnerDashboard.jsx", import.meta.url), "utf8");
 const navLabels = [...dash.slice(dash.indexOf("const NAVIGATION = ["), dash.indexOf("];", dash.indexOf("const NAVIGATION = ["))).matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);
 
-test("eleven sections, and every admin page is in exactly one", () => {
-  assert.equal(ADMIN_SECTIONS.length, 11);
+test("twelve sections, and every admin page is in exactly one", () => {
+  assert.equal(ADMIN_SECTIONS.length, 12);
   const inSections = ADMIN_SECTIONS.flatMap((s) => s.pages);
   assert.deepEqual([...inSections].sort(), [...navLabels].sort());
   assert.equal(new Set(inSections).size, inSections.length);
@@ -34,9 +34,9 @@ test("the links at the top of a page list only pages the admin may open, and onl
   assert.deepEqual(sectionLinks("Signups", (p) => p !== "Verification"), []);
   assert.deepEqual(sectionLinks("Users & access", (p) => p !== "Security & abuse"), ["Users & access", "Audit logs"]);
   assert.deepEqual(sectionLinks("Nope", all), []);
-  // the Help assistant page is with Support (D-346)
-  assert.deepEqual(sectionLinks("Help assistant", all), ["Support", "Help assistant"]);
-  assert.deepEqual(sectionLinks("Support", (p) => p !== "Help assistant"), []);
+  // the Help assistant is its own item below Support (owner, 21 Dec 2026; D-349): no row of links between them
+  assert.deepEqual(sectionLinks("Help assistant", all), []);
+  assert.deepEqual(sectionLinks("Support", all), []);
   assert.equal(sectionOf("Verification").key, "Businesses");
   // Providers is its own item, right after Messaging (owner, 14 Dec 2026)
   assert.equal(sectionOf("Providers").key, "Providers");

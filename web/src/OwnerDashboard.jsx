@@ -31,6 +31,7 @@ import SignupsPage from "./admin/signups/SignupsPage.jsx";
 import { signupLegacyTarget, signupTabOf } from "./admin/signups/signupsList.js";
 import { useSignupsWaiting } from "./admin/signups/signupsApi.js";
 import HelpAssistantPage from "./admin/helpAssistant/HelpAssistantPage.jsx";
+import { supportChatRedirect, chatPath, openChatOf } from "./admin/helpAssistant/helpAssistantNav.js";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
@@ -83,7 +84,8 @@ const NAVIGATION = [
   { label: "Automations", icon: "bolt", path: "/operations/automations", group: "Operations", perm: "businesses.view" },
   { label: "Integrations", icon: "hub", path: "/operations/integrations", group: "Operations", perm: "businesses.view" },
   { label: "Support", icon: "support_agent", path: "/support", group: "Operations", perm: "support.manage" },
-  // the Zella Voice assistant's knowledge and behavior in the Help chat (D-346, ARCHITECTURE §10.22.12)
+  // its own page right below Support (owner, 21 Dec 2026; D-349): Live chat, the assistant's knowledge, behavior and
+  // tests (D-346, ARCHITECTURE §10.22.12). /help-assistant/<tab>, and /help-assistant/chat/<chat id> for one chat.
   { label: "Help assistant", icon: "smart_toy", path: "/help-assistant", group: "Operations", perm: "support.manage" },
   { label: "Security & abuse", icon: "gpp_maybe", path: "/security-abuse", group: "Operations", perm: "security.view" },
   { label: "Users & access", icon: "group", path: "/users", group: "Administration", perm: "security.view" },
@@ -129,6 +131,9 @@ function readRoute(path) {
   } else if (item.label === "Signups" && second && UUID_RE.test(second) && !fourth) {
     route.itemId = second;
     route.sub = third ? signupTabOf(third) : null;
+  } else if (item.label === "Help assistant" && second && (!third || (second === "chat" && UUID_RE.test(third))) && !fourth) {
+    route.sub = second;
+    route.itemId = third ?? null;
   } else if (item.label === "AI and phone" && second && (!third || UUID_RE.test(third)) && !fourth) {
     route.sub = second;
     route.itemId = third ?? null;
@@ -162,6 +167,8 @@ export default function OwnerDashboard({ onSignOut }) {
   useEffect(() => { const to = signupLegacyTarget(path); if (to) navigate(to, { replace: true, force: true }); }, [path]);
   // the old Automations and Integrations pages, and /operations?view=go-live, open their tab of Operations
   useEffect(() => { const to = opsLegacyTarget(path, window.location.search); if (to) navigate(to, { replace: true, force: true }); }, [path]);
+  // Live chat moved from Support to the Help assistant page (D-349): old Support chat addresses open it there
+  useEffect(() => { const to = supportChatRedirect(path, window.location.search); if (to) navigate(to, { replace: true, force: true }); }, [path]);
   const setActivePage = (label) => navigate(pathFor(label));
   const setDetailId = (id) => navigate(id ? `/businesses/${id}` : "/businesses");
   const setWizard = (next) => navigate(next
@@ -297,7 +304,17 @@ export default function OwnerDashboard({ onSignOut }) {
     navigate("/businesses", { replace: true, force: true });
   }, [path, clearListFilters, setListFilters]);
   const [supportReset, setSupportReset] = useState(0);
-  const [chatToOpen, setChatToOpen] = useState(null);   // the waiting toast's Join chat (D-341)
+  const [ticketToStart, setTicketToStart] = useState(null);   // Live chat's "Create ticket from this chat" opens Support
+  // the chat Live chat opens comes from the address only: the waiting toast goes to /help-assistant/chat[/<id>] (#931)
+  const chatFromRoute = activePage === "Help assistant" ? openChatOf(sub, itemId) : null;
+  const helpAssistantProps = {
+    sub: activePage === "Help assistant" ? sub ?? undefined : undefined,
+    onTab: (key) => navigate(`/help-assistant/${key}`, { replace: true, force: true }),   // the page already asked about unsaved words
+    openChat: chatFromRoute,
+    onOpenBusiness: setDetailId,
+    onOpenSignup: (id) => navigate(`/signups/${id}`),
+    onCreateTicket: (t) => { setTicketToStart({ ...t, key: Date.now() }); goTo("Support"); },
+  };
   const overviewLink = (label, href = pathFor(label), onClick = () => navigate(href)) =>
     allowed(navItem(label)) ? { href, onClick } : null;
   const overviewLinks = {
@@ -447,11 +464,11 @@ export default function OwnerDashboard({ onSignOut }) {
         approvedId={approvedSignup}
         onOpenSignups={allowed(navItem("Signups")) ? () => goTo("Signups") : null}
       />
-    ) : label === "Support" ? <SupportPage onOpenBusiness={setDetailId} onOpenSignup={(id) => navigate(`/signups/${id}`)} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} openChat={chatToOpen} />
+    ) : label === "Support" ? <SupportPage onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} startTicket={ticketToStart} />
       : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
         : label === "Signups" ? <SignupsPage itemId={itemId} tab={sub} onOpenBusiness={setDetailId} />
-          : label === "Help assistant" ? <HelpAssistantPage />
+          : label === "Help assistant" ? <HelpAssistantPage {...helpAssistantProps} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
   const sheetRow = bizSheet ? businessList.list?.rows?.find((r) => r.id === bizSheet) : null;
@@ -571,7 +588,7 @@ export default function OwnerDashboard({ onSignOut }) {
               <kbd>⌘ K</kbd>
             </div>}
             {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
-            {can("support.manage") && <ChatWaitingToast onJoin={(id) => { setChatToOpen({ id, key: Date.now() }); goTo("Support"); }} onOpenList={() => { setChatToOpen({ list: true, key: Date.now() }); goTo("Support"); }} />}
+            {can("support.manage") && <ChatWaitingToast onJoin={(id) => navigate(chatPath(id))} onOpenList={() => navigate(chatPath())} />}
             <button className="owner-icon-button" type="button" aria-label="Appearance and theme" title="Appearance and theme"
               onClick={() => navigate("/settings/account")}>
               <Icon name="palette" />
@@ -682,9 +699,9 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Users & access" ? (
             <UsersAccess me={me} />
           ) : activePage === "Help assistant" ? (
-            <HelpAssistantPage />
+            <HelpAssistantPage {...helpAssistantProps} />
           ) : activePage === "Support" ? (
-            <SupportPage onOpenBusiness={setDetailId} onOpenSignup={(id) => navigate(`/signups/${id}`)} myEmail={email} statusReset={supportReset} openChat={chatToOpen} />
+            <SupportPage onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} startTicket={ticketToStart} />
           ) : activePage === "Plans & subscriptions" || activePage === "Offers & promotions" ? (
             <PlansOffersPage key={activePage} onOpenBusiness={setDetailId} />
           ) : activePage === "Platform operations" ? (
