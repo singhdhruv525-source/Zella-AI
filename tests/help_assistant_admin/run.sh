@@ -30,7 +30,7 @@ as() { "${P[@]}" -c "set client_min_messages = warning" -c "begin" \
 anon() { "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "set local role anon" -c "$1" -c "commit" 2>&1 | pick; }
 SNAP="select md5(string_agg(x, E'\n' order by x)) from (
  select 'f ' || p.oid::regprocedure || ' ' || md5(pg_get_functiondef(p.oid)) x from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind in ('f', 'p')
- union all select 'r ' || grantee || ' ' || specific_name || ' ' || privilege_type from information_schema.routine_privileges where routine_schema = 'public'
+ union all select 'r ' || grantee || ' ' || regexp_replace(specific_name, '_[0-9]+$', '') || ' ' || privilege_type from information_schema.routine_privileges where routine_schema = 'public'
  union all select 's ' || key || ' ' || value::text from public.platform_settings
  union all select 'a ' || migration || ' ' || signature from public.zella_function_archive) t"
 
@@ -69,6 +69,33 @@ r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_ARCHIVE" ] && ok "rollba
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "with the originals back, the rollback has nothing to undo" || bad "rollback no-op: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "and the database is as before the file" || bad "not as before after the no-op rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "re-apply after no-op rollback: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+# a replaced function that is MISSING (dropped by hand) must come back from the archive, never be skipped, and the
+# archive must stay until every function is back (CodeAnt 5005946873 on #931)
+ORIG_SETTINGS=$(q "select definition_md5 from public.zella_function_archive where migration = 'zella_help_assistant_admin' and signature = 'public.zella_admin_assistant_settings()'")
+q "drop function public.zella_admin_assistant_settings()" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback with a replaced function missing: runs" || bad "rollback missing function: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+[ "$(q "select md5(pg_get_functiondef('public.zella_admin_assistant_settings()'::regprocedure))" 2>/dev/null)" = "$ORIG_SETTINGS" ] \
+  && ok "the missing replaced function came back from the archive as the original" || bad "missing function not restored"
+[ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "and the database is as before the file" || bad "not as before after restoring a missing function"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "re-apply after missing-function rollback: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+# missing AND no archive row for it: refuse, keep the rest of the archive, change nothing
+q "delete from public.zella_function_archive where migration = 'zella_help_assistant_admin' and signature = 'public.zella_admin_assistant_settings()';
+   drop function public.zella_admin_assistant_settings()" > /dev/null
+r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_ARCHIVE" ] && ok "rollback refused: a replaced function missing with no archived original" || bad "missing function no archive: $r"
+[ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_help_assistant_admin'")" = "2" ] \
+  && ok "the refused rollback kept the other archive rows" || bad "archive rows deleted on refusal"
+[ "$(q "select to_regprocedure('public.zella_admin_assistant_test_begin(text,text,text)') is not null")" = "t" ] \
+  && ok "and kept this file's functions" || bad "own functions dropped on refusal"
+# put the database back to this file applied over the originals, for the rest of the suite
+"${P[@]}" -c "begin" -c "$(sed -n '/^create or replace function public.zella_admin_assistant_settings()/,/^end \$\$;/p' "$REPO/sql/zella_support_chat.sql")" \
+  -c "$(sed -n '/^create or replace function public.zella_admin_assistant_settings_save(p jsonb)/,/^end \$\$;/p' "$REPO/sql/zella_support_chat.sql")" \
+  -c "$(sed -n '/^create or replace function public.zella_admin_help_article_save(/,/^end \$\$;/p' "$REPO/sql/zella_support_chat.sql")" \
+  -c "revoke all on function public.zella_admin_assistant_settings() from public, anon" \
+  -c "grant execute on function public.zella_admin_assistant_settings() to authenticated, service_role" \
+  -c "delete from public.zella_function_archive where migration = 'zella_help_assistant_admin'" \
+  -c "drop function public.zella_admin_assistant_test_begin(text,text,text)" -c "drop function public.zella_assistant_model_keys()" -c "commit" > /dev/null 2>&1
+[ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "back to the originals" || bad "could not restore originals"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again over the originals" || bad "re-apply over originals (2): $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 
 # --- fixtures
 U=5c000000-0000-0000-0000-0000000000; OWNER=${U}0a; SUP=${U}0b; BILL=${U}0c; A1=${U}a1
