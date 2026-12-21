@@ -1803,7 +1803,10 @@ p95 < 20 ms; outbox queue age < 60 s; zero unreconciled payments older than 24 h
 
 A reviewed sign-up pays in our page on a Checkout Session (subscription mode, `ui_mode` custom): the plan, the setup
 fee as a one time line, each chosen add-on as its own recurring line, never a trial, automatic payment on with the
-approved words (D-329) and the refund promise kept with the consent (D-323). Stripe's Express Checkout (Apple Pay,
+approved words (D-329) and the refund promise (D-323). The session and Stripe's form open on arrival with no
+agreement; the agreement is recorded when the applicant presses Pay (or a wallet's button), before Stripe's confirm
+(`zella_signup_checkout_agree`: the words, the price again, the consent record for this checkout). A sign-up checkout
+paid without a recorded agreement is held for review (the application stays reviewed, an urgent alert), never paid. Stripe's Express Checkout (Apple Pay,
 Google Pay) and Payment Element are created from the same session (Stripe's "Build a payment page with multiple
 Elements"). The commands go through the outbox with `local_kind` signup_checkout; paid only from the first invoice's
 binding (`zella_stripe_grant_subscription_create` now accepts this checkout's `plan_addon_price` lines), then the
@@ -1824,6 +1827,9 @@ application is paid by a trigger.
    `initCheckoutElementsSdk` (the page uses it when present, else `initCheckout`). Recheck both on any API upgrade.
 8. The total shown on arrival (`zella_signup_checkout_preview`, no Stripe call) equals the session's `amount_total`;
    a price list change between the two is refused `PRICE_CHANGED` before any Stripe object is made.
+10. Pay with "I agree" unticked: the wallet's sheet doesn't open and the card's confirm never reaches Stripe. Ticked:
+    `signup_checkout_agree` records the agreement first, then Stripe's confirm. A session paid with no agreement (for
+    example confirmed from Stripe's test tools) is held: the application stays reviewed and an urgent alert opens.
 9. Whether `confirm` can carry the name typed on the page as the card's billing name (Stripe's `billingAddress` takes a
    name with an address; the Payment Element collects the country and ZIP): until checked, the name is only on the
    card picture.

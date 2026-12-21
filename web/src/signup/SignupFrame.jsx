@@ -125,7 +125,8 @@ export function TopBar({ step }) {
 
 // step, title, lead: the step and its heading. onBack, next (the label), onNext, hint, busy, error: the footer.
 // wide: the checkout layout, with aside as the sticky summary on the right. saved, onRetry: the save note.
-export function SignupFrame({ step, title, lead, children, onBack, next = "Continue", onNext, hint, busy, error, aside, wide = false, saved, onRetry }) {
+// above: a small link over the title (the payment page's "Back to review"); footer={false}: the page has its own action bar
+export function SignupFrame({ step, title, lead, children, onBack, next = "Continue", onNext, hint, busy, error, aside, wide = false, saved, onRetry, above, footer: showFooter = true }) {
   const footer = <StepFooter onBack={onBack} next={next} onNext={onNext} hint={hint} busy={busy} error={error} />;
   return (
     <div className="zv tw:min-h-screen tw:bg-[var(--zella-bg)] tw:text-foreground">
@@ -133,14 +134,14 @@ export function SignupFrame({ step, title, lead, children, onBack, next = "Conti
       <TopBar step={step} />
       {wide ? (
         <main key={step} className="zv-step-in tw:mx-auto tw:max-w-[1152px] tw:px-4 tw:pb-36 tw:pt-8 tw:lg:px-6 tw:lg:pb-12 tw:lg:pt-10">
-          <div className="tw:mb-6 tw:max-w-[720px]"><StepHeader step={step} title={title} lead={lead} saved={saved} onRetry={onRetry} /></div>
+          <div className="tw:mb-6 tw:max-w-[720px]">{above}<StepHeader step={step} title={title} lead={lead} saved={saved} onRetry={onRetry} /></div>
           {aside ? (
             <div className="tw:grid tw:items-start tw:gap-8 tw:lg:grid-cols-[minmax(0,1fr)_24rem] tw:lg:gap-10">
               <div className="tw:min-w-0">{children}</div>
               <div className="tw:hidden tw:lg:sticky tw:lg:top-24 tw:lg:block">{aside}</div>
             </div>
           ) : children}
-          <div className="tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-10 tw:border-t tw:border-border tw:bg-card tw:p-3 tw:pb-[calc(0.75rem+env(safe-area-inset-bottom))] tw:lg:static tw:lg:mt-8 tw:lg:border-0 tw:lg:bg-transparent tw:lg:p-0">{footer}</div>
+          {showFooter ? <div className="tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-10 tw:border-t tw:border-border tw:bg-card tw:p-3 tw:pb-[calc(0.75rem+env(safe-area-inset-bottom))] tw:lg:static tw:lg:mt-8 tw:lg:border-0 tw:lg:bg-transparent tw:lg:p-0">{footer}</div> : null}
         </main>
       ) : (
         <main key={step} className="zv-step-in tw:mx-auto tw:max-w-[768px] tw:px-4 tw:pb-36 tw:pt-8 tw:lg:pb-12 tw:lg:pt-12">

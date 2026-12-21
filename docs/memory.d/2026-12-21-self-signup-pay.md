@@ -11,9 +11,12 @@
   the total first (a read only preview, `zella_signup_checkout_preview`), then how to pay with the card picture on the
   left (a phone: above) and the wallets and card form on its right, then Automatic payment with "I agree", then Pay.
   The start checks the total shown and refuses `PRICE_CHANGED` with the new quote.
-- Constraint learnt: a Checkout Session's Payment Element can't exist before the session, and the agreement is
-  recorded when the session is made (D-329), so the payment area opens when "I agree" is ticked. The alternative (open
-  the form on arrival, record the agreement at Pay) changes the consent order and is the owner's call.
+- Constraint learnt: a Checkout Session's Payment Element can't exist before the session. Decided the same day ("not
+  looking organised"; the builder's recommendation): the session and the form open on arrival with no agreement, and
+  the agreement is recorded at Pay, before Stripe's confirm (`zella_signup_checkout_agree`). The server never makes a
+  sign-up paid without it: paid at Stripe with no agreement is held for review and the owners are alerted. The page
+  follows the UI Kit's checkout: one Payment card on the left, a sticky summary with Pay on the right, Pay in a bottom
+  bar on a phone.
 - "Name on card" stays on the card picture only: Stripe's confirm takes a name with a full billing address; recheck in
   test mode.
 - Lesson: in a test that calls a volatile function inside a WHERE clause, the rows it inserts aren't visible to that

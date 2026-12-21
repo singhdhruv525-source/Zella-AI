@@ -55,8 +55,8 @@ export async function signUpWith(provider) {
 }
 
 // Payment (§10.21 step 8): billing-api names no business; the database finds the caller's own reviewed application.
-// The page sends the key, the sha256 of the approved words it showed, and the total it showed (the server's own preview,
-// a check only: the server prices again and refuses PRICE_CHANGED with its new quote when they differ).
+// The page sends a key and the total it showed (the server's own preview, a check only: the server prices again and
+// refuses PRICE_CHANGED with its new quote when they differ); at Pay, the sha256 of the approved words it showed.
 async function billing(action, payload) {
   const { data, error } = await supabase.functions.invoke("billing-api", { body: { action, ...payload } });
   if (error) {
@@ -67,7 +67,9 @@ async function billing(action, payload) {
   }
   return data;
 }
-export const signupPayStart = (key, consentHash, shownTotal) => billing("signup_checkout_start", { idempotency_key: key, consent: true, consent_hash: consentHash, expected_total_minor: shownTotal });
+// the form opens when the page loads (no agreement yet); the agreement is recorded when the applicant presses Pay
+export const signupPayStart = (key, shownTotal) => billing("signup_checkout_start", { idempotency_key: key, expected_total_minor: shownTotal });
+export const signupPayAgree = (consentHash, shownTotal) => billing("signup_checkout_agree", { consent: true, consent_hash: consentHash, expected_total_minor: shownTotal });
 // the price before anything is made: a read of the caller's own reviewed application, no Stripe
 export const signupPayPreview = () => rpc("zella_signup_checkout_preview");
 export const signupPayReturn = () => billing("signup_checkout_return", {});

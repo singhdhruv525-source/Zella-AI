@@ -17,22 +17,29 @@
 --      version the plan was chosen on). Server only.
 --   3. zella_signup_checkout_quote(application): the price, from the server only (the plan at the application's pinned
 --      price list version, the setup fee, each add-on at its price for that plan, times 12 for yearly).
---   4. zella_signup_checkout_start(key, consent_hash), for the signed in applicant: their own reviewed application only
---      (zella_signup_gate: the switch, a signed in user, the per user limits and lock), payments live, the review not
---      stale. The words are the approved automatic payment words exactly; their sha256 must match. Makes the plan's
---      business_plans row for the draft business (from the price list, never typed), one billing_checkouts row per
---      key and priced choice (mode pay, never trial), the add-on lines, the link and the consent record. A different
---      choice while an earlier session is open expires that one at Stripe first. Never trusts the browser's figures.
+--   4. zella_signup_checkout_start(key, expected_total), for the signed in applicant when the page opens: their own
+--      reviewed application only (zella_signup_gate: the switch, a signed in user, the per user limits and lock),
+--      payments live, the review not stale, the total the page showed still the server's (else PRICE_CHANGED). Makes
+--      the plan's business_plans row for the draft business (from the price list, never typed), one billing_checkouts
+--      row per priced choice (mode pay, never trial; the same choice reloaded gets the same checkout), the add-on lines
+--      and the link. No agreement yet: Stripe's form shows on arrival, and nothing can be paid on it until 4b. A
+--      different choice while an earlier session is open expires that one at Stripe first.
+--   4b. zella_signup_checkout_agree(consent_hash, expected_total), when the applicant presses Pay (or a wallet's
+--      button), before Stripe's confirm: the approved automatic payment words exactly (D-329), the price again (the
+--      open checkout's own quote, the server's now and the total shown must all agree, else PRICE_CHANGED), then the
+--      consent record for this checkout (the words, the amount today, the renewal, the add-ons, the refund promise).
 --   5. zella_signup_checkout_continue(checkout, livemode), server only: the next Stripe command (customer, product, the
 --      plan price, the setup fee price, each add-on's recurring price, then the session), each from the outbox with its
 --      stored body and key (local_kind signup_checkout, so the applied onboarding continue never touches it).
 --   6. zella_signup_checkout_status(), for the signed in applicant: their checkout's state and the amounts.
 --   7. A trigger on billing_checkouts: when the first invoice's binding marks the checkout paid (only from Stripe's
---      verified invoice.paid, zella_stripe_grant_subscription_create), the application becomes paid. Nothing else does.
+--      verified invoice.paid, zella_stripe_grant_subscription_create), the application becomes paid, only when the
+--      agreement was recorded for that checkout (4b). Paid without it: the application is held (payment needs review,
+--      never on to the checklist) and Zella Voice's owners get an urgent alert. Nothing else makes it paid.
 --   8. zella_stripe_grant_subscription_create (production's 29290a15...): its binding also accepts the add-on lines this
 --      checkout recorded (plan_addon_price), so a sign-up with add-ons can be confirmed. One clause added, nothing else
 --      changes; the original is archived for the exact rollback.
--- Who can do what: start and status for signed in users (each checks the caller's own application); everything else
+-- Who can do what: preview, start, agree and status for signed in users (each checks the caller's own application); everything else
 -- server only. Version guard (DB-3): the replaced function is production's version or exactly this file's; every new
 -- function absent or this file's; otherwise VERSION_MISMATCH and nothing changes. Read committed only, under the
 -- zella_schema_change and zella_billing_chain locks. Safe to run twice.
@@ -58,17 +65,19 @@ declare d text; s constant text := 'public.zella_stripe_grant_subscription_creat
   owned constant jsonb := '{
     "public.zella_signup_refund_promise()": "b81436b240e24876743ac851f4d0e3c3",
     "public.zella_signup_checkout_quote(public.signup_applications)": "1dcfcc334b9bbf2890d171198506e9d9",
-    "public.zella_signup_checkout_start(text,text,bigint)": "77d69296419fb0abdb6c2a91d95f9097",
-    "public.zella_signup_checkout_continue(uuid,boolean)": "c2271920f7add08cfe1dbb495c0bee65",
-    "public.zella_signup_checkout_status()": "0d7427ea8334e403d8d1608548aacea0",
+    "public.zella_signup_checkout_start(text,bigint)": "8f8ee346c15ecafcd6b0fd4069b06ecd",
+    "public.zella_signup_checkout_continue(uuid,boolean)": "41b982ea75a185c200a0627576d53a77",
+    "public.zella_signup_checkout_status()": "cdf204d1ebb7e3df325a9e1ebc3c45a6",
     "public.zella_signup_checkout_preview()": "a0cb422adf9c4fda2b81c96079e38753",
-    "public.zella_signup_on_checkout_paid()": "094439b8590cd5652025654b7f7d7a17"
+    "public.zella_signup_checkout_agree(text,bigint)": "cfebc7cf8c0fd46d5ce2ce481e1c56bc",
+    "public.zella_signup_on_checkout_paid()": "da1761258bb0ef065d356cd89e38a5fa"
   }';
 begin
   foreach d in array array['public.zella_signup_gate(text,integer)', 'public.zella_signup_audit(public.signup_applications,text,jsonb)',
       'public.zella_renewal_plan_values(text,text,text)', 'public.zella_billing_autopay_consent_text(boolean)',
       'public.zella_billing_consent_check(text,text)', 'public.zella_billing_consent_record(uuid,text,uuid,text,text,bigint,boolean,bigint,jsonb)',
-      'public.zella_billing_outbox_add(uuid,text,text,text,text,jsonb,text,uuid)', 'public.zella_payments_live()', 'public.zella_setting(text,jsonb)'] loop
+      'public.zella_billing_outbox_add(uuid,text,text,text,text,jsonb,text,uuid)', 'public.zella_payments_live()', 'public.zella_setting(text,jsonb)',
+      'public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)'] loop
     if to_regprocedure(d) is null then
       raise exception 'VERSION_MISMATCH: % is missing (apply sql/zella_self_signup.sql, sql/zella_renewal_checkout.sql and sql/zella_autopay_consent.sql first)', d;
     end if;
@@ -110,8 +119,11 @@ create table if not exists public.signup_checkouts (
   application_id uuid not null references public.signup_applications (id) on delete cascade,
   business_id uuid not null references public.businesses (id) on delete cascade,
   quote jsonb not null,
-  consent_sha256 text not null check (consent_sha256 ~ '^[0-9a-f]{64}$'),
+  consent_sha256 text check (consent_sha256 ~ '^[0-9a-f]{64}$'),   -- null until the applicant presses Pay (agree)
+  agreed_at timestamptz,
   refund_promise text not null,
+  held_at timestamptz,          -- paid at Stripe without a recorded agreement: needs review, never paid here
+  held_reason text check (held_reason in ('no_agreement')),
   created_by uuid,
   created_at timestamptz not null default now(),
   check (pg_column_size(quote) <= 16384)
@@ -202,29 +214,26 @@ begin
 end $$;
 
 -- 5. the applicant starts (or picks up) the payment
-create or replace function public.zella_signup_checkout_start(p_idempotency_key text, p_consent_hash text, p_expected_total_minor bigint) returns jsonb
+create or replace function public.zella_signup_checkout_start(p_idempotency_key text, p_expected_total_minor bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a public.signup_applications; q jsonb; p public.business_plans; c public.billing_checkouts; v_text text; v_sel text; v_key text;
+declare a public.signup_applications; q jsonb; p public.business_plans; c public.billing_checkouts; v_sel text; v_key text;
   v_attempt int; v_pkey text; x jsonb;
 begin
   a := public.zella_signup_gate('payment', 7);   -- the switch, signed in, the limits, the caller's own open application, reviewed
   if a.status is distinct from 'reviewed' then raise exception 'STEP_NOT_READY'; end if;
   if p_idempotency_key is null or p_idempotency_key !~ '^[A-Za-z0-9_-]{8,100}$' then raise exception 'INVALID_INPUT'; end if;
-  if p_consent_hash is null or p_consent_hash !~ '^[0-9a-f]{64}$' then raise exception 'CONSENT_REQUIRED'; end if;
   if a.business_id is null then raise exception 'STEP_NOT_READY'; end if;
   if coalesce((a.review ->> 'stale')::boolean, true) then raise exception 'REVIEW_STALE'; end if;
   if not public.zella_payments_live() then raise exception 'PAYMENTS_NOT_LIVE'; end if;
-  -- the approved words exactly (D-329); no figures in them, the amounts are on the same page from the server
-  v_text := public.zella_billing_autopay_consent_text(true);
-  perform public.zella_billing_consent_check(v_text, p_consent_hash);
+  if exists (select 1 from public.signup_checkouts s where s.application_id = a.id and s.held_at is not null) then raise exception 'PAYMENT_HELD'; end if;
   q := public.zella_signup_checkout_quote(a);
   if q is null then raise exception 'PLAN_CHANGED'; end if;
   -- the total the page showed (from the preview): a different total now is refused, nothing made
   if p_expected_total_minor is null or p_expected_total_minor <> (q ->> 'total_minor')::bigint then raise exception 'PRICE_CHANGED'; end if;
   perform 1 from public.businesses where id = a.business_id for update;   -- one start at a time per draft business
   v_sel := md5(q::text);
-  v_key := 's' || md5(p_idempotency_key || '|' || v_sel);
-  -- the same key and the same priced choice: the same checkout (an expired or failed one is followed by a new attempt)
+  v_key := 's' || md5(a.id::text || '|' || v_sel);
+  -- the same priced choice (a reload, another tab): the same checkout (an expired or failed one is followed by a new attempt)
   select k.* into c from public.billing_checkouts k join public.signup_checkouts s on s.checkout_id = k.id
    where s.application_id = a.id and k.selection_key = v_key order by k.created_at desc limit 1;
   if c.id is not null and (c.status in ('expired', 'failed') or (c.status = 'open' and c.expires_at <= now())) then c := null; end if;
@@ -273,8 +282,8 @@ begin
     values (a.business_id, p.id, 'pay', (q ->> 'total_minor')::bigint, (q ->> 'setup_minor')::bigint, null, v_key || '-' || v_attempt,
         v_key, true, auth.uid(), 'custom')
     returning * into c;
-    insert into public.signup_checkouts (checkout_id, application_id, business_id, quote, consent_sha256, refund_promise, created_by)
-    values (c.id, a.id, a.business_id, q, p_consent_hash, public.zella_signup_refund_promise(), auth.uid());
+    insert into public.signup_checkouts (checkout_id, application_id, business_id, quote, refund_promise, created_by)
+    values (c.id, a.id, a.business_id, q, public.zella_signup_refund_promise(), auth.uid());
     for x in select * from jsonb_array_elements(q -> 'addons') loop
       insert into public.billing_checkout_plan_addons (checkout_id, business_id, addon_code, catalog_version, quantity, unit_minor, billing_interval)
       values (c.id, a.business_id, x ->> 'code', q ->> 'catalog_version', (x ->> 'quantity')::int, (x ->> 'unit_minor')::bigint, q ->> 'interval');
@@ -282,14 +291,48 @@ begin
     perform public.zella_signup_audit(a, 'payment_started', jsonb_build_object('checkout_id', c.id, 'amount_minor', c.first_amount_minor,
       'tier', q ->> 'tier', 'interval', q ->> 'interval', 'addons', (select coalesce(jsonb_agg(x2 ->> 'code'), '[]'::jsonb) from jsonb_array_elements(q -> 'addons') x2)));
   end if;
-  -- the agreement, for what THIS checkout charges (the words, the amount today, the renewal, the add-ons)
-  perform public.zella_billing_consent_record(a.business_id, 'checkout', c.id, v_text, p_consent_hash, c.first_amount_minor, true,
-    (select (s.quote ->> 'renewal_minor')::bigint from public.signup_checkouts s where s.checkout_id = c.id),
-    coalesce((select jsonb_agg(jsonb_build_object('code', pa.addon_code, 'price_cents', pa.unit_minor) order by pa.addon_code)
-                from public.billing_checkout_plan_addons pa where pa.checkout_id = c.id), '[]'::jsonb));
   return jsonb_build_object('checkout_id', c.id, 'business_id', a.business_id, 'status', c.status, 'mode', c.mode,
     'amount_minor', c.first_amount_minor, 'currency', 'usd',
     'quote', (select s.quote from public.signup_checkouts s where s.checkout_id = c.id));
+end $$;
+
+-- 5b. the agreement, when the applicant presses Pay (or a wallet's button), before Stripe's confirm: the approved
+-- words exactly, the price checked again, then the consent record for what THIS checkout charges. Paid without it is
+-- held (8), so a page that skips this can't make a sign-up paid.
+create or replace function public.zella_signup_checkout_agree(p_consent_hash text, p_expected_total_minor bigint) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a public.signup_applications; q jsonb; c public.billing_checkouts; s public.signup_checkouts; v_text text;
+begin
+  a := public.zella_signup_gate('payment', 7);
+  if a.status is distinct from 'reviewed' then raise exception 'STEP_NOT_READY'; end if;
+  if p_consent_hash is null or p_consent_hash !~ '^[0-9a-f]{64}$' then raise exception 'CONSENT_REQUIRED'; end if;
+  if coalesce((a.review ->> 'stale')::boolean, true) then raise exception 'REVIEW_STALE'; end if;
+  if not public.zella_payments_live() then raise exception 'PAYMENTS_NOT_LIVE'; end if;
+  -- the approved words exactly (D-329); no figures in them, the amounts are on the same page from the server
+  v_text := public.zella_billing_autopay_consent_text(true);
+  perform public.zella_billing_consent_check(v_text, p_consent_hash);
+  q := public.zella_signup_checkout_quote(a);
+  if q is null then raise exception 'PLAN_CHANGED'; end if;
+  -- the application's open checkout, locked: the one Stripe's form on the page belongs to
+  select k.* into c from public.billing_checkouts k join public.signup_checkouts x on x.checkout_id = k.id
+   where x.application_id = a.id and k.status = 'open' and k.expires_at > now() order by k.created_at desc limit 1 for update of k;
+  if c.id is null then raise exception 'CHECKOUT_NOT_READY'; end if;
+  select * into s from public.signup_checkouts where checkout_id = c.id for update;
+  if s.held_at is not null then raise exception 'PAYMENT_HELD'; end if;
+  -- the price again: the total shown, the server's price now and what this checkout charges must all be the same
+  if p_expected_total_minor is null or p_expected_total_minor <> (q ->> 'total_minor')::bigint or s.quote <> q
+     or c.first_amount_minor <> (q ->> 'total_minor')::bigint then
+    raise exception 'PRICE_CHANGED';
+  end if;
+  perform public.zella_billing_consent_record(a.business_id, 'checkout', c.id, v_text, p_consent_hash, c.first_amount_minor, true,
+    (s.quote ->> 'renewal_minor')::bigint,
+    coalesce((select jsonb_agg(jsonb_build_object('code', pa.addon_code, 'price_cents', pa.unit_minor) order by pa.addon_code)
+                from public.billing_checkout_plan_addons pa where pa.checkout_id = c.id), '[]'::jsonb));
+  if s.consent_sha256 is null then
+    update public.signup_checkouts set consent_sha256 = p_consent_hash, agreed_at = now() where checkout_id = c.id;
+    perform public.zella_signup_audit(a, 'payment_agreed', jsonb_build_object('checkout_id', c.id, 'amount_minor', c.first_amount_minor));
+  end if;
+  return jsonb_build_object('checkout_id', c.id, 'status', 'agreed', 'amount_minor', c.first_amount_minor, 'currency', 'usd');
 end $$;
 
 -- 6. the next Stripe command of a sign-up checkout (server only): each from the outbox with its stored body and key
@@ -342,10 +385,8 @@ begin
         'metadata', jsonb_build_object('business_id', c.business_id, 'plan_version_id', pa.id, 'kind', 'plan_addon_price', 'addon_code', pa.addon_code)),
       'signup_checkout', c.id);
   else
-    -- nothing is offered to pay before the agreement to these exact amounts is recorded
-    if not exists (select 1 from public.billing_payment_consents k where k.payment_kind = 'checkout' and k.payment_id = c.id and k.consent_sha256 = s.consent_sha256) then
-      raise exception 'CONSENT_REQUIRED';
-    end if;
+    -- the session opens before the agreement (Stripe's form shows on arrival); the agreement is recorded at Pay
+    -- (zella_signup_checkout_agree), and a session paid without it is held, never paid (zella_signup_on_checkout_paid)
     v_app := nullif(trim(public.zella_setting('app_base_url', '""'::jsonb) #>> '{}'), '');
     if v_app is null or v_app !~ '^https://[^/?#]+' then raise exception 'APP_URL_MISSING'; end if;
     v_back := rtrim(v_app, '/') || '/signup/pay?checkout=';
@@ -385,6 +426,7 @@ begin
   select * into s from public.signup_checkouts where checkout_id = c.id;
   return jsonb_build_object('application_status', a.status, 'business_id', a.business_id,
     'payment', case when a.status in ('paid', 'checklist_done', 'submitted', 'changes_requested') then 'paid'
+                    when exists (select 1 from public.signup_checkouts h where h.application_id = a.id and h.held_at is not null) then 'needs_review'
                     when c.id is null then 'not_started'
                     when c.status in ('completed') then 'processing'
                     when c.status = 'paid' then 'processing'
@@ -399,12 +441,25 @@ end $$;
 -- invoice.paid) marks the checkout paid; that, and nothing else, moves the application to paid
 create or replace function public.zella_signup_on_checkout_paid() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare a public.signup_applications;
+declare a public.signup_applications; s public.signup_checkouts;
 begin
   if new.status = 'paid' and old.status is distinct from 'paid' then
+    select * into s from public.signup_checkouts where checkout_id = new.id for update;
+    if s.checkout_id is null then return null; end if;   -- not a sign-up checkout
+    -- the agreement must be recorded for THIS checkout (its words' sha256 on the link and the consent record)
+    if s.consent_sha256 is null or not exists (select 1 from public.billing_payment_consents k where k.payment_kind = 'checkout'
+         and k.payment_id = new.id and k.consent_sha256 = s.consent_sha256) then
+      update public.signup_checkouts set held_at = now(), held_reason = 'no_agreement' where checkout_id = new.id;
+      select * into a from public.signup_applications where id = s.application_id;
+      perform public.zella_platform_alert('signup_payment_review', 'A sign-up was paid without a recorded agreement', null, 'urgent',
+        new.business_id, 'signup_paid_no_agreement:' || new.id, jsonb_build_object('checkout_id', new.id));
+      if a.id is not null then
+        perform public.zella_signup_audit(a, 'payment_held', jsonb_build_object('checkout_id', new.id, 'reason', 'no_agreement'));
+      end if;
+      return null;   -- the application stays reviewed: never paid, never on to the checklist, until Zella Voice reviews it
+    end if;
     update public.signup_applications sa set status = 'paid', updated_at = now()
-      from public.signup_checkouts s
-     where s.checkout_id = new.id and sa.id = s.application_id and sa.status = 'reviewed'
+     where sa.id = s.application_id and sa.status = 'reviewed'
      returning sa.* into a;
     if a.id is not null then
       perform public.zella_signup_audit(a, 'paid', jsonb_build_object('checkout_id', new.id, 'amount_minor', new.first_amount_minor));
@@ -436,14 +491,15 @@ begin
   end if;
 end $$;
 
--- grants: preview, start and status to signed in people (each checks the caller's own application); everything else server only
+-- grants: preview, start, agree and status to signed in people (each checks the caller's own application); everything else server only
 revoke all on function public.zella_signup_refund_promise(), public.zella_signup_checkout_quote(public.signup_applications),
-  public.zella_signup_checkout_start(text,text,bigint), public.zella_signup_checkout_continue(uuid,boolean), public.zella_signup_checkout_status(),
-  public.zella_signup_checkout_preview(), public.zella_signup_on_checkout_paid() from public, anon, authenticated;
+  public.zella_signup_checkout_start(text,bigint), public.zella_signup_checkout_continue(uuid,boolean), public.zella_signup_checkout_status(),
+  public.zella_signup_checkout_preview(), public.zella_signup_checkout_agree(text,bigint), public.zella_signup_on_checkout_paid() from public, anon, authenticated;
 grant execute on function public.zella_signup_refund_promise(), public.zella_signup_checkout_quote(public.signup_applications),
-  public.zella_signup_checkout_continue(uuid,boolean), public.zella_signup_checkout_start(text,text,bigint), public.zella_signup_checkout_status(),
-  public.zella_signup_checkout_preview() to service_role;
-grant execute on function public.zella_signup_checkout_preview(), public.zella_signup_checkout_start(text,text,bigint), public.zella_signup_checkout_status() to authenticated;
+  public.zella_signup_checkout_continue(uuid,boolean), public.zella_signup_checkout_start(text,bigint), public.zella_signup_checkout_status(),
+  public.zella_signup_checkout_preview(), public.zella_signup_checkout_agree(text,bigint) to service_role;
+grant execute on function public.zella_signup_checkout_preview(), public.zella_signup_checkout_start(text,bigint), public.zella_signup_checkout_agree(text,bigint),
+  public.zella_signup_checkout_status() to authenticated;
 
 -- after: every function is this file's version (a concurrent change can't slip in)
 do $$
@@ -451,11 +507,12 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_signup_refund_promise()": "b81436b240e24876743ac851f4d0e3c3",
     "public.zella_signup_checkout_quote(public.signup_applications)": "1dcfcc334b9bbf2890d171198506e9d9",
-    "public.zella_signup_checkout_start(text,text,bigint)": "77d69296419fb0abdb6c2a91d95f9097",
-    "public.zella_signup_checkout_continue(uuid,boolean)": "c2271920f7add08cfe1dbb495c0bee65",
-    "public.zella_signup_checkout_status()": "0d7427ea8334e403d8d1608548aacea0",
+    "public.zella_signup_checkout_start(text,bigint)": "8f8ee346c15ecafcd6b0fd4069b06ecd",
+    "public.zella_signup_checkout_continue(uuid,boolean)": "41b982ea75a185c200a0627576d53a77",
+    "public.zella_signup_checkout_status()": "cdf204d1ebb7e3df325a9e1ebc3c45a6",
     "public.zella_signup_checkout_preview()": "a0cb422adf9c4fda2b81c96079e38753",
-    "public.zella_signup_on_checkout_paid()": "094439b8590cd5652025654b7f7d7a17"
+    "public.zella_signup_checkout_agree(text,bigint)": "cfebc7cf8c0fd46d5ce2ce481e1c56bc",
+    "public.zella_signup_on_checkout_paid()": "da1761258bb0ef065d356cd89e38a5fa"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop

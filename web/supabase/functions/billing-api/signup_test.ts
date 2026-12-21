@@ -12,7 +12,7 @@ for (const [k, v] of Object.entries({ SUPABASE_URL: BACKEND, SUPABASE_ANON_KEY: 
 const { handle, resetApplyThrottle } = await import("./index.ts");
 
 type World = {
-  start?: Record<string, unknown> | Error; starts?: Record<string, unknown>[]; commands: number; row?: Record<string, unknown> | null;
+  start?: Record<string, unknown> | Error; agree?: Error; starts?: Record<string, unknown>[]; commands: number; row?: Record<string, unknown> | null;
   session?: Record<string, unknown>; status?: Record<string, unknown>;
   calls: { fn: string; args: Record<string, unknown>; as: string }[]; stripe: { method: string; path: string }[];
 };
@@ -46,6 +46,8 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   if (fn === "zella_billing_outbox_result") return json("sent");
   if (fn === "zella_billing_checkout_session") return json(w.row !== undefined ? w.row
     : { checkout_id: CK, stripe_session_id: "cs_signup_1", status: "open", amount_minor: 86700, currency: "usd", expires_at: "2026-12-22T09:00:00Z" });
+  if (fn === "zella_signup_checkout_agree") return w.agree instanceof Error ? refused(w.agree.message)
+    : json({ checkout_id: CK, status: "agreed", amount_minor: 86700, currency: "usd" });
   if (fn === "zella_signup_checkout_preview") return json({ quote: { total_minor: 89200, plan_minor: 49900 }, refund_promise: "No free trial." });
   if (fn === "zella_signup_checkout_status") return json(w.status ?? { payment: "open", business_id: BIZ, checkout_id: CK });
   if (fn === "zella_billing_address_prefill") return json({ line1: "1 Test St", city: "Austin", state: "TX", postal_code: "78701", country: "US" });
@@ -57,7 +59,8 @@ const post = (body: Record<string, unknown>) => handle(new Request("http://edge.
   headers: { Authorization: `Bearer ${person}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }));
 const fresh = (x: Partial<World> = {}): World => ({ calls: [], stripe: [], commands: 0, ...x });
 const AGREE = await consentHash(autopayConsentText(true));
-const start = (extra: Record<string, unknown> = {}) => post({ action: "signup_checkout_start", idempotency_key: "signup-key-1", consent: true, consent_hash: AGREE, expected_total_minor: 86700, ...extra });
+const start = (extra: Record<string, unknown> = {}) => post({ action: "signup_checkout_start", idempotency_key: "signup-key-1", expected_total_minor: 86700, ...extra });
+const agree = (extra: Record<string, unknown> = {}) => post({ action: "signup_checkout_agree", consent: true, consent_hash: AGREE, expected_total_minor: 86700, ...extra });
 
 Deno.test("signup_checkout_start: no business named; the applicant's own start, the commands sent, the session checked, then the client secret", async () => {
   w = fresh({ commands: 2 });
@@ -69,20 +72,48 @@ Deno.test("signup_checkout_start: no business named; the applicant's own start, 
   assertEquals(body.publishable_key, "pk_test_signup01");
   assertEquals(body.amount_minor, 86700);
   assertEquals(w.calls.find((c) => c.fn === "zella_signup_checkout_start")?.as, "applicant");   // the database checks the caller
-  assertEquals(w.calls.find((c) => c.fn === "zella_signup_checkout_start")?.args, { p_idempotency_key: "signup-key-1", p_consent_hash: AGREE, p_expected_total_minor: 86700 });
+  assertEquals(w.calls.find((c) => c.fn === "zella_signup_checkout_start")?.args, { p_idempotency_key: "signup-key-1", p_expected_total_minor: 86700 });
   assertEquals(w.calls.filter((c) => c.fn === "zella_signup_checkout_continue").every((c) => c.as === "server"), true);
   assertEquals(w.stripe.filter((s) => s.method === "POST").length, 2);   // each command from the outbox
 });
 
-Deno.test("signup_checkout_start: the agreement must be the approved automatic payment words", async () => {
+Deno.test("signup_checkout_agree: the agreement must be the approved automatic payment words", async () => {
   w = fresh();
-  let r = await start({ consent: false });
+  let r = await agree({ consent: false });
   assertEquals((await r.json()).code, "CONSENT_REQUIRED");
-  r = await start({ consent_hash: await consentHash(autopayConsentText(false)) });
+  r = await agree({ consent_hash: await consentHash(autopayConsentText(false)) });
   assertEquals(r.status, 409);
   assertEquals((await r.json()).code, "CONSENT_MISMATCH");
-  assertEquals(w.calls.some((c) => c.fn === "zella_signup_checkout_start"), false);   // nothing reached the database or Stripe
+  assertEquals(w.calls.some((c) => c.fn === "zella_signup_checkout_agree"), false);   // nothing reached the database or Stripe
   assertEquals(w.stripe.length, 0);
+});
+
+Deno.test("signup_checkout_agree: the approved words and the shown total, recorded by the applicant's own call, no Stripe", async () => {
+  w = fresh();
+  const r = await agree();
+  assertEquals(r.status, 200);
+  assertEquals((await r.json()).status, "agreed");
+  const call = w.calls.find((c) => c.fn === "zella_signup_checkout_agree");
+  assertEquals(call?.as, "applicant");
+  assertEquals(call?.args, { p_consent_hash: AGREE, p_expected_total_minor: 86700 });
+  assertEquals(w.stripe.length, 0);
+});
+
+Deno.test("signup_checkout_agree: a price that moved is refused with the new quote; nothing recorded", async () => {
+  w = fresh({ agree: new Error("PRICE_CHANGED") });
+  const r = await agree();
+  assertEquals(r.status, 409);
+  const out = await r.json();
+  assertEquals(out.code, "PRICE_CHANGED");
+  assertEquals(out.quote.total_minor, 89200);
+  for (const bad of [undefined, 0, "x"]) assertEquals((await (await agree({ expected_total_minor: bad })).json()).code, "INVALID_INPUT");
+});
+
+Deno.test("signup_checkout_start: opens the form without any agreement (recorded at Pay)", async () => {
+  w = fresh({ commands: 2 });
+  const r = await start({ consent: undefined, consent_hash: undefined });
+  assertEquals(r.status, 200);
+  assertEquals(w.calls.some((c) => c.fn === "zella_signup_checkout_agree" || c.fn === "zella_billing_consent_record"), false);
 });
 
 Deno.test("signup_checkout_start: a bad key is refused before anything else", async () => {

@@ -42,7 +42,12 @@ test("paid only when the server says paid", () => {
   assert.equal(paymentState(null), "not_started");
   // the page's own confirm only starts checking; paid comes from the server's answer
   assert.match(pay, /type === "confirmed"\) check\(\)/);
-  assert.match(pay, /paymentState\(r\?\.signup\) === "paid"/);
+  const st = pay.slice(pay.indexOf("const st = paymentState(r?.signup);"), pay.indexOf("const st = paymentState(r?.signup);") + 400);
+  assert.match(st, /st === "paid"/);
+  // paid at Stripe without the agreement: held by the server, shown in words, never the checklist
+  assert.equal(paymentState({ payment: "needs_review" }), "held");
+  assert.match(st, /st === "held"\) \{ setProblem\(\{ title: "Your payment needs a quick check", body: signupError\("PAYMENT_HELD"\) \}\); setPhase\("held"\); return; \}/);
+  assert.match(signupError(new Error("PAYMENT_HELD")), /don't pay again/);
 });
 
 test("the payment step opens for a reviewed signup and stays there until paid", () => {
@@ -80,50 +85,59 @@ test("card details never reach Zella Voice: Stripe's own frames, brand only, las
   assert.doesNotMatch(stripe, /localStorage|sessionStorage|console\./);
 });
 
-test("the browser names no price: the key, the agreement's sha256 and the total the server showed, as a check", () => {
-  assert.match(api, /billing\("signup_checkout_start", \{ idempotency_key: key, consent: true, consent_hash: consentHash, expected_total_minor: shownTotal \}\)/);
+test("the form opens with the server's total and no agreement; the agreement goes at Pay, before Stripe's confirm", () => {
+  assert.match(api, /billing\("signup_checkout_start", \{ idempotency_key: key, expected_total_minor: shownTotal \}\)/);
+  assert.match(api, /billing\("signup_checkout_agree", \{ consent: true, consent_hash: consentHash, expected_total_minor: shownTotal \}\)/);
   const payPart = api.slice(api.indexOf("// Payment (§10.21 step 8)"));
   assert.ok(payPart.length > 100);
   assert.doesNotMatch(payPart.replace(/\/\/.*$/gm, ""), /amount|price_cents|business_id|plan_minor|setup_minor/);
   // the total sent is the server's own preview total, never one the page worked out
-  assert.match(pay, /const shown = Number\(quote\?\.total_minor\)/);
-  assert.match(pay, /signupPayStart\(key\.current, await consentHash\(AUTOPAY_WORDS\), shown\)/);
+  assert.match(pay, /signupPayStart\(key\.current, Number\(q\.total_minor\)\)/);
+  // Pay (or a wallet) records the approved words first; a refusal stops Stripe's confirm
+  assert.match(pay, /beforeConfirm: async \(\) => \{\n\s+if \(!agreedNow\.current\) throw/);
+  assert.match(pay, /await signupPayAgree\(await consentHash\(AUTOPAY_WORDS\), shown\.current\)/);
+  const confirmFn = stripe.slice(stripe.indexOf("const confirm = async"), stripe.indexOf("express.mount"));
+  assert.ok(confirmFn.indexOf("beforeConfirm") < confirmFn.indexOf("loadActions"), "the agreement before Stripe's confirm");
+  // a wallet's sheet opens only once I agree is ticked
+  assert.match(stripe, /express\.on\("click", \(event\) => \{\n\s+if \(canPay && !canPay\(\)\) \{ onEvent\?\.\(\{ type: "blocked" \}\); return; \}\n\s+event\?\.resolve\?\.\(\);/);
 });
 
-test("the total shows on arrival, from the server's read only preview (no checkout, no Stripe)", () => {
+test("the total shows on arrival, from the server's read only preview, then the form for that total", () => {
   assert.match(api, /export const signupPayPreview = \(\) => rpc\("zella_signup_checkout_preview"\)/);
-  const effect = pay.slice(pay.indexOf("signupPayPreview()"), pay.indexOf("signupPayPreview()") + 200);
-  assert.match(effect, /setQuote\(r\.quote\)/);
-  assert.doesNotMatch(effect, /signupPayStart|mountSignupPayment/);
-  // the agreement can't be ticked (so no checkout starts) until the total is on screen
-  assert.match(pay, /disabled=\{busy \|\| !lines\}/);
+  const openFn = pay.slice(pay.indexOf("const open = useCallback("), pay.indexOf("const open = useCallback(") + 500);
+  assert.ok(openFn.indexOf("signupPayPreview()") > 0 && openFn.indexOf("signupPayPreview()") < openFn.indexOf("signupPayStart("));
+  assert.match(pay, /setTimeout\(\(\) => \(returned \? check\(\) : open\(\)\), 0\)/);
 });
 
-test("a price that moved: the new total in words, the agreement given again, nothing paid", () => {
-  const branch = pay.slice(pay.indexOf('e?.code === "PRICE_CHANGED"'), pay.indexOf('e?.code === "PRICE_CHANGED"') + 600);
-  assert.match(branch, /setQuote\(e\.quote\)/);
+test("a price that moved: the new total in words, the agreement given again, a new form, nothing paid", () => {
+  const branch = pay.slice(pay.indexOf("priceMoved.current = (q) =>"), pay.indexOf("priceMoved.current = (q) =>") + 500);
   assert.match(branch, /Your total today is now \$\{now\}/);
   assert.match(branch, /You weren't charged/);
   assert.match(branch, /setAgreed\(false\)/);
-  assert.match(branch, /setPhase\("consent"\)/);
+  assert.match(branch, /open\(q \?\? undefined\)/);
+  assert.match(pay, /if \(e\.error\.code === "PRICE_CHANGED"\) \{ priceMoved\.current\?\.\(e\.error\.quote\); return; \}/);
   assert.match(api, /quote: body\?\.quote && typeof body\.quote === "object" \? body\.quote : null/);
 });
 
-test("the owner's order: total, then how to pay (card picture left), then Automatic payment with I agree, then Pay", () => {
-  const body = pay.slice(pay.indexOf("const lines = quoteLines(quote, planName);"));
+test("the layout: one Payment card (picture left, wallets and card fields right, then Automatic payment with I agree), the summary with Pay on the right", () => {
+  const body = pay.slice(pay.indexOf("const q = quoteLines(quote, planName);"));
   const at = (needle) => { const i = body.indexOf(needle); assert.ok(i > 0, needle); return i; };
-  const summary = at("<Summary quote={quote} planName={planName} /> : <SummaryLoading />");
+  const folded = at("<SummaryFolded q={q} />");
   const picture = at("<CardPicture name={name}");
   const express = at("<div ref={expressSlot} />");
-  const stripeForm = at("<div ref={paymentSlot} />");
-  const auto = at("<CardTitle>Automatic payment</CardTitle>");
+  const stripeForm = at("ref={paymentSlot}");
+  const auto = at(">Automatic payment</h3>");
   const agree = at('id="autopay-consent"');
-  const payBtn = at("onClick={pay}");
-  assert.ok(summary < picture && picture < express && express < stripeForm && stripeForm < auto && auto < agree && agree < payBtn);
-  // the picture comes first in its row: left on a wide screen, above the fields on a phone (no reordering classes)
-  assert.doesNotMatch(body.slice(picture - 200, picture), /order-2/);
-  // Pay waits for the agreement as well as Stripe's complete form
-  assert.match(pay, /disabled=\{phase !== "ready" \|\| !complete \|\| !agreed\}/);
+  const summary = at("<Summary q={q} action={payButton(false)} />");
+  const sticky = at("{payButton(true)}");
+  assert.ok(folded < picture && picture < express && express < stripeForm && stripeForm < auto && auto < agree && agree < summary && summary < sticky);
+  assert.match(body, /md:grid-cols-\[300px_minmax\(0,1fr\)\]/);      // the picture's fixed column on the left
+  assert.match(body, /lg:grid-cols-\[minmax\(0,1fr\)_22rem\]/);       // the summary column
+  assert.match(body, /Back to review/);
+  assert.doesNotMatch(body, /border-dashed|FieldDescription/);          // no stray dashed boxes, no helper under the name
+  // Pay waits for the agreement and Stripe's complete form, and says why
+  assert.match(pay, /const canPay = phase === "ready" && complete && agreed;/);
+  assert.match(pay, /Tick I agree to pay\./);
 });
 
 test("never a trial, automatic payment on and the refund promise on the page", () => {

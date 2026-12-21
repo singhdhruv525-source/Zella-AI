@@ -44,7 +44,10 @@ export function confirmError(error) {
 // slots: { express, payment } DOM nodes. onEvent: { type: "brand", brand } | { type: "complete", complete } |
 // { type: "wallets", available } | { type: "confirming" } | { type: "confirmed" } | { type: "failed", error }.
 // Returns { destroy, submit } (submit confirms the card form; a wallet confirms through its own button).
-export async function mountSignupPayment(slots, { clientSecret, publishableKey, livemode, onEvent, returnUrl }) {
+// canPay(): whether the page lets a payment start now (the agreement ticked); a wallet's sheet doesn't open otherwise.
+// beforeConfirm(): the server records the agreement (and checks the price) before Stripe's confirm; when it refuses,
+// nothing is sent to Stripe and the refusal comes back as { type: "failed", error } with error.stage "agree".
+export async function mountSignupPayment(slots, { clientSecret, publishableKey, livemode, onEvent, returnUrl, canPay, beforeConfirm }) {
   checkKeyMode(publishableKey, livemode);
   const Stripe = await loadStripeJs();
   let checkout, express, payment;
@@ -63,19 +66,25 @@ export async function mountSignupPayment(slots, { clientSecret, publishableKey, 
     busy = true;
     onEvent?.({ type: "confirming" });
     try {
+      try { await beforeConfirm?.(); } catch (e) { throw Object.assign(e instanceof Error ? e : new Error("AGREE"), { stage: "agree" }); }
       const loaded = await checkout.loadActions();
       if (loaded?.type !== "success") throw fail("LOCAL_CHECK", "Stripe's form isn't ready. Please try again.");
       const r = await loaded.actions.confirm({ redirect: "if_required", returnUrl, ...opts });
       if (r?.type === "error") throw confirmError(r.error);
       onEvent?.({ type: "confirmed" });
     } catch (e) {
-      onEvent?.({ type: "failed", error: e?.code ? e : confirmError(null) });
+      onEvent?.({ type: "failed", error: e?.stage === "agree" || e?.code ? e : confirmError(null) });
     } finally {
       busy = false;
     }
   };
   express.mount(slots.express);
   express.on("ready", (e) => onEvent?.({ type: "wallets", available: Boolean(e?.availablePaymentMethods && Object.values(e.availablePaymentMethods).some(Boolean)) }));
+  // a wallet's sheet opens only once the agreement is ticked (an unresolved click keeps it closed)
+  express.on("click", (event) => {
+    if (canPay && !canPay()) { onEvent?.({ type: "blocked" }); return; }
+    event?.resolve?.();
+  });
   express.on("confirm", (event) => confirm({ expressCheckoutConfirmEvent: event }));
   payment.mount(slots.payment);
   payment.on("change", (e) => {

@@ -88,6 +88,7 @@ const WORDS = {
   PAYMENTS_NOT_LIVE: "Payments aren't switched on yet. You weren't charged.",
   CONSENT_MISMATCH: "The words changed. Please tick the box again. You weren't charged.",
   PLAN_CHANGED: "Your plan or an add-on isn't sold this way any more. Choose your plan again. You weren't charged.",
+  PAYMENT_HELD: "Zella Voice is checking your payment before your setup opens. Please don't pay again; we'll email you.",
   PRICE_CHANGED: "The price changed since this page opened. Check the new total, then tick I agree again. You weren't charged.",
   CHECKOUT_NOT_READY: "We couldn't open the payment form. Please try again in a minute. You weren't charged.",
   CHECKOUT_EXPIRED: "This payment form expired. You weren't charged. Try again for a new one.",
@@ -255,5 +256,5 @@ export function quoteLines(quote, planName) {
 // what billing-api's signup_checkout_return says, as the page's state (paid only when the server says paid)
 export function paymentState(signup) {
   const p = signup?.payment;
-  return p === "paid" ? "paid" : p === "processing" ? "checking" : p === "open" || p === "preparing" ? "open" : "not_started";
+  return p === "paid" ? "paid" : p === "needs_review" ? "held" : p === "processing" ? "checking" : p === "open" || p === "preparing" ? "open" : "not_started";
 }
