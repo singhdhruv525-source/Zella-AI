@@ -31,3 +31,8 @@ Updating it, still off, needs the owner's yes. The website reading test was stop
 `website_crawl_live` on needs the owner and the partner to approve in the Live switches page (`SECOND_PERSON_REQUIRED`
 for the API roles), and the web app isn't hosted. Writing the switch directly as the database owner would bypass that
 rule, so it wasn't done.
+
+n8n "Zella Voice - AI Text Replies" (WSy55A0yU3fmk67W) was updated with the owner's yes to match
+`n8n/workflows/zella-ai-text-replies.json` on main ("Claim texts" p_limit 1; "Plan reply" code as on main). A read-only
+recheck found all 13 nodes, parameters, credential types and connections equal (compared from a saved copy of n8n's
+inline answer, not a byte-exact download). It stays off: not published, no active version.
