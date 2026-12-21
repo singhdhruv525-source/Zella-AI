@@ -291,8 +291,10 @@ cleaned "keep scope"
 
 # 22. CodeAnt P2 on #284: every switch takes only the values it documents; anything else stops the run before any
 # database is made (a typo never silently skips a check, e.g. ZRR_SECURITY=treu leaving the security suite out)
+# (ZPG_COLLATION=icu:und is refused here only because these cases use the empty base: it is for production's base)
 for bad_env in "ZRR_SECURITY=treu" "ZRR_SECURITY=" "ZRR_BASE=Empty" "ZRR_SQL=$HERE/fixtures/no_such_dir" "ZRR_ORDER=$HERE/fixtures/no_such_order.txt" \
-               "ZRR_BEFORE_BASELINE=$HERE/fixtures/no_such_before.txt" "ZRR_MANIFEST=$HERE/fixtures/no_such_manifest" "ZRR_SECURITY_SUITE=$HERE/fixtures/no_such_suite.sh"; do
+               "ZRR_BEFORE_BASELINE=$HERE/fixtures/no_such_before.txt" "ZRR_MANIFEST=$HERE/fixtures/no_such_manifest" "ZRR_SECURITY_SUITE=$HERE/fixtures/no_such_suite.sh" \
+               "ZPG_COLLATION=icu" "ZPG_COLLATION=en_US" "ZPG_COLLATION=icu:und;drop" "ZPG_COLLATION=icu:und"; do
   out3=$(env ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
              ZRR_BASE=empty ZRR_SECURITY=0 "$bad_env" "$HERE/run.sh" 2>&1); c3=$?
   if [ "$c3" = 2 ] && ! grep -q "^run id:\|^created database\|RESULT: PASSED" <<< "$out3" && [ "$(grep -c '^RESULT: FAILED$' <<< "$out3")" = 1 ] \
