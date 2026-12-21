@@ -409,6 +409,17 @@ pfp() { q "select md5(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,
 switch true
 q "begin; select public.zella_payment_stop('$BP'); rollback" > /dev/null
 [ "$(stop "$BP" reason)/$(stop "$BP" enforced)" = "renewal_unpaid/true" ] && ok "packs: the business is paused (renewal_unpaid, enforced)" || bad "packs setup $(stop "$BP" reason)"
+# sql/zella_payment_stop_packs.sql is applied on production since 21 Dec 2026 (sql/MANIFEST, #907), so the build holds it:
+# its own exact rollback takes the database back to the state before it (refused on any drift), so every check below
+# runs on the state the file was written for, unchanged; when the build does not hold it, nothing is rolled back
+if [ -n "$(q "select 1 from public.zella_function_archive where migration = 'zella_payment_stop_packs' limit 1")" ]; then
+  switch false   # the rollback refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON), as a real rollback would
+  "${P[@]}" -f "$PRB" > /dev/null 2>&1 \
+    && [ -z "$(q "select 1 from public.zella_function_archive where migration = 'zella_payment_stop_packs' limit 1")" ] \
+    && ok "(set up) packs is applied in the build (sql/MANIFEST): its exact rollback returns to the state before it" \
+    || { bad "(set up) packs rollback to the state before it: $("${P[@]}" -f "$PRB" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+  switch true
+fi
 # the defect, in a transaction rolled back: the paused owner's purchase and an auto reload both queue a Stripe charge
 [ "$(q "begin; select set_config('request.jwt.claims', '{\"sub\": \"$PO\", \"role\": \"authenticated\", \"aal\": \"aal2\"}', true);
         select public.zella_owner_pack_buy('$BP', 'minutes_100', 'packs-before-0001') ->> 'status'; rollback" | grep -v '^{' | tail -1)" = pending ] \
