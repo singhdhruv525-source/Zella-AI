@@ -64,6 +64,7 @@
 set -uo pipefail
 export LC_ALL=C   # one sort order for sort, comm and diff
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/collation.sh"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"
 # every exit prints exactly one RESULT line (the backend specialist on #284, NN-11): until this run has databases to
@@ -257,7 +258,7 @@ if [ "$BASE" = production ]; then
   mine=$("${P[@]}" -d "$WORK" -f "$REPO/sql/live/fingerprint.sql" | awk -F'|' '{print $1 " " substr($2, 1, 8)}')
   have=$("${P[@]}" -d "$WORK" -c "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()")
   [ "$COLL" = C ] || echo "NOTE ZPG_COLLATION=$COLL: the base sorts text by that collation, as production does"
-  if [ "$have" = "$COLL" ]; then pass "base: collation $COLL"; else fail "base: the collation is '$have', not $COLL"; result; exit 1; fi
+  if zella_collation_matches "$COLL" "$have"; then pass "base: collation $COLL"; else fail "base: the collation is '$have', not $COLL"; result; exit 1; fi
   if [ "$mine" = "$(grep -v '^#' "$REPO/sql/live/production.fingerprint")" ]; then pass "base: production's structure (fingerprint matches sql/live/production.fingerprint)"
   else fail "base: the build's fingerprint differs from production's (run tests/lib/live_check.sh)"; result; exit 1; fi
 else

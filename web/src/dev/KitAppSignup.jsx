@@ -277,9 +277,8 @@ function Payment({ os, addons = false }) {
       <List os={os}>
         <Row os={os} title="Nova, monthly" trail={<span className="tw:text-[17px]">$499</span>} />
         <Row os={os} title="One time setup" trail={<span className="tw:text-[17px]">$349</span>} />
-        <Row os={os} title="Add ons" sub="Two way AI texting, recordings" trail={<span className="tw:flex tw:items-center tw:gap-1 tw:text-[17px]">$38<Icon name="chevron_right" className="tw:text-muted-foreground" /></span>} />
       </List>
-      <div className="tw:flex tw:items-baseline tw:justify-between tw:px-1"><span className="tw:text-[17px] tw:font-semibold">Total today</span><span className="tw:text-[28px] tw:font-bold">$886</span></div>
+      <div className="tw:flex tw:items-baseline tw:justify-between tw:px-1"><span className="tw:text-[17px] tw:font-semibold">Total today</span><span className="tw:text-[28px] tw:font-bold">$848</span></div>
       <Muted className="tw:px-1 tw:text-[13px]">Plus applicable sales tax. Renews Jan 20, 2027. Paid through Stripe, the payment service.</Muted>
       <List os={os}><Row os={os} title="Pay automatically each month" trail={<Toggle os={os} on />} /></List>
     </Phone>
@@ -287,7 +286,7 @@ function Payment({ os, addons = false }) {
 }
 
 /* ---------- 8 the setup checklist ---------- */
-const CHECK = [["Payment received", "$886, receipt in your email", "done"], ["Verify your identity", "A photo of your ID", "now"], ["Set up your phone", "How callers reach Ava", "next"], ["Make a test call", "One call, up to 2 minutes", "next"], ["Zella Voice review", "Usually the same business day", "next"]];
+const CHECK = [["Payment received", "$848, receipt in your email", "done"], ["Verify your identity", "A photo of your ID", "now"], ["Set up your phone", "How callers reach Ava", "next"], ["Make a test call", "One call, up to 2 minutes", "next"], ["Zella Voice review", "Usually the same business day", "next"]];
 function Checklist({ os, step = 1 }) {
   return (
     <Phone os={os} back={false} appTitle="Setting up" footer={<Primary os={os}>{step === 1 ? "Verify my identity" : step === 2 ? "Set up my phone" : "Call me now"}</Primary>}>

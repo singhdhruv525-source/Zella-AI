@@ -7,7 +7,7 @@ import { loadVoice } from "./voiceApi";
 import { defaultVoiceName, unusedVoiceNote, voiceError, voiceLabel } from "./voiceChoices";
 
 // The receptionist's voice for one business: Zella Voice's default, or one of the voices the platform approved
-// (Cartesia, ElevenLabs or Vapi). Read and saved with zella_business_voice_get / _save (sql/zella_business_voice.sql,
+// (Cartesia only, D-335). Read and saved with zella_business_voice_get / _save (sql/zella_business_voice.sql,
 // sql/zella_cartesia_voices.sql): owners, admins and managers of the business, or a Zella Voice admin, can change it;
 // the server checks the voice is on the approved list. The admin create business wizard uses the same carousel; its
 // play buttons ask the voice-sample function for a short sample.
@@ -47,7 +47,7 @@ function Editor({ businessId, data }) {
       <div className="zs tw:flex tw:min-w-0 tw:flex-col tw:gap-2">
         <span id={labelId} className="tw:text-sm tw:font-medium tw:text-foreground">Voice</span>
         <VoiceSelect value={form.values.voice} disabled={!data.can_edit} onChange={form.set("voice")} choices={choices} defaultName={defaultName}
-          defaultId={data.default_voice_id} labelledBy={labelId} />
+          defaultId={data.default_voice_id} labelledBy={labelId} businessId={businessId} />
         <span className="tw:text-sm tw:text-muted-foreground">{chosen ? voiceLabel(chosen) : form.values.voice ? "The saved voice isn't offered any more. Choose one to replace it."
           : data.unfit_voice_id && !form.values.voice ? `The saved voice doesn't speak this business's languages, so calls use Zella Voice's default${defaultName ? `, ${defaultName}` : ""}. Choose one to replace it.` : defaultName ? `Zella Voice's default is ${defaultName}.` : "Zella Voice's default voice isn't chosen yet."}</span>
       </div>

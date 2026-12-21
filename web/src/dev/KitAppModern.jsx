@@ -423,11 +423,11 @@ function Payment({ t, os, declined }) {
       <div style={{ borderRadius: 32, padding: 22, background: t.btn, color: t.onBtn, position: "relative", overflow: "hidden" }}>
         <span aria-hidden="true" style={{ position: "absolute", right: -40, top: -40, width: 160, height: 160, borderRadius: 999, background: `${RADIAL}(circle, ${t.accent}, transparent 70%)`, opacity: 0.55 }} />
         <div style={{ fontSize: 14, fontWeight: 600, opacity: 0.8 }}>Total today</div>
-        <div style={{ fontFamily: t.head, fontSize: 56, fontWeight: 800, letterSpacing: "-0.04em" }}>$886</div>
+        <div style={{ fontFamily: t.head, fontSize: 56, fontWeight: 800, letterSpacing: "-0.04em" }}>$848</div>
         <div style={{ fontSize: 13, opacity: 0.8 }}>Plus applicable sales tax. Renews Jan 20, 2027.</div>
       </div>
       <div style={{ display: "grid", gap: 8, marginTop: 14 }}>
-        {[["Nova, monthly", "$499"], ["One time setup", "$349"], ["Two way texting and recordings", "$38"]].map(([a, b]) => <div key={a} style={{ display: "flex", justifyContent: "space-between", padding: "6px 4px", fontSize: 16 }}><span style={{ color: t.mute }}>{a}</span><b>{b}</b></div>)}
+        {[["Nova, monthly", "$499"], ["One time setup", "$349"]].map(([a, b]) => <div key={a} style={{ display: "flex", justifyContent: "space-between", padding: "6px 4px", fontSize: 16 }}><span style={{ color: t.mute }}>{a}</span><b>{b}</b></div>)}
       </div>
       <div className="smhide" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>{["Add ons", "Pay automatically"].map((c, i) => <span key={c} style={{ ...glass(t, { borderRadius: 999 }), padding: "10px 14px", display: "flex", gap: 6, alignItems: "center", fontWeight: 600 }}><Icon name={i ? "autorenew" : "add_circle"} size="sm" />{c}</span>)}</div>
     </Screen>

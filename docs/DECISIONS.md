@@ -321,6 +321,7 @@ Not found (no record anywhere).
 | [D-329](#d-329) | 20 Dec 2026 | Decided (built, not applied) | Automatic payment is on by default for every business; turning it off or back on happens only through a consent pop up the owner agrees to, recorded with who, when, the words and the direction | `sql/zella_autopay_consent.sql`, billing-api |
 | [D-330](#d-330) | 20 Dec 2026 | Decided (built, not applied) | An upgrade in the renewal checkout starts at once with a new period (the due date moves), the unused days of the old plan credited against the new price | `sql/zella_renewal_checkout.sql` |
 | [D-331](#d-331) | 21 Dec 2026 | Decided (built, not applied) | With automatic payment off, an add-on that keeps running is paid in the renewal with the plan, switched on by default; switched off, it stops at the end of the period already paid for | `sql/zella_renewal_checkout.sql`, the Renew plan page |
+| [D-335](#d-335) | 21 Dec 2026 | Decided (built, not applied) | Cartesia voices only, never ElevenLabs; Katie is the default voice; voice cards get preview lines and Write your own | `sql/zella_cartesia_only_voices.sql`, `voice-sample` |
 
 ## Each decision
 
@@ -2275,6 +2276,32 @@ already paid for, and only once the renewal is paid (an unpaid or abandoned chec
 active with no stop asked for (open ended, or paid to the period's end). It renews at the price it was chosen at (O5),
 for its quantity; on a new plan that includes it, it is not charged (the plan change's own rule stops paying for it); on a
 plan that doesn't sell it, it is listed as ending. Automatic payment on is unchanged.
+**No add-on credit on an early upgrade (owner, 21 Dec 2026, confirmed through the PR session):** when an upgrade starts at
+once, a renewed add-on is charged for the full new period, with no credit for its own unused days; only the plan gets the
+unused-days credit (D-330).
+
+### D-335
+
+**Cartesia voices only; Katie is the default; preview lines on the voice cards (owner, 21 Dec 2026).** The owner said
+"i am not using elavan labs i am using cartesia". Production (read 21 Dec 2026) still had ElevenLabs everywhere: the
+platform default voice was "Burt", one of Vapi's preset ElevenLabs voices (`voice_tts_provider` "11labs",
+`voice_tts_model` "eleven_v4_turbo"), and 15 of the 21 approved voices were those presets; no business had chosen a voice.
+Asked what should happen, the owner chose **Cartesia only** and **Katie** (English, female) as the default:
+1. `sql/zella_cartesia_only_voices.sql` (built, not applied; guarded on production's exact values, exact rollback) makes
+   Katie the default for every business that hasn't chosen one, keeps only the six Cartesia voices (Katie, Kiefer,
+   Jacqueline, Blake; Daniela, Pedro for Spanish) and makes the server refuse anything else (`CARTESIA_ONLY`).
+2. The ElevenLabs paths are removed from `voice-sample`, the voice picker, the Providers page and the server's provider
+   checks and balances. Applied migrations stay as they are; this file supersedes them.
+3. Calls reach Cartesia through Vapi with the Cartesia key saved in Vapi's dashboard; the `CARTESIA_API_KEY` edge function
+   secret is only for the picker's samples. The deploy steps say so, and a test call with the owner's approval confirms it.
+4. **Preview lines** (owner, same day: "i need this prevoiew on our voice cards for signups", like Cartesia's own preview
+   menu, "first one but sales customer service like that"): `voice-sample` takes `line`: answer (the default), customer
+   service, booking, sales, emergency or after hours, each a fixed English line with a Spanish twin, naming the business
+   ("your business" when there is none yet), each made once per voice and business name and kept. People signing up can
+   listen too (their own open application). **Write your own** (owner: "Yes, with limits"): up to 120 characters of plain
+   text, no links or phone numbers, a small blocklist, 5 a day and 1 a minute per person, only while `voice_samples_live`
+   is on, the text never logged or stored, only its hash.
+**Spanish default (owner, 21 Dec 2026):** Daniela (Cartesia, Spanish, female) is the default voice for Spanish callers, paired with Katie for English. It takes effect when the language follows the caller (D-251, not built yet); no setting changes now.
 
 ## Needs a number or conflicts
 

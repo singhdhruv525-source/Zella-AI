@@ -6,9 +6,9 @@ import { answerToAction, buttonFor, initialPlayback, playbackReducer } from "./v
 // The voice picker both Settings > Voice and the admin create business wizard use: a carousel of voice cards. The
 // centred card is the choice: swiping, the arrows, the dots or the arrow keys move it, and moving selects (onChange
 // gets { target: { value } }, like the select it replaced; "" is Zella Voice's default). Zella Voice's default comes
-// first, then Cartesia, ElevenLabs and Vapi, voices in the business's languages first. Cards grow, brighten and take
+// first, then the Cartesia voices (D-335), voices in the business's languages first. Cards grow, brighten and take
 // the accent glow as they reach the middle, following the scroll itself (transform and opacity only); with reduced
-// motion everything moves at once. A Cartesia or ElevenLabs card has a play button (the voice-sample function); it
+// motion everything moves at once. A Cartesia card has a play button (the voice-sample function); it
 // never selects, and one sample plays at a time across the page. Disabled: the chosen voice only, nothing moves.
 
 // One audio element for the page, so starting a sample anywhere stops the one playing
@@ -71,8 +71,10 @@ function CardBody({ item, defaultName, checked, note }) {
   );
 }
 
-// loadSample: the sample loader, the voice-sample function by default; mock-ups pass an inert one
-export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, loadSample = loadVoiceSample }) {
+// sampleLine / sampleText: the preview line the play buttons say ("answer" when left out, or "custom" with the text);
+// businessId: the business whose name the line speaks; loadSample: the sample loader, the voice-sample function by
+// default (mock-ups pass an inert one)
+export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, sampleLine, sampleText, businessId, loadSample = loadVoiceSample }) {
   const current = value ?? "";
   const [provider, setProvider] = useState("all");
   const providers = useMemo(() => providersPresent(choices), [choices]);
@@ -210,7 +212,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
     dispatch({ type: "press", voiceId: key });
     if (wasMine) return;
     let data = null, error = null;
-    try { ({ data, error } = await loadSample(choice.id)); } catch (e) { error = e; }
+    try { ({ data, error } = await loadSample(choice.id, { line: sampleLine, text: sampleText, businessId })); } catch (e) { error = e; }
     if (mine !== token.current) return;   // pressed again, or another card, meanwhile
     const action = answerToAction(key, data, error);
     if (action.type === "failed") { dispatch(action); return; }

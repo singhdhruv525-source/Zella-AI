@@ -13,6 +13,7 @@ import LegalPage from "./LegalPage";
 import WaitlistOffer from "./WaitlistOffer";
 import BusinessApp from "./BusinessApp";
 import { KitStyles } from "./KitStyles";
+import { AuthSplit } from "./auth/AuthSplit";
 import { loadKitStyles } from "./kitLoad";
 import { ZellaLoader } from "./ui/ZellaLoader";
 // the document page loads on its own, without the dashboards (UX-22)
@@ -443,46 +444,15 @@ function AdminApp() {
     return <KitStyles fallback={<ZellaLoader size="page" />}><OwnerDashboard onSignOut={handleSignOut} /></KitStyles>;
   }
 
+  // The Zella Voice admin sign-in sits on the shared split layout (AuthSplit, owner 21 Dec 2026). Only the layout
+  // and the wording around the form changed; every sign-in, code and access check above is the same as before.
   return (
-    <main className="login-page">
-      <div className="ambient ambient-one" />
-      <div className="ambient ambient-two" />
-
-      <section className="login-layout">
-        <div className="brand-panel">
-          <div className="brand">
-            <div className="brand-mark">Z</div>
-            <span>Zella <span className="brand-ai">Voice</span></span>
-          </div>
-
-          <div className="brand-message">
-            <div className="eyebrow">
-              <span className="eyebrow-dot" />
-              Platform administration
-            </div>
-            <h1>Zella Voice admin</h1>
-            <p>
-              Sign in to manage businesses, AI receptionists, plans and operations.
-            </p>
-          </div>
-
-          <div className="brand-footer">
-            <span>© 2026 Zella Voice</span>
-            <span>Platform administration</span>
-          </div>
-        </div>
-
-        <div className="form-panel">
-          <div className="mobile-brand">
-            {platform.logo_url ? <img src={platform.logo_url} alt={platform.display_name ?? "Zella Voice"} style={{ maxHeight: 36 }} /> : <>
-            <div className="brand-mark">Z</div>
-            <span>Zella <span className="brand-ai">Voice</span></span></>}
-          </div>
-
+    <AuthSplit admin logoUrl={platform.logo_url || undefined}>
+      <main className="login-page">
           <div className="form-content">
             {maintenanceText(platform) && <div className="login-message error" role="status">{maintenanceText(platform)}</div>}
-            {platform.logo_url ? <img src={platform.logo_url} alt={platform.display_name ?? "Zella Voice"} style={{ maxHeight: 48, marginBottom: 12 }} /> : <div className="form-symbol"><Icon name="login" /></div>}
-            <div className="form-eyebrow">Admin access</div>
+            <div className="form-symbol"><Icon name="login" /></div>
+            <div className="form-eyebrow">Zella Voice admin</div>
             <h2>{mode === "reset" ? "Reset your password" : mode === "setpassword" ? "Choose your password" : mode === "mfasetup" ? "Set up two step sign in" : mode === "mfa" ? mfaVerified ? "Check admin access" : "Enter your code" : "Welcome back"}</h2>
             <p className="form-description">
               {mode === "reset"
@@ -634,14 +604,14 @@ function AdminApp() {
                 </p>
               </div>
             </div>
+            <p className="zv-auth-staff-note">For Zella Voice staff only.</p>
           </div>
 
           <div className="form-footer">
             <span>Secure platform access</span>
             <span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/status">Status</a></span>
           </div>
-        </div>
-      </section>
-    </main>
+      </main>
+    </AuthSplit>
   );
 }
