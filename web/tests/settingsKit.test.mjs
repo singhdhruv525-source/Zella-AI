@@ -114,7 +114,8 @@ test("Overview: the platform numbers, in words, for admins who may see them", ()
 });
 
 test("Business onboarding (Delete draft, retries) moved to the Businesses page, not lost", () => {
-  assert.match(src("OwnerDashboard.jsx"), /after=\{<div className="tw:mt-6"><Onboarding me=\{me\}/);
+  // one element for both Businesses lists, the phone's and the computer's (settingsKitFollowups.test.mjs)
+  assert.match(src("OwnerDashboard.jsx"), /const onboardingAfter = <div className="tw:mt-6"><Onboarding me=\{me\}/);
   assert.match(src("BusinessesPage.jsx"), /\{after\}/);
 });
 

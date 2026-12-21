@@ -370,6 +370,8 @@ export default function OwnerDashboard({ onSignOut }) {
   const countOf = (key) => (key === "Support" ? signalCount(signals.tickets) : key === "Platform operations" ? signalCount(signals.alerts) : { count: 0, state: "ok" });
   const countFor = (key) => countOf(key).count;
   const nounFor = (key) => (key === "Support" ? "open" : countFor(key) === 1 ? "open alert" : "open alerts");
+  // Business onboarding, below the Businesses list on a phone and on a computer alike (it moved there from Settings)
+  const onboardingAfter = <div className="tw:mt-6"><Onboarding me={me} openSetup={(id) => setWizard({ businessId: id })} openBusiness={(id) => navigate(`/businesses/${id}`)} /></div>;
   const tabView = (label) => (
     label === "Overview" ? (
       <OwnerOverview showNumbers={can("analytics.view")}
@@ -390,6 +392,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onCreate={() => setWizard({ businessId: null })}
         onOpen={(id) => setBizSheet(id)}
         onSetup={(id) => setWizard({ businessId: id })}
+        after={onboardingAfter}
       />
     ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
       : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
@@ -648,7 +651,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onCreate={() => setWizard({ businessId: null })}
               onOpen={(id, tab) => navigate(tab && tab !== DEFAULT_TAB ? `/businesses/${id}/${tab}` : `/businesses/${id}`)}
               onSetup={(id) => setWizard({ businessId: id })}
-              after={<div className="tw:mt-6"><Onboarding me={me} openSetup={(id) => setWizard({ businessId: id })} openBusiness={(id) => navigate(`/businesses/${id}`)} /></div>}
+              after={onboardingAfter}
             />
           ) : (
             <section className="owner-page">

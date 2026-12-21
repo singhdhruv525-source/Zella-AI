@@ -29,7 +29,8 @@ export default function DataSection({ me }) {
           <SettingsCard title="Customer data requests" description="A copy, a correction, stop using, or erase. Each business handles its own, in its CRM, within 30 days. Counts only.">
             <SettingsField inline label="Open"><Value>{p.requests.open}</Value></SettingsField>
             <SettingsField inline label="Overdue"><Value>{p.requests.overdue}</Value></SettingsField>
-            {Object.entries(p.requests.byKind).map(([k, v]) => <SettingsField key={k} inline label={words(k)}><Value>{v}</Value></SettingsField>)}
+            {/* byKind counts every request, closed ones too (privacy_overview), so each kind says so */}
+            {Object.entries(p.requests.byKind).map(([k, v]) => <SettingsField key={k} inline label={`${words(k)}, every request kept`}><Value>{v}</Value></SettingsField>)}
           </SettingsCard>
         </>
       )}</Loaded>
