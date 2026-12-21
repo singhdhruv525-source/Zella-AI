@@ -20,6 +20,7 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
 //   /dev/mockups/sua-1-account, sua-3-business, sua-5-plan, sua-7-payment  the website's sign-up at desktop width
 //   /dev/mockups/admin-signup*   the admin's New signups list, the approval review and Ask for changes
+//   /dev/mockups/signups2-*      Signups as part of Businesses (owner, 21 Dec 2026): list, one signup with the business page look, after approval
 //   /dev/mockups/support-built   the built Support page, for screenshots beside the mock-up
 //   /dev/mockups/ops-built[-golive|-automations|-failed|-integrations]  the built Operations page, for screenshots
 import { useState } from "react";
@@ -50,6 +51,7 @@ import { KitTeamStep } from "./KitTeamStep.jsx";
 import { SuAlmostReady, SuTwoStep, SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { DraftAdminContinue, DraftAdminList, DraftCustomerFilled } from "./KitSignupDrafts.jsx";
+import { BusinessesAfterApproval, SignupOpen, SignupsApproved, SignupsList, menuSignups } from "./KitSignupsUnderBusiness.jsx";
 import { ChatAdminList, ChatAdminOpen, ChatCustomer } from "./KitSupportChat.jsx";
 import SupportPage from "../admin/supportChat/SupportPage";
 import ChatWaitingToast from "../admin/supportChat/ChatWaitingToast";
@@ -534,6 +536,15 @@ const PAGES = {
   "chat-admin-joined": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen joined />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "chat-admin-context-signup": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="signup" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "chat-admin-context-live": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="live" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  // Sign-ups as part of Businesses (owner, 21 Dec 2026; replaces the Drafts mock-ups): KitSignupsUnderBusiness.jsx
+  "signups2-list": { crumbs: ["Platform", "Businesses", "Signups"], body: SignupsList, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-list-approved": { crumbs: ["Platform", "Businesses", "Signups"], body: SignupsApproved, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open": { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <SignupOpen />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open-progress": { crumbs: ["Platform", "Businesses", "Signups", "Example HVAC Pros"], body: () => <SignupOpen waiting={false} />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open-overview": { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <SignupOpen tab="Overview" />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open-billing": { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <SignupOpen tab="Billing" />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open-chat": { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <SignupOpen tab="Chat" />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-businesses": { crumbs: ["Platform", "Businesses", "All businesses"], body: BusinessesAfterApproval, nav: menuSignups, current: "Businesses:All businesses", footer: <StatusFooter /> },
   "chat-drafts-list": { crumbs: ["Platform", "Businesses", "Signups"], body: DraftAdminList, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   ...Object.fromEntries([["", undefined], ["-delete", "delete"], ["-sent", "sent"]].map(([k, v]) => [`chat-drafts-continue${k}`,
     { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <DraftAdminContinue variant={v} />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
