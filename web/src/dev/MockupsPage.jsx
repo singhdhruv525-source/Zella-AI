@@ -49,6 +49,7 @@ import { KitPlanStep } from "./KitPlanStep.jsx";
 import { KitReceptionistStep } from "./KitReceptionistStep.jsx";
 import { KitHoursStep } from "./KitHoursStep.jsx";
 import { KitAddonsStep } from "./KitAddonsStep.jsx";
+import { KitReviewStep } from "./KitReviewStep.jsx";
 import { KitSupportList, KitSupportTicket, KitSupportAccess, KitSupportNew } from "./KitSupport.jsx";
 import { SupportBuilt } from "./SupportBuilt.jsx";
 import PlansOffersPage from "../admin/plansKit/PlansOffersPage.jsx";
@@ -445,6 +446,7 @@ const PAGES = {
   "create-receptionist": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitReceptionistStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-hours-kit": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitHoursStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-addons-kit": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitAddonsStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "create-review-kit": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitReviewStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-plan": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitPlanStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-automations": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitAutomationsStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "messaging-built": { crumbs: ["Platform", "Messaging"], body: MessagingBuilt, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },

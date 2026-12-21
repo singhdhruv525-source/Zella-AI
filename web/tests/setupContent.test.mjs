@@ -55,7 +55,7 @@ test("nothing claims what may not have happened (NN-11, BIZ-5)", () => {
 
   const review = src("wizard/ReviewStep.jsx");
   assert.doesNotMatch(review, /and emails the owner their invitation\./, "the email can fail, and then the workspace stays inactive");
-  assert.match(review, /Finishing sends the owner their invitation email\. Once it's sent, the workspace becomes active with its industry's modules and words\./);
+  assert.match(review, /Finishing sends \{owner\} their invitation email\. Once it's sent, the workspace becomes active with its industry's modules and words\./);
 
   const integrations = src("wizard/IntegrationsStep.jsx");
   assert.doesNotMatch(integrations, /it is actually connected/);

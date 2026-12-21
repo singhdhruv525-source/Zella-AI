@@ -37,7 +37,7 @@ import { api as locationsApi } from "./business/locationsApi";
 import { locationsAfterRead, locationsNotice, locationsStepShown, locationsStepState } from "./business/locations.js";
 import { emptySetup, fromServer, reviewRows, termFor } from "./wizard/setupData";
 import { fallbackSaved } from "./wizard/fallback.js";
-import { agreedRows, doneCount, finishBlockers, liveUpdateWords, pendingAfterCheck, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
+import { agreedRows, doneCount, finishBlockers, liveUpdateWords, pendingAfterCheck, railGroups, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle } from "./wizard/groups";
 import { callPreview, goLiveCount, previewStatus } from "./wizard/preview";
 import IndustryBadge from "./admin/spaces/IndustryBadge.jsx";
 import { Button } from "@/components/ui/button";
@@ -873,7 +873,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             )}
             {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
             {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} saving={saving} />}
-            {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} saved={savedSet} />}
+            {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} steps={STEPS} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} saved={savedSet}
+              local={blockers} onFinish={finish} finishing={saving}
+              finishLabel={setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"} />}
           </div>}
 
           {dirty && <div className="wiz-unsaved" role="status">Unsaved changes on this step. Save them before moving on, or they're lost.</div>}
@@ -884,16 +886,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
 
           {!opening && <div className="wiz-footer" ref={footerHeight}>
             {error && <p className="wiz-footer-error">{error}</p>}
-            {isLast && blockers.length > 0 && (
-              <ul className="wiz-blockers" id="wiz-finish-why">
-                {blockers.map((b) => (
-                  <li key={b.text}>
-                    <span>{b.text}</span>
-                    {b.step && <button type="button" className="wiz-link" onClick={() => request(STEP[b.step])}>Open {railLabel(STEPS[STEP[b.step]])}</button>}
-                  </li>
-                ))}
-              </ul>
-            )}
+            {/* on Review the blockers and Finish are in its Finish card (owner, 16 Dec 2026, layout A) */}
             <div className="wiz-footer-row">
               {/* the footer's line (owner-approved mock-up, 14 Dec 2026): a new business has nothing saved until it continues */}
               <p className="wiz-footer-note">{step === 0 && !businessId ? "Nothing is saved until you continue." : headerSaved}</p>
@@ -908,17 +901,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                     <Icon name="arrow_back" size="sm" />Back
                   </button>
                 )}
-                {isLast ? (
-                  <button
-                    type="button"
-                    className="owner-primary-button"
-                    onClick={finish}
-                    disabled={saving || blockers.length > 0}
-                    aria-describedby={blockers.length ? "wiz-finish-why" : undefined}
-                  >
-                    {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"}
-                  </button>
-                ) : STEPS[step].key === "plan" ? null : (
+                {isLast ? null : STEPS[step].key === "plan" ? null : (
                   <button type="button" className={`owner-primary-button${firstIncomplete ? " is-muted" : ""}`} disabled={saving}
                     aria-disabled={firstIncomplete || undefined} onClick={() => run(() => showStep(step + 1))}>
                     {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}

@@ -20,6 +20,7 @@ import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
 import { CLOSURE_PERMISSIONS, closureHandlers } from "./closures.ts";
+import { FINISH_CHECK_PERMISSIONS, finishCheck } from "./finish_check.ts";
 import { AUTOMATION_PLAN_PERMISSIONS, automationPlanHandlers } from "./automation_plan.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
 import { PROVIDER_HEALTH_PERMISSIONS, providerHealthHandlers } from "./provider_health.ts";
@@ -874,6 +875,17 @@ async function finishSetup(admin: SupabaseClient, fields: Json, actorId: string)
   const business = await getBusiness(admin, businessId);
   const iso = () => new Date().toISOString();
   try {
+    // the database's list first (sql/zella_setup_finish_check.sql): anything on it stops the finish before the owner's
+    // invitation is touched; until it is installed the checks below decide, as before. A cancelled or suspended business
+    // isn't asked (the database refuses it, NOT_ALLOWED): the finish's own 409 below says what to do (CodeAnt on #856)
+    if (!business.cancelled_at && !business.suspended_at) {
+      let check;
+      try { check = await finishCheck(admin, businessId); } catch (e) {
+        console.error("Finish check failed", e instanceof Error ? e.message : String(e));
+        throw new FinishError("What blocks finishing couldn't be checked, so nothing was changed. Try again.", 503);
+      }
+      if (check.available && !check.ready) throw new FinishError(`Before finishing: ${check.problems.map((p) => p.text).join(" ")}`, 400);
+    }
     const result = await finishSetupWith({
       business: () => Promise.resolve(business),
       async ownerInvitation() {
@@ -973,7 +985,7 @@ export function permissionFor(action: string): string | undefined {
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
     PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action] ??
     CLOSURE_PERMISSIONS[action] ?? AUTOMATION_PLAN_PERMISSIONS[action] ?? PROVIDER_HEALTH_PERMISSIONS[action] ?? PROVIDER_MORE_PERMISSIONS[action] ??
-    INDUSTRY_CONTROL_PERMISSIONS[action];
+    FINISH_CHECK_PERMISSIONS[action] ?? INDUSTRY_CONTROL_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -3430,6 +3442,8 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         return saveAiTexting({ ...fields, businessId }, save, () => loadAiTexting(adminClient, user.id, businessId, InputError), InputError);
       },
       setup_finish: () => finishSetup(adminClient, fields, user.id),
+      // what still blocks finishing, from the database (finish_check.ts); the Review step shows it
+      setup_finish_check: () => finishCheck(adminClient, requireId(fields.businessId)),
       overview_data: () => overviewData(adminClient),
       // The Businesses page opening (it then reads zella_admin_businesses_page): due cancellations take effect first,
       // as businesses_list and dashboard_data did (BIZ-03), while the scheduled jobs are off in production.
