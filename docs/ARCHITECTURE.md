@@ -1830,15 +1830,28 @@ marks the review stale, and payment needs a fresh review.
   2025-09-30.clover calls the mode newer versions name elements). It is the path the onboarding Pay step already uses,
   and Stripe documents the Payment Element and the Express Checkout Element on one Checkout Session, so the whole applied
   billing chain is reused (the outbox, the after-send hooks, `checkout.session.completed`, the first invoice's binding).
-- The browser sends only an idempotency key and the sha256 of the approved words; billing-api names no business. The
-  database (`zella_signup_checkout_start`) finds the caller's own REVIEWED application (not a stale review), prices it
+- The page shows the total first, on arrival: `zella_signup_checkout_preview()` (read only, the caller's own reviewed
+  application, the same quote; nothing is made and Stripe isn't asked).
+- The browser sends an idempotency key, the sha256 of the approved words and the total it showed (a check, never a
+  price); billing-api names no business. The database (`zella_signup_checkout_start`) refuses `PRICE_CHANGED` when its
+  price differs from the total shown (billing-api answers with the new quote; the page shows the new total in words and
+  the agreement is given again), and otherwise finds the caller's own REVIEWED application (not a stale review), prices it
   (`zella_signup_checkout_quote`: the plan at the application's pinned price list version, the setup fee, each add-on
   at its price for that plan, times 12 for yearly; a free add-on is no line), makes the plan's `business_plans` row
   from the price list, one `billing_checkouts` row (mode pay, never trial, automatic payment on), the add-on lines and
   the link (`signup_checkouts`), and records the agreement (the D-329 words, the amount today, the renewal) with the
   refund promise (D-323). A new choice while a session is open expires it at Stripe first.
+- The page, top to bottom (owner, 21 Dec 2026): the total (on a wide screen in the right column); how to pay, the card
+  picture on the left (a phone: above) and on its right the wallets, "or pay by card" and Stripe's card form; then
+  Automatic payment with the approved words and "I agree", and the refund promise; then Pay. "I agree" is never above
+  the payment methods.
 - Ticking the agreement opens the form: the agreement is recorded with the checkout before Stripe's form gets its
-  client secret.
+  client secret. A Checkout Session's form can't exist before the session (Stripe), so until the box is ticked the
+  payment area says the wallets and card form open when "I agree" is ticked, and nothing is charged until Pay. Pay
+  needs the agreement and Stripe's complete form.
+- "Name on card" shows only on the card picture: Stripe's confirm for a Checkout Session takes a name with a full
+  billing address, and the Payment Element already collects the country and ZIP, so sending the name alone isn't a
+  documented path (to recheck in test mode with Stripe's billing address options).
 - Stripe's own Payment Element (card first, then US bank account) styled with the Zella Voice tokens through Stripe's
   Appearance API, with Stripe's Express Checkout buttons (Apple Pay, Google Pay) above it and "or pay by card"
   (owner, 21 Dec 2026, D-333; built with Stripe's documentation through the Stripe connector).
@@ -2031,7 +2044,8 @@ writes an audit row (`signup.<step>`).
 | `zella_signup_plan_choose(tier, interval, addons)` | applicant | Against the current price list; Custom refused. **Built** |
 | `zella_signup_review_confirm(section_hashes)` | applicant | The hashes must be the current ones (`REVIEW_CHANGED`). **Built** |
 | `zella_signup_status()` | applicant | Where they are, what's saved, the next step and the hashes; one indexed read, no writes, never the flags. **Built** |
-| `zella_signup_checkout_start(key, consent_hash)` via billing-api `signup_checkout_start` | applicant | The caller's own reviewed application; server price (plan + setup fee + add-ons, pinned price list); never a trial; automatic payment on with the D-329 words' sha256; the refund promise kept; one checkout per key and choice. **Built** (`sql/zella_signup_checkout.sql`) |
+| `zella_signup_checkout_preview()` | applicant | Read only: the caller's own reviewed application's quote (plan, setup fee, add-ons, total), or what was paid; no checkout, no Stripe. **Built** |
+| `zella_signup_checkout_start(key, consent_hash, expected_total)` via billing-api `signup_checkout_start` | applicant | `PRICE_CHANGED` when the total shown differs; the caller's own reviewed application; server price (plan + setup fee + add-ons, pinned price list); never a trial; automatic payment on with the D-329 words' sha256; the refund promise kept; one checkout per key and choice. **Built** (`sql/zella_signup_checkout.sql`) |
 | `zella_signup_checkout_continue(checkout, livemode)` | server | The next Stripe command from the outbox (customer, product, plan price, setup fee, each add-on's recurring price, the session), `local_kind` signup_checkout. **Built** |
 | `zella_signup_checkout_status()` via billing-api `signup_checkout_return` | applicant | Their payment: not started, open, processing or paid (paid only from the first invoice's binding). **Built** |
 | `zella_signup_number_reserve(area_code)` | applicant, after paid | Reserves a number, buys nothing |
@@ -2071,9 +2085,10 @@ sequenceDiagram
   participant B as billing-api
   participant D as Database
   participant S as Stripe
-  O->>W: ticks the approved words
-  W->>B: signup_checkout_start (key, sha256 of the words)
-  B->>D: zella_signup_checkout_start: own reviewed application, server price, agreement recorded
+  W->>D: zella_signup_checkout_preview: the total on arrival (read only)
+  O->>W: ticks the approved words (below the payment methods, above Pay)
+  W->>B: signup_checkout_start (key, sha256 of the words, the total shown)
+  B->>D: zella_signup_checkout_start: own reviewed application, server price (PRICE_CHANGED if it moved), agreement recorded
   B->>S: customer, product, prices, add-on prices, Checkout Session (subscription, setup fee, no trial)
   B-->>W: client secret (after checking the session is ours and the amount is ours)
   O->>S: card or wallet in Stripe's own frames (never reach Zella Voice)

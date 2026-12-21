@@ -58,9 +58,10 @@ declare d text; s constant text := 'public.zella_stripe_grant_subscription_creat
   owned constant jsonb := '{
     "public.zella_signup_refund_promise()": "b81436b240e24876743ac851f4d0e3c3",
     "public.zella_signup_checkout_quote(public.signup_applications)": "1dcfcc334b9bbf2890d171198506e9d9",
-    "public.zella_signup_checkout_start(text,text)": "338ff28601cfaa97cabedce695160228",
+    "public.zella_signup_checkout_start(text,text,bigint)": "77d69296419fb0abdb6c2a91d95f9097",
     "public.zella_signup_checkout_continue(uuid,boolean)": "c2271920f7add08cfe1dbb495c0bee65",
     "public.zella_signup_checkout_status()": "0d7427ea8334e403d8d1608548aacea0",
+    "public.zella_signup_checkout_preview()": "a0cb422adf9c4fda2b81c96079e38753",
     "public.zella_signup_on_checkout_paid()": "094439b8590cd5652025654b7f7d7a17"
   }';
 begin
@@ -176,8 +177,32 @@ begin
     'renewal_minor', (v ->> 'price_cents')::bigint + v_addons, 'currency', 'usd');
 end $$;
 
+-- 5a. the price before anything else (the page shows it on arrival): the caller's own application, read only, no
+-- Stripe, no checkout. The checkout made later re-prices and refuses PRICE_CHANGED when this total changed.
+create or replace function public.zella_signup_checkout_preview() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare a public.signup_applications; q jsonb;
+begin
+  if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'self_signup_live'), false) then
+    raise exception 'SELF_SIGNUP_OFF';
+  end if;
+  if auth.uid() is null then raise exception 'NOT_SIGNED_IN'; end if;
+  select * into a from public.signup_applications where user_id = auth.uid() and status = any (public.zella_signup_open_states());
+  if a.id is null then raise exception 'NO_APPLICATION'; end if;
+  if a.status = 'reviewed' then
+    q := public.zella_signup_checkout_quote(a);
+    if q is null then raise exception 'PLAN_CHANGED'; end if;
+  elsif a.status in ('paid', 'checklist_done', 'submitted', 'changes_requested') then
+    select x.quote into q from public.signup_checkouts x join public.billing_checkouts k on k.id = x.checkout_id
+     where x.application_id = a.id and k.status = 'paid' order by k.created_at desc limit 1;
+  else
+    raise exception 'STEP_NOT_READY';
+  end if;
+  return jsonb_build_object('quote', q, 'refund_promise', public.zella_signup_refund_promise());
+end $$;
+
 -- 5. the applicant starts (or picks up) the payment
-create or replace function public.zella_signup_checkout_start(p_idempotency_key text, p_consent_hash text) returns jsonb
+create or replace function public.zella_signup_checkout_start(p_idempotency_key text, p_consent_hash text, p_expected_total_minor bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a public.signup_applications; q jsonb; p public.business_plans; c public.billing_checkouts; v_text text; v_sel text; v_key text;
   v_attempt int; v_pkey text; x jsonb;
@@ -194,6 +219,8 @@ begin
   perform public.zella_billing_consent_check(v_text, p_consent_hash);
   q := public.zella_signup_checkout_quote(a);
   if q is null then raise exception 'PLAN_CHANGED'; end if;
+  -- the total the page showed (from the preview): a different total now is refused, nothing made
+  if p_expected_total_minor is null or p_expected_total_minor <> (q ->> 'total_minor')::bigint then raise exception 'PRICE_CHANGED'; end if;
   perform 1 from public.businesses where id = a.business_id for update;   -- one start at a time per draft business
   v_sel := md5(q::text);
   v_key := 's' || md5(p_idempotency_key || '|' || v_sel);
@@ -409,13 +436,14 @@ begin
   end if;
 end $$;
 
--- grants: start and status to signed in people (each checks the caller's own application); everything else server only
+-- grants: preview, start and status to signed in people (each checks the caller's own application); everything else server only
 revoke all on function public.zella_signup_refund_promise(), public.zella_signup_checkout_quote(public.signup_applications),
-  public.zella_signup_checkout_start(text,text), public.zella_signup_checkout_continue(uuid,boolean), public.zella_signup_checkout_status(),
-  public.zella_signup_on_checkout_paid() from public, anon, authenticated;
+  public.zella_signup_checkout_start(text,text,bigint), public.zella_signup_checkout_continue(uuid,boolean), public.zella_signup_checkout_status(),
+  public.zella_signup_checkout_preview(), public.zella_signup_on_checkout_paid() from public, anon, authenticated;
 grant execute on function public.zella_signup_refund_promise(), public.zella_signup_checkout_quote(public.signup_applications),
-  public.zella_signup_checkout_continue(uuid,boolean), public.zella_signup_checkout_start(text,text), public.zella_signup_checkout_status() to service_role;
-grant execute on function public.zella_signup_checkout_start(text,text), public.zella_signup_checkout_status() to authenticated;
+  public.zella_signup_checkout_continue(uuid,boolean), public.zella_signup_checkout_start(text,text,bigint), public.zella_signup_checkout_status(),
+  public.zella_signup_checkout_preview() to service_role;
+grant execute on function public.zella_signup_checkout_preview(), public.zella_signup_checkout_start(text,text,bigint), public.zella_signup_checkout_status() to authenticated;
 
 -- after: every function is this file's version (a concurrent change can't slip in)
 do $$
@@ -423,9 +451,10 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_signup_refund_promise()": "b81436b240e24876743ac851f4d0e3c3",
     "public.zella_signup_checkout_quote(public.signup_applications)": "1dcfcc334b9bbf2890d171198506e9d9",
-    "public.zella_signup_checkout_start(text,text)": "338ff28601cfaa97cabedce695160228",
+    "public.zella_signup_checkout_start(text,text,bigint)": "77d69296419fb0abdb6c2a91d95f9097",
     "public.zella_signup_checkout_continue(uuid,boolean)": "c2271920f7add08cfe1dbb495c0bee65",
     "public.zella_signup_checkout_status()": "0d7427ea8334e403d8d1608548aacea0",
+    "public.zella_signup_checkout_preview()": "a0cb422adf9c4fda2b81c96079e38753",
     "public.zella_signup_on_checkout_paid()": "094439b8590cd5652025654b7f7d7a17"
   }';
 begin

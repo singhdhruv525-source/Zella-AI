@@ -46,6 +46,7 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   if (fn === "zella_billing_outbox_result") return json("sent");
   if (fn === "zella_billing_checkout_session") return json(w.row !== undefined ? w.row
     : { checkout_id: CK, stripe_session_id: "cs_signup_1", status: "open", amount_minor: 86700, currency: "usd", expires_at: "2026-12-22T09:00:00Z" });
+  if (fn === "zella_signup_checkout_preview") return json({ quote: { total_minor: 89200, plan_minor: 49900 }, refund_promise: "No free trial." });
   if (fn === "zella_signup_checkout_status") return json(w.status ?? { payment: "open", business_id: BIZ, checkout_id: CK });
   if (fn === "zella_billing_address_prefill") return json({ line1: "1 Test St", city: "Austin", state: "TX", postal_code: "78701", country: "US" });
   if (fn === "zella_stripe_claim_events") return json([]);
@@ -56,7 +57,7 @@ const post = (body: Record<string, unknown>) => handle(new Request("http://edge.
   headers: { Authorization: `Bearer ${person}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }));
 const fresh = (x: Partial<World> = {}): World => ({ calls: [], stripe: [], commands: 0, ...x });
 const AGREE = await consentHash(autopayConsentText(true));
-const start = (extra: Record<string, unknown> = {}) => post({ action: "signup_checkout_start", idempotency_key: "signup-key-1", consent: true, consent_hash: AGREE, ...extra });
+const start = (extra: Record<string, unknown> = {}) => post({ action: "signup_checkout_start", idempotency_key: "signup-key-1", consent: true, consent_hash: AGREE, expected_total_minor: 86700, ...extra });
 
 Deno.test("signup_checkout_start: no business named; the applicant's own start, the commands sent, the session checked, then the client secret", async () => {
   w = fresh({ commands: 2 });
@@ -68,7 +69,7 @@ Deno.test("signup_checkout_start: no business named; the applicant's own start, 
   assertEquals(body.publishable_key, "pk_test_signup01");
   assertEquals(body.amount_minor, 86700);
   assertEquals(w.calls.find((c) => c.fn === "zella_signup_checkout_start")?.as, "applicant");   // the database checks the caller
-  assertEquals(w.calls.find((c) => c.fn === "zella_signup_checkout_start")?.args, { p_idempotency_key: "signup-key-1", p_consent_hash: AGREE });
+  assertEquals(w.calls.find((c) => c.fn === "zella_signup_checkout_start")?.args, { p_idempotency_key: "signup-key-1", p_consent_hash: AGREE, p_expected_total_minor: 86700 });
   assertEquals(w.calls.filter((c) => c.fn === "zella_signup_checkout_continue").every((c) => c.as === "server"), true);
   assertEquals(w.stripe.filter((s) => s.method === "POST").length, 2);   // each command from the outbox
 });
@@ -149,4 +150,26 @@ Deno.test("signup actions still need a sign in", async () => {
   const r = await handle(new Request("http://edge.test/billing-api", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action: "signup_checkout_start" }) }));
   assertEquals(r.status, 401);
+});
+
+Deno.test("signup_checkout_start: the total the page showed is required, before anything reaches the database", async () => {
+  w = fresh();
+  for (const bad of [undefined, 0, -5, 12.5, "86700x"]) {
+    const res = await start({ expected_total_minor: bad });
+    assertEquals(res.status, 400);
+    assertEquals((await res.json()).code, "INVALID_INPUT");
+  }
+  assertEquals(w.calls.some((c) => c.fn === "zella_signup_checkout_start"), false);
+});
+
+Deno.test("signup_checkout_start: a price that moved is refused with the new quote, and nothing reaches Stripe", async () => {
+  w = fresh({ start: new Error("PRICE_CHANGED"), commands: 5 });
+  const res = await start();
+  assertEquals(res.status, 409);
+  const out = await res.json();
+  assertEquals(out.code, "PRICE_CHANGED");
+  assertEquals(out.quote.total_minor, 89200);
+  assertEquals(w.calls.find((c) => c.fn === "zella_signup_checkout_preview")?.as, "applicant");
+  assertEquals(w.stripe.length, 0);
+  assertEquals(w.calls.some((c) => c.fn === "zella_signup_checkout_continue"), false);
 });

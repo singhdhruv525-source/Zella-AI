@@ -1822,6 +1822,11 @@ application is paid by a trigger.
 6. Yearly: the plan and add-on prices are yearly, the setup fee once.
 7. Our pinned API version calls the in-page mode `custom`; newer versions call it `elements` and Stripe.js
    `initCheckoutElementsSdk` (the page uses it when present, else `initCheckout`). Recheck both on any API upgrade.
+8. The total shown on arrival (`zella_signup_checkout_preview`, no Stripe call) equals the session's `amount_total`;
+   a price list change between the two is refused `PRICE_CHANGED` before any Stripe object is made.
+9. Whether `confirm` can carry the name typed on the page as the card's billing name (Stripe's `billingAddress` takes a
+   name with an address; the Payment Element collects the country and ZIP): until checked, the name is only on the
+   card picture.
 
 ## 13. Testing
 

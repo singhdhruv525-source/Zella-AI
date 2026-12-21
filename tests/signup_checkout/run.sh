@@ -51,6 +51,7 @@ FREE=$(q "select ad.addon_code from public.pricing_addon_plans ap join public.pr
               and coalesce(ap.price_cents, ad.price_cents) = 0 order by 1 limit 1")
 NOVA=$(q "select monthly_price_cents from public.pricing_plans where catalog_version = '$CAT' and tier = 'nova'")
 FEE=$(q "select setup_fee_cents from public.pricing_plans where catalog_version = '$CAT' and tier = 'nova'")
+EXP=$((NOVA + FEE + ADDON_PRICE))
 q "insert into auth.users (id, email, invited_at) values ('$A1','alex@examplepipe.test',now()), ('$A2','sam@otherpipe.test',now());
    insert into public.businesses (id, name, industry_id, onboarding_status, is_active, timezone, origin)
      values ('$B1', 'Example Pipe Pros', '$IND', 'started', false, 'America/Chicago', 'self_signup'),
@@ -76,16 +77,16 @@ HOFF=$(q "select encode(sha256(convert_to(public.zella_billing_autopay_consent_t
 [ "$WORDS" = "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge my saved card for my plan on each renewal date, until I turn automatic payment off or cancel." ] \
   && ok "the agreement is the owner's approved words" || bad "words: $WORDS"
 
-START="select public.zella_signup_checkout_start('key-one-123', '$H')"
+START="select public.zella_signup_checkout_start('key-one-123', '$H', $EXP)"
 # the switches
 r=$(as "$A1" "$START"); [ "$r" = "SELF_SIGNUP_OFF" ] && ok "sign-up off: refused" || bad "signup off: $r"
 q "update public.platform_settings set value = 'true'::jsonb where key = 'self_signup_live'" > /dev/null
 r=$(as "$A1" "$START"); [ "$r" = "PAYMENTS_NOT_LIVE" ] && ok "payments off: refused" || bad "payments off: $r"
 q "update public.platform_settings set value = 'true'::jsonb where key = 'payments_live'" > /dev/null
 # the agreement
-r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', null)"); [ "$r" = "CONSENT_REQUIRED" ] && ok "no agreement: refused" || bad "no consent: $r"
-r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', '$HOFF')"); [ "$r" = "CONSENT_MISMATCH" ] && ok "other words: refused" || bad "other words: $r"
-r=$(as "$A1" "select public.zella_signup_checkout_start('bad key', '$H')"); [ "$r" = "INVALID_INPUT" ] && ok "a bad key: refused" || bad "bad key: $r"
+r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', null, $EXP)"); [ "$r" = "CONSENT_REQUIRED" ] && ok "no agreement: refused" || bad "no consent: $r"
+r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', '$HOFF', $EXP)"); [ "$r" = "CONSENT_MISMATCH" ] && ok "other words: refused" || bad "other words: $r"
+r=$(as "$A1" "select public.zella_signup_checkout_start('bad key', '$H', $EXP)"); [ "$r" = "INVALID_INPUT" ] && ok "a bad key: refused" || bad "bad key: $r"
 # only a reviewed application, with a current review
 r=$(as "$A2" "$START"); [ "$r" = "STEP_NOT_READY" ] && ok "not reviewed yet: refused" || bad "not reviewed: $r"
 q "update public.signup_applications set review = '{\"stale\": true}' where user_id = '$A1'" > /dev/null
@@ -93,8 +94,18 @@ r=$(as "$A1" "$START"); [ "$r" = "REVIEW_STALE" ] && ok "a stale review: refused
 q "update public.signup_applications set review = '{\"stale\": false}' where user_id = '$A1'" > /dev/null
 r=$(anon "$START"); [[ "$r" == *"permission denied"* ]] && ok "anon can't start" || bad "anon: $r"
 
+# the price before the checkout: a read only preview, then a start that must match it
+PREV="select (x -> 'quote' ->> 'total_minor') || ':' || (x -> 'quote' ->> 'setup_minor') || ':' || jsonb_array_length(x -> 'quote' -> 'addons') || ':' || (x ->> 'refund_promise' like 'No free trial.%') from (select public.zella_signup_checkout_preview() x) s"
+r=$(as "$A1" "$PREV"); [ "$r" = "$EXP:$FEE:1:true" ] && ok "the preview: the server's total, setup fee and add-on line, before any checkout" || bad "preview: $r (want $EXP)"
+[ "$(q "select count(*) from public.billing_checkouts k join public.signup_checkouts s on s.checkout_id = k.id")" = "0" ] && ok "the preview makes nothing" || bad "preview wrote"
+r=$(as "$A2" "select public.zella_signup_checkout_preview()"); [ "$r" = "STEP_NOT_READY" ] && ok "the preview: only a reviewed application" || bad "preview not reviewed: $r"
+r=$(anon "select public.zella_signup_checkout_preview()"); [[ "$r" == *"permission denied"* ]] && ok "anon can't preview" || bad "anon preview: $r"
+r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', '$H', $((EXP + 100)))"); [ "$r" = "PRICE_CHANGED" ] && ok "a total other than the server's now: PRICE_CHANGED" || bad "price changed: $r"
+r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', '$H', null)"); [ "$r" = "PRICE_CHANGED" ] && ok "no total shown: refused" || bad "no total: $r"
+[ "$(q "select count(*) from public.billing_checkouts k join public.signup_checkouts s on s.checkout_id = k.id")" = "0" ] && ok "a refused price makes nothing" || bad "price refusal wrote"
+
 # the price from the server only
-r=$(as "$A1" "select (x ->> 'status') || ':' || (x ->> 'amount_minor') from (select public.zella_signup_checkout_start('key-one-123', '$H') x) s")
+r=$(as "$A1" "select (x ->> 'status') || ':' || (x ->> 'amount_minor') from (select public.zella_signup_checkout_start('key-one-123', '$H', $EXP) x) s")
 EXP=$((NOVA + FEE + ADDON_PRICE))
 [ "$r" = "preparing:$EXP" ] && ok "starts at the server's total (plan + setup fee + add-on), the free add-on no line" || bad "start: $r (want preparing:$EXP)"
 C=$(q "select k.id from public.billing_checkouts k join public.signup_checkouts s on s.checkout_id = k.id order by k.created_at desc limit 1")
@@ -110,7 +121,7 @@ r=$(q "select k.consent_sha256 = '$H' and k.consent_text = public.zella_billing_
          and s.refund_promise like 'No free trial.%setup fee included.' from public.billing_payment_consents k join public.signup_checkouts s on s.checkout_id = k.payment_id
         where k.payment_kind = 'checkout' and k.payment_id = '$C'")
 [ "$r" = "t" ] && ok "the agreement is recorded, with the refund promise" || bad "consent: $r"
-r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', '$H') ->> 'checkout_id'"); [ "$r" = "$C" ] && ok "the same key answers the same checkout" || bad "same key: $r"
+r=$(as "$A1" "select public.zella_signup_checkout_start('key-one-123', '$H', $EXP) ->> 'checkout_id'"); [ "$r" = "$C" ] && ok "the same key answers the same checkout" || bad "same key: $r"
 [ "$(q "select count(*) from public.signup_checkouts")" = "1" ] && ok "still one checkout" || bad "count"
 
 # the Stripe commands, in order, from the outbox
@@ -157,6 +168,7 @@ r2=$(q "select k.status || ':' || a.status from public.billing_checkouts k, publ
 [ "$(q "select count(*) from public.audit_logs where action = 'signup.paid' and entity_type = 'signup_application'")" = "1" ] && ok "paid is audited" || bad "paid audit"
 r=$(as "$A1" "select public.zella_signup_checkout_status() ->> 'payment'"); [ "$r" = "paid" ] && ok "status: paid" || bad "status paid: $r"
 r=$(as "$A1" "$START"); [ "$r" = "STEP_CLOSED" ] && ok "after payment the start is closed" || bad "after paid: $r"
+r=$(as "$A1" "select public.zella_signup_checkout_preview() -> 'quote' ->> 'total_minor'"); [ "$r" = "$EXP" ] && ok "after payment the preview shows what was paid" || bad "paid preview: $r"
 
 # isolation
 r=$(as "$A2" "select coalesce(public.zella_signup_checkout_status() ->> 'checkout_id', 'none')"); [ "$r" = "none" ] && ok "another applicant sees none of it" || bad "other status: $r"
@@ -167,17 +179,17 @@ r=$(anon "select public.zella_signup_checkout_status()"); [[ "$r" == *"permissio
 
 # a second applicant: yearly, a new choice while open expires the session first, a refused command fails the checkout
 q "update public.signup_applications set status = 'reviewed', review = '{\"stale\": false}' where user_id = '$A2'" > /dev/null
-r=$(as "$A2" "select public.zella_signup_checkout_start('key-two-123', '$H') ->> 'amount_minor'")
+r=$(as "$A2" "select public.zella_signup_checkout_start('key-two-123', '$H', (public.zella_signup_checkout_preview() -> 'quote' ->> 'total_minor')::bigint) ->> 'amount_minor'")
 CY=$(q "select yearly_price_cents + setup_fee_cents from public.pricing_plans where catalog_version = '$CAT' and tier = 'core'")
 [ "$r" = "$CY" ] && ok "yearly: the yearly price and the setup fee" || bad "yearly: $r (want $CY)"
 C2=$(q "select k.id from public.billing_checkouts k join public.signup_checkouts s on s.checkout_id = k.id where k.business_id = '$B2' order by k.created_at desc limit 1")
 q "update public.billing_checkouts set status = 'open', stripe_session_id = 'cs_test_two', expires_at = now() + interval '1 hour' where id = '$C2'" > /dev/null
 q "update public.signup_applications set draft = jsonb_set(draft, '{plan,interval}', '\"monthly\"') where user_id = '$A2'" > /dev/null
-r=$(as "$A2" "select public.zella_signup_checkout_start('key-three-123', '$H') ->> 'status'")
+r=$(as "$A2" "select public.zella_signup_checkout_start('key-three-123', '$H', (public.zella_signup_checkout_preview() -> 'quote' ->> 'total_minor')::bigint) ->> 'status'")
 r2=$(q "select count(*) from public.billing_outbox where kind = 'checkout_expire' and local_kind = 'signup_checkout' and local_id = '$C2'")
 [ "$r:$r2" = "expiring:1" ] && ok "a new choice while a session is open: Stripe expires it first" || bad "expire: $r:$r2"
 q "update public.billing_checkouts set status = 'expired' where id = '$C2'; delete from public.billing_outbox where local_id = '$C2'" > /dev/null
-r=$(as "$A2" "select public.zella_signup_checkout_start('key-three-123', '$H') ->> 'status'"); C3=$(q "select k.id from public.billing_checkouts k where k.business_id = '$B2' order by k.created_at desc limit 1")
+r=$(as "$A2" "select public.zella_signup_checkout_start('key-three-123', '$H', (public.zella_signup_checkout_preview() -> 'quote' ->> 'total_minor')::bigint) ->> 'status'"); C3=$(q "select k.id from public.billing_checkouts k where k.business_id = '$B2' order by k.created_at desc limit 1")
 OB=$(q "select public.zella_signup_checkout_continue('$C3', false)")
 q "update public.billing_outbox set status = 'held' where id = '$OB'" > /dev/null
 q "select public.zella_signup_checkout_continue('$C3', false)" > /dev/null
@@ -191,8 +203,8 @@ q "update public.platform_settings set value = 'false'::jsonb where key = 'self_
    delete from public.signup_checkouts" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "the rollback runs" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 r=$(q "select md5(pg_get_functiondef('public.zella_stripe_grant_subscription_create(jsonb,jsonb)'::regprocedure)) || ':' || coalesce(to_regclass('public.signup_checkouts')::text, 'gone')
-         || ':' || coalesce(to_regprocedure('public.zella_signup_checkout_start(text,text)')::text, 'gone') || ':' || (select count(*) from public.zella_function_archive where migration = 'zella_signup_checkout')")
-[ "$r" = "29290a1596d10b6e9bd9a83acc886ef9:gone:gone:0" ] && ok "the rollback is exact" || bad "rollback state: $r"
+         || ':' || coalesce(to_regprocedure('public.zella_signup_checkout_start(text,text,bigint)')::text, 'gone') || ':' || coalesce(to_regprocedure('public.zella_signup_checkout_preview()')::text, 'gone') || ':' || (select count(*) from public.zella_function_archive where migration = 'zella_signup_checkout')")
+[ "$r" = "29290a1596d10b6e9bd9a83acc886ef9:gone:gone:gone:0" ] && ok "the rollback is exact" || bad "rollback state: $r"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "the rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 q "create or replace function public.zella_signup_checkout_status() returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null

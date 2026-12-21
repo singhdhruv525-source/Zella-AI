@@ -88,6 +88,7 @@ const WORDS = {
   PAYMENTS_NOT_LIVE: "Payments aren't switched on yet. You weren't charged.",
   CONSENT_MISMATCH: "The words changed. Please tick the box again. You weren't charged.",
   PLAN_CHANGED: "Your plan or an add-on isn't sold this way any more. Choose your plan again. You weren't charged.",
+  PRICE_CHANGED: "The price changed since this page opened. Check the new total, then tick I agree again. You weren't charged.",
   CHECKOUT_NOT_READY: "We couldn't open the payment form. Please try again in a minute. You weren't charged.",
   CHECKOUT_EXPIRED: "This payment form expired. You weren't charged. Try again for a new one.",
   PAYMENTS_MISCONFIGURED: "Payments can't open right now. You weren't charged. We've been alerted.",

@@ -1,10 +1,12 @@
 // Step 8 of self sign-up, Payment (ARCHITECTURE §10.21 step 8; owner approved mock-ups, D-333; D-329, D-323, D-321):
-// "Pay and start setup". Stripe's Express Checkout (Apple Pay, Google Pay) on top, "or pay by card", then Stripe's
-// Payment Element, styled to our tokens; beside it the UI Kit's tilting card picture, which shows only what the page may
-// know: the brand once Stripe says it, the name typed here, dots, and the last 4 digits after payment (from the server).
-// The summary is the server's quote. Never a trial; automatic payment on with the approved words; the refund promise.
-// Ticking the agreement opens the payment form: billing-api records the agreement with the checkout before Stripe's
-// form gets its client secret. A declined card says so in words with Try again. Paid only when OUR server says so
+// "Pay and start setup", top to bottom (owner, 21 Dec 2026): the server's total first (zella_signup_checkout_preview, on
+// arrival, nothing made); then how to pay, the UI Kit's tilting card picture on the left (a phone: above) and on its
+// right Stripe's Express Checkout (Apple Pay, Google Pay), "or pay by card" and the Payment Element, styled to our
+// tokens; then Automatic payment with the approved words and "I agree"; then Pay. The picture shows only what the page
+// may know: the brand once Stripe says it, the name typed here, dots, and the last 4 digits after payment (server).
+// Never a trial; automatic payment on; the refund promise. Ticking the agreement opens the payment form: billing-api
+// prices again (PRICE_CHANGED with the new total when it moved), records the agreement with the checkout, and only then
+// does Stripe's form get its client secret (a Checkout Session's form can't exist before the session). A declined card says so in words with Try again. Paid only when OUR server says so
 // (Stripe's verified first invoice), then "Paid. Thank you." and on to the setup checklist (the next part).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -20,7 +22,7 @@ import { Tilt } from "@/components/zv/Tilt.jsx";
 import { Icon } from "@/Icon";
 import { declineOf } from "../billing/declines.js";
 import { consentHash } from "../../supabase/functions/_shared/paymentConsent.js";
-import { signupPayReturn, signupPayStart } from "./signupApi";
+import { signupPayPreview, signupPayReturn, signupPayStart } from "./signupApi";
 import { mountSignupPayment } from "./signupStripe";
 import { AUTOPAY_WORDS, REFUND_PROMISE, paymentState, quoteLines, signupError } from "./signupModel";
 import { SignupFrame, SignupMessage, TAP } from "./SignupFrame";
@@ -50,7 +52,11 @@ function CardPicture({ name, brand, last4 }) {
   );
 }
 
-function Summary({ quote, planName, action }) {
+function SummaryLoading() {
+  return <p role="status" className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Spinner />Getting your total</p>;
+}
+
+function Summary({ quote, planName }) {
   const q = quoteLines(quote, planName);
   if (!q) return null;
   return (
@@ -63,7 +69,6 @@ function Summary({ quote, planName, action }) {
         <Separator />
         <div className="tw:flex tw:items-center tw:justify-between"><span className="tw:font-semibold">Total today</span><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{q.total}</span></div>
         <p className="tw:text-sm tw:text-muted-foreground">Plus applicable sales tax.</p>
-        {action}
       </CardContent>
     </Card>
   );
@@ -105,6 +110,14 @@ export function SignupPay({ status, refresh, go, catalog }) {
 
   useEffect(() => () => form.current?.destroy(), []);
 
+  // the price first, from the server (a read of the caller's own application; nothing is made, Stripe isn't asked)
+  useEffect(() => {
+    let live = true;
+    signupPayPreview().then((r) => { if (live && r?.quote) setQuote(r.quote); })
+      .catch((e) => { if (live) setProblem({ title: "We couldn't load your total", body: signupError(e) }); });
+    return () => { live = false; };
+  }, []);
+
   // asks OUR server, a few times, whether Stripe's first invoice confirmed it (never trusts the page's own confirm)
   const check = useCallback(async () => {
     setPhase("checking");
@@ -145,11 +158,14 @@ export function SignupPay({ status, refresh, go, catalog }) {
     }
   }, [check]);
 
-  // ticking the agreement opens the form: the server prices it and records the agreement before Stripe's form opens
+  // ticking the agreement opens the form: the server prices it again (it must match the total shown), records the
+  // agreement with the checkout, and only then does Stripe's form get its client secret
   const open = useCallback(async () => {
+    const shown = Number(quote?.total_minor);
+    if (!Number.isSafeInteger(shown) || shown <= 0) { setAgreed(false); return; }
     setPhase("opening"); setProblem(null);
     try {
-      const r = await signupPayStart(key.current, await consentHash(AUTOPAY_WORDS));
+      const r = await signupPayStart(key.current, await consentHash(AUTOPAY_WORDS), shown);
       if (r?.quote) setQuote(r.quote);
       if (r?.status === "processing") { check(); return; }
       if (r?.status !== "open" || typeof r.client_secret !== "string") throw new Error("CHECKOUT_NOT_READY");
@@ -159,11 +175,19 @@ export function SignupPay({ status, refresh, go, catalog }) {
           returnUrl: `${globalThis.location.origin}/signup/pay?checkout=return` });
       setPhase("ready");
     } catch (e) {
+      if (e?.code === "PRICE_CHANGED") {
+        // the new total on screen before anyone pays; the agreement is given again for it
+        if (e.quote) setQuote(e.quote);
+        const now = e.quote ? quoteLines(e.quote, planName)?.total : null;
+        setProblem({ title: "The price changed", body: now ? `Your total today is now ${now}. Check it, then tick I agree again. You weren't charged.` : signupError(e) });
+        setAgreed(false); key.current = newKey(); setPhase("consent");
+        return;
+      }
       const stripe = e?.code === "STRIPE_JS" || e?.code === "MODE_MISMATCH";
       setProblem(stripe ? { title: "The payment form couldn't load", body: "Check your connection, then try again. You weren't charged." } : { title: "We couldn't open the payment form", body: signupError(e) });
       setPhase("error");
     }
-  }, [onEvent, check]);
+  }, [onEvent, check, quote, planName]);
 
   const tick = (v) => { setAgreed(v === true); if (v === true && phase === "consent") open(); };
   const tryAgain = () => { setProblem(null); key.current = newKey(); if (agreed) open(); else setPhase("consent"); };
@@ -181,44 +205,29 @@ export function SignupPay({ status, refresh, go, catalog }) {
       </SignupFrame>
     );
   }
-
   const formShown = phase !== "consent" && phase !== "error";
   const busy = phase === "opening" || phase === "confirming" || phase === "checking";
-  const payLabel = quote ? `Pay ${quoteLines(quote, planName)?.total}` : "Pay";
-  const payButton = (
-    <>
-      <Button size="lg" className={`tw:h-12 tw:w-full ${TAP}`} disabled={phase !== "ready" || !complete} aria-busy={busy || undefined} onClick={pay}>
-        {busy ? <Spinner /> : <Icon name="lock" size="sm" />}{phase === "checking" ? "Checking your payment" : payLabel}
-      </Button>
-      <p className="tw:flex tw:items-center tw:justify-center tw:gap-1 tw:text-center tw:text-xs tw:text-muted-foreground"><Icon name="lock" size="sm" />Paid securely with Stripe, the payment service.</p>
-    </>
-  );
+  const lines = quoteLines(quote, planName);
   return (
     <SignupFrame step="pay" title="Pay and start setup" lead="Pay for your plan and setup. Nothing goes live until Zella Voice approves your business."
-      wide onBack={busy ? undefined : () => go("review")} next={null} aside={<Summary quote={quote} planName={planName} action={payButton} />}>
+      wide onBack={busy ? undefined : () => go("review")} next={null} aside={<Summary quote={quote} planName={planName} />}>
       <div className="tw:grid tw:gap-6">
         {problem ? (
           <Alert className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]" role="alert">
             <Icon name="error" size="sm" />
             <AlertTitle>{problem.title}</AlertTitle>
-            <AlertDescription><p>{problem.body}</p>{phase !== "checking" ? <Button className={`tw:mt-3 ${TAP}`} onClick={tryAgain}><Icon name="refresh" size="sm" />Try again</Button> : null}</AlertDescription>
+            <AlertDescription><p>{problem.body}</p>{phase === "error" || phase === "ready" ? <Button className={`tw:mt-3 ${TAP}`} onClick={tryAgain}><Icon name="refresh" size="sm" />Try again</Button> : null}</AlertDescription>
           </Alert>
         ) : null}
-        <Card className="tw:shadow-none">
-          <CardHeader><CardTitle>Automatic payment</CardTitle><CardDescription>On for everyone. Your card is charged on each renewal date, so your receptionist never stops. You can turn it off later in Billing.</CardDescription><CardAction><Switch checked disabled aria-label="Automatic payment, on" /></CardAction></CardHeader>
-          <CardContent>
-            <label htmlFor="autopay-consent" className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4">
-              <Checkbox id="autopay-consent" checked={agreed} onCheckedChange={tick} disabled={busy} className="tw:mt-0.5" />
-              <span className="tw:text-sm">{AUTOPAY_WORDS}</span>
-            </label>
-          </CardContent>
-        </Card>
+        {/* 1. the total first (on a phone; on a wide screen it sits in the right column) */}
+        <div className="tw:lg:hidden">{lines ? <Summary quote={quote} planName={planName} /> : <SummaryLoading />}</div>
+        {/* 2. how to pay: the card picture on the left, the wallets and Stripe's card form on its right (a phone: above) */}
         <Card className="tw:shadow-none">
           <CardHeader><CardTitle>Payment details</CardTitle><CardDescription>Stripe, the payment service, holds your card. Card details never reach Zella Voice.</CardDescription></CardHeader>
           <CardContent className="tw:grid tw:items-start tw:gap-6 tw:md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="tw:flex tw:justify-center tw:md:order-2 tw:md:pt-14"><CardPicture name={name} brand={brand} last4={card?.last4} /></div>
+            <div className="tw:flex tw:justify-center tw:md:sticky tw:md:top-24"><CardPicture name={name} brand={brand} last4={card?.last4} /></div>
             <div className="tw:grid tw:gap-4">
-              {phase === "consent" ? <p className="tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-4 tw:text-sm tw:text-muted-foreground">Tick the box above to open the secure payment form.</p> : null}
+              {phase === "consent" ? <p className="tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-4 tw:text-sm tw:text-muted-foreground">Apple Pay, Google Pay and the secure card form open when you tick I agree under Automatic payment. Nothing is charged until you press Pay.</p> : null}
               {phase === "opening" ? <p role="status" className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Spinner />Opening the secure payment form</p> : null}
               <div hidden={!formShown} className={formShown ? "tw:grid tw:gap-3" : "tw:hidden"}>
                 <div ref={expressSlot} />
@@ -236,8 +245,24 @@ export function SignupPay({ status, refresh, go, catalog }) {
             </div>
           </CardContent>
         </Card>
-        <div className="tw:grid tw:gap-3 tw:lg:hidden"><Summary quote={quote} planName={planName} action={payButton} /></div>
-        <p className="tw:text-sm tw:text-muted-foreground">{REFUND_PROMISE}</p>
+        {/* 3. automatic payment and the agreement, at the bottom, right above Pay (owner, 21 Dec 2026) */}
+        <Card className="tw:shadow-none">
+          <CardHeader><CardTitle>Automatic payment</CardTitle><CardDescription>On for everyone. Your card is charged on each renewal date, so your receptionist never stops. You can turn it off later in Billing.</CardDescription><CardAction><Switch checked disabled aria-label="Automatic payment, on" /></CardAction></CardHeader>
+          <CardContent className="tw:grid tw:gap-4">
+            <label htmlFor="autopay-consent" className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4">
+              <Checkbox id="autopay-consent" checked={agreed} onCheckedChange={tick} disabled={busy || !lines} className="tw:mt-0.5" />
+              <span className="tw:text-sm">{AUTOPAY_WORDS}</span>
+            </label>
+            <p className="tw:text-sm tw:text-muted-foreground">{REFUND_PROMISE}</p>
+          </CardContent>
+        </Card>
+        {/* 4. Pay */}
+        <div className="tw:grid tw:gap-2">
+          <Button size="lg" className={`tw:h-12 tw:w-full ${TAP}`} disabled={phase !== "ready" || !complete || !agreed} aria-busy={busy || undefined} onClick={pay}>
+            {busy ? <Spinner /> : <Icon name="lock" size="sm" />}{phase === "checking" ? "Checking your payment" : lines ? `Pay ${lines.total}` : "Pay"}
+          </Button>
+          <p className="tw:flex tw:items-center tw:justify-center tw:gap-1 tw:text-center tw:text-xs tw:text-muted-foreground"><Icon name="lock" size="sm" />Paid securely with Stripe, the payment service.</p>
+        </div>
       </div>
     </SignupFrame>
   );
