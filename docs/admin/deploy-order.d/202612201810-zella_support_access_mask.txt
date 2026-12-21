@@ -1,0 +1,3 @@
+# Owner, 20 Dec 2026 ("Mask numbers there too"): inside support access a customer's phone number shows only its last
+# 4 digits. The database masks it here; the Support page masks it too (phoneLast4), so neither depends on the other.
+sql: sql/zella_support_access_mask.sql
