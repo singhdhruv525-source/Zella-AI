@@ -612,7 +612,7 @@ credit is the plan's part only; add-ons are granted from our own record (`busine
    checkout covering now as paid in every branch, a late `past_due`, `grace_period` or `paused_nonpayment` included,
    D-327, CodeAnt on #904).
 7. A declined renewal payment (`card_error`) leaves nothing half done: no credit, no Price, no schedule.
-8. An upgrade renewing early (D-330 as changed by D-349): Stripe's invoice preview (`POST /v1/invoices/create_preview`,
+8. An upgrade renewing early (D-330 as changed by D-350): Stripe's invoice preview (`POST /v1/invoices/create_preview`,
    the same item with the new price as `price_data`, `billing_cycle_anchor: now`, `proration_behavior: always_invoice`,
    no `proration_date`) gives the total the owner is shown and charged; `renewal_switch` with the new Price, the same
    anchor and proration and no `proration_date` (Stripe refuses it with `billing_cycle_anchor: now`) produces exactly
@@ -621,7 +621,7 @@ credit is the plan's part only; add-ons are granted from our own record (`busine
    charged to the card); the subscription's new period starts now (the due date moves), and that invoice's
    `invoice.paid` grants the new plan's allowances for the new period (check the current period's allowances are not
    granted twice, and say what happens to the old plan's unused allowance).
-9. ~~A `proration_date` before now inside the current period is accepted.~~ Not applicable since D-349: no
+9. ~~A `proration_date` before now inside the current period is accepted.~~ Not applicable since D-350: no
    `proration_date` is sent with `billing_cycle_anchor: now`.
 10. Replacing a waiting renewal checkout: `POST /v1/payment_intents/{id}/cancel` answers `status: canceled` for an
     unconfirmed PaymentIntent, and refuses with `payment_intent_unexpected_state` once it succeeded or is processing (the
@@ -2199,7 +2199,7 @@ passing (local and isolated database); the sandbox re-run is in the table after 
 3. Stripe customers need an email before Auto pay can be turned off, unless a browser run proves Checkout saves it.
 
 How each was fixed: (1) `zella_stripe_after_renewal_schedule` sends `duration: {interval, interval_count: 1}` and
-`billing_cycle_anchor: phase_start`; (2) the owner chose "Stripe's exact total" (D-349): billing-api's `renewal_quote`
+`billing_cycle_anchor: phase_start`; (2) the owner chose "Stripe's exact total" (D-350): billing-api's `renewal_quote`
 asks Stripe's invoice preview, `zella_renewal_quote_record` keeps it (a sanity bound against our whole days), the start
 takes the credit from a quote at most 10 minutes old (`QUOTE_REQUIRED` otherwise), the switch sends no
 `proration_date` and expands its invoice, and `zella_stripe_after_renewal_switch` absorbs a few cents of drift (urgent
@@ -2216,11 +2216,25 @@ unit tests (79/0).
 |---|---|---|
 | 3. The schedule: `duration` and `billing_cycle_anchor: phase_start` | **Passed** | `sub_sched_1UpAzaRvdt02m2S2q7TM4a7O`: accepted; at the renewal moment the new Price is in force, its period starts then, and one invoice `in_1UpAzeRvdt02m2S2TYMLjB8i` (2900, `starting_balance` -2900, amount due 0, paid) is settled from the credit. Its `billing_reason` is **`subscription_update`**, not `subscription_cycle` (see below) |
 | 4. Monthly to yearly through the schedule | **Passed** | `sub_sched_1UpAzrRvdt02m2S2CNDAPMXG`: the yearly Price from the renewal moment, a 365 day period, one invoice `in_1UpAzwRvdt02m2S258UiWunP` (49000, amount due 0, paid from the credit; `subscription_update`) |
-| 8. An upgrade renewing early at Stripe's exact total (D-349) | **Passed** | the preview (`create_preview`, `price_data`, anchor now, `always_invoice`) answers an invoice with an id and `total` 10110; the switch at the same moment: invoice `in_1UpAyORvdt02m2S25aNJTvse` total 10110 (gap 0), a draft that finalizes paid from the 10110 credit (amount due 0, customer balance 0) |
+| 8. An upgrade renewing early at Stripe's exact total (D-350) | **Passed** | the preview (`create_preview`, `price_data`, anchor now, `always_invoice`) answers an invoice with an id and `total` 10110; the switch at the same moment: invoice `in_1UpAyORvdt02m2S25aNJTvse` total 10110 (gap 0), a draft that finalizes paid from the 10110 credit (amount due 0, customer balance 0) |
 | 8, an hour between quote and switch | **Passed** | preview 10110, switch `in_1UpAyrRvdt02m2S2nZNZqOqG` 10116 (6 cents of drift); the invoice is a **draft** when the switch answers, so the rounding is a balance credit of -6; it finalized paid (amount due 0, balance 0): the owner paid exactly what was shown |
 | 11. Automatic payment off for a customer with no email | **Passed** | refused without an email ("The customer needs a valid email when `collection_method=send_invoice`."); after setting the email (our new step) the same update answers `send_invoice` |
 
-**Found in the re-run, not fixed here (go-live blocker, needs its own change):** the invoices Stripe makes for a renewal
+**Found in the re-run, fixed the same day (`sql/zella_renewal_change_invoice.sql`, built, not applied; tests in
+`tests/renewal_checkout/run.sh`, isolated database):** `zella_stripe_grant_subscription_update` now tries
+`zella_renewal_change_invoice` first: a paid invoice carrying a renewal checkout's new Price is bound (this business's
+subscription, the checkout paid with a plan change, only the new or the replaced plan Price on its lines, the lines adding
+up, the total what the owner paid within the absorbed drift, or the plan's price exactly at the renewal moment), opens
+the period the renewal paid for with its allowances once (keyed on the invoice, `renewal_change_invoices`), and anything
+else stays BINDING; an invoice with no renewal Price takes the old path. **End to end, 21 Dec 2026:** a real sandbox
+schedule renewal (`sub_1UpBA0Rvdt02m2S2Wz4Vy5ts`, Nova-like $49 to Core-like $29 at the renewal moment) made invoice
+`in_1UpBA9Rvdt02m2S2hPTjMPRG` (`subscription_update`, 2900, paid from the credit) and event
+`evt_1UpBADRvdt02m2S2Hta7Uzow`. That event, signed with a local test secret, went into the local `billing-webhook`
+(stored; another secret refused, 400); the billing worker fetched the invoice from the sandbox and the isolated database
+applied it: the event `processed`, the invoice recorded paid with nothing charged, one `renewal_change_invoices` row,
+and the paid period opened on the new plan's version with its allowances; the same event again changed nothing.
+**Kind of test:** Stripe's real sandbox objects and event, our webhook and worker code run locally, the isolated database
+behind a local stand in for Supabase's REST (not deployed functions, not production). What it was: the invoices Stripe makes for a renewal
 plan change (the upgrade switch, `billing_cycle_anchor: now`, and now the schedule's anchored phase) carry
 `billing_reason: subscription_update`. Our `invoice.paid` routes that reason to `zella_stripe_grant_subscription_update`,
 which ends in `zella_stripe_grant_plan_change_paid`: it expects a confirmed `billing_plan_changes` row and raises

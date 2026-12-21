@@ -324,7 +324,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
   const key = useRef({ sig: null, value: newKey() });
   const stepHeading = useRef(null);
   const [replacing, setReplacing] = useState(null);   // null, "waiting" (asking again) or "stuck" (still closing)
-  // D-349: Stripe's exact total for an upgrade renewing early ({ for: "tier|interval", quote } or { for, words } on a failure)
+  // D-350: Stripe's exact total for an upgrade renewing early ({ for: "tier|interval", quote } or { for, words } on a failure)
   const [quote, setQuote] = useState(null);
   const checkoutId = useRef(null);
 
@@ -372,7 +372,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
       let r;
       try { r = await api.renewalStart(businessId, body); }
       catch (err) {
-        // D-349: Stripe's total moved since the owner agreed: the new figure is shown and they agree again
+        // D-350: Stripe's total moved since the owner agreed: the new figure is shown and they agree again
         if (err?.code === "PRICE_CHANGED" && err.quote) { setQuote({ for: `${choice.tier}|${choice.interval}`, quote: err.quote }); setStep("choose"); }
         if (err?.code !== "CHECKOUT_REPLACING") { setReplacing(null); throw err; }
         r = { status: "replacing" };

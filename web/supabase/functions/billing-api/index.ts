@@ -43,7 +43,7 @@
 //        the database prices the choice and queues one PaymentIntent; it is sent now and checked against our record
 //        (checkout, business, customer, amount, mode) before the browser gets its client secret
 //   POST { action: "renewal_checkout_status", business_id, checkout_id } -> { renewal }: pending, paid or failed
-//   POST { action: "renewal_quote", business_id, tier, interval } -> { quote }: D-349, Stripe's exact total for an upgrade
+//   POST { action: "renewal_quote", business_id, tier, interval } -> { quote }: D-350, Stripe's exact total for an upgrade
 //        renewing early (null when the choice has no credit and the offer's figure is exact); the start uses it
 //   POST { action: "signup_checkout_start", idempotency_key, expected_total_minor } (self sign-up, ARCHITECTURE §10.21
 //        step 8; sql/zella_signup_checkout.sql, sql/zella_signup_hold.sql): no business_id; the database finds the caller's
@@ -129,7 +129,7 @@ const WORDS: Record<string, string> = {
   CHECKOUT_WAITING: "A renewal payment is already in progress. Wait a moment, then reload this page.",
   CHECKOUT_REPLACING: "Your earlier renewal payment is being cancelled with the payment provider. Try again in a moment. You weren't charged twice.",
   NOT_OFFERED: "That plan can't be renewed here. Contact Zella Voice. You weren't charged.",
-  // D-349: an upgrade renewing early is priced by Stripe's preview before the owner agrees
+  // D-350: an upgrade renewing early is priced by Stripe's preview before the owner agrees
   QUOTE_UNAVAILABLE: "We couldn't get the exact total for this plan right now. You weren't charged. Try again in a minute, or contact Zella Voice.",
   RENEWAL_PRICE_CHANGED: "The total for this plan changed a little since you opened this page. Check the new total, then pay.",
   NO_BILLING_EMAIL: "Add an email address to your owner account first, so we can send your invoices.",
@@ -679,7 +679,7 @@ export async function handle(req: Request): Promise<Response> {
     if (action === "renewal_checkout") {
       return reply({ checkout: await asOwner(url, anon, jwt, "zella_owner_renewal_checkout", { p_business_id: business }) });
     }
-    // D-349 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early is priced by Stripe, not by our whole
+    // D-350 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early is priced by Stripe, not by our whole
     // days. Stripe's invoice preview for the very switch the payment will make (the same item and new price, billing cycle
     // from now, proration always_invoice, never proration_date) is recorded by the database (it checks the figure against
     // our own as a sanity bound) and is what the screen shows and the start charges. Nothing is created at Stripe.
@@ -732,7 +732,7 @@ export async function handle(req: Request): Promise<Response> {
       let started: Record<string, any>;
       try { started = await startOnce(); }
       catch (e) {
-        // D-349: no recent quote from Stripe: ask Stripe now; the same total starts at once, another one goes back to the
+        // D-350: no recent quote from Stripe: ask Stripe now; the same total starts at once, another one goes back to the
         // owner with the new figure (their agreement named the old total), and nothing is charged until they agree again
         if (!(e instanceof DbRefusal && e.code === "QUOTE_REQUIRED")) throw e;
         const quote = await renewalQuote(tier, interval);

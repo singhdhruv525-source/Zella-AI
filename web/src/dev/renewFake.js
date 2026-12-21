@@ -23,7 +23,7 @@ function choicesOf(tier, prices, paused) {
     const now = paused || up;
     const at = now ? TODAY : RENEWAL;
     const credit = up ? CREDIT.amount_minor : 0;
-    // exact false: an upgrade's credit is our estimate until Stripe's quote comes in (D-349)
+    // exact false: an upgrade's credit is our estimate until Stripe's quote comes in (D-350)
     out[iv] = { starts: now ? "now" : "renewal_date", starts_at: at, unused_credit_minor: credit, unused_days: credit ? CREDIT.days : 0, due_at: NEXT[at][iv], total_minor: price - credit,
       exact: credit === 0 };
   }
@@ -96,7 +96,7 @@ export function createRenewFake(scenario = "renew", { outcome = "paid" } = {}) {
       started = choice; status = "pending";
       return { status: "processing", checkout_id: "00000000-0000-4000-8000-0000000000aa" };
     },
-    // D-349: Stripe's exact total for an upgrade renewing early: Stripe counts the unused time by the second, so its credit
+    // D-350: Stripe's exact total for an upgrade renewing early: Stripe counts the unused time by the second, so its credit
     // is a little under our whole days (47 cents in the sandbox example)
     renewalQuote: async (_b, tier, interval) => {
       const p = (RENEW_SCENARIOS[scenario]?.plans ?? []).find((x) => x.tier === tier);

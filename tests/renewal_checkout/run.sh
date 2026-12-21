@@ -28,6 +28,8 @@ zella_after_build() { zclaim_record; }
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop zella_payment_stop_automations zella_payment_stop_notice
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_renewal_checkout.sql"; RB="$REPO/sql/rollback/zella_renewal_checkout_rollback.sql"
+# the renewal plan change's paid invoice (sql/zella_renewal_change_invoice.sql, after this file; its checks are below)
+F2="$REPO/sql/zella_renewal_change_invoice.sql"; RB2="$REPO/sql/rollback/zella_renewal_change_invoice_rollback.sql"
 if [ "${BEFORE:-0}" = 1 ]; then F=$(mktemp); printf 'begin;\ncommit;\n' > "$F"; fi
 code() { sed -nE 's/^(psql:[^:]*:[0-9]+: )?ERROR: +([A-Z_]+).*/\2/p' | head -1; }
 as() { q "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" | tail -n +2; }
@@ -365,29 +367,29 @@ ADDS="'[{\"code\":\"extra_phone_number\"}]'::jsonb"
 # the 4 unused Nova days (a part day counts as a day), at Nova's price over the period's length, to the cent
 UNUSED=$(q "select round(49900 * (4 * 86400.0) / extract(epoch from (current_period_end - current_period_start)))::bigint from public.subscriptions where business_id = '$E'")
 TOTAL=$((109900 - UNUSED + 1500)); HE=$(hash $TOTAL)
-# D-349 (owner, 21 Dec 2026, "Stripe's exact total"): the credit is Stripe's, from billing-api's invoice preview recorded as
+# D-350 (owner, 21 Dec 2026, "Stripe's exact total"): the credit is Stripe's, from billing-api's invoice preview recorded as
 # a quote (zella_renewal_quote_record); with no quote the start refuses, so nobody is charged on our whole days figure
-[ "$(starterr $E apex monthly key-change-00 "$HE" "$ADDS")" = QUOTE_REQUIRED ] && ok "D-349: an upgrade renewing early with no quote from Stripe: refused (QUOTE_REQUIRED)" || bad "no quote: $(starterr $E apex monthly key-change-00 "$HE" "$ADDS")"
+[ "$(starterr $E apex monthly key-change-00 "$HE" "$ADDS")" = QUOTE_REQUIRED ] && ok "D-350: an upgrade renewing early with no quote from Stripe: refused (QUOTE_REQUIRED)" || bad "no quote: $(starterr $E apex monthly key-change-00 "$HE" "$ADDS")"
 [ "$(q "select public.zella_renewal_upgrade_need('$E', 'apex', 'monthly') ->> 'subscription' is not null")|$(q "select public.zella_renewal_upgrade_need('$E', 'core', 'monthly') is null")|$(q "select public.zella_renewal_upgrade_need('$E', 'nova', 'monthly') is null")" = "t|t|t" ] \
-  && ok "D-349: only an upgrade renewing early needs a quote (a downgrade or the same plan has no credit)" || bad "need: $(q "select public.zella_renewal_upgrade_need('$E', 'apex', 'monthly') ->> 'subscription' is not null")|$(q "select public.zella_renewal_upgrade_need('$E', 'core', 'monthly')")|$(q "select public.zella_renewal_upgrade_need('$E', 'nova', 'monthly')")"
+  && ok "D-350: only an upgrade renewing early needs a quote (a downgrade or the same plan has no credit)" || bad "need: $(q "select public.zella_renewal_upgrade_need('$E', 'apex', 'monthly') ->> 'subscription' is not null")|$(q "select public.zella_renewal_upgrade_need('$E', 'core', 'monthly')")|$(q "select public.zella_renewal_upgrade_need('$E', 'nova', 'monthly')")"
 [ "$(q "select public.zella_renewal_quote_record('$E', 'apex', 'monthly', 109900 - $UNUSED - 20000, false) ->> 'status'")|$(q "select count(*) from public.renewal_upgrade_quotes where business_id = '$E'")|$(q "select count(*) from public.platform_alerts where kind = 'renewal_quote_gap' and business_id = '$E' and severity = 'urgent'")" = "unexpected|0|1" ] \
-  && ok "D-349: a Stripe credit far from our whole days figure is not used, and the owners are alerted" || bad "far quote"
+  && ok "D-350: a Stripe credit far from our whole days figure is not used, and the owners are alerted" || bad "far quote"
 [ "$(qerr "select public.zella_renewal_quote_record('$E', 'apex', 'monthly', 109901, false)")|$(qerr "select public.zella_renewal_quote_record('$E', 'apex', 'monthly', 0, false)")|$(qerr "select public.zella_renewal_quote_record('$E', 'nova', 'monthly', 100, false)")" = "QUOTE_UNEXPECTED|QUOTE_UNEXPECTED|NOT_OFFERED" ] \
-  && ok "D-349: a quote above the plan's price or of nothing, or for a choice with no credit, is refused" || bad "bad quotes"
+  && ok "D-350: a quote above the plan's price or of nothing, or for a choice with no credit, is refused" || bad "bad quotes"
 [ "$("${P[@]}" -c "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$O', 'role', 'authenticated', 'aal', 'aal2')::text, false); select public.zella_renewal_quote_record('$E', 'apex', 'monthly', 100000, false)" 2>&1 | grep -c 'permission denied for function')|$("${P[@]}" -c "set role authenticated; select count(*) from public.renewal_upgrade_quotes" 2>&1 | grep -c 'permission denied for table')" = "1|1" ] \
-  && ok "D-349: the quote is recorded by the server only, never by a signed in person (and the owner reads no quotes)" || bad "owner could record a quote"
+  && ok "D-350: the quote is recorded by the server only, never by a signed in person (and the owner reads no quotes)" || bad "owner could record a quote"
 # a stale quote (older than 10 minutes) is not used
 q "select public.zella_renewal_quote_record('$E', 'apex', 'monthly', 109900 - $UNUSED, false); update public.renewal_upgrade_quotes set quoted_at = now() - interval '11 minutes' where business_id = '$E'" > /dev/null
-[ "$(starterr $E apex monthly key-change-00 "$HE" "$ADDS")" = QUOTE_REQUIRED ] && ok "D-349: a quote older than 10 minutes is not used (QUOTE_REQUIRED: billing-api asks Stripe again)" || bad "stale quote used"
+[ "$(starterr $E apex monthly key-change-00 "$HE" "$ADDS")" = QUOTE_REQUIRED ] && ok "D-350: a quote older than 10 minutes is not used (QUOTE_REQUIRED: billing-api asks Stripe again)" || bad "stale quote used"
 # Stripe's preview here comes to our figure (the same unused time), so the earlier totals still hold
-[ "$(q "select public.zella_renewal_quote_record('$E', 'apex', 'monthly', 109900 - $UNUSED, false) ->> 'unused_credit_minor'")" = "$UNUSED" ] && ok "D-349: Stripe's quote is recorded: its credit is the plan's price less Stripe's total" || bad "quote record"
+[ "$(q "select public.zella_renewal_quote_record('$E', 'apex', 'monthly', 109900 - $UNUSED, false) ->> 'unused_credit_minor'")" = "$UNUSED" ] && ok "D-350: Stripe's quote is recorded: its credit is the plan's price less Stripe's total" || bad "quote record"
 [ "$(starterr $E apex monthly key-change-01 "$(hash 111400)" "$ADDS")" = CONSENT_MISMATCH ] && ok "the words name the total less the unused days, not the full price" || bad "consent total"
 CE=$(as "$O" "select public.zella_owner_renewal_checkout_start('$E', 'apex', 'monthly', $ADDS, 'key-change-01', '$HE') ->> 'checkout_id'")
 [ -n "$CE" ] || bad "upgrade start: $(starterr $E apex monthly key-change-01 "$HE" "$ADDS") (expected total $TOTAL, unused $UNUSED)"
 [ "$(q "select change_when || '|' || plan_amount_minor || '|' || (prorate_minor = $UNUSED) || '|' || (amount_minor = plan_amount_minor - prorate_minor + 1500) from public.renewal_checkouts where id = '$CE'")" = "now|109900|true|true" ] \
   && ok "an upgrade renewing early: at once, Apex's price less the unused Nova days ($UNUSED cents), plus the add-on" || bad "upgrade figures: $(q "select change_when, plan_amount_minor, prorate_minor, amount_minor from public.renewal_checkouts where id = '$CE'")"
 [ "$(q "select prorate_at = (select quoted_at from public.renewal_upgrade_quotes where business_id = '$E' and tier = 'apex' and billing_interval = 'monthly') from public.renewal_checkouts where id = '$CE'")" = t ] \
-  && ok "D-349: the checkout keeps the moment of Stripe's quote it was priced from" || bad "prorate_at"
+  && ok "D-350: the checkout keeps the moment of Stripe's quote it was priced from" || bad "prorate_at"
 [ "$(as "$O" "select (x -> 'unused_credit' ->> 'days') || '|' || (x -> 'unused_credit' ->> 'amount_minor') from public.zella_owner_renewal_checkout('$E') x")" = "4|$UNUSED" ] \
   && ok "the offer tells the screen the credit for the 4 unused days, so its total and the start's agree" || bad "offer credit: $(as "$O" "select public.zella_owner_renewal_checkout('$E') -> 'unused_credit'")"
 # what each choice means, for the screen (D-330): Apex starts now less the 4 unused days, due a month on; Nova (the same
@@ -427,7 +429,7 @@ q "update public.billing_outbox set stripe_id = 'price_apexE', response = '{\"id
 sw=$(q "select body from public.billing_outbox where kind = 'renewal_switch' and local_id = '$CE'")
 [ "$(jq -r '[.items[0].id, .items[0].price, .proration_behavior, .billing_cycle_anchor, (has("proration_date")|tostring), (.expand|join(","))] | join("|")' <<< "$sw")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_schedule' and local_id = '$CE'")" = "si_0000a8|price_apexE|always_invoice|now|false|latest_invoice|0" ] \
   && ok "Stripe switches to Apex at once with a new cycle, crediting the unused time as of now (never proration_date with billing_cycle_anchor now: Stripe refuses the pair); no schedule" || bad "upgrade switch: $sw"
-# D-349: the switch's answer carries its invoice (expanded); what the owner paid for the plan is Apex less the quoted credit
+# D-350: the switch's answer carries its invoice (expanded); what the owner paid for the plan is Apex less the quoted credit
 PAIDP=$(q "select plan_amount_minor - prorate_minor from public.renewal_checkouts where id = '$CE'")
 swdone() { q "update public.renewal_checkouts set change_status = 'pending' where id = '$CE';
    update public.billing_outbox set status = 'sent', response = '$1'::jsonb where kind = 'renewal_switch' and local_id = '$CE';
@@ -437,19 +439,19 @@ swdone '{"id":"sub_x"}'
   && ok "the change is done once Stripe switched; an answer with no invoice to compare is an alert for a person" || bad "change done"
 swdone "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_big\",\"status\":\"open\",\"total\":$((PAIDP + 5000)),\"amount_remaining\":5000}}"
 [ "$(q "select stripe_gap_minor from public.renewal_checkouts where id = '$CE'")|$(q "select count(*) from public.platform_alerts where kind = 'renewal_switch_gap' and business_id = '$E' and severity = 'urgent'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")" = "5000|1|0" ] \
-  && ok "D-349: Stripe's switch invoice far above what the owner paid: an urgent alert, nothing done automatically" || bad "big gap: $(q "select stripe_gap_minor from public.renewal_checkouts where id = '$CE'")"
+  && ok "D-350: Stripe's switch invoice far above what the owner paid: an urgent alert, nothing done automatically" || bad "big gap: $(q "select stripe_gap_minor from public.renewal_checkouts where id = '$CE'")"
 swdone "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_small\",\"status\":\"paid\",\"total\":$((PAIDP - 3)),\"amount_remaining\":0}}"
 [ "$(q "select stripe_gap_minor from public.renewal_checkouts where id = '$CE'")|$(q "select count(*) from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")" = "-3|0" ] \
-  && ok "D-349: Stripe's total a few cents lower: nothing to do (the credit left over lowers the next invoice)" || bad "lower gap"
+  && ok "D-350: Stripe's total a few cents lower: nothing to do (the credit left over lowers the next invoice)" || bad "lower gap"
 swdone "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_small\",\"status\":\"open\",\"total\":$((PAIDP + 47)),\"amount_remaining\":47}}"
 [ "$(q "select stripe_gap_minor from public.renewal_checkouts where id = '$CE'")|$(q "select method || ' ' || path || ' ' || body::text from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")|$(q "select count(*) from public.audit_logs where entity_id = '$CE' and action = 'billing.renewal_rounding_absorbed'")" = '47|POST /v1/invoices/in_small/pay {"paid_out_of_band": true}|1' ] \
-  && ok "D-349: the seconds between the quote and the switch left 47 cents open on Stripe's invoice: marked paid outside Stripe, so the owner pays exactly what was shown" || bad "small open gap: $(q "select path, body from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")"
+  && ok "D-350: the seconds between the quote and the switch left 47 cents open on Stripe's invoice: marked paid outside Stripe, so the owner pays exactly what was shown" || bad "small open gap: $(q "select path, body from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")"
 swdone "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_small\",\"status\":\"open\",\"total\":$((PAIDP + 47)),\"amount_remaining\":47}}"
-[ "$(q "select count(*) from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")" = 1 ] && ok "D-349: the same answer twice: one rounding command (its own key)" || bad "rounding twice"
+[ "$(q "select count(*) from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")" = 1 ] && ok "D-350: the same answer twice: one rounding command (its own key)" || bad "rounding twice"
 q "delete from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'" > /dev/null
 swdone "{\"id\":\"sub_x\",\"latest_invoice\":{\"id\":\"in_bal\",\"status\":\"paid\",\"total\":$((PAIDP + 47)),\"amount_remaining\":0,\"ending_balance\":47}}"
 [ "$(q "select path || ' ' || (body ->> 'amount') from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")" = "/v1/customers/cus_renew8/balance_transactions -47" ] \
-  && ok "D-349: the few cents left owing on the customer's balance instead: credited back" || bad "balance gap: $(q "select path, body from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")"
+  && ok "D-350: the few cents left owing on the customer's balance instead: credited back" || bad "balance gap: $(q "select path, body from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'")"
 q "delete from public.billing_outbox where kind = 'renewal_rounding' and local_id = '$CE'; update public.renewal_checkouts set change_status = 'done' where id = '$CE'" > /dev/null
 E2=$(ev evt_change2 | head -1)
 [ "$(pay "$E2" pi_changeE "$AMT" cus_renew8 "$CE")" = applied ] && [ "$(q "select count(*) from public.business_plans where business_id = '$E'")|$(q "select count(*) from public.business_addons where business_id = '$E'")|$(q "select count(*) from public.billing_outbox where kind in ('renewal_price', 'renewal_credit', 'renewal_switch') and local_id = '$CE'")|$(q "select count(*) from public.payments where external_payment_id = 'pi_changeE'")" = "2|1|3|1" ] \
@@ -480,6 +482,81 @@ ph=$(q "select body from public.billing_outbox where kind = 'renewal_phases' and
 q "update public.billing_outbox set status = 'sent' where kind = 'renewal_phases' and local_id = '$CG';
    select public.zella_stripe_after_renewal_phases(b) from public.billing_outbox b where b.kind = 'renewal_phases' and b.local_id = '$CG'" > /dev/null
 [ "$(q "select change_status from public.renewal_checkouts where id = '$CG'")" = done ] && ok "the downgrade is done once the schedule is set" || bad "downgrade done"
+
+# The renewal plan change's paid invoice (sql/zella_renewal_change_invoice.sql; Stripe sandbox re-run, 21 Dec 2026):
+# Stripe bills a renewal plan change as billing_reason subscription_update, settled from the renewal credit (amount paid
+# 0). Without the file it goes to the plan change grant, which raises BINDING (no billing_plan_changes row).
+RMD5=$(q "select md5(pg_get_functiondef('public.zella_stripe_grant_subscription_update(jsonb,jsonb)'::regprocedure))")
+q "insert into public.billing_stripe_links (stripe_id, kind, business_id, livemode) values ('sub_0000a8', 'subscription', '$E', false), ('sub_0000b0', 'subscription', '$G', false)
+     on conflict do nothing;
+   insert into public.billing_stripe_links (stripe_id, kind, business_id, livemode, local_kind, local_id, expected_amount_minor)
+     select 'price_old_' || right(b.id::text, 6), 'price', b.id, false, 'plan_price', p.id, p.price_cents from public.businesses b
+       join public.business_plans p on p.business_id = b.id and p.version = 1 where b.id in ('$E', '$G') on conflict do nothing" > /dev/null || bad "change invoice links"
+inv() { # id, subscription, customer, total, lines (jsonb)
+  printf '%s' "jsonb_build_object('id', '$1', 'object', 'invoice', 'status', 'paid', 'currency', 'usd', 'livemode', false, 'billing_reason', 'subscription_update',
+    'subscription', '$2', 'customer', '$3', 'total', $4, 'amount_due', 0, 'amount_paid', 0, 'lines', jsonb_build_object('has_more', false, 'data', $5))"; }
+line() { printf '%s' "jsonb_build_object('price', jsonb_build_object('id', '$1'), 'amount', $2, 'quantity', 1, 'period', jsonb_build_object('start', extract(epoch from now())::bigint, 'end', extract(epoch from now() + interval '1 month')::bigint))"; }
+invev() { q "insert into public.billing_events (provider, external_event_id, type, data, status, event_created_at) values ('stripe', '$1', 'invoice.paid', '{}'::jsonb, 'received', now()) returning id" | head -1; }
+paidinv() { q "select public.zella_stripe_on_invoice_paid(e, $2) from public.billing_events e where e.id = '$1'"; }
+paidinverr() { "${P[@]}" -c "select public.zella_stripe_on_invoice_paid(e, $2) from public.billing_events e where e.id = '$1'" 2>&1 | code; }
+# the schedule's renewal invoice (Apex to Nova at the renewal moment): Nova's price for the period, settled from the credit
+GI=$(inv in_changeG1 sub_0000b0 cus_renew13 49900 "jsonb_build_array($(line price_novaG 49900))")
+GE=$(invev evt_changeG1)
+[ "$(paidinverr "$GE" "$GI")" = BINDING ] && ok "before the file: a renewal plan change invoice goes to the plan change grant and is refused (BINDING)" || bad "before: $(paidinverr "$GE" "$GI")"
+[ "$(PGOPTIONS="-c default_transaction_isolation=repeatable\\ read" "${P[@]}" -f "$F2" 2>&1 | code)" = ISOLATION_REQUIRED ] && ok "change invoice file: refuses repeatable read" || bad "F2 repeatable read"
+"${P[@]}" -f "$F2" > /dev/null 2>&1 && ok "change invoice file applies" || bad "F2 apply: $("${P[@]}" -f "$F2" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$F2" > /dev/null 2>&1 && ok "change invoice file applies twice" || bad "F2 second apply: $("${P[@]}" -f "$F2" 2>&1 | grep -m1 ERROR)"
+[ "$(q "select md5(pg_get_functiondef('public.zella_stripe_grant_subscription_update(jsonb,jsonb)'::regprocedure))")" = 884a143da2028b0d938fd90c8945fcbb ] && ok "the subscription_update router is this file's version" || bad "router md5"
+GPER=$(q "select count(*) from public.billing_periods where business_id = '$G'")
+[ "$(paidinv "$GE" "$GI")" = applied ] && ok "the schedule's renewal invoice (subscription_update, settled from the credit) applies" || bad "G invoice: $(paidinverr "$GE" "$GI")"
+[ "$(q "select count(*) from public.renewal_change_invoices where stripe_invoice_id = 'in_changeG1' and checkout_id = '$CG'")|$(q "select (select business_plan_id from public.billing_periods where id = (select period_id from public.renewal_change_invoices where stripe_invoice_id = 'in_changeG1')) = to_plan_id from public.renewal_checkouts where id = '$CG'")|$(q "select count(*) from public.allowance_buckets k join public.renewal_change_invoices r on r.period_id = k.period_id where r.stripe_invoice_id = 'in_changeG1' and k.kind = 'plan'")" = "1|t|3" ] \
+  && ok "the period the renewal paid for is opened on Nova's version, with its allowances" || bad "G grant: $(q "select * from public.renewal_change_invoices")"
+GB=$(q "select count(*) from public.allowance_buckets where business_id = '$G'")
+GE2=$(invev evt_changeG2)
+[ "$(paidinv "$GE2" "$GI")|$(q "select count(*) from public.allowance_buckets where business_id = '$G'")|$(q "select count(*) from public.renewal_change_invoices where business_id = '$G'")|$(q "select count(*) from public.audit_logs where entity_id = '$CG' and action = 'billing.renewal_change_invoice_paid'")" = "applied|$GB|1|1" ] \
+  && ok "the same invoice.paid again: nothing granted twice" || bad "G replay"
+# the D-330 switch's invoice: Apex less Stripe's credit (6 cents of drift absorbed), with the old Nova price's credit line
+SWT=$((PAIDP + 6))
+EI=$(inv in_changeE1 sub_0000a8 cus_renew8 $SWT "jsonb_build_array($(line price_old_0000a8 "-$((109900 - SWT))"), $(line price_apexE 109900))")
+EE=$(invev evt_changeE1)
+[ "$(paidinv "$EE" "$EI")|$(q "select count(*) from public.renewal_change_invoices where stripe_invoice_id = 'in_changeE1' and checkout_id = '$CE' and total_minor = $SWT")" = "applied|1" ] \
+  && ok "the D-330 switch's invoice (the new Price less Stripe's credit for the old one, within the absorbed drift) applies once" || bad "E invoice: $(paidinverr "$EE" "$EI")"
+EE2=$(invev evt_changeE2)
+[ "$(paidinv "$EE2" "$EI")|$(q "select count(*) from public.renewal_change_invoices where business_id = '$E'")" = "applied|1" ] && ok "the switch's invoice again: nothing twice" || bad "E replay"
+# refused: a total outside the drift, a Price that is neither the new nor the old plan's, lines that don't add up
+EB=$(inv in_changeE9 sub_0000a8 cus_renew8 $((PAIDP + 5000)) "jsonb_build_array($(line price_old_0000a8 "-$((109900 - PAIDP - 5000))"), $(line price_apexE 109900))")
+EBE=$(invev evt_changeE9)
+[ "$(paidinverr "$EBE" "$EB")|$(q "select count(*) from public.renewal_change_invoices where stripe_invoice_id = 'in_changeE9'")" = "BINDING|0" ] && ok "a switch invoice far from what the owner paid: BINDING, nothing granted" || bad "wrong amount: $(paidinverr "$EBE" "$EB")"
+EP=$(inv in_changeE8 sub_0000a8 cus_renew8 $SWT "jsonb_build_array($(line price_someone_else "-$((109900 - SWT))"), $(line price_apexE 109900))")
+EPE=$(invev evt_changeE8)
+[ "$(paidinverr "$EPE" "$EP")" = BINDING ] && ok "a line with a Price that is neither the new nor the old plan's: BINDING" || bad "wrong price: $(paidinverr "$EPE" "$EP")"
+GW=$(inv in_changeG9 sub_0000b0 cus_renew13 49800 "jsonb_build_array($(line price_novaG 49800))")
+GWE=$(invev evt_changeG9)
+[ "$(paidinverr "$GWE" "$GW")" = BINDING ] && ok "the schedule's invoice at another amount than the plan paid for: BINDING" || bad "G wrong amount"
+GS=$(inv in_changeG8 sub_0000b0 cus_renew13 49900 "jsonb_build_array($(line price_novaG 40000))")
+GSE=$(invev evt_changeG8)
+[ "$(paidinverr "$GSE" "$GS")" = BINDING ] && ok "lines that don't add up to the total: BINDING" || bad "G sum"
+# a subscription_update with none of a renewal checkout's Prices still goes the old way (the plan change grant)
+[ "$(q "select public.zella_renewal_change_invoice($(inv in_other1 sub_0000a8 cus_renew8 100 "jsonb_build_array($(line price_old_0000a8 100))"), jsonb_build_object('business_id', '$E', 'subscription', 'sub_0000a8'))")" = f ] \
+  && ok "an update invoice with no renewal Price is not a renewal plan change (the old path decides)" || bad "not ours"
+OI=$(inv in_other2 sub_0000a8 cus_renew8 100 "jsonb_build_array($(line price_old_0000a8 100))")
+OE=$(invev evt_other2)
+[ "$("${P[@]}" -c "select public.zella_stripe_on_invoice_paid(e, $OI) from public.billing_events e where e.id = '$OE'" 2>&1 | grep -c 'a plan change invoice with no confirmed change')" = 1 ] \
+  && ok "it reaches the plan change grant, as before (here BINDING: no confirmed change)" || bad "old path: $("${P[@]}" -c "select public.zella_stripe_on_invoice_paid(e, $OI) from public.billing_events e where e.id = '$OE'" 2>&1 | tail -1)"
+[ "$(aserr "$O" "select public.zella_renewal_change_invoice('{}'::jsonb, '{}'::jsonb)")" = "" ] && [ "$("${P[@]}" -c "set role authenticated; select public.zella_renewal_change_invoice('{}'::jsonb, '{}'::jsonb)" 2>&1 | grep -c 'permission denied')" = 1 ] \
+  && ok "the change invoice grant is the server's only" || bad "change invoice callable"
+# its rollback: refused while an invoice was granted through it, then exact, twice
+[ "$(ferr "$RB2")" = ROLLBACK_IN_USE ] && ok "change invoice rollback refused while an invoice was granted through it" || bad "RB2 in use: $(ferr "$RB2")"
+q "delete from public.renewal_change_invoices" > /dev/null
+"${P[@]}" -f "$RB2" > /dev/null 2>&1 && [ "$(q "select md5(pg_get_functiondef('public.zella_stripe_grant_subscription_update(jsonb,jsonb)'::regprocedure))")" = "$RMD5" ] \
+  && [ "$(q "select to_regclass('public.renewal_change_invoices') is null and to_regprocedure('public.zella_renewal_change_invoice(jsonb,jsonb)') is null and not exists (select 1 from public.zella_function_archive where migration = 'zella_renewal_change_invoice')")" = t ] \
+  && ok "change invoice rollback is exact: the router back to production's version, the table, function and archive gone" || bad "RB2: $("${P[@]}" -f "$RB2" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB2" > /dev/null 2>&1 && ok "change invoice rollback twice" || bad "RB2 twice"
+q "create table zz_router as select pg_get_functiondef('public.zella_stripe_grant_subscription_update(jsonb,jsonb)'::regprocedure) d;
+   create or replace function public.zella_stripe_grant_subscription_update(o jsonb, b jsonb) returns void language plpgsql security definer set search_path = public as \$x\$ begin null; end \$x\$" > /dev/null
+[ "$(ferr "$F2")" = VERSION_MISMATCH ] && ok "change invoice file refuses a changed router" || bad "F2 drift"
+q "do \$x\$ begin execute (select d from zz_router); end \$x\$; drop table zz_router" > /dev/null
+[ "$(q "select md5(pg_get_functiondef('public.zella_stripe_grant_subscription_update(jsonb,jsonb)'::regprocedure))")" = "$RMD5" ] || bad "router not restored after the drift check"
 # stopped: a downgrade (Apex to Core) at once, the stop ends on payment
 [ "$(as "$O" "select string_agg(distinct c.value ->> 'starts', ',') || '|' || max((c.value ->> 'unused_credit_minor')::bigint) from jsonb_array_elements(public.zella_owner_renewal_checkout('$D') -> 'plans') p, jsonb_each(p -> 'choices') c")" = "now|0" ] \
   && ok "the offer while stopped: every choice starts at the payment, no credit" || bad "resume choices: $(as "$O" "select public.zella_owner_renewal_checkout('$D') -> 'plans'")"
@@ -551,7 +628,10 @@ if [ "${BEFORE:-0}" = 1 ]; then bad "the renewal stop needs the checkout (skippe
 fi
 # rollback
 [ "$(ferr "$RB")" = ROLLBACK_IN_USE ] && ok "rollback refused while a checkout is paid or waiting" || bad "rollback in use"
-q "delete from public.business_addons; delete from public.renewal_checkouts; delete from public.business_plans where idempotency_key like 'renewal:%'" > /dev/null
+# (the test's own rows: the periods the change invoices opened on the renewal plan versions go first)
+q "delete from public.allowance_buckets where period_id in (select id from public.billing_periods where business_plan_id in (select id from public.business_plans where idempotency_key like 'renewal:%'));
+   delete from public.billing_periods where business_plan_id in (select id from public.business_plans where idempotency_key like 'renewal:%');
+   delete from public.business_addons; delete from public.renewal_checkouts; delete from public.business_plans where idempotency_key like 'renewal:%'" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 [ "$(hmd5)|$(q "select to_regclass('public.renewal_checkouts') is null and to_regprocedure('public.zella_owner_renewal_checkout(uuid)') is null")" = "f48448d764a011c9724e5cfc388415bc|t" ] && ok "rollback is exact: the handler is production's again, nothing of the file is left" || bad "rollback not exact $(hmd5)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "second rollback"

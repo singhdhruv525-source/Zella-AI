@@ -1,0 +1,5 @@
+# A renewal plan change's Stripe invoice, paid (billing_reason subscription_update, settled from the renewal credit):
+# granted once through its own path instead of the plan change grant, which raised BINDING (Stripe sandbox re-run,
+# 21 Dec 2026, PAYMENTS_ARCHITECTURE §16.8). Needs the renewal checkout's tables and functions.
+sql: sql/zella_renewal_change_invoice.sql
+after: zella_renewal_checkout

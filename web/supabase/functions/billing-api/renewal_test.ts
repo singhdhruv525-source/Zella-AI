@@ -17,7 +17,7 @@ type World = {
   start?: Record<string, unknown> | Error; starts?: Record<string, unknown>[]; status?: Record<string, unknown> | Error; options?: Record<string, unknown>;
   row?: Record<string, unknown> | null; pi?: Pi; piStatus?: string; piMeta?: Record<string, string>; piAmount?: number; noCommand?: boolean;
   calls: { fn: string; args: Record<string, unknown>; as: string }[]; stripe: { method: string; path: string; body: string }[];
-  // D-349 and check 11
+  // D-350 and check 11
   need?: Record<string, unknown> | null; sub?: Record<string, unknown>; preview?: Record<string, unknown>; quoteRec?: Record<string, unknown>;
   customer?: Record<string, unknown>; email?: string | null;
 };
@@ -212,7 +212,7 @@ Deno.test("renewal_checkout_start: still replacing after the cancel was sent: CH
   assert(!w.stripe.some((x) => x.path === "/v1/payment_intents" && x.method === "POST"), "no new PaymentIntent");
 });
 
-// D-349 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early is priced by Stripe's invoice preview
+// D-350 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early is priced by Stripe's invoice preview
 const NEED = { subscription: "sub_q", item: "si_q", customer: "cus_q", plan_minor: 109900, interval: "month", estimate_credit_minor: 6653 };
 const SUB = { id: "sub_q", object: "subscription", livemode: false, customer: "cus_q", items: { data: [{ id: "si_q", price: { id: "price_nova", product: "prod_q" } }] } };
 

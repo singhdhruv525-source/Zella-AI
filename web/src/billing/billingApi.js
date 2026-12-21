@@ -59,7 +59,7 @@ export const realBillingApi = {
   renewalCheckout: async (businessId) => (await billing("renewal_checkout", { business_id: businessId })).checkout,
   renewalStart: (businessId, { tier, interval, addons = [], key, consentHash }) => billing("renewal_checkout_start", { business_id: businessId, tier, interval,
     addons, idempotency_key: key, consent: true, consent_hash: consentHash }),
-  // D-349: Stripe's exact total for an upgrade renewing early (null when the choice has no credit to price)
+  // D-350: Stripe's exact total for an upgrade renewing early (null when the choice has no credit to price)
   renewalQuote: async (businessId, tier, interval) => (await billing("renewal_quote", { business_id: businessId, tier, interval })).quote ?? null,
   renewalStatus: async (businessId, checkoutId) => (await billing("renewal_checkout_status", { business_id: businessId, checkout_id: checkoutId })).renewal,
   // Stripe's real card fields and billing address come from stripeEmbedded.js (mountCardFields); the stand in brings its own

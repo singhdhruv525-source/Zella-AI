@@ -87,7 +87,7 @@ test("when it starts, the credit and the next due date are the server's, for eac
   assert.match(PAGE, /Unused time of \{currentName\}/);
 });
 
-// D-349 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early shows and charges Stripe's own figure
+// D-350 (owner, 21 Dec 2026, "Stripe's exact total"): an upgrade renewing early shows and charges Stripe's own figure
 test("an upgrade renewing early is not exact until Stripe's quote is in; then the total is Stripe's to the cent", async () => {
   const c = readCheckout(RENEW_SCENARIOS.renew);
   const apex = { tier: "apex", interval: "monthly", addons: ["extra_phone_number"] };
@@ -302,7 +302,7 @@ test("an interval a plan isn't sold for: the choose step stays, with the problem
   const page = src("../src/billing/RenewPlanPage.jsx");
   assert.doesNotMatch(page, /if \(!summary\) return <Note/, "never a dead end page");
   assert.match(page, /choiceProblem\(c, choice\)/);
-  assert.match(page, /disabled=\{!c\.paymentsLive \|\| !summary\?\.exact\}/, "Pay is off while the choice can't be priced, or isn't exact yet (D-349)");
+  assert.match(page, /disabled=\{!c\.paymentsLive \|\| !summary\?\.exact\}/, "Pay is off while the choice can't be priced, or isn't exact yet (D-350)");
 });
 
 test("the pay and paid steps take the focus to their heading", () => {
