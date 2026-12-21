@@ -1,0 +1,78 @@
+/* The split sign-in layout (AuthSplit.jsx): a dark panel with the logo and a live call on the left, the form on the
+   right. Shared tokens only (styles/tokens.css). Below 1024px the panel is hidden and the logo sits above the form. */
+#root:has(.zv-auth) { width: 100%; max-width: none; margin: 0; padding: 0; border: 0; text-align: left; }
+
+.zv-auth {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr;
+  background: var(--zella-bg);
+  color: var(--zella-text);
+  font-family: var(--zella-font);
+}
+.zv-auth * { box-sizing: border-box; }
+@media (min-width: 1024px) { .zv-auth { grid-template-columns: 1fr 1fr; } }
+
+.zv-auth-panel { display: none; position: relative; background: var(--zella-primary); color: var(--zella-on-primary); }
+@media (min-width: 1024px) { .zv-auth-panel { display: block; } }
+.zv-auth-panel-body { min-height: 100%; display: flex; flex-direction: column; gap: 32px; padding: 40px; }
+.zv-auth-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.zv-auth-logo { height: 36px; width: auto; align-self: flex-start; }
+.zv-auth-logo-chip { align-self: flex-start; padding: 8px 12px; border-radius: var(--zella-radius-md); background: var(--zella-on-primary); }
+.zv-auth-logo-chip img { height: 28px; width: auto; display: block; }
+.zv-auth-story { flex: 1; width: 100%; max-width: 460px; margin: 0 auto; display: grid; align-content: center; gap: 28px; }
+.zv-auth-quote { margin: 0; font-size: var(--zella-text-xl); font-weight: 600; line-height: 1.4; }
+.zv-auth-promises { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; font-size: 14px; }
+.zv-auth-promises li { display: flex; align-items: center; gap: 12px; }
+.zv-auth-promise-mark { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 999px; background: var(--zella-sheen); font-size: 14px; }
+.zv-auth-foot { margin: 0; font-size: 12px; opacity: 0.6; }
+
+.zv-auth-main { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 40px 16px; }
+.zv-auth-logo-mobile { height: 36px; width: auto; }
+@media (min-width: 1024px) { .zv-auth-logo-mobile { display: none; } }
+
+/* The pages' own sign-in styles, placed in the right column: no full-screen box, no card frame on the split screen. */
+.zv-auth .ba-auth,
+.zv-auth .login-page { min-height: 0; width: 100%; max-width: 400px; display: block; padding: 0; overflow: visible; background: transparent; }
+.zv-auth .ba-auth-card { max-width: none; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.zv-auth .ba-auth-card .ba-brand { display: none; }
+.zv-auth .login-page .form-content { max-width: none; margin: 0; }
+.zv-auth .zv-auth-staff-note { margin: 18px 0 0; color: var(--zella-text-secondary); font-size: 12.5px; text-align: center; }
+
+/* The live call */
+.zv-call { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--zella-sheen); border-radius: var(--zella-radius-lg); background: var(--zella-sheen); }
+.zv-call-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.zv-call-status { display: flex; align-items: center; gap: 8px; }
+.zv-call-dot { width: 10px; height: 10px; border-radius: 999px; background: var(--zella-live); }
+.zv-call-time { display: flex; align-items: center; gap: 8px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.zv-call-wave { display: flex; align-items: flex-end; gap: 2px; height: 16px; }
+.zv-call-wave span { width: 2px; border-radius: 999px; background: var(--zella-live); transform-origin: bottom; }
+.zv-call-lines { min-height: 236px; display: grid; align-content: start; gap: 8px; }
+.zv-call-line { max-width: 85%; padding: 8px 12px; border-radius: var(--zella-radius-lg); font-size: 14px; line-height: 1.4; }
+.zv-call-line.is-ava { background: var(--zella-on-primary); color: var(--zella-text); }
+.zv-call-line.is-caller { margin-left: auto; background: var(--zella-live); color: var(--zella-on-coral); }
+.zv-call-who { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600; opacity: 0.7; }
+.zv-call-week { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 8px; border-radius: var(--zella-radius-md); background: var(--zella-sheen); text-align: center; font-size: 12px; }
+.zv-call-day { min-height: 52px; display: grid; align-content: start; gap: 2px; padding: 4px; border-radius: var(--zella-radius-sm); }
+.zv-call-day.is-booked { background: var(--zella-on-primary); color: var(--zella-text); }
+.zv-call-dayname { opacity: 0.7; }
+.zv-call-daynum { font-weight: 600; }
+.zv-call-slot { margin-top: 2px; padding: 0 4px; border-radius: var(--zella-radius-sm); background: var(--zella-live); color: var(--zella-on-coral); font-size: 10px; font-weight: 600; }
+.zv-call-booked { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--zella-radius-md); background: var(--zella-on-primary); color: var(--zella-text); box-shadow: var(--zella-shadow-pop); font-size: 14px; }
+.zv-call-booked strong { display: block; }
+.zv-call-booked span span { color: var(--zella-text-2); }
+.zv-call-booked-mark { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 999px; background: var(--zella-success-bg); color: var(--zella-success); font-weight: 700; }
+.zv-call-booked-space { height: 56px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .zv-call-line, .zv-call-booked { animation: zv-call-in 240ms ease-out; }
+  .zv-call-dot.is-live { animation: zv-call-pulse 1.4s ease-in-out infinite; }
+  .zv-call-wave.is-live span { animation: zv-call-wave 1s ease-in-out infinite alternate; }
+}
+@keyframes zv-call-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes zv-call-pulse { 50% { opacity: 0.35; } }
+@keyframes zv-call-wave { from { transform: scaleY(0.4); } to { transform: scaleY(1); } }
+
+/* The admin page's footer under the form: the two parts apart, the links in the page's own colour. */
+.zv-auth .login-page .form-footer { width: 100%; margin-top: 24px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; color: var(--zella-text-secondary); font-size: 12px; }
+.zv-auth .login-page .form-footer a { color: inherit; }
