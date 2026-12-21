@@ -45,14 +45,16 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_pricing_versions', 0));
 
--- every catalog row of one version, without the version, in one stable text: the content the guard compares
+-- every catalog row of one version, without the version, in one stable text: the content the guard compares. Sorted
+-- with collate "C" (byte order), the order the md5s below were computed in: the database's own collation sorts these
+-- rows differently in production (ICU), which refused the file with VERSION_MISMATCH on 21 Dec 2026, nothing changed
 create or replace function pg_temp.zella_pricing_v12_content(p_version text) returns text
 language plpgsql as $$
 declare t text; s text; r text := '';
 begin
   foreach t in array array['pricing_plans', 'pricing_plan_limits', 'pricing_addons', 'pricing_addon_plans', 'pricing_overage',
                            'pricing_automation_packs', 'pricing_automation_pack_plans', 'pricing_automations'] loop
-    execute format('select coalesce(string_agg((to_jsonb(x) - ''catalog_version'')::text, E''\n'' order by (to_jsonb(x) - ''catalog_version'')::text), '''')
+    execute format('select coalesce(string_agg((to_jsonb(x) - ''catalog_version'')::text, E''\n'' order by (to_jsonb(x) - ''catalog_version'')::text collate "C"), '''')
                       from public.%I x where x.catalog_version = $1', t) into s using p_version;
     r := r || t || E':\n' || s || E'\n';
   end loop;

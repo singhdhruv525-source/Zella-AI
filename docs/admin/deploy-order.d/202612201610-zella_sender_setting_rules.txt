@@ -1,4 +1,0 @@
-# Owner, 20 Dec 2026 ("Reason, recorded"): the sender number and sender address change only by a Zella Voice owner,
-# with a reason, recorded with before and after. Deploy owner-provision-business (the save and its words) in the same
-# window, after this file: until then the old direct save is refused by the new trigger (SENDER_CHANGE_NEEDS_REASON).
-sql: sql/zella_sender_setting_rules.sql

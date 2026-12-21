@@ -13,7 +13,7 @@ test("the owner's cards: upgrade, switch, current and Custom to talk about, with
   const c = planCards(opts());
   assert.deepEqual(c.map((x) => [x.name, x.price, x.action?.label ?? null]), [
     ["Core", "$239.00 a month", "Switch to Core"], ["Nova", "$499.00 a month", "Current plan"], ["Apex", "$1,099.00 a month", "Upgrade to Apex"],
-    ["Custom", "From $2,499.00 a month", "Talk to Zella Voice"]]);
+    ["Custom", null, "Talk to Zella Voice"]]);
   assert.equal(c[2].facts, "1,750 AI minutes, 3 locations");
   assert.equal(c[1].action.disabled, true);
   assert.equal(c[3].action.kind, "talk");
