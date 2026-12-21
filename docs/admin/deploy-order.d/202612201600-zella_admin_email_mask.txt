@@ -1,4 +1,0 @@
-# Owner, 20 Dec 2026 ("Mask them"): a customer's email address is masked on the admin dashboard, like a phone number.
-# After zella_admin_no_caller_numbers, whose versions of the two message reads this file edits (production has them).
-sql: sql/zella_admin_email_mask.sql
-after: zella_admin_no_caller_numbers

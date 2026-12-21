@@ -1,3 +1,0 @@
-# REQ-MOB-01a, D-307: the web CRM by plan, decided by the server (zella_web_crm). A new read only function; it needs
-# only applied files. Placed after the deploy queue repair's files (#838, which merges first) by its time.
-sql: sql/zella_web_crm_gate.sql
