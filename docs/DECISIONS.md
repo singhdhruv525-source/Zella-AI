@@ -312,6 +312,7 @@ Not found (no record anywhere).
 | [D-327](#d-327) | 20 Dec 2026 | Decided (built, not applied) | The renewal stop treats a paid renewal checkout that covers now as paid, so a late Stripe event never stops a business that paid | `sql/zella_payment_stop_renewal.sql` |
 | [D-329](#d-329) | 20 Dec 2026 | Decided (built, not applied) | Automatic payment is on by default for every business; turning it off or back on happens only through a consent pop up the owner agrees to, recorded with who, when, the words and the direction | `sql/zella_autopay_consent.sql`, billing-api |
 | [D-330](#d-330) | 20 Dec 2026 | Decided (built, not applied) | An upgrade in the renewal checkout starts at once with a new period (the due date moves), the unused days of the old plan credited against the new price | `sql/zella_renewal_checkout.sql` |
+| [D-331](#d-331) | 21 Dec 2026 | Decided (built, not applied) | With automatic payment off, an add-on that keeps running is paid in the renewal with the plan, switched on by default; switched off, it stops at the end of the period already paid for | `sql/zella_renewal_checkout.sql`, the Renew plan page |
 
 ## Each decision
 
@@ -2176,6 +2177,17 @@ counts as a day) at the old plan's price over its period, so the total the owner
 switches to the new Price with a new cycle from now and is told the same moment (`proration_date`), so its one invoice is
 the new price less that credit, settled by the customer credit: nothing is charged twice. A downgrade, or a switch that
 lowers the price, still starts at the renewal date (D-160, D-326); while stopped any choice starts at once. Updates D-326.
+
+### D-331
+
+**With automatic payment off, an add-on that keeps running is paid in the renewal (owner, 21 Dec 2026).** Asked how an
+add-on that keeps running (an extra phone number at $15 a month, say) is paid when automatic payment is off and the owner
+renews on the Renew plan page, the owner chose "In the renewal": it is in the renewal total with the plan, switched on by
+default, one payment and one bill. The owner can switch it off before paying; it then stops at the end of the period
+already paid for, and only once the renewal is paid (an unpaid or abandoned checkout changes nothing). Running means
+active with no stop asked for (open ended, or paid to the period's end). It renews at the price it was chosen at (O5),
+for its quantity; on a new plan that includes it, it is not charged (the plan change's own rule stops paying for it); on a
+plan that doesn't sell it, it is listed as ending. Automatic payment on is unchanged.
 
 ## Needs a number or conflicts
 

@@ -46,11 +46,12 @@ R=cb000000-0000-0000-0000-0000000000a1; N=cb000000-0000-0000-0000-0000000000a2; 
 E=cb000000-0000-0000-0000-0000000000a8; D=cb000000-0000-0000-0000-0000000000a9; G=cb000000-0000-0000-0000-0000000000b0
 K=cb000000-0000-0000-0000-0000000000a4; X=cb000000-0000-0000-0000-0000000000a5; Y=cb000000-0000-0000-0000-0000000000a6; Z=cb000000-0000-0000-0000-0000000000a7
 C=cb000000-0000-0000-0000-0000000000b2; CC=cb000000-0000-0000-0000-0000000000b3   # Custom monthly, 3 days left, renew with add-ons (CodeAnt on #897)
+V1=cb000000-0000-0000-0000-0000000000b4; V2=cb000000-0000-0000-0000-0000000000b5   # D-331: Nova, 4 days left, add-ons that keep running
 S=cb000000-0000-0000-0000-0000000000b1   # S renews early (Core monthly, 4 days left): two starts at once (CodeAnt on #894)
 q "insert into auth.users (id, email, invited_at) values ('$O', 'renewal-owner@test.invalid', now()), ('$ST', 'renewal-staff@test.invalid', now());
    insert into public.platform_settings (key, value) values ('payments_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb;" > /dev/null || { bad "fixtures"; finish; exit 1; }
 i=0
-for b in $R $N $W $K $X $Y $Z $E $D $S $C $CC $G; do i=$((i + 1))
+for b in $R $N $W $K $X $Y $Z $E $D $S $C $CC $G $V1 $V2; do i=$((i + 1))
   q "insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
        ('$b', 'Renewal Test $i', (select id from public.industries where slug = 'beauty-salon'), 'active', '+151255503$(printf %02d $i)', 'America/Chicago');
      insert into public.business_members (business_id, user_id, role, status) values ('$b', '$O', 'owner', 'active'), ('$b', '$ST', 'staff', 'active');
@@ -77,6 +78,8 @@ sub $E active send_invoice '4 days' monthly nova
 sub $G active send_invoice '3 days' monthly apex
 sub $D past_due charge_automatically '10 days' monthly apex
 sub $S active send_invoice '4 days' monthly core
+sub $V1 active send_invoice '4 days' monthly nova
+sub $V2 active send_invoice '4 days' monthly nova
 q "update public.subscriptions set past_due_since = now() - interval '2 days' where business_id in ('$X', '$Y', '$D');
    insert into public.billing_invoices (business_id, stripe_invoice_id, stripe_subscription_id, kind, status, currency, total_minor, amount_due_minor, amount_paid_minor, livemode)
    values ('$Y', 'in_renewY', 'sub_' || right('$Y', 6), 'renewal', 'open', 'usd', 23900, 23900, 0, false)" > /dev/null || bad "fixture invoice"
@@ -298,6 +301,62 @@ KPAY=$(cpay $CC "$CK4" pi_customC2 $((320000 + KP1)) cus_renew12)
   && ok "an add-on made current between the start and the payment: the payment applies, never granted twice, recorded for review with its amount" || bad "CC: $KPAY"
 [ "$(as "$O" "select string_agg(a ->> 'code', ',' order by a ->> 'code') from jsonb_array_elements(public.zella_owner_renewal_checkout('$C') -> 'owned_addons') a")" = "$(printf '%s\n' "$KA1" "$KA2" | sort | paste -sd,)" ] \
   && ok "the offer lists the add-ons the business already has, so their switches start on" || bad "owned add-ons: $(as "$O" "select public.zella_owner_renewal_checkout('$C') -> 'owned_addons'")"
+# D-331 (owner, 21 Dec 2026): with automatic payment off, an add-on that keeps running is paid in the renewal with the
+# plan, switched on by default; switched off, it stops at the end of the period already paid for, once paid
+# two add-ons Nova prices (from the price list in force), and their prices
+read -r VA1 VP1 VA2 VP2 <<< "$(q "select string_agg(ad.addon_code || ' ' || coalesce(ap.price_cents, ad.price_cents), ' ' order by ad.addon_code)
+   from (select ad.* from public.pricing_addons ad join public.pricing_addon_plans ap on ap.catalog_version = ad.catalog_version and ap.addon_code = ad.addon_code
+          join public.pricing_plans pp on pp.catalog_version = ap.catalog_version and pp.plan_code = ap.plan_code and pp.tier = 'nova'
+         where ad.catalog_version = public.zella_renewal_catalog() and ad.billing = 'monthly' and ap.availability = 'price' and coalesce(ap.price_cents, ad.price_cents) > 0
+         order by ad.addon_code limit 2) ad
+   join public.pricing_addon_plans ap on ap.catalog_version = ad.catalog_version and ap.addon_code = ad.addon_code
+   join public.pricing_plans pp on pp.catalog_version = ap.catalog_version and pp.plan_code = ap.plan_code and pp.tier = 'nova'")"
+[ -n "$VA2" ] || bad "no two add-ons priced for Nova in the price list"
+for b in $V1 $V2; do
+  # VA1 open ended (an admin added it, it runs on); VA2 paid to the period's end (a renewal's or going live's row)
+  q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at, stop_at, quantity_after_stop)
+     select '$b', public.zella_renewal_catalog(), '$VA1', 1, 'active', current_period_start, null, null from public.subscriptions where business_id = '$b';
+     insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at, stop_at, quantity_after_stop)
+     select '$b', public.zella_renewal_catalog(), '$VA2', 1, 'active', current_period_start, current_period_end, 0 from public.subscriptions where business_id = '$b'" > /dev/null || bad "fixture D-331 add-ons $b"
+done
+run=$(as "$O" "select string_agg(a ->> 'code' || ':' || (a #>> '{plans,nova,status}') || ':' || coalesce(a #>> '{plans,nova,monthly_minor}', '') || ':' || ((a ->> 'stops_at')::timestamptz = (select current_period_end from public.subscriptions where business_id = '$V1')), ',' order by a ->> 'code')
+   from jsonb_array_elements(public.zella_owner_renewal_checkout('$V1') -> 'running_addons') a")
+[ "$run" = "$VA1:renewing:$VP1:true,$VA2:renewing:$VP2:true" ] && ok "D-331: the offer lists the add-ons that keep running, renewing on Nova at their price, stopping at the period's end if switched off" || bad "running add-ons: $run"
+# each plan says what happens to them: renewing at a price, included, or ending (the price list decides which)
+exp=$(q "select string_agg(t.tier || ':' || coalesce(case ap.availability when 'price' then 'renewing' when 'included' then 'included' end, 'ending'), ',' order by t.tier)
+   from (values ('core'), ('nova'), ('apex')) t(tier) join public.pricing_plans pp on pp.catalog_version = public.zella_renewal_catalog() and pp.tier = t.tier
+   left join public.pricing_addon_plans ap on ap.catalog_version = pp.catalog_version and ap.plan_code = pp.plan_code and ap.addon_code = '$VA2' and ap.availability in ('price', 'included')")
+got=$(as "$O" "select string_agg(k || ':' || (v ->> 'status'), ',' order by k) from jsonb_array_elements(public.zella_owner_renewal_checkout('$V1') -> 'running_addons') a, jsonb_each(a -> 'plans') e(k, v) where a ->> 'code' = '$VA2'")
+[ "$got" = "$exp" ] && ok "D-331: for each plan, a running add-on is renewing, included or ending, as the price list says ($got)" || bad "per plan: $got (expected $exp)"
+VT=$((49900 + VP1 + VP2))
+CV1=$(as "$O" "select public.zella_owner_renewal_checkout_start('$V1', 'nova', 'monthly', '[{\"code\":\"$VA1\"},{\"code\":\"$VA2\"}]'::jsonb, 'key-d331-v1', '$(hash $VT)') ->> 'checkout_id'")
+[ -n "$CV1" ] && [ "$(q "select amount_minor || '|' || jsonb_array_length(addon_stops) || '|' || (select bool_and((a ->> 'renewing')::boolean) from jsonb_array_elements(addons) a) from public.renewal_checkouts where id = '$CV1'")" = "$VT|0|true" ] \
+  && ok "D-331: running add-ons are no longer refused (ADDON_ACTIVE); renewed with the plan, in one total the owner agrees to" || bad "V1 start: $(starterr $V1 nova monthly key-d331-v1x "$(hash $VT)" "'[{\"code\":\"$VA1\"},{\"code\":\"$VA2\"}]'::jsonb")"
+VS=$((49900 + VP1))
+CV2=$(as "$O" "select public.zella_owner_renewal_checkout_start('$V2', 'nova', 'monthly', '[{\"code\":\"$VA1\"}]'::jsonb, 'key-d331-v2', '$(hash $VS)') ->> 'checkout_id'")
+[ -n "$CV2" ] && [ "$(q "select amount_minor || '|' || addon_stops::text from public.renewal_checkouts where id = '$CV2'")" = "$VS|[{\"code\": \"$VA2\"}]" ] \
+  && ok "D-331: a running add-on switched off is not charged and is recorded to stop" || bad "V2 start: $(q "select amount_minor, addon_stops from public.renewal_checkouts where id = '$CV2'") $(starterr $V2 nova monthly key-d331-v2x "$(hash $VS)" "'[{\"code\":\"$VA1\"}]'::jsonb")"
+[ "$(starterr $V2 apex monthly key-d331-v2a "$(hash $VS)" "'[{\"code\":\"$VA2\"}]'::jsonb")" = "$(as "$O" "select case public.zella_owner_renewal_checkout('$V2') #>> '{running_addons,1,plans,apex,status}' when 'included' then 'ADDON_INCLUDED' else 'ADDON_NOT_OFFERED' end")" ] \
+  && ok "D-331: a running add-on the new plan includes (or doesn't sell) is never charged" || bad "included running add-on charged"
+# an add-on a plan doesn't sell, on that plan: ending, with a reason
+read -r XA XT <<< "$(q "select ad.addon_code || ' ' || pp.tier from public.pricing_addons ad cross join public.pricing_plans pp
+   where ad.catalog_version = public.zella_renewal_catalog() and pp.catalog_version = ad.catalog_version and pp.tier in ('core', 'nova', 'apex') and ad.billing = 'monthly'
+     and not exists (select 1 from public.pricing_addon_plans ap where ap.catalog_version = ad.catalog_version and ap.addon_code = ad.addon_code and ap.plan_code = pp.plan_code and ap.availability in ('price', 'included'))
+   order by ad.addon_code, pp.tier limit 1")"
+if [ -n "$XA" ]; then
+  [ "$(q "select public.zella_renewal_addon_on_plan(row(gen_random_uuid(), '$V2', public.zella_renewal_catalog(), '$XA', 1, 'active', now(), null, null, null, null, null, now(), null, now())::public.business_addons, '$XT')::text")" = '{"reason": "not_offered", "status": "ending"}' ] \
+    && ok "D-331: on a plan that doesn't sell it, a running add-on is ending (not_offered)" || bad "ending: $XA on $XT"
+else ok "D-331: every monthly add-on is sold on every plan in this price list (no ending case to check)"; fi
+[ "$(q "select count(*) from public.business_addons where business_id = '$V2' and stop_reason is null and status = 'active'")" = 2 ] && ok "D-331: an unpaid checkout changes no add-on" || bad "V2 changed before payment"
+[ "$(starterr $V1 nova monthly key-d331-v1d "$(hash $VT)" "'[{\"code\":\"$VA1\"},{\"code\":\"$VA1\"}]'::jsonb")" = INVALID_INPUT ] && ok "D-331: a running add-on twice: refused" || bad "running twice"
+VPAY=$(cpay $V1 "$CV1" pi_d331v1 $VT cus_renew14)
+[ "$(q "select status from public.renewal_checkouts where id = '$CV1'")|$(q "select count(*) || '|' || count(*) filter (where stop_at is null) || '|' || count(*) filter (where stop_at = (select period_end from public.renewal_checkouts where id = '$CV1')) from public.business_addons where business_id = '$V1'")|$(q "select count(*) from public.audit_logs where entity_id = '$CV1' and action in ('billing.renewal_addon_already_active', 'billing.renewal_addon_not_renewed')")" = "paid|2|1|1|0" ] \
+  && ok "D-331: paid: each running add-on keeps its one row, the open ended one runs on, the one paid to the period's end runs on to the new end" || bad "V1 pay: $VPAY $(q "select addon_code, stop_at, status from public.business_addons where business_id = '$V1'")"
+VEND=$(q "select current_period_end from public.subscriptions where business_id = '$V2'")
+VPAY=$(cpay $V2 "$CV2" pi_d331v2 $VS cus_renew15)
+[ "$(q "select status from public.renewal_checkouts where id = '$CV2'")|$(q "select stop_reason || '|' || quantity_after_stop || '|' || (stop_at = '$VEND'::timestamptz) from public.business_addons where business_id = '$V2' and addon_code = '$VA2'")|$(q "select count(*) from public.audit_logs where entity_id = '$CV2' and action = 'billing.renewal_addon_stopped'")" = "paid|removed|0|true|1" ] \
+  && ok "D-331: paid: the add-on switched off stops at the end of the period already paid for, recorded" || bad "V2 pay: $VPAY $(q "select addon_code, stop_at, stop_reason from public.business_addons where business_id = '$V2'")"
+[ "$(as "$O" "select string_agg(a ->> 'code', ',') from jsonb_array_elements(public.zella_owner_renewal_checkout('$V2') -> 'running_addons') a")" != "$VA1,$VA2" ] && ok "D-331: a stopped add-on no longer renews" || bad "V2 still lists the stopped add-on"
 # D-330 (owner, 20 Dec 2026, the owner's example): on Nova, due in 4 days, upgrading to Apex: Apex starts now, a new
 # period from the payment (the due date moves a month on), and the 4 unused Nova days are credited against Apex's price
 ADDS="'[{\"code\":\"extra_phone_number\"}]'::jsonb"
