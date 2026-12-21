@@ -1,7 +1,7 @@
 // One signup's review, from the owner approved mock-up (21 Dec 2026, KitSignupAdmin) and the shadcn UI Kit's detail
 // patterns, in pieces the signup's page (SignupPage.jsx, the business page's look, D-348 layout) puts on its tabs: the
-// review's section cards (ReviewMain), the side cards and the decision card (ReviewSide), the header's decision buttons
-// (DecisionButtons), and the side panels (sheet1) to ask for changes or decline and the dialog with the authenticator
+// review's section cards (ReviewMain), the side cards and the decision state, read only (ReviewSide), the header's decision buttons,
+// the only ones (DecisionButtons), and the side panels (sheet1) to ask for changes or decline and the dialog with the authenticator
 // code to approve (DecisionPanels; dashboard-modal26: a six digit code; the kit has no code slot component here, so one
 // numeric field). useDecision keeps one decision's state for all of them. Every decision needs a code from the authenticator app
 // entered just now: the server refuses one older than 5 minutes (FRESH_CODE_REQUIRED). Approving needs the AI model for
@@ -223,13 +223,11 @@ export function ReviewMain({ data, onOpenBusiness }) {
   );
 }
 
-// the side: risk flags, the card hold, why it waits for a person, the decision made, and the decision card
-export function ReviewSide({ data, d, cardRef }) {
+// the side: risk flags, the card hold, why it waits for a person, the decision made, and the decision state (read only)
+export function ReviewSide({ data, cardRef }) {
   const r = data.row ?? {};
   const zone = viewerZone();
   const pay = data.payment ?? {};
-  const options = modelOptions(data.models);
-  const { checks, setChecks, model, setModel, openPanel, approveBlock } = d;
   const canDecide = Boolean(data.can_decide) && ["submitted", "changes_requested"].includes(r.status);
   const waitingForChanges = r.status === "changes_requested";
   return (
@@ -260,44 +258,16 @@ export function ReviewSide({ data, d, cardRef }) {
           {data.auto_check?.free_email ? <p className="tw:m-0 tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="mail" size="sm" />Free email address. A note only; it doesn't block approval.</p> : null}
           {data.decision && r.status !== "submitted" ? <Decided d={data.decision} refund={data.refund} models={data.models} job={data.job} hold={pay.hold} /> : null}
           {canDecide ? (
-            <Card>
+            <Card className="tw:gap-3">
               <CardHeader><CardTitle>Decision</CardTitle>
-                <CardDescription>{waitingForChanges ? "Waiting for the business to make the changes asked. You can still decline." : "Approving charges the card hold, then starts the setup: the number, Ava, the go live checks. Nothing is bought before you approve. Declining releases the hold."}</CardDescription></CardHeader>
+                <CardDescription>{waitingForChanges ? "Waiting for the business to make the changes asked. You can still decline at the top." : "Waiting for your decision. Approve, Ask for changes and Decline are at the top of the page."}</CardDescription></CardHeader>
               {waitingForChanges ? null : (
-                <>
-                  <CardContent className="tw:grid tw:gap-2 tw:text-sm">
-                    {APPROVE_CHECKS.map((c) => (
-                      <label key={c.key} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3">
-                        <Checkbox checked={checks[c.key] === true} onCheckedChange={(v) => setChecks((was) => ({ ...was, [c.key]: v === true }))} />{c.label}
-                      </label>
-                    ))}
-                  </CardContent>
-                  <CardContent className="tw:border-t tw:pt-4">
-                    <Field>
-                      <FieldLabel htmlFor="ai-model">AI model for this business</FieldLabel>
-                      <Select value={model} onValueChange={setModel}>
-                        <SelectTrigger id="ai-model" className="tw:h-11 tw:w-full" aria-required="true"><SelectValue placeholder="Choose a model" /></SelectTrigger>
-                        <SelectContent position="popper">
-                          {options.map((o) => (
-                            <SelectItem key={o.value} value={o.value} disabled={!o.selectable} className="tw:min-h-[var(--zella-tap-min)]">
-                              <span className="tw:grid"><span>{o.label}</span><span className="tw:text-xs tw:text-muted-foreground">{o.badge}</span></span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FieldDescription>Ava uses this model to understand callers and decide what to do. Required.</FieldDescription>
-                    </Field>
-                  </CardContent>
-                </>
+                <CardContent className="tw:grid tw:gap-1 tw:text-sm">
+                  <p className="tw:m-0 tw:text-muted-foreground">Approve asks you to confirm:</p>
+                  <ul className="tw:m-0 tw:list-disc tw:pl-5">{APPROVE_CHECKS.map((c) => <li key={c.key}>{c.label}</li>)}<li>The AI model for this business</li></ul>
+                  <p className="tw:m-0 tw:text-muted-foreground">Approving charges the card hold, then starts the setup: the number, Ava, the go live checks. Declining releases the hold.</p>
+                </CardContent>
               )}
-              <CardFooter className="tw:grid tw:gap-2">
-                {waitingForChanges ? null : <>
-                  <Button className={TAP} onClick={() => openPanel("approve")} disabled={Boolean(approveBlock)}><Icon name="check_circle" size="sm" />Approve</Button>
-                  {approveBlock ? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{approveBlock}</p> : null}
-                  <Button variant="outline" className={TAP} onClick={() => openPanel("changes")}><Icon name="edit_note" size="sm" />Ask for changes</Button>
-                </>}
-                <Button variant="ghost" className={`tw:text-[var(--zella-danger)] ${TAP}`} onClick={() => openPanel("decline")}><Icon name="block" size="sm" />Decline</Button>
-              </CardFooter>
             </Card>
           ) : !data.decision || r.status === "submitted" ? (
             <Card className="tw:gap-3"><CardHeader><CardTitle>Decision</CardTitle><CardDescription>Only a Zella Voice owner can approve, ask for changes or decline. You can read this signup.</CardDescription></CardHeader></Card>
@@ -306,15 +276,15 @@ export function ReviewSide({ data, d, cardRef }) {
   );
 }
 
-// the header's buttons while it waits: Approve opens the approve dialog once the decision card's checks and model are
-// done (until then it brings the decision card into view), Ask for changes and Decline open their panels
-export function DecisionButtons({ data, d, onShowCard }) {
+// the header's buttons while it waits, the only place they appear (owner, 21 Dec 2026): Approve opens the approve dialog
+// with the three checks and the AI model, Ask for changes and Decline open their panels
+export function DecisionButtons({ data, d }) {
   const r = data?.row ?? {};
   if (!d.canDecide) return null;
   const waitingForChanges = r.status === "changes_requested";
   return (
     <>
-      {waitingForChanges ? null : <Button className={TAP} onClick={() => (d.approveBlock ? onShowCard?.() : d.openPanel("approve"))}><Icon name="check" size="sm" />Approve</Button>}
+      {waitingForChanges ? null : <Button className={TAP} onClick={() => d.openPanel("approve")}><Icon name="check" size="sm" />Approve</Button>}
       {waitingForChanges ? null : <Button variant="outline" className={TAP} onClick={() => d.openPanel("changes")}><Icon name="edit_note" size="sm" />Ask for changes</Button>}
       <Button variant="outline" className={`${TAP} tw:text-[var(--zella-danger)]`} onClick={() => d.openPanel("decline")}><Icon name="block" size="sm" />Decline</Button>
     </>
@@ -325,20 +295,45 @@ export function DecisionButtons({ data, d, onShowCard }) {
 export function DecisionPanels({ data, d }) {
   const r = data.row ?? {};
   const pay = data.payment ?? {};
-  const { panel, close, picked, setPicked, declineCode, setDeclineCode, text, setText, code, setCode, busy, problem, decide, model, chosenModel } = d;
+  const { panel, close, picked, setPicked, declineCode, setDeclineCode, text, setText, code, setCode, busy, problem, decide, model, setModel,
+    checks, setChecks, approveBlock } = d;
+  const options = modelOptions(data.models);
   return (
     <>
       <Dialog open={panel === "approve"} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent className="tw:sm:max-w-[440px]">
+        <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto tw:sm:max-w-[480px]">
           <DialogHeader>
             <DialogTitle>Approve {r.business_name}?</DialogTitle>
-            <DialogDescription>Ava will use {chosenModel?.label ?? "the model you chose"}. Approving starts the setup: the number, Ava and the go live checks. Enter the 6 digit code from your authenticator app.</DialogDescription>
+            <DialogDescription>Approving charges the card hold, then starts the setup: the number, Ava and the go live checks. Nothing is bought before you approve.</DialogDescription>
           </DialogHeader>
+          <fieldset className="tw:m-0 tw:grid tw:gap-1 tw:border-0 tw:p-0 tw:text-sm">
+            <legend className="tw:mb-1 tw:font-semibold">Confirm</legend>
+            {APPROVE_CHECKS.map((c) => (
+              <label key={c.key} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3">
+                <Checkbox checked={checks[c.key] === true} onCheckedChange={(v) => setChecks((was) => ({ ...was, [c.key]: v === true }))} disabled={busy} />{c.label}
+              </label>
+            ))}
+          </fieldset>
+          <Field>
+            <FieldLabel htmlFor="ai-model">AI model for this business</FieldLabel>
+            <Select value={model} onValueChange={setModel} disabled={busy}>
+              <SelectTrigger id="ai-model" className="tw:h-11 tw:w-full" aria-required="true"><SelectValue placeholder="Choose a model" /></SelectTrigger>
+              <SelectContent position="popper">
+                {options.map((o) => (
+                  <SelectItem key={o.value} value={o.value} disabled={!o.selectable} className="tw:min-h-[var(--zella-tap-min)]">
+                    <span className="tw:grid"><span>{o.label}</span><span className="tw:text-xs tw:text-muted-foreground">{o.badge}</span></span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription>Ava uses this model to understand callers and decide what to do. Required.</FieldDescription>
+          </Field>
           <CodeField id="approve-code" value={code} onChange={setCode} disabled={busy} />
+          {approveBlock ? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{approveBlock}</p> : null}
           {problem ? <p role="alert" className="tw:m-0 tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p> : null}
           <DialogFooter className="tw:grid tw:grid-cols-2 tw:gap-2">
             <Button variant="outline" className={TAP} onClick={close} disabled={busy}>Cancel</Button>
-            <Button className={TAP} disabled={busy || !validCode(code)} onClick={() => decide("approve", { model, reason: null })}>{busy ? <Spinner /> : null}Approve</Button>
+            <Button className={TAP} disabled={busy || Boolean(approveBlock) || !validCode(code)} onClick={() => decide("approve", { model, reason: null })}>{busy ? <Spinner /> : null}Approve</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -113,7 +113,8 @@ test("approve needs the three checks, the model and a six digit code in the dial
   assert.match(review, /<Dialog open=\{panel === "approve"\}/);
   assert.match(review, /<CodeField id="approve-code"/);
   assert.match(review, /inputMode="numeric" autoComplete="one-time-code" maxLength=\{6\}/);
-  assert.match(review, /disabled=\{busy \|\| !validCode\(code\)\} onClick=\{\(\) => decide\("approve"/);
+  // the checks and the model are in the dialog too, since the header is the only place with the buttons (owner, 21 Dec 2026)
+  assert.match(review, /disabled=\{busy \|\| Boolean\(approveBlock\) \|\| !validCode\(code\)\} onClick=\{\(\) => decide\("approve"/);
   // a refused or stale code asks for a new one; the code is checked before anything is sent
   assert.match(review, /needsFreshCode\(e\)\) \{ setCode\(""\); setProblem\("For this decision, enter a new code/);
   assert.match(api, /await verifyMfaCode\(code\)[^\n]*\n\s*return call\("zella_admin_signup_decide"/);

@@ -174,11 +174,11 @@ export function SignupPage({ id, tab, onOpenBusiness }) {
     ...(draft ? [{ key: "contact", label: "Show contact details", detail: "Shown only when you ask, and logged", run: showContact }] : []),
     ...(draft?.can_edit ? [{ key: "delete", label: "Delete draft", detail: "Needs a reason; a card hold is released first", danger: true, run: () => { setRemoveError(""); setRemoving(true); } }] : []),
   ];
-  const actions = review && d.canDecide ? <DecisionButtons data={review} d={d} onShowCard={() => { select("overview"); setTimeout(() => side.current?.scrollIntoView({ block: "start" }), 0); }} />
+  const actions = review && d.canDecide ? <DecisionButtons data={review} d={d} />
     : draft?.can_edit ? <Button className={TAP} disabled={busy} onClick={finishLink}><Icon name="send" size="sm" />Send finish link</Button> : null;
   const stepsProps = { draft, openKey, setOpenKey, onSave: save, busy };
   const stepsOf = (t) => stepsForTab(t, steps);
-  const sideCard = review ? <ReviewSide data={review} d={d} cardRef={side} /> : draft ? <div ref={side}><BeforeSubmit steps={steps} sent={draft.finish_link_sent_at ? usTime(draft.finish_link_sent_at, zone) : ""} /></div> : null;
+  const sideCard = review ? <ReviewSide data={review} cardRef={side} /> : draft ? <div ref={side}><BeforeSubmit steps={steps} sent={draft.finish_link_sent_at ? usTime(draft.finish_link_sent_at, zone) : ""} /></div> : null;
   const editNote = draft?.can_edit ? "Staff edits use the same rules as the business and are logged with your name." : "Read only: the team edits a signup only while the business is still signing up.";
 
   let body;
