@@ -557,6 +557,13 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/voice-sample/index.ts"
 
+# The Zella Voice assistant in the Help chat (D-341, ARCHITECTURE §10.22). Checks the caller's sign-in itself; the key
+# is the function secret ANTHROPIC_API_KEY and the model is the setting support_chat_ai_model.
+[functions.support-assistant]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/support-assistant/index.ts"
+
 # Sends team invitation emails from the business app. Checks the caller's sign-in itself.
 [functions.staff-invite]
 enabled = true
