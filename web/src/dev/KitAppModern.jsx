@@ -498,8 +498,17 @@ function TestCall({ t, os }) {
   );
 }
 
-function Toggle({ t, on }) {
-  return <span role="switch" aria-checked={on} style={{ flex: "0 0 52px", height: 32, borderRadius: 99, padding: 3, background: on ? t.grad : t.track, display: "flex", justifyContent: on ? "flex-end" : "flex-start" }}><span style={{ width: 26, height: 26, borderRadius: 99, background: "var(--zella-card)", boxShadow: "0 2px 6px rgba(11,15,26,0.25)" }} /></span>;
+// a real switch: a button with role switch, its own name, and Space or Enter toggles it (CodeAnt #913)
+function Toggle({ t, on: start, label }) {
+  const [on, setOn] = useState(Boolean(start));
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => setOn((v) => !v)}
+      style={{ flex: "0 0 52px", minHeight: 44, height: 44, border: 0, background: "transparent", padding: 0, display: "flex", alignItems: "center", cursor: "pointer" }}>
+      <span aria-hidden="true" style={{ width: 52, height: 32, borderRadius: 99, padding: 3, background: on ? t.grad : t.track, display: "flex", justifyContent: on ? "flex-end" : "flex-start" }}>
+        <span style={{ width: 26, height: 26, borderRadius: 99, background: "var(--zella-card)", boxShadow: "0 2px 6px rgba(11,15,26,0.25)" }} />
+      </span>
+    </button>
+  );
 }
 
 // celebration after approval: a badge, then "Finish setting up" toggles and Continue (Structured, Subscribing)
@@ -519,7 +528,7 @@ function Approved({ t, os }) {
           <div key={a} style={{ ...glass(t, { borderRadius: 24 }), padding: 14, display: "flex", alignItems: "center", gap: 12 }}>
             <span style={{ width: 44, height: 44, borderRadius: 14, background: t.tonal, display: "grid", placeItems: "center" }}><Icon name={icon} /></span>
             <span style={{ flex: 1 }}><b>{a}</b>{plan ? <span style={{ marginLeft: 6, fontSize: 11, color: t.mute }}>Two way on {plan}</span> : null}<div style={{ color: t.mute, fontSize: 13 }}>{b}</div></span>
-            <Toggle t={t} on={on} />
+            <Toggle t={t} on={on} label={a} />
           </div>
         ))}
       </div>
