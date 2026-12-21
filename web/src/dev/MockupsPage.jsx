@@ -14,6 +14,10 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
+//   /dev/mockups/mod-*, mod-android-*, mod-dark-*  the app's sign-up, modern interface in the Zella Voice colours
+//   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
+//   /dev/mockups/sua-1-account, sua-3-business, sua-5-plan, sua-7-payment  the website's sign-up at desktop width
+//   /dev/mockups/admin-signup*   the admin's New signups list, the approval review and Ask for changes
 //   /dev/mockups/support-built   the built Support page, for screenshots beside the mock-up
 //   /dev/mockups/ops-built[-golive|-automations|-failed|-integrations]  the built Operations page, for screenshots
 import { useState } from "react";
@@ -41,6 +45,11 @@ import { KitTextInbox } from "./KitTextInbox.jsx";
 import { CrmFrame } from "./CrmFrame.jsx";
 import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
+import { SuAlmostReady, SuTwoStep, SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
+import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
+import { AppNotes, AppRoute } from "./KitAppSignup.jsx";
+import { AuthAdmin, AuthAdminCode, AuthCode, AuthForgot, AuthInvite, AuthPassword, AuthReset, AuthSignIn } from "./KitAuthScreens.jsx";
+import { ModernRoute } from "./KitAppModern.jsx";
 import { KitSettingsAccount, KitSettingsData, KitSettingsLegal, KitSettingsPlatform, KitSettingsRules, KitSettingsSystem } from "./KitSettings.jsx";
 import SecurityAbuse from "../SecurityAbuse.jsx";
 import AuditLogs from "../AuditLogs.jsx";
@@ -380,6 +389,36 @@ function Settings() {
 // The built Industries pages in the admin shell, for screenshots next to the mock-up: ?i=<slug>&t=<tab>
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
+// self sign-up: the customer's screens are full pages (no admin shell)
+// the website's sign-up at desktop width (the owner's UI Kit, D-325); the app's screens are app-ios-* and app-android-*
+const SIGNUP = {
+  "su-00-welcome": SuDemo,
+  "su-01-account": SuAccount, "su-02-account-code": () => <SuAccount code />,
+  "su-03-consent": SuConsent,
+  "su-04-business": SuBusiness, "su-04-business-save-failed": () => <SuBusiness saved="failed" />, "su-05-business-industries": () => <SuBusiness open />,
+  "su-06-teach-importing": () => <SuTeach state="importing" />, "su-07-teach": SuTeach, "su-08-teach-failed": () => <SuTeach state="failed" />,
+  "su-09-receptionist": SuReceptionist,
+  "su-09-receptionist-spanish": () => <SuReceptionist lang="en+es" />,
+  // every sign-in and sign-up screen on the one split layout (owner, 21 Dec 2026)
+  "auth-signin": AuthSignIn, "auth-code": AuthCode, "auth-password": AuthPassword, "auth-forgot": AuthForgot, "auth-reset": AuthReset,
+  "auth-signup": SuAccount, "auth-admin": AuthAdmin, "auth-admin-code": AuthAdminCode, "auth-invite": AuthInvite,
+  "auth-demo-mid": () => <AuthSignIn frame={3} />, "auth-demo-booked": () => <AuthSignIn frame={6} />,
+  "su-10-plan": SuPlan, "su-11-plan-yearly": () => <SuPlan initialYearly />,
+  "su-12-review": SuReview, "su-12-review-busy": () => <SuReview busy />,
+  "su-13-payment": SuPayment, "su-14-payment-declined": () => <SuPayment declined />, "su-14-payment-paid": () => <SuPayment paid />,
+  "su-15-checklist": SuChecklist, "su-16-checklist-id": () => <SuChecklist stage="id" />,
+  "su-17-phone-new": SuPhone, "su-18-phone-keep": () => <SuPhone pick="keep" />,
+  "su-19-notifications": SuNotifications,
+  "su-20-test-call": () => <SuChecklist stage="call" />, "su-21-checklist-ready": () => <SuChecklist stage="ready" />,
+  "su-22-waiting": SuWaiting, "su-23-waiting-after-hours": () => <SuWaiting afterHours />,
+  "su-24-changes": SuChanges, "su-25-declined": SuDeclined,
+  "su-26-welcome": SuWelcome,
+  "su-25b-almost-ready": SuAlmostReady, "su-25c-two-step": SuTwoStep,
+  "su-notes": SuNotes,
+  // the earlier keys, kept so old links still open
+  "sua-1-account": SuAccount, "sua-3-business": SuBusiness, "sua-5-plan": SuPlan, "sua-7-payment": SuPayment,
+};
+
 // The built Security and abuse and Audit logs pages in the admin shell, for screenshots with faked server answers:
 // ?perms=view shows an admin who may only view.
 const builtPerms = () => (new URLSearchParams(window.location.search).get("perms") === "view" ? ["security.view", "audit.view"] : ["security.view", "security.manage", "platform.configure", "audit.view"]);
@@ -387,6 +426,15 @@ const SecurityBuilt = () => <SecurityAbuse permissions={builtPerms()} onOpenBusi
 const AuditBuilt = () => <AuditLogs onOpenBusiness={() => {}} />;
 
 const PAGES = {
+  "admin-signups": { crumbs: ["Platform", "Businesses", "New signups"], body: AdminSignups, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-review": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: AdminSignupReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-decline": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview decline />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-approve": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview approve />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-provision-working": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview provision="working" />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-provision-waiting": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview provision="waiting" />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-provision-failed": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview provision="failed" />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-review-model": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview modelOpen />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-signup-changes": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview changes />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   // the built admin Settings (owner, 20 Dec 2026), each section with the server's answers faked for screenshots
   ...Object.fromEntries(["platform", "rules", "data", "legal", "system", "account"].map((k) => [`set-built-${k}`,
     { crumbs: ["Platform", "Settings"], body: () => <SettingsPage section={k === "platform" ? undefined : k} onSignOut={() => {}} />, nav: menuToday, current: "Settings", footer: <StatusFooter /> }])),
@@ -481,6 +529,10 @@ const PAGES = {
 
 export default function MockupsPage() {
   const key = window.location.pathname.split("/")[3] || "overview";
+  if (key.startsWith("app-")) return <AppRoute routeKey={key} />;
+  if (key.startsWith("mod-")) return <ModernRoute routeKey={key} />;
+  if (key === "sua-notes") return <AppNotes />;
+  if (SIGNUP[key]) { const Screen = SIGNUP[key]; return <Screen />; }
   if (key === "payment-stop") return <PaymentStopPreview />;   // the CRM's own frame, not the admin shell
   if (key === "renew-built") return <RenewPlanPreview />;   // the built Renew plan page, in the CRM's own frame
   if (key === "paynow-built") return <PayNowPreview />;   // Pay now for an open bill, with the stand in billing API
