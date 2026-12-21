@@ -289,7 +289,7 @@ test("Finish shows why it is disabled, beside it", () => {
   assert.match(wiz, /local=\{blockers\} onFinish=\{finish\} finishing=\{saving\}/);
   const review = src("wizard/ReviewStep.jsx");
   assert.match(review, /<ul id="wiz-finish-why"/);
-  assert.match(review, /disabled=\{finishing \|\| blocked\} aria-describedby=\{blocked \? "wiz-finish-why" : undefined\}/);
+  assert.match(review, /disabled=\{finishing \|\| blocked \|\| checking\} aria-describedby=\{blocked \? "wiz-finish-why" : undefined\}/);
 });
 
 test("Review reads the same agreed rows as the rail, and not yet is grey", () => {

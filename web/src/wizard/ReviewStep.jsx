@@ -78,6 +78,8 @@ export function ReviewStep({ businessId, setup, industries, goTo, steps = [], co
   // a failed read or an answer of another shape: the server would refuse Finish, so Try again is offered (CodeAnt, #856)
   const checkFailed = items.some((i) => i.text === CHECK_FAILED);
   const blocked = items.length > 0;
+  // Finish waits while the database's list is being read, so it is never pressed before what blocks it is known (CodeAnt on #856)
+  const checking = check === "loading";
   const owner = setup.owner?.name?.trim() || "the owner";
 
   return (
@@ -139,8 +141,8 @@ export function ReviewStep({ businessId, setup, industries, goTo, steps = [], co
         </CardContent>
         {onFinish && (
           <CardFooter>
-            <Button type="button" className="tw:w-full tw:sm:w-auto" onClick={onFinish} disabled={finishing || blocked} aria-describedby={blocked ? "wiz-finish-why" : undefined}>
-              {finishing ? "Finishing…" : finishLabel}
+            <Button type="button" className="tw:w-full tw:sm:w-auto" onClick={onFinish} disabled={finishing || blocked || checking} aria-describedby={blocked ? "wiz-finish-why" : undefined}>
+              {checking ? "Checking what's left…" : finishing ? "Finishing…" : finishLabel}
             </Button>
           </CardFooter>
         )}

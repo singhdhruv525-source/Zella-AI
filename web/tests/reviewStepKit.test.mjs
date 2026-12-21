@@ -72,3 +72,12 @@ test("Open and Edit go to the step's place among the steps shown, or show no but
   const wizard = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
   assert.match(wizard, /<ReviewStep [^>]*steps=\{STEPS\}/);
 });
+
+// CodeAnt on #856 (ReviewStep.jsx:142): Finish waits while the database's list is still being read, so it can't be
+// pressed before anything that blocks it is known
+test("Finish is off while the finish check is loading", () => {
+  const s = readFileSync(new URL("../src/wizard/ReviewStep.jsx", import.meta.url), "utf8");
+  assert.match(s, /const checking = check === "loading";/);
+  assert.match(s, /disabled=\{finishing \|\| blocked \|\| checking\}/);
+  assert.match(s, /\{checking \? "Checking what's left…" : finishing \? "Finishing…" : finishLabel\}/);
+});
