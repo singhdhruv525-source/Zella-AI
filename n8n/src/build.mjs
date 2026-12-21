@@ -1196,6 +1196,51 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
 });
 writeFileSync(join(out, 'zella-review-replies.json'), JSON.stringify(reviewReplies, null, 2) + '\n');
 
+// ------------------------------------------------------------------ AI Text Replies (two way AI texting, D-313, D-314)
+// Woken by the database the moment a customer's text is queued (zella_kick_ai_text_replies, sql/zella_ai_texting.sql),
+// with a once a minute safety net; its own queue, apart from reminders. It claims up to 10 texts, asks the AI once,
+// calls at most one booking tool through the database (bound to the text's business and number), asks once more with
+// the result, and reports. The database decides everything and sends the text through the same path as a typed reply;
+// while ai_texting_live or sms_live is off the claim records a dry run and nothing is texted. The two AI boxes ship
+// with no credential (add the Anthropic key by hand, header x-api-key), as the review replies.
+const askAI = (name, pos) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
+  method: 'POST', url: 'https://api.anthropic.com/v1/messages', authentication: 'none',
+  sendHeaders: true, headerParameters: { parameters: [{ name: 'anthropic-version', value: '2023-06-01' }] },
+  sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.request) }}',
+  options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+});
+const aiTextReplies = wf('Zella Voice - AI Text Replies', [
+  runTrigger('ai-text-replies'),
+  // one text per run: its 4 minute lease covers the AI (60 s), a tool (30 s) and the AI again (60 s); the database
+  // starts one run per waiting text (zella_dispatch_ai_text_replies, CodeAnt on #851)
+  rpcNode('Claim texts', [240, 200], 'zella_ai_text_claim', '={{ JSON.stringify({ p_limit: 1 }) }}'),
+  codeAll('Split texts', [480, 200], 'ai-text-split.js'),
+  code('Plan reply', [720, 200], 'ai-text-plan.js'),
+  ifBool('Has request', [960, 200], '={{ !!$json.request }}'),
+  askAI('Ask AI', [1200, 100]),
+  code('Read answer', [1440, 100], 'ai-text-read.js'),
+  ifBool('Needs tool', [1680, 100], '={{ !!$json.toolCall }}'),
+  rpcNode('Use tool', [1920, 0], 'zella_ai_text_tool', '={{ JSON.stringify($json.toolCall) }}', { full: true }),
+  code('Plan final', [2160, 0], 'ai-text-followup.js'),
+  askAI('Ask AI again', [2400, 0]),
+  code('Read final', [2640, 0], 'ai-text-read.js', { FINAL: 'true' }),
+  rpcNode('Report', [2880, 200], 'zella_ai_text_report', '={{ JSON.stringify($json.report) }}', { full: true }),
+], {
+  'Run now': { main: [[link('Claim texts')]] },
+  'Claim texts': { main: [[link('Split texts')]] },
+  'Split texts': { main: [[link('Plan reply')]] },
+  'Plan reply': { main: [[link('Has request')]] },
+  'Has request': { main: [[link('Ask AI')], [link('Report')]] },
+  'Ask AI': { main: [[link('Read answer')]] },
+  'Read answer': { main: [[link('Needs tool')]] },
+  'Needs tool': { main: [[link('Use tool')], [link('Report')]] },
+  'Use tool': { main: [[link('Plan final')]] },
+  'Plan final': { main: [[link('Ask AI again')]] },
+  'Ask AI again': { main: [[link('Read final')]] },
+  'Read final': { main: [[link('Report')]] },
+}, NO_SAVED_RUNS);
+writeFileSync(join(out, 'zella-ai-text-replies.json'), JSON.stringify(aiTextReplies, null, 2) + '\n');
+
 writeFileSync(join(out, 'zella-sms-sender.json'), JSON.stringify(smsSender, null, 2) + '\n');
 writeFileSync(join(out, 'zella-email-sender.json'), JSON.stringify(emailSender, null, 2) + '\n');
 writeFileSync(join(out, 'zella-owner-emails.json'), JSON.stringify(ownerEmails, null, 2) + '\n');

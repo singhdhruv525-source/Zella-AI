@@ -407,7 +407,9 @@ select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', 'se
                                         and p.prosrc ~ 'zella_contact_hash_key|decrypted_secrets')
                      and (select array_agg(p.proname::text order by p.proname) from pg_proc p
                            where (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
-                             and p.prosrc ~ 'zella_sms_stop_line_key|zella_sms_stop_line_days') = array['zella_inbox_reply']
+                             -- zella_ai_texting moved the day's writing into zella_sms_queue_reply (server only), which
+                             -- zella_inbox_reply calls: a member reaches it only through zella_inbox_reply, as before
+                             and p.prosrc ~ 'zella_sms_stop_line_key|zella_sms_stop_line_days|zella_sms_queue_reply') = array['zella_inbox_reply']
                      and pg_get_function_result('public.zella_inbox_reply(uuid,text,text)'::regprocedure) = 'text'
                      and pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', 'select set_config(''zz.reply'', public.zella_inbox_reply(''05700000-0000-0000-0000-0000000000d1'', ''Answer check.''), true)') = 'ok'
                      and current_setting('zz.reply') = 'queued',

@@ -58,7 +58,7 @@ function Banner({ tone = "neutral", icon, title, children, action = null, role =
   return (
     <Alert role={role} variant={tone === "bad" ? "destructive" : "default"} className={TONE[tone] ?? ""}>
       <Icon name={icon} />
-      <AlertTitle>{title}</AlertTitle>
+      <AlertTitle className="tw:line-clamp-none">{title}</AlertTitle>
       {(children || action) && <AlertDescription>{children && <p className="tw:m-0">{children}</p>}{action && <div className="tw:mt-2">{action}</div>}</AlertDescription>}
     </Alert>
   );

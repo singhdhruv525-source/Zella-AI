@@ -14,16 +14,15 @@ import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
 import IndustriesPage from "./admin/industries/IndustriesPage";
 import UsersAccess from "./UsersAccess";
-import IntegrationsPage from "./IntegrationsPage";
 import SupportTickets from "./SupportTickets";
 import PlansPage from "./PlansPage";
-import PlatformOperations from "./PlatformOperations";
+import OperationsPage from "./admin/opsKit/OperationsPage.jsx";
+import { opsLegacyTarget } from "./admin/opsKit/opsWords.js";
 import SettingsPage from "./SettingsPage";
 import AiPhonePage from "./admin/aiphone/AiPhonePage";
 import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
 import ProvidersPage from "./admin/ProvidersPage";
-import AutomationsPage from "./admin/AutomationsPage";
 import ModulesKit from "./admin/industries/ModulesKit";
 import OffersPage from "./OffersPage";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
@@ -69,9 +68,12 @@ const NAVIGATION = [
   { label: "Messaging", icon: "forum", path: "/messaging", tabs: true, group: "AI & communications", perm: "businesses.view" },
   // Providers (owner, 14 Dec 2026: its own sidebar item, not under Settings): /providers and /providers/<service>
   { label: "Providers", icon: "hub", path: "/providers", tabs: true, group: "AI & communications", perm: "businesses.view" },
+  // Operations (owner, 20 Dec 2026): one page with four tabs, /operations[/go-live|automations[/<view>]|integrations].
+  // Automations and Integrations stay as names so links to them land on their tab; /automations/* and /integrations
+  // redirect (opsLegacyTarget).
   { label: "Platform operations", icon: "monitor_heart", path: "/operations", group: "Operations", perm: "businesses.view" },
-  { label: "Automations", icon: "bolt", path: "/automations", tabs: true, group: "Operations", perm: "businesses.view" },
-  { label: "Integrations", icon: "hub", path: "/integrations", group: "Operations", perm: "businesses.view" },
+  { label: "Automations", icon: "bolt", path: "/operations/automations", group: "Operations", perm: "businesses.view" },
+  { label: "Integrations", icon: "hub", path: "/operations/integrations", group: "Operations", perm: "businesses.view" },
   { label: "Support", icon: "support_agent", path: "/support", group: "Operations", perm: "support.manage" },
   { label: "Security & abuse", icon: "gpp_maybe", path: "/security-abuse", group: "Operations", perm: "security.view" },
   { label: "Users & access", icon: "group", path: "/users", group: "Administration", perm: "security.view" },
@@ -117,6 +119,8 @@ function readRoute(path) {
   } else if (item.label === "AI and phone" && second && (!third || UUID_RE.test(third)) && !fourth) {
     route.sub = second;
     route.itemId = third ?? null;
+  } else if (item.label === "Platform operations" && second && !fourth && (!third || second === "automations")) {
+    route.sub = second;   // the tab; OperationsPage reads the tab and the Automations view from the address
   } else if (item.tabs && second && !third) {
     route.sub = second;
   } else if (second) {
@@ -139,6 +143,8 @@ export default function OwnerDashboard({ onSignOut }) {
   const { activePage, wizard, detailId, detailTab, detailSub, detailSubAction, section, sub, itemId } = readRoute(path);
   // the old AI receptionists and Voice and numbers addresses open the AI and phone view that has them now (AP1)
   useEffect(() => { const to = legacyTarget(path) ?? movedTabPath(path); if (to) navigate(to + window.location.search, { replace: true, force: true }); }, [path]);
+  // the old Automations and Integrations pages, and /operations?view=go-live, open their tab of Operations
+  useEffect(() => { const to = opsLegacyTarget(path, window.location.search); if (to) navigate(to, { replace: true, force: true }); }, [path]);
   const setActivePage = (label) => navigate(pathFor(label));
   const setDetailId = (id) => navigate(id ? `/businesses/${id}` : "/businesses");
   const setWizard = (next) => navigate(next
@@ -392,7 +398,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onSetup={(id) => setWizard({ businessId: id })}
       />
     ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
-      : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
+      : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
         : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
@@ -620,8 +626,6 @@ export default function OwnerDashboard({ onSignOut }) {
             <ModulesKit />
           ) : activePage === "Users & access" ? (
             <UsersAccess />
-          ) : activePage === "Integrations" ? (
-            <IntegrationsPage onOpenBusiness={setDetailId} />
           ) : activePage === "Support" ? (
             <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} />
           ) : activePage === "Plans & subscriptions" ? (
@@ -629,15 +633,13 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Offers & promotions" ? (
             <OffersPage onOpenBusiness={setDetailId} />
           ) : activePage === "Platform operations" ? (
-            <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
+            <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
           ) : activePage === "AI and phone" ? (
             <AiPhonePage me={me} sub={sub} itemId={itemId} onOpenBusiness={setDetailId} />
           ) : activePage === "Messaging" ? (
             <MessagingPage me={me} sub={sub} onOpenBusiness={setDetailId} />
           ) : activePage === "Providers" ? (
             <ProvidersPage sub={sub} me={me} />
-          ) : activePage === "Automations" ? (
-            <AutomationsPage me={me} sub={sub} onOpenBusiness={setDetailId} />
           ) : activePage === "Settings" ? (
             <SettingsPage onNavigate={goTo} section={section} sub={sub} onSignOut={signOut}
               onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
