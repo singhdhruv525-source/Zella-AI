@@ -12,7 +12,7 @@ import { Icon } from "@/Icon";
 import { supabase } from "../supabase";
 import {
   CHIPS, FAILURE_EVENT, HINT, POLL_CLOSED_MS, POLL_OPEN_MS, SAFETY, actionButtons, askAssistant, chatClose, chatError, chatEscalate,
-  chatMine, chatOpen, chatRate, chatSend, createFailureCounter, headerLine, mergeMessages, messageTime, unreadCount,
+  chatMine, chatOpen, chatRate, chatSend, createFailureCounter, headerLine, isPhoneWidth, mergeMessages, messageTime, trapFocus, unreadCount,
 } from "./helpChat";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
@@ -108,6 +108,24 @@ export default function HelpChat({ step, go }) {
   const [rated, setRated] = useState(null);
   const [chips, setChips] = useState(CHIPS);   // the quick questions; the admin dashboard sets them (D-346)
   const box = useRef(null);
+  // the window is a dialog (CodeAnt on #930): focus moves into it on open and back to the round button on close,
+  // Escape closes it, and on a phone (full screen, modal) Tab stays inside it
+  const dialogRef = useRef(null), bubbleRef = useRef(null), wasOpen = useRef(false);
+  const phone = open && isPhoneWidth();   // read when the window renders: full screen and modal below 640px
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      const el = dialogRef.current;
+      (el?.querySelector?.('input:not([disabled])') ?? el)?.focus?.({ preventScroll: true });
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      bubbleRef.current?.focus?.({ preventScroll: true });
+    }
+  }, [open]);
+  const onDialogKey = (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); setOpen(false); return; }
+    if (phone) trapFocus(e, dialogRef.current);
+  };
   const stepRef = useRef(step);
   useEffect(() => { stepRef.current = step; }, [step]);
   const counter = useRef(createFailureCounter());
@@ -234,7 +252,7 @@ export default function HelpChat({ step, go }) {
   return (
     <div className="zv">
       {open ? (
-        <section aria-label="Zella Voice Help" className="tw:fixed tw:inset-0 tw:z-40 tw:flex tw:flex-col tw:bg-card tw:text-foreground tw:sm:inset-auto tw:sm:bottom-24 tw:sm:right-6 tw:sm:h-[640px] tw:sm:max-h-[calc(100vh-8rem)] tw:sm:w-[400px] tw:sm:rounded-[var(--zella-radius-lg)] tw:sm:border tw:sm:border-border tw:sm:shadow-[var(--zella-shadow-pop)]">
+        <section ref={dialogRef} role="dialog" aria-modal={phone ? "true" : "false"} aria-label="Zella Voice Help" tabIndex={-1} onKeyDown={onDialogKey} className="tw:outline-none tw:fixed tw:inset-0 tw:z-40 tw:flex tw:flex-col tw:bg-card tw:text-foreground tw:sm:inset-auto tw:sm:bottom-24 tw:sm:right-6 tw:sm:h-[640px] tw:sm:max-h-[calc(100vh-8rem)] tw:sm:w-[400px] tw:sm:rounded-[var(--zella-radius-lg)] tw:sm:border tw:sm:border-border tw:sm:shadow-[var(--zella-shadow-pop)]">
           <header className="tw:flex tw:items-center tw:justify-between tw:gap-2 tw:border-b tw:border-border tw:p-3">
             <div className="tw:grid">
               <span className="tw:font-semibold">Zella Voice Help</span>
@@ -286,7 +304,7 @@ export default function HelpChat({ step, go }) {
           <button type="button" aria-label="Hide this tip" className="tw:ml-2 tw:font-semibold tw:underline" onClick={() => setHint(false)}>OK</button>
         </div>
       ) : null}
-      <Button aria-label={open ? "Close Zella Voice Help" : unread ? `Open Zella Voice Help, ${unread} new ${unread === 1 ? "message" : "messages"}` : "Open Zella Voice Help"}
+      <Button ref={bubbleRef} aria-expanded={open} aria-haspopup="dialog" aria-label={open ? "Close Zella Voice Help" : unread ? `Open Zella Voice Help, ${unread} new ${unread === 1 ? "message" : "messages"}` : "Open Zella Voice Help"}
         onClick={() => (open ? setOpen(false) : openWindow())}
         className={`tw:fixed tw:bottom-24 tw:right-4 tw:z-30 tw:size-14 tw:rounded-full tw:p-0 tw:shadow-[var(--zella-shadow-pop)] tw:lg:bottom-6 tw:lg:right-6 ${open ? "tw:max-sm:hidden" : ""} tw:grid tw:place-items-center`}>
         <Icon name={open ? "close" : "chat"} />

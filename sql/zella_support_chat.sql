@@ -50,7 +50,7 @@ declare d text; f record;
   owned constant jsonb := '{
     "public.zella_support_chat_live()": "b0482f29dc984e3f5176158c597b91bf",
     "public.zella_support_luhn(text)": "8d7319404c16be0a93d9dc7d86405808",
-    "public.zella_support_mask_cards(text)": "1c22837053acbd1c5eb9801a310cfb15",
+    "public.zella_support_mask_cards(text)": "1f7f152f7ea28189c6f1ea85e7e0476f",
     "public.zella_support_chat_rules(text,boolean,jsonb)": "e96a462430aa30b32a520f188221f843",
     "public.zella_support_reason_words(text)": "d6f6b03db799a159a72d8f09561e7902",
     "public.zella_support_chat_bind(uuid)": "64e97ee411254cb089a763a27a5881d7",
@@ -288,20 +288,45 @@ begin
   return s % 10 = 0;
 end $$;
 
--- card numbers (13 to 19 digits, spaces or dashes between them allowed, passing the Luhn check) become
--- "[card number hidden]" before anything is stored or sent to the assistant (NN-9). { text, masked }
+-- card numbers (NN-9; CodeAnt on #930; only real card numbers, owner D-347): a run of digits may have one space, dash
+-- or dot between digits. A run is hidden whole as "[card number hidden]" (nothing of it is kept) and counts as a card
+-- shared when: 13 to 19 digits and the whole run passes the Luhn check, or a 15 or 16 digit stretch inside it starting
+-- with 3, 4, 5 or 6 does (a card glued to a few more digits); 20 or more digits and a 13 to 19 digit stretch inside it
+-- starting with 3, 4, 5 or 6 passes (a card with digits after it). Anything else stays: order numbers that fail the
+-- check, phone numbers, shorter numbers. The text is rebuilt left to right, one run at a time, so a run repeated inside
+-- a longer one can't leave part of it. The same rule as support-assistant/logic.ts. { text, masked }
 create or replace function public.zella_support_mask_cards(p text) returns jsonb
 language plpgsql immutable set search_path = '' as $$
-declare v_out text := coalesce(p, ''); m text; v_digits text; v_found boolean := false;
+declare v_rest text := coalesce(p, ''); v_out text := ''; m text; d text; v_at integer; n integer; i integer; w integer;
+  v_card boolean; v_found boolean := false;
 begin
-  for m in select (regexp_matches(coalesce(p, ''), '[0-9](?:[ -]?[0-9]){12,22}', 'g'))[1] loop
-    v_digits := regexp_replace(m, '[^0-9]', '', 'g');
-    if length(v_digits) between 13 and 19 and public.zella_support_luhn(v_digits) then
-      v_out := replace(v_out, m, '[card number hidden]');
-      v_found := true;
+  loop
+    m := (regexp_match(v_rest, '[0-9](?:[ .-]?[0-9])*'))[1];
+    exit when m is null;
+    v_at := strpos(v_rest, m);
+    d := regexp_replace(m, '[^0-9]', '', 'g'); n := length(d);
+    v_card := false;
+    if n between 13 and 19 then
+      v_card := public.zella_support_luhn(d);
+      foreach w in array array[15, 16] loop
+        exit when v_card;
+        for i in 1 .. n - w + 1 loop
+          if substr(d, i, 1) in ('3', '4', '5', '6') and public.zella_support_luhn(substr(d, i, w)) then v_card := true; exit; end if;
+        end loop;
+      end loop;
+    elsif n >= 20 then
+      for w in 13 .. 19 loop
+        exit when v_card;
+        for i in 1 .. n - w + 1 loop
+          if substr(d, i, 1) in ('3', '4', '5', '6') and public.zella_support_luhn(substr(d, i, w)) then v_card := true; exit; end if;
+        end loop;
+      end loop;
     end if;
+    v_out := v_out || left(v_rest, v_at - 1) || case when v_card then '[card number hidden]' else m end;
+    v_rest := substr(v_rest, v_at + length(m));
+    v_found := v_found or v_card;
   end loop;
-  return jsonb_build_object('text', v_out, 'masked', v_found);
+  return jsonb_build_object('text', v_out || v_rest, 'masked', v_found);
 end $$;
 
 -- The rules that never wait for the assistant (D-341). Answers a reason, 'person', or null. p_on: the owner's toggles
@@ -1241,7 +1266,7 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_support_chat_live()": "b0482f29dc984e3f5176158c597b91bf",
     "public.zella_support_luhn(text)": "8d7319404c16be0a93d9dc7d86405808",
-    "public.zella_support_mask_cards(text)": "1c22837053acbd1c5eb9801a310cfb15",
+    "public.zella_support_mask_cards(text)": "1f7f152f7ea28189c6f1ea85e7e0476f",
     "public.zella_support_chat_rules(text,boolean,jsonb)": "e96a462430aa30b32a520f188221f843",
     "public.zella_support_reason_words(text)": "d6f6b03db799a159a72d8f09561e7902",
     "public.zella_support_chat_bind(uuid)": "64e97ee411254cb089a763a27a5881d7",

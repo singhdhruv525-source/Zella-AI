@@ -16,8 +16,38 @@ Deno.test("Luhn", () => {
 Deno.test("card numbers are hidden, other numbers stay", () => {
   assertEquals(maskCards("card 4242 4242 4242 4242 thanks"), { text: "card [card number hidden] thanks", masked: true });
   assertEquals(maskCards("card 4000-0566-5566-5556").masked, true);
+  // only real card numbers (owner, D-347): an order number that fails the Luhn check stays
   assertEquals(maskCards("order 1234 5678 9012 3456"), { text: "order 1234 5678 9012 3456", masked: false });
   assertEquals(maskCards("call 555 123 4567").masked, false);
+});
+
+// CodeAnt on #930 (critical) and D-347: a card glued to more digits is hidden; other long numbers stay
+const HIDDEN = "[card number hidden]";
+Deno.test("a card inside a longer run of digits is hidden", () => {
+  assertEquals(maskCards("4242 4242 4242 4242 9999"), { text: HIDDEN, masked: true });
+  assertEquals(maskCards("my card 4242 4242 4242 4242 9999 thanks"), { text: `my card ${HIDDEN} thanks`, masked: true });
+  assertEquals(maskCards("12 4242 4242 4242 4242"), { text: HIDDEN, masked: true });
+  assertEquals(maskCards("12 4242424242424242").text, HIDDEN);
+});
+Deno.test("separators, glued text, two cards, card lengths", () => {
+  assertEquals(maskCards("4242-4242-4242-4242").text, HIDDEN);
+  assertEquals(maskCards("4242.4242.4242.4242").text, HIDDEN);
+  assertEquals(maskCards("4242 4242-4242.4242").text, HIDDEN);
+  assertEquals(maskCards("card4242424242424242thanks").text, `card${HIDDEN}thanks`);
+  assertEquals(maskCards("first 4242 4242 4242 4242 then 4000-0566-5566-5556 ok"), { text: `first ${HIDDEN} then ${HIDDEN} ok`, masked: true });
+  assertEquals(maskCards("amex 3782 822463 10005").text, `amex ${HIDDEN}`);                      // 15 digits
+  assertEquals(maskCards("4222222222222"), { text: HIDDEN, masked: true });                       // 13 digits
+  assertEquals(maskCards("4567 8901 2345 6789 012"), { text: HIDDEN, masked: true });             // a valid 19 digit card
+  assertEquals(maskCards("6011 0009 9013 9424 123").text, HIDDEN);                                // a card with 3 digits after it
+});
+Deno.test("numbers that aren't cards stay", () => {
+  assertEquals(maskCards("order 1234567890123456"), { text: "order 1234567890123456", masked: false });   // fails Luhn
+  assertEquals(maskCards("tracking 9400 1000 0000 0000 0000 00").masked, false);                        // no card inside
+  assertEquals(maskCards("ref 1234 5678 9012"), { text: "ref 1234 5678 9012", masked: false });          // 12 digits
+  assertEquals(maskCards("call 555-123-4567 or +1 555 123 4567").masked, false);                        // phone numbers
+});
+Deno.test("nothing of a hidden number is kept", () => {
+  for (const t of ["4242 4242 4242 4242 9999", "4242-4242-4242-4242", "x4242424242424242y", "12 4242 4242 4242 4242"]) assertFalse(/\d{5,}|4242/.test(maskCards(t).text));
 });
 
 Deno.test("billing problems, card numbers and threats never wait for the model", () => {
@@ -25,6 +55,9 @@ Deno.test("billing problems, card numbers and threats never wait for the model",
   assertEquals(mustHandOver("I don't recognize this charge"), "critical_billing");
   assertEquals(mustHandOver("I want a refund"), "critical_billing");
   assertEquals(mustHandOver("my card is 4242424242424242"), "critical_security");
+  assertEquals(mustHandOver("4242 4242 4242 4242 9999"), "critical_security");
+  assertEquals(mustHandOver("my order is 1234 5678 9012 3456"), null);   // not a card (D-347)
+  assertEquals(mustHandOver("call me at 555 123 4567"), null);
   assertEquals(mustHandOver("I know where you live"), "critical_threat");
   assertEquals(mustHandOver("what does Ava do?"), null);
 });

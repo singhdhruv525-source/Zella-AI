@@ -534,7 +534,7 @@ export default function OwnerDashboard({ onSignOut }) {
               <kbd>⌘ K</kbd>
             </div>}
             {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
-            {can("support.manage") && <ChatWaitingToast onJoin={(id) => { setChatToOpen({ id, key: Date.now() }); goTo("Support"); }} />}
+            {can("support.manage") && <ChatWaitingToast onJoin={(id) => { setChatToOpen({ id, key: Date.now() }); goTo("Support"); }} onOpenList={() => { setChatToOpen({ list: true, key: Date.now() }); goTo("Support"); }} />}
             <button className="owner-icon-button" type="button" aria-label="Appearance and theme" title="Appearance and theme"
               onClick={() => navigate("/settings/account")}>
               <Icon name="palette" />

@@ -2903,7 +2903,7 @@ sequenceDiagram
 | Reason | Caught by |
 |---|---|
 | `critical_billing`: a double or unknown charge, a refund, a dispute | the database's rules on every message, and the function before the model |
-| `critical_security`: a card number sent, someone else in the account, a stolen password | the rules (a card number by its Luhn check) |
+| `critical_security`: a card number sent, someone else in the account, a stolen password | the rules (only real card numbers, D-347: a run of 13 to 19 digits that passes the Luhn check, or holds a 15 or 16 digit stretch starting with 3, 4, 5 or 6 that does; a run of 20 or more digits that holds a 13 to 19 digit stretch starting with 3, 4, 5 or 6 that passes; one space, dash or dot allowed between digits. Hidden whole before it is stored or sent to the assistant; order numbers that fail the check and phone numbers stay) |
 | `critical_upset`: cancelling, plainly angry | the rules, and the model |
 | `critical_service`: a live business's Ava or calls not working | the rules (live businesses only), and the model |
 | `critical_repeated_error`: the same sign-up request failing 3 times | the sign-up page (`zella_support_chat_escalate('repeated_error')`) |

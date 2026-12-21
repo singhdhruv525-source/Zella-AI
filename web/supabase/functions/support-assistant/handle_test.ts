@@ -58,6 +58,22 @@ Deno.test("a card number: never sent to the provider", run({ claim: { ...CLAIMED
   assert(!calls.some((c) => c.url === PROVIDER_URL));
   assertEquals(report(calls).p_outcome.reason, "critical_security");
 }));
+Deno.test("a card inside a longer run: never sent to the provider (CodeAnt on #930)", run({ claim: { ...CLAIMED, messages: [{ kind: "customer", body: "4242 4242 4242 4242 9999" }] } }, async (calls) => {
+  assert(!calls.some((c) => c.url === PROVIDER_URL));
+  assertEquals(report(calls).p_outcome.reason, "critical_security");
+}));
+Deno.test("an earlier card in the chat reaches the provider hidden", run({ claim: { ...CLAIMED, messages: [
+  { kind: "customer", body: "my card 4242 4242 4242 4242 9999" }, { kind: "assistant", body: "Please don't share card numbers." }, { kind: "customer", body: "What does Ava do?" }] } }, async (calls) => {
+  const sent = calls.find((c) => c.url === PROVIDER_URL);
+  assert(sent);
+  assert(!sent.body.includes("4242"));
+}));
+Deno.test("a card with digits before it reaches the provider hidden (D-347)", run({ claim: { ...CLAIMED, messages: [
+  { kind: "customer", body: "ref 12 4242 4242 4242 4242" }, { kind: "assistant", body: "Please don't share card numbers." }, { kind: "customer", body: "What does Ava do?" }] } }, async (calls) => {
+  const sent = calls.find((c) => c.url === PROVIDER_URL);
+  assert(sent);
+  assert(!sent.body.includes("4242"));
+}));
 Deno.test("no provider key: reported as failed, never a guess", run({ key: null }, async (calls) => {
   assert(!calls.some((c) => c.url === PROVIDER_URL));
   assertEquals(report(calls).p_outcome, { kind: "failed", why: "not_configured" });
