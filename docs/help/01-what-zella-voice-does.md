@@ -1,17 +1,16 @@
+<!-- slug: what-zella-voice-does; topic: product; audience: everyone; source: PRODUCT.md §1 to §3 -->
 # What Zella Voice does
 
 Zella Voice answers the phone for small businesses so no customer is missed. Ava, the AI receptionist, answers every
-call, day and night.
+call, day and night, and everything she does lands in the business's own CRM: every customer, call, message, booking
+and follow up in one place.
 
-- Ava answers questions from what the business taught her, and only that. If she doesn't know, she says so and takes a
-  message for the team.
-- She books, moves and cancels real appointments in the business's calendar, using its hours and staff.
-- She takes messages, logs what callers asked for, and creates callbacks and follow ups for the team.
-- She passes calls to a person only to numbers the business approved, and uses the on call rota after hours.
-- Emergencies are always handled: Ava follows the business's emergency steps and alerts the business at once.
-- She never asks for, reads back or records card or bank details.
-- Everything lands in the business's CRM: every customer, call, message, booking and follow up in one place.
-- Ava can answer in English or Spanish.
-- A business picks Ava's voice from the approved voices. Katie is the default.
+Zella Voice promises:
+- Every call is answered, day and night.
+- Ava only says what is true about the business, or honestly says "I'll have them call you".
+- The business's data is its own and nobody else's.
+- No spam, no wrong messages, no messages at 3 a.m.
+- The business stays in control: nothing important happens without its rules.
+- When something goes wrong, the business is told first.
 
-Zella Voice is available in the United States.
+Zella Voice works in the United States. Every plan includes Ava and the CRM.

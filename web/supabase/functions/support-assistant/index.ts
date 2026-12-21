@@ -3,7 +3,8 @@
 //             answer: true). The database finds their own chat; nothing here names a chat or a business.
 // Steps: who is asking (their sign-in), a rate limit per person, the claim (zella_support_assistant_claim: their last
 // messages, their own sign-up step and status, the model from support_chat_ai_model, a 60 second lease), the AI
-// provider's Messages API with the public help library only (library.ts, from docs/help), then the report
+// provider's Messages API with the published help articles that fit the question (the database's library, managed in
+// the admin dashboard; library.ts from docs/help only when none is published), then the report
 // (zella_support_assistant_report), which the database checks again (buttons, card numbers, the lease, a person who
 // joined meanwhile). Billing problems and card numbers are handed to the team before the model is asked (logic.ts).
 // The key is the function secret ANTHROPIC_API_KEY, never logged or returned; the model is never named here (AI-19).
@@ -12,7 +13,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { withCors } from "../_shared/cors.ts";
 import { checkLimits } from "../_shared/rate_limit.ts";
-import { mustHandOver, parseAnswer, systemPrompt, turns, type ChatMessage, type Context, type Outcome } from "./logic.ts";
+import { libraryArticles, mustHandOver, parseAnswer, pickArticles, systemPrompt, turns, type Article, type ChatMessage, type Context, type Outcome } from "./logic.ts";
 
 export const PERSON_LIMIT = { max: 30, seconds: 600 };
 const TIMEOUT_MS = 10_000, PROVIDER_TIMEOUT_MS = 25_000;   // BE-3
@@ -52,7 +53,7 @@ async function route(req: Request): Promise<Response> {
 
   const messages: ChatMessage[] = Array.isArray(claim.messages) ? claim.messages : [];
   const ctx: Context = claim.context && typeof claim.context === "object" ? claim.context : {};
-  const outcome = await answer(messages, ctx, String(claim.model ?? ""));
+  const outcome = await answer(messages, ctx, String(claim.model ?? ""), libraryArticles(claim.articles));
   const rep = await rpc("zella_support_assistant_report", { p_chat_id: claim.chat_id, p_token: claim.token, p_outcome: outcome });
   if (!rep.ok) return tryAgain();
   const done = await rep.json().catch(() => null);
@@ -60,7 +61,7 @@ async function route(req: Request): Promise<Response> {
 }
 
 // the latest question: handed over by the rules, else asked of the model
-export async function answer(messages: ChatMessage[], ctx: Context, model: string): Promise<Outcome> {
+export async function answer(messages: ChatMessage[], ctx: Context, model: string, library: Article[] = libraryArticles(null)): Promise<Outcome> {
   const last = [...messages].reverse().find((m) => m.kind === "customer");
   const rule = last ? mustHandOver(String(last.body ?? "")) : null;
   if (rule) return { kind: "handover", reason: rule };
@@ -73,7 +74,8 @@ export async function answer(messages: ChatMessage[], ctx: Context, model: strin
     res = await fetch(PROVIDER_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model, max_tokens: 600, system: systemPrompt(ctx), messages: conversation }),
+      // only the articles that fit this question (D-343); the person's own sign-up only (D-344)
+      body: JSON.stringify({ model, max_tokens: 600, system: systemPrompt(ctx, pickArticles(library, String(last?.body ?? ""), ctx.step)), messages: conversation }),
       signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });
   } catch {
