@@ -528,3 +528,15 @@ test("a co-author name wrapped over many lines is still refused", async () => {
   assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: Jane\n\nClaude-Session: x" }]).errors.length, 0);
   assert.equal(checkCoAuthors([{ ...base, message: "Fix\n\nCo-authored-by: Jane\nClaude-Session: x" }]).errors.length, 0);
 });
+
+// CodeAnt on #279 (21 Dec, round 7): the name written with spaces around its hyphen or as two words is found, and
+// claude.ai after ";" or "," inside another URL hides nothing
+test("spaced names are found; claude.ai after ; or , inside another URL is not masked", () => {
+  const g = "GP" + "T";
+  assert.deepEqual(words(`we used ${g} - 4o here`), [`${g} - 4o`]);
+  assert.deepEqual(words("we used Chat " + g + " here"), ["Chat " + g]);
+  assert.deepEqual(words("see example.com/?u=1;claude.ai/" + G4O), [G4O]);
+  assert.deepEqual(words("see example.com/?u=1,claude.ai/" + G4O), [G4O]);
+  // ordinary words stay clean
+  assert.deepEqual(words("the GPU - 5 cores; chat groups"), []);
+});

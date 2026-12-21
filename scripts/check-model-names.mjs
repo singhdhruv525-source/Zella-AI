@@ -21,7 +21,7 @@ export const MODEL_NAME_PATTERNS = [
   // GPT names and ids of any major version, with an optional minor version, "o" and suffixes such as "mini" or
   // "turbo", and the chat product's name (CodeAnt on #279: every version, not only four and five). Up to two hyphens or
   // spaces before the version, a line break among them, so a name split over two added lines is found (round 3)
-  { family: "GPT model", regex: /\b(?:chat(?:g)pt\b|gpt[-_\s]{0,2}\d+(?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*)/gi },
+  { family: "GPT model", regex: /\b(?:chat[\s_-]?gpt\b|gpt\s{0,2}[-_]?\s{0,2}\d+(?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*)/gi },
   // the reasoning series ("o" and a digit) written as a model: with a suffix such as mini, pro or preview, or after the
   // company's name. A bare "o" and a digit is left alone: it is also a diagram node or a variable name (CodeAnt on #279)
   // One space or line break (CRLF included) may sit on either side of the suffix's hyphen, so a name split over two added lines is
@@ -52,8 +52,9 @@ const FIX_COMMIT = "If the commit is not pushed yet, fix it with git commit --am
 // claude.ai and claude.com URLs are allowed: blank them out (keeping columns) before matching. Anchored on a host
 // boundary (nothing of a host name just before it), so a host that only ends in those letters, such as notclaude.com,
 // is not masked (CodeAnt round 3 on #279). Only a URL that starts the text or follows a space, an opening bracket or
-// quote, or a list mark is masked: one inside another URL (after "/", "=", "#" and so on) is not (CodeAnt on #279, 20 Dec).
-const CLAUDE_URL = /(?<=^|[\s(\[<{"'`,;|*])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*claude\.(?:ai|com)(?=$|[/:?#\s)>\]"'`])[^\s)>\]"'`]*/gi;
+// quote, or a list or table mark is masked: one inside another URL (after "/", "=", "#", ";", "," and so on) is not
+// (CodeAnt on #279, 20 and 21 Dec).
+const CLAUDE_URL = /(?<=^|[\s(\[<{"'`|*])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*claude\.(?:ai|com)(?=$|[/:?#\s)>\]"'`])[^\s)>\]"'`]*/gi;
 const IS_ID = /^[a-z0-9]+(?:[-._][a-z0-9]+)+$/;
 
 // Every model name in one piece of text: [{ word, column, family, isId }], in order.
