@@ -585,8 +585,11 @@ with a fake AI provider only; no real AI provider has been called (architecture 
   threat of harm calls the team at once, urgent.
 - **Controlled from the admin dashboard** (D-346): the articles (drafts, published by a Zella Voice owner, versions)
   and the behavior (greeting, quick questions, wait text, which issues are critical, limits, the model) live in the
-  database; the Help assistant page is mock-ups for the owner's approval. The "AI" label, the no-other-business rule and
-  the abuse and card number handling can't be switched off.
+  database, and the **Help assistant** page (Operations, beside Support; built 21 Dec 2026, not applied) edits them:
+  Knowledge (articles by topic, drafts, Publish and Archive by a Zella Voice owner, versions and Restore), Behavior (the
+  settings; the model from the approved list of the text workers' AI models) and Test (one question against the
+  published articles or with the drafts: the answer and the articles used; one real AI call, never a chat, audited).
+  The "AI" label, the no-other-business rule and the abuse and card number handling can't be switched off.
 - Needs from the owner before it goes on: applying the database file and its seed, the help library's words, the provider key
   (`ANTHROPIC_API_KEY`), the model setting (`support_chat_ai_model`), deploying `support-assistant`, then the switch.
   The CRM for live businesses gets the same icon later.
