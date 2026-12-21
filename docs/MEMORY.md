@@ -705,8 +705,8 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
   welcome and demo, account (Google, Apple or an emailed code, no password), consent, business, receptionist, plan,
   review, payment (never a trial, D-79), then the checklist (ID after payment, D-321; phone; notifications; one 2-minute
   test call, recommended), submit, and a Zella Voice owner's approval (D-320: the number is bought only then; a decline
-  refunds everything with the reason, D-323). The owner's answers on 21 Dec (D-332): the review "usually takes 5 to 10
-  minutes" with an instant alert to the owners; the test call is recommended; unpaid drafts get reminders on day 1 and
+  refunds everything with the reason, D-323). The owner's answers on 21 Dec (D-332): the review "usually takes about 10
+  minutes" (D-334; it was 5 to 10) with an instant alert to the owners; the test call is recommended; unpaid drafts get reminders on day 1 and
   day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding, moved in later. New switch
   `self_signup_live` (off). Read from production for it (21 Dec, read only): `zella_mfa_satisfied()` lets an owner with
   no authenticator factor through, so a passwordless owner isn't blocked by the data rules. Open: the wording outside

@@ -23,3 +23,10 @@
   leaked password protection off, 592 security definer functions callable by signed in users (by design here: each
   checks its caller), 7 callable by anon; nothing new from this file, which grants its applicant functions to
   authenticated only and the rest to the server.
+
+## Owner's answers later the same day (D-334)
+- Review: "usually takes about 10 minutes", at any hour.
+- Owners set up two-step sign-in (an authenticator code) after approval, before using the live business (step 6).
+- The owner says counsel approved the call-handling consent, Terms and Privacy texts; the stored texts must match the
+  approved wording before the switch goes on.
+- The sign-in code email wording is recorded in D-334 and the deploy steps.

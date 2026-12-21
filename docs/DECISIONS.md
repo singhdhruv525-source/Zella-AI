@@ -318,6 +318,7 @@ Not found (no record anywhere).
 | [D-328](#d-328) | 20 Dec 2026 | Decided | The Zella Voice app keeps the Zella Voice colours, tokens and Geist with a modern interface; answers D-58 | the app's screens |
 | [D-332](#d-332) | 21 Dec 2026 | Decided (architecture written, not built) | Self sign-up on the web: the complete architecture (ARCHITECTURE §10.21) and the owner's four answers: the review "usually takes 5 to 10 minutes" with an instant alert to the owners; the test call is recommended, not required; unpaid drafts get reminders on day 1 and day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding and moved in later (updates D-322) | ARCHITECTURE §10.21, REQ-LC-03, REQ-LC-10, `BIZ-9` |
 | [D-333](#d-333) | 21 Dec 2026 | Decided (mock-ups approved; database part built, not applied) | Self sign-up mock-ups approved after rounds 2 to 4 (Teach Ava step, the existing voice carousel, Stripe's Payment Element with Apple Pay and Google Pay and a brand-only card picture, one split sign-in design for everyone, smooth steps and warm wording, the industry as a dropdown); an email that already has an account is told so at once (the owner's explicit choice, knowing it shows which emails are customers) and then gets "Add another business" (staff of another business too, roles separate); duplicates of name, website, phone, address or email domain are flagged for the reviewer, never blocked or shown; many sign-ups at once must work (no global lock, constraints, load test) | ARCHITECTURE §10.21, `sql/zella_self_signup.sql`, `BIZ-8`, `BIZ-14`, `SEC-12`, `PRV-6` |
+| [D-334](#d-334) | 21 Dec 2026 | Decided (recorded, not built) | Self sign-up: review within 10 minutes at any hour; owners set up two-step sign-in (an authenticator code) before using a live business; the call-handling consent and legal texts approved with counsel (owner's statement); the sign-in code email wording |
 
 ## Each decision
 
@@ -2278,6 +2279,28 @@ step 1, the database, with the Supabase connection. What was decided along the w
    of sign-ups at once on the isolated copy, and the real plan's limits checked before the switch goes on.
 Built (part 1, not applied): `sql/zella_self_signup.sql` with its rollback, `tests/self_signup/run.sh` and
 `tests/self_signup/load.sh`. Recorded in ARCHITECTURE §10.21.
+
+### D-334
+
+**Self sign-up: review time, two-step sign-in, legal texts and the code email (owner, 21 Dec 2026).** The owner
+answered the four points left open by D-332 and D-333:
+1. **Review time:** "10 min". The waiting screen says "This usually takes about 10 minutes", at any hour; there is no
+   separate after-hours wording. New sign-ups alert the Zella Voice owners at once (in-app and email) so the promise
+   can be kept. Updates D-332's "5 to 10 minutes".
+2. **Two-step sign-in for owners:** yes. Every owner sets up an authenticator code (two-factor authentication) before
+   they use a live business: right after approval, the Welcome screen asks them to set it up before Open my CRM, and the
+   server refuses an owner's CRM session without it once the business is live (aal2). Sign-up itself stays password
+   free (D-324). Not built yet: part of step 6 (provisioning and Welcome).
+3. **Legal texts:** the owner says the call-handling consent text, the Terms and the Privacy Policy are approved with
+   counsel. Before `self_signup_live` goes on, the approved wording must be the text stored in `signup_calls_consent`
+   and published through `zella_legal_current`; if counsel changed the draft, the owner sends the final text.
+4. **The sign-in code email** (the owner asked for a recommendation; set in Supabase Auth's email template):
+   - Subject: "Your Zella Voice code: {{ .Token }}"
+   - Body: "Here is your Zella Voice sign-in code: {{ .Token }}. It works for 10 minutes. Enter it on the page where you
+     asked for it. If you didn't try to sign in, you can ignore this email. Your account is safe. Zella Voice will never
+     ask you for this code by phone, text or email." Signed "The Zella Voice team". The code lifetime is set to 10
+     minutes in Supabase Auth.
+Recorded in ARCHITECTURE §10.21 and the self sign-up deploy steps.
 
 ## Needs a number or conflicts
 

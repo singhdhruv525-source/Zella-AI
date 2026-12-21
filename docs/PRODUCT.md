@@ -448,7 +448,7 @@ plan and setup fee in Stripe's own form with Apple Pay and Google Pay, never a t
 default; then the setup checklist: photo ID after
 payment (D-321), phone (a new number reserved, or the existing number forwarded; moving it in later, D-332),
 notifications, and one test call of up to 2 minutes, recommended, not required; then Submit. A Zella Voice owner
-approves, asks for changes or declines (D-320); the waiting screen says it usually takes 5 to 10 minutes and the owners
+approves, asks for changes or declines (D-320); the waiting screen says it usually takes about 10 minutes (D-334) and the owners
 are alerted at once (D-332). Only at approval is the number bought and the receptionist created; a declined paid
 sign-up is refunded in full, setup fee included, with the reason (D-323). An unpaid draft gets reminders on day 1 and
 day 3 and is removed after 30 days with no activity (D-332). A sign-up with the same name, website, phone, address or
