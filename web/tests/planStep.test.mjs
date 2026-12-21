@@ -943,3 +943,10 @@ test("Billing is a radio group that looks like the mock-up's tabs", () => {
   assert.match(cards, /const SEGMENT = cn\(/);
   assert.match(cards, /tw:data-\[state=checked\]:bg-\[var\(--zella-nav-active\)\] tw:data-\[state=checked\]:font-semibold tw:data-\[state=checked\]:text-foreground/);
 });
+
+// CodeAnt on #848 (PlanCards.jsx:175): every alert title in the plan step wraps on a phone, never cut to one line
+test("no plan step alert title is cut to one line", () => {
+  for (const f of ["PlanStep.jsx", "plan/PlanCards.jsx", "plan/PlanSummary.jsx", "plan/CustomForm.jsx", "plan/PlanOptions.jsx", "plan/PlanDialogs.jsx"]) {
+    assert.doesNotMatch(src(f), /<AlertTitle>/, f);
+  }
+});

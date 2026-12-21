@@ -166,13 +166,13 @@ export function PlanCards({ options, tier, interval, onTier, onInterval, disable
       <CardContent className="tw:flex tw:flex-col tw:gap-4">
         {phase === "nolist" ? (
           <Alert role="alert" className="tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]">
-            <Icon name="warning" /><AlertTitle>No price list is published yet. Tell the Zella Voice owner.</AlertTitle>
+            <Icon name="warning" /><AlertTitle className="tw:line-clamp-none">No price list is published yet. Tell the Zella Voice owner.</AlertTitle>
             <AlertDescription><p className="tw:m-0">Plans can't be chosen until there is one. Nothing was saved.</p>
               {onRetry && <Button type="button" variant="outline" className="tw:mt-2" onClick={onRetry}>Check again</Button>}</AlertDescription>
           </Alert>
         ) : phase === "error" ? (
           <Alert variant="destructive" role="alert" className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]">
-            <Icon name="warning" /><AlertTitle>The price list didn't load.</AlertTitle>
+            <Icon name="warning" /><AlertTitle className="tw:line-clamp-none">The price list didn't load.</AlertTitle>
             <AlertDescription><p className="tw:m-0">Nothing was saved. Check your connection, then try again.</p>
               {onRetry && <Button type="button" variant="outline" className="tw:mt-2" onClick={onRetry}>Try again</Button>}</AlertDescription>
           </Alert>
