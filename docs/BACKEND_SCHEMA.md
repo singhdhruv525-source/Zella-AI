@@ -18,9 +18,9 @@ It reads the catalog only, never rows.
 | Tables (schema `public`) | 315 |
 | Tables with row security on | 315 of 315 |
 | Row security policies | 514 |
-| Columns | 3469 |
+| Columns | 3470 |
 | Views | 3 |
-| Functions | 1978 (1779 security definer, 17 callable by `anon`) |
+| Functions | 1979 (1780 security definer, 17 callable by `anon`) |
 
 Rules every table follows:
 
@@ -6570,6 +6570,7 @@ A Zella Voice owner's highest auto reload monthly limit for one business, with t
 | `reason` | text | yes |  |
 | `set_by` | uuid | yes |  |
 | `set_at` | timestamp with time zone | yes | now() |
+| `set_by_kind` | text | yes | 'zella_voice' |
 
 - Primary key: `business_id`.
 - `business_id` → `public.businesses` (on delete cascade).
@@ -9084,7 +9085,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `update_customer(p_business_id uuid, p_customer_id uuid, p_first_name text, p_last_name text, p_email text, p_phone text, p_company_name text, p_status text, p_notes text, p_metadata jsonb)` | uuid | yes | signed in |
 | `update_updated_at()` | trigger |  | server only |
 
-### `zella_owner_*` (46)
+### `zella_owner_*` (47)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -9134,6 +9135,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_owner_refund_request(p_business_id uuid, p_kind text, p_payment_id uuid, p_idempotency_key text)` | jsonb | yes | signed in |
 | `zella_owner_rules_prompt(p_business_id uuid, p_part text)` | text | yes | server only |
 | `zella_owner_set_fallback_number(p_business_id uuid, p_number text)` | jsonb | yes | signed in |
+| `zella_owner_spend_cap_set(p_business_id uuid, p_cap_cents bigint)` | jsonb | yes | signed in |
 
 ### `zella_ownership_*` (8)
 

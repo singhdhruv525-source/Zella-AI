@@ -121,7 +121,7 @@ begin
     ('public.zella_brain_search(uuid,text,integer)', 'c02c9bf89c19c585cbff98da3c145240', null),
     ('public.zella_ai_booking(text,uuid,text,jsonb)', '3241f334d1adcdbad549a465e3c57e6e', '66f76c38e5cccbcaf1244ddd42631b15'),
     ('public.zella_ai_manage_booking(text,uuid,text,jsonb)', '4e44bde81572948e1df7dc516f1c8e14', '6495116f0458a0dfca123450a988767b'),
-    ('public.zella_message_only(uuid)', '176ea134ef1067b01619d89c5ff4decd', null),
+    ('public.zella_message_only(uuid)', '273deb7f67247660b9fc309cf9191673', null),  -- zella_payment_stop_automations' version (applied 21 Dec 2026)
     ('public.zella_billing_plan_current(uuid)', '5c7df01ae4b8677d8a9ba9c26ed6e1ff', 'f43971ed6a43fadfef9c775609be3137'),
     ('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)', 'b8220d3a9794169b0a7e28ec0d14546b', null),
     ('public.zella_can_contact(uuid,uuid,text,text)', 'db66f83dd854c97d30c5ee08b6b310db', null),

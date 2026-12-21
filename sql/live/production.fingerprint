@@ -1,10 +1,10 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 21 Dec 2026 after the ten files of 21 Dec (zella_web_crm_gate to
-# zella_payment_stop_packs): 256 groups, 7,666 items; md5 of the lines below (each followed by a newline)
-# 3b32d543ba0e2fc99ed73bf76589a9eb, the same read only on production and on an isolated build with the same files
-# applied. It covers functions, columns, triggers, policies and indexes, not grants.
+# the first 8 characters of its hash. Captured 21 Dec 2026 after zella_pricing_v12 and zella_spend_cap_owner: 256
+# groups, 7,668 items; md5 of the lines below (each followed by a newline) 21039907e3fd0db89c33dc3db95b617c, the same
+# read only on production and on an isolated build with the same files applied (ZPG_COLLATION=icu:und, as production).
+# It covers functions, columns, triggers, policies and indexes, not grants.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
-00 99f6d85c
+00 483121b8
 01 5ad2e65a
 02 899adf95
 03 f359d652
@@ -101,7 +101,7 @@
 5e d5087214
 5f 6dc726c2
 60 5741d1df
-61 dce4def5
+61 cfea064d
 62 03399152
 63 9353d343
 64 267c45c5
@@ -121,7 +121,7 @@
 72 142c2f2c
 73 081f93f1
 74 a5bf2dac
-75 08141194
+75 073c4f72
 76 851b4296
 77 e25d3bc7
 78 4179f958
@@ -182,7 +182,7 @@ ae 62b29366
 af 44699eef
 b0 df3693e9
 b1 bdde0078
-b2 2ce87362
+b2 e1f8caa3
 b3 da96e98a
 b4 2651b3f3
 b5 0884f1a5
@@ -201,7 +201,7 @@ c1 dfd54cd3
 c2 4d4c77fc
 c3 22ece6be
 c4 e55f360b
-c5 773baf5c
+c5 e8025dfd
 c6 f23cdcbd
 c7 0bdf23e5
 c8 b1cd3aca

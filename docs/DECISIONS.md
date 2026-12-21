@@ -308,6 +308,11 @@ Not found (no record anywhere).
 | [D-316](#d-316) | 20 Dec 2026 | Decided (server block: not built, comes with the app's first pull request) | The web CRM is blocked for Core on the server when the Zella Voice app ships; until then, once the gate is applied, the server decides and the web client refuses | ARCHITECTURE REQ-MOB-01a, D-307, PR #774 |
 | [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
 | [D-318](#d-318) | 20 Dec 2026 | Decided (part 1 built, not applied) | Custom has no public price and no minimum: Enterprise is "contact Zella Voice", an admin agrees any Custom price, and a business already on Custom renews at its own agreed amount, monthly or yearly as agreed | `sql/zella_renewal_checkout.sql` (part 1), `sql/zella_custom_no_minimum.sql`; the CRM checkout screen with the CRM rebuild |
+| [D-326](#d-326) | 20 Dec 2026 | Decided (updated by D-330 for upgrades; built, not applied) | Another plan or interval in the renewal checkout starts at the renewal date, paid at the new plan's price for the next period, no proration, nothing charged twice; while stopped it starts at once, a downgrade included | `sql/zella_renewal_checkout.sql` |
+| [D-327](#d-327) | 20 Dec 2026 | Decided (built, not applied) | The renewal stop treats a paid renewal checkout that covers now as paid, so a late Stripe event never stops a business that paid | `sql/zella_payment_stop_renewal.sql` |
+| [D-329](#d-329) | 20 Dec 2026 | Decided (built, not applied) | Automatic payment is on by default for every business; turning it off or back on happens only through a consent pop up the owner agrees to, recorded with who, when, the words and the direction | `sql/zella_autopay_consent.sql`, billing-api |
+| [D-330](#d-330) | 20 Dec 2026 | Decided (built, not applied) | An upgrade in the renewal checkout starts at once with a new period (the due date moves), the unused days of the old plan credited against the new price | `sql/zella_renewal_checkout.sql` |
+| [D-331](#d-331) | 21 Dec 2026 | Decided (built, not applied) | With automatic payment off, an add-on that keeps running is paid in the renewal with the plan, switched on by default; switched off, it stops at the end of the period already paid for | `sql/zella_renewal_checkout.sql`, the Renew plan page |
 
 ## Each decision
 
@@ -2128,6 +2133,61 @@ business have custom plan he wil renew that amount which we have decided".
 2. **A business already on Custom renews at its agreed amount.** The checkout offers that business its own Custom plan, at
    the amount and interval agreed (its latest `business_plans` version with tier `custom`: `price_cents` and
    `billing_interval`), and charges it like any plan. Built in `sql/zella_renewal_checkout.sql` (part 1, not applied).
+
+### D-326
+
+**A plan change in the renewal checkout starts at the renewal date (owner, 20 Dec 2026).** The owner chose "At the
+renewal date". When an owner renewing early (automatic payment off, D-218) picks another plan or interval, they pay the
+new plan's price for the next period; the new plan starts at the renewal date, with no proration and nothing charged
+twice. While the business is stopped (D-217), the chosen plan, a downgrade included, starts at once and paying ends the
+stop. Add-ons chosen in the checkout are charged for the period paid for and granted for it. A Custom plan renews only as
+agreed (D-318). Built in `sql/zella_renewal_checkout.sql`: the new plan's version is written at payment, in effect from the
+period paid for, so the plan, limits and entitlements change on the period change, not before; Stripe moves to the new
+Price at the renewal moment through a subscription schedule (renewing early) or at once with a new cycle (stopped), each
+through the billing outbox with its own key.
+
+### D-327
+
+**A paid renewal checkout counts as paid for the renewal stop (owner, 20 Dec 2026).** The owner answered "Yes, check our
+record". Stripe's events can arrive a few minutes late; until then a business that already paid its renewal checkout could
+look unpaid. `zella_payment_stop` gives `renewal_unpaid` only when no renewal checkout of that subscription is paid and
+covers now; an expired, unpaid or failed checkout still stops service. Built by changing the pending
+`sql/zella_payment_stop_renewal.sql` in place (the gate also needs the `renewal_checkouts` table);
+`tests/payment_stop_renewal/run.sh`.
+
+### D-329
+
+**Automatic payment is on by default; changing it needs the owner's consent (owner, 20 Dec 2026).** Owner's words:
+"automatic payment should be on for everyone they have to turn it off", "with a pop up consent". Every path that makes a
+Stripe subscription already charges automatically unless the owner turns it off (the onboarding checkout's choice is in its
+agreement words). Turning it off, or back on, happens only through a consent pop up: the active owner only, the pop up's
+exact words (one sentence per direction, `autopayConsentText` and `zella_billing_autopay_consent_text`) checked by sha256,
+and the consent recorded with who, when, the direction and the words (audit `billing.autopay_consent`). The old switch
+without words is no longer open to signed in people. The words are a draft for the owner to approve. Built in
+`sql/zella_autopay_consent.sql`, billing-api `autopay_set` and Pay now, `web/src/billing`.
+
+### D-330
+
+**An upgrade in the renewal checkout starts at once (owner, 20 Dec 2026).** Owner's words: "the new plan will start
+instantly", "his due date will also change accordingly", "if they upgrade the plan before the 7 days of renewal the prorata
+rates will pay", and the example answer "New date: Jan 23": on Nova, due Dec 27, upgrading to Apex on Dec 23, Apex starts
+Dec 23, the next due date is Jan 23, and the 4 unused Nova days are credited against Apex's price. An upgrade is a higher
+price a month than the plan in force (a change of interval included). The credit is for the unused whole days (a part day
+counts as a day) at the old plan's price over its period, so the total the owner agrees to stays the same all day; Stripe
+switches to the new Price with a new cycle from now and is told the same moment (`proration_date`), so its one invoice is
+the new price less that credit, settled by the customer credit: nothing is charged twice. A downgrade, or a switch that
+lowers the price, still starts at the renewal date (D-160, D-326); while stopped any choice starts at once. Updates D-326.
+
+### D-331
+
+**With automatic payment off, an add-on that keeps running is paid in the renewal (owner, 21 Dec 2026).** Asked how an
+add-on that keeps running (an extra phone number at $15 a month, say) is paid when automatic payment is off and the owner
+renews on the Renew plan page, the owner chose "In the renewal": it is in the renewal total with the plan, switched on by
+default, one payment and one bill. The owner can switch it off before paying; it then stops at the end of the period
+already paid for, and only once the renewal is paid (an unpaid or abandoned checkout changes nothing). Running means
+active with no stop asked for (open ended, or paid to the period's end). It renews at the price it was chosen at (O5),
+for its quantity; on a new plan that includes it, it is not charged (the plan change's own rule stops paying for it); on a
+plan that doesn't sell it, it is listed as ending. Automatic payment on is unchanged.
 
 ## Needs a number or conflicts
 
