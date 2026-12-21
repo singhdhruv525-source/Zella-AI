@@ -131,24 +131,32 @@
   font-weight: 650;
 }
 
-/* Businesses' pages under it in the sidebar (owner, 21 Dec 2026, D-348): All businesses, Signups and Verification */
+/* Businesses' pages under it in the sidebar (owner, 21 Dec 2026, D-348): All businesses, Signups and Verification.
+   The sub items read --zv-sub-* custom properties, so their look is written once here: by default the words, indented
+   under Businesses. Wherever the sidebar is a narrow icon column (the 601 to 900px rail, and the compact 76px dock the
+   owner can choose in Appearance) one rule below switches them to centred 44px icon links, named by their aria-label
+   and title, with the waiting count as a small badge (PR 935, 5006907828 and 5007287942). The open sidebar and the
+   phone's side panel (outside .owner-sidebar) keep the words. */
 .owner-nav-sub {
   display: flex;
   flex-direction: column;
+  align-items: var(--zv-sub-align, stretch);
   gap: 2px;
-  margin: 2px 0 4px 22px;
-  padding-left: 10px;
-  border-left: 1px solid var(--zella-border);
+  margin: var(--zv-sub-margin, 2px 0 4px 22px);
+  padding-left: var(--zv-sub-indent, 10px);
+  border-left: var(--zv-sub-line, 1px solid var(--zella-border));
 }
 
 .owner-nav-subitem {
+  position: relative;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: var(--zv-sub-justify, space-between);
   gap: 8px;
+  width: var(--zv-sub-width, auto);
   min-height: var(--zella-tap-min);
-  padding: 8px 10px;
+  padding: var(--zv-sub-pad, 8px 10px);
   border-radius: var(--radius-md);
   color: var(--text-secondary);
   text-decoration: none;
@@ -178,42 +186,58 @@
   text-align: center;
 }
 
-/* the sub item's icon shows only in the narrow icon rail */
-.owner-nav-subicon { display: none; }
+.owner-nav-subicon { display: var(--zv-sub-icon, none); font-size: 17px; }
+.owner-nav-subtext { display: var(--zv-sub-text, inline); }
 
-/* the icon rail (601 to 900px) has no room for the words: each sub item stays as its own icon link, named by its
-   aria-label and title, so Signups and Verification are reachable on a tablet (PR 935, 5006907828); the phone's side
-   panel keeps the words */
+/* the count sits beside the words, or as a small badge on the icon's corner in the narrow column */
+.owner-nav-subitem .owner-nav-count {
+  position: var(--zv-sub-badge-at, static);
+  top: 2px;
+  right: 0;
+  min-width: var(--zv-sub-badge-min, 20px);
+  padding: var(--zv-sub-badge-pad, 0 6px);
+  font-size: var(--zv-sub-badge-size, 12px);
+  line-height: var(--zv-sub-badge-line, 20px);
+}
+
+/* the 601 to 900px icon rail (below 601 the sidebar is hidden and the phone panel is used) */
 @media (max-width: 900px) {
-  .owner-nav-sub {
-    gap: 2px;
-    margin: 2px 0 6px;
-    padding: 0;
-    border-left: 0;
-    align-items: center;
+  .owner-sidebar:not(.open) { /* rail */
+    --zv-sub-align: center;
+    --zv-sub-margin: 2px 0 6px;
+    --zv-sub-indent: 0;
+    --zv-sub-line: 0;
+    --zv-sub-justify: center;
+    --zv-sub-width: var(--zella-tap-min);
+    --zv-sub-pad: 8px 0;
+    --zv-sub-icon: inline-flex;
+    --zv-sub-text: none;
+    --zv-sub-badge-at: absolute;
+    --zv-sub-badge-min: 16px;
+    --zv-sub-badge-pad: 0 4px;
+    --zv-sub-badge-size: 10px;
+    --zv-sub-badge-line: 16px;
   }
-  .owner-nav-subitem {
-    position: relative;
-    justify-content: center;
-    width: var(--zella-tap-min);
-    padding: 8px 0;
+}
+
+/* the compact 76px dock wider than 900px: the very same rail look (a test keeps the two lists equal) */
+@media (min-width: 601px) {
+  html[data-zella-sidebar="compact"] .owner-sidebar:not(.open) {
+    --zv-sub-align: center;
+    --zv-sub-margin: 2px 0 6px;
+    --zv-sub-indent: 0;
+    --zv-sub-line: 0;
+    --zv-sub-justify: center;
+    --zv-sub-width: var(--zella-tap-min);
+    --zv-sub-pad: 8px 0;
+    --zv-sub-icon: inline-flex;
+    --zv-sub-text: none;
+    --zv-sub-badge-at: absolute;
+    --zv-sub-badge-min: 16px;
+    --zv-sub-badge-pad: 0 4px;
+    --zv-sub-badge-size: 10px;
+    --zv-sub-badge-line: 16px;
   }
-  .owner-nav-subicon { display: inline-flex; font-size: 17px; }
-  .owner-nav-subtext { display: none; }
-  .owner-nav-subitem .owner-nav-count {
-    position: absolute;
-    top: 2px;
-    right: 0;
-    min-width: 16px;
-    padding: 0 4px;
-    font-size: 10px;
-    line-height: 16px;
-  }
-  .pn-panel .owner-nav-sub { align-items: stretch; margin: 2px 0 4px 22px; padding-left: 10px; border-left: 1px solid var(--zella-border); }
-  .pn-panel .owner-nav-subitem { position: static; justify-content: space-between; width: auto; padding: 8px 10px; }
-  .pn-panel .owner-nav-subicon { display: none; }
-  .pn-panel .owner-nav-subtext { display: inline; }
-  .pn-panel .owner-nav-subitem .owner-nav-count { position: static; font-size: 12px; line-height: 20px; min-width: 20px; padding: 0 6px; }
 }
 
 .owner-nav-icon {
