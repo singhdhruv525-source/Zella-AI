@@ -656,8 +656,10 @@ What each section shows and what an admin can do there:
   required service area, as setup does). The save reads the step again first and puts only this section's fields on it,
   so a change another admin saved meanwhile to another section is kept; a failed read saves nothing and says so. After
   a save whose live update wasn't confirmed, that section opens with Save changes on, so it can be saved again; a refusal or a lost answer says so and
-  keeps the changes. Back or Cancel with unsaved changes asks first ("Discard your changes?"). A day's later ranges after a break are edited here too, as in setup (each with its own times and Remove, up to three a
-  day). A day switched off and on
+  keeps the changes. Back or Cancel with unsaved changes asks first ("Discard your changes?"). Switching tabs, Back to
+  Businesses, opening setup or closing the page with unsaved changes in this form, the voice or the AI model asks first
+  ("You have unsaved changes. Leave this page and lose them?"), the app's one leave question. A day's later ranges after
+  a break are edited here too, as in setup (each with its own times and Remove, up to three a day). A day switched off and on
   again keeps its times and its later opening after a break. Back on the tab focus goes to the saved line, or to the
   Edit button that opened the form. Back on the tab it says "<Section> saved. The next call uses
   it. Recorded in Activity.", or that the live receptionist hasn't confirmed it yet. Hours and services open only once
