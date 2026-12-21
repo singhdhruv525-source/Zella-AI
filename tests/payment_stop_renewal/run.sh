@@ -108,6 +108,11 @@ FP0=$(fp)
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *CHECKOUT_MISSING* ]] && [ "$(fp)" = "$FP0" ] \
   && ok "refuses while the renewal checkout is missing (CHECKOUT_MISSING), changing nothing" || bad "checkout gate: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 q "create function public.zella_owner_renewal_checkout(uuid) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null || bad "checkout stub"
+# the entry point alone isn't enough: the stop reads the checkouts (D-327), so the file still refuses without their table
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *CHECKOUT_MISSING* ]] && [ "$(fp)" = "$FP0" ] && ok "refuses while the checkouts' table is missing too (D-327)" || bad "table gate: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+# a stand in for sql/zella_renewal_checkout.sql's table: only the columns the stop reads
+q "create table public.renewal_checkouts (id uuid primary key default gen_random_uuid(), subscription_id uuid not null, status text not null,
+     period_start timestamptz not null, period_end timestamptz not null)" > /dev/null || bad "checkouts stub"
 # CodeAnt on #691 (P1): the stop reads collection_method, which only the owner-pay handler records. With an older handler
 # (the one owner-pay archived) the file refuses, changing nothing, so auto pay off can't silently never stop
 CSU='public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'
@@ -277,6 +282,25 @@ srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
   && [ "$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")" = 1 ] && ok "no second notice, and never 'payment failed', for that stop" || bad "B10 second notice"
 q "update public.subscriptions set status = 'past_due', past_due_since = now(), current_period_end = now() + interval '20 days' where business_id = '$B10'" > /dev/null
 [ "$(stop "$B10" reason)" = past_due ] && ok "auto pay off, a bill past due inside the period (not the renewal): past_due as before" || bad "B10 mid $(stop "$B10" reason)"
+# ---- D-327 (owner, 20 Dec 2026): a paid renewal checkout covering now is a paid renewal, even before Stripe's period
+# moves (its event can be late); a waiting, failed or ended one is not
+SA=$(q "select id from public.subscriptions where business_id = '$A'")
+q "insert into public.renewal_checkouts (subscription_id, status, period_start, period_end) values ('$SA', 'pending', now() - interval '10 minutes', now() + interval '30 days')" > /dev/null
+[ "$(stop "$A" reason)" = renewal_unpaid ] && ok "a renewal checkout not paid yet: still stopped" || bad "pending checkout $(stop "$A" reason)"
+q "update public.renewal_checkouts set status = 'paid', period_start = now() - interval '40 days', period_end = now() - interval '10 minutes' where subscription_id = '$SA'" > /dev/null
+[ "$(stop "$A" reason)" = renewal_unpaid ] && ok "a paid checkout whose period has ended: still stopped" || bad "ended checkout $(stop "$A" reason)"
+q "update public.renewal_checkouts set status = 'paid', period_start = now() - interval '10 minutes', period_end = now() + interval '30 days' where subscription_id = '$SA'" > /dev/null
+[ "$(stop "$A" stopped)" = false ] && ok "a paid checkout covering now, Stripe's period not moved yet: not stopped (D-327)" || bad "paid checkout $(stop "$A")"
+# in every branch (CodeAnt on #904): Stripe's past_due arriving late, inside the old period or after it, or the old
+# policy's grace_period or paused_nonpayment, never stops a business whose covering checkout is paid
+SAVE=$(q "select status || '|' || coalesce(past_due_since::text, '') from public.subscriptions where business_id = '$A'")
+for st in "past_due|now() - interval '3 days'" "past_due|now() - interval '1 minute'" "grace_period|now() - interval '8 days'" "paused_nonpayment|now() - interval '2 days'"; do
+  q "update public.subscriptions set status = '${st%%|*}', past_due_since = ${st#*|} where business_id = '$A'" > /dev/null
+  [ "$(stop "$A" stopped)" = false ] && ok "a paid checkout covering now, Stripe says ${st%%|*} (since ${st#*|}): not stopped (D-327)" || bad "paid checkout, ${st%%|*}: $(stop "$A")"
+done
+q "update public.subscriptions set status = '${SAVE%%|*}', past_due_since = nullif('${SAVE#*|}', '')::timestamptz where business_id = '$A'" > /dev/null
+q "delete from public.renewal_checkouts where subscription_id = '$SA'" > /dev/null
+[ "$(stop "$A" reason)" = renewal_unpaid ] && ok "without it, the same unpaid renewal is stopped again" || bad "after delete $(stop "$A" reason)"
 # ---- renewing ends it at once (the completed checkout moves the period)
 q "update public.subscriptions set current_period_start = current_period_end, current_period_end = current_period_end + interval '30 days' where business_id = '$A'" > /dev/null
 [ "$(stop "$A" stopped)" = false ] && ok "renewed: the period moves and the stop ends at once (D-136, D-218)" || bad "paid"
