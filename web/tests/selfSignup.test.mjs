@@ -226,7 +226,7 @@ test("voice: a saved voice no longer offered is replaced and the owner is told",
 test("Teach Ava: That's right waits for the save, a refused save stays unconfirmed, Continue waits for every save", () => {
   const s = src("signup/SignupTeach.jsx");
   assert.match(s, /const ok = await persist\(section, value\);\s*if \(!ok\) setValues/);
-  assert.match(s, /await Promise\.all\(\[\.\.\.pending\.current\]\)/);
+  assert.match(s, /await queue\.current\.idle\(\)/, "Continue waits for every queued save");
   assert.match(s, /anyFailed \? "failed"/, "Saved never hides another part's failure");
   assert.match(s, /Not saved yet: /);
   assert.match(s, /querySelector\("\[data-add\]"\)/, "focus moves after a row is removed");

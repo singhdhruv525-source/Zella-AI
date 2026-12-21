@@ -259,3 +259,26 @@ export function paymentState(signup) {
   const p = signup?.payment;
   return p === "paid" ? "paid" : p === "needs_review" ? "held" : p === "processing" ? "checking" : p === "open" || p === "preparing" ? "open" : "not_started";
 }
+
+// Teach Ava's saves, one line per section (CodeAnt on #919): a section's saves run one after the other in the order they
+// were asked for, so the confirm save always lands after a pending debounced save and an older save can never overwrite a
+// newer one. Sections don't wait for each other. idle() waits until every queue is empty, including saves asked for while
+// it waits (an edit made while leaving is flushed, never lost).
+export function saveQueue() {
+  const tails = new Map();
+  const pending = new Set();
+  return {
+    run(key, job) {
+      const prev = tails.get(key) ?? Promise.resolve();
+      const next = prev.catch(() => {}).then(() => job());
+      const tail = next.catch(() => {});
+      tails.set(key, tail);
+      pending.add(tail);
+      tail.finally(() => { pending.delete(tail); if (tails.get(key) === tail) tails.delete(key); });
+      return next;
+    },
+    async idle() {
+      while (pending.size) await Promise.all([...pending]);
+    },
+  };
+}

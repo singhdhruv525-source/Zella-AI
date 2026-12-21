@@ -138,6 +138,25 @@ as "${U}d2" "select public.zella_signup_business_save('{\"name\":\"Twin B\",\"in
 wait
 r=$(q "select count(*) from public.signup_applications s where s.user_id in ('${U}d1','${U}d2') and exists (select 1 from jsonb_array_elements(s.risk_flags -> 'matches') e where e ->> 'kind' = 'application' and e -> 'matched' ? 'website')")
 [ "$r" = "2" ] && ok "two saves of the same website at once: both flagged" || bad "concurrent flags: $r"
+# CodeAnt on #914 (:328): an application busy in another step (its row locked) is still flagged against a new match,
+# never skipped
+q "insert into auth.users (id, email) values ('${U}d3','p3@x3.test'), ('${U}d4','p4@x4.test')" > /dev/null
+for u in ${U}d3 ${U}d4; do as "$u" "select public.zella_signup_start(); select public.zella_signup_consent('terms', '$TV', '$TH'); select public.zella_signup_consent('privacy', '$PV', '$PH'); select public.zella_signup_consent('calls', '$CV', '$CH')" > /dev/null; done
+as "${U}d3" "select public.zella_signup_business_save('{\"name\":\"Busy Shop\",\"industry_id\":\"$IND\",\"website\":\"busyshop.test\"}', '5e000000-0000-0000-0000-00000000ab03')" > /dev/null
+"${P[@]}" -c "begin" -c "select id from public.signup_applications where user_id = '${U}d3' for update" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 &
+sleep 0.5
+as "${U}d4" "select public.zella_signup_business_save('{\"name\":\"Busy Twin\",\"industry_id\":\"$IND\",\"website\":\"https://busyshop.test/\"}', '5e000000-0000-0000-0000-00000000ab04')" > /dev/null
+wait
+r=$(q "select count(*) from public.signup_applications s where s.user_id in ('${U}d3','${U}d4') and exists (select 1 from jsonb_array_elements(s.risk_flags -> 'matches') e where e ->> 'kind' = 'application' and e -> 'matched' ? 'website')")
+[ "$r" = "2" ] && ok "an application busy in another step is still flagged (not skipped)" || bad "busy flag: $r"
+# cross kind (one website, the other the owner's email domain) at once: both flagged
+q "insert into auth.users (id, email) values ('${U}d5','p5@crossdom.test'), ('${U}d6','p6@x6.test')" > /dev/null
+for u in ${U}d5 ${U}d6; do as "$u" "select public.zella_signup_start(); select public.zella_signup_consent('terms', '$TV', '$TH'); select public.zella_signup_consent('privacy', '$PV', '$PH'); select public.zella_signup_consent('calls', '$CV', '$CH')" > /dev/null; done
+as "${U}d5" "select public.zella_signup_business_save('{\"name\":\"Cross One\",\"industry_id\":\"$IND\"}', '5e000000-0000-0000-0000-00000000ab05')" > /dev/null &
+as "${U}d6" "select public.zella_signup_business_save('{\"name\":\"Cross Two\",\"industry_id\":\"$IND\",\"website\":\"crossdom.test\"}', '5e000000-0000-0000-0000-00000000ab06')" > /dev/null &
+wait
+r=$(q "select count(*) from public.signup_applications s where s.user_id in ('${U}d5','${U}d6') and exists (select 1 from jsonb_array_elements(s.risk_flags -> 'matches') e where e ->> 'kind' = 'application')")
+[ "$r" = "2" ] && ok "website against email domain at once: both flagged" || bad "cross flag: $r"
 
 # CodeAnt on #914: the live guard also covers INSERT; a creation key another business used is refused; the owner's
 # email domain against another applicant's website is matched in both directions

@@ -187,7 +187,9 @@ Deno.test("over the rate limit: 429; the counter down: 503; both before the list
   for (const [limit, status] of [[false, 429], [null, 503]] as const) {
     await mock({ ...MEMBER, limit }, async (calls) => {
       Deno.env.set("CARTESIA_API_KEY", "ck");
-      assertEquals((await call({ voice_id: KATIE })).status, status);
+      const r = await call({ voice_id: KATIE });
+      assertEquals(r.status, status);
+      if (status === 429) assertEquals((await r.json()).limit, "samples");   // the per person and per voice limits
       assertEquals(calls.some((c) => c.url.endsWith("zella_voice_choices") || c.url.startsWith("https://")), false);
     })();
   }
@@ -303,7 +305,8 @@ Deno.test("Write your own: over 5 a day, in words", mock({ ...MEMBER }, async ()
     return orig(input, init);
   }) as typeof fetch)(globalThis.fetch);
   const r = await call({ voice_id: KATIE, line: "custom", text: "Hello there" });
-  assertEquals([r.status, (await r.json()).message], [429, "You've used your 5 custom previews for today."]);
+  const body = await r.json();
+  assertEquals([r.status, body.message, body.limit], [429, "You've used your 5 custom previews for today.", "custom_day"]);
   assert(n >= 4);
 }));
 Deno.test("Write your own: one a minute, in words", mock({ ...MEMBER }, async () => {
@@ -313,7 +316,8 @@ Deno.test("Write your own: one a minute, in words", mock({ ...MEMBER }, async ()
     return orig(input, init);
   }) as typeof fetch)(globalThis.fetch);
   const r = await call({ voice_id: KATIE, line: "custom", text: "Hello there" });
-  assertEquals([r.status, (await r.json()).message], [429, "One custom preview a minute. Try again in a moment."]);
+  const body = await r.json();
+  assertEquals([r.status, body.message, body.limit], [429, "One custom preview a minute. Try again in a moment.", "custom_minute"]);
 }));
 Deno.test("Write your own needs voice_samples_live, even for a line made before", async () => {
   const stored = new Set<string>();

@@ -14,10 +14,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { saveTeach } from "./signupApi";
-import { TEACH, cleanContent, contentEmpty, emptyContent, knownCount, signupError } from "./signupModel";
+import { TEACH, cleanContent, contentEmpty, emptyContent, knownCount, saveQueue, signupError } from "./signupModel";
 import { SignupFrame, TAP } from "./SignupFrame";
 
-function KnowCard({ section, value, onChange, onConfirm, state }) {
+function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
   const content = value.content;
   const confirmed = value.confirmed;
   const rows = content.items.length ? content.items : [];
@@ -42,6 +42,8 @@ function KnowCard({ section, value, onChange, onConfirm, state }) {
         {section.description || section.later ? <CardDescription>{section.description}{section.later ? <span className="tw:block tw:text-xs">You can do this later.</span> : null}</CardDescription> : null}
         {state === "failed" ? <CardAction><span role="status" className="tw:text-xs tw:text-[var(--zella-danger)]">Couldn't save</span></CardAction> : null}
       </CardHeader>
+      {/* while Continue saves and moves on, the part is locked so nothing typed then is lost (CodeAnt on #919) */}
+      <fieldset disabled={locked} aria-busy={locked || undefined} className="tw:contents">
       <CardContent className="tw:grid tw:gap-2 tw:text-sm">
         {rows.length === 0 ? <p className="tw:rounded-[var(--zella-radius-md)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-4 tw:text-center tw:text-muted-foreground">{section.empty}</p> : null}
         {rows.map((row, i) => (
@@ -65,6 +67,7 @@ function KnowCard({ section, value, onChange, onConfirm, state }) {
           ? <span className="tw:flex tw:items-center tw:gap-1 tw:text-sm tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" />Confirmed</span>
           : <Button variant="outline" className={TAP} disabled={section.required && empty} onClick={onConfirm}><Icon name="check" size="sm" />{empty ? "Nothing to add" : "That's right"}</Button>}
       </CardFooter>
+      </fieldset>
     </Card>
   );
 }
@@ -87,28 +90,31 @@ export function SignupTeach({ status, refresh, go }) {
     confirmed: Boolean(stored[s.key]?.confirmed) }])));
   const [states, setStates] = useState({});
   const [saving, setSaving] = useState(0);
-  const pending = useRef(new Set());
+  // saves of one section run one after the other (an older save never lands after a newer one); CodeAnt on #919
+  const queue = useRef(saveQueue());
+  const lastOk = useRef({});
+  const valuesRef = useRef(values);
+  useEffect(() => { valuesRef.current = values; }, [values]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const timers = useRef({});
   useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), []);
 
-  // one save of one section; true when the server took it. Every save in flight is tracked, so Continue waits for them.
+  // one save of one section, queued behind that section's earlier saves; true when the server took it
   const persist = (section, value) => {
-    const run = (async () => {
-      setSaving((n) => n + 1);
+    setSaving((n) => n + 1);
+    return queue.current.run(section.key, async () => {
       try {
         await saveTeach(section.key, cleanContent(section, value.content), value.confirmed);
+        lastOk.current[section.key] = true;
         setStates((s) => ({ ...s, [section.key]: "saved" }));
         return true;
       } catch (e) {
+        lastOk.current[section.key] = false;
         setStates((s) => ({ ...s, [section.key]: "failed" })); setError(signupError(e));
         return false;
       } finally { setSaving((n) => n - 1); }
-    })();
-    pending.current.add(run);
-    run.finally(() => pending.current.delete(run));
-    return run;
+    });
   };
   // the save note never hides a failure in another section: any failed section shows "Couldn't save" with Try again
   const anyFailed = Object.values(states).includes("failed");
@@ -129,19 +135,20 @@ export function SignupTeach({ status, refresh, go }) {
     const ok = await persist(section, value);
     if (!ok) setValues((v) => ({ ...v, [section.key]: { ...v[section.key], confirmed: false } }));
   };
-  const retry = () => TEACH.filter((s) => states[s.key] === "failed").forEach((s) => persist(s, values[s.key]));
+  const retry = () => TEACH.filter((s) => states[s.key] === "failed").forEach((s) => persist(s, valuesRef.current[s.key]));
 
   const known = knownCount(values);
   const all = known === TEACH.length;
   const next = async () => {
     setBusy(true); setError("");
     try {
-      // a change still waiting to be saved is saved now, and every save in flight finishes before moving on
+      // a change still waiting to be saved is saved now, and every queued save finishes before moving on (the fields
+      // are locked while leaving, and a save asked for meanwhile is waited for too, so no edit is lost)
       for (const sec of TEACH) {
-        if (timers.current[sec.key]) { clearTimeout(timers.current[sec.key]); timers.current[sec.key] = null; persist(sec, values[sec.key]); }
+        if (timers.current[sec.key]) { clearTimeout(timers.current[sec.key]); timers.current[sec.key] = null; persist(sec, valuesRef.current[sec.key]); }
       }
-      const results = await Promise.all([...pending.current]);
-      if (results.includes(false)) throw new Error("NOT_SAVED");
+      await queue.current.idle();
+      if (TEACH.some((sec) => lastOk.current[sec.key] === false)) throw new Error("NOT_SAVED");
       const s = await refresh(); if (s?.next === "teach") throw new Error("STEP_NOT_READY"); go("voice");
     }
     catch (e) { setError(signupError(e)); }
@@ -165,7 +172,7 @@ export function SignupTeach({ status, refresh, go }) {
           </CardContent>
         </Card>
         <div className="tw:grid tw:items-start tw:gap-4">
-          {TEACH.map((s) => <KnowCard key={s.key} section={s} value={values[s.key]} state={states[s.key]} onChange={change(s)} onConfirm={confirm(s)} />)}
+          {TEACH.map((s) => <KnowCard key={s.key} section={s} value={values[s.key]} state={states[s.key]} onChange={change(s)} onConfirm={confirm(s)} locked={busy} />)}
         </div>
         <div className="tw:lg:hidden"><TryIt /></div>
       </div>
