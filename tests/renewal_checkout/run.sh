@@ -449,8 +449,27 @@ CD=$(as "$O" "select public.zella_owner_renewal_checkout_start('$D', 'core', 'mo
 OD=$(q "select id from public.billing_outbox where local_id = '$CD' and kind = 'renewal_payment'")
 q "update public.billing_outbox set stripe_id = 'pi_downD', response = '{\"id\":\"pi_downD\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OD';
    select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$OD'" > /dev/null
+# a price list published between the start and the payment (Core at another price and allowance) changes nothing that
+# was paid for: the version written records the checkout's own version and its values (CodeAnt on #897)
+CV=$(q "select catalog_version from public.renewal_checkouts where id = '$CD'")
+CMIN=$(q "select value from public.pricing_plan_limits where catalog_version = '$CV' and plan_code = 'plan_core' and limit_key = 'minutes'")
+q "insert into public.pricing_catalog_versions (version, is_current, status, based_on) values ('v99', false, 'draft', '$CV');
+   insert into public.pricing_plans select (jsonb_populate_record(null::public.pricing_plans,
+       to_jsonb(p) || jsonb_build_object('catalog_version', 'v99', 'monthly_price_cents', p.monthly_price_cents + 2000))).*
+     from public.pricing_plans p where p.catalog_version = '$CV' and p.tier = 'core';
+   insert into public.pricing_plan_limits select (jsonb_populate_record(null::public.pricing_plan_limits,
+       to_jsonb(x) || jsonb_build_object('catalog_version', 'v99', 'value', case when x.limit_key = 'minutes' then x.value + 99 else x.value end))).*
+     from public.pricing_plan_limits x where x.catalog_version = '$CV' and x.plan_code = 'plan_core';
+   select public.zella_pricing_publish_now('v99', null)" > /dev/null || bad "fixture v99"
 ED=$(ev evt_down | head -1)
-[ "$(pay "$ED" pi_downD 23900 cus_renew9 "$CD")" = applied ] && [ "$(q "select public.zella_payment_stop('$D') ->> 'stopped'")|$(q "select tier from public.zella_billing_plan_current('$D')")" = "false|core" ] \
+PDOWN=$(pay "$ED" pi_downD 23900 cus_renew9 "$CD")
+q "select set_config('zella.pricing_lifecycle', 'on', true);
+   update public.pricing_catalog_versions set status = 'superseded', is_current = false, superseded_at = now() where version = 'v99';
+   update public.pricing_catalog_versions set status = 'published', is_current = true, superseded_at = null where version = '$CV'" > /dev/null || bad "restore $CV"
+[ "$PDOWN" = applied ] && [ "$(q "select price_cents || '|' || minutes || '|' || catalog_version from public.business_plans where business_id = '$D' and idempotency_key = 'renewal:$CD'")" = "23900|$CMIN|$CV" ] \
+  && ok "a newer price list between start and payment: the version written keeps the checkout's price list, price and allowances" \
+  || bad "pinned version: $PDOWN $(q "select price_cents, minutes, catalog_version from public.business_plans where business_id = '$D' and idempotency_key = 'renewal:$CD'")"
+[ "$PDOWN" = applied ] && [ "$(q "select public.zella_payment_stop('$D') ->> 'stopped'")|$(q "select tier from public.zella_billing_plan_current('$D')")" = "false|core" ] \
   && ok "paid: the stop ends and Core is in effect at once" || bad "downgrade pay: $(q "select public.zella_payment_stop('$D')") $(q "select tier from public.zella_billing_plan_current('$D')")"
 PD=$(q "select id from public.billing_outbox where kind = 'renewal_price' and local_id = '$CD'")
 q "update public.billing_outbox set stripe_id = 'price_coreD', response = '{\"id\":\"price_coreD\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$PD';

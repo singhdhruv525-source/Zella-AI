@@ -74,6 +74,7 @@ drop function if exists public.zella_renewal_addon_on_plan(public.business_addon
 drop function if exists public.zella_renewal_running_addons(uuid,timestamptz);
 drop function if exists public.zella_stripe_after_renewal_cancel(public.billing_outbox);
 drop function if exists public.zella_stripe_failed_renewal_cancel(public.billing_outbox);
+drop function if exists public.zella_renewal_plan_values(text,text,text);
 drop function if exists public.zella_renewal_window(uuid);
 drop function if exists public.zella_renewal_current(uuid);
 drop function if exists public.zella_renewal_custom_plan(uuid);
