@@ -50,7 +50,7 @@ declare d text; f record;
   owned constant jsonb := '{
     "public.zella_support_chat_live()": "b0482f29dc984e3f5176158c597b91bf",
     "public.zella_support_luhn(text)": "8d7319404c16be0a93d9dc7d86405808",
-    "public.zella_support_mask_cards(text)": "1c22837053acbd1c5eb9801a310cfb15",
+    "public.zella_support_mask_cards(text)": "529b95af4b765702f2fa8e467e6f96d8",
     "public.zella_support_chat_rules(text,boolean,jsonb)": "e96a462430aa30b32a520f188221f843",
     "public.zella_support_reason_words(text)": "d6f6b03db799a159a72d8f09561e7902",
     "public.zella_support_chat_bind(uuid)": "64e97ee411254cb089a763a27a5881d7",
@@ -288,20 +288,24 @@ begin
   return s % 10 = 0;
 end $$;
 
--- card numbers (13 to 19 digits, spaces or dashes between them allowed, passing the Luhn check) become
--- "[card number hidden]" before anything is stored or sent to the assistant (NN-9). { text, masked }
+-- card numbers (NN-9; CodeAnt on #930): a run of digits may have one space, dash or dot between digits. Any run of 13 or
+-- more digits is hidden whole as "[card number hidden]" (nothing of it is kept) and counts as a card shared, Luhn or not,
+-- so a card inside a longer run (a 16 digit card with more digits after it) can never show. Phone numbers (10 or 11
+-- digits) and shorter numbers stay. The text is rebuilt left to right, one run at a time, so a run that repeats inside
+-- a longer one can't leave part of it. The same rule as support-assistant/logic.ts. { text, masked }
 create or replace function public.zella_support_mask_cards(p text) returns jsonb
 language plpgsql immutable set search_path = '' as $$
-declare v_out text := coalesce(p, ''); m text; v_digits text; v_found boolean := false;
+declare v_rest text := coalesce(p, ''); v_out text := ''; m text; v_at integer; v_found boolean := false;
 begin
-  for m in select (regexp_matches(coalesce(p, ''), '[0-9](?:[ -]?[0-9]){12,22}', 'g'))[1] loop
-    v_digits := regexp_replace(m, '[^0-9]', '', 'g');
-    if length(v_digits) between 13 and 19 and public.zella_support_luhn(v_digits) then
-      v_out := replace(v_out, m, '[card number hidden]');
-      v_found := true;
-    end if;
+  loop
+    m := (regexp_match(v_rest, '[0-9](?:[ .-]?[0-9]){12,}'))[1];
+    exit when m is null;
+    v_at := strpos(v_rest, m);
+    v_out := v_out || left(v_rest, v_at - 1) || '[card number hidden]';
+    v_rest := substr(v_rest, v_at + length(m));
+    v_found := true;
   end loop;
-  return jsonb_build_object('text', v_out, 'masked', v_found);
+  return jsonb_build_object('text', v_out || v_rest, 'masked', v_found);
 end $$;
 
 -- The rules that never wait for the assistant (D-341). Answers a reason, 'person', or null. p_on: the owner's toggles
@@ -1241,7 +1245,7 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_support_chat_live()": "b0482f29dc984e3f5176158c597b91bf",
     "public.zella_support_luhn(text)": "8d7319404c16be0a93d9dc7d86405808",
-    "public.zella_support_mask_cards(text)": "1c22837053acbd1c5eb9801a310cfb15",
+    "public.zella_support_mask_cards(text)": "529b95af4b765702f2fa8e467e6f96d8",
     "public.zella_support_chat_rules(text,boolean,jsonb)": "e96a462430aa30b32a520f188221f843",
     "public.zella_support_reason_words(text)": "d6f6b03db799a159a72d8f09561e7902",
     "public.zella_support_chat_bind(uuid)": "64e97ee411254cb089a763a27a5881d7",

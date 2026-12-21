@@ -73,7 +73,23 @@ q "drop function public.zella_support_reason_words(text)" > /dev/null
 r=$(q "select public.zella_support_luhn('4242424242424242')::text || public.zella_support_luhn('4242424242424241')::text || public.zella_support_luhn('12345')::text")
 [ "$r" = "truefalsefalse" ] && ok "Luhn check" || bad "luhn: $r"
 r=$(q "select (public.zella_support_mask_cards('card 4242 4242 4242 4242 thanks') ->> 'text') || '|' || (public.zella_support_mask_cards('order 1234 5678 9012 3456') ->> 'masked') || '|' || (public.zella_support_mask_cards('call 555 123 4567') ->> 'masked')")
-[ "$r" = "card [card number hidden] thanks|false|false" ] && ok "a card number is hidden; other numbers stay" || bad "mask: $r"
+[ "$r" = "card [card number hidden] thanks|true|false" ] && ok "a card number is hidden; a long number too; a phone number stays" || bad "mask: $r"
+# CodeAnt on #930 (critical): a card inside a longer run of digits was left showing. Any run of 13 or more digits (one
+# space, dash or dot between digits) is hidden whole; 12 digits and phone numbers stay. The same rule as logic.ts.
+mk() { q "select (public.zella_support_mask_cards(\$m\$$1\$m\$) ->> 'text') || '|' || (public.zella_support_mask_cards(\$m\$$1\$m\$) ->> 'masked')"; }
+H='[card number hidden]'
+[ "$(mk '4242 4242 4242 4242 9999')" = "$H|true" ] && ok "mask: a card with digits after it" || bad "mask 20: $(mk '4242 4242 4242 4242 9999')"
+[ "$(mk 'my card 4242 4242 4242 4242 9999 thanks')" = "my card $H thanks|true" ] && ok "mask: the 20 digit run inside a sentence" || bad "mask 20s: $(mk 'my card 4242 4242 4242 4242 9999 thanks')"
+[ "$(mk '4242-4242-4242-4242')" = "$H|true" ] && ok "mask: dashes" || bad "mask dashes"
+[ "$(mk '4242.4242.4242.4242')" = "$H|true" ] && ok "mask: dots" || bad "mask dots: $(mk '4242.4242.4242.4242')"
+[ "$(mk '4242 4242-4242.4242')" = "$H|true" ] && ok "mask: mixed separators" || bad "mask mixed: $(mk '4242 4242-4242.4242')"
+[ "$(mk 'card4242424242424242thanks')" = "card${H}thanks|true" ] && ok "mask: digits glued to text" || bad "mask glued: $(mk 'card4242424242424242thanks')"
+[ "$(mk 'first 4242 4242 4242 4242 then 4000-0566-5566-5556 ok')" = "first $H then $H ok|true" ] && ok "mask: two cards in one message" || bad "mask two: $(mk 'first 4242 4242 4242 4242 then 4000-0566-5566-5556 ok')"
+[ "$(mk '4222222222222')" = "$H|true" ] && ok "mask: 13 digits" || bad "mask 13"
+[ "$(mk '4242 4242 4242 4242 999')" = "$H|true" ] && ok "mask: 19 digits" || bad "mask 19"
+[ "$(mk '1234567890123 and 12345678901234567')" = "$H and $H|true" ] && ok "mask: a short run inside a longer one leaves nothing" || bad "mask nested: $(mk '1234567890123 and 12345678901234567')"
+[ "$(mk 'ref 1234 5678 9012')" = "ref 1234 5678 9012|false" ] && ok "mask: 12 digits stay" || bad "mask 12"
+[ "$(mk 'call 555-123-4567 or +1 555 123 4567')" = "call 555-123-4567 or +1 555 123 4567|false" ] && ok "mask: phone numbers stay" || bad "mask phone"
 r=$(q "select concat_ws(',', public.zella_support_chat_rules('I was charged twice this month', false), public.zella_support_chat_rules('I don''t recognize this charge', false),
         public.zella_support_chat_rules('someone else logged in to my account', false), public.zella_support_chat_rules('this is ridiculous, I want to cancel my account', false),
         public.zella_support_chat_rules('Ava is not answering my calls', true), coalesce(public.zella_support_chat_rules('Ava is not answering my calls', false), 'none'),
@@ -133,7 +149,10 @@ r=$(as "$A2" "select public.zella_admin_support_chats('all', null, 50)"); [ "$r"
 r=$(as "$A2" "select x -> 'chat' ->> 'status' from public.zella_support_chat_send('my card is 4242 4242 4242 4242, exp 12/29', null) x")
 [ "$r" = "waiting" ] && ok "a card number calls the team" || bad "card status: $r"
 [ "$(q "select count(*) from public.support_chat_messages where body ~ '4242 ?4242'")" = "0" ] && ok "the card number was never stored" || bad "card stored"
-[ "$(q "select card_masked from public.support_chat_messages where chat_id = '$C2' and sender_kind = 'customer'")" = "t" ] && ok "the message is marked masked" || bad "masked flag"
+as "$A2" "select public.zella_support_chat_send('again 4242 4242 4242 4242 9999 sorry', null)" > /dev/null
+[ "$(q "select count(*) from public.support_chat_messages where body ~ '4242|9999'")" = "0" ] && ok "a card with digits after it was never stored (CodeAnt on #930)" || bad "20 digit card stored"
+[ "$(q "select count(*) from public.support_chat_messages where chat_id = '$C2' and card_masked and body = 'again [card number hidden] sorry'")" = "1" ] && ok "it is stored hidden and marked" || bad "20 digit stored: $(q "select body from public.support_chat_messages where chat_id = '$C2' order by created_at desc limit 1")"
+[ "$(q "select card_masked from public.support_chat_messages where chat_id = '$C2' and sender_kind = 'customer' order by created_at limit 1")" = "t" ] && ok "the message is marked masked" || bad "masked flag"
 [ "$(q "select escalation_reason || ',' || critical from public.support_chats where id = '$C2'")" = "critical_security,true" ] && ok "critical: security" || bad "card reason"
 [ "$(q "select severity || '|' || title from public.platform_alerts where kind = 'support_chat_waiting' and dedupe_key = '$C2' and status = 'open'")" = "urgent|A business needs our team in chat" ] && ok "the owners' alert is urgent" || bad "card alert"
 r=$(as "$A2" "select x ->> 'answer' from public.zella_support_chat_send('what does Ava do?', null) x"); [ "$r" = "false" ] && ok "waiting for a person: the assistant stays silent" || bad "silent: $r"

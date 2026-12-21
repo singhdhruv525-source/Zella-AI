@@ -28,14 +28,15 @@ export function luhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
-// card numbers (13 to 19 digits, spaces or dashes allowed between them, passing Luhn) become "[card number hidden]"
+// Card numbers (NN-9; CodeAnt on #930). A run of digits may have one space, dash or dot between digits. Any run of 13 or
+// more digits is hidden whole as "[card number hidden]" (nothing of it is kept), and counts as a card shared (the team is
+// called, critical_security), whether or not it passes the Luhn check: a card inside a longer run (a 16 digit card with
+// more digits after it) can never show, and a long number in a support chat is treated as a card. Phone numbers (10 or
+// 11 digits) and shorter numbers stay. sql/zella_support_chat.sql's zella_support_mask_cards is the same rule.
+export const CARD_RUN = /\d(?:[ .-]?\d){12,}/g;
 export function maskCards(text: string): { text: string; masked: boolean } {
   let masked = false;
-  const out = String(text ?? "").replace(/\d(?:[ -]?\d){12,22}/g, (m) => {
-    const digits = m.replace(/\D/g, "");
-    if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) { masked = true; return "[card number hidden]"; }
-    return m;
-  });
+  const out = String(text ?? "").replace(CARD_RUN, () => { masked = true; return "[card number hidden]"; });
   return { text: out, masked };
 }
 
