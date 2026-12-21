@@ -218,7 +218,8 @@ export function ProfileMenu({ email, name, role, onGo, onSignOut }) {
 }
 
 // Bottom of the sidebar: the AI receptionist's state and a way to hear it.
-export function ReceptionistCard({ workspace, agent, term, onTest }) {
+// stopped: the business is stopped for payment; the test call is hidden then (owner, 20 Dec 2026)
+export function ReceptionistCard({ workspace, agent, term, onTest, stopped = false }) {
   return (
     <div className="ba-agent-card">
       <div className="ba-agent-row">
@@ -231,7 +232,7 @@ export function ReceptionistCard({ workspace, agent, term, onTest }) {
       <span>{agent.note ?? (agent.live
         ? `Handling calls, ${term("appointments").toLowerCase()} and ${term("customer").toLowerCase()} questions 24/7`
         : "Zella Voice connects your phone line before it goes live")}</span>
-      <button type="button" className="ba-btn block" onClick={onTest}><Icon name="call" size="sm" />Test your AI receptionist</button>
+      {!stopped && <button type="button" className="ba-btn block" onClick={onTest}><Icon name="call" size="sm" />Test your AI receptionist</button>}
     </div>
   );
 }

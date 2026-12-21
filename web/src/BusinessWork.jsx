@@ -658,6 +658,7 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
   const [quoteTitle, setQuoteTitle] = useState("");
   const stage = person.lead_stage;
   const answers = Object.entries(person.qualification ?? {});
+  const stopped = useStopped();   // the failed payment stop: the lead and its quotes can't be changed (R12b; CodeAnt on #888)
 
   const setStage = (s) => run(`s-${s}`, () => supabase.rpc("zella_set_lead_stage", { p_customer_id: person.id, p_stage: s }), `Marked ${STAGE_LABEL[s].toLowerCase()}.`);
   async function markLost(event) {
@@ -678,13 +679,14 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
           {person.contact_deadline_at && stage === "new" && <Pill tone="warning">Contact by {when(person.contact_deadline_at, tz)}</Pill>}
         </div>
         {stage === "lost" && person.lost_reason && <p className="ba-item-text">Lost: {person.lost_reason}{person.reactivate_after ? `, Zella Voice may reach out again around ${formatDay(person.reactivate_after, tz)}` : ""}</p>}
-        <div className="ba-form-actions wrap">
+        {stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
+        {!stopped && <div className="ba-form-actions wrap">
           {STAGES.filter(([k]) => k !== "lost" && k !== stage && k !== "quote_sent").map(([k, l]) => (
             <button key={k} type="button" className="ba-btn sm" disabled={working === `s-${k}`} onClick={() => setStage(k)}>Mark {l.toLowerCase()}</button>
           ))}
           {stage !== "lost" && <button type="button" className="ba-btn sm danger-outline" onClick={() => setLost(true)}>Mark lost</button>}
-        </div>
-        {lost && (
+        </div>}
+        {lost && !stopped && (
           <form className="ba-form-grid" onSubmit={markLost}>
             <Field label="Why was it lost?" full><input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></Field>
             <Field label="Reach out again in (days)" hint="Optional. Only if they haven't opted out."><input type="number" min="1" value={days} onChange={(e) => setDays(e.target.value)} /></Field>
@@ -695,10 +697,10 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
 
       <section>
         <h3 className="ba-sub">Quotes</h3>
-        <form className="ba-inline-form" onSubmit={(e) => { e.preventDefault(); if (!quoteTitle.trim()) return; run("quote", () => supabase.rpc("zella_issue_quote", { p_customer_id: person.id, p_title: quoteTitle.trim() }), "Quote recorded. Zella Voice will follow up if that's switched on.").then((ok) => ok && setQuoteTitle("")); }}>
+        {!stopped && <form className="ba-inline-form" onSubmit={(e) => { e.preventDefault(); if (!quoteTitle.trim()) return; run("quote", () => supabase.rpc("zella_issue_quote", { p_customer_id: person.id, p_title: quoteTitle.trim() }), "Quote recorded. Zella Voice will follow up if that's switched on.").then((ok) => ok && setQuoteTitle("")); }}>
           <input value={quoteTitle} onChange={(e) => setQuoteTitle(e.target.value)} placeholder="What was quoted? e.g. Kitchen repair" aria-label="Quote description" />
           <button type="submit" className="ba-btn sm" disabled={working === "quote"}>Record quote</button>
-        </form>
+        </form>}
         {loading && !data ? <p className="ba-muted">Loading…</p> : !data?.quotes.length ? <p className="ba-muted">No quotes yet.</p> : (
           <ul className="ba-threads">
             {data.quotes.map((q) => (
@@ -707,7 +709,7 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
                 <div><strong>{q.title}</strong><small>{when(q.issued_at, tz)}, {q.follow_ups_sent} follow up{q.follow_ups_sent === 1 ? "" : "s"} sent</small></div>
                 <div className="ba-thread-meta">
                   <Pill tone={QUOTE_TONE[q.status]}>{QUOTE_LABEL[q.status]}</Pill>
-                  {q.status === "issued" && (<>
+                  {q.status === "issued" && !stopped && (<>
                     <button type="button" className="ba-btn sm" disabled={working === q.id} onClick={() => run(q.id, () => supabase.rpc("zella_set_quote_status", { p_quote_id: q.id, p_status: "accepted" }), "Quote accepted.")}>Accepted</button>
                     <button type="button" className="ba-btn sm" disabled={working === q.id} onClick={() => run(q.id, () => supabase.rpc("zella_set_quote_status", { p_quote_id: q.id, p_status: "declined" }), "Quote declined.")}>Declined</button>
                   </>)}

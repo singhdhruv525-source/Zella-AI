@@ -241,6 +241,18 @@ srv "select public.zella_payment_stop_notify_due(1)" > /dev/null
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$B10'" > /dev/null
 [ "$(stop "$B10" reason)" = renewal_unpaid ] && [ "$(q "select (public.zella_payment_stop('$B10') ->> 'since')::timestamptz = current_period_end from public.subscriptions where business_id = '$B10'")" = t ] \
   && ok "auto pay off, the unpaid renewal turned past_due by Stripe: still renewal_unpaid since the renewal moment" || bad "B10 $(stop "$B10" reason)"
+# CodeAnt on #891: 7 days on, the old daily job moves that past_due subscription to grace_period. It is the same unpaid
+# renewal, so it keeps renewal_unpaid since the renewal moment, as past_due does; turning to past_due since it went past
+# due would change the stop's reason and start mid-stop and send a second, "payment failed" notice (NN-11)
+NG0=$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")
+q "update public.subscriptions set status = 'grace_period', past_due_since = now() - interval '8 days' where business_id = '$B10'" > /dev/null
+srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
+[ "$(stop "$B10" stopped)/$(stop "$B10" reason)" = "true/renewal_unpaid" ] \
+  && [ "$(q "select (public.zella_payment_stop('$B10') ->> 'since')::timestamptz = current_period_end from public.subscriptions where business_id = '$B10'")" = t ] \
+  && [ "$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")" = "$NG0" ] \
+  && ok "the unpaid renewal moved on to grace_period by the old daily job: still renewal_unpaid since the renewal moment, no second notice" \
+  || bad "B10 grace_period $(stop "$B10" reason) notices $NG0/$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")"
+q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$B10'" > /dev/null
 srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
 [ "$(q "select count(*) from public.staff_notifications where business_id = '$B10' and kind = 'payment_stopped'")/$(q "select count(*) from public.staff_notifications where business_id = '$B10' and title like '%payment failed%'")" = "1/0" ] \
   && [ "$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")" = 1 ] && ok "no second notice, and never 'payment failed', for that stop" || bad "B10 second notice"
