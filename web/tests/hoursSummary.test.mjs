@@ -66,3 +66,9 @@ test("closed days read for one business are never shown for another", () => {
   assert.match(hook, /setLoad\(\{ error: e\.message, for: businessId \}\)/);
   assert.match(hook, /return \{ load: closuresFor\(load, businessId\), reload \};/);
 });
+
+test("a required answer of only spaces needs attention, as the save's own check treats it (CodeAnt on #852)", () => {
+  const details = [{ key: "license", required: true }];
+  assert.deepEqual([...problemRows({ details: { license: "   " } }, details, { showErrors: true })], ["about"]);
+  assert.deepEqual([...problemRows({ details: { license: " 12 " } }, details, { showErrors: true })], []);
+});
