@@ -25,7 +25,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { AUDIENCE_KEYS, CRITICAL, DEFAULT_PROTECTED, LOCKED, TABS, TEST_SOURCES, TEST_STEPS, TOPIC_KEYS, addChip, articleChip, articleProblem,
-  articleStateChip, audienceWords, canArchive, canPublish, canRestore, countChips, editorDirty, editorForm, editorHeading, errorWords, removeChip,
+  archiveWords, articleStateChip, audienceWords, canArchive, canPublish, canRestore, countChips, editorDirty, editorForm, editorHeading, errorWords, removeChip, modelOptions,
   settingsChanges, settingsDirty, settingsErrors, settingsForm, firstInvalidField, PHONE_HIDDEN, articleSubline, slugFrom, testProblem, testResult, topicFilters, topicWords, versionBy, versionWords, whenWords } from "./helpAssistant.js";
 import * as api from "./helpAssistantApi.js";
 import { addLeaveGuard, confirmLeave } from "../../router";
@@ -245,11 +245,11 @@ function ArticleEditor({ id, onBack, onSaved, focusHeading = true }) {
             <AlertDialogDescription>{confirm?.kind === "restore"
               ? "You have unsaved changes. Restoring this version replaces them."
               : confirm === "archive"
-              ? "The assistant stops using it from the next question. You can bring it back by saving a draft and publishing it."
+              ? archiveWords(dirty)
               : `Version ${(article?.version ?? 0) + 1} replaces ${article?.version ? `version ${article.version}` : "nothing"} for every business in the Help chat.`}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className={TAP}>{confirm?.kind === "restore" ? "Keep editing" : "Cancel"}</AlertDialogCancel>
+            <AlertDialogCancel className={TAP}>{confirm?.kind === "restore" ? "Keep editing" : confirm === "archive" ? (dirty ? "Keep editing" : "Cancel") : "Cancel"}</AlertDialogCancel>
             <AlertDialogAction className={TAP} disabled={Boolean(busy)} onClick={(e) => {
               e.preventDefault();
               if (confirm?.kind === "restore") restore(confirm.version);
@@ -269,9 +269,9 @@ function ToggleRow({ id, title, text, checked, onChange, locked, disabled }) {
   // the whole row is the switch's label, so the target is the row (at least 44px), not the small switch alone
   return (
     <div className={`${TAP} tw:flex tw:items-center tw:justify-between tw:gap-3 tw:py-2`}>
-      <label htmlFor={id} className="tw:grid tw:flex-1 tw:cursor-pointer"><span className="tw:font-medium">{title}</span><span className="tw:text-sm tw:text-muted-foreground">{text}</span></label>
+      <label htmlFor={id} className="tw:grid tw:flex-1 tw:cursor-pointer"><span id={`${id}-title`} className="tw:font-medium">{title}</span><span id={`${id}-text`} className="tw:text-sm tw:text-muted-foreground">{text}</span></label>
       {locked ? <StatusBadge tone="neutral"><Icon name="lock" size="sm" />Always on</StatusBadge>
-        : <span className={`${TAP} tw:inline-flex tw:min-w-[var(--zella-tap-min)] tw:items-center tw:justify-center`}><Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} /></span>}
+        : <span className={`${TAP} tw:inline-flex tw:min-w-[var(--zella-tap-min)] tw:items-center tw:justify-center`}><Switch id={id} aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`} checked={checked} onCheckedChange={onChange} disabled={disabled} /></span>}
     </div>
   );
 }
@@ -372,8 +372,7 @@ function Behavior() {
           <CardContent className="tw:grid tw:gap-2">
             <Field><FieldLabel htmlFor="ha-model">Model</FieldLabel>
               <NativeSelect id="ha-model" className="tw:h-11" value={form.model} disabled={!owner || !models.length} onChange={(e) => set("model", e.target.value)}>
-                <NativeSelectOption value="">{models.length ? "Not picked yet" : "No approved models yet"}</NativeSelectOption>
-                {[...new Set([...models, ...(form.model ? [form.model] : [])])].map((m) => <NativeSelectOption key={m} value={m}>{m}</NativeSelectOption>)}
+                {modelOptions(models, saved?.model).map((o) => <NativeSelectOption key={o.value || "none"} value={o.value} disabled={o.disabled}>{o.label}</NativeSelectOption>)}
               </NativeSelect>
               <FieldDescription>{!form.model ? "Until a model is picked, every question goes straight to the team." : owner ? "Changing it is logged." : "Only a Zella Voice owner can change it."}</FieldDescription>
             </Field>

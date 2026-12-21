@@ -247,3 +247,20 @@ export function testResult(out) {
 }
 export const articleStateChip = (state) => (state === "draft" ? { tone: "warning", text: "Draft" } : { tone: "success", text: "Published" });
 export const testProblem = (q) => (!String(q ?? "").trim() ? "Write a question." : String(q).length > 500 ? "Keep the question to 500 characters." : null);
+
+// CodeAnt on #931 (5006254260): the model picker's choices. Once a model is saved there is no empty choice (the server
+// refuses ""); before that, the empty one is a disabled placeholder. A saved model no longer on the approved list is
+// still shown, so the picker never goes blank.
+export function modelOptions(models, savedModel) {
+  const list = Array.isArray(models) ? models.filter((m) => typeof m === "string" && m) : [];
+  const saved = typeof savedModel === "string" && savedModel ? savedModel : "";
+  const values = [...new Set([...list, ...(saved ? [saved] : [])])];
+  const opts = values.map((m) => ({ value: m, label: m }));
+  return saved ? opts : [{ value: "", label: list.length ? "Not picked yet" : "No approved models yet", disabled: true }, ...opts];
+}
+
+// CodeAnt on #931 (5006255808): Archive's confirmation, which says unsaved edits are lost, like Restore's
+export function archiveWords(dirty) {
+  const rest = "The assistant stops using it from the next question. You can bring it back by saving a draft and publishing it.";
+  return dirty ? `You have unsaved changes. Archiving discards them. ${rest}` : rest;
+}
