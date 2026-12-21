@@ -63,7 +63,7 @@ function Outcome({ icon, tone, badge, title, lead, children, burst }) {
 
 const help = <TalkLink className={`tw:inline-flex tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:bg-card tw:px-4 tw:font-medium ${TAP}`}><Icon name="help" size="sm" />Help</TalkLink>;
 
-export function SignupWaiting({ go }) {
+export function SignupWaiting({ refresh, go }) {
   const [data, setData] = useState(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
@@ -84,13 +84,32 @@ export function SignupWaiting({ go }) {
     document.addEventListener("visibilitychange", onShow);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onShow); };
   }, [data, state]);
-  // changes asked, or not submitted yet: the checklist
-  useEffect(() => { if (state === "checklist") go("setup", { replace: true }); }, [state, go]);
+  // changes asked, or not submitted yet: the checklist. The app's status is read again first, or its stale "submitted"
+  // would send the owner straight back here.
+  const [moveError, setMoveError] = useState("");
+  const openChecklist = async (opts) => {
+    setMoveError("");
+    try { await refresh(); go("setup", opts); }
+    catch (e) { setMoveError(signupError(e)); }
+  };
+  useEffect(() => {
+    if (state !== "checklist") return undefined;
+    let live = true;
+    queueMicrotask(() => { if (live) openChecklist({ replace: true }); });
+    return () => { live = false; };
+  }, [state]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!data && problem) {
     return (
       <Outcome icon="wifi_off" tone="tw:bg-[var(--zella-subtle)]" title="We couldn't check on your signup" lead={<p>{problem}</p>}>
         <div className="tw:flex tw:justify-center"><Button className={TAP} onClick={() => { setProblem(""); setTick((n) => n + 1); }}>Try again</Button></div>
+      </Outcome>
+    );
+  }
+  if (state === "checklist" && moveError) {
+    return (
+      <Outcome icon="wifi_off" tone="tw:bg-[var(--zella-subtle)]" title="We couldn't open your checklist" lead={<p>{moveError}</p>}>
+        <div className="tw:flex tw:justify-center"><Button className={TAP} onClick={() => openChecklist({ replace: true })}>Try again</Button></div>
       </Outcome>
     );
   }
@@ -112,9 +131,9 @@ export function SignupWaiting({ go }) {
           {asked.items.length ? <ul className="tw:list-disc tw:pl-5">{asked.items.map((x) => <li key={x}>{x}</li>)}</ul> : null}
           {!asked.message && !asked.items.length ? <p className="tw:text-muted-foreground">Open your checklist to see what to change.</p> : null}
         </div>
-        {sendError ? <p role="alert" className="tw:text-center tw:text-sm tw:text-[var(--zella-danger)]">{sendError}</p> : null}
+        {sendError || moveError ? <p role="alert" className="tw:text-center tw:text-sm tw:text-[var(--zella-danger)]">{sendError || moveError}</p> : null}
         <div className="tw:flex tw:flex-wrap tw:justify-center tw:gap-2">
-          <Button variant="outline" className={TAP} onClick={() => go("setup")}><Icon name="edit" size="sm" />Make the changes</Button>
+          <Button variant="outline" className={TAP} onClick={() => openChecklist()}><Icon name="edit" size="sm" />Make the changes</Button>
           <Button className={TAP} disabled={sending} aria-busy={sending || undefined} onClick={sendBack}>{sending ? <Spinner /> : <Icon name="send" size="sm" />}Send back for review</Button>
           {help}
         </div>

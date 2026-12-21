@@ -153,7 +153,9 @@ test("wiring: each save calls its own function, none names a business; the ID go
   assert.match(api, /uploadToSignedUrl\(path, token, file/);
   assert.match(app, /case "setup": return <SignupChecklist/);
   assert.match(app, /case "waiting": return <SignupWaiting/);
-  assert.match(pay, /await refresh\(\)\.catch\(\(\) => null\); go\("setup"\);/, "Continue to setup reads the new status first");
+  // Continue reads the new status first, and a failed read is shown, never swallowed (CodeAnt #925)
+  assert.match(pay, /try \{ await refresh\(\); go\("setup"\); \}/, "Continue to setup reads the new status first");
+  assert.doesNotMatch(pay, /refresh\(\)\.catch\(\(\) => null\); go\("setup"\)/, "a failed read before the checklist is never swallowed");
   assert.doesNotMatch(pay, /SignupSetupNext/);
 });
 
