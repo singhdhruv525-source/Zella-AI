@@ -897,6 +897,64 @@ export function SuDeclined() {
   );
 }
 
+/* ---------------- 10b. Almost ready, then two step sign in (D-336, D-334) ---------------- */
+
+const READY = [["call", "Number", "done", "(512) 555 0188 is yours"], ["support_agent", "Receptionist", "now", "Ava is learning your business"], ["sms", "Texting", "next", "Your texting profile"], ["fact_check", "Final checks", "next", "Test calls on your new line"]];
+
+export function SuAlmostReady() {
+  return (
+    <Outcome icon="rocket_launch" tone="tw:bg-[var(--zella-primary-soft)]" badge={<StatusBadge tone="success">Approved</StatusBadge>} title="Almost ready"
+      lead={<p>Ava is getting ready. We're setting up your number and your receptionist. This usually takes a few minutes, and we'll email you when she's live.</p>}>
+      <ol className="tw:grid tw:gap-2 tw:sm:grid-cols-4">
+        {READY.map(([icon, t, s, d], i) => (
+          <li key={t} className={`tw:grid tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:p-4 ${s === "now" ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-border"}`}>
+            <span className={`tw:grid tw:size-9 tw:place-items-center tw:rounded-full ${s === "done" ? "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" : s === "now" ? "tw:bg-[var(--zella-primary-soft)]" : "tw:bg-[var(--zella-subtle)] tw:text-muted-foreground"}`}>{s === "now" ? <Spinner /> : <Icon name={s === "done" ? "check" : icon} size="sm" />}</span>
+            <span className="tw:text-xs tw:tabular-nums tw:text-muted-foreground">{i + 1} of 4</span>
+            <span className="tw:font-semibold">{t}</span>
+            <span className="tw:text-sm tw:text-muted-foreground">{s === "done" ? d : s === "now" ? d : "Next"}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="tw:text-center tw:text-sm tw:text-muted-foreground">You can close this page. Nothing you set up is lost.</p>
+    </Outcome>
+  );
+}
+
+// a made up QR picture (a pattern, not a real code)
+function QrPicture() {
+  const cells = Array.from({ length: 21 * 21 }, (_, i) => {
+    const x = i % 21, y = Math.floor(i / 21);
+    const finder = (a, b) => x >= a && x < a + 7 && y >= b && y < b + 7 && (x === a || x === a + 6 || y === b || y === b + 6 || (x > a + 1 && x < a + 5 && y > b + 1 && y < b + 5));
+    if (finder(0, 0) || finder(14, 0) || finder(0, 14)) return true;
+    if ((x < 8 && y < 8) || (x > 12 && y < 8) || (x < 8 && y > 12)) return false;
+    return ((x * 7 + y * 13 + x * y) % 5) < 2;
+  });
+  return (
+    <div className="tw:mx-auto tw:grid tw:size-44 tw:grid-cols-[repeat(21,minmax(0,1fr))] tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:bg-[var(--zella-on-primary)] tw:p-2" role="img" aria-label="QR code for your authenticator app">
+      {cells.map((on, i) => <span key={i} className={on ? "tw:bg-[var(--zella-primary)]" : ""} />)}
+    </div>
+  );
+}
+
+export function SuTwoStep() {
+  return (
+    <AuthSplit eyebrow="One last thing" title="Protect your account" lead="Set up two step sign in before you open your CRM. It keeps your calls and customers safe.">
+      <ol className="tw:grid tw:gap-4 tw:text-sm">
+        <li className="tw:grid tw:gap-3"><span><span className="tw:font-semibold">1. Scan this with your authenticator app.</span> Google Authenticator, Microsoft Authenticator or 1Password all work.</span><QrPicture /><span className="tw:text-center tw:text-muted-foreground">Can't scan it? <a href="#key" className="tw:font-semibold tw:text-foreground tw:underline">Show the setup key</a></span></li>
+        <li className="tw:grid tw:gap-3"><span className="tw:font-semibold">2. Type the 6 digit code it shows.</span>
+          <div className="tw:flex tw:justify-center tw:gap-2" role="group" aria-label="Authenticator code">
+            {["7", "3", "0", "", "", ""].map((d, i) => (
+              <span key={i} className={`tw:grid tw:h-14 tw:w-12 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:border tw:bg-card tw:text-2xl tw:font-semibold ${i === 3 ? "tw:border-[var(--zella-live)] tw:ring-1 tw:ring-[var(--zella-live)]" : "tw:border-[var(--zella-border-strong)]"}`}>{d}</span>
+            ))}
+          </div>
+        </li>
+      </ol>
+      <Button className={`tw:w-full ${TAP}`} disabled>Turn on and open my CRM</Button>
+      <p className="tw:text-center tw:text-sm tw:text-muted-foreground">You'll enter a code from the app when you sign in on a new device.</p>
+    </AuthSplit>
+  );
+}
+
 /* ---------------- 11. Welcome after approval ---------------- */
 
 // integrations are only here, after go live (owner, 21 Dec 2026): never a sign-up step

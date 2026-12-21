@@ -45,7 +45,7 @@ import { KitTextInbox } from "./KitTextInbox.jsx";
 import { CrmFrame } from "./CrmFrame.jsx";
 import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
-import { SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
+import { SuAlmostReady, SuTwoStep, SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { AppNotes, AppRoute } from "./KitAppSignup.jsx";
 import { AuthAdmin, AuthAdminCode, AuthCode, AuthForgot, AuthInvite, AuthPassword, AuthReset, AuthSignIn } from "./KitAuthScreens.jsx";
@@ -413,6 +413,7 @@ const SIGNUP = {
   "su-22-waiting": SuWaiting, "su-23-waiting-after-hours": () => <SuWaiting afterHours />,
   "su-24-changes": SuChanges, "su-25-declined": SuDeclined,
   "su-26-welcome": SuWelcome,
+  "su-25b-almost-ready": SuAlmostReady, "su-25c-two-step": SuTwoStep,
   "su-notes": SuNotes,
   // the earlier keys, kept so old links still open
   "sua-1-account": SuAccount, "sua-3-business": SuBusiness, "sua-5-plan": SuPlan, "sua-7-payment": SuPayment,
@@ -429,6 +430,9 @@ const PAGES = {
   "admin-signup-review": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: AdminSignupReview, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-decline": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview decline />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-approve": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview approve />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-provision-working": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview provision="working" />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-provision-waiting": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview provision="waiting" />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "admin-provision-failed": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview provision="failed" />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "admin-signup-changes": { crumbs: ["Platform", "Businesses", "New signups", "Example Pipe Pros"], body: () => <AdminSignupReview changes />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   // the built admin Settings (owner, 20 Dec 2026), each section with the server's answers faked for screenshots
   ...Object.fromEntries(["platform", "rules", "data", "legal", "system", "account"].map((k) => [`set-built-${k}`,

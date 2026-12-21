@@ -59,3 +59,14 @@
   "You can do this later" on optional parts, and a "You're live" moment. All still with reduced motion.
 - Warm, short wording on every sign-up screen (Teach is now "Teach Ava": "Show Ava the ropes", "That's right"); money,
   security and legal text stay plain. Admin screens unchanged.
+
+## Provisioning and two step sign in mock-ups (D-336, D-334)
+
+- Admin sign-up review after Approve (`admin-provision-working`, `-waiting`, `-failed`): a "Setting up" card with the
+  ten steps in order (copy the details, buy the number, create the receptionist with the Cartesia voice, link them,
+  texting profile and registration, plan automations, subscription and automatic payment, Welcome email, go live checks
+  and test calls, the owner's two step sign in), each Done, Working, Next, "Waiting for <switch> to be switched on"
+  (neutral) or Failed (red, the reason in words, Try again).
+- Owner: "Almost ready" (`su-25b-almost-ready`) with four steps (Number, Receptionist, Texting, Final checks), then
+  "Protect your account" (`su-25c-two-step`) on the split layout: scan a QR code (a made up picture) and type the
+  6 digit code before Open my CRM.

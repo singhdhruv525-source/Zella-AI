@@ -16,6 +16,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { Spinner } from "@/components/ui/spinner";
 import { Icon } from "@/Icon";
 import { TAP } from "./signup/SignupParts.jsx";
 
@@ -103,8 +104,77 @@ function IdCard() {
   );
 }
 
+// After Approve (D-336, ARCHITECTURE §10.21.6): one provisioning job runs every step in order, and the review shows each
+// step's state in words. Done has a check, Working a spinner, Waiting names the switch that is off (neutral, never red,
+// picked up again by itself when the switch is turned on), Failed is red with the reason and Try again.
+const PROVISION = [
+  ["content_copy", "Copy the details into the business", "Business, Teach Ava cards, voice and plan"],
+  ["call", "Buy the phone number", "Telnyx, the phone carrier: (512) 555 0188"],
+  ["support_agent", "Create the receptionist", "Vapi, the voice provider, with the Cartesia voice Marissa"],
+  ["link", "Link the number to the receptionist", "So calls to (512) 555 0188 reach Ava"],
+  ["sms", "Texting profile and registration", "Telnyx: the business's own texting profile, registration started"],
+  ["bolt", "Turn on the automations for the plan", "n8n, the automation workers: Nova's 12 automations"],
+  ["payments", "Confirm the subscription and automatic payment", "Stripe, the payment service: Nova monthly, automatic payment on"],
+  ["mail", "Welcome email", "Resend, the email service, to a•••@example.com"],
+  ["fact_check", "Go live checks and test calls", "Two test calls on the real line"],
+  ["shield_lock", "Owner sets up two step sign in", "Asked before the owner first opens the CRM"],
+];
+
+// variant: "working" (mid way), "waiting" (a step waits for a switch), "failed" (a step failed, Try again)
+function stepStates(variant) {
+  if (variant === "working") return ["done", "done", "done", "working", "queued", "queued", "queued", "queued", "queued", "queued"];
+  if (variant === "waiting") return ["done", "waiting:phone number buying", "done", "queued", "queued", "done", "done", "waiting:sending emails", "queued", "queued"];
+  return ["done", "done", "failed", "queued", "done", "done", "done", "done", "queued", "queued"];
+}
+
+function StepState({ state }) {
+  if (state === "done") return <StatusBadge tone="success"><Icon name="check" size="sm" />Done</StatusBadge>;
+  if (state === "working") return <StatusBadge tone="info"><Spinner />Working</StatusBadge>;
+  if (state === "queued") return <StatusBadge tone="neutral">Next</StatusBadge>;
+  if (state === "failed") return <StatusBadge tone="danger"><Icon name="error" size="sm" />Failed</StatusBadge>;
+  return <StatusBadge tone="neutral"><Icon name="schedule" size="sm" />Waiting</StatusBadge>;
+}
+
+export function ProvisionPanel({ variant = "working" }) {
+  const states = stepStates(variant);
+  const done = states.filter((x) => x === "done").length;
+  return (
+    <Card className="tw:gap-3">
+      <CardHeader>
+        <CardTitle>Setting up Example Pipe Pros</CardTitle>
+        <CardDescription>Approved by you today at 3:02 PM. Every step runs on its own, in this order. {done} of {PROVISION.length} done.</CardDescription>
+        <CardAction>{variant === "failed" ? <StatusBadge tone="danger">Needs you</StatusBadge> : variant === "waiting" ? <StatusBadge tone="neutral">Waiting for switches</StatusBadge> : <StatusBadge tone="info">Working</StatusBadge>}</CardAction>
+      </CardHeader>
+      <CardContent>
+        <ol className="tw:divide-y tw:divide-border tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border">
+          {PROVISION.map(([icon, t, d], i) => {
+            const st = states[i];
+            const waitFor = st.startsWith("waiting:") ? st.slice(8) : null;
+            return (
+              <li key={t} className={`tw:grid tw:min-h-[var(--zella-tap-min)] tw:grid-cols-[auto_minmax(0,1fr)_auto] tw:items-center tw:gap-3 tw:px-4 tw:py-3 ${st === "failed" ? "tw:bg-[var(--zella-danger-bg)]" : ""}`}>
+                <span className={`tw:grid tw:size-9 tw:place-items-center tw:rounded-full ${st === "done" ? "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" : st === "failed" ? "tw:bg-card tw:text-[var(--zella-danger)]" : "tw:bg-[var(--zella-subtle)] tw:text-muted-foreground"}`}><Icon name={st === "done" ? "check" : icon} size="sm" /></span>
+                <span className="tw:min-w-0">
+                  <span className="tw:block tw:font-medium">{i + 1}. {t}</span>
+                  <span className="tw:block tw:text-sm tw:text-muted-foreground">{d}</span>
+                  {waitFor ? <span className="tw:mt-1 tw:block tw:text-sm">Waiting for {waitFor} to be switched on. It carries on by itself when it is.</span> : null}
+                  {st === "failed" ? <span className="tw:mt-1 tw:block tw:text-sm tw:text-[var(--zella-danger)]">Vapi, the voice provider, didn't answer after 3 tries. Nothing was charged twice. The steps that need it are paused.</span> : null}
+                </span>
+                <span className="tw:flex tw:flex-col tw:items-end tw:gap-2">
+                  <StepState state={st} />
+                  {st === "failed" ? <Button size="sm" className={TAP}><Icon name="refresh" size="sm" />Try again</Button> : null}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </CardContent>
+      <CardFooter className="tw:text-sm tw:text-muted-foreground">The owner sees "Ava is getting ready" until every step is done, then "Ava is live".</CardFooter>
+    </Card>
+  );
+}
+
 // changes: the Ask for changes panel open; decline: the Decline panel open; approve: the authenticator code dialog open
-export function AdminSignupReview({ changes = false, decline = false, approve = false }) {
+export function AdminSignupReview({ changes = false, decline = false, approve = false, provision }) {
   return (
     <>
       <div className="tw:mb-6 tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
@@ -113,10 +183,11 @@ export function AdminSignupReview({ changes = false, decline = false, approve = 
           <h1 className="tw:mt-1 tw:text-[length:var(--zella-text-page)] tw:font-semibold">Example Pipe Pros</h1>
           <p className="tw:mt-1 tw:text-muted-foreground">Submitted today at 2:49 PM, Central Time. Paid, ID sent, phone chosen, notifications set, test call made.</p>
         </div>
-        <span className="tw:flex tw:flex-wrap tw:gap-2"><StatusBadge tone="warning">Waiting 6 min</StatusBadge><StatusBadge tone="info">Waiting for review</StatusBadge></span>
+        <span className="tw:flex tw:flex-wrap tw:gap-2">{provision ? <StatusBadge tone="success">Approved</StatusBadge> : <><StatusBadge tone="warning">Waiting 6 min</StatusBadge><StatusBadge tone="info">Waiting for review</StatusBadge></>}</span>
       </div>
       <div className="tw:grid tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="tw:grid tw:gap-4">
+          {provision ? <ProvisionPanel variant={provision} /> : null}
           {SECTIONS.slice(0, 2).map(([t, rows]) => <Section key={t} t={t} rows={rows} />)}
           <IdCard />
           {SECTIONS.slice(2).map(([t, rows]) => <Section key={t} t={t} rows={rows} />)}
@@ -126,7 +197,13 @@ export function AdminSignupReview({ changes = false, decline = false, approve = 
             <CardHeader><CardTitle>Risk flags</CardTitle></CardHeader>
             <CardContent className="tw:text-sm">None found. Email confirmed, card country matches, no similar business.</CardContent>
           </Card>
-          <Card>
+          {provision ? (
+            <Card className="tw:gap-3">
+              <CardHeader><CardTitle>Decision</CardTitle><CardDescription>Approved by you today at 3:02 PM, with your authenticator code.</CardDescription></CardHeader>
+              <CardContent className="tw:text-sm">The business goes live by itself when every step is done.</CardContent>
+            </Card>
+          ) : null}
+          {provision ? null : <Card>
             <CardHeader><CardTitle>Decision</CardTitle><CardDescription>Approving buys the held number (512) 555 0188, creates Ava, runs the go live checks and tells the owner they're live.</CardDescription></CardHeader>
             <CardContent className="tw:grid tw:gap-2 tw:text-sm">
               {["ID matches the owner's name", "Business is real and in an open industry", "Answers are safe to say on calls"].map((c) => (
@@ -138,7 +215,7 @@ export function AdminSignupReview({ changes = false, decline = false, approve = 
               <Button variant="outline" className={TAP}><Icon name="edit_note" size="sm" />Ask for changes</Button>
               <Button variant="ghost" className={`tw:text-[var(--zella-danger)] ${TAP}`}><Icon name="block" size="sm" />Decline</Button>
             </CardFooter>
-          </Card>
+          </Card>}
         </div>
       </div>
       <Dialog open={approve}>
