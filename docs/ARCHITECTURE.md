@@ -5231,7 +5231,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-40 | Push notification service for the installed web app (Web Push directly, or a push provider) | owner |
 | D-56 | Owners choosing their own phone tabs: decided as later work, not now (owner, 25 Nov 2026, §23.1d) | owner |
 | D-57 | Live call status for the phone's live strip ("Ava is on a call") and unread inbox counts: later, as their own task (owner, 25 Nov 2026, §23.1d) | owner |
-| D-58 | The Zella Voice app's look: the current Zella Voice theme or a new one from the Stitch file (owner: "we will decide theme later") | owner |
+| D-58 | ~~The Zella Voice app's look~~ **Decided 20 Dec 2026 (D-328):** the app keeps the Zella Voice colours, tokens and Geist with a modern interface | owner, closed |
 | D-59 | ~~How the app is built~~ **Decided 4 Dec 2026 (round 6):** React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts; the written trade-off `ARC-10` requires goes in the app's first pull request | owner, closed |
 | D-60 | ~~Sign-in methods beyond email and password~~ **Decided 4 Dec 2026:** email and password, plus Sign in with Apple and Google (each a sub-processor, `PRV-8`; Apple's rule on Sign in with Apple is met). For self sign-up, D-324 (20 Dec 2026): Google, Apple or an emailed code, no password | owner, closed |
 | D-61 | App Store and Google Play developer accounts and the publisher name | owner |

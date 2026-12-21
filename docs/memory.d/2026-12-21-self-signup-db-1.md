@@ -40,3 +40,4 @@
   its own Cartesia credential.
 
 - D-337: two-step sign-in optional; a Zella Voice admin picks the AI model for each business at approval.
+- CodeAnt on #914 (21 Dec): duplicate checks take the value locks before the applicant's own row, website and email domain share one lock key, and a busy application is waited for, never skipped. self_signup 84/0, load 300 passed.
