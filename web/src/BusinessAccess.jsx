@@ -21,7 +21,9 @@ const ERRORS = {
   TOO_MANY_INVITES: "Too many invitations were sent from this workspace in a short time. Try again later.",
   RESEND_TOO_SOON: "This invitation was sent a few minutes ago. Wait 10 minutes before sending it again.",
   ONLY_OWNER_CAN_INVITE_ADMIN: "Only the owner can invite an admin.",
-  LAST_OWNER: "This is the only owner. Make someone else an owner first.",
+  LAST_OWNER: "This is the only owner. Transfer ownership to someone else first.",
+  // sql/zella_one_active_owner.sql (owner, 20 Dec 2026)
+  ONE_OWNER_ONLY: "A business has one owner. Ownership moves only by an ownership transfer.",
   TARGET_NOT_ACTIVE: "Choose someone who currently has access.",
   NOT_RETRYABLE: "This can't be retried anymore. It may already have been retried, or the appointment has passed.",
   CANNOT_CANCEL: "This invitation is already closed.",

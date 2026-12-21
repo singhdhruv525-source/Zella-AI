@@ -4,7 +4,7 @@
   the server side now. Custom shows no price anywhere ("only show for enterprise contact zella voice"), and a business
   already on Custom renews at its agreed amount (D-318). Monthly or yearly. Owner only.
 - **Built:** `sql/zella_renewal_checkout.sql` (key 202612202340), its exact rollback and `tests/renewal_checkout/run.sh`
-  (65 passed, 0 failed; 8 passed, 55 failed with `BEFORE=1`, after the CodeAnt fixes on #894). It creates `zella_owner_renewal_checkout(uuid)`, the entry
+  (67 passed, 0 failed; 8 passed, 57 failed with `BEFORE=1`, after the CodeAnt fixes on #894). It creates `zella_owner_renewal_checkout(uuid)`, the entry
   point the renewal stop's `CHECKOUT_MISSING` gate needs; the renewal stop is now ordered after it but still held (`skip:`)
   until owners can pay.
 - **Where a Custom business's agreed price lives:** `business_plans` (latest version for the business, tier `custom`):
