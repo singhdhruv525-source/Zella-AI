@@ -66,3 +66,13 @@ test("the phone total bar sits above the phone's tab bar", () => {
   assert.match(css, /\.wiz-builder \{ --ao-bar-bottom: 0px; \}/);
   assert.match(css, /html\.pn-phone:not\(\.pn-kb\) \.wiz-builder \{ --ao-bar-bottom: calc\(var\(--pn-bar-h\) \+ var\(--pn-safe\) \+ var\(--pn-strip-h\)\); \}/);
 });
+
+// CodeAnt on #855 (KitAddonsStep.jsx:87): the mock-up's total charges only what the chosen plan sells, up to its limit:
+// an add on the plan includes or doesn't offer is never added to the month, also after switching plan
+test("the mock-up's total leaves out what the plan includes or doesn't offer", () => {
+  const kit = src("dev/KitAddonsStep.jsx");
+  assert.match(kit, /const charged = \(items, plan, sel\) => items\.flatMap\(\(\[c, n, cents, per\]\) => \{/);
+  assert.match(kit, /if \(rule === "inc" \|\| rule === "na"\) return \[\];/);
+  assert.match(kit, /const monthly = charged\(\[\.\.\.SERVICES, \.\.\.AUTOMATION\], plan, sel\);/);
+  assert.match(kit, /const once = charged\(PACKS, plan, sel\);/);
+});

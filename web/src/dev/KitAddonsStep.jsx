@@ -82,10 +82,18 @@ function Group({ items, plan, sel, setSel, once }) {
   );
 }
 
+// what the chosen plan charges for: never an add on it includes or doesn't offer, and never past its limit, also when
+// the plan changes after something was added (CodeAnt on #855) [name, quantity, cents]
+const charged = (items, plan, sel) => items.flatMap(([c, n, cents, per]) => {
+  const rule = per[plan];
+  if (rule === "inc" || rule === "na") return [];
+  const q = Math.min(sel[c] ?? 0, rule > 0 ? rule : Infinity);
+  return q > 0 ? [[n, q, cents * q]] : [];
+});
+
 function Summary({ plan, sel, state }) {
-  const all = [...SERVICES, ...AUTOMATION];
-  const monthly = all.filter(([c]) => sel[c]).map(([c, n, cents]) => [n, sel[c], cents * sel[c]]);
-  const once = PACKS.filter(([c]) => sel[c]).map(([c, n, cents]) => [n, sel[c], cents * sel[c]]);
+  const monthly = charged([...SERVICES, ...AUTOMATION], plan, sel);
+  const once = charged(PACKS, plan, sel);
   const [planName, fee] = PLANS[plan];
   const m = fee + monthly.reduce((s, l) => s + l[2], 0);
   const o = once.reduce((s, l) => s + l[2], 0);
