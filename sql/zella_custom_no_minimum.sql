@@ -1,7 +1,8 @@
 -- Zella Voice: no minimum price for a Custom plan (owner, 20 Dec 2026, D-318: "Remove the minimum"; Custom has no public
 -- price and an admin can agree any Custom price). Two functions change by one exact text each (archived first, md5
 -- guarded on production's versions, read 20 Dec 2026):
---   zella_plan_evaluate_internal(jsonb) (8374ce32...): O4's floor ("Custom never below its from prices": price below
+--   zella_plan_evaluate_internal(jsonb) (d31217fb..., the version sql/zella_ai_texting.sql leaves; it is ordered
+--     before this file, 21 Dec 2026 rehearsal; production's 8374ce32 is refused): O4's floor ("Custom never below its from prices": price below
 --     the catalogue's monthly from price, or ten times it yearly, or a setup fee below the catalogue's) is removed, so
 --     below_from_price is always empty and the admin's save, the Custom request decision and the approvals no longer
 --     refuse BELOW_FROM_PRICE. Everything else is unchanged: the price must still be a whole number of cents, a price of
@@ -10,7 +11,8 @@
 --   zella_plan_catalog_differences(business_plans) (4f25b6c8...): a Custom plan is no longer reported as
 --     below_from_price (a difference from the price list); it still reports an older price list.
 -- The catalogue row (pricing_plans, plan_custom, 249900) is unchanged: nothing reads it as a floor any more.
--- Needs (applied): zella_plan_catalog_lock, zella_plan_step_guard, zella_plans_offers_reads. Read committed only, under
+-- Needs (applied): zella_plan_catalog_lock, zella_plan_step_guard, zella_plans_offers_reads; and sql/zella_ai_texting.sql
+-- before it (deploy-order.d after: zella_ai_texting). Read committed only, under
 -- the zella_schema_change lock. Rollback: sql/rollback/zella_custom_no_minimum_rollback.sql. Tests:
 -- tests/custom_no_minimum/run.sh.
 begin;
@@ -25,7 +27,7 @@ set local lock_timeout = '2s';
 do $$
 declare s text; d text; n text; a_txt text; a_md5 text; v_have boolean; old text; rep text;
   known constant jsonb := '{
-    "public.zella_plan_evaluate_internal(jsonb)": ["8374ce32766ae16d1f6f23f7edf5b098", "1229601b108cc3cbae68fa522407e6ad"],
+    "public.zella_plan_evaluate_internal(jsonb)": ["d31217fb126732245ae40889bf38f6cb", "6ef5d2c8affbaf5f5cb1afba956a4891"],
     "public.zella_plan_catalog_differences(business_plans)": ["4f25b6c88681b37238fbc97c7e854449", "088d1e84cd1b24d3a4c129be295214ba"]
   }';
 begin
