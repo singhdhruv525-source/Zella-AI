@@ -336,6 +336,7 @@ Not found (no record anywhere).
 | [D-344](#d-344) | 21 Dec 2026 | Decided (built, not applied) | The assistant never shares or confirms anything about another business, even asked by name or with a claimed authority; its only private input is the person's own sign-up; messages can't change its rules | ARCHITECTURE §10.22.7; `support-assistant`, `zella_support_assistant_claim` |
 | [D-345](#d-345) | 21 Dec 2026 | Decided (built, not applied) | Abusive messages get a polite, firm answer and are flagged; 3 in a chat pause the assistant and mark the chat "Abusive language" for the team; a threat of harm is always urgent | ARCHITECTURE §10.22.3; `zella_support_chat_abuse`, `zella_support_chat_abuse_handle` |
 | [D-346](#d-346) | 21 Dec 2026 | Decided (built, not applied: the database, the Test mode and the Help assistant page) | The admin dashboard controls the assistant's knowledge (articles: drafts, publish by a Zella Voice owner, versions, restore) and behavior (greeting, chips, wait text, critical toggles, limits, model from the platform list); the protected rules are not settings | ARCHITECTURE §10.22.12; `help_articles`, `zella_admin_help_*`, `zella_admin_assistant_settings*`; mock-ups `web/src/dev/KitHelpAssistant.jsx` |
+| [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-347](#d-347) | 21 Dec 2026 | Decided (built, not applied) | The help chat hides only real card numbers: a run that passes the Luhn check, including a card glued to more digits; order numbers that fail the check stay visible | ARCHITECTURE §10.22.3; `zella_support_mask_cards`, `support-assistant/logic.ts` |
 
 ## Each decision
@@ -2604,6 +2605,17 @@ inside it starting with 3, 4, 5 or 6 does (a card glued to a few more digits); a
 a 13 to 19 digit stretch inside it starting with 3, 4, 5 or 6 passes. A card is hidden whole ("[card number hidden]",
 nothing of it kept) before it is stored or sent to the assistant, and calls the team (`critical_security`). Anything
 else stays visible: order numbers that fail the check, phone numbers, shorter numbers.
+
+### D-349
+
+**The Help assistant gets its own page below Support (owner, 21 Dec 2026: "bot should get own page below support").**
+The admin sidebar's Operations group shows **Help assistant** as its own item directly below **Support** (no row of
+links between them). The page holds everything about the Zella Voice assistant: **Live chat** (first, moved out of
+Support, with its "N waiting" badge), Knowledge, Behavior and Test. Support is tickets only again. The waiting toast's
+Join chat and Open Live chat open the Help assistant page; Live chat's "Create ticket from this chat" opens Support with
+the ticket filled in. Old addresses `/support/chat[/<id>]`, `/support?tab=chat` and `/support?chat=<id>` redirect to
+`/help-assistant/chat[/<id>]`. Permissions are unchanged (`support.manage`). The number may need renumbering if another
+pull request takes D-348 or D-349 first.
 
 ## Needs a number or conflicts
 

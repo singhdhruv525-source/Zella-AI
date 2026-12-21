@@ -5,7 +5,7 @@
 import { formatInstant, viewerZone } from "../../lib/time.js";
 
 export const EMPTY = "\u2013";
-export const TABS = [["knowledge", "Knowledge"], ["behavior", "Behavior"], ["test", "Test"]];
+export const TABS = [["chat", "Live chat"], ["knowledge", "Knowledge"], ["behavior", "Behavior"], ["test", "Test"]];
 
 const TOPICS = { product: "Product", ava: "Ava", crm: "CRM", plans: "Plans", phone: "Phone", integrations: "Integrations", billing: "Billing",
   signup: "Signup", privacy: "Privacy", account: "Account", app: "The app", support: "Support" };

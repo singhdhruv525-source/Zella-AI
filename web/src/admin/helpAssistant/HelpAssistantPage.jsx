@@ -29,6 +29,8 @@ import { AUDIENCE_KEYS, CRITICAL, DEFAULT_PROTECTED, LOCKED, TABS, TEST_SOURCES,
   settingsChanges, settingsErrors, settingsForm, firstInvalidField, PHONE_HIDDEN, articleSubline, slugFrom, testProblem, testResult, topicFilters, topicWords, versionBy, versionWords, whenWords } from "./helpAssistant.js";
 import * as api from "./helpAssistantApi.js";
 import { addLeaveGuard, confirmLeave } from "../../router";
+import LiveChat from "../supportChat/LiveChat";
+import { helpTabOf } from "./helpAssistantNav.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 
@@ -450,27 +452,46 @@ function TestTab() {
 }
 
 // ---- the page ------------------------------------------------------------------------------------------------------
-// initialTab and initialArticle only open a view directly (the screenshots' dev page); the dashboard opens the list
-export default function HelpAssistantPage({ initialTab = "knowledge", initialArticle = undefined } = {}) {
-  const [tab, setTab] = useState(initialTab);
+// Its own sidebar item right below Support (owner, 21 Dec 2026; D-349): Live chat (moved from Support), Knowledge,
+// Behavior and Test. sub: the tab from the address (/help-assistant/<tab>); onTab(key) keeps the address in step.
+// openChat: { id, key } from the waiting toast or /help-assistant/chat/<id> opens that chat; { list: true, key } Live chat.
+// initialTab and initialArticle only open a view directly (the screenshots' dev page).
+export default function HelpAssistantPage({ initialTab, initialArticle = undefined, sub, onTab, openChat, onOpenBusiness, onOpenSignup, onCreateTicket } = {}) {
+  const [tab, setTab] = useState(() => (openChat?.id || openChat?.list ? "chat" : initialTab ?? helpTabOf(sub)));
   const [article, setArticle] = useState(initialArticle);   // undefined: the list; null: a new article; an id: that article
   const [listKey, setListKey] = useState(0);
   const [opened, setOpened] = useState(false);          // the editor was opened from the list (not directly)
+  const [counts, setCounts] = useState(null);
+  const onCounts = useCallback((c) => setCounts(c), []);
+  useEffect(() => { if (sub !== undefined) setTab(helpTabOf(sub)); }, [sub]);
+  useEffect(() => { if (openChat?.id || openChat?.list) setTab("chat"); }, [openChat?.key, openChat?.id, openChat?.list]);
+  const waiting = counts?.waiting ?? 0;
+  const pick = (key) => {
+    if (!confirmLeave()) return;
+    setTab(key);
+    if (key === "knowledge") setArticle(undefined);
+    onTab?.(key);
+  };
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
       <div className="tw:grid tw:gap-4">
         <div>
           <h1 className="tw:m-0 tw:text-2xl tw:font-semibold">Help assistant</h1>
-          <p className="tw:m-0 tw:mt-1 tw:text-muted-foreground">What the Zella Voice assistant knows and how it behaves in the Help chat. Drafts are safe: the assistant uses only published articles.</p>
+          <p className="tw:m-0 tw:mt-1 tw:text-muted-foreground">The Zella Voice assistant in the Help chat: the chats waiting for your team, what it knows and how it behaves. Drafts are safe: the assistant uses only published articles.</p>
         </div>
         <div role="tablist" aria-label="Help assistant" className="tw:flex tw:gap-1 tw:overflow-x-auto tw:border-b tw:border-border">
           {TABS.map(([key, text]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { if (!confirmLeave()) return; setTab(key); if (key === "knowledge") setArticle(undefined); }}
-              className={`${TAP} tw:-mb-px tw:border-b-2 tw:px-3 tw:text-sm tw:font-medium ${tab === key ? "tw:border-primary" : "tw:border-transparent tw:text-muted-foreground"}`}>{text}</button>
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => pick(key)}
+              className={`${TAP} tw:-mb-px tw:flex tw:shrink-0 tw:items-center tw:gap-2 tw:border-b-2 tw:px-3 tw:text-sm tw:font-medium ${tab === key ? "tw:border-primary" : "tw:border-transparent tw:text-muted-foreground"}`}>
+              {text}{key === "chat" && waiting ? <StatusBadge tone={counts?.critical ? "danger" : "warning"}>{waiting} waiting</StatusBadge> : null}
+            </button>
           ))}
         </div>
       </div>
-      {tab === "knowledge" ? (
+      {tab === "chat" ? (
+        <LiveChat openId={openChat?.id ?? null} key={openChat?.key ?? "chat"} onOpenBusiness={onOpenBusiness} onOpenSignup={onOpenSignup} onCounts={onCounts}
+          onCreateTicket={onCreateTicket} />
+      ) : tab === "knowledge" ? (
         article === undefined
           ? <KnowledgeList key={listKey} onOpen={(id) => { setOpened(true); setArticle(id); }} onNew={() => { setOpened(true); setArticle(null); }} />
           : <ArticleEditor key={article ?? "new"} id={article} focusHeading={opened} onBack={() => { if (!confirmLeave()) return; setArticle(undefined); setListKey((k) => k + 1); }}
