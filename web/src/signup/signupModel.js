@@ -347,10 +347,10 @@ export function changesList(app) {
   const raw = app?.changes_requested;
   const list = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
   // the admin approval's items are { area, note } (sql/zella_signup_approval.sql): said with the area's words
-  const words = (x) => (CHANGE_WORDS[x.area] ? `${CHANGE_WORDS[x.area].label}${x.note ? `: ${x.note}` : ""}` : x.text ?? x.title ?? x.label ?? "");
+  const words = (x) => (x.words ? x.words : CHANGE_WORDS[x.area] ? `${CHANGE_WORDS[x.area].label}${x.note ? `: ${x.note}` : ""}` : x.text ?? x.title ?? x.label ?? "");
   const items = list.map((x) => (typeof x === "string" ? x : x && typeof x === "object" ? words(x) : ""))
     .map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean);
-  const message = [app?.changes_message, raw && !Array.isArray(raw) ? raw.message : null].find((x) => typeof x === "string" && x.trim());
+  const message = [app?.changes_message, raw && !Array.isArray(raw) ? raw.message ?? raw.note : null].find((x) => typeof x === "string" && x.trim());
   return { items, message: message ? message.trim() : "" };
 }
 

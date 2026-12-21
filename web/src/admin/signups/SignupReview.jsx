@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,8 +26,8 @@ import { viewerZone } from "../../lib/time";
 import { EMPTY } from "../../lib/format";
 import { usTime } from "../../signup/signupModel";
 import {
-  APPROVE_CHECKS, CHANGE_AREAS, areaLabel, changesPayload, changesProblem, checksDone, codeOf, decidedElsewhere, jobRows, modelLabel,
-  modelOptions, money, needsFreshCode, planWords, reasonProblem, refundWords, signupRefusal, statusBadge, stepBadge, validCode, waitBadge,
+  APPROVE_CHECKS, NOTE_MAX, changeOptions, changesProblem, checksDone, codeOf, declineOptions, declineProblem, decidedElsewhere, jobRows, modelLabel,
+  modelOptions, money, needsFreshCode, planWords, refundWords, signupRefusal, statusBadge, stepBadge, validCode, waitBadge,
 } from "./signups.js";
 import { decideSignup, getSignup } from "./signupsApi.js";
 
@@ -139,9 +140,9 @@ function Decided({ d, refund, models, job }) {
     <Card className="tw:gap-3">
       <CardHeader><CardTitle>Decision</CardTitle><CardDescription>{words}</CardDescription></CardHeader>
       <CardContent className="tw:grid tw:gap-2 tw:text-sm">
-        {d.reason ? <p className="tw:m-0"><span className="tw:text-muted-foreground">{d.decision === "approved" ? "Note: " : d.decision === "declined" ? "Reason sent: " : "Message sent: "}</span>{d.reason}</p> : null}
+        {d.reason ? <p className="tw:m-0"><span className="tw:text-muted-foreground">{d.decision === "approved" ? "Note: " : d.decision === "declined" ? "Reason sent: " : "Note sent: "}</span>{d.reason}</p> : null}
         {d.decision === "changes_requested" && Array.isArray(d.changes?.items) ? (
-          <ul className="tw:m-0 tw:list-disc tw:pl-5">{d.changes.items.map((x, i) => <li key={i}>{areaLabel(x.area)}{x.note ? `: ${x.note}` : ""}</li>)}</ul>
+          <ul className="tw:m-0 tw:list-disc tw:pl-5">{d.changes.items.map((x, i) => <li key={i}>{x.words ?? x.code}</li>)}</ul>
         ) : null}
         {d.decision === "declined" ? <p className="tw:m-0">{refundWords(refund)}</p> : null}
       </CardContent>
@@ -158,7 +159,8 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
   const [checks, setChecks] = useState({});
   const [model, setModel] = useState("");
   const [panel, setPanel] = useState(null);   // "approve" | "changes" | "decline"
-  const [areas, setAreas] = useState([]);
+  const [picked, setPicked] = useState([]);           // the changes ticked (codes from the server's list)
+  const [declineCode, setDeclineCode] = useState("");  // the decline reason chosen
   const [text, setText] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -171,7 +173,7 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
       .catch((e) => { if (mine === request.current) { setError(e); setLoading(false); } });
   }, [id, tick]);
   const reload = useCallback(() => { setLoading(true); setTick((n) => n + 1); }, []);
-  const openPanel = (p) => { setPanel(p); setCode(""); setProblem(""); if (p !== "approve") { setText(""); setAreas([]); } };
+  const openPanel = (p) => { setPanel(p); setCode(""); setProblem(""); if (p !== "approve") { setText(""); setPicked([]); setDeclineCode(""); } };
   const close = () => { if (!busy) { setPanel(null); setCode(""); setProblem(""); } };
 
   async function decide(decision, extra) {
@@ -217,12 +219,12 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
   const wait = waitBadge(r.waiting_minutes);
   const zone = viewerZone();
   const options = modelOptions(data.models);
-  const picked = options.find((o) => o.value === model && o.selectable);
+  const chosenModel = options.find((o) => o.value === model && o.selectable);
   const canDecide = Boolean(data.can_decide) && ["submitted", "changes_requested"].includes(r.status);
   const waitingForChanges = r.status === "changes_requested";
   const p = data.plan ?? {}, pay = data.payment ?? {}, rc = data.receptionist ?? {}, ph = data.phone ?? {};
   const teach = Object.entries(data.teach ?? {});
-  const approveBlock = !checksDone(checks) ? "Tick the three checks first." : !picked ? "Choose the AI model for this business." : null;
+  const approveBlock = !checksDone(checks) ? "Tick the three checks first." : !chosenModel ? "Choose the AI model for this business." : null;
 
   return (
     <section className="zv">
@@ -315,7 +317,7 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
         <DialogContent className="tw:sm:max-w-[440px]">
           <DialogHeader>
             <DialogTitle>Approve {r.business_name}?</DialogTitle>
-            <DialogDescription>Ava will use {picked?.label ?? "the model you chose"}. Approving starts the setup: the number, Ava and the go live checks. Enter the 6 digit code from your authenticator app.</DialogDescription>
+            <DialogDescription>Ava will use {chosenModel?.label ?? "the model you chose"}. Approving starts the setup: the number, Ava and the go live checks. Enter the 6 digit code from your authenticator app.</DialogDescription>
           </DialogHeader>
           <CodeField id="approve-code" value={code} onChange={setCode} disabled={busy} />
           {problem ? <p role="alert" className="tw:m-0 tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p> : null}
@@ -332,20 +334,20 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
           <div className="tw:grid tw:gap-4 tw:px-4">
             <fieldset className="tw:m-0 tw:grid tw:gap-1 tw:border-0 tw:p-0 tw:text-sm">
               <legend className="tw:mb-1 tw:font-semibold">What to fix</legend>
-              {CHANGE_AREAS.map((a) => (
-                <label key={a.key} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3">
-                  <Checkbox checked={areas.includes(a.key)} onCheckedChange={(v) => setAreas((was) => (v === true ? [...new Set([...was, a.key])] : was.filter((x) => x !== a.key)))} />{a.label}
+              {changeOptions(data.reasons).map((o) => (
+                <label key={o.code} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3">
+                  <Checkbox checked={picked.includes(o.code)} onCheckedChange={(v) => setPicked((was) => (v === true ? [...new Set([...was, o.code])] : was.filter((x) => x !== o.code)))} />{o.words}
                 </label>
               ))}
             </fieldset>
-            <Field><FieldLabel htmlFor="chg-msg">Message to the business</FieldLabel><Textarea id="chg-msg" rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} /><FieldDescription>10 to 1,000 characters. Kept in the audit log.</FieldDescription></Field>
+            <Field><FieldLabel htmlFor="chg-msg">Note to the business (optional)</FieldLabel><Textarea id="chg-msg" rows={3} maxLength={NOTE_MAX} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} /><FieldDescription>Up to 500 characters. Shown under the list. Kept in the audit log.</FieldDescription></Field>
             <CodeField id="changes-code" value={code} onChange={setCode} disabled={busy} />
             {problem ? <p role="alert" className="tw:m-0 tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p> : null}
           </div>
           <SheetFooter className="tw:grid tw:grid-cols-2 tw:gap-2">
             <Button variant="outline" className={TAP} onClick={close} disabled={busy}>Cancel</Button>
-            <Button className={TAP} disabled={busy || Boolean(changesProblem(areas, text)) || !validCode(code)}
-              onClick={() => decide("changes_requested", { reason: text.trim(), changes: changesPayload(areas) })}>{busy ? <Spinner /> : null}Send</Button>
+            <Button className={TAP} disabled={busy || Boolean(changesProblem(picked, text)) || !validCode(code)}
+              onClick={() => decide("changes_requested", { reason: text.trim() || null, changes: picked })}>{busy ? <Spinner /> : null}Send</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
@@ -358,14 +360,24 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
               <div className="tw:font-semibold">{pay.paid_minor ? `Full refund of ${money(pay.paid_minor)} will start` : "Nothing was paid, so nothing is refunded"}</div>
               {pay.paid_minor ? <div className="tw:text-[var(--zella-text-2)]">Everything they paid, the setup fee included{pay.card_last4 ? `, back to the card ending ${pay.card_last4}` : ""}. The subscription ends at once. It usually shows in 5 to 10 business days.</div> : null}
             </div>
-            <Field><FieldLabel htmlFor="dec-why">Reason, sent to the business</FieldLabel><Textarea id="dec-why" rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} /><FieldDescription>10 to 1,000 characters. Emailed to them and kept in the audit log.</FieldDescription></Field>
+            <fieldset className="tw:m-0 tw:grid tw:gap-1 tw:border-0 tw:p-0 tw:text-sm">
+              <legend className="tw:mb-1 tw:font-semibold">Reason, sent to the business</legend>
+              <RadioGroup value={declineCode} onValueChange={setDeclineCode} aria-label="Reason" className="tw:grid tw:gap-1">
+                {declineOptions(data.reasons).map((o) => (
+                  <label key={o.code} htmlFor={`dec-${o.code}`} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3">
+                    <RadioGroupItem id={`dec-${o.code}`} value={o.code} />{o.note_required ? `${o.words} (add a note)` : o.words}
+                  </label>
+                ))}
+              </RadioGroup>
+            </fieldset>
+            <Field><FieldLabel htmlFor="dec-why">{declineOptions(data.reasons).find((o) => o.code === declineCode)?.note_required ? "Note to the business" : "Note to the business (optional)"}</FieldLabel><Textarea id="dec-why" rows={3} maxLength={NOTE_MAX} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} /><FieldDescription>Up to 500 characters. Emailed with the reason and kept in the audit log.</FieldDescription></Field>
             <CodeField id="decline-code" value={code} onChange={setCode} disabled={busy} />
             {problem ? <p role="alert" className="tw:m-0 tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p> : null}
           </div>
           <SheetFooter className="tw:grid tw:grid-cols-2 tw:gap-2">
             <Button variant="outline" className={TAP} onClick={close} disabled={busy}>Cancel</Button>
-            <Button variant="destructive" className={TAP} disabled={busy || Boolean(reasonProblem(text)) || !validCode(code)}
-              onClick={() => decide("decline", { reason: text.trim() })}>{busy ? <Spinner /> : null}{pay.paid_minor ? "Decline and refund" : "Decline"}</Button>
+            <Button variant="destructive" className={TAP} disabled={busy || Boolean(declineProblem(data.reasons, declineCode, text)) || !validCode(code)}
+              onClick={() => decide("decline", { reason: text.trim() || null, changes: { reason: declineCode } })}>{busy ? <Spinner /> : null}{pay.paid_minor ? "Decline and refund" : "Decline"}</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>

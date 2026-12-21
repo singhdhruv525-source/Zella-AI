@@ -273,7 +273,7 @@ function ChangesAsked({ changes, message, go, onFix }) {
               const w = CHANGE_WORDS[x?.area];
               return (
                 <li key={i} className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
-                  <span><span className="tw:font-medium tw:text-foreground">{w?.label ?? "Something else"}</span>{x?.note ? <span className="tw:block tw:text-sm">{x.note}</span> : null}</span>
+                  <span><span className="tw:font-medium tw:text-foreground">{x?.words ?? w?.label ?? "Something else"}</span>{x?.note ? <span className="tw:block tw:text-sm">{x.note}</span> : null}</span>
                   {w?.step ? <Button variant="outline" className={TAP} onClick={() => go(w.step)}>Change</Button>
                     : w?.row ? <Button variant="outline" className={TAP} onClick={() => onFix(w.row)}>Fix</Button> : null}
                 </li>

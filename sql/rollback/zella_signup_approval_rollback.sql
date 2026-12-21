@@ -35,6 +35,7 @@ end $$;
 do $$
 declare f record;
   owned constant jsonb := '{
+    "public.zella_signup_reasons()": "3b50109c9f75ac974e2df8e6bfc7d1ff",
     "public.zella_signup_fresh_code()": "b904baf0bd9085d361291e0ed67e3e55",
     "public.zella_signup_mask_email(text)": "669d412a6304516a3fb750955f1e7e32",
     "public.zella_signup_html(text)": "afcdb7826c85e5e53c2537fe7487b3d4",
@@ -42,8 +43,8 @@ declare f record;
     "public.zella_signup_refund_state(uuid)": "ba93830feace99ddcccc85d16ab6560f",
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
-    "public.zella_admin_signup_get(uuid)": "a8feb2a772bfaf5e203d23eecb0c57ad",
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6bd54a573b2b9eb6fedd2a12bf87381c",
+    "public.zella_admin_signup_get(uuid)": "87e50d47bbfd5b028ce9e99a872c970d",
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6d78958f7433b8e11ecd345734f5e7fc",
     "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e",
     "public.zella_signup_checklist_status()": "539063eb78fdbeb76d20dfa0edc12f13",
     "public.zella_signup_gate(text,integer)": "6961ee2f725ea82c55b91b5e02946598"
@@ -87,5 +88,6 @@ drop function if exists public.zella_signup_risk_words(jsonb);
 drop function if exists public.zella_signup_html(text);
 drop function if exists public.zella_signup_mask_email(text);
 drop function if exists public.zella_signup_fresh_code();
+drop function if exists public.zella_signup_reasons();
 drop table if exists public.signup_provision_jobs;
 commit;

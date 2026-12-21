@@ -6,11 +6,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  APPROVE_CHECKS, CHANGE_AREAS, EMPTY_WORDS, FILTERS, changesPayload, changesProblem, checksDone, codeOf, decidedElsewhere, filterOf, jobRows,
-  modelLabel, modelOptions, money, needsFreshCode, pageState, planWords, reasonProblem, refundWords, signupRefusal, statusBadge, stepBadge,
+  APPROVE_CHECKS, EMPTY_WORDS, FILTERS, NOTE_MAX, changeOptions, changesProblem, checksDone, codeOf, declineOptions, declineProblem, decidedElsewhere,
+  filterOf, jobRows, modelLabel, modelOptions, money, needsFreshCode, pageState, planWords, refundWords, signupRefusal, statusBadge, stepBadge,
   validCode, waitBadge,
 } from "../src/admin/signups/signups.js";
-import { CHANGE_WORDS, askedAreas, changesGo, refundStatusWords, waitingState } from "../src/signup/signupModel.js";
+import { CHANGE_WORDS, askedAreas, changesGo, changesList, refundStatusWords, waitingState } from "../src/signup/signupModel.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const page = src("admin/signups/SignupsPage.jsx"), review = src("admin/signups/SignupReview.jsx"), api = src("admin/signups/signupsApi.js");
@@ -56,7 +56,7 @@ test("the server's codes, from the message Supabase passes, in words", () => {
   assert.match(signupRefusal({ message: "OWNER_REQUIRED", status: 400 }), /Only a Zella Voice owner/);
   assert.match(signupRefusal({ message: "Failed to fetch" }), /may or may not have been saved/);
   for (const c of ["NOT_ALLOWED", "OWNER_REQUIRED", "FRESH_CODE_REQUIRED", "MODEL_REQUIRED", "NOT_IN_ALLOWED_LIST", "NEEDS_PASSING_EVAL", "REASON_REQUIRED",
-    "CHANGES_REQUIRED", "ALREADY_DECIDED", "WAITING_FOR_CHANGES", "NOT_SUBMITTED", "NOT_FOUND", "INVALID_INPUT"]) {
+    "CHANGES_REQUIRED", "NOTE_REQUIRED", "NOTE_TOO_LONG", "ALREADY_DECIDED", "WAITING_FOR_CHANGES", "NOT_SUBMITTED", "NOT_FOUND", "INVALID_INPUT"]) {
     assert.ok(sql.includes(`'${c}'`), `the server raises ${c}`);
     assert.ok(!signupRefusal({ message: c, status: 400 }).includes(c), c);
   }
@@ -73,7 +73,7 @@ test("the AI model is required and comes from the server's approved list (D-337)
   assert.match(review, /<FieldLabel htmlFor="ai-model">AI model for this business<\/FieldLabel>/);
   assert.match(review, /aria-required="true"/);
   assert.match(review, /disabled=\{!o\.selectable\}/);
-  assert.match(review, /!picked \? "Choose the AI model for this business\."/);
+  assert.match(review, /!chosenModel \? "Choose the AI model for this business\."/);
   assert.match(review, /decide\("approve", \{ model, reason: null \}\)/);
 });
 
@@ -92,23 +92,51 @@ test("approve needs the three checks, the model and a six digit code in the dial
   assert.match(api, /await verifyMfaCode\(code\)[^\n]*\n\s*return call\("zella_admin_signup_decide"/);
 });
 
-test("ask for changes: 1 to 10 items and a message, in a side panel with the code", () => {
-  assert.deepEqual(CHANGE_AREAS.map((a) => a.key), ["id", "business", "teach", "voice", "phone", "notifications", "test_call"]);
-  assert.match(sql, /not in \('id', 'phone', 'notifications', 'test_call', 'business', 'teach', 'voice'\)/);
-  assert.match(changesProblem([], "A long enough message"), /at least one/);
-  assert.match(changesProblem(["id"], "short"), /at least 10/);
-  assert.equal(changesProblem(["id", "phone"], "Please send a clearer photo."), null);
-  assert.deepEqual(changesPayload(["id", "phone"]), [{ area: "id" }, { area: "phone" }]);
+// the server's lists (zella_signup_reasons, D-338): the admin picks, never types
+const REASONS = {
+  changes: [
+    { code: "id_photo", area: "id", words: "Your ID photo is hard to read" },
+    { code: "business_details", area: "business", words: "Your business details don't match" },
+    { code: "greeting", area: "voice", words: "Your greeting needs a change" },
+  ],
+  decline: [
+    { code: "identity", words: "We couldn't verify your identity", note_required: false },
+    { code: "other", words: "Other", note_required: true },
+  ],
+  note_max: 500,
+};
+
+test("ask for changes: checkboxes from the server's list, at least one, an optional note up to 500", () => {
+  assert.deepEqual(changeOptions(REASONS).map((o) => o.code), ["id_photo", "business_details", "greeting"]);
+  assert.deepEqual(changeOptions(null), []);
+  assert.equal(NOTE_MAX, 500);
+  assert.match(changesProblem([], ""), /at least one/);
+  assert.equal(changesProblem(["id_photo"], ""), null);
+  assert.equal(changesProblem(["id_photo"], "A short note"), null);
+  assert.match(changesProblem(["id_photo"], "x".repeat(501)), /500/);
+  for (const c of ["id_photo", "business_details", "business_name", "services", "emergency", "transfer", "greeting", "phone"]) assert.ok(sql.includes(`'code', '${c}'`), c);
   assert.match(review, /<Sheet open=\{panel === "changes"\}/);
+  assert.match(review, /changeOptions\(data\.reasons\)\.map/);
+  assert.match(review, /<Checkbox checked=\{picked\.includes\(o\.code\)\}/);
+  assert.match(review, /decide\("changes_requested", \{ reason: text\.trim\(\) \|\| null, changes: picked \}\)/);
   assert.match(review, /<CodeField id="changes-code"/);
+  assert.doesNotMatch(review, /CHANGE_AREAS/);
 });
 
-test("decline: a reason, the full refund said, in a side panel with the code", () => {
-  assert.match(reasonProblem("too short"), /at least 10/);
-  assert.equal(reasonProblem("We could not confirm the ID."), null);
+test("decline: one reason from the server's list; Other needs a note; the full refund said", () => {
+  assert.deepEqual(declineOptions(REASONS).map((o) => o.code), ["identity", "other"]);
+  assert.match(declineProblem(REASONS, "", ""), /Choose a reason/);
+  assert.equal(declineProblem(REASONS, "identity", ""), null);
+  assert.match(declineProblem(REASONS, "other", ""), /note/);
+  assert.equal(declineProblem(REASONS, "other", "We only serve US businesses."), null);
+  assert.match(declineProblem(REASONS, "identity", "x".repeat(501)), /500/);
+  for (const c of ["identity", "industry", "duplicate", "incomplete", "unsupported", "other"]) assert.ok(sql.includes(`'code', '${c}'`), c);
   assert.match(review, /<Sheet open=\{panel === "decline"\}/);
+  assert.match(review, /<RadioGroup value=\{declineCode\}/);
+  assert.match(review, /decide\("decline", \{ reason: text\.trim\(\) \|\| null, changes: \{ reason: declineCode \} \}\)/);
   assert.match(review, /Full refund of \$\{money\(pay\.paid_minor\)\} will start/);
   assert.match(review, /Decline and refund/);
+  assert.match(signupRefusal({ message: "NOTE_REQUIRED", status: 400 }), /note/);
   assert.equal(refundWords({ state: "sending", amount_minor: 88600 }), "Full refund of $886 started. It usually shows in 5 to 10 business days.");
   assert.equal(refundWords({ state: "processed", amount_minor: 88600 }), "Refunded in full: $886.");
   assert.match(refundWords({ state: "none" }), /nothing to refund/);
@@ -153,6 +181,10 @@ test("read only for businesses.view; deciding is a Zella Voice owner's; the phot
 
 test("the applicant: the changes asked with where to fix each, then Send back for review", () => {
   assert.deepEqual(askedAreas({ items: [{ area: "id" }, { area: "business" }] }), ["id", "business"]);
+  // the words the admin picked, never codes (D-338)
+  assert.deepEqual(changesList({ changes_requested: { items: [{ code: "id_photo", area: "id", words: "Your ID photo is hard to read" }], note: "Use daylight." } }),
+    { items: ["Your ID photo is hard to read"], message: "Use daylight." });
+  assert.match(checklist, /x\?\.words \?\? w\?\.label/);
   assert.equal(CHANGE_WORDS.business.step, "business");
   assert.equal(CHANGE_WORDS.id.row, "id");
   const seen = []; const go = (s) => seen.push(s);

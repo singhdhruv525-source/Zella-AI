@@ -43,33 +43,24 @@ export function money(minor) {
   return `$${d.toLocaleString("en-US", { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 }
 
-// what the owner may ask the business to change (the server's list); the applicant fixes each where it lives
-export const CHANGE_AREAS = Object.freeze([
-  { key: "id", label: "Photo ID" },
-  { key: "business", label: "Your business" },
-  { key: "teach", label: "AI receptionist answers" },
-  { key: "voice", label: "Receptionist name and voice" },
-  { key: "phone", label: "Phone" },
-  { key: "notifications", label: "Notifications" },
-  { key: "test_call", label: "Test call" },
-]);
-export const areaLabel = (k) => CHANGE_AREAS.find((a) => a.key === k)?.label ?? "Something else";
-
-export const MESSAGE_MIN = 10, MESSAGE_MAX = 1000;
-const len = (s) => String(s ?? "").trim().length;
+// The reasons an admin picks (owner, 21 Dec 2026, D-338: picked, never typed). The lists are the server's
+// (zella_signup_reasons, sent with the review); the screen shows its words and sends its codes. A note is optional,
+// up to 500 characters, and needed only for the decline reason "Other".
+export const NOTE_MAX = 500;
+export const changeOptions = (reasons) => (Array.isArray(reasons?.changes) ? reasons.changes.filter((o) => o?.code && o?.words) : []);
+export const declineOptions = (reasons) => (Array.isArray(reasons?.decline) ? reasons.decline.filter((o) => o?.code && o?.words) : []);
+const noteProblem = (note) => (String(note ?? "").trim().length > NOTE_MAX ? `Keep the note under ${NOTE_MAX} characters.` : null);
 // what keeps Send or Decline off, in words (null when it may go)
-export function changesProblem(areas, message) {
-  if (!Array.isArray(areas) || areas.length === 0) return "Tick at least one thing to fix.";
-  if (areas.length > 10) return "Ask for at most 10 changes at a time.";
-  return reasonProblem(message, "message");
+export function changesProblem(codes, note) {
+  if (!Array.isArray(codes) || codes.length === 0) return "Tick at least one thing to fix.";
+  return noteProblem(note);
 }
-export function reasonProblem(text, what = "reason") {
-  const n = len(text);
-  if (n < MESSAGE_MIN) return `Write a ${what} of at least ${MESSAGE_MIN} characters. The business reads it.`;
-  if (n > MESSAGE_MAX) return `Keep the ${what} under ${MESSAGE_MAX.toLocaleString("en-US")} characters.`;
-  return null;
+export function declineProblem(reasons, code, note) {
+  const pick = declineOptions(reasons).find((o) => o.code === code);
+  if (!pick) return "Choose a reason.";
+  if (pick.note_required && String(note ?? "").trim().length < 10) return "For Other, write a note of at least 10 characters. The business reads it.";
+  return noteProblem(note);
 }
-export const changesPayload = (areas) => areas.map((area) => ({ area }));
 
 // the reviewer's three checks before Approve (the approved mock-up); all three are needed
 export const APPROVE_CHECKS = Object.freeze([
@@ -134,9 +125,11 @@ const REFUSAL = {
   MODEL_REQUIRED: "Choose the AI model for this business. Nothing was changed.",
   NOT_IN_ALLOWED_LIST: "That model is not on the approved list. Nothing was changed.",
   NEEDS_PASSING_EVAL: "That model has no passing test calls, so it can't be used yet. Nothing was changed.",
-  REASON_REQUIRED: "Write at least 10 characters. The business reads it. Nothing was changed.",
+  REASON_REQUIRED: "Choose a reason from the list. Nothing was changed.",
   REASON_TOO_LONG: "Keep the note under 1,000 characters. Nothing was changed.",
-  CHANGES_REQUIRED: "Tick between 1 and 10 things to fix. Nothing was changed.",
+  NOTE_REQUIRED: "For Other, write a note of at least 10 characters. Nothing was changed.",
+  NOTE_TOO_LONG: "Keep the note under 500 characters. Nothing was changed.",
+  CHANGES_REQUIRED: "Tick at least one thing to fix. Nothing was changed.",
   ALREADY_DECIDED: "Someone already decided this signup. Nothing was changed. The page shows their decision.",
   WAITING_FOR_CHANGES: "This signup is waiting for the business to make the changes asked. You can approve it once they send it back.",
   NOT_SUBMITTED: "This signup isn't sent for review yet. Nothing was changed.",

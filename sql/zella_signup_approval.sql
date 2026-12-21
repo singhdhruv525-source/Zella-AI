@@ -5,10 +5,10 @@
 --   - Approve: needs the AI model for this business (D-337), chosen from the approved list (on ai_model_choices with a
 --     passing evaluation, or the platform default); records it, moves the application to approved and writes ONE
 --     provisioning job with every step "waiting" (nothing runs here: the runner is build step 6, D-336);
---   - Ask for changes: 1 to 10 items (what to fix: the ID photo, the phone, notifications, the test call, the business,
---     Teach Ava, the receptionist) and a message; the applicant fixes them and sends the sign-up back
+--   - Ask for changes: one or more items picked from the server's list (zella_signup_reasons, D-338: never typed), each
+--     reopening its place (the ID photo, the phone, the business, Teach Ava, the receptionist), and an optional note; the applicant fixes them and sends the sign-up back
 --     (zella_signup_submit, unchanged); the business, Teach Ava and receptionist steps reopen only for the items asked;
---   - Decline: needs a reason; starts the FULL refund of every payment of the sign-up (plan, setup fee and add-ons) as
+--   - Decline: one reason picked from the server's list (a note required only for "Other"); starts the FULL refund of every payment of the sign-up (plan, setup fee and add-ons) as
 --     error refunds through billing_refunds and the billing outbox (the existing refund path, one key per payment, so a
 --     second click never refunds twice) and cancels the subscription at once (the outbox again, one key).
 --   Each decision is audited, tells the applicant in the app (notifications) and by email (platform_emails G1, G2, G3:
@@ -17,7 +17,7 @@
 -- Who: reading needs businesses.view (zella_admin_signup_list, zella_admin_signup_get). Deciding needs a Zella Voice
 -- owner (zella_platform_is_approver, D-80, D-320: "a Zella Voice owner approves") AND an authenticator code entered in
 -- the last 5 minutes (aal2 with a totp amr no older than 300 seconds, as mfa_gate.ts), else FRESH_CODE_REQUIRED.
--- What it adds: the table signup_provision_jobs; zella_signup_fresh_code(), zella_signup_mask_email(text),
+-- What it adds: the table signup_provision_jobs; zella_signup_reasons() (the reasons an admin picks, D-338), zella_signup_fresh_code(), zella_signup_mask_email(text),
 -- zella_signup_html(text), zella_signup_risk_words(jsonb), zella_signup_refund_state(uuid),
 -- zella_admin_signup_row(public.signup_applications), zella_admin_signup_list(text,text,integer),
 -- zella_admin_signup_get(uuid), zella_admin_signup_decide(uuid,text,text,jsonb,text), and a trigger on billing_refunds
@@ -46,6 +46,7 @@ set local client_min_messages = warning;
 do $$
 declare d text; f record;
   owned constant jsonb := '{
+    "public.zella_signup_reasons()": "3b50109c9f75ac974e2df8e6bfc7d1ff",
     "public.zella_signup_fresh_code()": "b904baf0bd9085d361291e0ed67e3e55",
     "public.zella_signup_mask_email(text)": "669d412a6304516a3fb750955f1e7e32",
     "public.zella_signup_html(text)": "afcdb7826c85e5e53c2537fe7487b3d4",
@@ -53,8 +54,8 @@ declare d text; f record;
     "public.zella_signup_refund_state(uuid)": "ba93830feace99ddcccc85d16ab6560f",
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
-    "public.zella_admin_signup_get(uuid)": "a8feb2a772bfaf5e203d23eecb0c57ad",
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6bd54a573b2b9eb6fedd2a12bf87381c",
+    "public.zella_admin_signup_get(uuid)": "87e50d47bbfd5b028ce9e99a872c970d",
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6d78958f7433b8e11ecd345734f5e7fc",
     "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e"
   }';
   -- replaced: the version this file was written against, or this file's
@@ -168,6 +169,31 @@ language sql stable security definer set search_path = public as $$
     from public.signup_applications a
     left join public.billing_refunds r on r.business_id = a.business_id and r.idempotency_key like 'signup_decline:%'
    where a.id = p_application
+$$;
+
+-- 2a. the reasons an admin picks from (owner, 21 Dec 2026, D-338): never typed. Each change reopens one place (a step or
+-- a checklist row) and carries the words the business reads; each decline reason the words the business reads. The
+-- audit keeps the codes; the business's screens and emails show only the words.
+create or replace function public.zella_signup_reasons() returns jsonb
+language sql immutable set search_path = public as $$
+  select jsonb_build_object(
+    'changes', jsonb_build_array(
+      jsonb_build_object('code', 'id_photo', 'area', 'id', 'words', 'Your ID photo is hard to read'),
+      jsonb_build_object('code', 'business_details', 'area', 'business', 'words', 'Your business details don''t match'),
+      jsonb_build_object('code', 'business_name', 'area', 'business', 'words', 'Your website or business name needs checking'),
+      jsonb_build_object('code', 'services', 'area', 'teach', 'words', 'Ava needs more about your services or prices'),
+      jsonb_build_object('code', 'emergency', 'area', 'teach', 'words', 'Check what counts as an emergency'),
+      jsonb_build_object('code', 'transfer', 'area', 'teach', 'words', 'Who to transfer calls to is missing'),
+      jsonb_build_object('code', 'greeting', 'area', 'voice', 'words', 'Your greeting needs a change'),
+      jsonb_build_object('code', 'phone', 'area', 'phone', 'words', 'Your phone choice needs a change')),
+    'decline', jsonb_build_array(
+      jsonb_build_object('code', 'identity', 'words', 'We couldn''t verify your identity', 'note_required', false),
+      jsonb_build_object('code', 'industry', 'words', 'Your industry needs our team to set it up', 'note_required', false),
+      jsonb_build_object('code', 'duplicate', 'words', 'This business already uses Zella Voice', 'note_required', false),
+      jsonb_build_object('code', 'incomplete', 'words', 'The details look incomplete or not genuine', 'note_required', false),
+      jsonb_build_object('code', 'unsupported', 'words', 'We can''t support this type of business yet', 'note_required', false),
+      jsonb_build_object('code', 'other', 'words', 'Other', 'note_required', true)),
+    'note_max', 500)
 $$;
 
 -- 3. one row of the New sign-ups queue (masked contact details, risk flags in words)
@@ -290,6 +316,7 @@ begin
     'job', case when j.id is not null then jsonb_build_object('id', j.id, 'status', j.status, 'steps', j.steps,
       'ai_model', j.ai_model, 'ai_model_default', j.ai_model is null, 'created_at', j.created_at) end,
     'can_decide', coalesce(public.zella_platform_is_approver(auth.uid()), false),
+    'reasons', public.zella_signup_reasons(),
     -- the photo opens through the Verification desk's document_view, which needs businesses.manage
     'can_open_id', coalesce(public.zella_admin_can('businesses.manage'), false),
     'models', jsonb_build_object('default', v_default,
@@ -302,15 +329,17 @@ end $$;
 
 -- 6. the decision. p_decision: approve | changes_requested | decline.
 --    approve: p_ai_model 'default' (the platform default) or an approved model; p_reason an optional note
---    changes_requested: p_changes [{"area": ..., "note": ...}] (1 to 10), p_reason the message (10 to 1,000 characters)
---    decline: p_reason the reason, sent to the business (10 to 1,000 characters)
+--    changes_requested: p_changes the codes picked from zella_signup_reasons() changes (1 or more, each once), p_reason an
+--      optional note (up to 500 characters) shown to the business under the list
+--    decline: p_changes {"reason": <a code from zella_signup_reasons() decline>}, p_reason a note (up to 500 characters;
+--      required for "other")
 -- From submitted every decision; from changes_requested only decline. The same decision again answers changed false.
 create or replace function public.zella_admin_signup_decide(p_id uuid, p_decision text, p_reason text, p_changes jsonb, p_ai_model text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_actor uuid := auth.uid(); a public.signup_applications; v_before text; v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
         v_model text := nullif(btrim(coalesce(p_ai_model, '')), ''); v_default text; v_items jsonb; v_job uuid; v_name text; v_email text;
         p record; s record; r public.billing_refunds; v_free bigint; v_refunds int := 0; v_total bigint := 0; v_words text;
-        v_subject text; v_text text; v_html text; v_code text; v_key text;
+        v_subject text; v_text text; v_html text; v_code text; v_key text; v_pick jsonb; v_codes jsonb;
 begin
   if v_actor is null or not coalesce(public.zella_admin_can('businesses.view'), false) then raise exception 'NOT_ALLOWED'; end if;
   if not coalesce(public.zella_platform_is_approver(v_actor), false) then raise exception 'OWNER_REQUIRED'; end if;
@@ -361,26 +390,35 @@ begin
     v_subject := 'Your Zella Voice signup is approved';
     v_text := 'Good news: Zella Voice approved ' || coalesce(v_name, 'your business') || '. Ava is getting ready: we''re connecting your number and Ava now. We''ll tell you when Ava is live.';
   elsif p_decision = 'changes_requested' then
-    if v_reason is null or length(v_reason) not between 10 and 1000 then raise exception 'REASON_REQUIRED'; end if;
-    if p_changes is null or jsonb_typeof(p_changes) <> 'array' or jsonb_array_length(p_changes) not between 1 and 10 then raise exception 'CHANGES_REQUIRED'; end if;
-    if exists (select 1 from jsonb_array_elements(p_changes) x
-                where jsonb_typeof(x) <> 'object' or coalesce(x ->> 'area', '') not in ('id', 'phone', 'notifications', 'test_call', 'business', 'teach', 'voice')
-                   or length(coalesce(x ->> 'note', '')) > 300) then
+    -- picked from the server's list (D-338): codes only, each once, at least one; the note is optional
+    if p_changes is null or jsonb_typeof(p_changes) <> 'array' or jsonb_array_length(p_changes) = 0 then raise exception 'CHANGES_REQUIRED'; end if;
+    if exists (select 1 from jsonb_array_elements(p_changes) x where jsonb_typeof(x) <> 'string'
+                  or not exists (select 1 from jsonb_array_elements(public.zella_signup_reasons() -> 'changes') c where c ->> 'code' = x #>> '{}'))
+       or (select count(*) from jsonb_array_elements_text(p_changes)) <> (select count(distinct x) from jsonb_array_elements_text(p_changes) x) then
       raise exception 'INVALID_INPUT';
     end if;
-    v_items := (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('area', x ->> 'area', 'note', nullif(btrim(coalesce(x ->> 'note', '')), ''))) order by o)
-                  from jsonb_array_elements(p_changes) with ordinality t(x, o));
+    if v_reason is not null and length(v_reason) > 500 then raise exception 'NOTE_TOO_LONG'; end if;
+    v_codes := p_changes;
+    v_items := (select jsonb_agg(c order by o) from jsonb_array_elements(public.zella_signup_reasons() -> 'changes') with ordinality t(c, o)
+                 where p_changes ? (c ->> 'code'));
     update public.signup_applications set status = 'changes_requested', decision = 'changes_requested', decision_reason = v_reason,
-           changes_requested = jsonb_build_object('items', v_items, 'message', v_reason, 'at', now()),
+           changes_requested = jsonb_strip_nulls(jsonb_build_object('items', v_items, 'note', v_reason, 'message', v_reason, 'at', now())),
            decided_at = now(), decided_by = v_actor, updated_at = now() where id = a.id returning * into a;
-    select string_agg('- ' || case x ->> 'area' when 'id' then 'Your photo ID' when 'phone' then 'Your phone' when 'notifications' then 'Notifications'
-             when 'test_call' then 'The test call' when 'business' then 'Your business' when 'teach' then 'What Ava knows' else 'Your receptionist' end
-             || coalesce(': ' || (x ->> 'note'), ''), E'\n' order by o) into v_words from jsonb_array_elements(v_items) with ordinality t(x, o);
+    select string_agg('- ' || (x ->> 'words'), E'\n' order by o) into v_words from jsonb_array_elements(v_items) with ordinality t(x, o);
     v_code := 'G2'; v_key := 'email:G2:' || a.id || ':' || floor(extract(epoch from a.decided_at))::bigint;
     v_subject := 'Zella Voice needs a few changes';
-    v_text := v_reason || E'\n\nWhat to fix:\n' || v_words || E'\n\nSign in to fix them, then send your signup back for review.';
+    v_text := 'Zella Voice looked over ' || coalesce(v_name, 'your business') || E' and needs a few changes:\n' || v_words
+      || coalesce(E'\n\n' || v_reason, '') || E'\n\nSign in to fix them, then send your signup back for review.';
   else
-    if v_reason is null or length(v_reason) not between 10 and 1000 then raise exception 'REASON_REQUIRED'; end if;
+    -- one reason picked from the server's list (D-338); the note is optional, required for "other"
+    select c into v_pick from jsonb_array_elements(public.zella_signup_reasons() -> 'decline') c
+     where p_changes is not null and jsonb_typeof(p_changes) = 'object' and c ->> 'code' = p_changes ->> 'reason';
+    if v_pick is null then raise exception 'REASON_REQUIRED'; end if;
+    if v_reason is not null and length(v_reason) > 500 then raise exception 'NOTE_TOO_LONG'; end if;
+    if (v_pick ->> 'note_required')::boolean and (v_reason is null or length(v_reason) < 10) then raise exception 'NOTE_REQUIRED'; end if;
+    v_codes := jsonb_build_object('reason', v_pick ->> 'code');
+    -- what the business reads: the reason's words, then the note ("Other" shows the note alone)
+    v_reason := case when v_pick ->> 'code' = 'other' then v_reason else (v_pick ->> 'words') || coalesce(E'\n\n' || v_reason, '') end;
     update public.signup_applications set status = 'declined', decision = 'declined', decision_reason = v_reason,
            decided_at = now(), decided_by = v_actor, updated_at = now() where id = a.id returning * into a;
     -- the full refund: every payment of the sign-up, what it still has free, one refund per payment (its own key)
@@ -429,7 +467,7 @@ begin
   perform public.zella_resolve_platform_alerts('signup_submitted', a.business_id, a.id::text, a.decision);
   perform public.zella_actor_audit(v_actor, 'signup.' || a.decision, 'signup_application', a.id, a.business_id,
     jsonb_build_object('status', v_before),
-    jsonb_strip_nulls(jsonb_build_object('status', a.status, 'reason', a.decision_reason, 'changes', v_items, 'ai_model', v_model,
+    jsonb_strip_nulls(jsonb_build_object('status', a.status, 'reason', a.decision_reason, 'codes', v_codes, 'ai_model', v_model,
       'ai_model_default', case when p_decision = 'approve' then v_model is null end, 'job_id', v_job,
       'refunds', case when p_decision = 'decline' then v_refunds end, 'refund_minor', case when p_decision = 'decline' then v_total end,
       'fresh_code', true)));
@@ -545,7 +583,7 @@ end $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['zella_signup_fresh_code()', 'zella_signup_mask_email(text)', 'zella_signup_html(text)',
+  foreach f in array array['zella_signup_reasons()', 'zella_signup_fresh_code()', 'zella_signup_mask_email(text)', 'zella_signup_html(text)',
       'zella_signup_risk_words(jsonb)', 'zella_signup_refund_state(uuid)', 'zella_admin_signup_row(public.signup_applications)',
       'zella_admin_signup_list(text,text,integer)', 'zella_admin_signup_get(uuid)', 'zella_admin_signup_decide(uuid,text,text,jsonb,text)',
       'zella_signup_refund_settled_trg()'] loop
@@ -562,6 +600,7 @@ end $$;
 do $$
 declare f record;
   mine constant jsonb := '{
+    "public.zella_signup_reasons()": "3b50109c9f75ac974e2df8e6bfc7d1ff",
     "public.zella_signup_fresh_code()": "b904baf0bd9085d361291e0ed67e3e55",
     "public.zella_signup_mask_email(text)": "669d412a6304516a3fb750955f1e7e32",
     "public.zella_signup_html(text)": "afcdb7826c85e5e53c2537fe7487b3d4",
@@ -569,8 +608,8 @@ declare f record;
     "public.zella_signup_refund_state(uuid)": "ba93830feace99ddcccc85d16ab6560f",
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
-    "public.zella_admin_signup_get(uuid)": "a8feb2a772bfaf5e203d23eecb0c57ad",
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6bd54a573b2b9eb6fedd2a12bf87381c",
+    "public.zella_admin_signup_get(uuid)": "87e50d47bbfd5b028ce9e99a872c970d",
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6d78958f7433b8e11ecd345734f5e7fc",
     "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e",
     "public.zella_signup_checklist_status()": "539063eb78fdbeb76d20dfa0edc12f13",
     "public.zella_signup_gate(text,integer)": "6961ee2f725ea82c55b91b5e02946598"

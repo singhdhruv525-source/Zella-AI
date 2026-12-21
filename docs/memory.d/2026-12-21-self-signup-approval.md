@@ -29,8 +29,11 @@
     desk). The review says so to a businesses.view admin instead of offering a button that would be refused.
   - Emails G1 (approved), G2 (changes) and G3 (declined) are recorded as mandatory platform emails and sent only while
     `email_live` is on; the in-app notice goes to the applicant's own user.
+  - Reasons are picked from a list, never typed (owner, 21 Dec 2026, D-338 point 4): eight changes, each reopening its
+    place, and six decline reasons, kept in the server function `zella_signup_reasons()` that the decision validates;
+    notes are optional (up to 500 characters), required only for the decline reason "Other". The audit keeps the codes.
   - Screen text says "signup" without a hyphen (the no dashes rule; the mock-up's own word).
-- Tests (isolated copy, `ZPG_COLLATION=icu:und`): `tests/signup_approval/run.sh` 94 passed, `BEFORE=1` 13 of 94;
+- Tests (isolated copy, `ZPG_COLLATION=icu:und`): `tests/signup_approval/run.sh` 100 passed (24 of them failed first against the typed reasons version);
   `load.sh` 50 decisions at once and 30 clicks on one signup, all passed; web `tests/signupsAdmin.test.mjs` 12, the web
   suite 2435; the sign-up suites self_signup 101, signup_checkout 78, signup_checklist 60 (after the audit fixes).
 - Lesson: a STABLE plpgsql function can't write to a temporary table; page with a window function instead.

@@ -525,9 +525,10 @@ and the owner's email and phone masked. Review opens one signup: the business, t
 minute through the Verification desk, each opening recorded), the receptionist and what Ava was taught, the plan and
 payment, the phone choice, the test call and the risk flags. Only a Zella Voice owner decides, each time with a new
 code from their authenticator app: Approve (three checks and the AI model for this business, required, from the
-approved list; the setup job is recorded and waits for setup on approval, part 6), Ask for changes (1 to 10 things to
-fix and a message; the business sees them on its checklist, fixes them and sends the signup back) or Decline (a
-reason; everything paid is refunded in full, the setup fee included, and the subscription ends at once). The business
+approved list; the setup job is recorded and waits for setup on approval, part 6), Ask for changes (ticks from a ready list of
+things to fix, each in the words the owner reads, and an optional note; the business sees them on its checklist, fixes
+them and sends the signup back) or Decline (one reason chosen from a ready list, a note only for "Other";
+everything paid is refunded in full, the setup fee included, and the subscription ends at once). The business
 is told in the app and by email (sent only while email_live is on). Others with businesses.view can read but not
 decide.
 

@@ -140,7 +140,7 @@ r=$(q "select status || ':' || jsonb_array_length(steps) || ':' || (select count
 [ "$(q "select is_active::text || onboarding_status from public.businesses where id = '$B1'")" = "falsestarted" ] && ok "the business is not live yet" || bad "live"
 r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I1', 'approve', null, null, 'model-a') ->> 'changed'"); [ "$r" = "false" ] && ok "approve twice: nothing changes" || bad "approve twice: $r"
 [ "$(q "select count(*) from public.signup_provision_jobs where application_id = '$I1'")" = "1" ] && [ "$(q "select count(*) from public.platform_emails where business_id = '$B1' and code = 'G1'")" = "1" ] && ok "still one job and one email" || bad "dupes"
-r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I1', 'decline', 'Changed my mind after all', null, null)"); [ "$r" = "ALREADY_DECIDED" ] && ok "a decline after approval: refused" || bad "decline approved: $r"
+r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I1', 'decline', null, '{\"reason\": \"identity\"}', null)"); [ "$r" = "ALREADY_DECIDED" ] && ok "a decline after approval: refused" || bad "decline approved: $r"
 r=$(q "select status || ':' || to_email || ':' || mandatory from public.platform_emails where business_id = '$B1' and code = 'G1'")
 [ "$r" = "queued:alex@examplepipe.test:true" ] && ok "the approved email is recorded (sent only while email_live is on)" || bad "email: $r"
 [ "$(q "select count(*) from public.notifications where user_id = '$A1' and type = 'signup_decision'")" = "1" ] && ok "the applicant gets the in-app notice" || bad "notice"
@@ -153,18 +153,25 @@ r=$(q "select coalesce(ai_model, 'default') || ':' || (select count(*) from publ
 r=$(as "$A1" "select (public.zella_signup_checklist_status() -> 'decided' ->> 'status')"); [ "$r" = "approved" ] && ok "the applicant sees approved" || bad "applicant approved: $r"
 
 # changes
-CH="select public.zella_admin_signup_decide('$I2', 'changes_requested', 'Please add your business''s legal name and send it back.'"
-r=$(fresh "$OWNER" "$CH, '[]', null)"); [ "$r" = "CHANGES_REQUIRED" ] && ok "changes without an item: refused" || bad "no items: $r"
-r=$(fresh "$OWNER" "$CH, (select jsonb_agg(jsonb_build_object('area', 'id')) from generate_series(1, 11)), null)"); [ "$r" = "CHANGES_REQUIRED" ] && ok "more than 10 items: refused" || bad "11 items: $r"
-r=$(fresh "$OWNER" "$CH, '[{\"area\": \"plan\"}]', null)"); [ "$r" = "INVALID_INPUT" ] && ok "an item that can't be changed after payment (the plan): refused" || bad "bad area: $r"
-r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I2', 'changes_requested', 'Too short', '[{\"area\": \"id\"}]', null)"); [ "$r" = "REASON_REQUIRED" ] && ok "a message under 10 characters: refused" || bad "short: $r"
-r=$(fresh "$OWNER" "$CH, '[{\"area\": \"business\", \"note\": \"The legal name\"}, {\"area\": \"id\"}]', null) ->> 'status'"); [ "$r" = "changes_requested" ] && ok "ask for changes: changes_requested" || bad "changes: $r"
-r=$(fresh "$OWNER" "$CH, '[{\"area\": \"business\", \"note\": \"The legal name\"}, {\"area\": \"id\"}]', null) ->> 'changed'"); [ "$r" = "false" ] && ok "asked twice: nothing changes" || bad "changes twice: $r"
+# the reasons are picked from the server's list (D-338, owner 21 Dec 2026), never typed
+r=$(as "$OPS" "select jsonb_array_length(x -> 'reasons' -> 'changes') || ':' || jsonb_array_length(x -> 'reasons' -> 'decline') || ':' || (x -> 'reasons' ->> 'note_max') from (select public.zella_admin_signup_get('$I2') x) s")
+[ "$r" = "8:6:500" ] && ok "the review carries the server's lists: 8 changes, 6 decline reasons, notes up to 500" || bad "reasons: $r"
+CH="select public.zella_admin_signup_decide('$I2', 'changes_requested'"
+r=$(fresh "$OWNER" "$CH, null, '[]', null)"); [ "$r" = "CHANGES_REQUIRED" ] && ok "changes without an item: refused" || bad "no items: $r"
+r=$(fresh "$OWNER" "$CH, null, '[\"plan\"]', null)"); [ "$r" = "INVALID_INPUT" ] && ok "a change not on the server's list: refused" || bad "bad code: $r"
+r=$(fresh "$OWNER" "$CH, null, '[{\"area\": \"id\"}]', null)"); [ "$r" = "INVALID_INPUT" ] && ok "typed items are refused: only codes from the list" || bad "object item: $r"
+r=$(fresh "$OWNER" "$CH, null, '[\"id_photo\", \"id_photo\"]', null)"); [ "$r" = "INVALID_INPUT" ] && ok "the same change twice: refused" || bad "dupe code: $r"
+r=$(fresh "$OWNER" "$CH, repeat('x', 501), '[\"id_photo\"]', null)"); [ "$r" = "NOTE_TOO_LONG" ] && ok "a note over 500 characters: refused" || bad "long note: $r"
+r=$(fresh "$OWNER" "$CH, 'Your trading name is on the website.', '[\"business_name\", \"id_photo\"]', null) ->> 'status'"); [ "$r" = "changes_requested" ] && ok "ask for changes: picked from the list, with a note" || bad "changes: $r"
+r=$(fresh "$OWNER" "$CH, 'Your trading name is on the website.', '[\"business_name\", \"id_photo\"]', null) ->> 'changed'"); [ "$r" = "false" ] && ok "asked twice: nothing changes" || bad "changes twice: $r"
+r=$(q "select new_data -> 'codes' from public.audit_logs where action = 'signup.changes_requested' and entity_id = '$I2'"); [ "$r" = '["business_name", "id_photo"]' ] && ok "the audit records the codes" || bad "audit codes: $r"
+r=$(q "select text_body ~ 'Your website or business name needs checking' and text_body ~ 'Your ID photo is hard to read' and text_body !~ 'business_name' from public.platform_emails where business_id = '$B2' and code = 'G2'")
+[ "$r" = "t" ] && ok "the email says the words, never the codes" || bad "G2 words: $r"
 [ "$(q "select count(*) from public.platform_emails where business_id = '$B2' and code = 'G2'")" = "1" ] && ok "one changes email recorded" || bad "G2"
 r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I2', 'approve', null, null, 'model-a')"); [ "$r" = "WAITING_FOR_CHANGES" ] && ok "approve while waiting for changes: refused" || bad "approve during changes: $r"
 q "update public.platform_settings set value = 'true'::jsonb where key = 'self_signup_live'" > /dev/null
-r=$(as "$A2" "select (x -> 'changes' -> 'items' -> 0 ->> 'area') || ':' || (x -> 'changes' -> 'items' -> 0 ->> 'note') || ':' || (x -> 'changes' ->> 'message') from (select public.zella_signup_checklist_status() x) s")
-[ "$r" = "business:The legal name:Please add your business's legal name and send it back." ] && ok "the applicant sees what to fix and the message" || bad "applicant changes: $r"
+r=$(as "$A2" "select (x -> 'changes' -> 'items' -> 0 ->> 'area') || ':' || (x -> 'changes' -> 'items' -> 0 ->> 'words') || ':' || (x -> 'changes' ->> 'message') from (select public.zella_signup_checklist_status() x) s")
+[ "$r" = "id:Your ID photo is hard to read:Your trading name is on the website." ] && ok "the applicant sees the words picked, in the list's order, and the note" || bad "applicant changes: $r"
 r=$(su "$A2" "select (public.zella_signup_gate('business', 2)).status"); [ "$r" = "changes_requested" ] && ok "the business step reopens (asked)" || bad "gate business: $r"
 r=$(su "$A2" "select (public.zella_signup_gate('teach', 3)).status"); [ "$r" = "STEP_CLOSED" ] && ok "Teach Ava stays closed (not asked)" || bad "gate teach: $r"
 r=$(su "$A2" "select (public.zella_signup_gate('plan', 5)).status"); [ "$r" = "STEP_CLOSED" ] && ok "the plan stays closed" || bad "gate plan: $r"
@@ -178,8 +185,10 @@ r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I2', 'approve', nu
 [ "$(q "select model from public.business_ai_models where business_id = '$B2'")" = "model-default" ] && ok "a model chosen by name is kept even when it is the default" || bad "named default"
 
 # decline: the full refund, once
-r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I5', 'decline', null, null, null)"); [ "$r" = "REASON_REQUIRED" ] && ok "decline without a reason: refused" || bad "no reason: $r"
-DEC="select (x ->> 'status') || ':' || (x -> 'refund' ->> 'state') || ':' || (x -> 'refund' ->> 'amount_minor') from (select public.zella_admin_signup_decide('$I5', 'decline', 'We could not confirm the photo ID matches the owner.', null, null) x) s"
+r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I5', 'decline', 'We could not confirm the photo ID.', null, null)"); [ "$r" = "REASON_REQUIRED" ] && ok "decline without a reason picked (a typed one alone): refused" || bad "no reason: $r"
+r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I5', 'decline', null, '{\"reason\": \"bad_vibes\"}', null)"); [ "$r" = "REASON_REQUIRED" ] && ok "a reason not on the list: refused" || bad "bad reason: $r"
+r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I5', 'decline', null, '{\"reason\": \"other\"}', null)"); [ "$r" = "NOTE_REQUIRED" ] && ok "Other needs a note" || bad "other no note: $r"
+DEC="select (x ->> 'status') || ':' || (x -> 'refund' ->> 'state') || ':' || (x -> 'refund' ->> 'amount_minor') from (select public.zella_admin_signup_decide('$I5', 'decline', 'The name on the ID is not the owner''s.', '{\"reason\": \"identity\"}', null) x) s"
 r=$(fresh "$OWNER" "$DEC"); [ "$r" = "declined:sending:83800" ] && ok "decline: declined, refund of everything still paid started (plan and setup fee, less an earlier refund)" || bad "decline: $r"
 r=$(q "select string_agg(amount_minor || ':' || kind || ':' || status, ',' order by amount_minor) from public.billing_refunds where business_id = '$B5' and idempotency_key like 'signup_decline:%'")
 [ "$r" = "33900:error:sending,49900:error:sending" ] && ok "one refund per payment, the failed payment left out" || bad "refunds: $r"
@@ -190,8 +199,8 @@ r=$(q "select (select count(*) from public.billing_refunds where business_id = '
 [ "$r" = "2:3:1" ] && ok "never a second refund, cancel or email" || bad "decline dupes: $r"
 r=$(q "select text_body ~ 'full refund of \\\$838.00' from public.platform_emails where business_id = '$B5' and code = 'G3'"); [ "$r" = "t" ] && ok "the email gives the reason and the refund" || bad "G3 words: $r"
 r=$(fresh "$OWNER" "select public.zella_admin_signup_decide('$I5', 'approve', null, null, 'model-a')"); [ "$r" = "ALREADY_DECIDED" ] && ok "approve after decline: refused" || bad "approve declined: $r"
-r=$(as "$A5" "select (x -> 'decided' ->> 'status') || ':' || (x -> 'decided' ->> 'reason') || ':' || (x -> 'decided' -> 'refund' ->> 'state') from (select public.zella_signup_checklist_status() x) s")
-[ "$r" = "declined:We could not confirm the photo ID matches the owner.:sending" ] && ok "the applicant sees the reason and the refund on its way" || bad "applicant declined: $r"
+r=$(as "$A5" "select (x -> 'decided' ->> 'status') || ':' || replace(x -> 'decided' ->> 'reason', E'\\n', '/') || ':' || (x -> 'decided' -> 'refund' ->> 'state') from (select public.zella_signup_checklist_status() x) s")
+[ "$r" = "declined:We couldn't verify your identity//The name on the ID is not the owner's.:sending" ] && ok "the applicant sees the reason's words, the note and the refund on its way" || bad "applicant declined: $r"
 q "update public.billing_refunds set status = 'processed' where business_id = '$B5' and amount_minor = 49900" > /dev/null
 [ "$(q "select status from public.signup_applications where id = '$I5'")" = "declined" ] && ok "one refund processed: still declined" || bad "half refunded"
 q "update public.billing_refunds set status = 'processed' where business_id = '$B5' and idempotency_key like 'signup_decline:%'" > /dev/null
@@ -199,8 +208,8 @@ q "update public.billing_refunds set status = 'processed' where business_id = '$
 r=$(as "$A5" "select (x -> 'decided' ->> 'status') || ':' || (x -> 'decided' -> 'refund' ->> 'state') from (select public.zella_signup_checklist_status() x) s")
 [ "$r" = "refunded:processed" ] && ok "the applicant sees the refund done" || bad "applicant refunded: $r"
 # decline after asking for changes, with nothing paid
-fresh "$OWNER" "select public.zella_admin_signup_decide('$I6', 'changes_requested', 'Please send a clearer photo ID.', '[{\"area\": \"id\"}]', null)" > /dev/null
-r=$(fresh "$OWNER" "select (x ->> 'status') || ':' || (x -> 'refund' ->> 'state') from (select public.zella_admin_signup_decide('$I6', 'decline', 'No answer after our request for changes.', null, null) x) s")
+fresh "$OWNER" "select public.zella_admin_signup_decide('$I6', 'changes_requested', null, '[\"id_photo\"]', null)" > /dev/null
+r=$(fresh "$OWNER" "select (x ->> 'status') || ':' || (x -> 'refund' ->> 'state') from (select public.zella_admin_signup_decide('$I6', 'decline', 'No answer after our request for changes.', '{\"reason\": \"other\"}', null) x) s")
 [ "$r" = "declined:none" ] && ok "decline while waiting for changes; nothing paid, nothing to refund" || bad "decline changes: $r"
 
 # isolation

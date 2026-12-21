@@ -43,9 +43,9 @@ q "insert into auth.users (id, email, invited_at) values ('$OWNER', 'owner@load.
 CL="select set_config('request.jwt.claims', json_build_object('sub', '$OWNER', 'role', 'authenticated', 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); set local role authenticated;"
 for i in $(seq 1 "$APPS"); do
   case $((i % 3)) in
-    0) call="'decline', 'We could not confirm the business is real.', null, null" ;;
+    0) call="'decline', null, '{\"reason\": \"incomplete\"}', null" ;;
     1) call="'approve', null, null, 'model-default'" ;;
-    2) call="'changes_requested', 'Please send a clearer photo ID.', '[{\"area\": \"id\"}]', null" ;;
+    2) call="'changes_requested', null, '[\"id_photo\"]', null" ;;
   esac
   { echo "\\set ON_ERROR_STOP 0"; echo "begin; $CL"; echo "select 'T|d|' || extract(epoch from clock_timestamp())::text;"
     echo "select 'R|d|' || public.zella_admin_signup_decide((select id from public.signup_applications where user_id = '$(uid "$i")'), $call)::text;"
@@ -56,7 +56,7 @@ seq 1 "$APPS" | xargs -P "$APPS" -I{} sh -c "psql -h '$ZPG_HOST' -p '$ZPG_PORT' 
 end=$(date +%s.%N)
 LAST=$(q "select id from public.signup_applications where user_id = '$(uid "$N")'")
 for k in $(seq 1 "$CLICKS"); do
-  if [ $((k % 2)) = 0 ]; then call="'approve', null, null, 'model-default'"; else call="'decline', 'Two tabs at once, declined in one.', null, null"; fi
+  if [ $((k % 2)) = 0 ]; then call="'approve', null, null, 'model-default'"; else call="'decline', 'Two tabs at once, declined in one.', '{\"reason\": \"other\"}', null"; fi
   echo "\\set ON_ERROR_STOP 0
 begin; $CL select 'R|click|' || (public.zella_admin_signup_decide('$LAST', $call) ->> 'changed'); commit;" > "$W/c$k.sql"
 done
