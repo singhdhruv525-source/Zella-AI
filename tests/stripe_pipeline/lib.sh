@@ -23,6 +23,9 @@ zf_template() {
   want=$(cat "$ZF_REPO"/sql/baseline/*.sql "$ZF_REPO/sql/MANIFEST" $(for f in $files; do echo "$ZF_REPO/sql/$f.sql"; done) | md5sum | cut -c1-12)
   have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TEMPLATE'")
   [ "$have" = "$want" ] && return 0
+  # this lane's own template, out of date: its mark (the inputs' md5 in its comment) is taken off first, since
+  # build_live refuses to rebuild a database marked as another test's template
+  [ -n "$have" ] && { "${P[@]}" -d postgres -c "comment on database $TEMPLATE is null" > /dev/null || exit 1; }
   "$ZF_REPO/tests/lib/build_live.sh" "$TEMPLATE" --until zella_writing_cleanup || { echo "FAIL building template $TEMPLATE"; exit 1; }
   "${P[@]}" -d postgres -c "comment on database $TEMPLATE is '$want'" > /dev/null
 }
