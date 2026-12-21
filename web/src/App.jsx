@@ -18,6 +18,8 @@ import { loadKitStyles } from "./kitLoad";
 import { ZellaLoader } from "./ui/ZellaLoader";
 // the document page loads on its own, without the dashboards (UX-22)
 const DocumentPage = lazy(() => import("./DocumentPage"));
+// self sign-up loads on its own too (ARCHITECTURE §10.21)
+const SignupApp = lazy(() => import("./signup/SignupApp"));
 import { checkEmail, passwordProblems } from "./formValidation";
 import { friendlyAuthError, readEmailLink } from "./authErrors";
 import { finishMfaEnrollment, startMfaEnrollment, verifyMfaCode } from "./mfa";
@@ -31,7 +33,7 @@ loadBusinessFonts();
 
 // The admin dashboard and the CRM draw with the kit's stylesheet (Tailwind and shadcn, styles/kit.css); customer link
 // pages never load it (UX-22). It starts downloading as the app starts, so it is normally in before either app draws.
-if (typeof window !== "undefined" && (["admin", "business"].includes(publicRoute(window.location.pathname, window.location.hostname))
+if (typeof window !== "undefined" && (["admin", "business", "signup"].includes(publicRoute(window.location.pathname, window.location.hostname))
   || (import.meta.env.DEV && window.location.pathname.startsWith("/dev/")))) loadKitStyles();
 
 const DevComponents = import.meta.env.DEV ? lazy(() => import("./dev/ComponentsPage.jsx")) : null;
@@ -77,6 +79,8 @@ export default function App() {
   if (route === "waitlist") return <WaitlistOffer />;
   // The client businesses' own CRM.
   if (route === "business") return <KitStyles fallback={<ZellaLoader size="page" />}><BusinessApp /></KitStyles>;
+  // Self sign-up (ARCHITECTURE §10.21): behind the self_signup_live switch, which the server checks on every page.
+  if (route === "signup") return <KitStyles fallback={<ZellaLoader size="page" />}><Suspense fallback={<ZellaLoader size="page" />}><SignupApp /></Suspense></KitStyles>;
   // An address that matches no page: "Page not found" for someone signed out, never the admin sign in.
   if (route === "unknown") return <UnknownAddress />;
   return <AdminApp />;

@@ -283,6 +283,7 @@ GROUPS = [
         "renewal_checkouts": "The prepaid renewal checkouts an owner starts (D-217, D-218): the plan, interval, the server's price and the period it pays for, pending, paid or failed, with its PaymentIntent. The business's owner reads; no client writes.",
         "renewal_link_notices": "The renewal link told once per period from 7 days before renewal with automatic payment off, sent or a dry run. Server only.",
         "payment_stop_notices": "One row per business, failed payment stop and mode: whether its owners and admins were told (sent) or it was only a dry run while payment_stop_live is off, so no one is told twice (server only, sql/zella_payment_stop_notice.sql).",
+        "signup_applications": "Self sign-up applications (ARCHITECTURE §10.21, D-333): one per sign-up, tied to its user and draft business; the step reached, consents (version and sha256), the Teach Ava cards, voice and plan; risk flags and match columns for the reviewer only. One open application per user. Written only by the zella_signup_ functions; the applicant reads their own row without the flags.",
         "payment_stop_events": "One row per business for its latest failed payment stop: when it began and ended, and whether it was only a dry run while payment_stop_live is off.",
         "plans": "Shared (standard) plans, for later. Readable only by billing admins and members of a business on that plan.",
         "business_plans": "Each business's own plan, versioned: tier label, price, setup fee, allowances, languages, trial; a change is a new version.",

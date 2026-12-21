@@ -1,5 +1,10 @@
 # Owner onboarding: the contract between the screens and the server
 
+> **Self sign-up (21 Dec 2026):** this contract covers the invited owner of a team-created business. A self signed-up
+> owner follows `docs/ARCHITECTURE.md` §10.21 instead: no password, plan chosen by the owner, payment before the ID
+> check, never a trial, and a Zella Voice owner's approval (D-324, D-321, D-79, D-320; designed, not built). The invite
+> flow here is unchanged.
+
 Status: **version 6, 27 Nov 2026.** Built on branch `claude/owner-onboarding-backend`; nothing is applied to
 production or deployed. Changes to this contract are listed here, newest first, and are additive unless marked.
 

@@ -545,6 +545,13 @@ entrypoint = "./functions/store-connect/index.ts"
 
 # A short sample of an approved receptionist voice for the voice picker (members and Zella Voice admins; checked
 # through the database). Provider keys are the function secrets CARTESIA_API_KEY and ELEVENLABS_API_KEY.
+# Self sign-up (ARCHITECTURE §10.21, D-333): is sign-up open, does an email already have an account (after the bot
+# check), and the voices, consent text, industries and price list the sign-up screens show. Checks the caller itself.
+[functions.signup-check]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/signup-check/index.ts"
+
 [functions.voice-sample]
 enabled = true
 verify_jwt = false

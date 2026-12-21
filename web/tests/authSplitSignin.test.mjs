@@ -37,7 +37,10 @@ test("the admin sign-in keeps two step sign in and its access checks", () => {
 });
 
 test("no sign-in page offers to create an account", () => {
-  for (const [name, src] of [["business", business], ["admin", admin], ["layout", split]]) {
+  // App.jsx also routes /signup to the self sign-up (ARCHITECTURE §10.21, a separate page behind self_signup_live):
+  // those routing lines are left out here; the admin sign-in itself never links to it
+  const adminSignIn = admin.split("\n").filter((l) => !/SignupApp|"signup"|self_signup_live|[Ss]elf sign-up/.test(l)).join("\n");
+  for (const [name, src] of [["business", business], ["admin", adminSignIn], ["layout", split]]) {
     assert.doesNotMatch(src, /Create (an |your )?account|Sign up|signup/i, `${name} has no sign-up link`);
   }
 });

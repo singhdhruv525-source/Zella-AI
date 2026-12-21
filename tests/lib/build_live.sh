@@ -7,6 +7,8 @@
 #                                                   applies and rolls back that one migration. For a built file that
 #                                                   is not in sql/MANIFEST yet (not applied), that state is production
 #                                                   now: the full manifest, as without --until
+#   Production's configuration rows that no migration made (sql/live/production_settings.sql) are set just before the
+#   file that changed them in production (sql/zella_cartesia_only_voices.sql), or at the end while it isn't applied.
 #   ZPG_TEMPLATE=<name> (default zlive) keeps the template under another test name, so parallel work on different
 #   branches never rebuilds or drops another branch's template.
 set -uo pipefail
@@ -80,9 +82,21 @@ for f in "${FILES[@]}"; do [ -f "$REPO/sql/$f.sql" ] || { echo "build_live: sql/
 mapfile -t PT_NAMES < <(grep -oE "to_regprocedure\('public\.[a-z_0-9]+" "$REPO/sql/live/production_text.sql" | sed 's/.*public\.//' | sort -u)
 [ "${#PT_NAMES[@]}" -gt 0 ] || { echo "build_live: no function names found in sql/live/production_text.sql" >&2; exit 1; }
 
+# production's configuration rows that no migration made (set in the admin; sql/live/production_settings.sql):
+# set just before the file that changed them in production, so it meets production's values as it did there; while
+# that file isn't in sql/MANIFEST yet, at the end of the replay (production now). A key a migration already changed
+# is left as it is (printed as kept); a build --until an earlier file doesn't get them.
+SETTINGS_BEFORE=zella_cartesia_only_voices
+apply_settings() { # db
+  local out
+  out=$("${P[@]}" -d "$1" -f "$REPO/sql/live/production_settings.sql" 2>&1) \
+    || { echo "build_live: production_settings failed: $(echo "$out" | grep -m1 -E 'ERROR|ZRR_SETTINGS')" >&2; return 1; }
+  echo "build_live: production's configuration rows: $(echo "$out" | grep -oE 'ZRR_SETTINGS (set [0-9]+|has|none|kept [a-z_]+)' | sed 's/ZRR_SETTINGS //' | tr '\n' ' ')"
+}
 apply_files() { # db, then files in order until $UNTIL
-  local db=$1 f out
+  local db=$1 f out seeded=""
   for f in "${FILES[@]}"; do
+    if [ "$f" = "$SETTINGS_BEFORE" ]; then apply_settings "$db" || return 1; seeded=1; fi
     [ "$f" = "$UNTIL" ] && return 0
     out=$("${P[@]}" -d "$db" -f "$REPO/sql/$f.sql" 2>&1) || { echo "build_live: $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
     # production's exact text after each file that names one of its functions (each block acts only on the
@@ -91,6 +105,7 @@ apply_files() { # db, then files in order until $UNTIL
     grep -qwF "${PT_NAMES[@]/#/-e}" "$REPO/sql/$f.sql" || continue
     out=$("${P[@]}" -d "$db" -f "$REPO/sql/live/production_text.sql" 2>&1) || { echo "build_live: production_text after $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
   done
+  [ -n "$seeded" ] || apply_settings "$db"
 }
 drop() { "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null; "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
 

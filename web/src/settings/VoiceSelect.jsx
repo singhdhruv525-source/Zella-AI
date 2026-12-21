@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { loadVoiceSample } from "./voiceApi";
 import { canSample, cardLook, carouselItems, dotsModel, nearestIndex, providerName, providerOf, providersPresent, selectedAnnouncement, voiceTraits } from "./voiceChoices";
 import { answerToAction, buttonFor, initialPlayback, playbackReducer } from "./voicePlayback";
+import { sampleRequest as previewRequest } from "./voicePreview";
+import { VoicePreviewMenu } from "./VoicePreviewMenu";
 
 // The voice picker both Settings > Voice and the admin create business wizard use: a carousel of voice cards. The
 // centred card is the choice: swiping, the arrows, the dots or the arrow keys move it, and moving selects (onChange
@@ -71,10 +73,16 @@ function CardBody({ item, defaultName, checked, note }) {
   );
 }
 
-// sampleLine / sampleText: the preview line the play buttons say ("answer" when left out, or "custom" with the text);
-// businessId: the business whose name the line speaks
-export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, sampleLine, sampleText, businessId }) {
+// preview (optional, off unless given): { business, custom: "on" | "soon" } adds the preview line menu under the centred
+// card (VoicePreviewMenu): Play then reads the chosen line, or the person's own words while custom is "on". Without it,
+// sampleLine / sampleText set the line the play buttons say ("answer" when left out, or "custom" with the text).
+// businessId: the business whose name the line speaks (D-335)
+export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, preview, sampleLine, sampleText, businessId }) {
   const current = value ?? "";
+  const [line, setLine] = useState("answer");
+  const [ownText, setOwnText] = useState("");
+  const request = preview ? previewRequest(line, ownText) : { line: sampleLine, text: sampleText };
+  const blocked = Boolean(preview) && (request === null || (request.line === "custom" && preview.custom !== "on"));
   const [provider, setProvider] = useState("all");
   const providers = useMemo(() => providersPresent(choices), [choices]);
   const items = useMemo(() => carouselItems(choices, languages, provider), [choices, languages, provider]);
@@ -200,18 +208,25 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
 
   // on unmount: stop the sample, and make a sample still on its way find itself out of date (token)
   useEffect(() => () => { cancelAnimationFrame(frame.current); token.current += 1; releaseAudio(owner.current); }, []);
+  // a new preview line or new words: a sample still on its way, or playing, is for the old line, so drop it (CodeAnt #919)
+  const firstLine = useRef(true);
+  useEffect(() => {
+    if (firstLine.current) { firstLine.current = false; return; }
+    token.current += 1; releaseAudio(owner.current); dispatch({ type: "stop" });
+  }, [line, ownText]);
 
   async function play(item) {
     const choice = sampleOf(item);
-    if (!choice) return;
     const key = item.id;
     const wasMine = playback.voiceId === key && playback.status !== "idle";
+    // a press on the card that's playing always stops it, even when the line was emptied meanwhile (CodeAnt #919)
+    if (!choice || (blocked && !wasMine)) return;
     const mine = ++token.current;
     releaseAudio(owner.current);
     dispatch({ type: "press", voiceId: key });
     if (wasMine) return;
     let data = null, error = null;
-    try { ({ data, error } = await loadVoiceSample(choice.id, { line: sampleLine, text: sampleText, businessId })); } catch (e) { error = e; }
+    try { ({ data, error } = await loadVoiceSample(choice.id, { ...(request ?? {}), businessId })); } catch (e) { error = e; }
     if (mine !== token.current) return;   // pressed again, or another card, meanwhile
     const action = answerToAction(key, data, error);
     if (action.type === "failed") { dispatch(action); return; }
@@ -237,6 +252,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
     const b = buttonFor(playback, item.id, item.isDefault ? `the Zella Voice default, ${choice.name ?? choice.id}` : choice.name ?? choice.id);
     return (
       <button type="button" className={`zs-vc-play ${b.mode}`} aria-label={b.label} tabIndex={i === undefined || i === centre ? 0 : -1} aria-pressed={b.mode !== "play"} title={b.label}
+        disabled={blocked && b.mode === "play"}
         onClick={(e) => { e.stopPropagation(); play(item); }} onKeyDown={(e) => e.stopPropagation()}>
         <PlayIcon mode={b.mode} />
       </button>
@@ -292,6 +308,9 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
           })}
         </div>
       </div>
+      {preview && items[centre] && canSample(sampleOf(items[centre])) ? (
+        <VoicePreviewMenu line={line} onLine={setLine} custom={ownText} onCustom={setOwnText} business={preview.business} mode={preview.custom} />
+      ) : null}
       <div className="zs-vc-foot">
         <button type="button" className="zs-vc-arrow prev" aria-label="Previous voice" disabled={centre <= 0} onClick={() => goTo(centre - 1)}><Chevron left /></button>
         <div className="zs-vc-dots">
