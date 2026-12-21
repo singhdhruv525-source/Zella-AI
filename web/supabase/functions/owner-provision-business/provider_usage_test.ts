@@ -89,7 +89,7 @@ Deno.test("history: no two services share an action pattern", async () => {
     assert(!seen.has(a), `${a} is both ${seen.get(a)}'s and ${k}'s`);
     seen.set(a, k);
   }
-  for (const k of ["cartesia", "elevenlabs", "google", "microsoft", "google-business", "google-ads", "meta", "shopify"]) {
+  for (const k of ["cartesia", "google", "microsoft", "google-business", "google-ads", "meta", "shopify"]) {
     assertEquals((await providerHistory(fake({}), { provider: k }) as Record<string, any>).tracked, false, k);
   }
 });

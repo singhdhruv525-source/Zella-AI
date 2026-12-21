@@ -1,5 +1,5 @@
 import { supabase } from "../supabase";
-import { voiceError } from "./voiceChoices";
+import { sampleRequest, voiceError } from "./voiceChoices";
 
 // The voice and the approved list for one business (zella_business_voice_get), for Settings > Voice and the admin wizard
 export async function loadVoice(businessId) {
@@ -10,7 +10,8 @@ export async function loadVoice(businessId) {
   return data;
 }
 
-// A short sample of an approved voice (the voice-sample edge function): { ok, url } or { ok: false, state: "not_available" }
-export async function loadVoiceSample(voiceId) {
-  return supabase.functions.invoke("voice-sample", { body: { voice_id: voiceId } });
+// A short sample of an approved voice (the voice-sample edge function): { ok, url } or { ok: false, state: "not_available" }.
+// options: line (a preview line key, "answer" when left out, or "custom" with text) and businessId (its name is spoken)
+export async function loadVoiceSample(voiceId, options = {}) {
+  return supabase.functions.invoke("voice-sample", { body: sampleRequest(voiceId, options) });
 }

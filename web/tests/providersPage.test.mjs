@@ -16,7 +16,7 @@ test("every provider names its keys, what it does and where it is controlled", (
     for (const c of p.controls) assert.ok(c.title && c.detail && c.path.startsWith("/"), `${p.key} ${c.title}`);
   }
   // every outside service Zella Voice uses, not only the ones it holds a key for (owner, 16 Dec 2026)
-  for (const k of ["supabase", "telnyx", "vapi", "deepgram", "anthropic", "cartesia", "elevenlabs", "stripe", "resend", "n8n",
+  for (const k of ["supabase", "telnyx", "vapi", "deepgram", "anthropic", "cartesia", "stripe", "resend", "n8n",
     "google", "microsoft", "google-business", "google-ads", "meta", "shopify"]) assert.ok(PROVIDERS.some((p) => p.key === k), k);
 });
 
@@ -206,8 +206,9 @@ test("history words: an audit action in plain words, never its code", () => {
   assert.equal(historyWords("platform.live_switch_on"), "Live switch on");
 });
 
-test("health checks cover Stripe, Cartesia, ElevenLabs and Anthropic too", () => {
-  for (const k of ["telnyx", "vapi", "resend", "stripe", "cartesia", "elevenlabs", "anthropic"]) assert.equal(PROVIDERS.find((p) => p.key === k).health, k, k);
+test("health checks cover Stripe, Cartesia and Anthropic too; no ElevenLabs (D-335)", () => {
+  assert.equal(PROVIDERS.find((p) => p.key === "elevenlabs"), undefined);
+  for (const k of ["telnyx", "vapi", "resend", "stripe", "cartesia", "anthropic"]) assert.equal(PROVIDERS.find((p) => p.key === k).health, k, k);
   const on = (set) => checklist(set, { provider_checks_live: true });
   const stripe = PROVIDERS.find((p) => p.key === "stripe");
   const down = providerRow(stripe, { checklist: on({ STRIPE_SECRET_KEY: true, STRIPE_WEBHOOK_SECRET: true }), health: { providers: [{ provider: "stripe", ok: false, detail: "key rejected (401)", checked_at: "2026-12-16T10:00:00Z" }] } });
@@ -252,8 +253,8 @@ test("open alerts: a service's own open alerts, matched by its name, newest firs
   assert.equal(t.rows[0].title, "Telnyx is not responding");
   assert.equal(t.partial, false);
   assert.equal(providerAlerts("stripe", data).rows.length, 0);
-  // a service named in two words, and the database's initcap spelling (ElevenLabs -> Elevenlabs)
-  assert.equal(providerAlerts("elevenlabs", { total: 1, rows: [{ id: "b", kind: "provider_down", title: "Elevenlabs is not responding", status: "open" }] }).rows.length, 1);
+  // a service named in two words; and a service no longer listed (ElevenLabs, D-335) has no alerts here
+  assert.equal(providerAlerts("elevenlabs", { total: 1, rows: [{ id: "b", kind: "provider_down", title: "Elevenlabs is not responding", status: "open" }] }).rows.length, 0);
   assert.equal(providerAlerts("google-business", { total: 1, rows: [{ id: "c", kind: "budget", title: "Google Business Profile is at 80% of its budget", status: "open" }] }).rows.length, 1);
   assert.equal(providerAlerts("telnyx", { total: 40, rows: data.rows }).partial, true);
   assert.equal(providerAlerts("telnyx", null).state, "unavailable");
@@ -287,7 +288,7 @@ test("no control links back to the page it's on (the old AI and phone Providers 
 
 import { balanceFacts, lastSeenFact, statusPageFor, budgetWords, costSeries } from "../src/admin/providers.js";
 
-test("balances: Telnyx credit and ElevenLabs characters in words, low ones flagged; owners only for money", () => {
+test("balances: Telnyx credit in words, no ElevenLabs (D-335), low ones flagged; owners only for money", () => {
   const b = { telnyx: { available: true, balance: "12.50", availableCredit: "12.50", currency: "USD", low: true, words: "Under $20 left" },
     elevenlabs: { available: true, used: 61000, limit: 100000, percent: 61, resetsAt: "2027-01-01T00:00:00Z", low: false },
     cartesia: { available: false, reason: "Cartesia has no read only credits address" } };
@@ -295,7 +296,7 @@ test("balances: Telnyx credit and ElevenLabs characters in words, low ones flagg
   assert.deepEqual(t[0].slice(0, 2), ["Balance", "$12.50"]);
   assert.equal(t[0][2], true);
   assert.deepEqual(balanceFacts("telnyx", { telnyx: { available: true, ownersOnly: true, low: false } })[0].slice(0, 2), ["Balance", "Owners only"]);
-  assert.equal(balanceFacts("elevenlabs", b)[0][1], "61% of this month's characters used");
+  assert.deepEqual(balanceFacts("elevenlabs", b), []);
   assert.equal(balanceFacts("cartesia", b)[0][1], "Can't be read: Cartesia has no read only credits address");
   assert.equal(balanceFacts("telnyx", { telnyx: { available: false, reason: "key not added" } })[0][1], "Can't be read: key not added");
   assert.deepEqual(balanceFacts("stripe", b), []);
