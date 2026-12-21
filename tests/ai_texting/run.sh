@@ -262,6 +262,27 @@ checks() {
   if [ "$(q "select public.zella_message_only('$E')")" = t ]; then
     IN $E +15555550125 "Last one"; CL; t "message only mode: skipped" "skipped message_only" "$(ST $E)"
   else bad "could not put E in message only mode for the check"; fi
+  # a business stopped for a failed payment (zella_payment_stop_automations, applied 21 Dec 2026: zella_message_only also
+  # answers true while the stop is enforced): the AI never replies, nothing is queued, and it is told why
+  SUBS0=$(q "select count(*) from public.subscriptions where business_id = '$A'")
+  OUT0=$(q "select count(*) from public.sms_messages where business_id = '$A' and direction = 'outbound'")
+  # the AI owns the conversation again for this check, so only the payment stop can stop the reply
+  OWNED0=$(q "select string_agg(id || ':' || coalesce(ai_handled::text, 'null'), ',') from public.conversations where business_id = '$A' and channel = 'sms'")
+  q "update public.conversations set ai_handled = true where business_id = '$A' and channel = 'sms'" > /dev/null
+  q "update public.subscriptions set status = 'past_due', past_due_since = now() - interval '1 hour' where business_id = '$A';
+     insert into public.subscriptions (business_id, status, past_due_since) select '$A', 'past_due', now() - interval '1 hour'
+      where not exists (select 1 from public.subscriptions where business_id = '$A');
+     update public.platform_settings set value = 'true'::jsonb where key = 'payment_stop_live'" > /dev/null
+  t "stopped for payment: the message only check says so" t "$(q "select public.zella_message_only('$A')")"
+  t "stopped for payment: the AI doesn't answer the customer" f "$(q "select public.zella_ai_text_answers('$A', '$CA')")"
+  IN $A +15555550120 "Are you open Saturday?"; CL
+  t "stopped for payment: the text is skipped, never answered" "skipped message_only" "$(ST $A)"
+  t "stopped for payment: no reply was queued" "$OUT0" "$(q "select count(*) from public.sms_messages where business_id = '$A' and direction = 'outbound'")"
+  q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live';
+     update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
+  [ "$SUBS0" = 0 ] && q "delete from public.subscriptions where business_id = '$A'" > /dev/null
+  for pair in ${OWNED0//,/ }; do q "update public.conversations set ai_handled = ${pair##*:} where id = '${pair%%:*}'" > /dev/null; done
+  t "the payment stop lifted: the message only check is off again" f "$(q "select public.zella_message_only('$A')")"
   # --- a typed inbox reply still works as before (one text path) ------------------------------------------------------
   q "insert into public.business_members (business_id, user_id, role, status) values ('$E', '$AO', 'staff', 'active')" > /dev/null
   t "a typed inbox reply is queued through the same path" queued \
