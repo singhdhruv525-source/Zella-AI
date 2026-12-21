@@ -176,6 +176,15 @@ Deno.test("signup_checkout_return: the applicant's own status after applying eve
   assertEquals(body.card, { brand: "visa", last4: "4242" });
 });
 
+Deno.test("signup_checkout_return: a held card (D-340) names the card from the hold's PaymentIntent, never more", async () => {
+  resetApplyThrottle();
+  w = fresh({ status: { payment: "held", business_id: BIZ, checkout_id: CK }, row: { checkout_id: CK, stripe_session_id: "cs_signup_1", status: "completed", amount_minor: 86700, currency: "usd" },
+              session: { mode: "payment", payment_intent: { payment_method: { card: { brand: "visa", last4: "4242", fingerprint: "x", exp_year: 2030 } } } } });
+  const body = await (await post({ action: "signup_checkout_return" })).json();
+  assertEquals(body.signup.payment, "held");
+  assertEquals(body.card, { brand: "visa", last4: "4242" });
+});
+
 Deno.test("signup actions still need a sign in", async () => {
   w = fresh();
   const r = await handle(new Request("http://edge.test/billing-api", { method: "POST", headers: { "Content-Type": "application/json" },
