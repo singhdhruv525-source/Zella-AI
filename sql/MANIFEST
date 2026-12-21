@@ -385,3 +385,5 @@ zella_payment_stop_automations           # 21 Dec 2026, migration log 2026122106
 zella_payment_stop_sends                 # 21 Dec 2026, migration log 20261221061818 (owner approved, #887)
 zella_payment_stop_notice                # 21 Dec 2026, migration log 20261221061856 (owner approved, #888)
 zella_payment_stop_packs                 # 21 Dec 2026, migration log 20261221061920 (owner approved, #891)
+zella_pricing_v12                        # 21 Dec 2026, migration log 20261221070447 (owner approved, #906)
+zella_spend_cap_owner                    # 21 Dec 2026, migration log 20261221070544 (owner approved, D-277)
