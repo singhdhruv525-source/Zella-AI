@@ -108,8 +108,12 @@ const TEST_STEPS = ["account", "consent", "business", "teach", "voice", "plan", 
 // and writes the audit row; then the same rules and the same provider call as a chat, with no business at all.
 async function test(input: Record<string, unknown>, userId: string, env: { base: string; server: string; anon: string; auth: string }): Promise<Response> {
   const question = typeof input.question === "string" ? input.question : "";
-  const source = input.source === "draft" ? "draft" : "published";
-  const step = typeof input.step === "string" && TEST_STEPS.includes(input.step) ? input.step : null;
+  // CodeAnt on #931 (5006254246): an unknown source or step is refused, never coerced, so nothing is begun (no audit
+  // row, no AI call). Missing means the defaults: published, and no step.
+  const source = input.source === undefined || input.source === null ? "published" : input.source;
+  const step = input.step === undefined || input.step === null ? null : input.step;
+  if (source !== "published" && source !== "draft") return json({ ok: false, error: "bad_test" }, 400);
+  if (step !== null && (typeof step !== "string" || !TEST_STEPS.includes(step))) return json({ ok: false, error: "bad_test" }, 400);
   if (!question.trim() || question.length > 500) return json({ ok: false, error: "bad_test" }, 400);
   const limit = await checkLimits(env.base, env.server, [[`support_assistant_test:${userId}`, TEST_LIMIT.max, TEST_LIMIT.seconds]]);
   if (limit === "unavailable") return tryAgain();

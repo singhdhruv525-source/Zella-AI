@@ -111,3 +111,19 @@ Deno.test("test: the database can't be reached: try again", run(Q, { begin: () =
 Deno.test("test: the key is never in the answer", run(Q, {}, async (_c, res) => {
   assert(!(await res.text()).includes("provider-key"));
 }));
+
+// CodeAnt on #931 (5006254246): an unknown source or step is refused (bad_test) before the database, the rate limit and
+// the provider: nothing is begun, so no audit row is written and no AI call is made. A missing source means published.
+for (const bad of [{ source: "archived" }, { source: 7 }, { step: "nowhere" }, { step: 3 }, { source: "", step: "plan" }]) {
+  Deno.test(`test: an unknown value is refused, never coerced (${JSON.stringify(bad)})`, run({ ...Q, ...bad }, {}, async (calls, res) => {
+    assertEquals(res.status, 400);
+    assertEquals((await res.json()).error, "bad_test");
+    assert(!calls.some((c) => c.url.endsWith("/rpc/zella_admin_assistant_test_begin")), "no test begun, so no audit row");
+    assert(!calls.some((c) => c.url === PROVIDER_URL), "no AI call");
+  }));
+}
+Deno.test("test: a missing source means published, a missing or null step means none", run({ mode: "test", question: "What plans are there?", step: null }, {}, async (calls, res) => {
+  assertEquals(res.status, 200);
+  const b = calls.find((c) => c.url.endsWith("/rpc/zella_admin_assistant_test_begin"))!;
+  assertEquals(JSON.parse(b.body), { p_question: "What plans are there?", p_source: "published", p_step: null });
+}));
