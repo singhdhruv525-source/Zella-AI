@@ -77,6 +77,10 @@ refusals() {   # each must FAIL before the file and PASS after it
   chk "$1: a book up to the step doesn't offer (365 days) is refused" "$(saved "$HOURS" '[]' "A family salon." '{"default_minutes":60,"buffer_minutes":0,"min_notice_hours":2,"max_days_ahead":365}')" "BOOKING_INVALID"
   chk "$1: an arrival window the step doesn't offer is refused" "$(saved "$HOURS" '[]' "A family salon." '{"default_minutes":60,"buffer_minutes":0,"min_notice_hours":2,"max_days_ahead":60,"arrival_window_minutes":45}')" "BOOKING_INVALID"
   # booking sent as anything but an object (or null: no bookings) is bad input, never "doesn't take bookings" (CodeAnt, #852)
+  # CodeAnt on #852 (sql:110): a missing booking choice was read as unknown, not refused
+  chk "$1: a booking without its usual length is refused" "$(saved "$HOURS" '[]' "A family salon." '{"buffer_minutes":0,"min_notice_hours":2,"max_days_ahead":60}')" "BOOKING_INVALID"
+  chk "$1: a booking with a null shortest notice is refused" "$(saved "$HOURS" '[]' "A family salon." '{"default_minutes":60,"buffer_minutes":0,"min_notice_hours":null,"max_days_ahead":60}')" "BOOKING_INVALID"
+  chk "$1: an empty booking is refused" "$(saved "$HOURS" '[]' "A family salon." '{}')" "BOOKING_INVALID"
   chk "$1: a booking sent as words is refused" "$(saved "$HOURS" '[]' "A family salon." '"yes"')" "BOOKING_INVALID"
   chk "$1: a booking sent as a list is refused" "$(saved "$HOURS" '[]' "A family salon." '[60]')" "BOOKING_INVALID"
   chk "$1: a booking sent as a number is refused" "$(saved "$HOURS" '[]' "A family salon." '60')" "BOOKING_INVALID"
@@ -111,7 +115,7 @@ chk "the save is still server only" "$(q "select has_function_privilege('authent
 # a half installed rule (the rule function missing while the save is this file's) is drift: the rollback refuses
 q "alter function public.zella_service_problem(jsonb) rename to zz_osr_away" > /dev/null
 chk "the rollback refuses a half installed rule (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
-chk "the refused rollback changed nothing" "$(save_def)" "53195e265769191c0285f31bd018c175"
+chk "the refused rollback changed nothing" "$(save_def)" "27c43820ae802a81627f129366384b1c"
 q "alter function public.zz_osr_away(jsonb) rename to zella_service_problem" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"

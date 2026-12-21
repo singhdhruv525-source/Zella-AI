@@ -53,7 +53,8 @@ test("Edit buttons: only with businesses.manage, once setup is finished, never o
   // every step an Edit button names is a real wizard step
   const keys = new Set(WIZARD_STEPS.map((s) => s.key));
   for (const f of ["business/OverviewTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx"]) {
-    const steps = [...src(f).matchAll(/edit\("([a-z]+)"/g)].map((m) => m[1]);
+    // the AI receptionist tab names its step as editButton's second argument (a live business edits there instead)
+    const steps = [...src(f).matchAll(/edit\("([a-z]+)"/g), ...src(f).matchAll(/editButton\("[a-z]+", "([a-z]+)"\)/g)].map((m) => m[1]);
     assert.ok(steps.length > 0, f);
     for (const s of steps) assert.ok(keys.has(s), `${f}: ${s}`);
   }

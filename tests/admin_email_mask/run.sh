@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# sql/zella_admin_email_mask.sql on an ISOLATED copy of production (tests/lib/build_live.sh), after
-# sql/zella_call_answered.sql, sql/zella_call_answered_readers.sql and sql/zella_admin_no_caller_numbers.sql (production's
-# versions of the two message reads, read only on 20 Dec 2026). Never point this at production.
+# sql/zella_admin_email_mask.sql on an ISOLATED copy of production (tests/lib/build_live.sh). The copy already has
+# zella_call_answered, zella_call_answered_readers and zella_admin_no_caller_numbers (applied 20 Dec 2026, in sql/MANIFEST),
+# so it starts from production's two message reads. Never point this at production.
 #   BEFORE=1 tests/admin_email_mask/run.sh   the behavior checks without the file (they fail)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
@@ -17,10 +17,6 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 md() { $P -c "select md5(pg_get_functiondef('$1'::regprocedure))"; }
 MS='public.zella_admin_messages(text,timestamp with time zone,timestamp with time zone,uuid,text,text,text,text,integer,integer)'
 DS='public.zella_admin_message_detail(text,uuid,boolean)'
-out=$($P -f "$M" 2>&1); echo "$out" | grep -q "apply sql/zella_admin_no_caller_numbers.sql first" && ok "refuses before D-292's message reads (VERSION_MISMATCH)" || bad "applied without D-292: $(echo "$out" | grep -m1 ERROR)"
-for f in zella_call_answered zella_call_answered_readers zella_admin_no_caller_numbers; do
-  out=$($P -f "$REPO/sql/$f.sql" 2>&1) || bad "apply $f: $(echo "$out" | grep -m1 ERROR)"
-done
 [ "$(md "$MS") $(md "$DS")" = "7c56b4760c327f354b240c6b6057dc6d 6ec257ac84400ea3af7626c1f5d66ced" ] && ok "the copy has production's two message reads" || bad "the reads are $(md "$MS") $(md "$DS")"
 check() { $P -f "$HERE/test.sql" 2>&1 | grep -oE '(PASS|FAIL) .*' ; }
 if [ -n "${BEFORE:-}" ]; then

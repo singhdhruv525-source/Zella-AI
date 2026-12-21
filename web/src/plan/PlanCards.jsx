@@ -12,7 +12,9 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { tabsListVariants } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "../Icon";
 import { supabase } from "../supabase";
@@ -20,15 +22,21 @@ import { PLAN_KEYS, billingNote, cardView, compareRows, minimumText, priceListLa
 import { nextRowsFor, readNextSteps } from "./nextSteps.js";
 import { tierLabel, webCrmLine } from "../lib/tiers.js";
 
+// Monthly or Yearly is a choice, so it is a radio group (CodeAnt on #848), drawn as the approved mock-up's tabs: the kit's
+// tab list and the trigger's look, with "checked" where the tab has "active" (components/ui/tabs.jsx)
+const SEGMENT = cn(
+  "tw:relative tw:inline-flex tw:flex-1 tw:cursor-pointer tw:items-center tw:justify-center tw:gap-1.5 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-transparent tw:px-4 tw:py-1 tw:text-base tw:font-medium tw:whitespace-nowrap tw:text-foreground/60 tw:motion-safe:transition-all tw:hover:text-foreground tw:focus-visible:border-ring tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:outline-1 tw:focus-visible:outline-ring tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:data-[state=checked]:shadow-sm",
+  "tw:data-[state=checked]:bg-[var(--zella-nav-active)] tw:data-[state=checked]:font-semibold tw:data-[state=checked]:text-foreground",
+);
+
 export function BillingChoice({ value, onPick, disabled, note = "" }) {
   return (
     <div className="tw:flex tw:flex-col tw:gap-2">
-      <Tabs value={value} onValueChange={(v) => { if (!disabled) onPick(v); }}>
-        <TabsList aria-label="Billing" className="tw:h-auto">
-          <TabsTrigger value="monthly" disabled={disabled}>Monthly</TabsTrigger>
-          <TabsTrigger value="yearly" disabled={disabled}>Yearly{note && <StatusBadge tone="success">{note}</StatusBadge>}</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <RadioGroupPrimitive.Root value={value} onValueChange={(v) => { if (!disabled) onPick(v); }} aria-label="Billing" orientation="horizontal"
+        className={cn(tabsListVariants(), "tw:h-auto")}>
+        <RadioGroupPrimitive.Item value="monthly" disabled={disabled} className={SEGMENT}>Monthly</RadioGroupPrimitive.Item>
+        <RadioGroupPrimitive.Item value="yearly" disabled={disabled} className={SEGMENT}>Yearly{note && <StatusBadge tone="success">{note}</StatusBadge>}</RadioGroupPrimitive.Item>
+      </RadioGroupPrimitive.Root>
       {value === "yearly" && <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Billed annually. Minutes, texts and emails reset monthly.</p>}
     </div>
   );
