@@ -71,7 +71,7 @@ zclaim_held_sql() { local pid=$1 app=$2; shift 2; local IFS=,
 # A collation other than C (ZPG_COLLATION, sql/baseline/restore.sh) is an input too, so a template built with one is
 # never reused for a build with another (with C, the default, the fingerprint is the same as before)
 zclaim_inputs() {
-  local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST" "$ZCLAIM_REPO/sql/live/production_text.sql" "$ZCLAIM_REPO/sql/live/production_backups.sql"); set -o pipefail
+  local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST" "$ZCLAIM_REPO/sql/live/production_text.sql" "$ZCLAIM_REPO/sql/live/production_backups.sql" "$ZCLAIM_REPO/sql/live/production_settings.sql"); set -o pipefail
   while read -r f; do files+=("$ZCLAIM_REPO/sql/$f.sql"); done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZCLAIM_REPO/sql/MANIFEST" | grep -v '^$')
   { cat "${files[@]}"; [ "${ZPG_COLLATION:-C}" = C ] || echo "collation ${ZPG_COLLATION}"; } | md5sum | cut -c1-12; }
 zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
