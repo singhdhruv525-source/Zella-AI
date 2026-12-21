@@ -27,7 +27,7 @@ import { declineOf } from "../billing/declines.js";
 import { consentHash } from "../../supabase/functions/_shared/paymentConsent.js";
 import { signupPayAgree, signupPayPreview, signupPayReturn, signupPayStart } from "./signupApi";
 import { mountSignupPayment } from "./signupStripe";
-import { AUTOPAY_WORDS, REFUND_PROMISE, paymentState, quoteLines, signupError } from "./signupModel";
+import { AUTOPAY_WORDS, REFUND_PROMISE, payKind, paymentState, quoteLines, signupError } from "./signupModel";
 import { SignupFrame, TAP } from "./SignupFrame";
 
 const BRAND = { visa: "VISA", mastercard: "Mastercard", amex: "AMEX", discover: "Discover" };
@@ -113,9 +113,10 @@ function PaidBurst({ total, last4, held }) {
 
 export function SignupPay({ status, refresh, go, catalog }) {
   const app = status?.application ?? {};
-  const already = ["paid", "held", "checklist_done", "submitted", "changes_requested"].includes(app.status);
-  const payAgain = app.status === "hold_released";
-  const [held, setHeld] = useState(app.status !== "paid");   // D-340: a hold, unless this sign-up was paid before the hold
+  const kind = payKind(app);   // the server's hold or payment state
+  const already = kind !== "released" && ["paid", "held", "checklist_done", "submitted", "changes_requested"].includes(app.status);
+  const payAgain = app.status === "hold_released" || kind === "released";
+  const [held, setHeld] = useState(kind !== "paid");   // D-340: from the server's hold or payment state, not the status
   const planName = (catalog?.catalog?.plans ?? []).find((p) => p.tier === app.plan?.tier)?.name;
   const [agreed, setAgreed] = useState(false);
   // opening, ready, confirming, checking, unconfirmed (the checks ran out), paid, held, error

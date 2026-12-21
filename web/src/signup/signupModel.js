@@ -297,6 +297,16 @@ export function paymentState(signup) {
   return p === "paid" ? "paid" : p === "held" ? "authorized" : p === "released" ? "released" : p === "needs_review" ? "held"
     : p === "processing" ? "checking" : p === "open" || p === "preparing" ? "open" : "not_started";
 }
+// the payment page's state from the server's own answer (CodeAnt on #929): application.hold.state (held, ending,
+// released, captured; sql/zella_signup_hold.sql) or, with no hold, a payment from before the hold (status paid).
+// held: a valid hold; released: pay again; paid: charged; none: nothing yet (the next payment is a hold, D-340)
+export function payKind(app) {
+  const h = app?.hold?.state;
+  if (h === "held" || h === "ending") return "held";
+  if (h === "released") return "released";
+  if (h === "captured" || h === "paid") return "paid";
+  return app?.status === "paid" ? "paid" : "none";
+}
 // money from minor units, as the page writes it: $1,248 or $1,248.50
 export const dollars = (minor) => (typeof minor === "number" && Number.isFinite(minor)
   ? `$${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}` : "");
