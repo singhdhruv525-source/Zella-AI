@@ -29,3 +29,13 @@ test("the legal draft editor takes focus on its heading when it opens", () => {
   assert.match(editor, /useEffect\(\(\) => \{ heading\.current\?\.focus\(\); heading\.current\?\.scrollIntoView\?\.\(\{ block: "start" \}\); \}, \[edit\]\);/);
   assert.match(editor, /<h2 ref=\{heading\} tabIndex=\{-1\}/);
 });
+
+// CodeAnt on #883 (21 Dec, round 2): opening another draft while the editor is open gives a fresh editor, so Save
+// never sends the first draft's id and values under the second one's heading
+test("each opened draft gets its own editor (keyed), so Save sends the draft on screen", () => {
+  const legal = src("settings/kit/LegalSection.jsx");
+  assert.match(legal, /const opened = useRef\(0\);/);
+  assert.match(legal, /setEdit\(\{ seq: \+\+opened\.current, zone: viewerZone\(\), kind,/);
+  assert.match(legal, /setEdit\(\{ seq: \+\+opened\.current, zone, id: x\.id,/);
+  assert.match(legal, /<LegalEditor key=\{edit\.seq\} edit=\{edit\}/);
+});

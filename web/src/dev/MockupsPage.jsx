@@ -13,6 +13,7 @@ import PaymentStopPreview from "./PaymentStopPreview.jsx";
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
 //   /dev/mockups/create-team-built  the built team step in the real wizard, for screenshots beside the mock-up
+//   /dev/mockups/support-built   the built Support page, for screenshots beside the mock-up
 //   /dev/mockups/ops-built[-golive|-automations|-failed|-integrations]  the built Operations page, for screenshots
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,10 @@ import SecurityAbuse from "../SecurityAbuse.jsx";
 import AuditLogs from "../AuditLogs.jsx";
 import { KitAuditEmpty, KitAuditEntry, KitAuditError, KitAuditList, KitSecCoverage, KitSecIncident, KitSecIncidents, KitSecNotSetUp, KitSecOverview, KitSecReadOnly, KitSecRules } from "./KitSecurityAudit.jsx";
 import { TeamStepBuilt } from "./TeamStepBuilt.jsx";
+import { KitPlanStep } from "./KitPlanStep.jsx";
+import { KitReceptionistStep } from "./KitReceptionistStep.jsx";
+import { KitSupportList, KitSupportTicket, KitSupportAccess, KitSupportNew } from "./KitSupport.jsx";
+import { SupportBuilt } from "./SupportBuilt.jsx";
 import PlansOffersPage from "../admin/plansKit/PlansOffersPage.jsx";
 import SettingsPage from "../SettingsPage.jsx";
 import UsersAccess from "../UsersAccess.jsx";
@@ -383,6 +388,11 @@ const PAGES = {
     { crumbs: ["Platform", "Settings"], body: () => <SettingsPage section={k === "platform" ? undefined : k} onSignOut={() => {}} />, nav: menuToday, current: "Settings", footer: <StatusFooter /> }])),
   "users-built": { crumbs: ["Platform", "Users & access"], body: () => <UsersAccess me={{ platform_owner: true, role: "zella_owner", permissions: ["roles.manage", "security.view"] }} />, nav: menuToday, current: "Users & access", footer: <StatusFooter /> },
   "overview-built": { crumbs: ["Platform", "Overview"], body: () => <OwnerOverview onOpenBusiness={() => {}} onNavigate={() => {}} showNumbers />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
+  "support-list": { crumbs: ["Platform", "Support"], body: KitSupportList, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-ticket": { crumbs: ["Platform", "Support"], body: KitSupportTicket, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-access": { crumbs: ["Platform", "Support"], body: KitSupportAccess, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-new": { crumbs: ["Platform", "Support"], body: KitSupportNew, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  "support-built": { crumbs: ["Platform", "Support"], body: SupportBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "plans-built": { crumbs: ["Platform", "Plans and offers"], body: () => <PlansOffersPage onOpenBusiness={() => {}} />, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "plans-overview": { crumbs: ["Platform", "Plans and offers"], body: KitPlansOverview, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "plans-businesses": { crumbs: ["Platform", "Plans and offers", "Businesses"], body: KitPlansBusinesses, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
@@ -430,6 +440,8 @@ const PAGES = {
   "audit-built": { crumbs: ["Platform", "Audit logs"], body: AuditBuilt, nav: menuToday, current: "Security", footer: <StatusFooter /> },
   "menu-today": { crumbs: ["Platform", "Overview"], body: Overview, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "menu-shadcn": { crumbs: ["Platform", "Businesses"], body: Businesses, nav: menuShadcn, current: "Businesses:Businesses", footer: <PersonFooter />, action: true },
+  "create-receptionist": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitReceptionistStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "create-plan": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitPlanStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "create-automations": { crumbs: ["Platform", "Businesses", "Create a business"], body: KitAutomationsStep, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   "messaging-built": { crumbs: ["Platform", "Messaging"], body: MessagingBuilt, nav: menuToday, current: "Messaging", footer: <StatusFooter /> },
   "providers-built": { crumbs: ["Platform", "Providers"], body: ProvidersBuilt, nav: menuToday, current: "Providers", footer: <StatusFooter /> },

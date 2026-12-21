@@ -32,9 +32,11 @@ export default function LegalSection({ me }) {
   const state = useAsync(() => call("legal_list"), []);
   const [edit, setEdit] = useState(null);
   const [move, setMove] = useState(null);
+  // each opened draft is a new editor (keyed by seq): useForm seeds only once, so a reused one would keep the first draft
+  const opened = useRef(0);
   const manage = can(me, "legal.manage");
-  const startNew = (kind = "terms") => setEdit({ zone: viewerZone(), kind, version: "1.0", title: LEGAL_LABELS[kind], body: "", requiresAcceptance: true, effectiveAt: "" });
-  const editDraft = (x) => { const zone = viewerZone(); setEdit({ zone, id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at, zone), original: x.effective_at }); };
+  const startNew = (kind = "terms") => setEdit({ seq: ++opened.current, zone: viewerZone(), kind, version: "1.0", title: LEGAL_LABELS[kind], body: "", requiresAcceptance: true, effectiveAt: "" });
+  const editDraft = (x) => { const zone = viewerZone(); setEdit({ seq: ++opened.current, zone, id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at, zone), original: x.effective_at }); };
   return (
     <>
       <Loaded state={state}>{(d) => {
@@ -45,7 +47,7 @@ export default function LegalSection({ me }) {
               <AlertTitle>{sum.published ? `${sum.published} published` : "Nothing is published yet"}{sum.waiting ? `, ${sum.waiting} waiting for review` : ""}</AlertTitle>
               <AlertDescription>Publishing asks you to confirm the text was reviewed, for example by your lawyer. Businesses accept a version themselves; no one is marked as accepted automatically.
                 {!manage && " Your admin role can see the documents but not change them."}</AlertDescription></Alert>
-            {edit && <LegalEditor edit={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); state.reload(); }} />}
+            {edit && <LegalEditor key={edit.seq} edit={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); state.reload(); }} />}
             {LEGAL_KINDS.filter((k) => d.docs.some((x) => x.kind === k)).map((kind) => (
               <SettingsCard key={kind} title={LEGAL_LABELS[kind]} description={legalAcceptanceText(d.docs, kind)}>
                 {d.docs.filter((x) => x.kind === kind).map((x) => (
@@ -128,7 +130,7 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <p className="tw:m-0 tw:min-w-0 tw:flex-1 tw:text-xs tw:text-muted-foreground">{form.status.error ? <span role="alert" className="tw:text-destructive">{form.status.error}</span> : "A draft is seen only by admins until it is published."}</p>
         <Button type="button" variant="ghost" className={TAP} onClick={() => { form.cancel(); onClose(); }}>Cancel</Button>
         <Button type="button" className={TAP} disabled={form.busy} onClick={() => form.save(async (x) => {
-          const { zone, original, ...rest } = x;
+          const { zone, original, seq: _seq, ...rest } = x;   // seq only keys the editor
           await call("legal_save", { ...rest, effectiveAt: fromLocalKeeping(rest.effectiveAt, zone, original) });
           onSaved();
         })}>{form.busy ? "Saving…" : "Save draft"}</Button>

@@ -37,7 +37,7 @@ function Editor({ businessId, data, onSaved, bare = false, onDirty }) {
 
   const body = (
     <>
-      <p className="zs-muted">Provider: <b>{providerName(data)}</b>, through Vapi on calls. Each model is shown by its name in the approved list.</p>
+      <p className="zs-muted">Provider: <b>{providerName(data)}</b>, through Vapi on calls. Each model is shown by its maker's product name.</p>
       <Banner tone={now.chosen && !now.chosen_in_use ? "warn" : ""}><span role="status">{modelStatus(now)}</span></Banner>
       <RadioGroup className="zs-choice wiz-models" aria-label="AI model" value={v.model || DEFAULT} disabled={!canEdit}
         onValueChange={(val) => form.setValues((f) => ({ ...f, model: val === DEFAULT ? "" : val }))}>

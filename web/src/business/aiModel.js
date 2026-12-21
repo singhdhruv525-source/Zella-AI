@@ -8,17 +8,27 @@ const day = (iso) => (iso ? DATE.format(new Date(iso)) : "");
 // One row per model the owner may consider. "" is the platform default, always first. A model can be chosen only when
 // its latest test calls passed; the default row is always available. The default row follows the platform default
 // wherever it moves; today's default model is also listed on its own, so a business can be kept on it on purpose.
+// A model's name as people read it (owner, 16 Dec 2026: "ai model name should be antropics"): an Anthropic model by
+// Anthropic's own product name, worked out from the model's name in the approved list (words capitalized, version parts
+// joined by a point, " by Anthropic" added), never a technical name on screen. Others keep their name.
+export function modelName(value) {
+  const v = String(value ?? "").trim();
+  const m = /^claude-([a-z]+)-(\d+(?:-\d+)*)$/i.exec(v);
+  if (!m) return v;
+  return `Claude ${m[1].charAt(0).toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2].split("-").join(".")} by Anthropic`;
+}
+
 export function modelRows(data) {
   const choices = Array.isArray(data?.choices) ? data.choices : [];
   const def = data?.default ?? null;
   const rows = [{
-    value: "", label: def ? `Platform default (${def})` : "Platform default",
+    value: "", label: def ? `Platform default (${modelName(def)})` : "Platform default",
     note: "Follows the platform default, now and if it changes later", tone: "neutral", badge: "Default", selectable: true,
   }];
   for (const c of choices) {
     const passed = c.eval_state === "passed";
     rows.push({
-      value: c.value, label: c.value,
+      value: c.value, label: modelName(c.value),
       note: c.is_default ? "Today's platform default. Choosing it here keeps this business on it; it stays on it if the platform default changes" : "",
       tone: passed ? "success" : c.eval_state === "failed" ? "danger" : "warning",
       badge: passed ? `Passed ${day(c.eval_at)}` : c.eval_state === "failed" ? `Failed ${day(c.eval_at)}` : "Test calls not run yet",
@@ -31,10 +41,10 @@ export function modelRows(data) {
 // What calls use now, in one sentence.
 export function modelStatus(data) {
   const def = data?.default ?? null;
-  const defText = def ? `the platform default (${def})` : "the platform default";
+  const defText = def ? `the platform default (${modelName(def)})` : "the platform default";
   if (!data?.chosen) return def ? `Calls use ${defText}.` : "No platform model is set yet, so calls can't use one. Set it under AI and phone.";
-  if (data.chosen_in_use) return `Calls use ${data.chosen}, chosen for this business.`;
-  const why = `${data.chosen} was chosen for this business but is not in use: its latest test calls failed or it was taken off the list.`;
+  if (data.chosen_in_use) return `Calls use ${modelName(data.chosen)}, chosen for this business.`;
+  const why = `${modelName(data.chosen)} was chosen for this business but is not in use: its latest test calls failed or it was taken off the list.`;
   return def ? `${why} Calls use ${defText}.` : `${why} No platform model is set either, so calls can't use one. Set it under AI and phone.`;
 }
 

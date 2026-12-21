@@ -600,7 +600,7 @@ function containerBlock(text, query) {
   return text.slice(start, i - 1);
 }
 
-test("F1 the pinned bar and the hidden summary action start under 900px (the wizard's 760px step); the carousel stays at 640px", () => {
+test("F1 the pinned bar and the hidden summary action start under 900px (the wizard's 760px step); one column of plans under 760px", () => {
   // "width < 900px", not "max-width: 899px": a fractional width such as 899.5px is under 900 too (PR #227 review)
   const mid = containerBlock(css(), "width < 900px"), narrow = containerBlock(css(), "max-width: 640px");
   assert.ok(mid, "an @container ps (width < 900px) block");
@@ -610,8 +610,13 @@ test("F1 the pinned bar and the hidden summary action start under 900px (the wiz
   assert.doesNotMatch(narrow, /\.ps-bar \{|\.ps-summary \.ps-act/, "moved, not copied");
   // the action's reason and the save's answer go with the action, or a refusal would be hidden at 640 to 899px
   assert.match(mid, /\.ps-phone-note \{ display: block; \}/);
-  for (const kept of [".ps-plans { display: flex", ".ps-plan { flex: 0 0 70cqw", ".ps-grid, .ps-disc { grid-template-columns: minmax(0, 1fr); }"])
-    assert.ok(narrow.includes(kept), `640 keeps ${kept}`);
+  // the plan list beside the chosen plan's card replaced the card track (owner approved mock-up create-plan, 15 Dec 2026):
+  // one column under 760px, no sideways scroll
+  for (const kept of [".ps-grid, .ps-disc { grid-template-columns: minmax(0, 1fr); }"]) assert.ok(narrow.includes(kept), `640 keeps ${kept}`);
+  assert.doesNotMatch(css(), /scroll-snap-type|\.ps-track-nav/);
+  assert.ok(containerBlock(css(), "min-width: 760px")?.includes(".ps-pick { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }"));
+  // CodeAnt on #848: the plan list is one column below 760px: the only rule that sets its columns is the wide one
+  assert.equal((css().match(/\.ps-pick \{[^}]*grid-template-columns/g) ?? []).length, 1);
   // room for the bar: content scrolled into view stops above it (and above the wizard's footer)
   assert.match(mid, /scroll-margin-bottom: calc\(var\(--ps-bar-h\) \+ var\(--ps-bar-bottom\)/);
   // inside the wizard the bar sits above the wizard's own pinned footer (Back), never on top of it
@@ -920,4 +925,28 @@ test("reasons are counted in characters, as the database counts them", () => {
   assert.doesNotMatch(cf, /maxLength=\{max\}/, "no UTF-16 maxLength on the reasons");
   assert.match(cf, /charCount\(/);
   assert.doesNotMatch(src("admin/PlansHome.jsx"), /<textarea rows=\{3\} maxLength=\{500\}/);
+});
+
+// CodeAnt on #848 (PlanStep.jsx:61): a banner's title wraps on a phone instead of being cut to one line
+test("the plan step's banner titles wrap", () => {
+  assert.match(src("PlanStep.jsx"), /<AlertTitle className="tw:line-clamp-none">\{title\}<\/AlertTitle>/);
+});
+
+// CodeAnt on #848 (PlanCards.jsx:31): Monthly or Yearly is a choice, so it is a radio group (role radiogroup, arrow keys
+// move and choose), drawn exactly as the approved mock-up's tabs (the kit's tab list and trigger classes)
+test("Billing is a radio group that looks like the mock-up's tabs", () => {
+  const cards = src("plan/PlanCards.jsx");
+  const fn = cards.slice(cards.indexOf("export function BillingChoice"), cards.indexOf("\n}\n", cards.indexOf("export function BillingChoice")));
+  assert.doesNotMatch(fn, /<Tabs|<TabsTrigger/);
+  assert.match(fn, /<RadioGroupPrimitive\.Root value=\{value\} onValueChange=\{\(v\) => \{ if \(!disabled\) onPick\(v\); \}\} aria-label="Billing"/);
+  assert.match(fn, /<RadioGroupPrimitive\.Item value="monthly" disabled=\{disabled\} className=\{SEGMENT\}>Monthly<\/RadioGroupPrimitive\.Item>/);
+  assert.match(cards, /const SEGMENT = cn\(/);
+  assert.match(cards, /tw:data-\[state=checked\]:bg-\[var\(--zella-nav-active\)\] tw:data-\[state=checked\]:font-semibold tw:data-\[state=checked\]:text-foreground/);
+});
+
+// CodeAnt on #848 (PlanCards.jsx:175): every alert title in the plan step wraps on a phone, never cut to one line
+test("no plan step alert title is cut to one line", () => {
+  for (const f of ["PlanStep.jsx", "plan/PlanCards.jsx", "plan/PlanSummary.jsx", "plan/CustomForm.jsx", "plan/PlanOptions.jsx", "plan/PlanDialogs.jsx"]) {
+    assert.doesNotMatch(src(f), /<AlertTitle>/, f);
+  }
 });

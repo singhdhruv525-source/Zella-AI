@@ -69,12 +69,14 @@ test("the app only words take focus when they replace the CRM or the Open my CRM
   assert.match(done, /useEffect\(\(\) => \{ if \(appOnly\) appOnlyHeading\.current\?\.focus\(\); \}, \[appOnly\]\);/);
 });
 
+// the plan step is the kit's Pricing Table 4 since #848: the line is in the chosen plan's card, in the kit's classes
 test("the plan card's web CRM line wraps on a narrow card instead of running into the next one", () => {
-  const css = readFileSync(new URL("../src/plan/planStep.css", import.meta.url), "utf8");
-  const rule = css.match(/\.ps-limits li\.ps-access \{([^}]*)\}/);
-  assert.ok(rule, "the access row rule is there");
-  assert.doesNotMatch(rule[1], /white-space:\s*nowrap/);
-  assert.match(css, /\.ps-access span \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
+  const cards = readFileSync(new URL("../src/plan/PlanCards.jsx", import.meta.url), "utf8");
+  const fn = cards.slice(cards.indexOf("function WebCrm("), cards.indexOf("\n}\n", cards.indexOf("function WebCrm(")));
+  assert.match(fn, /const l = webCrmLine\(tier\);/);
+  assert.doesNotMatch(fn, /nowrap/);
+  assert.match(fn, /<span className="tw:min-w-0 tw:\[overflow-wrap:anywhere\]">\{l\.text\}<\/span>/);
+  assert.match(cards, /<WebCrm tier=\{tier\} \/>/);
 });
 
 test("tiers.js says the web CRM line is the plan card's words only, and who enforces what", () => {

@@ -3,8 +3,8 @@
 import { assert, assertEquals, assertMatch, assertNotEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { CARTESIA_VERSION, hash8, hasNativeId, isSupported, looksLikeMp3, providerRequest, SAMPLE_LINES, sampleLanguage, samplePath, sampleText } from "./logic.ts";
 
-const EN = "Hi, thanks for calling. I'm your Zella Voice receptionist. How can I help you today?";
-const ES = "Hola, gracias por llamar. Soy su recepcionista de Zella Voice. ¿En qué puedo ayudarle hoy?";
+const EN = "Hi, I'm Zella Voice, your AI receptionist. How can I help you today?";
+const ES = "Hola, soy Zella Voice, su recepcionista de IA. ¿En qué puedo ayudarle hoy?";
 // the approved list as sql/zella_cartesia_voices.sql makes it, plus ElevenLabs entries without a language
 const VOICES = [
   { id: "f786b574-daa5-4673-aa0c-cbe3e8534c02", provider: "cartesia", language: "en" },
