@@ -10,7 +10,7 @@ import {
   chosenModelOf, filterOf, jobRows, mergePage, modelLabel, modelOptions, money, needsFreshCode, pageState, planWords, refundWords, signupRefusal, statusBadge, stepBadge,
   validCode, waitBadge,
 } from "../src/admin/signups/signups.js";
-import { CHANGE_WORDS, askedAreas, changesGo, changesList, refundStatusWords, waitingState } from "../src/signup/signupModel.js";
+import { CHANGE_WORDS, askedAreas, askedChanges, changesGo, changesList, refundStatusWords, waitingState } from "../src/signup/signupModel.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const page = src("admin/signups/SignupsPage.jsx"), review = src("admin/signups/SignupReview.jsx"), api = src("admin/signups/signupsApi.js");
@@ -217,7 +217,7 @@ test("the applicant: the changes asked with where to fix each, then Send back fo
   const seen = []; const go = (s) => seen.push(s);
   changesGo(go, true)("teach"); changesGo(go, true)("waiting"); changesGo(go, false)("plan");
   assert.deepEqual(seen, ["setup", "waiting", "plan"]);
-  assert.match(checklist, /<ChangesAsked changes=\{data\.changes\} message=\{changesList\(data\.application\)\.message\} go=\{go\} onFix=\{act\} \/>/);
+  assert.match(checklist, /<ChangesAsked changes=\{askedChanges\(data\)\} message=\{changesList\(data\.application\)\.message\} go=\{go\} onFix=\{act\} \/>/);
   assert.match(checklist, /next=\{changes \? "Send back for review" : "Submit for approval"\}/);
   assert.match(app, /const stepProps = \{ \.\.\.props, go: changesGo\(go, status\?\.application\?\.status === "changes_requested"\) \}/);
   assert.match(app, /<SignupChecklist \{\.\.\.props\} \/>/);
@@ -230,4 +230,19 @@ test("the applicant: approved says Ava is getting ready; declined gives the reas
   assert.match(waiting, /refundStatusWords\(data\.decided\.refund\)/);
   assert.match(refundStatusWords({ state: "sending", amount_minor: 88600 }), /full refund of \$886 has started, the setup fee included/);
   assert.match(refundStatusWords({ state: "processed", amount_minor: 88600 }), /is done/);
+});
+
+test("the changes asked come from one place: the answer's own changes, else the application's (#928 review)", () => {
+  const items = [{ area: "id", words: "Your ID photo is hard to read" }];
+  // the checklist answer without its own `changes`: the application's changes_requested still shows and reopens
+  const fromApp = { application: { status: "changes_requested", changes_requested: { items, message: "Please retake it" } } };
+  assert.deepEqual(askedChanges(fromApp), { items, message: "Please retake it" });
+  assert.deepEqual(askedAreas(askedChanges(fromApp)), ["id"]);
+  assert.deepEqual(askedChanges({ changes: { items: [] }, application: { changes_requested: { items } } }), { items: [] });
+  assert.equal(askedChanges({}), null);
+  // the list shown and the areas reopened read the same helper
+  const c = src("signup/SignupChecklist.jsx");
+  assert.match(c, /<ChangesAsked changes=\{askedChanges\(data\)\}/);
+  assert.match(c, /askedAreas\(askedChanges\(data\)\)/);
+  assert.doesNotMatch(c, /changes=\{data\.changes\}/);
 });

@@ -52,12 +52,12 @@ declare d text; f record;
     "public.zella_signup_mask_email(text)": "669d412a6304516a3fb750955f1e7e32",
     "public.zella_signup_html(text)": "afcdb7826c85e5e53c2537fe7487b3d4",
     "public.zella_signup_risk_words(jsonb)": "d042f1c0fff93b0d24fb2bd93498cbc1",
-    "public.zella_signup_refund_state(uuid)": "ba93830feace99ddcccc85d16ab6560f",
+    "public.zella_signup_refund_state(uuid)": "7fbb81032cc3cff0c473f1435ae65e6e",
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
     "public.zella_admin_signup_get(uuid)": "87e50d47bbfd5b028ce9e99a872c970d",
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "706bab3c378ca3c1f3e84b2061500cef",
-    "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e"
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6a87c24d18c3195b36a6fbffc805ac33",
+    "public.zella_signup_refund_settled_trg()": "d56b05673c43eaec4de089b385a573df"
   }';
   -- replaced: the version this file was written against, or this file's
   replaced constant jsonb := '{
@@ -160,17 +160,27 @@ language sql immutable set search_path = public as $$
   ], null))
 $$;
 
--- the refund of a declined sign-up: none, sending, processed or failed, with the amount
+-- the refund of a declined sign-up: none, sending, processed or failed, with the amount. Its own refunds first; when
+-- earlier refunds already covered everything paid (nothing left to refund, #928 review), those refunds: processed once
+-- the application is refunded, on their way until then
 create or replace function public.zella_signup_refund_state(p_application uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select case when count(r.id) = 0 then jsonb_build_object('state', 'none', 'amount_minor', 0)
-    else jsonb_build_object(
+  select case
+    when count(r.id) > 0 then jsonb_build_object(
       'state', case when bool_or(r.status in ('failed', 'rejected')) then 'failed'
                     when bool_and(r.status = 'processed') then 'processed' else 'sending' end,
-      'amount_minor', sum(r.amount_minor)) end
+      'amount_minor', sum(r.amount_minor))
+    when a.status in ('declined', 'refunded') and e.amount_minor > 0 then jsonb_build_object(
+      'state', case when a.status = 'refunded' then 'processed' else 'sending' end, 'amount_minor', e.amount_minor)
+    else jsonb_build_object('state', 'none', 'amount_minor', 0) end
     from public.signup_applications a
     left join public.billing_refunds r on r.business_id = a.business_id and r.idempotency_key like 'signup_decline:%'
+    cross join lateral (select coalesce(sum(x.amount_minor), 0) as amount_minor from public.billing_refunds x
+                          join public.payments p on p.id = x.payment_id
+                         where p.business_id = a.business_id and p.provider = 'stripe' and p.status = 'succeeded'
+                           and x.status not in ('failed', 'rejected')) e
    where a.id = p_application
+   group by a.id, a.status, e.amount_minor
 $$;
 
 -- 2a. the reasons an admin picks from (owner, 21 Dec 2026, D-338): never typed. Each change reopens one place (a step or
@@ -450,12 +460,28 @@ begin
       perform public.zella_billing_outbox_add(a.business_id, 'cancel', 'signup_decline:' || s.id, 'DELETE',
         '/v1/subscriptions/' || s.external_subscription_id, '{}'::jsonb, 'subscription', s.id);
     end loop;
-    v_total := coalesce((public.zella_signup_refund_state(a.id) ->> 'amount_minor')::bigint, 0);
+    -- nothing left to refund (earlier refunds already cover every payment, #928 review): settled here, as the trigger would
+    update public.signup_applications sa set status = 'refunded', updated_at = now()
+     where sa.business_id = a.business_id and sa.status = 'declined'
+       and exists (select 1 from public.payments py where py.business_id = a.business_id and py.provider = 'stripe' and py.status = 'succeeded'
+                     and py.external_payment_id is not null and coalesce(py.amount_minor, 0) > 0)
+       and not exists (select 1 from public.payments py where py.business_id = a.business_id and py.provider = 'stripe' and py.status = 'succeeded'
+                         and py.external_payment_id is not null and coalesce(py.amount_minor, 0) > 0
+                         and (select coalesce(sum(rx.amount_minor), 0) from public.billing_refunds rx
+                               where rx.payment_id = py.id and rx.status = 'processed') < py.amount_minor)
+       and not exists (select 1 from public.billing_refunds rx where rx.business_id = a.business_id
+                         and rx.idempotency_key like 'signup_decline:%' and rx.status <> 'processed');
+    select * into a from public.signup_applications where id = a.id;
+    v_total := coalesce((select sum(x.amount_minor) from public.billing_refunds x where x.business_id = a.business_id
+                          and x.idempotency_key like 'signup_decline:%'), 0);
     v_code := 'J3'; v_key := 'email:J3:' || a.id;
     v_subject := 'About your Zella Voice signup';
     v_text := 'Zella Voice couldn''t approve ' || coalesce(v_name, 'your business') || E'.\n\n' || v_reason
       || case when v_total > 0 then E'\n\nWe started a full refund of $' || to_char(v_total / 100.0, 'FM999,999,990.00')
-           || ', the setup fee included. It usually shows on your card in 5 to 10 business days.' else '' end;
+           || ', the setup fee included. It usually shows on your card in 5 to 10 business days.'
+              when (public.zella_signup_refund_state(a.id) ->> 'amount_minor')::bigint > 0
+           then case when a.status = 'refunded' then E'\n\nYour payments were already refunded in full, so nothing more is charged or refunded.'
+                     else E'\n\nYour payments are already being refunded in full, so nothing more is charged.' end else '' end;
   end if;
 
   -- the applicant: in the app and by email (recorded; sent only while email_live is on)
@@ -477,15 +503,23 @@ begin
     'refund', public.zella_signup_refund_state(a.id));
 end $$;
 
--- 7. a declined sign-up becomes refunded once every refund of its decline is processed
+-- 7. a declined sign-up becomes refunded once everything it paid is refunded by processed refunds (its own and earlier ones)
 create or replace function public.zella_signup_refund_settled_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.idempotency_key like 'signup_decline:%' and new.status = 'processed' and old.status is distinct from 'processed'
-     and not exists (select 1 from public.billing_refunds x where x.business_id = new.business_id
-                      and x.idempotency_key like 'signup_decline:%' and x.status <> 'processed') then
-    update public.signup_applications set status = 'refunded', updated_at = now()
-     where business_id = new.business_id and status = 'declined';
+  -- any refund of the business (its own or an earlier one) processed: refunded once every paid payment is refunded in
+  -- full by processed refunds and none of its own is still on its way
+  if new.status = 'processed' and old.status is distinct from 'processed' then
+    update public.signup_applications sa set status = 'refunded', updated_at = now()
+     where sa.business_id = new.business_id and sa.status = 'declined'
+       and exists (select 1 from public.payments py where py.business_id = new.business_id and py.provider = 'stripe' and py.status = 'succeeded'
+                     and py.external_payment_id is not null and coalesce(py.amount_minor, 0) > 0)
+       and not exists (select 1 from public.payments py where py.business_id = new.business_id and py.provider = 'stripe' and py.status = 'succeeded'
+                         and py.external_payment_id is not null and coalesce(py.amount_minor, 0) > 0
+                         and (select coalesce(sum(rx.amount_minor), 0) from public.billing_refunds rx
+                               where rx.payment_id = py.id and rx.status = 'processed') < py.amount_minor)
+       and not exists (select 1 from public.billing_refunds rx where rx.business_id = new.business_id
+                         and rx.idempotency_key like 'signup_decline:%' and rx.status <> 'processed');
   end if;
   return null;
 end $$;
@@ -640,12 +674,12 @@ declare f record;
     "public.zella_signup_mask_email(text)": "669d412a6304516a3fb750955f1e7e32",
     "public.zella_signup_html(text)": "afcdb7826c85e5e53c2537fe7487b3d4",
     "public.zella_signup_risk_words(jsonb)": "d042f1c0fff93b0d24fb2bd93498cbc1",
-    "public.zella_signup_refund_state(uuid)": "ba93830feace99ddcccc85d16ab6560f",
+    "public.zella_signup_refund_state(uuid)": "7fbb81032cc3cff0c473f1435ae65e6e",
     "public.zella_admin_signup_row(public.signup_applications)": "53161c6eb2b1b38d6f1a36ef7e2573f1",
     "public.zella_admin_signup_list(text,text,integer)": "00ab27694c21da0bb450cca0e07a1dc3",
     "public.zella_admin_signup_get(uuid)": "87e50d47bbfd5b028ce9e99a872c970d",
-    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "706bab3c378ca3c1f3e84b2061500cef",
-    "public.zella_signup_refund_settled_trg()": "741bdb5c68dbbdc992531ff385d6856e",
+    "public.zella_admin_signup_decide(uuid,text,text,jsonb,text)": "6a87c24d18c3195b36a6fbffc805ac33",
+    "public.zella_signup_refund_settled_trg()": "d56b05673c43eaec4de089b385a573df",
     "public.zella_signup_checklist_status()": "539063eb78fdbeb76d20dfa0edc12f13",
     "public.zella_signup_gate(text,integer)": "6961ee2f725ea82c55b91b5e02946598",
     "public.zella_signup_checklist_gate(text)": "12ae65f90bfbdac4cc18e35f2e065ffd"

@@ -429,6 +429,9 @@ export const CHANGE_WORDS = Object.freeze({
   teach: { label: "What Ava knows", step: "teach" },
   voice: { label: "Your receptionist", step: "voice" },
 });
+// What was asked, from the checklist answer: its own `changes`, else the application's changes_requested (one place, so
+// the list of asked areas and the words shown can't drift apart; #928 review)
+export const askedChanges = (data) => data?.changes ?? data?.application?.changes_requested ?? null;
 export const askedAreas = (changes) => (Array.isArray(changes?.items) ? changes.items.map((x) => x?.area).filter(Boolean) : []);
 // While changes are asked, a step page's Back, Save and Continue lead back to the checklist (never on to the plan or
 // payment, which stay closed); the checklist and the Waiting screen move as usual.

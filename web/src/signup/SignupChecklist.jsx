@@ -23,7 +23,7 @@ import { Icon } from "@/Icon";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES } from "../onboardingConfig";
 import { CARRIERS } from "../wizard/forwardingCodes";
 import { checklistStatus, requestTestCall, reserveNumber, saveNotifications, submitSignup, uploadIdPhoto } from "./signupApi";
-import { CHANGE_WORDS, FORWARD_WHEN, changesList, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_MINUTES, areaCodeFrom, askedAreas, checklistDone, checklistRows, notificationProblem,
+import { CHANGE_WORDS, FORWARD_WHEN, changesList, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_MINUTES, areaCodeFrom, askedAreas, askedChanges, checklistDone, checklistRows, notificationProblem,
   phoneChanged, phoneDigits, signupError, validAreaCode, validPhone } from "./signupModel";
 import { SignupFrame, SignupMessage, TAP } from "./SignupFrame";
 
@@ -347,7 +347,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
   const done = checklistDone(rows);
   const ready = items.ready === true;
   const changes = data.application?.status === "changes_requested";
-  const asked = changes ? askedAreas(data.changes ?? data.application?.changes_requested) : [];
+  const asked = changes ? askedAreas(askedChanges(data)) : [];
   const act = (key) => {
     setSaved(null);
     last.current = key === "call" ? "test_call" : key;
@@ -372,7 +372,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
       next={changes ? "Send back for review" : "Submit for approval"} onNext={submit} busy={busy} error={error}
       hint={ready ? undefined : "Opens when your ID, phone and notifications are done."}>
       <div className="tw:grid tw:gap-4">
-        {changes ? <ChangesAsked changes={data.changes} message={changesList(data.application).message} go={go} onFix={act} /> : null}
+        {changes ? <ChangesAsked changes={askedChanges(data)} message={changesList(data.application).message} go={go} onFix={act} /> : null}
         <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span id="ck-progress" tabIndex={-1} className="tw:text-sm tw:text-muted-foreground tw:outline-none">{done} of {rows.length} done</span>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</div>
         <Progress value={(done / rows.length) * 100} aria-label="Setup progress" className="tw:[&>*]:duration-500" />
         <ol className="tw:divide-y tw:divide-border tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border">
