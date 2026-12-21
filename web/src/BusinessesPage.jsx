@@ -175,7 +175,7 @@ function SortHead({ label, sort, asc, desc, onSort, className }) {
   );
 }
 
-export default function BusinessesPage({ state, search, onSearch, canManage, onCreate, onOpen, onSetup }) {
+export default function BusinessesPage({ state, search, onSearch, canManage, onCreate, onOpen, onSetup, after = null }) {
   // a business with 2 or more locations (only the Locations pilot can have them, LO14) says so on its row
   const pilotLocs = usePilotLocations();
   const locsOf = (id) => (pilotLocs.pilot?.business_id === id ? pilotLocs : null);
@@ -342,6 +342,8 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
           </div>
         </section>
       </Card>
+      {/* Business onboarding (moved here from Settings, owner, 20 Dec 2026): drafts, retries and Delete draft */}
+      {after}
     </section>
   );
 }

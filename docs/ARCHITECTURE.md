@@ -3657,8 +3657,10 @@ setup stepper, above content at the full width; it compacts after 48 px of scrol
 setup and Refresh into Manage when compact or on a phone, and uses the WAI-ARIA tabs keyboard (`tabKeyTarget`, always
 horizontal). Used by one business's page (`BusinessDetails.jsx`; `business/sections.js` keeps the groups and hints), the
 setup wizard (`CreateBusinessWizard.jsx`, steps from `wizard/groups.js` railGroups), the price list
-(`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`), the admin's Settings (`SettingsWorkspace` with
-`layout="tabs"`; the business CRM keeps its tree) and Industry configuration (an industry picker). `PillTabs` and
+(`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`) and Industry configuration (an industry picker). The
+admin's Settings no longer uses `SettingsWorkspace` (the business CRM keeps its tree): since 20 Dec 2026 it is the
+owner's UI Kit settings page, a side menu of six sections and settings cards (`web/src/settings/kit/`, owner), with no
+change to any read, write or server check. `PillTabs` and
 `PillNav` restyle the rows that were already tabs (AI and phone, Security and abuse, `adminOps.jsx` Tabs). Layout only:
 no read, write or server call moved. One read was added on the business page: the Billing tab's badge reads
 `zella_admin_business_billing` (the Billing tab's own read, `billing.view` only) and shows its standing word only for
