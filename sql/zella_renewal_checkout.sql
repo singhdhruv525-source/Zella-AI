@@ -379,6 +379,27 @@ language sql stable security definer set search_path = public as $$
   end;
 $$;
 
+-- a ready plan's values in one price list version (the same mapping as zella_plan_evaluate_internal, pinned to that
+-- version rather than the one in force); null when the version has no such plan or interval (CodeAnt on #897)
+create or replace function public.zella_renewal_plan_values(p_catalog_version text, p_tier text, p_interval text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+      'tier', p.tier, 'billing_interval', p_interval,
+      'price_cents', case p_interval when 'yearly' then p.yearly_price_cents when 'monthly' then p.monthly_price_cents end,
+      'setup_fee_cents', p.setup_fee_cents,
+      'minutes', l -> 'minutes', 'texts', l -> 'texts', 'emails', l -> 'emails',
+      'team_seats', coalesce(nullif(l -> 'users', 'null'::jsonb), '1000'::jsonb),
+      'phone_numbers', l -> 'phone_numbers_included', 'locations', l -> 'locations_included',
+      'overage_cents_per_minute', (select case when o.unit_price_millicents % 1000 = 0 then o.unit_price_millicents / 1000 end
+                                     from public.pricing_overage o where o.catalog_version = p.catalog_version and o.plan_code = p.plan_code and o.resource = 'minutes'))
+    from public.pricing_plans p
+    cross join lateral (select jsonb_object_agg(x.limit_key, case when x.unlimited then null else to_jsonb(x.value) end) l
+                          from public.pricing_plan_limits x where x.catalog_version = p.catalog_version and x.plan_code = p.plan_code) lim(l)
+   where p_catalog_version is not null and p.catalog_version = p_catalog_version and p.tier = p_tier and p.tier <> 'custom' and not p.priced_per_business
+     and case p_interval when 'yearly' then p.yearly_price_cents when 'monthly' then p.monthly_price_cents end is not null;
+$$;
+revoke all on function public.zella_renewal_plan_values(text, text, text) from public, anon, authenticated;
+
 -- 3. the owner starts a checkout (owner only, a code verified session)
 create or replace function public.zella_owner_renewal_checkout_start(p_business_id uuid, p_tier text, p_interval text, p_addons jsonb,
   p_idempotency_key text, p_consent_hash text) returns jsonb
@@ -496,11 +517,17 @@ begin
   -- only Stripe's confirmed cancel expires it, and a payment that already went through makes it paid, never expired
   select * into r from public.renewal_checkouts rc where rc.subscription_id = s.id and rc.status in ('pending', 'cancelling') for update;
   if r.id is not null then
+    -- the same kind and the same "when" too (CodeAnt on #904): a renew-early downgrade (at the renewal date) is never
+    -- answered again as a resume (at once) or an upgrade, whose settings differ though plan and amount may match
     if r.status = 'pending' and r.tier = p_tier and r.billing_interval = p_interval and r.amount_minor = v_amount and r.created_at > now() - interval '1 day'
+       and r.kind = w ->> 'kind' and r.change_when = v_when and r.plan_change = v_change and r.prorate_minor = v_unused
        and (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(r.addons) a)
            is not distinct from (select coalesce(jsonb_agg(a ->> 'code' order by a ->> 'code'), '[]') from jsonb_array_elements(v_lines) a)
        and r.addon_stops = v_stops then
-      update public.renewal_checkouts set kind = w ->> 'kind', period_start = v_start, period_end = v_end where id = r.id returning * into r;
+      -- everything the offer derives is brought up to now with the period: when it starts and the credit's moment, so
+      -- Stripe's proration date matches the period it sets (CodeAnt on #904)
+      update public.renewal_checkouts set kind = w ->> 'kind', change_when = v_when, prorate_minor = v_unused, prorate_at = v_pat,
+             period_start = v_start, period_end = v_end where id = r.id returning * into r;
       return jsonb_build_object('checkout_id', r.id, 'status', r.status, 'amount_minor', r.amount_minor, 'plan_amount_minor', r.plan_amount_minor,
         'addons', r.addons, 'addon_stops', r.addon_stops, 'plan_change', r.plan_change, 'change_when', r.change_when, 'unused_credit_minor', r.prorate_minor,
         'period_start', r.period_start, 'period_end', r.period_end);
@@ -798,12 +825,15 @@ begin
   -- renewal moment through a subscription schedule (renewing early), or at once while stopped (D-217)
   if r.plan_change then
     cur := public.zella_billing_plan_current(r.business_id);
-    v_vals := public.zella_plan_evaluate_internal(jsonb_build_object('tier', r.tier, 'billing_interval', r.billing_interval,
-      'languages', to_jsonb(coalesce(cur.languages, array['en'])), 'contact_limits', coalesce(cur.contact_limits, '{}'::jsonb)));
-    if not coalesce((v_vals ->> 'ok')::boolean, false) or (v_vals #>> '{values,price_cents}')::bigint is distinct from r.plan_amount_minor then
-      raise exception 'BINDING: the price list no longer gives % % at %', r.tier, r.billing_interval, r.plan_amount_minor;
+    -- the values of the price list version the checkout was priced on (r.catalog_version), never the one in force now:
+    -- the version row records that version, so its price and allowances come from it too, and a price list published
+    -- between the start and the payment changes nothing that was paid for (CodeAnt on #897)
+    v_vals := public.zella_renewal_plan_values(r.catalog_version, r.tier, r.billing_interval);
+    if v_vals is null or (v_vals ->> 'price_cents')::bigint is distinct from r.plan_amount_minor then
+      raise exception 'BINDING: the price list % does not give % % at %', r.catalog_version, r.tier, r.billing_interval, r.plan_amount_minor;
     end if;
-    v_vals := v_vals -> 'values';
+    v_vals := v_vals || jsonb_build_object('languages', to_jsonb(coalesce(cur.languages, array['en'])),
+      'contact_limits', coalesce(cur.contact_limits, '{}'::jsonb), 'catalog_version', r.catalog_version);
     select * into v from public.business_plans where business_id = r.business_id and idempotency_key = 'renewal:' || r.id;
     if v.id is null then
       perform 1 from public.businesses where id = r.business_id for update;   -- versions are numbered one at a time

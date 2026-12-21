@@ -52,7 +52,7 @@ do $$
 declare s text; d text; a record;   -- a record, not the archive's row type, so a missing archive table is reported below
   v_arch boolean := to_regclass('public.zella_function_archive') is not null;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "3eaa55d5686219a617a5078946cd11df"],
+    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "36a01986d367e6cae1eb0b62d7be2f29"],
     "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "ed2d075206a9c46faa875a6495781c72"],
     "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';

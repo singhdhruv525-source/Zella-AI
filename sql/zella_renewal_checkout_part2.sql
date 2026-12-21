@@ -17,13 +17,16 @@ do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
   end if;
-  if to_regclass('public.renewal_checkouts') is null or to_regprocedure('public.zella_renewal_link_due(integer)') is null then
-    raise exception 'VERSION_MISMATCH: apply sql/zella_renewal_checkout.sql first';
-  end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 set local lock_timeout = '2s';
+-- checked under the lock, so the version read can't change before this file finishes
+do $$ begin
+  if to_regclass('public.renewal_checkouts') is null or to_regprocedure('public.zella_renewal_link_due(integer)') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_renewal_checkout.sql first';
+  end if;
+end $$;
 
 create or replace function public.zella_billing_renewal_next_command(p_checkout_id uuid) returns uuid
 language sql stable security definer set search_path = public as $$

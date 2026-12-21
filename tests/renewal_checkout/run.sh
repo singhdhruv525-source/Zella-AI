@@ -47,11 +47,12 @@ E=cb000000-0000-0000-0000-0000000000a8; D=cb000000-0000-0000-0000-0000000000a9; 
 K=cb000000-0000-0000-0000-0000000000a4; X=cb000000-0000-0000-0000-0000000000a5; Y=cb000000-0000-0000-0000-0000000000a6; Z=cb000000-0000-0000-0000-0000000000a7
 C=cb000000-0000-0000-0000-0000000000b2; CC=cb000000-0000-0000-0000-0000000000b3   # Custom monthly, 3 days left, renew with add-ons (CodeAnt on #897)
 V1=cb000000-0000-0000-0000-0000000000b4; V2=cb000000-0000-0000-0000-0000000000b5   # D-331: Nova, 4 days left, add-ons that keep running
+QD=cb000000-0000-0000-0000-0000000000c1   # QD renews early (Nova monthly, 4 days left), then is stopped: no stale reuse (CodeAnt on #904)
 S=cb000000-0000-0000-0000-0000000000b1   # S renews early (Core monthly, 4 days left): two starts at once (CodeAnt on #894)
 q "insert into auth.users (id, email, invited_at) values ('$O', 'renewal-owner@test.invalid', now()), ('$ST', 'renewal-staff@test.invalid', now());
    insert into public.platform_settings (key, value) values ('payments_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb;" > /dev/null || { bad "fixtures"; finish; exit 1; }
 i=0
-for b in $R $N $W $K $X $Y $Z $E $D $S $C $CC $G $V1 $V2; do i=$((i + 1))
+for b in $R $N $W $K $X $Y $Z $E $D $S $C $CC $G $V1 $V2 $QD; do i=$((i + 1))
   q "insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
        ('$b', 'Renewal Test $i', (select id from public.industries where slug = 'beauty-salon'), 'active', '+151255503$(printf %02d $i)', 'America/Chicago');
      insert into public.business_members (business_id, user_id, role, status) values ('$b', '$O', 'owner', 'active'), ('$b', '$ST', 'staff', 'active');
@@ -80,6 +81,7 @@ sub $D past_due charge_automatically '10 days' monthly apex
 sub $S active send_invoice '4 days' monthly core
 sub $V1 active send_invoice '4 days' monthly nova
 sub $V2 active send_invoice '4 days' monthly nova
+sub $QD active send_invoice '4 days' monthly nova
 q "update public.subscriptions set past_due_since = now() - interval '2 days' where business_id in ('$X', '$Y', '$D');
    insert into public.billing_invoices (business_id, stripe_invoice_id, stripe_subscription_id, kind, status, currency, total_minor, amount_due_minor, amount_paid_minor, livemode)
    values ('$Y', 'in_renewY', 'sub_' || right('$Y', 6), 'renewal', 'open', 'usd', 23900, 23900, 0, false)" > /dev/null || bad "fixture invoice"
@@ -449,8 +451,27 @@ CD=$(as "$O" "select public.zella_owner_renewal_checkout_start('$D', 'core', 'mo
 OD=$(q "select id from public.billing_outbox where local_id = '$CD' and kind = 'renewal_payment'")
 q "update public.billing_outbox set stripe_id = 'pi_downD', response = '{\"id\":\"pi_downD\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OD';
    select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$OD'" > /dev/null
+# a price list published between the start and the payment (Core at another price and allowance) changes nothing that
+# was paid for: the version written records the checkout's own version and its values (CodeAnt on #897)
+CV=$(q "select catalog_version from public.renewal_checkouts where id = '$CD'")
+CMIN=$(q "select value from public.pricing_plan_limits where catalog_version = '$CV' and plan_code = 'plan_core' and limit_key = 'minutes'")
+q "insert into public.pricing_catalog_versions (version, is_current, status, based_on) values ('v99', false, 'draft', '$CV');
+   insert into public.pricing_plans select (jsonb_populate_record(null::public.pricing_plans,
+       to_jsonb(p) || jsonb_build_object('catalog_version', 'v99', 'monthly_price_cents', p.monthly_price_cents + 2000))).*
+     from public.pricing_plans p where p.catalog_version = '$CV' and p.tier = 'core';
+   insert into public.pricing_plan_limits select (jsonb_populate_record(null::public.pricing_plan_limits,
+       to_jsonb(x) || jsonb_build_object('catalog_version', 'v99', 'value', case when x.limit_key = 'minutes' then x.value + 99 else x.value end))).*
+     from public.pricing_plan_limits x where x.catalog_version = '$CV' and x.plan_code = 'plan_core';
+   select public.zella_pricing_publish_now('v99', null)" > /dev/null || bad "fixture v99"
 ED=$(ev evt_down | head -1)
-[ "$(pay "$ED" pi_downD 23900 cus_renew9 "$CD")" = applied ] && [ "$(q "select public.zella_payment_stop('$D') ->> 'stopped'")|$(q "select tier from public.zella_billing_plan_current('$D')")" = "false|core" ] \
+PDOWN=$(pay "$ED" pi_downD 23900 cus_renew9 "$CD")
+q "select set_config('zella.pricing_lifecycle', 'on', true);
+   update public.pricing_catalog_versions set status = 'superseded', is_current = false, superseded_at = now() where version = 'v99';
+   update public.pricing_catalog_versions set status = 'published', is_current = true, superseded_at = null where version = '$CV'" > /dev/null || bad "restore $CV"
+[ "$PDOWN" = applied ] && [ "$(q "select price_cents || '|' || minutes || '|' || catalog_version from public.business_plans where business_id = '$D' and idempotency_key = 'renewal:$CD'")" = "23900|$CMIN|$CV" ] \
+  && ok "a newer price list between start and payment: the version written keeps the checkout's price list, price and allowances" \
+  || bad "pinned version: $PDOWN $(q "select price_cents, minutes, catalog_version from public.business_plans where business_id = '$D' and idempotency_key = 'renewal:$CD'")"
+[ "$PDOWN" = applied ] && [ "$(q "select public.zella_payment_stop('$D') ->> 'stopped'")|$(q "select tier from public.zella_billing_plan_current('$D')")" = "false|core" ] \
   && ok "paid: the stop ends and Core is in effect at once" || bad "downgrade pay: $(q "select public.zella_payment_stop('$D')") $(q "select tier from public.zella_billing_plan_current('$D')")"
 PD=$(q "select id from public.billing_outbox where kind = 'renewal_price' and local_id = '$CD'")
 q "update public.billing_outbox set stripe_id = 'price_coreD', response = '{\"id\":\"price_coreD\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$PD';
@@ -462,6 +483,17 @@ q "update public.billing_outbox set response = '{\"type\":\"invalid_request_erro
    select public.zella_stripe_failed_renewal_switch(b) from public.billing_outbox b where b.kind = 'renewal_switch' and b.local_id = '$CD'" > /dev/null
 [ "$(q "select change_status from public.renewal_checkouts where id = '$CD'")|$(q "select count(*) from public.platform_alerts where kind = 'renewal_plan_change_failed' and business_id = '$D'")" = "failed|1" ] \
   && ok "Stripe refusing the switch: the checkout says so and a person gets one urgent alert" || bad "switch failed"
+# CodeAnt on #904: a waiting renew-early downgrade (at the renewal date) is never answered again as a resume (at once):
+# the same plan, interval and amount, but another kind and "when", so it is replaced safely and the new one is a resume
+HQ=$(hash 23900)
+QD1=$(start $QD core monthly key-qd-down-01 "$HQ" checkout_id)
+[ "$(q "select kind || '|' || change_when from public.renewal_checkouts where id = '$QD1'")" = "renew_early|renewal" ] && ok "renewing early, a downgrade waits for the renewal date" || bad "QD start: $(starterr $QD core monthly key-qd-down-01 "$HQ")"
+q "update public.subscriptions set status = 'past_due', past_due_since = now() - interval '2 days',
+     metadata = metadata || '{\"collection_method\":\"charge_automatically\"}'::jsonb where business_id = '$QD'" > /dev/null
+QD2=$(start $QD core monthly key-qd-down-02 "$HQ" checkout_id)
+[ -n "$QD2" ] && [ "$QD2" != "$QD1" ] && [ "$(q "select kind || '|' || change_when || '|' || status from public.renewal_checkouts where id = '$QD2'")|$(q "select status from public.renewal_checkouts where id = '$QD1'")" = "resume|now|pending|expired" ] \
+  && ok "stopped since: the same choice is a resume at once, the old downgrade is never reused with its stale settings" \
+  || bad "QD reuse: $QD1 $QD2 $(q "select id, kind, change_when, status from public.renewal_checkouts where business_id = '$QD'")"
 # the renewal link, once per period
 n1=$(q "select public.zella_renewal_link_due(50)"); n2=$(q "select public.zella_renewal_link_due(50)")
 [ "$n1" -ge 1 ] && [ "$n2" = 0 ] && [ "$(q "select count(*) from public.renewal_link_notices where business_id = '$K'")|$(q "select mode from public.renewal_link_notices where business_id = '$K'")" = "1|dry_run" ] && ok "the renewal link: once per period, a dry run while email is off" || bad "link due $n1 $n2"
