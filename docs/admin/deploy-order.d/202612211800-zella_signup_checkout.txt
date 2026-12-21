@@ -1,0 +1,7 @@
+# Self sign-up part 3, payment (ARCHITECTURE §10.21 step 8; D-329, D-323, D-321). Needs the sign-up database (part 1),
+# the renewal checkout (its zella_renewal_plan_values) and the automatic payment consent words (zella_autopay_consent).
+# Applying it charges nobody: sign-up stays behind self_signup_live (off), and billing-api's signup actions need it.
+sql: sql/zella_signup_checkout.sql
+after: zella_self_signup
+after: zella_renewal_checkout
+after: zella_autopay_consent

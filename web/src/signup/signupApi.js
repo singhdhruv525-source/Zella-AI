@@ -53,3 +53,17 @@ export async function signUpWith(provider) {
   const { error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo: `${window.location.origin}/signup/account` } });
   if (error) throw error;
 }
+
+// Payment (§10.21 step 8): billing-api names no business; the database finds the caller's own reviewed application.
+// The page sends only the key and the sha256 of the approved words it showed, never an amount.
+async function billing(action, payload) {
+  const { data, error } = await supabase.functions.invoke("billing-api", { body: { action, ...payload } });
+  if (error) {
+    let body = null;
+    try { body = await error.context?.json(); } catch { body = null; }
+    throw Object.assign(new Error(typeof body?.code === "string" ? body.code : "request failed"), { code: typeof body?.code === "string" ? body.code : null });
+  }
+  return data;
+}
+export const signupPayStart = (key, consentHash) => billing("signup_checkout_start", { idempotency_key: key, consent: true, consent_hash: consentHash });
+export const signupPayReturn = () => billing("signup_checkout_return", {});

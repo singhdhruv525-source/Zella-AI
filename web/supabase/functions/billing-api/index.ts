@@ -43,6 +43,16 @@
 //        the database prices the choice and queues one PaymentIntent; it is sent now and checked against our record
 //        (checkout, business, customer, amount, mode) before the browser gets its client secret
 //   POST { action: "renewal_checkout_status", business_id, checkout_id } -> { renewal }: pending, paid or failed
+//   POST { action: "signup_checkout_start", idempotency_key, consent: true, consent_hash } (self sign-up, ARCHITECTURE §10.21
+//        step 8; sql/zella_signup_checkout.sql): no business_id; the database finds the caller's own REVIEWED application,
+//        prices the plan, the setup fee and the add-ons, never a trial, automatic payment on with the approved words
+//        (autopayConsentText(true), D-329), the refund promise kept with it (D-323). The Stripe commands are sent from the
+//        outbox one after the other, then the session is checked against our record (ours, this checkout, this draft
+//        business, the amount, ui_mode custom) before the browser gets its client secret:
+//        -> { status: "open", client_secret, publishable_key, livemode, amount_minor, currency, expires_at, quote, billing_prefill }
+//        | { status: "processing" } when Stripe already took the payment
+//   POST { action: "signup_checkout_return" } -> { signup: { payment: not_started|preparing|open|processing|paid, ... },
+//        card? } after applying any events; paid only from Stripe's verified first invoice (never from the return)
 //   POST { action: "pack_buy", business_id, pack_code, idempotency_key, consent, consent_hash, invoice_id? } -> { purchase_id, status }
 //        (charged on the saved card; with invoice_id, an add on agreed with Pay now, bought only once that invoice is paid;
 //                                                                    the pack is added when Stripe confirms the payment)
@@ -105,10 +115,17 @@ const WORDS: Record<string, string> = {
   CHECKOUT_WAITING: "A renewal payment is already in progress. Wait a moment, then reload this page.",
   CHECKOUT_REPLACING: "Your earlier renewal payment is being cancelled with the payment provider. Try again in a moment. You weren't charged twice.",
   NOT_OFFERED: "That plan can't be renewed here. Contact Zella Voice. You weren't charged.",
+  // self sign-up's payment (sql/zella_signup_checkout.sql)
+  SELF_SIGNUP_OFF: "Signups aren't open yet. You weren't charged.",
+  STEP_NOT_READY: "Finish the earlier steps first. You weren't charged.",
+  STEP_CLOSED: "Your payment is already done.",
+  REVIEW_STALE: "Something changed since your review. Check it again, then pay. You weren't charged.",
+  NO_APPLICATION: "We couldn't find your signup. Sign in again to carry on.",
+  RATE_LIMITED: "Too many attempts. Wait a minute and try again.",
 };
 // per person, per minute (§9): starting a payment or a change, and the confirming polls
 const LIMITS: Record<string, number> = { checkout_start: 20, invoice_pay_start: 20, pack_act_start: 20, pack_buy: 10, card_update_start: 10, autopay_set: 10,
-  refund_request: 10, renewal_checkout_start: 20, renewal_checkout: 60, renewal_checkout_status: 120, checkout_return: 120, invoice_pay_return: 120, pack_status: 120, invoice_pay_status: 120, card_summary: 60, refund_options: 60 };
+  refund_request: 10, signup_checkout_start: 20, signup_checkout_return: 120, renewal_checkout_start: 20, renewal_checkout: 60, renewal_checkout_status: 120, checkout_return: 120, invoice_pay_return: 120, pack_status: 120, invoice_pay_status: 120, card_summary: 60, refund_options: 60 };
 const jwtSub = (jwt: string) => { try { return String(JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub ?? ""); } catch { return ""; } };
 // applying Stripe's events while a page polls: at most every few seconds per running function (the worker does the rest)
 let lastApply = 0;
@@ -127,6 +144,8 @@ export function usableCard(pm: unknown, now = new Date()): boolean {
   return y > now.getUTCFullYear() || (y === now.getUTCFullYear() && m >= now.getUTCMonth() + 1);
 }
 const INVOICE_ACTIONS = new Set(["invoice_pay_status", "invoice_pay_start", "invoice_pay_return"]);
+// self sign-up's payment names no business: the database finds the caller's own application (and its draft business)
+const SIGNUP_ACTIONS = new Set(["signup_checkout_start", "signup_checkout_return"]);
 const OPEN_INTENT = new Set(["requires_payment_method", "requires_action", "requires_confirmation"]);
 const intentOf = (secret: string) => secret.split("_secret_")[0];
 const OPEN_ISH = new Set(["open", "expiring"]);
@@ -194,7 +213,7 @@ export async function handle(req: Request): Promise<Response> {
   // is that business's owner; every other action names the business
   const action = String(body.action ?? "");
   const invoiceId = String(body.invoice_id ?? "");
-  if (INVOICE_ACTIONS.has(action) ? !UUID.test(invoiceId) : !UUID.test(String(body.business_id ?? ""))) return refuse("INVALID_INPUT");
+  if (INVOICE_ACTIONS.has(action) ? !UUID.test(invoiceId) : !SIGNUP_ACTIONS.has(action) && !UUID.test(String(body.business_id ?? ""))) return refuse("INVALID_INPUT");
   let business = String(body.business_id ?? "");
 
   const sub = jwtSub(jwt);
@@ -678,6 +697,70 @@ export async function handle(req: Request): Promise<Response> {
       if (!OPEN_INTENT.has(String(pi.status)) || typeof pi.client_secret !== "string") return refuse("NOT_PAYABLE");
       return reply({ status: "open", checkout_id: checkoutId, client_secret: pi.client_secret, publishable_key: publishable, livemode: stripe.livemode,
         amount_minor: Number(row.amount_minor), currency: "usd", billing_prefill: await prefill(business) });
+    }
+    // Self sign-up's payment (ARCHITECTURE §10.21 step 8; sql/zella_signup_checkout.sql): the applicant's own reviewed
+    // application only (the database checks it from the sign in), the approved words checked here too before anything
+    // reaches Stripe, then the same session checks as the onboarding Pay step before the browser gets a client secret.
+    if (action === "signup_checkout_start") {
+      if (!consentGiven(body)) return refuse("CONSENT_REQUIRED");
+      const key = String(body.idempotency_key ?? "");
+      if (!ATTEMPT_KEY.test(key)) return refuse("INVALID_INPUT");
+      const hash = String(body.consent_hash);
+      if ((await consentHash(autopayConsentText(true))) !== hash) return refuse("CONSENT_MISMATCH", 409);
+      const args = { p_idempotency_key: key, p_consent_hash: hash };
+      const sendNext = async (checkout: string, rounds: number) => {
+        for (let i = 0; i < rounds; i++) {
+          const next = await rpc("zella_signup_checkout_continue", { p_checkout_id: checkout, p_livemode: stripe.livemode }) as string | null;
+          if (!next || !UUID.test(String(next)) || (await sendOutboxNow(rpc, stripe, String(next))) !== "sent") break;
+        }
+      };
+      let start = await asOwner(url, anon, jwt, "zella_signup_checkout_start", args) as Record<string, unknown>;
+      // a different choice while a session is open: the database marked it for expiry; Stripe expires it first, then the
+      // new choice gets its own checkout (one at a time)
+      if (start?.status === "expiring" && UUID.test(String(start.checkout_id ?? ""))) {
+        await sendNext(String(start.checkout_id), 2);
+        start = await asOwner(url, anon, jwt, "zella_signup_checkout_start", args) as Record<string, unknown>;
+        if (start?.status === "expiring") return refuse("CHECKOUT_NOT_READY", 502);
+      }
+      const checkout = String(start?.checkout_id ?? ""), biz = String(start?.business_id ?? "");
+      if (!UUID.test(checkout) || !UUID.test(biz)) return refuse("ERROR", 500);
+      if (start.status === "completed") return reply({ status: "processing" });   // Stripe took it; the webhook confirms
+      const publishable = await browserKey();
+      if (publishable instanceof Response) return publishable;
+      // customer, product, prices, add-on prices, session: one after the other, each from the outbox with its stored body
+      if (start.status === "preparing") await sendNext(checkout, 12);
+      const { row, session } = await ourSession(rpc, stripe, biz, checkout);
+      if (row?.status === "completed" || session?.status === "complete") return reply({ status: "processing" });
+      if (!session || !OPEN_ISH.has(String(row?.status))) return refuse("CHECKOUT_NOT_READY", 502);
+      if (session.status !== "open") {
+        await applyEvents(rpc, stripe, 20, 4).catch(() => null);
+        return refuse("CHECKOUT_EXPIRED", 409);
+      }
+      if (row?.status !== "open") return refuse("CHECKOUT_NOT_READY", 502);
+      // the amount Stripe will take is ours: a session that differs is never shown
+      if (Number(session.amount_total) !== Number(row.amount_minor) || String(session.currency ?? "").toLowerCase() !== String(row.currency ?? "").toLowerCase()
+          || Number(row.amount_minor) !== Number(start.amount_minor)) {
+        console.error("billing api: a sign-up checkout session's amount differs from our record");
+        await rpc("zella_platform_alert", { p_kind: "billing_checkout_amount", p_title: "A sign-up checkout's amount differs from our record", p_detail: null,
+          p_severity: "urgent", p_business_id: biz, p_dedupe_key: `checkout_amount:${checkout}`, p_meta: {} }).catch(() => null);
+        return refuse("CHECKOUT_NOT_READY", 502);
+      }
+      if (session.ui_mode !== "custom" || typeof session.client_secret !== "string") return refuse("CHECKOUT_NOT_READY", 502);
+      return reply({ status: "open", client_secret: session.client_secret, publishable_key: publishable, livemode: stripe.livemode,
+        amount_minor: row.amount_minor, currency: row.currency, expires_at: row.expires_at, quote: start.quote ?? null, billing_prefill: await prefill(biz) });
+    }
+    if (action === "signup_checkout_return") {
+      await asOwner(url, anon, jwt, "zella_signup_checkout_status", {});   // the applicant check first
+      await applyEventsSoon(rpc, stripe, 20, 8);   // the worker's own step (throttled); nothing here trusts the return
+      const signup = await asOwner(url, anon, jwt, "zella_signup_checkout_status", {}) as Record<string, any>;
+      // once Stripe's first invoice confirmed it: the saved card's brand and last 4, only as Stripe returns them
+      let card = null;
+      if (signup?.payment === "paid" && UUID.test(String(signup.business_id ?? "")) && UUID.test(String(signup.checkout_id ?? ""))) {
+        card = await ourSession(rpc, stripe, String(signup.business_id), String(signup.checkout_id), { expand: ["subscription.default_payment_method"] })
+          .then(({ row, session }) => (row && ["paid", "completed"].includes(row.status) ? cardSummary(session?.subscription?.default_payment_method) : null))
+          .catch(() => null);
+      }
+      return reply(card ? { signup, card } : { signup });
     }
     if (body.action === "next_bill_preview") {
       return reply(await refreshNextBill((fn, args) => asOwner(url, anon, jwt, fn, args), rpc, stripe, business));

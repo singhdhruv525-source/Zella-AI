@@ -83,6 +83,15 @@ const WORDS = {
   BAD_INTERVAL: "Choose monthly or yearly.",
   ADDON_NOT_OFFERED: "One of your add-ons isn't available on this plan. Turn it off and try again.",
   REVIEW_CHANGED: "Something changed since this page opened. Check it again, then continue.",
+  // payment (billing-api signup_checkout_start; sql/zella_signup_checkout.sql)
+  REVIEW_STALE: "Something changed since your review. Check it again, then pay. You weren't charged.",
+  PAYMENTS_NOT_LIVE: "Payments aren't switched on yet. You weren't charged.",
+  CONSENT_MISMATCH: "The words changed. Please tick the box again. You weren't charged.",
+  PLAN_CHANGED: "Your plan or an add-on isn't sold this way any more. Choose your plan again. You weren't charged.",
+  CHECKOUT_NOT_READY: "We couldn't open the payment form. Please try again in a minute. You weren't charged.",
+  CHECKOUT_EXPIRED: "This payment form expired. You weren't charged. Try again for a new one.",
+  PAYMENTS_MISCONFIGURED: "Payments can't open right now. You weren't charged. We've been alerted.",
+  TOO_MANY: "Too many tries in a short time. Wait a minute and try again.",
 };
 export function signupError(error) {
   const text = String(error?.message ?? error ?? "");
@@ -229,3 +238,21 @@ export const defaultGreeting = (business, name = "Ava") =>
 export const NAME_MAX = 40, GREETING_MAX = 300;
 
 export const languageValue = (list) => (Array.isArray(list) && list.includes("en") && list.includes("es") ? "en+es" : Array.isArray(list) && list[0] === "es" ? "es" : "en");
+
+// The Payment step (§10.21 step 8): the approved words (D-329, the same text the server rebuilds) and the refund
+// promise (D-323). The words carry no figures: the amounts are on the same page, from the server.
+export const AUTOPAY_WORDS = "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge my saved card for my plan on each renewal date, until I turn automatic payment off or cancel.";
+export const REFUND_PROMISE = "No free trial. If Zella Voice can't approve your business, you get everything back, setup fee included.";
+// the summary from the server's quote (zella_signup_checkout_quote): never from the browser's own sums
+export function quoteLines(quote, planName) {
+  if (!quote || !Number.isFinite(Number(quote.total_minor))) return null;
+  const yearly = quote.interval === "yearly";
+  const lines = [[`${planName ?? quote.tier}, ${yearly ? "yearly" : "monthly"}`, money(quote.plan_minor)], ["One time setup", money(quote.setup_minor)]];
+  for (const a of Array.isArray(quote.addons) ? quote.addons : []) lines.push([a.name ?? a.code, `+${money(a.amount_minor)}/${yearly ? "yr" : "mo"}`]);
+  return { lines, total: money(quote.total_minor), renewal: `${money(quote.renewal_minor)}/${yearly ? "yr" : "mo"}` };
+}
+// what billing-api's signup_checkout_return says, as the page's state (paid only when the server says paid)
+export function paymentState(signup) {
+  const p = signup?.payment;
+  return p === "paid" ? "paid" : p === "processing" ? "checking" : p === "open" || p === "preparing" ? "open" : "not_started";
+}
