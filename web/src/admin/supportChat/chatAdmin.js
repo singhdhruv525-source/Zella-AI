@@ -4,7 +4,7 @@ import { formatInstant, viewerZone } from "../../lib/time.js";
 
 export const EMPTY = "\u2013";
 export const FILTERS = [["waiting", "Waiting for a person"], ["assistant", "With the assistant"], ["team", "With our team"], ["closed", "Closed"], ["all", "All"]];
-export const POLL_MS = 10000, TOAST_POLL_MS = 20000;
+export const POLL_MS = 10000, TOAST_POLL_MS = 20000, TOAST_POLL_MAX_MS = 300000;
 
 const STEP = { account: [1, "Account"], consent: [2, "Your calls"], business: [3, "Business"], teach: [4, "Teach Ava"], voice: [5, "Receptionist"],
   plan: [6, "Plan"], review: [7, "Review"], pay: [8, "Payment"], setup: [9, "Setup"] };
@@ -93,3 +93,19 @@ export function adminChatError(e) {
 export function freshWaiting(rows, seen) {
   return (rows || []).filter((r) => r.status === "waiting" && !seen.has(r.id)).sort((a, b) => Number(b.critical) - Number(a.critical));
 }
+
+// the toast keeps every new waiting chat until it is closed (CodeAnt on #930): the ones already shown, then the new
+// ones, each once, urgent first
+export function toastQueue(shown, fresh) {
+  const out = [...(shown || [])];
+  for (const r of fresh || []) if (!out.some((x) => x.id === r.id)) out.push(r);
+  return out.sort((a, b) => Number(Boolean(b.critical)) - Number(Boolean(a.critical)));
+}
+// the toast's words for all of them
+export function toastWords(rows) {
+  const urgent = (rows || []).some((r) => r.critical);
+  if ((rows || []).length > 1) return { title: `${rows.length} businesses are waiting for our team in chat`, urgent };
+  return { title: urgent ? "A business needs our team in chat" : "A business asked for a person in chat", urgent };
+}
+// the next check: every 20 seconds, twice as long after each failure in a row, at most every 5 minutes; never stops
+export const toastDelay = (failures) => Math.min(TOAST_POLL_MS * 2 ** Math.max(0, failures | 0), TOAST_POLL_MAX_MS);

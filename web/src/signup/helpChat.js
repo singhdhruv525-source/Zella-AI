@@ -107,3 +107,18 @@ export async function askAssistant() {
   if (error) throw new Error("assistant unavailable");
   return data;
 }
+
+// The chat window as a dialog (CodeAnt on #930). On a phone it fills the screen and is modal: Tab and Shift+Tab stay
+// inside it. trapFocus(event, container) moves focus round from the last control to the first and back.
+export const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+export function trapFocus(e, container) {
+  if (e?.key !== "Tab" || !container) return false;
+  const items = [...container.querySelectorAll(FOCUSABLE)];
+  if (!items.length) { e.preventDefault(); return true; }
+  const first = items[0], last = items[items.length - 1], active = container.ownerDocument?.activeElement;
+  if (e.shiftKey && (active === first || active === container)) { e.preventDefault(); last.focus(); return true; }
+  if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); return true; }
+  return false;
+}
+// a phone: the chat fills the screen (the window's sm breakpoint, 640px)
+export const isPhoneWidth = () => { try { return globalThis.matchMedia?.("(max-width: 639px)").matches ?? false; } catch { return false; } };

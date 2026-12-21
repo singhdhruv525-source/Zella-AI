@@ -1,5 +1,5 @@
 // Support with two tabs (D-341): Tickets (SupportTickets, unchanged) and Live chat (the Zella Voice Help chats), with a
-// "N waiting" badge on Live chat. openChat: { id, key } from the waiting toast opens that chat on the Live chat tab.
+// "N waiting" badge on Live chat. openChat: { id, key } from the waiting toast opens that chat on the Live chat tab; { list: true, key } the tab itself.
 import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import SupportTickets from "../../SupportTickets";
@@ -8,10 +8,10 @@ import LiveChat from "./LiveChat";
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 
 export default function SupportPage({ onOpenBusiness, onOpenSignup, myEmail, statusReset, refreshRef, openChat }) {
-  const [tab, setTab] = useState(openChat?.id ? "chat" : "tickets");
+  const [tab, setTab] = useState(openChat?.id || openChat?.list ? "chat" : "tickets");
   const [counts, setCounts] = useState(null);
   const [startTicket, setStartTicket] = useState(null);
-  useEffect(() => { if (openChat?.id) setTab("chat"); }, [openChat?.key, openChat?.id]);
+  useEffect(() => { if (openChat?.id || openChat?.list) setTab("chat"); }, [openChat?.key, openChat?.id, openChat?.list]);
   const onCounts = useCallback((c) => setCounts(c), []);
   const waiting = counts?.waiting ?? 0;
   return (
