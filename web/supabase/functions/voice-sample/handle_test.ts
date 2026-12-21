@@ -104,7 +104,7 @@ Deno.test("an expired sign in: 401", mock({ ...MEMBER, userStatus: 401 }, async 
   assertEquals((await call({ voice_id: KATIE })).status, 401);
 }));
 
-Deno.test("signed in but neither a member nor an admin: 403, no provider or storage call", mock({ spaces: [] }, async (calls) => {
+Deno.test("signed in but neither a member nor an admin: 403, no provider or storage call", mock({ spaces: [], signup: { available: true, application: null } }, async (calls) => {
   Deno.env.set("CARTESIA_API_KEY", "ck");
   assertEquals((await call({ voice_id: KATIE })).status, 403);
   assertEquals(calls.some((c) => c.url.includes("/storage/") || c.url.startsWith("https://")), false);
@@ -213,6 +213,21 @@ Deno.test("someone signing up (an open application, no business yet) may hear a 
   assertEquals(r.status, 200);
   assertEquals((await r.json()).state, "not_available");   // a Vapi voice: no sample, but the person was let through
   assert(calls.some((c) => c.url.endsWith("/rpc/zella_signup_status") && c.headers.Authorization === "Bearer user-jwt"));
+}));
+
+Deno.test("sign-up switched off: an applicant no longer hears samples", mock({ signup: { available: false, application: { status: "business_saved" } } }, async () => {
+  assertEquals((await call({ voice_id: KATIE })).status, 403);
+}));
+
+for (const st of ["declined", "refunded", "abandoned", "approved", "live"]) {
+  Deno.test(`a ${st} application can't hear samples`, mock({ signup: { available: true, application: { status: st } } }, async () => {
+    assertEquals((await call({ voice_id: KATIE })).status, 403);
+  }));
+}
+
+Deno.test("a failed sign-up status call is try again, not a refusal", mock({}, async () => {
+  const r = await call({ voice_id: KATIE });
+  assert(r.status >= 500, `got ${r.status}`);
 }));
 
 Deno.test("no business, no admin and no open sign-up: still not allowed", mock({ signup: { available: true, application: null } }, async () => {

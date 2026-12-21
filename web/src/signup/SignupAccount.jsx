@@ -21,16 +21,27 @@ import { TAP } from "./SignupFrame";
 const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY;
 
 // Cloudflare Turnstile, only when its site key is set (VITE_TURNSTILE_SITE_KEY); otherwise nothing is shown. It runs
-// invisibly and only asks the person to tick a box when it has to.
-function BotCheck({ onToken }) {
+// invisibly and only asks the person to tick a box when it has to. A token works once, so every server call that checks
+// it takes a fresh one: fresh() resets the widget and waits for its next token (CodeAnt #919: the email check and the
+// code request each need their own).
+function BotCheck({ control }) {
   const box = useRef(null);
   useEffect(() => {
     if (!SITE_KEY || !box.current) return undefined;
-    let widget = null, live = true;
+    let widget = null, live = true, current = "", waiting = [];
+    const give = (t) => { current = t; const w = waiting; waiting = []; w.forEach((f) => f(t)); };
     const draw = () => {
       if (!live || !window.turnstile || !box.current) return;
       widget = window.turnstile.render(box.current, { sitekey: SITE_KEY, appearance: "interaction-only",
-        callback: (t) => onToken(t), "expired-callback": () => onToken(""), "error-callback": () => onToken("") });
+        callback: (t) => give(t), "expired-callback": () => { current = ""; }, "error-callback": () => give("") });
+    };
+    // the token now (used up when taken), or the next one after a reset
+    control.current = {
+      fresh: () => new Promise((resolve) => {
+        if (current) { const t = current; current = ""; resolve(t); return; }
+        waiting.push((t) => { current = ""; resolve(t); });
+        if (widget !== null) window.turnstile?.reset?.(widget);
+      }),
     };
     if (window.turnstile) draw();
     else {
@@ -39,18 +50,27 @@ function BotCheck({ onToken }) {
       s.async = true; s.onload = draw;
       document.head.appendChild(s);
     }
-    return () => { live = false; if (widget !== null) window.turnstile?.remove?.(widget); };
-  }, [onToken]);
+    return () => { live = false; control.current = null; if (widget !== null) window.turnstile?.remove?.(widget); };
+  }, [control]);
   return SITE_KEY ? <div ref={box} /> : null;
 }
 
-function Shell({ title, lead, children }) {
+// a fresh single-use token, or "" when the bot check isn't set up; gives up after 15 seconds
+async function freshToken(control, wait = 15000) {
+  if (!SITE_KEY || !control?.current) return "";
+  return Promise.race([control.current.fresh(), new Promise((r) => setTimeout(() => r(""), wait))]);
+}
+
+function Shell({ title, lead, children, focusKey }) {
+  // a new stage (exists, code, already uses Zella Voice) moves focus to its heading, not on the first paint
+  const heading = useRef(null); const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } heading.current?.focus(); }, [focusKey]);
   return (
     <AuthSplit>
       <div className="zv tw:mx-auto tw:grid tw:w-full tw:max-w-sm tw:gap-5">
         <div className="tw:grid tw:gap-1 tw:text-center">
           <span className="tw:text-xs tw:text-muted-foreground">Step 1 of 9</span>
-          <h1 tabIndex={-1} className="tw:text-2xl tw:font-semibold tw:tracking-tight">{title}</h1>
+          <h1 ref={heading} tabIndex={-1} className="tw:outline-none tw:text-2xl tw:font-semibold tw:tracking-tight">{title}</h1>
           {lead ? <p className="tw:text-sm tw:text-muted-foreground">{lead}</p> : null}
         </div>
         {children}
@@ -63,7 +83,7 @@ export function SignupAccount({ session, status, refresh }) {
   const [email, setEmail] = useState("");
   const [stage, setStage] = useState("email");   // email | exists | code
   const [code, setCode] = useState("");
-  const [token, setToken] = useState("");
+  const bot = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
@@ -82,7 +102,7 @@ export function SignupAccount({ session, status, refresh }) {
   if (session && status && !status.application) {
     if (alreadyUses) {
       return (
-        <Shell title="You already use Zella Voice" lead="Signed in. You can open your CRM, or sign up another business on this same account.">
+        <Shell focusKey="already" title="You already use Zella Voice" lead="Signed in. You can open your CRM, or sign up another business on this same account.">
           {error ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{error}</p> : null}
           <Button className={`tw:w-full ${TAP}`} onClick={start} disabled={starting}>{starting ? <Spinner /> : <Icon name="add_business" size="sm" />}Add another business</Button>
           <Button variant="outline" className={`tw:w-full ${TAP}`} asChild><a href="/app">Open my CRM</a></Button>
@@ -90,7 +110,7 @@ export function SignupAccount({ session, status, refresh }) {
       );
     }
     return (
-      <Shell title="Getting things ready" lead="One moment while we start your signup.">
+      <Shell focusKey="starting" title="Getting things ready" lead="One moment while we start your signup.">
         {error ? (
           <>
             <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{error}</p>
@@ -110,11 +130,15 @@ export function SignupAccount({ session, status, refresh }) {
     try {
       // the owner's choice (D-333): an email that already has an account is said at once, after the bot check
       if (SITE_KEY) {
-        if (!token) { setError("Please finish the quick check above, then continue."); return; }
-        const answer = await emailExists(email.trim(), token).catch(() => null);
+        const t1 = await freshToken(bot);
+        if (!t1) { setError("Please finish the quick check above, then continue."); return; }
+        const answer = await emailExists(email.trim(), t1).catch(() => null);
         if (answer?.ok && answer.exists) { setStage("exists"); return; }
       }
-      await sendSignupCode(email.trim(), token || undefined);
+      // the code request gets its own token: the first one was used up by the email check
+      const t2 = await freshToken(bot);
+      if (SITE_KEY && !t2) { setError("Please finish the quick check above, then continue."); return; }
+      await sendSignupCode(email.trim(), t2 || undefined);
       setStage("code");
     } catch (e) {
       setError(friendlyAuthError(e));
@@ -133,7 +157,7 @@ export function SignupAccount({ session, status, refresh }) {
 
   if (stage === "exists") {
     return (
-      <Shell title="This email already has a Zella Voice account" lead="Sign in instead. Once you're in, you can add another business.">
+      <Shell focusKey="exists" title="This email already has a Zella Voice account" lead="Sign in instead. Once you're in, you can add another business.">
         <Button className={`tw:w-full ${TAP}`} asChild><a href="/app">Sign in</a></Button>
         <Button variant="outline" className={`tw:w-full ${TAP}`} onClick={() => { setStage("email"); setEmail(""); }}>Use a different email</Button>
       </Shell>
@@ -141,7 +165,7 @@ export function SignupAccount({ session, status, refresh }) {
   }
   if (stage === "code") {
     return (
-      <Shell title="Check your email" lead={<>We sent a 6 digit code to <span className="tw:font-semibold tw:text-foreground">{email.trim()}</span>. It works for 10 minutes.</>}>
+      <Shell focusKey="code" title="Check your email" lead={<>We sent a 6 digit code to <span className="tw:font-semibold tw:text-foreground">{email.trim()}</span>. It works for 10 minutes.</>}>
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="su-code">6 digit code</FieldLabel>
@@ -149,6 +173,7 @@ export function SignupAccount({ session, status, refresh }) {
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className="tw:h-12 tw:text-center tw:text-2xl tw:tracking-[0.5em]" />
           </Field>
         </FieldGroup>
+        <BotCheck control={bot} />
         {error ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{error}</p> : null}
         <Button className={`tw:w-full ${TAP}`} disabled={code.length !== 6 || busy} onClick={verify}>{busy ? <Spinner /> : null}Continue</Button>
         <div className="tw:flex tw:justify-between tw:text-sm">
@@ -159,7 +184,7 @@ export function SignupAccount({ session, status, refresh }) {
     );
   }
   return (
-    <Shell title="Let's get Ava answering for you" lead="Your AI receptionist is about 10 minutes away.">
+    <Shell focusKey="email" title="Let's get Ava answering for you" lead="Your AI receptionist is about 10 minutes away.">
       <div className="tw:grid tw:gap-3">
         <Button variant="outline" className={`tw:w-full ${TAP}`} onClick={() => social("google")}><Icon name="account_circle" size="sm" />Continue with Google</Button>
         <Button variant="outline" className={`tw:w-full ${TAP}`} onClick={() => social("apple")}><Icon name="ios" size="sm" />Continue with Apple</Button>
@@ -173,7 +198,7 @@ export function SignupAccount({ session, status, refresh }) {
           <FieldDescription>We email you a 6 digit code. No password needed.</FieldDescription>
         </Field>
       </FieldGroup>
-      <BotCheck onToken={setToken} />
+      <BotCheck control={bot} />
       {error ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{error}</p> : null}
       <Button className={`tw:w-full ${TAP}`} onClick={sendCode} disabled={busy}>{busy ? <Spinner /> : null}Continue with email</Button>
       <p className="tw:text-center tw:text-sm tw:text-muted-foreground">Already have an account? <a href="/app" className="tw:font-semibold tw:text-foreground tw:underline">Sign in</a></p>

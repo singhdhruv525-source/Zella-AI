@@ -83,3 +83,14 @@ export function looksLikeMp3(bytes: Uint8Array): boolean {
   if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return true;   // "ID3"
   return bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
 }
+
+// Someone signing up may hear samples only while sign-up is open (self_signup_live on, "available") and their own
+// application is still open (not approved, live, declined, refunded or abandoned): zella_signup_open_states.
+export const SIGNUP_OPEN_STATES = ["started", "consented", "business_saved", "teach_saved", "receptionist_saved", "plan_chosen",
+  "reviewed", "paid", "checklist_done", "submitted", "changes_requested"];
+export function signupMayListen(status: unknown): boolean {
+  if (!status || typeof status !== "object") return false;
+  const s = status as { available?: unknown; application?: { status?: unknown } | null };
+  return s.available === true && !!s.application && typeof s.application === "object"
+    && SIGNUP_OPEN_STATES.includes(String(s.application.status));
+}

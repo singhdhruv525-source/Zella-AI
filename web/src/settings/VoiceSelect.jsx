@@ -77,7 +77,7 @@ function CardBody({ item, defaultName, checked, note }) {
 // card (VoicePreviewMenu): Play then reads the chosen line, or the person's own words while custom is "on".
 export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, preview }) {
   const current = value ?? "";
-  const [line, setLine] = useState("answering");
+  const [line, setLine] = useState("answer");
   const [ownText, setOwnText] = useState("");
   const request = preview ? sampleRequest(line, ownText) : {};
   const blocked = Boolean(preview) && (request === null || (request.line === "custom" && preview.custom !== "on"));
@@ -209,9 +209,10 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
 
   async function play(item) {
     const choice = sampleOf(item);
-    if (!choice || blocked) return;
     const key = item.id;
     const wasMine = playback.voiceId === key && playback.status !== "idle";
+    // a press on the card that's playing always stops it, even when the line was emptied meanwhile (CodeAnt #919)
+    if (!choice || (blocked && !wasMine)) return;
     const mine = ++token.current;
     releaseAudio(owner.current);
     dispatch({ type: "press", voiceId: key });

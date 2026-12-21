@@ -1,6 +1,7 @@
 // Steps 2, 3 and 5 of self sign-up (ARCHITECTURE §10.21, D-333): how Ava handles your calls (consent), the business,
 // and Ava's voice. Each saves through its applicant function; the server checks every value again.
 import { useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,7 @@ import { Icon } from "@/Icon";
 import { VoiceSelect } from "../settings/VoiceSelect";
 import { legalCurrent, saveBusiness, saveConsent, saveVoice } from "./signupApi";
 import { GREETING_MAX, LANGUAGE_CHOICES, NAME_MAX, STATES, defaultGreeting, TIME_ZONES, cleanWebsite, errorCode, languageList, languageValue, nameFromWebsite, sha256Hex, signupError, zoneForState, zoneLabel } from "./signupModel";
-import { SignupFrame, TalkLink } from "./SignupFrame";
+import { SignupFrame, TalkLink, TAP } from "./SignupFrame";
 
 /* ---------------- 2. How Ava handles your calls ---------------- */
 
@@ -57,6 +58,9 @@ export function SignupConsent({ status, refresh, go, catalog }) {
   }, [attempt]);
 
   const ready = docs?.terms?.body && docs?.privacy?.body && calls?.text;
+  // loaded but a text is missing: say so (CodeAnt #919), never "Loading…" forever
+  const missing = (docs && (!docs.terms?.body || !docs.privacy?.body)) || (catalog && !calls?.text);
+  const cantLoad = loadError || (missing ? "Some of the texts to agree to aren't available right now." : "");
   const agree = async () => {
     setError(""); setBusy(true);
     try {
@@ -68,13 +72,17 @@ export function SignupConsent({ status, refresh, go, catalog }) {
       go("business");
     } catch (e) {
       setError(signupError(e));
-      if (errorCode(e) === "CONSENT_CHANGED") setAttempt((n) => n + 1);
+      // a text changed while the page was open: untick, and load and show the new text to agree to
+      if (errorCode(e) === "CONSENT_CHANGED") { setAgreeLegal(false); setAgreeCalls(false); setAttempt((n) => n + 1); }
     } finally { setBusy(false); }
   };
   return (
     <SignupFrame step="consent" title="How Ava handles your calls" lead="Four things to know before we start." next="Agree and continue" onNext={agree}
-      onBack={() => go("account")} busy={busy} error={error || loadError}
-      hint={!ready ? (loadError ? "This page couldn't load. Refresh to try again." : "Loading…") : !(agreeLegal && agreeCalls) ? "Tick both required boxes to continue." : undefined}>
+      onBack={() => go("account")} busy={busy} error={error || cantLoad}
+      hint={!ready ? (cantLoad ? "This page couldn't load. Try again below." : "Loading…") : !(agreeLegal && agreeCalls) ? "Tick both required boxes to continue." : undefined}>
+      {cantLoad ? (
+        <Button variant="outline" className={`tw:mb-4 ${TAP}`} onClick={() => { setLoadError(""); setDocs(null); setAttempt((n) => n + 1); }}>Try again</Button>
+      ) : null}
       <div className="tw:grid tw:gap-3 tw:sm:grid-cols-2">
         {KNOW.map(([icon, t, d]) => (
           <div key={t} className="tw:flex tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-4">
@@ -88,7 +96,7 @@ export function SignupConsent({ status, refresh, go, catalog }) {
           I agree to the Zella Voice <a href="/terms" target="_blank" rel="noreferrer" className="tw:font-semibold tw:underline">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noreferrer" className="tw:font-semibold tw:underline">Privacy Policy</a>.
         </Agree>
         <Agree id="c-calls" checked={agreeCalls} onChange={setAgreeCalls} required>
-          {calls?.text ?? "Loading…"}{" "}
+          {calls?.text ?? (catalog ? "This text isn't available right now." : "Loading…")}{" "}
           <button type="button" className="tw:font-semibold tw:underline" onClick={(e) => { e.preventDefault(); setDetails((v) => !v); }}>{details ? "Hide the details" : "Read the details"}</button>
         </Agree>
         {details ? <div className="tw:rounded-[var(--zella-radius-lg)] tw:bg-[var(--zella-subtle)] tw:p-4 tw:text-sm tw:text-muted-foreground">{KNOW.map(([, t, d]) => <p key={t} className="tw:mb-2"><span className="tw:font-semibold tw:text-foreground">{t}.</span> {d}</p>)}</div> : null}
@@ -217,7 +225,9 @@ export function SignupVoice({ status, refresh, go, catalog }) {
   const voices = catalog?.voices ?? [];
   const [lang, setLang] = useState(languageValue(saved?.languages));
   const [picked, setVoice] = useState(saved?.voice_id ?? "");
-  const voice = picked || voices[0]?.id || "";
+  // a saved voice that's no longer on the approved list is replaced by the first one, and the owner is told (CodeAnt #919)
+  const gone = Boolean(catalog && picked && !voices.some((v) => v.id === picked));
+  const voice = (gone ? "" : picked) || voices[0]?.id || "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const name = status?.application?.business?.name ?? "your business";
@@ -249,6 +259,7 @@ export function SignupVoice({ status, refresh, go, catalog }) {
         </Field>
         <Field>
           <FieldLabel id={labelId}>Voice</FieldLabel>
+          {gone ? <p role="status" className="tw:text-sm tw:text-muted-foreground">The voice you chose before isn't offered any more, so we picked {voices[0]?.name ?? "another one"} for now. Choose any voice you like.</p> : null}
           {catalog ? (
             <div className="zs" style={ZS}>
               <VoiceSelect value={voice} onChange={(e) => setVoice(e.target.value)} choices={voices} languages={languageList(lang)}

@@ -18,6 +18,16 @@
   only); "Try it" opens after approval (no made-up answers).
 - Gap closed the same day: the receptionist's name (1 to 40 characters) and greeting (up to 300), and the locations choice
   (one or several), are saved in the application's draft; the pending `sql/zella_self_signup.sql` changed in place
-  (`zella_signup_voice_save(text,text[],text,text)`; file md5 10b44fff8099c8954252705726156a8e; tests 85/0, BEFORE=1 7/78).
+  (`zella_signup_voice_save(text,text[],text,text)`; file md5 e006f3e60546dd7dee134746d3c935b6; tests 89/0, BEFORE=1 7/82).
 - Lesson: the isolated test server's default collation is C.UTF-8 after a container restart, so
   `tests/self_signup/run.sh` restores with `ZPG_COLLATION=icu:und` (production's sort order); it passes 78/0 that way.
+
+## CodeAnt on #914 and #919 (21 Dec 2026)
+- Database: the live guard covers INSERT too; a creation key another business used is refused (KEY_USED), so a team
+  draft can never become a self sign-up; the email domain and website domain match both ways between applications.
+- Screens: each bot-check token is used once (a fresh one for the email check and another for the code); a failed
+  catalog load, a missing consent text and a refused Teach Ava save are said in words with Try again; a changed consent
+  text unticks the boxes; Continue on Teach Ava waits for every save; a voice no longer offered is replaced with a note;
+  the Continue hint shows on phones; headings take focus on a stage change; the Caller label has full contrast.
+- voice-sample: an applicant hears samples only while self_signup_live is on and the application is open; a failed
+  status call is "try again". The preview line keys now match the function's (answer, not answering).

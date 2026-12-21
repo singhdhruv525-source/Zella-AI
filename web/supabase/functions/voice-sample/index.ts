@@ -12,7 +12,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { withCors } from "../_shared/cors.ts";
 import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { checkLimits, TOO_MANY_ATTEMPTS } from "../_shared/rate_limit.ts";
-import { hasNativeId, isSupported, looksLikeMp3, providerRequest, sampleLanguage, samplePath, sampleText, VOICE_ID } from "./logic.ts";
+import { hasNativeId, isSupported, looksLikeMp3, providerRequest, sampleLanguage, samplePath, sampleText, signupMayListen, VOICE_ID } from "./logic.ts";
 
 // Per person (any voice) and per person and voice: a person trying voices never reaches these; they stop a loop.
 export const USER_LIMIT = { max: 40, seconds: 600 }, VOICE_LIMIT = { max: 6, seconds: 60 };
@@ -59,9 +59,10 @@ async function route(req: Request): Promise<Response> {
     if (!Array.isArray(list) || list.length === 0) {
       // someone signing up (ARCHITECTURE §10.21, D-333): their own open sign-up application lets them hear the samples
       // on the "Give Ava a voice" step, before their business exists (zella_signup_status answers only their own)
+      // while sign-up is open and the application is still open; a failed status call is "try again", not a refusal
       const signup = await rpc("zella_signup_status", {}, asUser);
-      const status = signup.ok ? await signup.json().catch(() => null) : null;
-      if (!status || typeof status !== "object" || !status.application) return json({ ok: false, error: "not_allowed" }, 403);
+      if (!signup.ok) return tryAgain();
+      if (!signupMayListen(await signup.json().catch(() => null))) return json({ ok: false, error: "not_allowed" }, 403);
     }
   }
 

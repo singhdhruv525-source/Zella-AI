@@ -96,12 +96,14 @@ function StepFooter({ onBack, next, onNext, hint, busy, error }) {
   return (
     <div className="tw:grid tw:w-full tw:gap-2">
       {error ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{error}</p> : null}
+      {/* on a phone the hint gets its own line above the buttons, so why Continue is off is always visible */}
+      {hint ? <p id="zv-step-hint" className="tw:text-sm tw:text-muted-foreground tw:sm:hidden">{hint}</p> : null}
       <div className="tw:flex tw:w-full tw:items-center tw:justify-between tw:gap-2">
         {onBack ? <Button variant="outline" className={TAP} onClick={onBack}><Icon name="arrow_back" size="sm" />Back</Button> : <span />}
         <div className="tw:flex tw:items-center tw:gap-3">
-          {hint ? <span className="tw:hidden tw:text-sm tw:text-muted-foreground tw:sm:inline">{hint}</span> : null}
+          {hint ? <span aria-hidden="true" className="tw:hidden tw:text-sm tw:text-muted-foreground tw:sm:inline">{hint}</span> : null}
           {next ? (
-            <Button className={`tw:min-w-[140px] ${TAP}`} disabled={Boolean(hint) || busy} aria-busy={busy || undefined} onClick={onNext}>
+            <Button className={`tw:min-w-[140px] ${TAP}`} disabled={Boolean(hint) || busy} aria-busy={busy || undefined} aria-describedby={hint ? "zv-step-hint" : undefined} onClick={onNext}>
               {busy ? <Spinner /> : null}{next}{!busy ? <Icon name="arrow_forward" size="sm" /> : null}
             </Button>
           ) : null}
