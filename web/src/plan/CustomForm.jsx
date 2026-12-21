@@ -67,7 +67,7 @@ export function CustomForm({ businessName, form, setForm, interval, options, sta
   const id = useId();
   const ro = readOnly || (status.status === "waiting" && !editing) || (status.status === "approved" && !editing);
   const yearly = interval === "yearly";
-  const hints = customHints(options?.custom, interval, options?.currency);
+  const hints = customHints(options?.custom, interval);
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
   const bad = (k) => errors.includes(k);
   const f = (k, label, extra = {}) => <Field id={`${id}-${k}`} label={label} value={form[k]} onChange={set(k)} readOnly={ro} invalid={bad(k)} {...extra} />;

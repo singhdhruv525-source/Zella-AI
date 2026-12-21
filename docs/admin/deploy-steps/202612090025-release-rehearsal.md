@@ -48,6 +48,10 @@ can't be parsed reliably; the assembled order is the one the rehearsal reads.
   their md5, tables, columns, constraints, indexes, policies, triggers, grants, scheduled jobs; a file's declared keeps
   hide only its own rollback's items), and applies everything
   again. It names the file, the step and the error. `--keep-going` applies every file to list all failures.
+- `ZPG_COLLATION=icu:und` (21 Dec 2026) builds the base with ICU's root collation instead of the test server's `C`, so
+  text sorts as it does in production. Production refused `sql/zella_pricing_v12.sql` (`VERSION_MISMATCH`, nothing
+  changed) because its content md5 sorted rows by the database's collation; a rehearsal under `C` could not see that.
+  Run it both ways before a release. `sql/baseline/restore.sh` and `tests/lib/build_live.sh` take the same setting.
 - A line may say `skip: <reason>` (a file that needs data or an external precondition, or one `docs/SCHEMA_STATUS.md`
   marks "never apply"; the reason is printed. Three do: `zella_stripe_plan_guard`, superseded by
   `zella_plan_step_guard`; `zella_callback_customer_backfill`, skipped at the 7 Dec 2026 deploy under D-257 and never to

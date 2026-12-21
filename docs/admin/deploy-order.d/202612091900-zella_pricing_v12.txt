@@ -1,6 +1,0 @@
-# D-277 and D-313 (owner, 9 and 15 Dec 2026; deploy step "Price list v12 and the owner's spend cap"). The price list v12
-# needs only the applied zella_pricing_v11 and zella_pricing_versions. It moves which version is current; the pending
-# files that read the catalog (zella_plan_change_on_effect, zella_vapi_recording_30_days, zella_recording_per_plan) read
-# the current version when they run, so either order works with them. zella_ai_texting (two-way AI texting) reads its
-# ai_texting add-on rows and goes after it.
-sql: sql/zella_pricing_v12.sql

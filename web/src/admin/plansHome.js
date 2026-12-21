@@ -150,7 +150,8 @@ export function planCards(catalog, totals, ctx = {}) {
   const waiting = (ctx.approvals?.rows ?? []);
   return plans.map((p) => {
     const from = Boolean(p.priced_per_business);
-    const price = isAmount(p.monthly) ? amountText(p.monthly, { whole: true }) : "Not set";
+    // Custom has no price (D-318): each business's is agreed; the catalogue's stored figure is never shown
+    const price = from ? "Agreed per business" : isAmount(p.monthly) ? amountText(p.monthly, { whole: true }) : "Not set";
     const n = totals?.by_tier?.[p.tier];
     const countText = Number.isSafeInteger(n) ? `${count(n)} ${n === 1 ? "business" : "businesses"}` : "Count not shown";
     const flags = [];
@@ -159,9 +160,9 @@ export function planCards(catalog, totals, ctx = {}) {
     const name = p.name || tierLabel(p.tier);
     return {
       tier: p.tier, name, from, price, count: countText,
-      yearly: isAmount(p.yearly) ? `${amountText(p.yearly, { whole: true })} a year` : "",
-      setup: isAmount(p.setup_fee) ? amountText(p.setup_fee, { whole: true }) : "",
-      flags, aria: `${name}, ${from ? "from " : ""}${price} a month, ${countText}`,
+      yearly: !from && isAmount(p.yearly) ? `${amountText(p.yearly, { whole: true })} a year` : "",
+      setup: !from && isAmount(p.setup_fee) ? amountText(p.setup_fee, { whole: true }) : "",
+      flags, aria: from ? `${name}, price agreed per business, ${countText}` : `${name}, ${price} a month, ${countText}`,
     };
   });
 }

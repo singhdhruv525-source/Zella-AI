@@ -3,6 +3,7 @@ import { acceptInvitations as acceptAllInvitations } from "../BusinessAuth";
 import { finishMfaEnrollment, mfaStatus, startMfaEnrollment, verifyMfaCode } from "../mfa";
 import { rpcError } from "./steps";
 import { readWebCrm } from "../lib/webCrm";
+import { autopayConsentText, consentHash } from "../../supabase/functions/_shared/paymentConsent.js";
 
 // The owner onboarding journey's server calls, one function per call, exactly as docs/OWNER_ONBOARDING_CONTRACT.md
 // (version 3) names them. The screens only ever talk to this module.
@@ -90,7 +91,9 @@ export const realApi = {
   checkoutReturn: (businessId) => billing("checkout_return", { business_id: businessId }),
   // Auto pay (owner, 27 Nov 2026): the owner's choice, sent once the server confirmed the first payment
   autopayStatus: (businessId) => rpc("zella_owner_autopay_status", { p_business_id: businessId }),
-  autopaySet: async (businessId, on, key) => (await billing("autopay_set", { business_id: businessId, on, idempotency_key: key })).autopay,
+  // D-329: only with the consent pop up's words (autopayConsentText(on)), rebuilt and recorded by the server
+  autopaySet: async (businessId, on, key) => (await billing("autopay_set", { business_id: businessId, on, idempotency_key: key, consent: true,
+    consent_hash: await consentHash(autopayConsentText(on)) })).autopay,
 };
 
 async function billing(action, payload) {

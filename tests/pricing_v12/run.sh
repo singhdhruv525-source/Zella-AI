@@ -19,6 +19,9 @@
 #   - the migration refuses while a draft exists or when the current version isn't v11 (VERSION_MISMATCH);
 #   - on a database with v11 only (production's state just before sql/zella_pricing_versions.sql, built with
 #     tests/lib/build_live.sh --until), it applies and rolls back exactly too.
+# ZPG_COLLATION=icu:und (optional, sql/baseline/restore.sh) builds both copies with ICU's root collation, as production
+# sorts text: the file's content md5s must not depend on the database's collation (production refused the file with
+# VERSION_MISMATCH on 21 Dec 2026 when its rows sorted differently there). Each run checks and prints the collation.
 # BASE=<database> (optional) copies an existing database (for example one built to production's state with the pending
 # files before this one) instead of building one; the copy is this run's own and is dropped at the end.
 set -uo pipefail
@@ -43,6 +46,11 @@ fi
 # the v11-only copy: production just before sql/zella_pricing_versions.sql (v11 published, no lifecycle columns)
 "$REPO/tests/lib/build_live.sh" "$DB2" --until zella_pricing_versions > /dev/null || { echo "FAIL build $DB2 (until zella_pricing_versions)"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+# both copies have the collation asked for (ZPG_COLLATION, default C): a run never claims ICU it didn't have
+for d in "$DB" "$DB2"; do
+  coll=$("${P[@]}" -d "$d" -c "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()")
+  [ "$coll" = "${ZPG_COLLATION:-C}" ] && ok "$d has the collation ${ZPG_COLLATION:-C}" || bad "$d has the collation '$coll', not ${ZPG_COLLATION:-C}"
+done
 q() { "${P[@]}" -d "${QDB:-$DB}" -c "$1"; }
 apply() { "${P[@]}" -d "${QDB:-$DB}" -f "$F" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "${QDB:-$DB}" -q 2>&1; }
