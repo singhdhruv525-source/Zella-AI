@@ -1774,7 +1774,7 @@ texts are drafts awaiting counsel: the switch stays off until they are approved.
 - Reads the live price list (v11/v12) and each plan's limits from the server, like the Renew plan page.
 - Monthly or yearly, add-ons with "Included in Apex" labels (D-323), packs not sold here.
 - Enterprise and Custom show no price, only "Contact Zella Voice" (D-318).
-- Core and Nova: a note that the web CRM is part of Apex (REQ-MOB-01a, D-77).
+- Core: a note that it runs in the Zella Voice app and the web CRM comes with Nova and Apex (REQ-MOB-01a, D-278).
 
 **7. Review.** Summary cards with Edit, each confirmed with a hash (the `owner_onboarding_sections` pattern).
 Total today = plan + setup fee + add-ons, from the server.
