@@ -7,6 +7,7 @@ import PaymentStopPreview from "./PaymentStopPreview.jsx";
 //   /dev/mockups/overview-kit    Overview built from the owner's shadcn UI Kit CRM dashboard
 //   /dev/mockups/businesses      Businesses: every business, with filters
 //   /dev/mockups/settings        Settings: category tabs with the category's pages in a dropdown (decision 2)
+//   /dev/mockups/set-platform|rules|data|legal|system|account  Settings in the UI Kit, six tabs (mock up)
 //   /dev/mockups/create-team     Create a business, step 6: the team, in the industry's own word
 //   /dev/mockups/create-automations  Create a business, the Automations step
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
@@ -39,6 +40,7 @@ import { KitTextInbox } from "./KitTextInbox.jsx";
 import { CrmFrame } from "./CrmFrame.jsx";
 import { builtBusinessPage } from "./BuiltBusinessPage.jsx";
 import { KitTeamStep } from "./KitTeamStep.jsx";
+import { KitSettingsAccount, KitSettingsData, KitSettingsLegal, KitSettingsPlatform, KitSettingsRules, KitSettingsSystem } from "./KitSettings.jsx";
 import SecurityAbuse from "../SecurityAbuse.jsx";
 import AuditLogs from "../AuditLogs.jsx";
 import { KitAuditEmpty, KitAuditEntry, KitAuditError, KitAuditList, KitSecCoverage, KitSecIncident, KitSecIncidents, KitSecNotSetUp, KitSecOverview, KitSecReadOnly, KitSecRules } from "./KitSecurityAudit.jsx";
@@ -49,6 +51,9 @@ import { KitHoursStep } from "./KitHoursStep.jsx";
 import { KitSupportList, KitSupportTicket, KitSupportAccess, KitSupportNew } from "./KitSupport.jsx";
 import { SupportBuilt } from "./SupportBuilt.jsx";
 import PlansOffersPage from "../admin/plansKit/PlansOffersPage.jsx";
+import SettingsPage from "../SettingsPage.jsx";
+import UsersAccess from "../UsersAccess.jsx";
+import OwnerOverview from "../OwnerOverview.jsx";
 import { KitPlansOverview, KitPlansBusinesses, KitPlansPrice, KitPlansApprovals, KitOffers, KitOfferNew, KitOffersAutomation, KitOffersReports } from "./KitPlansOffers.jsx";
 import { KitOpsHealth, KitOpsGoLive, KitOpsAutomations, KitOpsIntegrations } from "./KitOperations.jsx";
 import OperationsPage from "../admin/opsKit/OperationsPage.jsx";
@@ -379,6 +384,11 @@ const SecurityBuilt = () => <SecurityAbuse permissions={builtPerms()} onOpenBusi
 const AuditBuilt = () => <AuditLogs onOpenBusiness={() => {}} />;
 
 const PAGES = {
+  // the built admin Settings (owner, 20 Dec 2026), each section with the server's answers faked for screenshots
+  ...Object.fromEntries(["platform", "rules", "data", "legal", "system", "account"].map((k) => [`set-built-${k}`,
+    { crumbs: ["Platform", "Settings"], body: () => <SettingsPage section={k === "platform" ? undefined : k} onSignOut={() => {}} />, nav: menuToday, current: "Settings", footer: <StatusFooter /> }])),
+  "users-built": { crumbs: ["Platform", "Users & access"], body: () => <UsersAccess me={{ platform_owner: true, role: "zella_owner", permissions: ["roles.manage", "security.view"] }} />, nav: menuToday, current: "Users & access", footer: <StatusFooter /> },
+  "overview-built": { crumbs: ["Platform", "Overview"], body: () => <OwnerOverview onOpenBusiness={() => {}} onNavigate={() => {}} showNumbers />, nav: menuToday, current: "Overview", footer: <StatusFooter /> },
   "support-list": { crumbs: ["Platform", "Support"], body: KitSupportList, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "support-ticket": { crumbs: ["Platform", "Support"], body: KitSupportTicket, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "support-access": { crumbs: ["Platform", "Support"], body: KitSupportAccess, nav: menuToday, current: "Support", footer: <StatusFooter /> },
@@ -393,6 +403,9 @@ const PAGES = {
   "offers-new": { crumbs: ["Platform", "Plans and offers", "New offer"], body: KitOfferNew, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "offers-automation": { crumbs: ["Platform", "Plans and offers", "Automation"], body: KitOffersAutomation, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
   "offers-reports": { crumbs: ["Platform", "Plans and offers", "Reports"], body: KitOffersReports, nav: menuToday, current: "Plans and offers", footer: <StatusFooter /> },
+  // Settings in the UI Kit (owner, 20 Dec 2026): six tabs, mock up only
+  ...Object.fromEntries([["platform", KitSettingsPlatform], ["rules", KitSettingsRules], ["data", KitSettingsData], ["legal", KitSettingsLegal], ["system", KitSettingsSystem], ["account", KitSettingsAccount]]
+    .map(([k, body]) => [`set-${k}`, { crumbs: ["Platform", "Settings"], body, nav: menuToday, current: "Settings", footer: <StatusFooter /> }])),
   "ops-health": { crumbs: ["Platform", "Operations"], body: KitOpsHealth, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   "ops-golive": { crumbs: ["Platform", "Operations"], body: KitOpsGoLive, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   "ops-automations": { crumbs: ["Platform", "Operations"], body: KitOpsAutomations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },

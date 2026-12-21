@@ -14,6 +14,7 @@ import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
 import IndustriesPage from "./admin/industries/IndustriesPage";
 import UsersAccess from "./UsersAccess";
+import Onboarding from "./settings/panels/Onboarding";
 import SupportTickets from "./SupportTickets";
 import PlansOffersPage from "./admin/plansKit/PlansOffersPage.jsx";
 import OperationsPage from "./admin/opsKit/OperationsPage.jsx";
@@ -375,9 +376,11 @@ export default function OwnerDashboard({ onSignOut }) {
   const countOf = (key) => (key === "Support" ? signalCount(signals.tickets) : key === "Platform operations" ? signalCount(signals.alerts) : { count: 0, state: "ok" });
   const countFor = (key) => countOf(key).count;
   const nounFor = (key) => (key === "Support" ? "open" : countFor(key) === 1 ? "open alert" : "open alerts");
+  // Business onboarding, below the Businesses list on a phone and on a computer alike (it moved there from Settings)
+  const onboardingAfter = <div className="tw:mt-6"><Onboarding me={me} openSetup={(id) => setWizard({ businessId: id })} openBusiness={(id) => navigate(`/businesses/${id}`)} /></div>;
   const tabView = (label) => (
     label === "Overview" ? (
-      <OwnerOverview
+      <OwnerOverview showNumbers={can("analytics.view")}
         onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
         onOpenBusiness={setDetailId}
         onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
@@ -395,6 +398,7 @@ export default function OwnerDashboard({ onSignOut }) {
         onCreate={() => setWizard({ businessId: null })}
         onOpen={(id) => setBizSheet(id)}
         onSetup={(id) => setWizard({ businessId: id })}
+        after={onboardingAfter}
       />
     ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
       : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
@@ -448,9 +452,9 @@ export default function OwnerDashboard({ onSignOut }) {
           </button>}
           <PanelAccount name={email || "Platform admin"} detail={adminRoleLabel(me)} initials={(email || "A").slice(0, 1).toUpperCase()}
             rows={[
-              { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/me"); } },
-              { label: "Password and security", icon: "lock", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/security"); } },
-              { label: "Appearance and theme", icon: "palette", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/appearance"); } },
+              { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate("/settings/account"); } },
+              { label: "Password and security", icon: "lock", onClick: () => { setNavOpenAt(null); navigate("/settings/account"); } },
+              { label: "Appearance and theme", icon: "palette", onClick: () => { setNavOpenAt(null); navigate("/settings/account"); } },
               { label: "Sign out", icon: "logout", onClick: () => { setNavOpenAt(null); signOut(); } },
             ]} />
         </SidePanel>
@@ -519,7 +523,7 @@ export default function OwnerDashboard({ onSignOut }) {
             </div>}
             {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
             <button className="owner-icon-button" type="button" aria-label="Appearance and theme" title="Appearance and theme"
-              onClick={() => navigate("/settings/profile/appearance")}>
+              onClick={() => navigate("/settings/account")}>
               <Icon name="palette" />
             </button>
             <div className="owner-avatar" title={[email, adminRoleLabel(me)].filter(Boolean).join(", ") || "Platform admin"}>
@@ -604,7 +608,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onLocation={(id, action) => navigate(`/businesses/${detailId}/locations${id ? `/${id}${action ? `/${action}` : ""}` : ""}`)}
             />
           ) : activePage === "Overview" ? (
-            <OwnerOverview
+            <OwnerOverview showNumbers={can("analytics.view")}
               onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
               onOpenBusiness={setDetailId}
               onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
@@ -624,7 +628,7 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Modules & features" ? (
             <ModulesKit />
           ) : activePage === "Users & access" ? (
-            <UsersAccess />
+            <UsersAccess me={me} />
           ) : activePage === "Support" ? (
             <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} />
           ) : activePage === "Plans & subscriptions" || activePage === "Offers & promotions" ? (
@@ -649,6 +653,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onCreate={() => setWizard({ businessId: null })}
               onOpen={(id, tab) => navigate(tab && tab !== DEFAULT_TAB ? `/businesses/${id}/${tab}` : `/businesses/${id}`)}
               onSetup={(id) => setWizard({ businessId: id })}
+              after={onboardingAfter}
             />
           ) : (
             <section className="owner-page">

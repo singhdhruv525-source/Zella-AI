@@ -3624,8 +3624,9 @@ en dash, "–" (owner decision D-317, 20 Dec 2026: `EMPTY` and `orDash` in `web/
 or "None"; a value that failed to load says so in words with Try again, never the dash (`UX-1`), and sentences keep
 their own words ("Never checked", "No calls yet"); times, counts, lengths and phone numbers go through
 `web/src/lib/format.js`. A page adds only its own layout on top. The
-components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Not yet everywhere: many pages still write their own
-empty words ("Not set", "None", "Not recorded") in cells; they move to the shared helpers in their own changes, and
+components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Every admin page uses it
+(20 Dec 2026; `web/tests/adminEmptyValue.test.mjs` fails on a new hand typed empty word on an admin page, with the
+few real states, such as a zero discount, listed in it), and
 `SettingsKit.jsx`'s `when` and `money` keep "None" because they are also used inside sentences (its `Facts` keeps
 "None" too: the settings kit is shared with the business app, and the dash is for admin pages).
 
@@ -3656,8 +3657,10 @@ setup stepper, above content at the full width; it compacts after 48 px of scrol
 setup and Refresh into Manage when compact or on a phone, and uses the WAI-ARIA tabs keyboard (`tabKeyTarget`, always
 horizontal). Used by one business's page (`BusinessDetails.jsx`; `business/sections.js` keeps the groups and hints), the
 setup wizard (`CreateBusinessWizard.jsx`, steps from `wizard/groups.js` railGroups), the price list
-(`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`), the admin's Settings (`SettingsWorkspace` with
-`layout="tabs"`; the business CRM keeps its tree) and Industry configuration (an industry picker). `PillTabs` and
+(`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`) and Industry configuration (an industry picker). The
+admin's Settings no longer uses `SettingsWorkspace` (the business CRM keeps its tree): since 20 Dec 2026 it is the
+owner's UI Kit settings page, a side menu of six sections and settings cards (`web/src/settings/kit/`, owner), with no
+change to any read, write or server check. `PillTabs` and
 `PillNav` restyle the rows that were already tabs (AI and phone, Security and abuse, `adminOps.jsx` Tabs). Layout only:
 no read, write or server call moved. One read was added on the business page: the Billing tab's badge reads
 `zella_admin_business_billing` (the Billing tab's own read, `billing.view` only) and shows its standing word only for

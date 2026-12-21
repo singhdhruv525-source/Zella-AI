@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Icon } from "@/Icon";
 import { callOwnerFunction } from "../../wizard/api";
 import { navigate } from "../../router";
-import { friendlyError } from "../adminOps.jsx";
+import { EmptyValue, friendlyError } from "../adminOps.jsx";
 import { businessWord, modulesLosingUsers, switchesOff } from "../../industryModules";
 import { CATALOG } from "../../automationCatalog";
 import { emptyAutomations } from "../../industryAutomations";
@@ -39,7 +39,7 @@ const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 function Facts({ rows }) {
   return (
     <dl className="tw:m-0 tw:grid tw:grid-cols-[auto_minmax(0,1fr)] tw:gap-x-4 tw:gap-y-2 tw:text-sm">
-      {rows.map(([k, v]) => <div key={k} className="tw:contents"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:m-0 tw:min-w-0 tw:text-right">{v}</dd></div>)}
+      {rows.map(([k, v]) => <div key={k} className="tw:contents"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:m-0 tw:min-w-0 tw:text-right">{v === null || v === undefined || v === "" ? <EmptyValue /> : v}</dd></div>)}
     </dl>
   );
 }
