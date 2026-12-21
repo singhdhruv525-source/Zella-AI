@@ -60,12 +60,12 @@ declare f record;
     "public.zella_signup_open_states()": "fd515162289a5897f85adb0e14a5265c",
     "public.zella_signup_gate(text,integer)": "16891fbb5d9d5fd174196df31989fcac",
     "public.zella_signup_audit(public.signup_applications,text,jsonb)": "b88cca3cf52407a24a4cd988c8f4e366",
-    "public.zella_signup_flag(uuid)": "4ffb65f7c6de3e5dc42d7c3c27cae596",
+    "public.zella_signup_flag(uuid)": "9bbe0b0004cfe52a0a6b58ad6485a831",
     "public.zella_signup_live_guard()": "e0146efc737b29e225f9abaa14b43cc7",
     "public.zella_signup_email_exists(text,text)": "736527f4b4c8d6b316584342d785da0a",
     "public.zella_signup_start()": "5158a111368bf8dffe3ba638b5c599d8",
     "public.zella_signup_consent(text,text,text,boolean)": "7a86794922875e7e7a19d1962c47437d",
-    "public.zella_signup_business_save(jsonb,uuid)": "b3a82a826f84cc2a9886597143091eb4",
+    "public.zella_signup_business_save(jsonb,uuid)": "31d9ed79ffc4e8a7c4c955af8141fe8c",
     "public.zella_signup_teach_save(text,jsonb,boolean)": "3bf3d8a3c05be21d440c00110078afa6",
     "public.zella_signup_voice_save(text,text[])": "b25c580c1afda6547fc92e082ffcdc75",
     "public.zella_signup_plan_choose(text,text,text[])": "432a42c68ba0676d3e139c5fe61a63ac",
@@ -265,7 +265,7 @@ $$;
 
 -- duplicates: compares this application with every business that is not cancelled and every other open application,
 -- records what matched in risk_flags (for the reviewer only), and adds the match to the other application too. The
--- caller holds the locks on the normalised values.
+-- caller holds the locks on the normalised values, taken before its own row (zella_signup_business_save).
 create or replace function public.zella_signup_flag(p_app uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a public.signup_applications; v_matches jsonb; v_strong boolean; v_owner jsonb; v_staff jsonb; r record;
@@ -323,9 +323,7 @@ begin
              coalesce((select jsonb_agg(x) from jsonb_array_elements(coalesce(risk_flags -> 'matches', '[]'::jsonb)) x where x ->> 'id' <> a.id::text), '[]'::jsonb)
              || jsonb_build_array(jsonb_build_object('kind', 'application', 'id', a.id, 'business_id', a.business_id, 'live', false,
                   'matched', r.m, 'level', case when r.m = '["name"]'::jsonb then 'low' else 'medium' end)), true)
-     where id = r.id
-       -- an application in the middle of its own save holds its row: skip it, it checks itself again after this one commits
-       and id in (select o.id from public.signup_applications o where o.id = r.id for update skip locked);
+     where id = r.id;   -- an application busy in another step is waited for, never skipped (its steps take no value locks)
   end loop;
   return v_matches;
 end $$;
@@ -431,6 +429,20 @@ language plpgsql security definer set search_path = public as $$
 declare a public.signup_applications; v_industry uuid; v_state text; v_regulated boolean; v_res jsonb; v_biz uuid;
   v_fields jsonb; v_lock text;
 begin
+  -- duplicates: one lock per normalised value (never a global one), taken in a fixed order BEFORE this applicant's own
+  -- row is locked. Two applicants saving the same details are checked one after the other and both flagged, and an
+  -- applicant may then update the other's row without a deadlock. A website and an email domain share one key, so a
+  -- match across the two kinds is serialised too.
+  for v_lock in select distinct x from unnest(array[
+         'n:' || public.zella_signup_norm_name(p ->> 'name'),
+         'd:' || public.zella_signup_norm_domain(p ->> 'website'),
+         'p:' || public.zella_signup_norm_phone(p ->> 'phone'),
+         'a:' || public.zella_signup_norm_address(p ->> 'address_line_1', p ->> 'city', p ->> 'state', p ->> 'postal_code'),
+         'd:' || (select s.email_domain from public.signup_applications s
+                   where s.user_id = auth.uid() and s.status = any (public.zella_signup_open_states()) limit 1)]) x
+       where x is not null order by x loop
+    perform pg_advisory_xact_lock(hashtextextended('zella_signup_match:' || v_lock, 0));
+  end loop;
   a := public.zella_signup_gate('business', 2);
   if p_key is null then raise exception 'KEY_REQUIRED'; end if;
   if p is null or jsonb_typeof(p) <> 'object' or pg_column_size(p) > 8192 then raise exception 'TOO_LARGE'; end if;
@@ -476,12 +488,6 @@ begin
          review = case when review is not null then review || '{"stale": true}'::jsonb end,
          updated_at = now()
    where id = a.id returning * into a;
-  -- duplicates: a lock per normalised value (never a global one), in a fixed order, so two applicants saving the same
-  -- details at once are checked one after the other and both flagged
-  for v_lock in select x from unnest(array['n:' || a.norm_name, 'd:' || a.norm_domain, 'p:' || a.norm_phone, 'a:' || a.norm_address,
-                                         'e:' || a.email_domain]) x where x is not null order by x loop
-    perform pg_advisory_xact_lock(hashtextextended('zella_signup_match:' || v_lock, 0));
-  end loop;
   perform public.zella_signup_flag(a.id);
   perform public.zella_signup_audit(a, 'business', jsonb_build_object('business_id', v_biz));
   return jsonb_build_object('business_id', v_biz, 'status', a.status, 'existing', false);
@@ -639,12 +645,12 @@ declare f record;
     "public.zella_signup_open_states()": "fd515162289a5897f85adb0e14a5265c",
     "public.zella_signup_gate(text,integer)": "16891fbb5d9d5fd174196df31989fcac",
     "public.zella_signup_audit(public.signup_applications,text,jsonb)": "b88cca3cf52407a24a4cd988c8f4e366",
-    "public.zella_signup_flag(uuid)": "4ffb65f7c6de3e5dc42d7c3c27cae596",
+    "public.zella_signup_flag(uuid)": "9bbe0b0004cfe52a0a6b58ad6485a831",
     "public.zella_signup_live_guard()": "e0146efc737b29e225f9abaa14b43cc7",
     "public.zella_signup_email_exists(text,text)": "736527f4b4c8d6b316584342d785da0a",
     "public.zella_signup_start()": "5158a111368bf8dffe3ba638b5c599d8",
     "public.zella_signup_consent(text,text,text,boolean)": "7a86794922875e7e7a19d1962c47437d",
-    "public.zella_signup_business_save(jsonb,uuid)": "b3a82a826f84cc2a9886597143091eb4",
+    "public.zella_signup_business_save(jsonb,uuid)": "31d9ed79ffc4e8a7c4c955af8141fe8c",
     "public.zella_signup_teach_save(text,jsonb,boolean)": "3bf3d8a3c05be21d440c00110078afa6",
     "public.zella_signup_voice_save(text,text[])": "b25c580c1afda6547fc92e082ffcdc75",
     "public.zella_signup_plan_choose(text,text,text[])": "432a42c68ba0676d3e139c5fe61a63ac",
