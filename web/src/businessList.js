@@ -205,8 +205,9 @@ export function stageCell(b, resume = null) {
   const state = businessState(b);
   if (state.key === "cancelled" || state.key === "suspended") return { label: state.label, tone: state.tone, note: "" };
   const draft = state.key === "draft";
-  // an approved self signup is being set up by Zella Voice, not a draft waiting for the team (D-348)
-  if (draft && b.cameFrom === "self_signup") return { label: "Setting up", tone: "warning", note: "" };
+  // an approved self signup is being set up by Zella Voice, not a draft waiting for the team (D-348); a cancel already
+  // set still says when (CodeAnt on PR 935, 5006253054)
+  if (draft && b.cameFrom === "self_signup") return { label: "Setting up", tone: "warning", note: state.cancelling ? `Cancels ${formatDate(b.cancel_at)}` : "" };
   const label = draft ? "Draft" : stageLabel(b.onboarding_status);
   const tone = draft ? "warning" : state.tone;
   if (state.cancelling) return { label, tone: "warning", note: `Cancels ${formatDate(b.cancel_at)}` };

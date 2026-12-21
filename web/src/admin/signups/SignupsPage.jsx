@@ -140,7 +140,7 @@ function SignupsList({ onOpenBusiness }) {
                   <Table className="tw:text-base" aria-busy={loading}>
                     <TableHeader className="tw:[&_th]:h-11 tw:[&_th]:text-sm tw:[&_th]:font-medium tw:[&_th]:text-muted-foreground">
                       {approvedTab ? (
-                        <TableRow><TableHead className="tw:ps-5">Business</TableHead><TableHead>Industry and plan</TableHead><TableHead>Approved</TableHead><TableHead>Now in Businesses</TableHead></TableRow>
+                        <TableRow><TableHead className="tw:ps-5">Business</TableHead><TableHead>Industry and plan</TableHead><TableHead>Approved</TableHead><TableHead>Now in Businesses</TableHead><TableHead className="tw:w-14"><span className="tw:sr-only">Open</span></TableHead></TableRow>
                       ) : (
                         <TableRow><TableHead className="tw:ps-5">Business</TableHead><TableHead className="tw:hidden tw:md:table-cell">Industry and plan</TableHead><TableHead>Where they are</TableHead>
                           <TableHead className="tw:hidden tw:lg:table-cell">Card hold</TableHead><TableHead className="tw:hidden tw:lg:table-cell">Last active</TableHead><TableHead className="tw:hidden tw:xl:table-cell">Help chat</TableHead>
@@ -165,6 +165,10 @@ function SignupsList({ onOpenBusiness }) {
                                   {stage ? <StatusBadge tone={stage.tone}>{stage.label}</StatusBadge> : null}
                                   {onOpenBusiness && r.business_id ? <Button variant="outline" size="sm" className={TAP} onClick={() => onOpenBusiness(r.business_id)}>Open in Businesses<Icon name="arrow_forward" size="sm" /></Button> : null}
                                 </div>
+                              </TableCell>
+                              {/* the row opens the signup by click; this is the same for the keyboard (CodeAnt on PR 935, 5006112940) */}
+                              <TableCell className="tw:pe-3 tw:text-end" onClick={(e) => e.stopPropagation()}>
+                                <Button variant="ghost" size="icon" className={TAP} aria-label={`Open the signup of ${r.business_name || "this business"}`} onClick={() => open(r)}><Icon name="chevron_right" size="sm" /></Button>
                               </TableCell>
                             </TableRow>
                           );

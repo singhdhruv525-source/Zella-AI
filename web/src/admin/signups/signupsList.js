@@ -172,3 +172,11 @@ export function beforeSubmit(steps) {
   items.push("Press Submit");
   return items;
 }
+
+// CodeAnt on PR 935 (5006111172): a Refresh that failed while the signup is already on screen. The page keeps the last
+// answer, so it says so (with Try again) rather than let it look current. Nothing on screen yet: the page's own error
+// view says it, so null here.
+export function staleProblem({ draft, draftError, review, reviewError }) {
+  const failed = (draft && draftError) || (review && reviewError);
+  return failed ? "We couldn't refresh this signup. What you see may be out of date." : null;
+}

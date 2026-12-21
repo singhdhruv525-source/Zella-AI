@@ -26,7 +26,7 @@ import { usTime } from "../../signup/signupModel";
 import { ChatThread } from "../supportChat/LiveChat.jsx";
 import { changedElsewhere, chatChip, draftChips, draftRefusal } from "./drafts.js";
 import { codeOf, holdLine, money, planWords, signupRefusal } from "./signups.js";
-import { SIGNUP_TABS, beforeSubmit, bucketOf, holdWords, signupHeader, signupPath, signupTabOf, stepsForTab, whereWords } from "./signupsList.js";
+import { SIGNUP_TABS, beforeSubmit, bucketOf, holdWords, signupHeader, signupPath, signupTabOf, staleProblem, stepsForTab, whereWords } from "./signupsList.js";
 import { draftContact, getDraft, removeDraft, saveDraftStep, sendFinishLink } from "./draftsApi.js";
 import { getSignup } from "./signupsApi.js";
 import { DecisionButtons, DecisionPanels, ReviewMain, ReviewSide, useDecision } from "./SignupReview.jsx";
@@ -163,6 +163,8 @@ export function SignupPage({ id, tab, onOpenBusiness, onCrumb }) {
     );
   }
 
+  // a Refresh that failed while this signup is on screen (CodeAnt on PR 935, 5006111172)
+  const stale = staleProblem({ draft, draftError, review, reviewError });
   // the row: the draft's (with its bucket), else the review's
   const row = draft?.row ?? { ...(review?.row ?? {}), bucket: bucketOf(review?.row?.status) };
   const head = signupHeader(row, zone);
@@ -274,6 +276,10 @@ export function SignupPage({ id, tab, onOpenBusiness, onCrumb }) {
     <section className="zv tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-4">
       <BusinessHeader name={head.name} view={head} icon="storefront" onBack={back} backLabel="Signups" ariaLabel="Signup sections"
         menu={menu} busy={busy || d.busy} tabs={tabs} current={current} onSelect={select} actions={actions} />
+      {stale ? (
+        <Alert variant="destructive" role="alert"><Icon name="error" size="sm" /><AlertTitle>Not up to date</AlertTitle>
+          <AlertDescription>{stale} <Button variant="outline" size="sm" className={`${TAP} tw:mt-2`} onClick={load}>Try again</Button></AlertDescription></Alert>
+      ) : null}
       {d.notice ? (
         <Alert role="status"><Icon name="info" size="sm" /><AlertTitle>{d.notice}</AlertTitle>
           {approved ? <AlertDescription><Button variant="outline" size="sm" className={`${TAP} tw:mt-2`} onClick={() => navigate(`/businesses?approved=${row.business_id}`)}>Open in All businesses</Button></AlertDescription> : null}
