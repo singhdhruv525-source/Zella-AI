@@ -1,5 +1,0 @@
-# Cartesia voices only (owner, 21 Dec 2026, D-335): Katie is the platform default voice, only the six Cartesia voices are
-# approved, and the server refuses anything else (CARTESIA_ONLY). A production setting change: it needs the owner's
-# approval of this exact change at deploy. Needs only applied files (zella_cartesia_voices, zella_business_voice).
-# Deploy voice-sample and owner-provision-business with it (ElevenLabs paths removed; preview lines and Write your own).
-sql: sql/zella_cartesia_only_voices.sql

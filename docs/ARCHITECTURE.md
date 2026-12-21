@@ -1824,8 +1824,47 @@ Total today = plan + setup fee + add-ons, from the server. An edit after the rev
 marks the review stale, and payment needs a fresh review.
 
 **9. Payment ("Pay and start setup").**
-- `billing-api checkout_start` in a new `self_signup` mode: subscription + setup fee, **no trial**, automatic payment
-  on by default, the D-329 consent words shown and hashed.
+- **Built, not applied** (`sql/zella_signup_checkout.sql`, billing-api `signup_checkout_start` and
+  `signup_checkout_return`, `web/src/signup/SignupPay.jsx`; 21 Dec 2026). The Stripe path, chosen from Stripe's own
+  documentation (read through the Stripe connector): a Checkout Session in subscription mode with the setup fee as a one
+  time line and each chosen add-on as a recurring line, shown in our page (`ui_mode` custom, what our pinned API version
+  2025-09-30.clover calls the mode newer versions name elements). It is the path the onboarding Pay step already uses,
+  and Stripe documents the Payment Element and the Express Checkout Element on one Checkout Session, so the whole applied
+  billing chain is reused (the outbox, the after-send hooks, `checkout.session.completed`, the first invoice's binding).
+- The page shows the total first, on arrival: `zella_signup_checkout_preview()` (read only, the caller's own reviewed
+  application, the same quote; nothing is made and Stripe isn't asked).
+- Stripe's form then opens on arrival too (owner, 21 Dec 2026): billing-api `signup_checkout_start` sends an idempotency
+  key and the total shown (a check, never a price); billing-api names no business. The database
+  (`zella_signup_checkout_start`) refuses `PRICE_CHANGED` when its price differs from the total shown, and otherwise
+  finds the caller's own REVIEWED application (not a stale review), prices it (`zella_signup_checkout_quote`: the plan
+  at the application's pinned price list version, the setup fee, each add-on at its price for that plan, times 12 for
+  yearly; a free add-on is no line), and makes the plan's `business_plans` row from the price list, one
+  `billing_checkouts` row per priced choice (mode pay, never trial, automatic payment on; a reload or a second tab with
+  the same choice gets the same checkout), the add-on lines and the link (`signup_checkouts`, with the refund promise,
+  D-323). No agreement is recorded yet. A new choice while a session is open expires it at Stripe first.
+- **When the agreement is recorded:** when the applicant presses Pay, or a wallet's button, and before Stripe's confirm,
+  the page calls billing-api `signup_checkout_agree` (`zella_signup_checkout_agree`): the D-329 words' sha256 checked
+  (in billing-api and the database), the price checked again (the total shown, the server's price now and the open
+  checkout's own quote must agree, else `PRICE_CHANGED` with the new quote: the page shows the new total in words,
+  unticks "I agree" and opens a new form for the new price), then the consent record for this checkout (the words, the
+  amount today, the renewal, the add-ons). A refusal stops the payment before anything reaches Stripe. A wallet's sheet
+  opens only once "I agree" is ticked.
+- **Never paid without it:** when Stripe's first invoice marks a sign-up checkout paid and no agreement is recorded for
+  that checkout, the database holds it (`signup_checkouts.held_at`, reason `no_agreement`): the application stays
+  reviewed, never moves to paid or the checklist, the payment shows "needs review" to the applicant ("Please don't pay
+  again"), a second checkout is refused (`PAYMENT_HELD`), and Zella Voice's owners get an urgent platform alert
+  (`signup_payment_review`) to review it (refund or record it by hand).
+- The page (owner, 21 Dec 2026, laid out like the UI Kit's checkout): "Back to review" above the title; a wide screen
+  has two columns (up to about 1100px, 24px gap). On the left one "Payment" card: the card picture on the left (300px)
+  and on its right Apple Pay and Google Pay, "or pay by card", Name on card and Stripe's card fields; a line; then
+  Automatic payment (its switch, the approved words and "I agree"); the refund promise as one small line. On the right
+  a sticky order summary: the lines, the total today, the renewal, "Plus applicable sales tax", Pay (disabled until "I
+  agree" is ticked and Stripe's form is complete, with a hint saying which) and "Paid securely with Stripe". A phone:
+  the total folded at the top, the card picture, the wallets, the card fields, automatic payment with "I agree", and
+  Pay in a bar at the bottom. "I agree" is never above the payment methods.
+- "Name on card" shows only on the card picture: Stripe's confirm for a Checkout Session takes a name with a full
+  billing address, and the Payment Element already collects the country and ZIP, so sending the name alone isn't a
+  documented path (to recheck in test mode with Stripe's billing address options).
 - Stripe's own Payment Element (card first, then US bank account) styled with the Zella Voice tokens through Stripe's
   Appearance API, with Stripe's Express Checkout buttons (Apple Pay, Google Pay) above it and "or pay by card"
   (owner, 21 Dec 2026, D-333; built with Stripe's documentation through the Stripe connector).
@@ -1833,8 +1872,11 @@ marks the review stale, and payment needs a fresh review.
   the name on the card and dots: the number and expiry stay inside Stripe's form and never reach Zella Voice. The last
   4 digits appear after payment, from the server.
 - The identity lock before checkout is removed for this mode (D-321 puts ID after payment).
-- Paid only when Stripe's webhook confirms (`checkout_return` / payment handler). A failed card shows "You weren't
-  charged" with the bank's reason in words and Try again.
+- Paid only from Stripe's verified first invoice: `zella_stripe_grant_subscription_create` (now also accepting this
+  checkout's add-on lines, `plan_addon_price`) marks the checkout paid, and a trigger then moves the application to
+  `paid`; `checkout.session.completed` alone is not paid. The page asks billing-api `signup_checkout_return` (which
+  applies waiting events) and shows "Paid. Thank you." only when the server says paid. A failed card shows "You
+  weren't charged" with the bank's reason in words and Try again; an unknown result says "Please don't pay again".
 - Gated by `payments_live` (on) and the new `self_signup_live`.
 
 **10. Checklist ("Almost there")** (after payment, any order, each saved):
@@ -2015,7 +2057,11 @@ writes an audit row (`signup.<step>`).
 | `zella_signup_plan_choose(tier, interval, addons)` | applicant | Against the current price list; Custom refused. **Built** |
 | `zella_signup_review_confirm(section_hashes)` | applicant | The hashes must be the current ones (`REVIEW_CHANGED`). **Built** |
 | `zella_signup_status()` | applicant | Where they are, what's saved, the next step and the hashes; one indexed read, no writes, never the flags. **Built** |
-| `billing-api checkout_start` (mode `self_signup`) | applicant | Stripe subscription + setup fee, no trial, consent hash |
+| `zella_signup_checkout_preview()` | applicant | Read only: the caller's own reviewed application's quote (plan, setup fee, add-ons, total), or what was paid; no checkout, no Stripe. **Built** |
+| `zella_signup_checkout_start(key, expected_total)` via billing-api `signup_checkout_start` | applicant | On arrival, no agreement yet. `PRICE_CHANGED` when the total shown differs; the caller's own reviewed application; server price (plan + setup fee + add-ons, pinned price list); never a trial; automatic payment on; the refund promise kept; one checkout per priced choice (reused on reload); `PAYMENT_HELD` after a held payment. **Built** (`sql/zella_signup_checkout.sql`) |
+| `zella_signup_checkout_agree(consent_hash, expected_total)` via billing-api `signup_checkout_agree` | applicant | At Pay, before Stripe's confirm: the D-329 words' sha256, the price again (`PRICE_CHANGED`), then the consent record for the open checkout. A checkout paid without it is held (needs review, owners alerted), never paid. **Built** |
+| `zella_signup_checkout_continue(checkout, livemode)` | server | The next Stripe command from the outbox (customer, product, plan price, setup fee, each add-on's recurring price, the session), `local_kind` signup_checkout. **Built** |
+| `zella_signup_checkout_status()` via billing-api `signup_checkout_return` | applicant | Their payment: not started, open, processing or paid (paid only from the first invoice's binding). **Built** |
 | `zella_signup_number_reserve(area_code)` | applicant, after paid | Reserves a number, buys nothing |
 | `zella_signup_test_call_request()` | applicant, after paid | One 2-minute test, capped |
 | `zella_signup_submit()` | applicant | Checks the checklist, moves to `submitted`, notifies admins |
@@ -2053,16 +2099,19 @@ sequenceDiagram
   participant B as billing-api
   participant D as Database
   participant S as Stripe
-  O->>W: Pay (ticks consent words)
-  W->>B: checkout_start mode self_signup, consent hash, key
-  B->>D: check state reviewed, price, consent
-  B->>S: subscription + setup fee, no trial
-  S-->>W: card form
-  O->>S: card details (never reach Zella Voice)
-  S-->>B: webhook payment succeeded
-  B->>D: state paid, consent recorded
-  W->>B: checkout_return
-  B-->>W: paid, show checklist
+  W->>D: zella_signup_checkout_preview: the total on arrival (read only)
+  W->>B: signup_checkout_start (key, the total shown), on arrival
+  B->>D: zella_signup_checkout_start: own reviewed application, server price (PRICE_CHANGED if it moved), no agreement yet
+  B->>S: customer, product, prices, add-on prices, Checkout Session (subscription, setup fee, no trial)
+  B-->>W: client secret (after checking the session is ours and the amount is ours)
+  O->>W: card or wallet in Stripe's own frames (never reach Zella Voice), ticks I agree, presses Pay
+  W->>B: signup_checkout_agree (sha256 of the words, the total shown)
+  B->>D: zella_signup_checkout_agree: words, price again (PRICE_CHANGED), consent recorded for this checkout
+  W->>S: confirm (only after the agreement is recorded)
+  S-->>B: webhooks: session completed, then invoice paid
+  B->>D: first invoice bound, checkout paid, application paid (held for review if no agreement was recorded)
+  W->>B: signup_checkout_return
+  B-->>W: paid, show the checklist
 ```
 
 **Submit, review and approve**
@@ -5920,7 +5969,7 @@ stable error codes (§38).
 | Engine (*server*) | `event_ingest`, `work_claim(queue, limit)`, `work_prepare`, `work_complete`, `work_fail`, `work_unknown`, `work_reconcile`, `contact_policy_check`, `dispatch_due` |
 | Messaging (*server*) | `message_inbound`, `message_status`, `ai_reply_prepare`, `ai_reply_commit` |
 | Owner onboarding | `zella_owner_onboarding_list`, `_get`, `_complete_step`, `_section`, `_plan_accept`, `_identity_status`, `_payment_status`, `_finish_later`, `_resume` (active owner of that business; `aal2` from step 3); *platform admin*: `zella_admin_onboarding_overview`, `_progress`, `_change_done`; *server*: `zella_owner_identity_document_add`, `zella_identity_provider_event` |
-| Self sign-up (§10.21.5; part 1 built, not applied) | edge (built, not deployed): `signup-check` (`available`, `email_exists` after the bot check, `catalog`); built: `zella_signup_start`, `zella_signup_consent`, `zella_signup_business_save`, `zella_signup_teach_save`, `zella_signup_voice_save`, `zella_signup_plan_choose`, `zella_signup_review_confirm`, `zella_signup_status`; *server*: `zella_signup_email_exists`; proposed: `zella_signup_number_reserve`, `zella_signup_test_call_request`, `zella_signup_submit`; *platform admin*: `zella_admin_signup_list`, `zella_admin_signup_decide`; *server*: `zella_signup_on_declined`, `zella_signup_abandon_sweep`; edge: `billing-api` `checkout_start` mode `self_signup` |
+| Self sign-up (§10.21.5; part 1 built, not applied) | edge (built, not deployed): `signup-check` (`available`, `email_exists` after the bot check, `catalog`); built: `zella_signup_start`, `zella_signup_consent`, `zella_signup_business_save`, `zella_signup_teach_save`, `zella_signup_voice_save`, `zella_signup_plan_choose`, `zella_signup_review_confirm`, `zella_signup_status`; *server*: `zella_signup_email_exists`; proposed: `zella_signup_number_reserve`, `zella_signup_test_call_request`, `zella_signup_submit`; *platform admin*: `zella_admin_signup_list`, `zella_admin_signup_decide`; *server*: `zella_signup_on_declined`, `zella_signup_abandon_sweep`; built (part 3): `zella_signup_checkout_start`, `zella_signup_checkout_status`; *server*: `zella_signup_checkout_continue`, `zella_signup_checkout_quote`; edge (built, not deployed): `billing-api` `signup_checkout_start`, `signup_checkout_return` |
 | Platform admin | `admin_me`, `admin_business_list`, `admin_business_get`, `admin_business_create_*` (one per wizard step), `admin_business_set_status`, `admin_number_assign`, `admin_number_release`, `admin_queue_overview`, `admin_dead_letter_retry`, `admin_setting_set`, `admin_audit_list` |
 
 <!-- coderabbit-ai-generated:v1 -->

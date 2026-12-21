@@ -2,7 +2,7 @@
 // sits behind the self_signup_live switch (off): while it is off every page says "Signups open soon". Each page asks
 // the server where the person is (zella_signup_status) and opens the furthest step they may reach; every save goes
 // through the applicant functions in sql/zella_self_signup.sql, which check the caller and only move forward.
-// Payment (step 8) and the setup checklist come in later parts.
+// Payment (step 8) is SignupPay.jsx; the setup checklist comes in a later part.
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,6 +15,7 @@ import { SignupAccount } from "./SignupAccount";
 import { SignupConsent, SignupBusiness, SignupVoice } from "./SignupSteps";
 import { SignupTeach } from "./SignupTeach";
 import { SignupPlan, SignupReview } from "./SignupPlan";
+import { SignupPay } from "./SignupPay";
 import "../settings/settings.css";
 
 
@@ -118,10 +119,11 @@ export default function SignupApp() {
     case "voice": return <SignupVoice {...props} />;
     case "plan": return <SignupPlan {...props} />;
     case "review": return <SignupReview {...props} />;
+    case "pay": return <SignupPay {...props} />;
     default:
       return (
-        <SignupMessage icon="credit_card" title="Payment is the next step" action={<Button variant="outline" className={TAP} onClick={() => go("review")}>Back to review</Button>}>
-          Paying for your plan isn't open here yet. Your answers are saved, and you can come back to this page any time.
+        <SignupMessage icon="explore" title="This page isn't part of signup" action={<Button variant="outline" className={TAP} onClick={() => go("welcome")}>Go to the start</Button>}>
+          Your answers are saved, and you can carry on from the first step.
         </SignupMessage>
       );
   }
