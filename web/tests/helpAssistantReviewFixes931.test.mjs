@@ -46,3 +46,9 @@ test("on a phone the article list keeps Status and Open in view", () => {
   assert.equal(ha.articleSubline({ topic: "plans", audience: "everyone", updated_at: null }).includes("Plans"), true);
   assert.match(page, /articleSubline\(/);
 });
+
+test("unsaved article words are not lost: Back, the tabs and navigation ask first", () => {
+  assert.match(page, /addLeaveGuard\(\(\) => dirtyRef\.current\)/, "the editor registers its unsaved check");
+  assert.match(page, /role="tab"[^\n]*onClick=\{\(\) => \{ if \(!confirmLeave\(\)\) return;/, "a tab change asks first");
+  assert.match(page, /onBack=\{\(\) => \{ if \(!confirmLeave\(\)\) return;/, "Back asks first");
+});

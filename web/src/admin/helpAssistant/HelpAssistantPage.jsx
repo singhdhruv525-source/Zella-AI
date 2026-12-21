@@ -28,6 +28,7 @@ import { AUDIENCE_KEYS, CRITICAL, DEFAULT_PROTECTED, LOCKED, TABS, TEST_SOURCES,
   articleStateChip, audienceWords, canArchive, canPublish, canRestore, countChips, editorDirty, editorForm, editorHeading, errorWords, removeChip,
   settingsChanges, settingsErrors, settingsForm, firstInvalidField, PHONE_HIDDEN, articleSubline, slugFrom, testProblem, testResult, topicFilters, topicWords, versionBy, versionWords, whenWords } from "./helpAssistant.js";
 import * as api from "./helpAssistantApi.js";
+import { addLeaveGuard, confirmLeave } from "../../router";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 
@@ -159,6 +160,10 @@ function ArticleEditor({ id, onBack, onSaved, focusHeading = true }) {
       title: form.title.trim(), body: form.body.trim(), sourceNote: form.sourceNote }), "Draft saved. The assistant still uses the published words.");
   };
   const dirty = editorDirty(article, form);
+  // unsaved words are protected like other forms: Back, the page tabs and every navigation ask first (router.js)
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+  useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
   if (loadError) return <div className="tw:grid tw:gap-4"><Back onBack={onBack} /><Problem text={loadError} onRetry={load} /></div>;
   if (!isNew && !data) return <div className="tw:grid tw:gap-3" aria-busy="true" aria-label="Loading the article"><Back onBack={onBack} /><Skeleton className="tw:h-64" /></div>;
   const preview = form.body.trim();
@@ -460,7 +465,7 @@ export default function HelpAssistantPage({ initialTab = "knowledge", initialArt
         </div>
         <div role="tablist" aria-label="Help assistant" className="tw:flex tw:gap-1 tw:overflow-x-auto tw:border-b tw:border-border">
           {TABS.map(([key, text]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); if (key === "knowledge") setArticle(undefined); }}
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { if (!confirmLeave()) return; setTab(key); if (key === "knowledge") setArticle(undefined); }}
               className={`${TAP} tw:-mb-px tw:border-b-2 tw:px-3 tw:text-sm tw:font-medium ${tab === key ? "tw:border-primary" : "tw:border-transparent tw:text-muted-foreground"}`}>{text}</button>
           ))}
         </div>
@@ -468,7 +473,7 @@ export default function HelpAssistantPage({ initialTab = "knowledge", initialArt
       {tab === "knowledge" ? (
         article === undefined
           ? <KnowledgeList key={listKey} onOpen={(id) => { setOpened(true); setArticle(id); }} onNew={() => { setOpened(true); setArticle(null); }} />
-          : <ArticleEditor key={article ?? "new"} id={article} focusHeading={opened} onBack={() => { setArticle(undefined); setListKey((k) => k + 1); }}
+          : <ArticleEditor key={article ?? "new"} id={article} focusHeading={opened} onBack={() => { if (!confirmLeave()) return; setArticle(undefined); setListKey((k) => k + 1); }}
               onSaved={(id) => { if (article === null && id) setArticle(id); }} />
       ) : tab === "behavior" ? <Behavior /> : <TestTab />}
     </div>
