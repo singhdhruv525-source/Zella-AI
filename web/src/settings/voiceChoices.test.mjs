@@ -1,4 +1,4 @@
-// The voice picker's helpers (Settings > Voice and the admin create business wizard): grouped by provider, the
+// The voice picker's helpers (Settings > Voice and the admin create business wizard): Cartesia only (D-335), the
 // chosen language first, clear labels, and no dashes in the words people read.
 //   cd web && node --test src/settings/voiceChoices.test.mjs
 import { test } from "node:test";
@@ -14,14 +14,11 @@ const CHOICES = [
   { id: "Elliot", name: "Elliot", provider: "vapi" },
 ];
 
-test("grouped by provider: Cartesia, ElevenLabs, Vapi; empty groups left out", () => {
-  assert.deepEqual(groupChoices(CHOICES).map((g) => g.name), ["Cartesia", "ElevenLabs", "Vapi"]);
-  assert.deepEqual(groupChoices(CHOICES.filter((c) => c.provider === "11labs")).map((g) => g.name), ["ElevenLabs"]);
+test("Cartesia only (D-335): ElevenLabs, Vapi and entries without a provider are never offered", () => {
+  assert.deepEqual(groupChoices(CHOICES).map((g) => g.name), ["Cartesia"]);
+  assert.deepEqual(groupChoices(CHOICES.filter((c) => c.provider === "11labs")), []);
+  assert.deepEqual(groupChoices([{ id: "burt", name: "Burt" }]), []);
   assert.deepEqual(groupChoices([]), []);
-});
-
-test("an entry without a provider is ElevenLabs (the list before Cartesia)", () => {
-  assert.deepEqual(groupChoices([{ id: "burt", name: "Burt" }]).map((g) => g.provider), ["11labs"]);
 });
 
 test("voices in the chosen language come first in each group, in list order", () => {
@@ -36,22 +33,20 @@ test("voices in the chosen language come first in each group, in list order", ()
 test("labels say the voice, provider, language and gender", () => {
   assert.equal(voiceLabel(CHOICES[2]), "Katie, Cartesia, English, female");
   assert.equal(voiceLabel(CHOICES[3]), "Daniela, Cartesia, Spanish, female");
-  assert.equal(voiceLabel(CHOICES[0]), "Burt, ElevenLabs");
-  assert.equal(voiceLabel(CHOICES[5]), "Elliot, Vapi");
 });
 
-test("Cartesia voices are always used; ElevenLabs and Vapi only under their own provider", () => {
-  assert.equal(voiceUsable(CHOICES[2], "vapi"), true);
-  assert.equal(voiceUsable(CHOICES[0], "11labs"), true);
-  assert.equal(voiceUsable(CHOICES[0], "cartesia"), false);
-  assert.equal(voiceUsable(undefined, "vapi"), true);
-  assert.equal(unusedVoiceNote(CHOICES[2], "vapi"), null);
-  assert.match(unusedVoiceNote(CHOICES[0], "vapi"), /ElevenLabs voices are used only while ElevenLabs is Zella Voice's voice provider/);
+test("only Cartesia voices are used on calls; a saved voice from elsewhere says so in words", () => {
+  assert.equal(voiceUsable(CHOICES[2]), true);
+  assert.equal(voiceUsable(CHOICES[0]), false);
+  assert.equal(voiceUsable(CHOICES[5]), false);
+  assert.equal(voiceUsable(undefined), true);
+  assert.equal(unusedVoiceNote(CHOICES[2]), null);
+  assert.equal(unusedVoiceNote(CHOICES[0]), "Zella Voice uses Cartesia voices only. Calls use the Zella Voice default until you choose one.");
 });
 
 test("the review summary names the voice or the default", () => {
-  const data = { choices: CHOICES, default_voice_id: "burt" };
-  assert.equal(voiceSummary("", data), "Zella Voice default (Burt)");
+  const data = { choices: CHOICES, default_voice_id: CHOICES[2].id };
+  assert.equal(voiceSummary("", data), "Zella Voice default (Katie)");
   assert.equal(voiceSummary("", undefined), "Zella Voice default");
   assert.equal(voiceSummary(CHOICES[3].id, data), "Daniela, Cartesia, Spanish, female");
   assert.equal(voiceSummary("gone", data), "a voice no longer on the approved list");   // never a raw id
@@ -70,22 +65,22 @@ test("errors in words; no dashes anywhere people read", () => {
   assert.match(voiceError({ message: "Could not find the function" }), /latest Zella Voice update/);
   // a voice outside the business's languages (sql/zella_admin_languages.sql)
   assert.equal(voiceError({ message: "VOICE_LANGUAGE" }), "That voice doesn't match this business's languages. Choose another voice.");
-  const words = [...CHOICES.map(voiceLabel), unusedVoiceNote(CHOICES[0], "vapi"), voiceSummary("", {}), voiceError({ message: "NOT_ALLOWED" }), voiceError({ message: "VOICE_LANGUAGE" })];
+  const words = [...CHOICES.map(voiceLabel), unusedVoiceNote(CHOICES[0]), voiceSummary("", {}), voiceError({ message: "NOT_ALLOWED" }), voiceError({ message: "VOICE_LANGUAGE" })];
   for (const w of words) assert.doesNotMatch(w, /[-‐-―]/, w);
 });
 
-test("carousel: the default first, then Cartesia, ElevenLabs, Vapi, the business's languages first in each", () => {
+test("carousel: the default first, then the Cartesia voices, the business's languages first", () => {
   const ids = (items) => items.map((c) => c.name ?? "default");
-  assert.deepEqual(ids(carouselItems(CHOICES, ["es"])), ["default", "Daniela", "Pedro", "Katie", "Burt", "Marissa", "Elliot"]);
+  assert.deepEqual(ids(carouselItems(CHOICES, ["es"])), ["default", "Daniela", "Pedro", "Katie"]);
   assert.deepEqual(ids(carouselItems(CHOICES, ["en"], "cartesia")), ["default", "Katie", "Daniela", "Pedro"]);
-  assert.deepEqual(ids(carouselItems(CHOICES, [], "all")), ["default", "Katie", "Daniela", "Pedro", "Burt", "Marissa", "Elliot"]);
+  assert.deepEqual(ids(carouselItems(CHOICES, [], "all")), ["default", "Katie", "Daniela", "Pedro"]);
   assert.deepEqual(ids(carouselItems([], [])), ["default"]);
   assert.equal(carouselItems(CHOICES)[0].id, "");
 });
 
-test("filter chips: only providers that have voices, in order", () => {
-  assert.deepEqual(providersPresent(CHOICES).map((p) => p.name), ["Cartesia", "ElevenLabs", "Vapi"]);
-  assert.deepEqual(providersPresent(CHOICES.filter((c) => c.provider !== "cartesia")).map((p) => p.provider), ["11labs", "vapi"]);
+test("filter chips: Cartesia only, so the picker shows no provider filter", () => {
+  assert.deepEqual(providersPresent(CHOICES).map((p) => p.name), ["Cartesia"]);
+  assert.deepEqual(providersPresent(CHOICES.filter((c) => c.provider !== "cartesia")), []);
   assert.deepEqual(providersPresent([]), []);
 });
 
@@ -93,9 +88,9 @@ test("card words: traits, announcement, which voices have samples", () => {
   assert.equal(voiceTraits(CHOICES[2]), "English, Female");
   assert.equal(voiceTraits(CHOICES[0]), "");
   assert.equal(selectedAnnouncement(CHOICES[2]), "Katie, Cartesia, English, female, selected");
-  assert.equal(selectedAnnouncement(null, "Burt"), "Zella Voice default, Burt, selected");
-  assert.equal(canSample(CHOICES[2]), true); assert.equal(canSample(CHOICES[0]), false);   // Vapi's preset ElevenLabs name
-  assert.equal(canSample({ id: "cgSgspJ2msm6clMCkdW9", provider: "11labs" }), true);
+  assert.equal(selectedAnnouncement(null, "Katie"), "Zella Voice default, Katie, selected");
+  assert.equal(canSample(CHOICES[2]), true); assert.equal(canSample(CHOICES[0]), false);
+  assert.equal(canSample({ id: "cgSgspJ2msm6clMCkdW9", provider: "11labs" }), false);   // ElevenLabs: no samples (D-335)
   assert.equal(canSample(CHOICES[5]), false); assert.equal(canSample(null), false);
   for (const w of [voiceTraits(CHOICES[4]), selectedAnnouncement(CHOICES[3]), selectedAnnouncement(null)]) assert.doesNotMatch(w, /[-‐-―]/, w);
 });

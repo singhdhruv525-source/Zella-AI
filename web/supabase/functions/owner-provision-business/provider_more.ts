@@ -7,10 +7,9 @@
 // two Zella Voice owners only, as voice costs, AP10). Read only towards every service: GET requests, 10 s each (5 s for
 // a status page). Keys go only in the request to their own service and never into an answer or a log; an answer keeps
 // only the fields named below.
-//   provider_balances      {} -> { telnyx, elevenlabs, cartesia }
+//   provider_balances      {} -> { telnyx, cartesia }   (Cartesia only for voices, D-335)
 //       telnyx      owners: { available: true, balance, creditLimit, availableCredit, currency, low, words }
 //                   others: { available: true, ownersOnly: true, low, words }   (whether it is low, never the money)
-//       elevenlabs  { available: true, used, limit, percent, resetsAt, low, words }   (characters, not money)
 //       cartesia    { available: false, reason }   (no read only credits address is documented for API keys)
 //       a service that can't be read: { available: false, reason: "key not added" | "key rejected (401)" | "HTTP 500" | "no answer" }
 //   provider_last_seen     {} -> { stripe, telnyx, vapi, resend, meta, "google-ads", google, microsoft, n8n }
@@ -42,11 +41,9 @@ export const BALANCE_TIMEOUT_MS = 10_000;
 export const STATUS_TIMEOUT_MS = 5_000;
 // under this much available credit, Telnyx's balance is low (calls and texts stop when it runs out)
 export const LOW_TELNYX_DOLLARS = 20;
-// over this share of ElevenLabs' monthly characters used, it is low
-export const LOW_ELEVENLABS_PERCENT = 80;
 
 // Public status pages confirmed to be Statuspage pages (they answer /api/v2/status.json). Other services aren't listed
-// until their page is confirmed: Vapi, Stripe, Resend, Cartesia, ElevenLabs, n8n, Google, Microsoft, Meta and Shopify.
+// until their page is confirmed: Vapi, Stripe, Resend, Cartesia, n8n, Google, Microsoft, Meta and Shopify.
 export const STATUS_PAGES: { provider: string; url: string; page: string }[] = [
   { provider: "telnyx", url: "https://status.telnyx.com/api/v2/status.json", page: "https://status.telnyx.com" },
   { provider: "anthropic", url: "https://status.anthropic.com/api/v2/status.json", page: "https://status.anthropic.com" },
@@ -118,20 +115,8 @@ export function providerMoreHandlers(admin: SupabaseClient, fields: Json, userId
       return approver ? { available: true, balance, creditLimit, availableCredit, currency, low, words }
         : { available: true, ownersOnly: true, low, words };
     })();
-    const elevenlabs = await (async () => {
-      const key = env("ELEVENLABS_API_KEY");
-      if (!key) return { available: false, reason: "key not added" };
-      const r = await ask(`${base(env, "ELEVENLABS_API_BASE", "https://api.elevenlabs.io")}/v1/user/subscription`, { "xi-api-key": key }, BALANCE_TIMEOUT_MS);
-      if (r.status === null || r.status < 200 || r.status >= 300 || !r.body) return failed(r.status);
-      const used = num(r.body.character_count), limit = num(r.body.character_limit), reset = num(r.body.next_character_count_reset_unix);
-      if (used === null || limit === null || limit <= 0) return failed(null);
-      const percent = Math.round((used / limit) * 100);
-      const low = percent > LOW_ELEVENLABS_PERCENT;
-      return { available: true, used, limit, percent, resetsAt: reset === null ? null : new Date(reset * 1000).toISOString(), low,
-        words: low ? `Over ${LOW_ELEVENLABS_PERCENT}% of this month's characters used: voice samples and calls with its voices stop when they run out.` : "" };
-    })();
     const cartesia = { available: false, reason: "Cartesia doesn't document a read only address for credits left, so Zella Voice doesn't read it. Check it in Cartesia." };
-    return { telnyx, elevenlabs, cartesia, readAt: now().toISOString() };
+    return { telnyx, cartesia, readAt: now().toISOString() };
   };
 
   // the newest time in one table (one column), with optional filters; never a row's content

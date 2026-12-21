@@ -10,7 +10,12 @@ export async function loadVoice(businessId) {
   return data;
 }
 
-// A short sample of an approved voice (the voice-sample edge function): { ok, url } or { ok: false, state: "not_available" }
-export async function loadVoiceSample(voiceId) {
-  return supabase.functions.invoke("voice-sample", { body: { voice_id: voiceId } });
+// A short sample of an approved voice (the voice-sample edge function): { ok, url } or { ok: false, state: "not_available" }.
+// options: line (a preview line key, "answer" when left out, or "custom" with text) and businessId (its name is spoken)
+export async function loadVoiceSample(voiceId, options = {}) {
+  const body = { voice_id: voiceId };
+  if (options.line) body.line = options.line;
+  if (options.line === "custom") body.text = options.text ?? "";
+  if (options.businessId) body.business_id = options.businessId;
+  return supabase.functions.invoke("voice-sample", { body });
 }

@@ -57,29 +57,23 @@ Deno.test("every action has a permission, through the dispatcher's one lookup", 
   for (const a of Object.keys(PROVIDER_MORE_PERMISSIONS)) assertEquals(permissionFor(a), "businesses.view", a);
 });
 
-Deno.test("balances: Telnyx money for the owners only, ElevenLabs characters for everyone, Cartesia says why not; keys never leave", async () => {
+Deno.test("balances: Telnyx money for the owners only, Cartesia says why not, no ElevenLabs (D-335); keys never leave", async () => {
   const { f, asked } = net([
     ["https://api.telnyx.com/v2/balance", 200, { data: { balance: "12.50", credit_limit: "0.00", available_credit: "12.50", currency: "USD", record_type: "balance" } }],
-    ["https://api.elevenlabs.io/v1/user/subscription", 200, { character_count: 85000, character_limit: 100000, next_character_count_reset_unix: 1767225600, tier: "creator" }],
   ]);
   const env = envOf({ TELNYX_API_KEY: SECRET, ELEVENLABS_API_KEY: SECRET + "e", CARTESIA_API_KEY: SECRET + "c" });
   const owner = await h(db({ zella_platform_is_approver: true }).admin, {}, env, f).provider_balances() as any;
   assertEquals(owner.telnyx, { available: true, balance: 12.5, creditLimit: 0, availableCredit: 12.5, currency: "USD", low: true,
     words: `Under $${LOW_TELNYX_DOLLARS}: calls and texts stop if the balance runs out.` });
-  assertEquals(owner.elevenlabs.used, 85000);
-  assertEquals(owner.elevenlabs.limit, 100000);
-  assertEquals(owner.elevenlabs.percent, 85);
-  assertEquals(owner.elevenlabs.low, true);
-  assertEquals(owner.elevenlabs.resetsAt, "2026-01-01T00:00:00.000Z");
+  assertEquals(owner.elevenlabs, undefined);
   assertEquals(owner.cartesia.available, false);
   assert(String(owner.cartesia.reason).length > 0);
   assertEquals(asked[0].headers.Authorization, `Bearer ${SECRET}`);
-  assertEquals(asked[1].headers["xi-api-key"], SECRET + "e");
+  assert(!asked.some((a) => a.url.includes("elevenlabs")), "ElevenLabs is never asked");
   assert(!asked.some((a) => a.url.includes("cartesia")), "Cartesia is never asked");
   // anyone else: whether it is low, never the money
   const other = await h(db({ zella_platform_is_approver: false }).admin, {}, env, f).provider_balances() as any;
   assertEquals(other.telnyx, { available: true, ownersOnly: true, low: true, words: `Under $${LOW_TELNYX_DOLLARS}: calls and texts stop if the balance runs out.` });
-  assertEquals(other.elevenlabs.percent, 85);
   const text = JSON.stringify([owner, other]);
   assert(!text.includes(SECRET) && !text.includes("creator") && !text.includes("record_type"));
 });
@@ -87,11 +81,9 @@ Deno.test("balances: Telnyx money for the owners only, ElevenLabs characters for
 Deno.test("balances: no key, a refused key or no answer each say so, never a balance of 0", async () => {
   const none = await h(db({ zella_platform_is_approver: true }).admin, {}, envOf({}), net([]).f).provider_balances() as any;
   assertEquals(none.telnyx, { available: false, reason: "key not added" });
-  assertEquals(none.elevenlabs, { available: false, reason: "key not added" });
-  const { f } = net([["https://api.telnyx.com", 401, { errors: [{ detail: "bad" }] }], ["https://api.elevenlabs.io", "throw"]]);
+  const { f } = net([["https://api.telnyx.com", 401, { errors: [{ detail: "bad" }] }]]);
   const bad = await h(db({ zella_platform_is_approver: true }).admin, {}, envOf({ TELNYX_API_KEY: SECRET, ELEVENLABS_API_KEY: SECRET }), f).provider_balances() as any;
   assertEquals(bad.telnyx, { available: false, reason: "key rejected (401)" });
-  assertEquals(bad.elevenlabs, { available: false, reason: "no answer" });
 });
 
 Deno.test("last seen: the newest time from each service's own records, times only; missing and failed reads say so", async () => {

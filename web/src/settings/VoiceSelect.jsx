@@ -6,9 +6,9 @@ import { answerToAction, buttonFor, initialPlayback, playbackReducer } from "./v
 // The voice picker both Settings > Voice and the admin create business wizard use: a carousel of voice cards. The
 // centred card is the choice: swiping, the arrows, the dots or the arrow keys move it, and moving selects (onChange
 // gets { target: { value } }, like the select it replaced; "" is Zella Voice's default). Zella Voice's default comes
-// first, then Cartesia, ElevenLabs and Vapi, voices in the business's languages first. Cards grow, brighten and take
+// first, then the Cartesia voices (D-335), voices in the business's languages first. Cards grow, brighten and take
 // the accent glow as they reach the middle, following the scroll itself (transform and opacity only); with reduced
-// motion everything moves at once. A Cartesia or ElevenLabs card has a play button (the voice-sample function); it
+// motion everything moves at once. A Cartesia card has a play button (the voice-sample function); it
 // never selects, and one sample plays at a time across the page. Disabled: the chosen voice only, nothing moves.
 
 // One audio element for the page, so starting a sample anywhere stops the one playing

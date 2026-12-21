@@ -6,7 +6,8 @@
 //   keys      go_live_checklist's secrets: added or not added, never the value. A key the server didn't report (an older
 //             server, or the read failed) is Not known.
 //   health    zella_platform_health_summary, only while provider_checks_live is on: Telnyx, Vapi, Resend and Anthropic
-//             checked by n8n, Stripe, Cartesia and ElevenLabs by the server's provider_check (Check again).
+//             checked by n8n, Stripe and Cartesia by the server's provider_check (Check again). Zella Voice uses Cartesia only for
+//             voices (D-335), so ElevenLabs is no longer listed.
 //   switches  platform_settings_list: On or Off, as the database reads them (one never saved is Off); without that
 //             read, go_live_checklist's switches, and a switch neither has is Not known.
 //   cost      usage_summary's voice estimate per provider, for the two Zella Voice owners only (AP10).
@@ -46,9 +47,6 @@ export const PROVIDERS = [
       { title: "Switches", detail: "Each AI feature is turned on and off here.", path: "/ai-phone/switches" }] },
   { key: "cartesia", icon: "record_voice_over", name: "Cartesia", what: "Voices and voice samples",
     keys: [["CARTESIA_API_KEY", "Cartesia key"]], health: "cartesia", switches: ["voice_samples_live"],
-    controls: [{ title: "Switches", detail: "Voice samples are turned on and off here.", path: "/ai-phone/switches" }] },
-  { key: "elevenlabs", icon: "graphic_eq", name: "ElevenLabs", what: "Voices and voice samples",
-    keys: [["ELEVENLABS_API_KEY", "ElevenLabs key"]], health: "elevenlabs", switches: ["voice_samples_live"],
     controls: [{ title: "Switches", detail: "Voice samples are turned on and off here.", path: "/ai-phone/switches" }] },
   { key: "stripe", icon: "payments", name: "Stripe", what: "Plans, payments and refunds",
     keys: [["STRIPE_SECRET_KEY", "Stripe key"], ["STRIPE_WEBHOOK_SECRET", "Stripe webhook signature"]], health: "stripe", switches: [],
@@ -311,7 +309,7 @@ function alertOwner(title) {
   const hit = NAMES.find(([n]) => t === n || (t.startsWith(n) && /^[\s:,.]/.test(t.slice(n.length))));
   return hit ? hit[1] : null;
 }
-// The database names a service in an alert's title with initcap ("Telnyx is not responding", "Elevenlabs ..."), so a
+// The database names a service in an alert's title with initcap ("Telnyx is not responding", "Cartesia ..."), so a
 // title is matched on the service's name or its key, ignoring case. alerts_list gives 25 at most: more is said as partial.
 export function providerAlerts(key, data) {
   const p = PROVIDERS.find((x) => x.key === key);
@@ -325,7 +323,7 @@ export function providerAlerts(key, data) {
 // ---------- balances (provider_balances): money for the owners only, allowances for everyone ----------
 // [label, words, low]
 export function balanceFacts(key, data) {
-  if (!["telnyx", "elevenlabs", "cartesia"].includes(key)) return [];
+  if (!["telnyx", "cartesia"].includes(key)) return [];
   const label = key === "telnyx" ? "Balance" : "This month's allowance";
   const b = data?.[key];
   if (!b) return [[label, "Not available", false]];

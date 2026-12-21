@@ -45,7 +45,7 @@ function useProviderReads() {
   // money: Stripe's fees and the bills the two owners type in (both refused for anyone else)
   const costs = useRead(() => callOwnerFunction("provider_costs"), []);
   const bills = useRead(() => callOwnerFunction("provider_bills", { month: thisMonth() }), []);
-  // Check again: the server checks Stripe, Cartesia and ElevenLabs itself (provider_check), then everything is read again
+  // Check again: the server checks Stripe and Cartesia itself (provider_check), then everything is read again
   const [checking, setChecking] = useState(false);
   const [checkNote, setCheckNote] = useState("");
   const n8n = useRead(() => callOwnerFunction("n8n_status"), []);
@@ -65,7 +65,7 @@ function useProviderReads() {
     try {
       const out = await callOwnerFunction("provider_check");
       const n = Array.isArray(out?.results) ? out.results.length : 0;
-      setCheckNote(n ? "Stripe, Cartesia and ElevenLabs were checked just now. The others are checked by n8n every 3 hours." : "");
+      setCheckNote(n ? "Stripe and Cartesia were checked just now. The others are checked by n8n every 3 hours." : "");
     } catch (e) {
       setCheckNote(e?.message || "The services couldn't be checked just now. Nothing was changed.");
     } finally { setChecking(false); readAll(); }

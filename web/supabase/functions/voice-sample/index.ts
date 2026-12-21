@@ -1,25 +1,32 @@
-// Zella Voice - a short sample of an approved receptionist voice, for the voice picker (Settings > Voice and the admin
-// create business wizard).
-//   POST { voice_id }   a signed in member of a business, or an active Zella Voice admin
+// Zella Voice - a short sample of an approved receptionist voice, for the voice picker (Settings > Voice, the admin
+// create business wizard and the self sign-up voice step).
+//   POST { voice_id, line?, text?, business_id? }   a signed in member of a business, an active Zella Voice admin, or a
+//   person with a self sign-up application (zella_signup_status)
+//   line: one of the preview lines (logic.ts LINE_KEYS, "answer" when left out) or "custom" with text (at most 120
+//   characters, plain text, no links or phone numbers; 5 a day and 1 a minute per person; needs voice_samples_live).
+//   {business} in a line is the business's name: the member's business named by business_id, or the applicant's.
+// Zella Voice uses Cartesia only (owner, 21 Dec 2026, D-335).
 // Answers { ok: true, url, expires_in } (a signed link to an MP3 that lives 5 minutes), or { ok: false, state:
 // "not_available" } when there is no sample to give yet (a Vapi voice, a provider key or model not set, or a sample
 // not made yet while voice_samples_live is off): the picker
 // says so quietly on the card. A sample is made once per voice and line (logic.ts) and kept in the private
-// voice-samples bucket (sql/zella_voice_samples.sql); later presses only sign a link. The provider keys are the
-// function secrets CARTESIA_API_KEY and ELEVENLABS_API_KEY, never logged or returned.
+// voice-samples bucket (sql/zella_voice_samples.sql); later presses only sign a link. The key is the function secret
+// CARTESIA_API_KEY, never logged or returned. A custom line's text is never logged or stored, only its hash.
 // verify_jwt is off (config.toml), like the other functions that check the caller through the database.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { withCors } from "../_shared/cors.ts";
 import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { checkLimits, TOO_MANY_ATTEMPTS } from "../_shared/rate_limit.ts";
-import { hasNativeId, isSupported, looksLikeMp3, providerRequest, sampleLanguage, samplePath, sampleText, VOICE_ID } from "./logic.ts";
+import { businessName, checkCustom, CUSTOM_WORDS, hasNativeId, isSupported, lineKey, looksLikeMp3, presetText, providerRequest, sampleLanguage, samplePath, VOICE_ID } from "./logic.ts";
 
 // Per person (any voice) and per person and voice: a person trying voices never reaches these; they stop a loop.
 export const USER_LIMIT = { max: 40, seconds: 600 }, VOICE_LIMIT = { max: 6, seconds: 60 };
+// "Write your own": at most 1 a minute and 5 a day per person (owner, 21 Dec 2026)
+export const CUSTOM_MINUTE = { max: 1, seconds: 60 }, CUSTOM_DAY = { max: 5, seconds: 86_400 };
 export const LINK_SECONDS = 300;
 const TIMEOUT_MS = 10_000, PROVIDER_TIMEOUT_MS = 15_000;   // BE-3
 const BUCKET = "voice-samples";
-const KEY_ENV = { cartesia: "CARTESIA_API_KEY", "11labs": "ELEVENLABS_API_KEY" } as const;
+const KEY_ENV = { cartesia: "CARTESIA_API_KEY" } as const;
 
 const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const notAvailable = () => json({ ok: false, state: "not_available" }, 200);
@@ -38,6 +45,15 @@ async function route(req: Request): Promise<Response> {
   const body = asObject(read.value);
   const voiceId = typeof body?.voice_id === "string" ? body.voice_id : "";
   if (!VOICE_ID.test(voiceId)) return json({ ok: false, error: "bad_request" }, 400);
+  const key0 = lineKey(body?.line);
+  if (!key0) return json({ ok: false, error: "bad_request" }, 400);
+  const businessId = typeof body?.business_id === "string" && /^[0-9a-f-]{36}$/i.test(body.business_id) ? body.business_id.toLowerCase() : null;
+  let custom: string | null = null;
+  if (key0 === "custom") {
+    const checked = checkCustom(body?.text);
+    if (!checked.ok) return json({ ok: false, error: "custom_refused", reason: checked.reason, message: CUSTOM_WORDS[checked.reason] }, 400);
+    custom = checked.text;
+  }
   const auth = req.headers.get("authorization") ?? "";
   if (!/^Bearer\s+\S+/i.test(auth) || auth.includes(server)) return json({ ok: false, error: "sign_in_required" }, 401);
 
@@ -52,17 +68,34 @@ async function route(req: Request): Promise<Response> {
   if (!user || typeof user.id !== "string" || !user.id) return json({ ok: false, error: "sign_in_required" }, 401);
   const role = await rpc("zella_admin_role", {}, asUser);
   if (!role.ok) return tryAgain();
+  let name: string | null = null;
   if (typeof (await role.json().catch(() => null)) !== "string") {
     const spaces = await rpc("zella_my_workspaces", {}, asUser);
     if (!spaces.ok) return tryAgain();
     const list = await spaces.json().catch(() => null);
-    if (!Array.isArray(list) || list.length === 0) return json({ ok: false, error: "not_allowed" }, 403);
+    if (Array.isArray(list) && list.length > 0) {
+      const mine = businessId ? list.find((w) => w && typeof w === "object" && String(w.id).toLowerCase() === businessId) : null;
+      name = businessName(mine?.name);
+    } else {
+      // a person signing up: their own open application (sql/zella_self_signup.sql), its business's name if saved
+      const status = await rpc("zella_signup_status", {}, asUser);
+      const answer = status.ok ? await status.json().catch(() => null) : null;
+      if (!answer || typeof answer !== "object" || !answer.application) return json({ ok: false, error: "not_allowed" }, 403);
+      name = businessName(answer.application?.business?.name);
+    }
   }
 
   const limited = await checkLimits(base, server, [[`voice-sample:user:${user.id}`, USER_LIMIT.max, USER_LIMIT.seconds],
     [`voice-sample:voice:${user.id}:${voiceId}`, VOICE_LIMIT.max, VOICE_LIMIT.seconds]]);
   if (limited === "limited") return json({ ok: false, error: "rate_limited", message: TOO_MANY_ATTEMPTS }, 429);
   if (limited === "unavailable") return tryAgain();
+  if (custom !== null) {
+    for (const [limit, words] of [[CUSTOM_MINUTE, "minute_limit"], [CUSTOM_DAY, "day_limit"]] as const) {
+      const r = await checkLimits(base, server, [[`voice-sample:custom:${limit.seconds}:${user.id}`, limit.max, limit.seconds]]);
+      if (r === "limited") return json({ ok: false, error: "rate_limited", message: CUSTOM_WORDS[words] }, 429);
+      if (r === "unavailable") return tryAgain();
+    }
+  }
 
   // only a voice on the approved list
   const choicesRes = await rpc("zella_voice_choices", {}, asServer);
@@ -70,10 +103,11 @@ async function route(req: Request): Promise<Response> {
   const choices = await choicesRes.json().catch(() => null);
   const choice = Array.isArray(choices) ? choices.find((c) => c && typeof c === "object" && c.id === voiceId) : null;
   if (!choice) return json({ ok: false, error: "unknown_voice" }, 400);
-  const provider = choice.provider ?? "11labs";
+  const provider = choice.provider;
   if (!isSupported(provider) || !hasNativeId(provider, voiceId)) return notAvailable();
   const language = sampleLanguage(choice.language);
-  const path = await samplePath(provider, voiceId, sampleText(language));
+  const transcript = custom ?? presetText(key0 === "custom" ? "answer" : key0, language, name);
+  const path = await samplePath(provider, voiceId, transcript);
 
   // a signed link, "missing" only when storage says the sample isn't there, or null for any other failure: a storage
   // outage must never send another paid request for a sample that already exists
@@ -87,6 +121,13 @@ async function route(req: Request): Promise<Response> {
     const signed = (await r.json().catch(() => null))?.signedURL;
     return typeof signed === "string" && signed.startsWith("/object/sign/") ? `${base}/storage/v1${signed}` : null;
   };
+  const raw = async (k: string) => {
+    const r = await rpc("zella_setting", { p_key: k, p_default: null }, asServer);
+    if (!r.ok) throw new Error("setting");
+    return await r.json().catch(() => null);
+  };
+  // a line the person wrote needs the owner's switch even when it was made before
+  if (custom !== null && (await raw("voice_samples_live")) !== true) return notAvailable();
   const cached = await sign();
   if (cached === null) return tryAgain();
   if (cached !== "missing") return json({ ok: true, url: cached, expires_in: LINK_SECONDS }, 200);
@@ -94,25 +135,15 @@ async function route(req: Request): Promise<Response> {
   // not made yet: once, with the provider's key and model; nothing is said about the business
   const key = Deno.env.get(KEY_ENV[provider]);
   if (!key) return notAvailable();
-  const raw = async (k: string) => {
-    const r = await rpc("zella_setting", { p_key: k, p_default: null }, asServer);
-    if (!r.ok) throw new Error("setting");
-    return await r.json().catch(() => null);
-  };
   const setting = async (k: string) => {
     const v = await raw(k);
     return typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(v) ? v : null;
   };
   // a new sample is a paid request: only while the owner has switched voice_samples_live on (sql/zella_voice_samples.sql)
   if ((await raw("voice_samples_live")) !== true) return notAvailable();
-  let model: string | null;
-  if (provider === "cartesia") {
-    model = await setting("voice_cartesia_model");
-    if (!model) return notAvailable();
-  } else {
-    model = (await setting("voice_tts_provider")) === "11labs" ? await setting("voice_tts_model") : null;
-  }
-  const ask = providerRequest(provider, voiceId, language, key, model);
+  const model = await setting("voice_cartesia_model");
+  if (!model) return notAvailable();
+  const ask = providerRequest(voiceId, language, key, model, transcript);
   const made = await fetch(ask.url, { ...ask.init, signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) }).catch(() => null);
   if (!made?.ok) {
     console.error("voice sample not made", provider, made ? made.status : "no answer");   // the status only, never the key or the body

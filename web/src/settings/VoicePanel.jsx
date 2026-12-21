@@ -7,7 +7,7 @@ import { loadVoice } from "./voiceApi";
 import { defaultVoiceName, unusedVoiceNote, voiceError, voiceLabel } from "./voiceChoices";
 
 // The receptionist's voice for one business: Zella Voice's default, or one of the voices the platform approved
-// (Cartesia, ElevenLabs or Vapi). Read and saved with zella_business_voice_get / _save (sql/zella_business_voice.sql,
+// (Cartesia only, D-335). Read and saved with zella_business_voice_get / _save (sql/zella_business_voice.sql,
 // sql/zella_cartesia_voices.sql): owners, admins and managers of the business, or a Zella Voice admin, can change it;
 // the server checks the voice is on the approved list. The admin create business wizard uses the same carousel; its
 // play buttons ask the voice-sample function for a short sample.

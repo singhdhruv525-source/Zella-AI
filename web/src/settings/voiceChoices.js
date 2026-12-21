@@ -1,8 +1,9 @@
 // The receptionist's voice choices (pure helpers, voiceChoices.test.mjs), shared by Settings (VoicePanel) and the admin create business wizard.
 // zella_business_voice_get returns the approved list (sql/zella_business_voice.sql, sql/zella_cartesia_voices.sql):
-// each choice has id, name and provider ("11labs", "vapi" or "cartesia"), and Cartesia ones a language and gender.
+// each choice has id, name, provider, language and gender. Zella Voice uses Cartesia only (owner, 21 Dec 2026, D-335;
+// sql/zella_cartesia_only_voices.sql): a voice from any other provider is never offered or used.
 
-const PROVIDERS = [["cartesia", "Cartesia"], ["11labs", "ElevenLabs"], ["vapi", "Vapi"]];
+const PROVIDERS = [["cartesia", "Cartesia"]];
 const PROVIDER_NAME = Object.fromEntries(PROVIDERS);
 const LANGUAGE_NAME = { en: "English", es: "Spanish" };
 
@@ -20,7 +21,7 @@ export function voiceError(error) {
   return CODES[message] ?? message;
 }
 
-export const providerOf = (choice) => choice?.provider ?? "11labs";
+export const providerOf = (choice) => choice?.provider ?? "";
 export const providerName = (provider) => PROVIDER_NAME[provider] ?? provider;
 const languageOf = (choice) => choice?.language ?? "en";
 
@@ -33,14 +34,13 @@ export function voiceLabel(choice) {
   return parts.join(", ");
 }
 
-// Whether a choice is used on calls: Cartesia voices always; ElevenLabs and Vapi voices only while that provider is
-// Zella Voice's voice provider.
-export const voiceUsable = (choice, platformProvider) => !choice || providerOf(choice) === "cartesia" || providerOf(choice) === platformProvider;
+// Whether a choice is used on calls: Cartesia voices only (D-335)
+export const voiceUsable = (choice) => !choice || providerOf(choice) === "cartesia";
 
 // The wizard's languages ("en-US", "es-US", "en-US+es-US") as base codes
 export const languagesOf = (language) => String(language ?? "").split("+").map((l) => l.split("-")[0].toLowerCase()).filter(Boolean);
 
-// Grouped by provider (Cartesia, ElevenLabs, Vapi), voices in the given languages first within each group
+// Grouped by provider (Cartesia only), voices in the given languages first; any other provider is left out
 export function groupChoices(choices, languages = []) {
   const wanted = new Set(languages);
   return PROVIDERS.map(([provider, name]) => {
@@ -51,12 +51,12 @@ export function groupChoices(choices, languages = []) {
 }
 
 // The note shown under a chosen voice that calls won't use while another provider is Zella Voice's
-export function unusedVoiceNote(choice, platformProvider) {
-  if (voiceUsable(choice, platformProvider)) return null;
-  return `${providerName(providerOf(choice))} voices are used only while ${providerName(providerOf(choice))} is Zella Voice's voice provider. Calls use the Zella Voice default until then.`;
+export function unusedVoiceNote(choice) {
+  if (voiceUsable(choice)) return null;
+  return "Zella Voice uses Cartesia voices only. Calls use the Zella Voice default until you choose one.";
 }
 
-// The default voice's name: from the list, else an ElevenLabs or Vapi voice name as it is; never a raw id with dashes
+// The default voice's name: from the list, else a plain name as it is; never a raw id with dashes
 export function defaultVoiceName(data) {
   const id = data?.default_voice_id;
   if (!id) return null;
@@ -84,8 +84,8 @@ export function providersPresent(choices) {
   return PROVIDERS.filter(([p]) => have.has(p)).map(([provider, name]) => ({ provider, name }));
 }
 
-// The cards, in order: Zella Voice's default first (id ""), then each provider's voices (Cartesia, ElevenLabs, Vapi),
-// voices in the business's languages first within each, as groupChoices orders them. provider "" or "all" keeps all.
+// The cards, in order: Zella Voice's default first (id ""), then the Cartesia voices, the business's languages first,
+// as groupChoices orders them. provider "" or "all" keeps all.
 export function carouselItems(choices, languages = [], provider = "") {
   const kept = !provider || provider === "all" ? (choices ?? []) : (choices ?? []).filter((c) => providerOf(c) === provider);
   return [{ id: "", isDefault: true }, ...groupChoices(kept, languages).flatMap((g) => g.choices)];
@@ -105,12 +105,10 @@ export function selectedAnnouncement(choice, defaultName) {
   return `${voiceLabel(choice)}, selected`;
 }
 
-// Samples exist for Cartesia voices and ElevenLabs voices with ElevenLabs' own 20 character id (the voice-sample
-// function, hasNativeId); Vapi voices and Vapi's preset ElevenLabs names (burt, marissa, ...) have none
+// Samples exist for Cartesia voices (the voice-sample function, hasNativeId: Cartesia's UUID ids)
 export function canSample(choice) {
   if (!choice?.id) return false;
-  if (providerOf(choice) === "cartesia") return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(choice.id);
-  return providerOf(choice) === "11labs" && /^[A-Za-z0-9]{20}$/.test(choice.id);
+  return providerOf(choice) === "cartesia" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(choice.id);
 }
 
 // The dots under the carousel: one per card up to `max`; beyond that a window of `max` dots that follows the centred
