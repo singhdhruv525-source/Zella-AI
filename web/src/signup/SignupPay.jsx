@@ -26,7 +26,7 @@ import { consentHash } from "../../supabase/functions/_shared/paymentConsent.js"
 import { signupPayAgree, signupPayPreview, signupPayReturn, signupPayStart } from "./signupApi";
 import { mountSignupPayment } from "./signupStripe";
 import { AUTOPAY_WORDS, REFUND_PROMISE, paymentState, quoteLines, signupError } from "./signupModel";
-import { SignupFrame, SignupMessage, TAP } from "./SignupFrame";
+import { SignupFrame, TAP } from "./SignupFrame";
 
 const BRAND = { visa: "VISA", mastercard: "Mastercard", amex: "AMEX", discover: "Discover" };
 const newKey = () => `signup-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`;
@@ -101,7 +101,7 @@ function PaidBurst({ total, last4 }) {
       </span>
       <span>
         <span className="tw:block tw:font-semibold">Payment received</span>
-        <span className="tw:text-sm tw:text-[var(--zella-text-2)]">{total ? `${total} paid` : "Your payment went through"}{last4 ? ` on the card ending ${last4}` : ""}. A receipt is on its way to your email.</span>
+        <span className="tw:text-sm tw:text-[var(--zella-text-2)]">{total ? `${total} paid` : "Your payment went through"}{last4 ? ` on the card ending ${last4}` : ""}. You'll see the receipt in Billing.</span>
       </span>
     </div>
   );
@@ -122,6 +122,8 @@ export function SignupPay({ status, refresh, go, catalog }) {
   const [complete, setComplete] = useState(false);
   const [wallets, setWallets] = useState(true);
   const [card, setCard] = useState(null);
+  const [continueError, setContinueError] = useState("");   // the status read before the checklist failed: say so and stay
+  const [continuing, setContinuing] = useState(false);
   const key = useRef(newKey());
   const form = useRef(null);
   const agreedNow = useRef(false);   // read by Stripe's wallet click, outside React's render
@@ -232,11 +234,17 @@ export function SignupPay({ status, refresh, go, catalog }) {
     setNudge(false); setProblem(null); form.current?.submit();
   };
 
-  if (phase === "setup") return <SignupSetupNext onBack={() => setPhase("paid")} />;
+  // the app's status is read again before the checklist; a failed read is shown here, never skipped
+  const continueToSetup = async () => {
+    setContinueError(""); setContinuing(true);
+    try { await refresh(); go("setup"); }
+    catch (e) { setContinueError(signupError(e)); }
+    finally { setContinuing(false); }
+  };
   if (phase === "paid") {
     return (
       <SignupFrame step="pay" title="Paid. Thank you." lead="Your payment went through. Next: a few quick things before we go live." next="Continue to setup"
-        onNext={() => setPhase("setup")}>
+        onNext={continueToSetup} busy={continuing} error={continueError}>
         <div className="tw:grid tw:gap-4">
           <PaidBurst total={quote ? quoteLines(quote, planName)?.total : null} last4={card?.last4} />
           <p className="tw:text-sm tw:text-muted-foreground">{REFUND_PROMISE}</p>
@@ -329,10 +337,3 @@ export function SignupPay({ status, refresh, go, catalog }) {
 }
 
 // the setup checklist is the next part (§10.21.13 step 4): until it is built, a calm page that says what comes next
-export function SignupSetupNext({ onBack }) {
-  return (
-    <SignupMessage icon="checklist" title="Almost there" action={<Button variant="outline" className={TAP} onClick={onBack}>Back</Button>}>
-      Your payment is done. The setup checklist (your ID, your phone, notifications and a test call) opens here soon.
-    </SignupMessage>
-  );
-}

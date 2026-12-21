@@ -12,9 +12,12 @@ export const STEPS = [
   { n: 6, key: "plan", label: "Plan", path: "/signup/plan" },
   { n: 7, key: "review", label: "Review", path: "/signup/review" },
   { n: 8, key: "pay", label: "Payment", path: "/signup/pay" },
-  { n: 9, key: "setup", label: "Setup", path: null },
+  { n: 9, key: "setup", label: "Setup", path: "/signup/checklist" },
 ];
 const BY_KEY = Object.fromEntries(STEPS.map((s) => [s.key, s]));
+
+// after Submit: "We're looking over your business" (no step number)
+export const WAITING_PATH = "/signup/status";
 
 // minutes left as each step opens, counting down (owner, 21 Dec 2026: "About N minutes left")
 const LEFT = { account: 10, consent: 9, business: 8, teach: 7, voice: 4, plan: 3, review: 2, pay: 2, setup: 1 };
@@ -25,10 +28,11 @@ export const stepNumber = (step) => BY_KEY[step]?.n ?? 0;
 export function stepFromPath(pathname) {
   const path = String(pathname || "").replace(/\/+$/, "") || "/";
   if (path === "/signup") return "welcome";
+  if (path === WAITING_PATH) return "waiting";
   const step = STEPS.find((s) => s.path === path);
   return step ? step.key : null;
 }
-export const pathOf = (step) => (step === "welcome" ? "/signup" : BY_KEY[step]?.path ?? "/signup");
+export const pathOf = (step) => (step === "welcome" ? "/signup" : step === "waiting" ? WAITING_PATH : BY_KEY[step]?.path ?? "/signup");
 
 // zella_signup_status's "next" as a page: the furthest step the person may open
 const NEXT_STEP = { start: "account", consent: "consent", business: "business", teach: "teach", voice: "voice", plan: "plan",
@@ -46,8 +50,18 @@ export function decidePage(requested, { signedIn, status }) {
   if (!signedIn) return want === "account" ? { page: "account" } : { page: "account", redirect: pathOf("account") };
   if (!status) return { page: want };
   // signed in without an open application: the account step starts it (or offers "Add another business")
+  // the Waiting screen reads its own answer (the decision comes after the application closes)
+  if (!status.application && want === "waiting") return { page: "waiting" };
   if (!status.application) return want === "account" ? { page: "account" } : { page: "account", redirect: pathOf("account") };
-  const furthest = nextStep(status.next);
+  // paid: the setup checklist (step 9); submitted: the Waiting screen, and nothing before it can change
+  const st = status.application.status;
+  if (st === "submitted") return want === "waiting" ? { page: "waiting" } : { page: "waiting", redirect: WAITING_PATH };
+  const paid = CHECKLIST_STATES.includes(st);
+  const furthest = paid ? "setup" : nextStep(status.next);
+  // after payment (D-339) the answers stay open until approval and the plan shows locked; the review is done, so it
+  // opens the checklist (the payment page stays: it shows "Paid" and the way on to setup)
+  if (paid && want === "review") return { page: "setup", redirect: pathOf("setup") };
+  if (want === "waiting") return { page: furthest, redirect: pathOf(furthest) };
   if (want === "account") return { page: furthest, redirect: pathOf(furthest) };
   if (stepNumber(want) > stepNumber(furthest)) return { page: furthest, redirect: pathOf(furthest) };
   return { page: want };
@@ -60,7 +74,8 @@ const WORDS = {
   NOT_SIGNED_IN: "Your sign in ended. Sign in again to carry on.",
   RATE_LIMITED: "Too many tries in a short time. Wait a minute and try again.",
   NO_APPLICATION: "We couldn't find your signup. Start again from the first step.",
-  STEP_CLOSED: "This part is already done. Your payment and setup come next.",
+  STEP_CLOSED: "Your plan is paid. You can change it from Billing once you're live.",
+  UNDER_REVIEW: "We're reviewing your business, so nothing can change right now. If we need anything, we'll show it here.",
   STEP_NOT_READY: "Finish the earlier steps first.",
   ADMIN_ACCOUNT: "This is a Zella Voice admin account. Sign up your business with a different email.",
   CONSENT_CHANGED: "The text changed while you were reading it. Read the new version and agree again.",
@@ -89,19 +104,39 @@ const WORDS = {
   PAYMENTS_NOT_LIVE: "Payments aren't switched on yet. You weren't charged.",
   CONSENT_MISMATCH: "The words changed. Please tick the box again. You weren't charged.",
   PLAN_CHANGED: "Your plan or an add-on isn't sold this way any more. Choose your plan again. You weren't charged.",
-  PAYMENT_HELD: "Zella Voice is checking your payment before your setup opens. Please don't pay again; we'll email you.",
+  PAYMENT_HELD: "Zella Voice is checking your payment before your setup opens. Please don't pay again. This page shows the answer.",
   PRICE_CHANGED: "The price changed since this page opened. Check the new total, then tick I agree again. You weren't charged.",
   CHECKOUT_NOT_READY: "We couldn't open the payment form. Please try again in a minute. You weren't charged.",
   CHECKOUT_EXPIRED: "This payment form expired. You weren't charged. Try again for a new one.",
   PAYMENTS_MISCONFIGURED: "Payments can't open right now. You weren't charged. We've been alerted.",
   TOO_MANY: "Too many tries in a short time. Wait a minute and try again.",
+  // the setup checklist (sql/zella_signup_checklist.sql)
+  ALREADY_SUBMITTED: "We're reviewing your business. You've sent it for review already.",
+  CHECKLIST_INCOMPLETE: "Finish your ID, phone and notifications first.",
+  BAD_AREA_CODE: "Enter a 3 digit US area code, like 512.",
+  BAD_PHONE: "Enter a 10 digit US phone number.",
+  BAD_CARRIER: "Choose your phone company.",
+  BAD_FORWARD_WHEN: "Choose when calls should forward.",
+  BAD_CHOICE: "Choose a new number or keep your number.",
+  TEXTS_NOT_AVAILABLE: "Text message alerts are coming soon. Choose email or the app for now.",
+  CHANNEL_REQUIRED: "Turn on email or the app, so we can reach you.",
+  EVENTS_REQUIRED: "Choose at least one thing to hear about.",
+  BAD_EVENT: "That choice isn't available. Refresh the page and try again.",
+  TEST_CALLS_OFF: "Test calls open soon. You can submit without one.",
+  TEST_CALL_LIMIT: "That's 3 test calls today. You can try again tomorrow, or submit without one.",
+  UPLOAD_NOT_ALLOWED: "Your ID is already checked. Nothing more to send.",
+  NOT_ALLOWED: "This upload isn't for your signup. Refresh the page and try again.",
+  INVALID_INPUT: "That file didn't go through. Try again with a JPG, PNG, WEBP, HEIC or PDF up to 10 MB.",
+};
+// the longest code found in the message wins (UPLOAD_NOT_ALLOWED over NOT_ALLOWED); an edge function's code is read too
+export const errorCode = (error) => {
+  const text = `${error?.code ?? ""} ${error?.message ?? error ?? ""}`;
+  return Object.keys(WORDS).filter((k) => text.includes(k)).sort((a, b) => b.length - a.length)[0] ?? null;
 };
 export function signupError(error) {
-  const text = String(error?.message ?? error ?? "");
-  const code = Object.keys(WORDS).find((k) => text.includes(k));
+  const code = errorCode(error);
   return code ? WORDS[code] : "Something went wrong. Check your connection and try again.";
 }
-export const errorCode = (error) => Object.keys(WORDS).find((k) => String(error?.message ?? error ?? "").includes(k)) ?? null;
 
 // sha256 of the exact text shown, in hex (the consent record: the server refuses any other text)
 export async function sha256Hex(text) {
@@ -143,17 +178,6 @@ export function planAddons(plan) {
   return { priced: list.filter((a) => a.availability === "price"), included: list.filter((a) => a.availability === "included") };
 }
 
-// Total today and what follows, from the price list the server sent (display only: payment charges the server's amount)
-export function totals(plan, interval, addonCodes = []) {
-  if (!plan) return null;
-  const yearly = interval === "yearly" && plan.yearly_cents;
-  const planCents = yearly ? Number(plan.yearly_cents) : Number(plan.monthly_cents);
-  const { priced } = planAddons(plan);
-  const chosen = priced.filter((a) => addonCodes.includes(a.code));
-  const addonsMonthly = chosen.reduce((s, a) => s + Number(a.price_cents), 0);
-  return { planCents, setupCents: Number(plan.setup_cents), chosen, addonsMonthly,
-    today: planCents + Number(plan.setup_cents) + addonsMonthly, unit: yearly ? "yr" : "mo" };
-}
 // "save 17%": the yearly price against twelve months, from the server's prices
 export function yearlySaving(plans = []) {
   const best = plans.filter((p) => p.yearly_cents).map((p) => 1 - Number(p.yearly_cents) / (12 * Number(p.monthly_cents)));
@@ -281,4 +305,113 @@ export function saveQueue() {
       while (pending.size) await Promise.all([...pending]);
     },
   };
+}
+
+/* ---------------- Step 9: the setup checklist and the Waiting screen (sql/zella_signup_checklist.sql) ---------------- */
+
+// the application states that open the checklist (paid; all required done; Zella Voice asked for changes)
+export const CHECKLIST_STATES = ["paid", "checklist_done", "changes_requested"];
+export const REVIEW_MINUTES = 10;   // owner, 21 Dec 2026: "This usually takes about 10 minutes"
+export const TEST_CALL_SECONDS = 120;
+
+// the server's items as the five rows of the approved mock-up: [key, title, line, state, action, icon, badge]
+// state: done, action (the next thing to do), todo, review (sent, being checked), now (a test call requested)
+export function checklistRows(items = {}) {
+  const id = items.id ?? {}, phone = items.phone ?? {}, note = items.notifications ?? {}, call = items.test_call ?? {};
+  const idState = id.state === "done" ? "done" : id.state === "in_review" ? "review" : "action";
+  const idLine = id.state === "done" ? "Checked. Thank you."
+    : id.state === "in_review" ? "Sent. Zella Voice checks it by hand."
+    : id.state === "needs_new" ? `We need a new photo${id.note ? `: ${id.note}` : "."}`
+    : "A photo of your driver's license, state ID or passport.";
+  const phoneLine = phone.state !== "done" ? "A new local number, or keep your number and forward calls."
+    : phone.choice === "new" ? `A new local number in area code ${phone.area_code}, picked when you're approved.`
+    : `Keep my number ${phone.number_masked ?? ""} and forward calls.`.replace("  ", " ");
+  const noteLine = note.state === "done" ? notificationSummary(note.prefs) : "How we tell you about new calls and bookings.";
+  // the owner calls Ava from their own phone (owner, 21 Dec 2026): no number of theirs is asked for
+  const callLine = call.state === "requested" ? "Requested. Call Ava from your phone once the test line opens, up to 2 minutes." : "Call Ava from your phone, one call of up to 2 minutes.";
+  const firstOpen = (s) => s !== "done" && s !== "review";
+  const rows = [
+    ["payment", "Payment received", "Your payment went through. You'll see the receipt in Billing.", "done", null, "payments", null],
+    ["id", "Verify your identity", idLine, idState, id.state === "needs_new" ? "Add a new photo" : "Add photo", "badge", "required"],
+    ["phone", "Set up your phone", phoneLine, phone.state === "done" ? "done" : "todo", phone.state === "done" ? "Change" : "Set up", "call_split", "required"],
+    ["notifications", "Notifications", noteLine, note.state === "done" ? "done" : "todo", note.state === "done" ? "Change" : "Choose", "notifications", "required"],
+    ["test_call", "Call Ava yourself", callLine, call.state === "requested" ? "now" : "todo", "Call Ava", "call", "recommended"],
+  ];
+  // the first open required row is the one to do now
+  const next = rows.find((r) => r[6] === "required" && firstOpen(r[3]));
+  return rows.map((r) => (r === next ? [r[0], r[1], r[2], "action", r[4], r[5], r[6]] : r[3] === "action" ? [r[0], r[1], r[2], "todo", r[4], r[5], r[6]] : r));
+}
+// What Zella Voice asked the owner to change (zella_signup_checklist_status: changes_requested and changes_message):
+// a list of words, or { items, message }, items as words or { text | title | label }. Anything else is left out.
+export function changesList(app) {
+  const raw = app?.changes_requested;
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
+  const items = list.map((x) => (typeof x === "string" ? x : x && typeof x === "object" ? x.text ?? x.title ?? x.label ?? "" : ""))
+    .map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean);
+  const message = [app?.changes_message, raw && !Array.isArray(raw) ? raw.message : null].find((x) => typeof x === "string" && x.trim());
+  return { items, message: message ? message.trim() : "" };
+}
+
+export const checklistDone = (rows) => rows.filter((r) => r[3] === "done" || r[3] === "review").length;
+
+// notifications: where (email and the app now; texts coming soon) and what
+export const NOTIFY_EVENTS = [
+  ["new_call", "New calls", "A summary after each call."],
+  ["new_booking", "New bookings", "When Ava books a visit."],
+  ["urgent_call", "Urgent calls", "Right away, when a caller has an emergency."],
+  ["new_message", "Messages", "When a customer texts or emails back."],
+];
+export const NOTIFY_DEFAULT = { email: true, app: true, texts: false, events: ["new_call", "new_booking", "urgent_call"] };
+export function notificationSummary(prefs) {
+  if (!prefs) return "How we tell you about new calls and bookings.";
+  const where = [prefs.email ? "Email" : null, prefs.app ? "in the app" : null].filter(Boolean).join(" and ");
+  const what = NOTIFY_EVENTS.filter(([k]) => (prefs.events ?? []).includes(k)).map(([, t]) => t.toLowerCase());
+  const list = what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what.at(-1)}` : what[0] ?? "";
+  return `${where ? where[0].toUpperCase() + where.slice(1) : "Nothing"}, for ${list}.`;
+}
+export function notificationProblem(p) {
+  if (!p.email && !p.app) return "Turn on email or the app, so we can reach you.";
+  if (!p.events?.length) return "Choose at least one thing to hear about.";
+  return null;
+}
+
+// phone: digits only, the last 10 (a leading 1 is dropped); a US number starts 2 to 9; an area code is 3 digits
+export const phoneDigits = (v) => String(v ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+export const validPhone = (v) => /^[2-9]\d{9}$/.test(phoneDigits(v));
+export const validAreaCode = (v) => /^[2-9]\d{2}$/.test(String(v ?? "").trim());
+export const areaCodeFrom = (phone) => (validPhone(phone) ? phoneDigits(phone).slice(0, 3) : "");
+// keep my number: whether Save has anything to send. The saved number never comes back (only its last four), so a new
+// phone company or forwarding choice is sent with keep_number and the server keeps the number it has.
+export function phoneChanged(saved, { pick, number, carrier, when }) {
+  if (!saved || saved.choice !== "keep" || !saved.number_masked) return true;
+  if (pick !== "keep" || phoneDigits(number)) return true;
+  return (carrier || "") !== (saved.carrier || "") || (when || "always") !== (saved.forward_when || "always");
+}
+export const FORWARD_WHEN = [
+  ["always", "All calls", "Every call goes to Ava."],
+  ["no_answer", "When you don't answer", "Your phone rings first; Ava answers if you don't."],
+  ["busy_or_no_answer", "When you're busy or don't answer", "Ava answers when you're on another call or don't pick up."],
+];
+
+// The Waiting screen: which page the server's answer opens
+//   waiting  submitted, Zella Voice is reviewing   changes  Zella Voice asked for changes (back to the checklist)
+//   approved / declined  the decision              none     nothing to show (no application)
+export function waitingState(s) {
+  const st = s?.application?.status ?? null;
+  if (st === "submitted") return "waiting";
+  if (st === "changes_requested") return "changes";
+  if (st && CHECKLIST_STATES.includes(st)) return "checklist";
+  const d = s?.decided?.status;
+  if (d === "approved" || d === "live") return "approved";
+  if (d === "declined" || d === "refunded") return "declined";
+  return "none";
+}
+// a time in the US way, in the viewer's zone: "Today, 2:49 PM" (or "Dec 20, 9:05 AM")
+export function usTime(iso, timeZone, now = new Date()) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+  const day = (x) => x.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone });
+  return day(d) === day(now) ? `Today, ${time}` : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone })}, ${time}`;
 }

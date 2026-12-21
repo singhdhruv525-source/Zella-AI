@@ -1,7 +1,7 @@
 // The frame every self sign-up step sits in, from the approved mock-ups (D-333; origin/claude/self-signup-mockup,
 // signup/SignupParts.jsx) and the owner's shadcn UI Kit (onboarding-flow and checkout1, read only): the top bar with
 // the Zella Voice logo, the step tracker and Help; one card per step with "Step N of 9", a progress bar that moves
-// forward, "About N minutes left", the title (it takes focus when the step opens), a quiet "Saved just now", the content,
+// forward, "About N minutes left", the title (it takes focus when the step opens), a quiet "Saved just now" (only after a save in this visit), the content,
 // and Back and Continue. Wide steps (Teach Ava, Plan, Review) use the checkout layout with a summary on the right. Steps
 // slide and fade in (200 ms) and nothing moves with reduced motion (owner, 21 Dec 2026: smooth onboarding).
 import { useEffect, useRef, useState } from "react";
@@ -35,7 +35,7 @@ function Tracker({ step }) {
         const state = s.n < n ? "done" : s.n === n ? "now" : "next";
         return (
           <li key={s.key} className="tw:flex tw:items-center tw:gap-1" aria-current={state === "now" ? "step" : undefined}>
-            <span className={`tw:grid tw:size-6 tw:place-items-center tw:rounded-full tw:text-xs tw:font-semibold ${state === "done" ? "tw:bg-primary tw:text-primary-foreground" : state === "now" ? "tw:bg-[var(--zella-live)] tw:text-[var(--zella-on-primary)]" : "tw:border tw:border-border tw:text-muted-foreground"}`}>
+            <span className={`tw:grid tw:size-6 tw:place-items-center tw:rounded-full tw:text-xs tw:font-semibold ${state === "done" ? "tw:bg-primary tw:text-primary-foreground" : state === "now" ? "tw:bg-[var(--zella-primary)] tw:text-[var(--zella-on-primary)] tw:ring-2 tw:ring-[var(--zella-live)] tw:ring-offset-1 tw:ring-offset-card" : "tw:border tw:border-border tw:text-muted-foreground"}`}>
               {state === "done" ? <Icon name="check" size="sm" /> : s.n}
             </span>
             <span className={`tw:text-sm ${state === "now" ? "tw:font-semibold" : "tw:text-muted-foreground"}`}>{s.label}</span>
@@ -47,9 +47,11 @@ function Tracker({ step }) {
   );
 }
 
-// "Saved just now" after each change; a failed save says so in words with Try again
+// "Saved just now" only after a save in this visit; "Saved" (no time) for what was saved before; a failed save says so
+// in words with Try again
 export function SaveNote({ state, onRetry }) {
   if (!state) return null;
+  if (state === "stored") return <span className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground"><Icon name="check" size="sm" />Saved</span>;
   if (state === "saving") return <span role="status" className="tw:flex tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground"><Spinner className="tw:size-3" />Saving</span>;
   if (state === "failed") {
     return (

@@ -1644,7 +1644,7 @@ All are computed in the business time zone, DST-safe, and visible only to permit
 
 ---
 
-### 10.21 Self sign-up on the web: the complete flow (designed; mock-ups approved 21 Dec 2026, D-333; part 1, the database, and part 2, screens 1 to 7, built, not deployed)
+### 10.21 Self sign-up on the web: the complete flow (designed; mock-ups approved 21 Dec 2026, D-333; part 1, the database, part 2, screens 1 to 7, part 3, payment, and part 4, the checklist and Waiting, built, not deployed)
 
 Scope: the **web app only** (shadcn UI Kit screens, Supabase backend); the mobile app follows later in the same order
 (D-325). This section is the full design of REQ-LC-03(b) for the web: the journey, states, data, server functions,
@@ -1884,12 +1884,22 @@ marks the review stale, and payment needs a fresh review.
   (`identity_upload_url` / `_confirm`). Checked by hand on the admin Verification desk. Persona (an automatic ID
   check) later, behind `IDENTITY_WEBHOOK_ENABLED`.
 - **Phone number:** choose one:
-  - get a new local number: the owner picks an area code and a number; it is **reserved, not bought**, and is bought
-    at approval (D-320);
+  - get a new local number: only the owner's **area code is noted**; nothing is held or bought. The number itself is
+    picked and bought when Zella Voice approves the business (D-320). The screen says: "We note your area code. Your
+    number is picked and bought when Zella Voice approves your business.";
   - keep my number: forwarding guide (`ForwardingGuide.jsx`), with moving the number to Zella Voice later (D-322).
 - **Notifications:** email address and in-app notices for new calls, bookings and messages; texts to the owner later.
-- **One test call (2 minutes):** the owner calls the receptionist from their own phone. It runs only after payment,
-  at most 2 minutes and 3 a day, using a temporary test line or a web call. It needs `setup_test_calls_live`.
+- **One test call (2 minutes):** the owner calls the receptionist from their own phone ("Call Ava from your phone";
+  owner, 21 Dec 2026). No number of the owner's is asked for or stored. It runs only after payment, at most 2 minutes
+  and 3 a day, using a temporary test line or a web call. It needs `setup_test_calls_live`; the request
+  (`zella_signup_test_call_request()`, no arguments) records the intent only until the test line is connected.
+- **Editing after payment (D-339, owner 21 Dec 2026):** while the application is paid, checklist done or changes
+  requested, until approval, the owner can still change the business, Teach Ava, the receptionist's voice, name and
+  greeting, and re-read the consents (the checklist's "Your answers"). The plan and the price are paid for and stay
+  locked ("Your plan is paid. You can change it from Billing once you're live."; the server refuses with
+  `STEP_CLOSED`), and so does the review. After Submit, while submitted, nothing changes (`UNDER_REVIEW`, "We're
+  reviewing your business") until Zella Voice decides or asks for changes. Later these edits also live in CRM
+  Settings, designed with the CRM.
 - **Submit for approval:** enabled when ID, phone choice and notifications are done; the test call is recommended,
   not required (owner, 21 Dec 2026, D-332), and the reviewer sees whether it was made.
 
@@ -1897,7 +1907,8 @@ marks the review stale, and payment needs a fresh review.
 - Waiting screen: "We're reviewing your business. This usually takes about 10 minutes." at any hour (owner, 21 Dec
   2026, D-334; updates D-332). The owner can still edit receptionist settings. To keep that promise, a new sign-up
   alerts the Zella Voice owners at once (in-app and email), and the queue shows how long each sign-up has waited.
-- Ask for changes: the owner sees what to fix, fixes it, and submits again.
+- Ask for changes: the owner sees what to fix (the list and message from `zella_signup_checklist_status`, on the
+  checklist and the Waiting screen), fixes it, and uses "Send back for review" (`zella_signup_submit` again).
 - Approved: the number is bought, the assistant is created, test calls run on the real line, then Welcome with
   "Finish setting up" cards (texting registration, integrations, common questions) and Open my CRM.
 - Declined: the full refund starts automatically, and the email says why and what happens to the data.
@@ -2416,8 +2427,33 @@ flowchart LR
    for live businesses today, so Teach Ava says so and the owner types), "Try it" (it needs a live receptionist, so it
    opens after approval; no answer is ever made up). The receptionist's name (1 to 40 characters) and greeting (up to 300), and the locations
    choice (one or several), are saved in the application's draft (`zella_signup_voice_save`, `zella_signup_business_save`).
-3. **Payment:** `billing-api` `self_signup` mode (no trial, no ID lock, consent), screen 8.
-4. **Checklist:** number reserve, owner test call (2 minutes), notifications, submit. Screen 9.
+3. **Payment (built 21 Dec 2026, not applied or deployed; `sql/zella_signup_checkout.sql`, #922):** `billing-api`
+   `signup_checkout_*` (no trial, no ID lock, the D-329 consent), screen 8. Review and Payment both show the server's
+   own quote (`zella_signup_checkout_preview`, from plan chosen on), never a sum made in the browser. Cards only, Apple
+   Pay and Google Pay included (the session's `payment_method_types`), because the approved autopay words say "saved
+   card" (D-329).
+4. **Checklist (built 21 Dec 2026, not applied or deployed; `sql/zella_signup_checklist.sql`; audit fixes 21 Dec 2026,
+   D-339):** screen 9 at
+   `/signup/checklist` (`web/src/signup/SignupChecklist.jsx`) and the Waiting screen at `/signup/status`
+   (`SignupWaiting.jsx`), for a paid applicant only (paid, checklist_done, changes_requested). Five rows from the approved
+   mock-up: payment (done), the ID photo (required; through owner-onboarding's upload path with `signup: true`, into the
+   private bucket and the admin Verification queue, 10 a day), the phone (required: a new local number notes only the
+   area code, nothing is bought, "Number search opens soon" while `number_orders_enabled` is off, the number is picked and
+   bought at approval; or keep my number by forwarding, the number stored server only in `forward_number_e164` and shown
+   as its last four, the phone company and when to forward kept (changing either saves without typing the number again:
+   `keep_number`), the forwarding steps shown after approval when the
+   Zella Voice number exists), notifications (required: email and the app; texts "Coming soon"; new calls, bookings,
+   urgent calls and messages; stored in the draft and copied at approval, step 6) and one test call (recommended: the owner calls
+   Ava from their own phone, no number asked for; up to 2 minutes, 3 a day, behind `setup_test_calls_live`, "Test calls
+   open soon" while off; this part records the request only, connecting the test line is a later part, and no
+   transcript is ever shown before a real call has one). Submit
+   (`zella_signup_submit`) checks the ID is sent and the phone and notifications are done, moves the application to
+   submitted and raises one urgent platform alert to the owners. Waiting: "This usually takes about 10 minutes", a four
+   step track, the server read again every 15 seconds while the page is in view, then changes asked (the list, with
+   "Send back for review"), approved or declined (placeholders until parts 5 and 6). No screen says an email was sent:
+   the sign-up emails are part 7, and until then the pages say where to look (Billing for the receipt, this page for
+   the answer). Tests: SQL 54 (fail first 9 of 54 pass), a load
+   test of 301 applicants and 50 parallel Submits, Deno 35, web 13.
 5. **Admin approval:** queue and review pages, decide function, automatic refund on decline.
 6. **Provisioning on approval** (§10.21.6, D-336) and the Welcome screen: the one job `zella_signup_provision` and its
    worker, joining what exists: the draft copied into the real business; Telnyx, the phone carrier (number at approval,
@@ -2425,7 +2461,9 @@ flowchart LR
    n8n, the automation workers (plan automations); Resend, the email service (sender, Welcome); Stripe, the payment
    service (subscription confirmed, automatic payment on); the go-live checks, with two-step sign-in offered (optional). Each step behind
    its live switch, with its state on the admin review.
-7. **Abuse and emails:** captcha, limits, risk flags, reminders, all emails.
+7. **Abuse and emails:** captcha, limits, risk flags, reminders, all emails. The Welcome page's voice sample (Katie,
+   the answer line) is deferred to here: the sample service (`voice-sample`) needs a signed in person, and opening it
+   to anonymous visitors needs its own limits and bot check (Welcome voice sample: deferred, audit 21 Dec 2026).
 8. **Docs and rules:** update REQ-LC-03/14/21, REQ-BIL-12/29, BIZ-9 (D-320), PRODUCT §8.10, MEMORY.
 
 Nothing goes to production without the owner's approval of each deploy and each switch.
@@ -5941,7 +5979,7 @@ Conventions for every tenant table:
 | Growth (separate schema) | `prospects`, `prospect_activities`, `demos` | never joined to tenant tables | platform permission `growth.manage` |
 
 
-**Self sign-up (part 1 built, not applied, `sql/zella_self_signup.sql`; §10.21.4):** a new table `signup_applications` (one row per application: `id` primary key, `business_id` unique, `user_id`, `status`, `source`, `risk_flags`, `phone_choice`, the masked reserved number, `decision`, `decision_reason`, `changes_requested`, `submitted_at`, `decided_at`, `decided_by`; one OPEN application per user; the applicant reads their own row without the risk flags, admins with `businesses.view` read all, writes only through functions), a new column `businesses.origin` (`team` or `self_signup`) with the trigger `zella_signup_live_guard_trg`, the setting `signup_calls_consent`, and the live switch `self_signup_live` (off). Everything else reuses the onboarding, consent, identity, number order, test call and refund tables.
+**Self sign-up (part 1 built, not applied, `sql/zella_self_signup.sql`; §10.21.4):** a new table `signup_applications` (one row per application: `id` primary key, `business_id` unique, `user_id`, `status`, `source`, `risk_flags`, `phone_choice`, the masked reserved number, `decision`, `decision_reason`, `changes_requested`, `submitted_at`, `decided_at`, `decided_by`; one OPEN application per user; the applicant reads their own row without the risk flags, admins with `businesses.view` read all, writes only through functions), a new column `businesses.origin` (`team` or `self_signup`) with the trigger `zella_signup_live_guard_trg`, the setting `signup_calls_consent`, and the live switch `self_signup_live` (off). Everything else reuses the onboarding, consent, identity, number order, test call and refund tables. Part 4 (built, not applied, `sql/zella_signup_checklist.sql`) adds three server only columns to `signup_applications`: `reserved_area_code` (a new number's area code, held, nothing bought), `forward_number_e164` (keep my number: the number to forward from, never granted to the applicant, shown as its last four) and `forward_carrier` (verizon, att, tmobile or other); the notification choices and the test call request live in the draft (`draft.checklist`).
 
 ## 30. Function and endpoint catalogue
 
@@ -5969,7 +6007,7 @@ stable error codes (§38).
 | Engine (*server*) | `event_ingest`, `work_claim(queue, limit)`, `work_prepare`, `work_complete`, `work_fail`, `work_unknown`, `work_reconcile`, `contact_policy_check`, `dispatch_due` |
 | Messaging (*server*) | `message_inbound`, `message_status`, `ai_reply_prepare`, `ai_reply_commit` |
 | Owner onboarding | `zella_owner_onboarding_list`, `_get`, `_complete_step`, `_section`, `_plan_accept`, `_identity_status`, `_payment_status`, `_finish_later`, `_resume` (active owner of that business; `aal2` from step 3); *platform admin*: `zella_admin_onboarding_overview`, `_progress`, `_change_done`; *server*: `zella_owner_identity_document_add`, `zella_identity_provider_event` |
-| Self sign-up (§10.21.5; part 1 built, not applied) | edge (built, not deployed): `signup-check` (`available`, `email_exists` after the bot check, `catalog`); built: `zella_signup_start`, `zella_signup_consent`, `zella_signup_business_save`, `zella_signup_teach_save`, `zella_signup_voice_save`, `zella_signup_plan_choose`, `zella_signup_review_confirm`, `zella_signup_status`; *server*: `zella_signup_email_exists`; proposed: `zella_signup_number_reserve`, `zella_signup_test_call_request`, `zella_signup_submit`; *platform admin*: `zella_admin_signup_list`, `zella_admin_signup_decide`; *server*: `zella_signup_on_declined`, `zella_signup_abandon_sweep`; built (part 3): `zella_signup_checkout_start`, `zella_signup_checkout_status`; *server*: `zella_signup_checkout_continue`, `zella_signup_checkout_quote`; edge (built, not deployed): `billing-api` `signup_checkout_start`, `signup_checkout_return` |
+| Self sign-up (§10.21.5; part 1 built, not applied) | edge (built, not deployed): `signup-check` (`available`, `email_exists` after the bot check, `catalog`); built: `zella_signup_start`, `zella_signup_consent`, `zella_signup_business_save`, `zella_signup_teach_save`, `zella_signup_voice_save`, `zella_signup_plan_choose`, `zella_signup_review_confirm`, `zella_signup_status`; *server*: `zella_signup_email_exists`; built (part 4): `zella_signup_checklist_status`, `zella_signup_number_reserve`, `zella_signup_notifications_save`, `zella_signup_test_call_request`, `zella_signup_submit`, `zella_signup_identity_upload_check`; *server*: `zella_signup_identity_document_add`, `zella_signup_checklist_gate`, `zella_signup_checklist_items`, `zella_signup_checklist_advance`; edge (built, not deployed): `owner-onboarding` `identity_upload_url` and `identity_upload_confirm` with `signup: true`; *platform admin*: `zella_admin_signup_list`, `zella_admin_signup_decide`; *server*: `zella_signup_on_declined`, `zella_signup_abandon_sweep`; built (part 3): `zella_signup_checkout_start`, `zella_signup_checkout_status`; *server*: `zella_signup_checkout_continue`, `zella_signup_checkout_quote`; edge (built, not deployed): `billing-api` `signup_checkout_start`, `signup_checkout_return` |
 | Platform admin | `admin_me`, `admin_business_list`, `admin_business_get`, `admin_business_create_*` (one per wizard step), `admin_business_set_status`, `admin_number_assign`, `admin_number_release`, `admin_queue_overview`, `admin_dead_letter_retry`, `admin_setting_set`, `admin_audit_list` |
 
 <!-- coderabbit-ai-generated:v1 -->

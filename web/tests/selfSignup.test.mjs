@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { publicRoute } from "../src/publicRoute.js";
 import {
   STEPS, TEACH, cleanContent, cleanWebsite, contentEmpty, decidePage, knownCount, languageList, languageValue, minutesLeft,
-  money, nameFromWebsite, nextStep, pathOf, planAddons, planLines, sha256Hex, signupError, stepFromPath, teachSummary, totals,
+  money, nameFromWebsite, nextStep, pathOf, planAddons, planLines, sha256Hex, signupError, stepFromPath, teachSummary,
   yearlySaving, zoneForState,
 } from "../src/signup/signupModel.js";
 
@@ -93,12 +93,9 @@ test("the plan cards come from the server's limits, nothing guessed", () => {
   assert.deepEqual(planLines({}), []);
 });
 
-test("totals today: plan, setup and the chosen add-ons, from the server's prices", () => {
+test("prices from the server's price list (Review's total is the server's quote: signupAuditFixes.test.mjs)", () => {
   const nova = { tier: "nova", name: "Nova", monthly_cents: 49900, yearly_cents: 499000, setup_cents: 34900,
     addons: [{ code: "rec", name: "Recordings", availability: "price", price_cents: 1900 }, { code: "web", name: "Web leads", availability: "included", price_cents: 0 }] };
-  assert.equal(totals(nova, "monthly", ["rec"]).today, 49900 + 34900 + 1900);
-  assert.equal(totals(nova, "yearly", []).today, 499000 + 34900);
-  assert.equal(totals(nova, "monthly", ["web"]).today, 49900 + 34900);   // an included add-on is never charged
   assert.deepEqual(planAddons(nova).included.map((a) => a.code), ["web"]);
   assert.equal(money(88600), "$886");
   assert.equal(money(103247), "$1,032.47");
@@ -134,7 +131,8 @@ test("the screens use only the server's applicant functions and the signup-check
   for (const fn of ["zella_signup_status", "zella_signup_start", "zella_signup_consent", "zella_signup_business_save", "zella_signup_teach_save",
     "zella_signup_voice_save", "zella_signup_plan_choose", "zella_signup_review_confirm"]) assert.match(api, new RegExp(`"${fn}"`));
   assert.match(api, /functions\.invoke\("signup-check"/);
-  assert.doesNotMatch(api, /\.from\(/);   // never a table read from the browser
+  // never a table read from the browser (the one storage call is the ID photo's one time upload link, step 9)
+  assert.doesNotMatch(api.replace('supabase.storage.from("business-documents").uploadToSignedUrl(', ""), /\.from\(/);
   const cfg = readFileSync(new URL("../supabase/config.toml", import.meta.url), "utf8");
   assert.match(cfg, /\[functions\.signup-check\]\nenabled = true\nverify_jwt = false/);
 });
