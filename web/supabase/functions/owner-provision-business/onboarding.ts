@@ -141,9 +141,11 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     rawServices.forEach((item, at) => {
       if (item === null || typeof item !== "object" || Array.isArray(item)) { kept.push({ entry: item ?? null, at }); return; }
       const s = obj(item);
-      // a field that isn't text ({ price: 123 }) isn't a blank row either: the service goes as sent, for the database to
-      // decide (CodeAnt on #852), never skipped
-      if (["name", "description", "price", "duration"].some((k) => s[k] !== undefined && s[k] !== null && typeof s[k] !== "string")) { kept.push({ entry: item, at }); return; }
+      // a field that isn't text ({ price: 123 }) is refused here, naming the screen's row: never skipped as a blank row, and
+      // never sent on, since the database reads a number as its digits and would keep it (CodeAnt on #852)
+      if (["name", "description", "price", "duration"].some((k) => s[k] !== undefined && s[k] !== null && typeof s[k] !== "string")) {
+        throw Object.assign(invalid("A service's details couldn't be read. Nothing was saved."), { service: at });
+      }
       const entry = { name: text(s.name, 2000), description: text(s.description, 5000), price: text(s.price, 2000), duration: text(s.duration, 2000) };
       if (entry.name || entry.description || entry.price || entry.duration) kept.push({ entry, at });
     });
