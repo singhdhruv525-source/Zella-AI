@@ -266,8 +266,10 @@ test("AI receptionist tab: the kit's Settings layout, Edit in setup on each card
   for (const id of ["bd-rc-identity", "bd-rc-about", "bd-rc-services", "bd-rc-faqs", "bd-rc-policies", "bd-rc-rules", "bd-rc-details", "bd-rc-languages", "bd-rc-voice"]) {
     assert.match(tab, new RegExp(`"${id}"`), id);
   }
-  // the same setup steps as before: receptionist and operations
-  const steps = [...tab.matchAll(/edit\("([a-z]+)", "Edit in setup", true\)/g)].map((m) => m[1]);
+  // the same setup steps as before: receptionist and operations (Edit in setup before live; a live business edits each
+  // section in the tab, liveEdit.test.mjs)
+  assert.match(tab, /: edit\(step, "Edit in setup", true\)\);/);
+  const steps = [...tab.matchAll(/editButton\("[a-z]+", "([a-z]+)"\)/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(steps)].sort(), ["operations", "receptionist"]);
   // before live: the server's checks and the one step that fixes them (setup resumes in order; never past the header's
   // primary action, UX-7); missing values are badges that say Not set
@@ -1065,7 +1067,8 @@ test("Needs attention: when a read failed, the heading never says the items are 
 
 test("AI receptionist: the note says languages and voice are saved here, the rest in setup (CodeAnt on #816)", () => {
   const t = src("business/ReceptionistTab.jsx");
-  assert.match(t, /note="Languages, voice and the AI model are saved here; the rest is changed in setup\. Changes reach the next call\."/);
+  // a live business changes every section here (liveEdit.test.mjs); before live the rest is changed in setup
+  assert.match(t, /note=\{liveEdits \? "Every section is changed here\. Changes reach the next call\." : "Languages, voice and the AI model are saved here; the rest is changed in setup\. Changes reach the next call\."\}/);
 });
 
 test("Support tab: a picked ticket that a refresh drops is let go, so it never reopens on its own later (CodeAnt on #816)", () => {

@@ -307,6 +307,7 @@ Not found (no record anywhere).
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
 | [D-316](#d-316) | 20 Dec 2026 | Decided (server block: not built, comes with the app's first pull request) | The web CRM is blocked for Core on the server when the Zella Voice app ships; until then, once the gate is applied, the server decides and the web client refuses | ARCHITECTURE REQ-MOB-01a, D-307, PR #774 |
 | [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
+| [D-318](#d-318) | 20 Dec 2026 | Decided (part 1 built, not applied) | Custom has no public price: Enterprise is "contact Zella Voice"; a business already on Custom renews at its own agreed amount, monthly or yearly as agreed | `sql/zella_renewal_checkout.sql` (part 1); the CRM checkout screen with the CRM rebuild |
 
 ## Each decision
 
@@ -2108,6 +2109,24 @@ app, keeps "None"); `check-dashes.mjs` allows only a lone dash (a whole
 string or JSX text on its own). Rules updated: `BRD-6`, `docs/WRITING.md`, `docs/DESIGN_SYSTEM.md`, ARCHITECTURE
 REQ-ADM-21. Pages that write their own empty words move over in their own changes.
 _(20 Dec 2026; Decided; rules: BRD-6, UX-1, UX-9; built on `claude/empty-value-dash`, not merged)_
+
+### D-318
+
+**Custom has no public price; a Custom business renews at its agreed amount (owner, 20 Dec 2026).** Owner's words:
+"custom plan doesnt have any amount where it starts it should only show for enterprise contact zella voice" and "if any
+business have custom plan he wil renew that amount which we have decided".
+
+1. **No starting price.** Wherever plans are offered to a business (the renewal checkout of D-217 and D-218 first), Custom
+   shows no amount and no "from" price: only an Enterprise card, "For enterprise needs, contact Zella Voice", with a way to
+   contact Zella Voice. This replaces the "Custom from $2,499" wording for business facing screens. Still to change in
+   follow-ups (not changed here): `docs/ARCHITECTURE.md` (the plans table, "from $2,499, quoted per deal"), `docs/PRODUCT.md`
+   (the price table, "from $2,499/month, quoted"), `docs/admin/PRICING_BUILD.md` ("For Custom show \"from\" before"),
+   `web/src/plan/planModel.js` (the Custom form's "Minimum $2,499/month" hints, an admin setup screen). The database's
+   minimum for a Custom price (`sql/zella_plan_catalog_lock.sql`, O4) and the catalogue row (`pricing_plans`, `plan_custom`,
+   249900) are unchanged: whether the admin side keeps that floor is a separate question for the owner.
+2. **A business already on Custom renews at its agreed amount.** The checkout offers that business its own Custom plan, at
+   the amount and interval agreed (its latest `business_plans` version with tier `custom`: `price_cents` and
+   `billing_interval`), and charges it like any plan. Built in `sql/zella_renewal_checkout.sql` (part 1, not applied).
 
 ## Needs a number or conflicts
 
