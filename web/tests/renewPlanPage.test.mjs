@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { autopayConsentText, consentText } from "../supabase/functions/_shared/paymentConsent.js";
-import { addonCodes, addonRows, canRenew, changeOf, choiceProblem, choiceSignature, firstChoice, limitLines, offersInterval, plainName, readCheckout, renewalAsPayment, renewalConsent, runningOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
+import { addonCodes, addonRows, canRenew, changeOf, choiceProblem, choiceSignature, firstChoice, intervalNote, limitLines, offersInterval, plainName, readCheckout, renewalAsPayment, renewalConsent, runningOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
 import { RENEW_SCENARIOS, createRenewFake } from "../src/dev/renewFake.js";
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -68,7 +68,11 @@ test("the add-ons and extras billed with the plan are listed and in the total on
   assert.deepEqual(addonCodes(c, pick), ["call_intelligence"], "they are never sent as add-ons to buy");
   const yearly = { ...pick, interval: "yearly" };
   assert.equal(summaryOf(c, yearly), null);
-  assert.equal(choiceProblem(c, yearly), "Your extras (Two way AI texting, Extra phone number (2)) are billed monthly, so you can't switch to yearly here. Choose monthly, or message us and we'll help.");
+  assert.equal(choiceProblem(c, yearly), "Your total includes Two way AI texting, $20; Extra phone number (2), $30. These are billed monthly with your plan, so you can't switch to yearly billing here. Message us and we'll help.");
+  assert.equal(intervalNote(c), choiceProblem(c, yearly), "said on the page instead of a Yearly choice that can't be paid");
+  assert.equal(intervalNote(before), null);
+  assert.match(PAGE, /yearlyOffered && monthlyOffered && !intervalNote\(c\)/);
+  assert.match(PAGE, /\{intervalNote\(c\) && <p/);
   assert.notEqual(choiceSignature(c, pick), choiceSignature(before, pick), "a new total is a new payment");
 });
 
@@ -214,7 +218,7 @@ test("a Custom plan shows only its agreed amount, never a catalogue price or a p
   assert.equal(summaryOf(c, { ...choice, interval: "yearly" }), null);
   // the Enterprise card has no price; the picker and the interval switch are off for Custom
   assert.match(PAGE, /\{!c\.custom && <EnterpriseCard/);
-  assert.match(PAGE, /\{!c\.custom && yearlyOffered && monthlyOffered && \(/);
+  assert.match(PAGE, /\{!c\.custom && yearlyOffered && monthlyOffered && !intervalNote\(c\) && \(/);
   assert.doesNotMatch(PAGE.slice(PAGE.indexOf("function EnterpriseCard"), PAGE.indexOf("// the compact add-on list")), /usd\(|Price/);
 });
 

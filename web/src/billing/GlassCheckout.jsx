@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { ErrorBoundary, Icon } from "../BusinessUI";
-import { brandLabel, cardWords, expiredWhileConfirming, ERROR_WORDS, failureKind, formatMoney, fromServer, nextDelay, reduce, WORDS } from "./checkoutMachine";
+import { brandLabel, cardWords, expiredWhileConfirming, ERROR_WORDS, failureKind, formatMoney, fromServer, nextDelay, reduce, WORDS, refusedBody } from "./checkoutMachine";
 import { mountCardFields } from "./stripeEmbedded";
 import { addonName, chosen } from "./addons.js";
 import { declineOf } from "./declines.js";
@@ -269,7 +269,7 @@ function Checkout({ summary, payment, kind = "checkout", start, actStart, confir
 
   const base = m.state === "error" ? ERROR_WORDS[m.kind] ?? ERROR_WORDS.server : WORDS[m.state] ?? WORDS.off;
   const words = { ...base, ...(over[m.state === "error" ? m.kind : m.state] ?? {}),
-    ...(m.state === "error" && m.kind === "refused" && m.words ? { body: `${m.words} You weren't charged.` } : {}),
+    ...(m.state === "error" && m.kind === "refused" && m.words ? { body: refusedBody(m.words) } : {}),
     ...(m.state === "error" && m.kind !== "refused" && m.words ? { body: m.words } : {}),
     ...(m.state === "confirming" && unknown ? { label: "Checking your payment…", body: "We couldn't confirm your payment yet. Please don't pay again; we'll update this page." } : {}),
     ...(m.state === "ready" && (live.bank || (sending && slowBank)) ? { label: "Waiting for your bank to confirm…", body: "Approve the payment in your bank's window. Keep this page open." } : {}) };

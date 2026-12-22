@@ -24,7 +24,7 @@ import { Icon } from "@/Icon";
 import { formatDate } from "../lib/format.js";
 import { getBillingApi } from "./billingApi.js";
 import { consentHash } from "./addons.js";
-import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, daysWords, firstChoice, focusPriceAlert, priceAlertShown, priceChangedWords, priceOf, quoteView, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, daysWords, firstChoice, focusPriceAlert, intervalNote, priceAlertShown, priceChangedWords, priceOf, quoteView, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
 import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 
 const GlassCheckout = lazy(() => import("./GlassCheckout.jsx"));
@@ -552,7 +552,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
           <h1 className="tw:text-[length:var(--zella-text-page)] tw:font-semibold">{paused ? "Pay to resume" : "Renew your plan"}</h1>
           <p className="tw:text-base tw:text-muted-foreground">{paused ? "Choose a plan and add-ons. Paying turns everything back on at once." : c.custom ? "Your plan renews as agreed with Zella Voice. Add what you need." : "Keep your plan or choose another one, and add what you need."}</p>
         </div>
-        {!c.custom && yearlyOffered && monthlyOffered && (
+        {!c.custom && yearlyOffered && monthlyOffered && !intervalNote(c) && (
           <Tabs value={interval} onValueChange={chooseInterval}>
             <TabsList className="tw:h-11">
               <TabsTrigger value="monthly" className={TAP}>Monthly</TabsTrigger>
@@ -561,6 +561,8 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
           </Tabs>
         )}
       </div>
+
+      {intervalNote(c) && <p className="tw:max-w-[80ch] tw:text-sm tw:text-muted-foreground">{intervalNote(c)}</p>}
 
       {priceShown && priceChangedWords(summary.totalMinor) && (
         <Alert role="alert" ref={priceAlert} tabIndex={-1} className="tw:outline-none tw:focus-visible:ring-2 tw:focus-visible:ring-ring">

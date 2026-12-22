@@ -224,15 +224,20 @@ export function offersInterval(c, tier, interval) {
   return Boolean(plan && isCents(priceOf(plan, interval)) && plan.choices?.[interval]);
 }
 
+// Why the other billing interval isn't offered while add-ons or extras are billed with the plan (null: it is offered)
+export function intervalNote(c) {
+  if (!c?.otherItems?.length || !c.current) return null;
+  const here = c.current.interval, other = here === "yearly" ? "monthly" : "yearly";
+  return `Your total includes ${c.otherItems.map((i) => `${i.name}, ${usd(i.minor)}`).join("; ")}. These are billed ${here} with your plan, so you can't switch to ${other} billing here. Message us and we'll help.`;
+}
+
 // What is wrong with a choice the page can't price, in words (the choose step stays, never a dead end)
 export function choiceProblem(c, choice) {
   const plan = c?.plans?.find((p) => p.tier === choice?.tier);
   if (!plan) return "Choose a plan to see your total.";
   if (!offersInterval(c, choice.tier, choice.interval)) {
     const other = choice.interval === "yearly" ? "monthly" : "yearly";
-    if (c.otherItems?.length && choice.interval !== c.current.interval) {
-      return `Your extras (${c.otherItems.map((i) => i.name).join(", ")}) are billed ${c.current.interval}, so you can't switch to ${choice.interval} here. Choose ${c.current.interval}, or message us and we'll help.`;
-    }
+    if (c.otherItems?.length && choice.interval !== c.current.interval) return intervalNote(c);
     return offersInterval(c, choice.tier, other)
       ? `${plan.name} isn't offered ${choice.interval}. Choose ${other} or another plan.`
       : `${plan.name} can't be renewed here right now. Choose another plan, or try again in a minute.`;
