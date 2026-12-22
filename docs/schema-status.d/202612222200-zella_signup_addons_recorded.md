@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_signup_addons_recorded.sql` | **Built, not applied.** Records each add-on paid for at sign-up once in `business_addons` when the first payment is captured, marked as billed by Stripe, so its features and limits work. Stopping one takes its item off the subscription and ends our record with the paid period, only once Stripe confirms; a refused or unclear answer changes nothing and alerts once. A full refund or the end of the subscription leaves none. 10 functions replaced (md5 guards, archived), 21 new, server only, 2 triggers. Exact rollback (refuses while one is recorded). Tested by `tests/signup_addons_recorded/run.sh` and in Stripe's sandbox. | Yes: five columns on `business_addons` |

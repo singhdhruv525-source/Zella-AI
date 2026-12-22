@@ -88,6 +88,9 @@ test("saves and refusals in words, naming the add on when a rule named one", () 
   const names = { extra_user: "Extra user" };
   assert.equal(addonRefusal({ status: 409, code: "QUANTITY_LIMIT", addon: "extra_user", message: "x" }, names), "Extra user: more than this plan allows. Nothing was changed.");
   assert.equal(addonRefusal({ status: 409, code: "AUTOMATION_LIMIT", addon: "single_automation" }, {}), "Single automation: more automations than this plan allows. Nothing was changed.");
+  assert.equal(addonRefusal({ status: 409, code: "ADDON_STRIPE_BILLED", addon: "extra_user" }, names),
+    "Extra user: paid for at sign up and billed by Stripe with the plan, so its quantity can't be changed. To stop it, set it to 0 on the business page. Nothing was changed.");
+  assert.match(changeLines({ changes: [{ code: "extra_user", from: 1, to: 0, effective: "period_end", at: "2027-01-22T18:00:00Z", billed_by_stripe: true }] }, names)[0], /^Extra user: 1 to 0\. Stops when the paid period ends \(/);
   assert.equal(addonRefusal({ status: 403, code: "NOT_ALLOWED" }, {}), "Your role can't change add ons. Nothing was changed.");
   assert.equal(addonRefusal({ status: 403, message: "Not allowed" }, {}), "Your role can't change add ons. Nothing was changed.");
   assert.equal(addonRefusal({ status: 409, code: "PLAN_REQUIRED" }, {}), "Save a plan first, in Plan and pricing. Nothing was changed.");
