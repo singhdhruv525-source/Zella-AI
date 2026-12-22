@@ -122,6 +122,7 @@ begin
      or to_regprocedure('public.zella_number_order_finish(uuid,uuid,text,text,text,text,text)') is null
      or to_regprocedure('public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)') is null
      or to_regprocedure('public.zella_number_orders_list(uuid,integer,uuid)') is null
+     or to_regprocedure('public.zella_mfa_satisfied()') is null
      or to_regclass('public.audit_logs') is null
      or to_regclass('public.live_switch_requests') is null or to_regclass('public.industry_automation_presets') is null
      or to_regclass('public.number_orders') is null or to_regclass('public.business_invitations') is null then
@@ -177,6 +178,11 @@ create table if not exists public.number_order_attempts (
   updated_at timestamptz not null default now());
 alter table public.number_order_attempts enable row level security;
 revoke all on table public.number_order_attempts from public, anon, authenticated;
+-- the two step sign in rule every table with row security carries (tests/mfa_policy_gap/guard.sh): nobody signed in can
+-- reach this table, and a later grant could not open it without two step sign in either
+drop policy if exists zella_mfa_required on public.number_order_attempts;
+create policy zella_mfa_required on public.number_order_attempts as restrictive for all to authenticated
+  using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()));
 create index if not exists number_order_attempts_due on public.number_order_attempts (next_check_at);
 create index if not exists signup_provision_jobs_due on public.signup_provision_jobs (next_run_at) where status in ('waiting', 'running');
 

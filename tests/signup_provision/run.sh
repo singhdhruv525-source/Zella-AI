@@ -516,6 +516,7 @@ r=$(srv "select public.zella_number_order_attempt_start('$NO5')"); [ "$r" = "SWI
 q "update public.platform_settings set value = 'true'::jsonb where key = 'number_orders_enabled'" > /dev/null
 r=$(as "$OWNER" "select public.zella_number_order_check_claim(1)" aal2); [[ "$r" == "permission denied"* ]] && ok "the purchase functions are server only" || bad "attempt grant: $r"
 r=$(as "$OWNER" "select count(*) from public.number_order_attempts" aal2); [[ "$r" == "permission denied"* ]] && ok "and so is the record" || bad "attempt table: $r"
+out=$("$REPO/tests/mfa_policy_gap/guard.sh" --db "$DB" 2>&1) && ok "every table, the new one too, carries the two step sign in rule" || bad "two step rule: $(grep -m1 FAIL <<< "$out")"
 # a signup whose number was taken in between looks for another by itself; a purchase that needs a check says so
 T6=$(srv "select x ->> 'token' from jsonb_array_elements(public.zella_signup_number_claim(5)) x where x ->> 'job' = '$JOB6'")
 srv "select public.zella_signup_number_found('$JOB6', '$T6', '+17375550301', 'area_code')" > /dev/null
