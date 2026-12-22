@@ -1,7 +1,7 @@
 -- Zella Voice: undo sql/zella_mfa_policy_gap_2.sql exactly: drops zella_mfa_required only where that file added it (one of
 -- its 31 tables, carrying its comment, still the form it made). A policy that was there before, or any other, is kept.
--- After it, a session without the code can read again the four of those tables that signed in people may read, on paths
--- that don't pass the API's request check. No data is touched. Refuses, changing nothing:
+-- After it, a session without the code can read support_chats, support_chat_messages and signup_applications again, on
+-- paths that don't pass the API's request check (renewal_checkouts stays shielded through business_members). No data is touched. Refuses, changing nothing:
 --   VERSION_MISMATCH zella_mfa_satisfied() is not the version the file was written for
 --   DRIFT            a policy the file added changed since
 -- Read committed only, under the zella_schema_change lock. Safe to run twice. Verify: tests/mfa_policy_gap_2/run.sh.
@@ -20,7 +20,7 @@ set local client_min_messages = warning;
 do $$
 declare
   targets constant text[] := array[
-    -- signed in people can read these four today
+    -- signed in people have a read grant on these four (renewal_checkouts was already shielded through business_members)
     'renewal_checkouts', 'signup_applications', 'support_chat_messages', 'support_chats',
     -- server only today
     'assistant_sync_wakes', 'billing_checkout_plan_addons', 'business_ai_models', 'business_messaging_profiles',

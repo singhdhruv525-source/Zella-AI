@@ -2,8 +2,8 @@
 # sql/zella_mfa_policy_gap_2.sql on an ISOLATED copy of production's structure plus every pending file before it, never
 # production (QA-1). Made up people, businesses and chats only (SEC-4). Exits 1 on any failure.
 #   BEFORE=1   runs only the behaviour checks, without the file: the red run (it must fail)
-# Checks: apply, apply again, exact rollback, twice, drift and version refusals; on the four tables signed in people can
-# read: a person who set up two step sign in and an admin are refused without the code and allowed with it, a person
+# Checks: apply, apply again, exact rollback, twice, drift and version refusals; on the four tables signed in people have
+# a grant on: a person who set up two step sign in and an admin are refused without the code and allowed with it, a person
 # with none is unaffected (it stays optional), other people's and other businesses' rows stay hidden, nobody can write;
 # every screen's own function gives the same answer before and after, and the server's; the guard
 # (tests/mfa_policy_gap/guard.sh) passes on the result and goes red on planted tables.
