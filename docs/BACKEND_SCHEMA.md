@@ -17,7 +17,7 @@ It reads the catalog only, never rows.
 |---|---|
 | Tables (schema `public`) | 411 |
 | Tables with row security on | 411 of 411 |
-| Row security policies | 533 |
+| Row security policies | 564 |
 | Columns | 4676 |
 | Views | 3 |
 | Functions | 2179 (1949 security definer, 17 callable by `anon`) |
@@ -683,7 +683,7 @@ What the small database fixes migration changed (view settings and the like), ke
 | `detail` | jsonb |  |  |
 
 - Primary key: `kind, name`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `zella_call_attempts_cap_backup`
 
@@ -698,7 +698,7 @@ Saved callback and automation values the 2 call attempts cap lowered or turned o
 | `old_auto_call` | boolean |  |  |
 
 - Primary key: `kind, id`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `zella_call_attempts_cap_industry_backup`
 
@@ -712,7 +712,7 @@ Industry starting choices the 2 call attempts cap lowered, kept for its exact ro
 | `old_max_attempts` | integer | yes |  |
 
 - Primary key: `source, industry_id, trigger_type`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `zella_call_answered_record`
 
@@ -730,7 +730,7 @@ What the answered call definition (sql/zella_call_answered.sql) changed, kept fo
 
 - Primary key: `seq`.
 - Unique: `(name)`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `zella_call_answered_readers_record`
 
@@ -748,7 +748,7 @@ What the answered call readers migration (sql/zella_call_answered_readers.sql) c
 
 - Primary key: `seq`.
 - Unique: `(name)`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `zella_admin_no_caller_numbers_record`
 
@@ -764,7 +764,7 @@ What the admin phone number hiding migration (sql/zella_admin_no_caller_numbers.
 
 - Primary key: `seq`.
 - Unique: `(name)`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `zella_same_business_links`
 
@@ -778,7 +778,7 @@ The same business keys and parent indexes a migration added, kept so its rollbac
 | `added_at` | timestamp with time zone | yes | now() |
 
 - Primary key: `kind, table_name, object_name`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `zella_migration_settings`
 
@@ -2488,7 +2488,7 @@ Each call's cost as Vapi reported it, in millionths of a US dollar, with the voi
 - Unique: `(provider_call_id)`.
 - `business_id` → `public.businesses` (on delete cascade).
 - `call_id` → `public.calls` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 - Triggers: `zella_call_costs_business`.
 
 ### `call_messages`
@@ -3006,7 +3006,7 @@ A business's own AI model, chosen by a Zella Voice owner from its page once eval
 
 - Primary key: `business_id`.
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `ai_model_change_requests`
 
@@ -3933,7 +3933,7 @@ Create Business step 3's texting registration details (business type, tax ID wit
 
 - Primary key: `business_id`.
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `irs_ein_prefixes`
 
@@ -3944,7 +3944,7 @@ The EIN prefixes the IRS issues, the one list a new tax ID's first two digits ar
 | `prefix` | character(2) | yes |  |
 
 - Primary key: `prefix`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `business_messaging_profiles`
 
@@ -3965,7 +3965,7 @@ Each business's own Telnyx messaging profile and the numbers put on it, made fro
 
 - Primary key: `business_id`.
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `sms_range_counters`
 
@@ -5005,7 +5005,7 @@ The monthly bill a Zella Voice owner typed in for an outside service whose cost 
 
 - Primary key: `id`.
 - Unique: `(provider, month)`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `provider_budgets`
 
@@ -5020,7 +5020,7 @@ The monthly budget a Zella Voice owner set for an outside service, one per servi
 | `set_at` | timestamp with time zone | yes | now() |
 
 - Primary key: `provider`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ## Locations (sql/zella_location*.sql)
 
@@ -5688,7 +5688,7 @@ The prepaid renewal checkouts an owner starts (D-217, D-218): the plan, interval
 - `business_plan_id` → `public.business_plans` (on delete restrict).
 - `subscription_id` → `public.subscriptions` (on delete restrict).
 - `to_plan_id` → `public.business_plans` (on delete restrict).
-- Row security: on; policies: renewal_checkouts_owner_read (select).
+- Row security: on; policies: renewal_checkouts_owner_read (select), zella_mfa_required (all).
 
 ### `renewal_link_notices`
 
@@ -5703,7 +5703,7 @@ The renewal link told once per period from 7 days before renewal with automatic 
 
 - Primary key: `business_id, period_end`.
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `renewal_upgrade_quotes`
 
@@ -5723,7 +5723,7 @@ Stripe's invoice preview total for an upgrade renewing early (D-350), one row pe
 
 - Primary key: `business_id, tier, billing_interval`.
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `renewal_change_invoices`
 
@@ -5741,7 +5741,7 @@ Each Stripe invoice for a renewal plan change (billing_reason subscription_updat
 - Primary key: `stripe_invoice_id`.
 - `business_id` → `public.businesses` (on delete restrict).
 - `checkout_id` → `public.renewal_checkouts` (on delete restrict).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `payment_stop_notices`
 
@@ -5757,7 +5757,7 @@ One row per business, failed payment stop and mode: whether its owners and admin
 
 - Primary key: `business_id, stop_since, mode`.
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `signup_checkouts`
 
@@ -5781,7 +5781,7 @@ Self sign-up payment (ARCHITECTURE §10.21 step 8): which application a sign-up 
 - `application_id` → `public.signup_applications` (on delete cascade).
 - `business_id` → `public.businesses` (on delete cascade).
 - `checkout_id` → `public.billing_checkouts` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `billing_checkout_plan_addons`
 
@@ -5803,7 +5803,7 @@ The monthly add-ons a self sign-up checkout charges, one recurring Stripe price 
 - Unique: `(checkout_id, addon_code)`.
 - `business_id` → `public.businesses` (on delete cascade).
 - `checkout_id` → `public.billing_checkouts` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `signup_provision_jobs`
 
@@ -5826,7 +5826,7 @@ Self sign-up approval (ARCHITECTURE §10.21.6, build step 5): the one provisioni
 - Unique: `(business_id)`.
 - `application_id` → `public.signup_applications` (on delete restrict).
 - `business_id` → `public.businesses` (on delete restrict).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `help_articles`
 
@@ -5855,7 +5855,7 @@ The Zella Voice Help library (ARCHITECTURE §10.22.7, D-343, D-346): public arti
 - Unique: `(slug)`.
 - `published_by` → `auth.users` (on delete set null).
 - `updated_by` → `auth.users` (on delete set null).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `help_article_versions`
 
@@ -5877,7 +5877,7 @@ Every change to a help article (D-346): the action (draft saved, published, arch
 - Primary key: `id`.
 - `article_id` → `public.help_articles` (on delete cascade).
 - `changed_by` → `auth.users` (on delete set null).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `support_chats`
 
@@ -5918,7 +5918,7 @@ The Zella Voice Help chat (ARCHITECTURE §10.22, D-341): one conversation betwee
 - `assigned_to` → `auth.users` (on delete set null).
 - `business_id` → `public.businesses` (on delete cascade).
 - `user_id` → `auth.users` (on delete cascade).
-- Row security: on; policies: support_chats_read (select).
+- Row security: on; policies: support_chats_read (select), zella_mfa_required (all).
 
 ### `support_chat_messages`
 
@@ -5944,7 +5944,7 @@ The Zella Voice Help chat's messages (ARCHITECTURE §10.22): the person's, the a
 - `author_id` → `auth.users` (on delete set null).
 - `chat_id, business_id` → `public.support_chats` (on delete cascade).
 - `chat_id` → `public.support_chats` (on delete cascade).
-- Row security: on; policies: support_chat_messages_read (select).
+- Row security: on; policies: support_chat_messages_read (select), zella_mfa_required (all).
 
 ### `signup_staff_notes`
 
@@ -5960,7 +5960,7 @@ Staff notes on a self sign-up (ARCHITECTURE §10.21.16, D-348): written by the Z
 
 - Primary key: `id`.
 - `application_id` → `public.signup_applications` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 - Triggers: `zella_signup_staff_notes_append_only`.
 
 ### `signup_applications`
@@ -6035,7 +6035,7 @@ Self sign-up applications (ARCHITECTURE §10.21, D-333): one per sign-up, tied t
 - `hold_checkout_id` → `public.billing_checkouts` (on delete set null).
 - `removed_by` → `auth.users` (on delete set null).
 - `user_id` → `auth.users` (on delete cascade).
-- Row security: on; policies: signup_applications_read (select).
+- Row security: on; policies: signup_applications_read (select), zella_mfa_required (all).
 - Triggers: `zella_signup_draft_activity`.
 
 ### `payment_stop_events`
@@ -7220,7 +7220,7 @@ A phone plan change's check that the caller is the business owner: name confirme
 - Unique: `(id, business_id)`.
 - `business_id` → `public.businesses` (on delete restrict).
 - `business_id, change_id` → `public.billing_plan_changes` (on delete restrict).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `money_ledger`
 
@@ -7891,7 +7891,7 @@ Each wake of the assistant-sync edge function, so a burst of edits makes one cal
 | `created_at` | timestamp with time zone | yes | now() |
 
 - Primary key: `id`.
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `call_recording_optouts`
 
@@ -7905,7 +7905,7 @@ Calls whose caller asked not to be recorded (the do_not_record tool, voice-rules
 
 - Primary key: `business_id, provider_call_id`.
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `legal_holds`
 

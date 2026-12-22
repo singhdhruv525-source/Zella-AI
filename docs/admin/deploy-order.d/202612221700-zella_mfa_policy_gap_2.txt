@@ -1,6 +1,0 @@
-# Audit Q1 (22 Dec 2026): the two step sign in policy on the 31 tables made without it. Three of them can be
-# read without the code today on paths that skip the API's request check (support_chats, support_chat_messages,
-# signup_applications); renewal_checkouts has a grant but was already shielded through business_members.
-# Last in the order, so it also follows any pending file that touches one of those tables.
-sql: sql/zella_mfa_policy_gap_2.sql
-after: zella_mfa_policy_gap
