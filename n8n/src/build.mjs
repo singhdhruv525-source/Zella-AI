@@ -188,8 +188,12 @@ const mailToken = (name, pos, provider) => node(name, 'n8n-nodes-base.httpReques
   ] },
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
 }, { credentials: { httpCustomAuth: { id: '', name: provider === 'outlook' ? 'Zella Microsoft mail client' : 'Zella Google mail client' } } });
-const mailboxNodes = () => [
+const mailboxNodes = (skip) => [
   ifBool('Is mailbox', [2280, -100], "={{ $json.transport === 'gmail' || $json.transport === 'outlook' }}"),
+  // through Resend: the email and its key are frozen first (sql/zella_email_same_key.sql), so a retry is the same email
+  rpcNode('Start send', [2300, 60], 'zella_email_send_begin', '={{ JSON.stringify({ p_message_id: $json.message_id, p_request: $json.resend }) }}', { full: true }),
+  code('Read start', [2320, 200], 'email-start.js', skip),
+  ifBool('May send', [2340, 340], '={{ !$json.finish }}'),
   rpcNode('Get mailbox key', [2400, -400], 'zella_business_email_mailbox_credentials', '={{ JSON.stringify({ p_message_id: $json.message_id }) }}', { full: true }),
   code('Plan mailbox', [2520, -400], 'mailbox-plan.js'),
   ifBool('Mailbox key ok', [2640, -400], '={{ !$json.mailbox_fail }}'),
@@ -207,7 +211,10 @@ const mailboxNodes = () => [
 ];
 const mailboxConnections = (send) => ({
   'Send for real': { main: [[link('Is mailbox')], [link(send.finishName)]] },
-  'Is mailbox': { main: [[link('Get mailbox key')], [link(send.k)]] },
+  'Is mailbox': { main: [[link('Get mailbox key')], [link('Start send')]] },
+  'Start send': { main: [[link('Read start')]] },
+  'Read start': { main: [[link('May send')]] },
+  'May send': { main: [[link(send.k)], [link(send.finishName)]] },
   'Get mailbox key': { main: [[link('Plan mailbox')]] },
   'Plan mailbox': { main: [[link('Mailbox key ok')]] },
   'Mailbox key ok': { main: [[link('Mailbox is Outlook')], [link('After send')]] },
@@ -221,20 +228,25 @@ const mailboxConnections = (send) => ({
 
 // The same safe pipeline serves reminders and follow-up texts. Only the claim step and the small
 // Code files differ (which id, which template, how the result is reported back).
+// An email through Resend: always with the Idempotency-Key the database gave it (the same on every try of one email; Resend
+// keeps it 24 hours) and a failed request goes on to the step that reads the answer (ARC-4, audit R1).
+const resendNode = (pos, keyExpr = '={{ $json.key }}') => ({ ...node('Send via Resend', 'n8n-nodes-base.httpRequest', 4.2, pos, {
+  method: 'POST', url: 'https://api.resend.com/emails', authentication: 'none',
+  sendHeaders: true, headerParameters: { parameters: [{ name: 'Idempotency-Key', value: keyExpr }] },
+  sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.resend) }}',
+  options: { timeout: 30000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+}), onError: 'continueErrorOutput' });
 function smsFlow(name, { claim, claimName, finishName, files, runName, email = false, envelope = null, holdOnNoAnswer = false }) {
   const C = claimName;
   // holdOnNoAnswer (reminder and follow-up texts, ARC-4): a Telnyx request that fails goes to After send, which holds the item
-  const hold = !email && holdOnNoAnswer;
+  // email: no clear answer from Resend is the same email again under the same key, or held (zella_email_unsure)
+  const hold = email || holdOnNoAnswer;
   // Text and email use the same pipeline; only the database functions and the final send box differ.
   const k = email
     ? { is: 'Is an email', prep: 'Prepare email', send: 'Send via Resend', prepFn: 'zella_prepare_email', logFn: 'zella_log_outbound_email', updFn: 'zella_update_outbound_email', field: 'resend' }
     : { is: 'Is a text', prep: 'Prepare text', send: 'Send via Telnyx', prepFn: 'zella_prepare_sms', logFn: 'zella_log_outbound_sms', updFn: 'zella_update_outbound_sms', field: 'telnyx' };
   const sendNode = email
-    ? node(k.send, 'n8n-nodes-base.httpRequest', 4.2, [2400, -100], {
-        method: 'POST', url: 'https://api.resend.com/emails', authentication: 'none',
-        sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.resend) }}',
-        options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-      })
+    ? resendNode([2400, -100])
     : { ...node(k.send, 'n8n-nodes-base.httpRequest', 4.2, [2400, -100], {
         method: 'POST', url: 'https://api.telnyx.com/v2/messages', authentication: 'none',
         sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.telnyx) }}',
@@ -268,7 +280,7 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
       { ...rpcNode('Raise refusal alert', [4080, 100], 'zella_platform_alert', '={{ JSON.stringify($json.alert) }}'),
         retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' },
     ] : []),
-    ...(email ? mailboxNodes() : []),
+    ...(email ? mailboxNodes(envelope ? { SKIP_RPC: 'zella_skip_reminder', SKIP_ID: 'p_reminder_id' } : { SKIP_RPC: 'zella_skip_followup_task', SKIP_ID: 'p_task_id' }) : []),
   ], {
     'Run now': { main: [[link(C)]] },
     [C]: { main: [[link('Plan')]] },
@@ -305,7 +317,7 @@ const smsSender = smsFlow('Zella Voice - SMS Sender', {
 // same dry-run default (platform setting email_live). The Resend box ships with NO credential, for the
 // same reason as the Telnyx box. It claims only email reminders, so it never touches text reminders.
 const emailSender = smsFlow('Zella Voice - Email Sender', {
-  runName: 'email-sender', email: true, claimName: 'Claim email reminders', finishName: 'Finish reminder', envelope: REMINDER_COMPLETIONS,
+  runName: 'email-sender', email: true, claimName: 'Claim email reminders', finishName: 'Finish reminder', envelope: [...REMINDER_COMPLETIONS, 'zella_email_unsure'],
   claim: (n, pos) => rpcNode(n, pos, 'zella_claim_reminders_enveloped', "={{ JSON.stringify({ p_limit: 20, p_channel: 'email' }) }}"),
   files: { plan: 'email-plan.js', decide: 'email-decide.js', afterLog: 'email-after-log.js', afterSend: 'email-after-send.js' },
 });
@@ -321,11 +333,8 @@ const ownerEmails = wf('Zella Voice - Owner Emails', [
   rpcNode('Log message', [960, 100], 'zella_log_outbound_email', '={{ JSON.stringify($json.log) }}', { full: true }),
   code('After log', [1200, 100], 'owner-after-log.js'),
   ifBool('Send for real', [1440, 100], '={{ !$json.finish }}'),
-  node('Send via Resend', 'n8n-nodes-base.httpRequest', 4.2, [1680, 0], {
-    method: 'POST', url: 'https://api.resend.com/emails', authentication: 'none',
-    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.resend) }}',
-    options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-  }),
+  // retired (its claim hands out nothing), kept safe: the logged message's own id is the key, and it is never sent again
+  resendNode([1680, 0], "={{ 'owner-email:' + $json.message_id }}"),
   code('After send', [1920, 0], 'owner-after-send.js'),
   rpcNode('Update message', [2160, 0], 'zella_update_outbound_email', '={{ JSON.stringify($json.update) }}', { full: true }),
   code('Restore result', [2400, 0], 'sms-restore.js'),
@@ -338,7 +347,7 @@ const ownerEmails = wf('Zella Voice - Owner Emails', [
   'Log message': { main: [[link('After log')]] },
   'After log': { main: [[link('Send for real')]] },
   'Send for real': { main: [[link('Send via Resend')], [link('Finish notification')]] },
-  'Send via Resend': { main: [[link('After send')]] },
+  'Send via Resend': { main: [[link('After send')], [link('After send')]] },
   'After send': { main: [[link('Update message')]] },
   'Update message': { main: [[link('Restore result')]] },
   'Restore result': { main: [[link('Finish notification')]] },
@@ -1062,11 +1071,11 @@ const adminAlerts = wf('Zella Voice - Admin Alerts', [
   code('Plan', [480, 200], 'admin-alerts-plan.js'),
   ifBool('Anything to send', [720, 200], '={{ !$json.skip }}'),
   ifBool('Send for real', [960, 100], '={{ !$json.finish }}'),
-  node('Send via Resend', 'n8n-nodes-base.httpRequest', 4.2, [1200, 0], {
-    method: 'POST', url: 'https://api.resend.com/emails', authentication: 'none',
-    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.resend) }}',
-    options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-  }),
+  // the digest and its key are frozen first (sql/zella_email_same_key.sql); one handed back is taken as it was
+  rpcNode('Start send', [1040, -100], 'zella_admin_alert_email_begin', '={{ JSON.stringify({ p_ids: $json.ids, p_request: $json.resend, p_id: $json.send_id || null }) }}', { full: true }),
+  code('Read start', [1100, -200], 'admin-alerts-start.js'),
+  ifBool('May send', [1160, -100], '={{ !$json.finish }}'),
+  resendNode([1200, 0]),
   code('After send', [1440, 0], 'admin-alerts-after-send.js'),
   finishNode('Report back', [1680, 200]),
 ], {
@@ -1074,8 +1083,11 @@ const adminAlerts = wf('Zella Voice - Admin Alerts', [
   'Claim alerts': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Anything to send')]] },
   'Anything to send': { main: [[link('Send for real')], []] },
-  'Send for real': { main: [[link('Send via Resend')], [link('Report back')]] },
-  'Send via Resend': { main: [[link('After send')]] },
+  'Send for real': { main: [[link('Start send')], [link('Report back')]] },
+  'Start send': { main: [[link('Read start')]] },
+  'Read start': { main: [[link('May send')]] },
+  'May send': { main: [[link('Send via Resend')], [link('Report back')]] },
+  'Send via Resend': { main: [[link('After send')], [link('After send')]] },
   'After send': { main: [[link('Report back')]] },
 });
 

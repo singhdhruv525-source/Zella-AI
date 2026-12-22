@@ -1,5 +1,8 @@
 // Zella Voice - Admin Alerts: report the provider's answer. Only the status and a short error name are kept.
-const prev = $('Plan').item.json;
+__RESEND_UNSURE__
+const prev = $('Read start').item.json;
+const unsure = resendUnsure($json);
+if (unsure) return { json: { finish: { rpc: 'zella_admin_alert_email_unsure', body: { p_id: prev.send_id, p_hold: unsure.hold, p_reason: unsure.reason, p_retry_in_minutes: unsure.retry } } } };
 const status = Number($json.statusCode);
 const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const ok = status >= 200 && status < 300 && !!b.id;

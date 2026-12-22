@@ -19,3 +19,8 @@ sent, and no provider was called.
   exist (`zella_reminder_reconcile`, `zella_followup_reconcile`, `zella_staff_text_reconcile`), the screen needs an approved
   mock-up. **Lesson:** a stopped run is a missing answer too; what the sweep does with the leftover decides whether a
   message is lost or doubled.
+- **R1, an email with no answer.** Emails through Resend had no key, so a lost answer meant a dropped or doubled email. Each
+  email is now frozen in the database with its key and tried again as the same email, held after 20 hours
+  (`sql/zella_email_same_key.sql`, built, not applied). Resend's rules are the audit's quotes: resend.com couldn't be
+  reached to read them, so check them against its documentation before publishing. **Lesson:** a key only works if the body
+  is identical too; freeze both together, where the retry reads them.

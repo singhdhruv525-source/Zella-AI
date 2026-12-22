@@ -3,7 +3,11 @@
 // daily limit or its sign in goes to zella_business_email_mailbox_refused: the task is due again at once, without
 // using up a try, and goes out through the fallback (sql/zella_business_email.sql).
 __MAILBOX_RESULT__
+__RESEND_UNSURE__
+__EMAIL_UNSURE__
 __EMAIL_SEND_RESULT__
+// no clear answer from Resend: no message update, so it stays waiting under its key (ARC-4)
+if (unsure) return { json: { task_id: prev.task_id, hold: true, finish: emailUnsure(prev, prev.message_id, unsure.hold, unsure.reason, unsure.retry) } };
 
 return {
   json: {

@@ -3915,9 +3915,17 @@ flowchart TD
   unknown with one alert (`zella_hold_staff_text`, `zella_staff_text_reconcile`) and never sent again. No admin screen
   offers the two answers yet; the messaging overview's answer counts them (`followups_unknown`, `staff_texts_unknown`),
   which no screen shows yet either. A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
+- **An email with no clear answer** (audit R1, 22 Dec 2026; `sql/zella_email_same_key.sql`, built, not applied): every
+  email through Resend carries an `Idempotency-Key` of ours, which Resend keeps 24 hours. The first try freezes the email
+  and a random key in the database (`zella_email_send_begin`); no answer, a 5xx, a 408 or a 409 "still running" means the
+  same email under the same key again (`zella_email_unsure`: due in 15 minutes, 5 for the 409, no try used up), so the
+  customer gets one. After 20 hours, or on a 409 "different email", it is held as unknown with one alert, like a text.
+  A clear refusal (any other 4xx) is failed as before, and its next try is a fresh email with a new key. The digest of
+  alerts to the Zella Voice admins works the same way (`admin_alert_email_sends`). Emails to businesses
+  (`platform-emails`) already had the key, five tries within about an hour, then held with an alert and a screen.
 - **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender and Follow up Texts, D-129): a 429 is recorded as a rate limit and waits 30
   minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
-  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer is recorded as a timeout, except a text:
+  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer from a connected mailbox is recorded as a timeout; for a text:
   the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through
   `zella_hold_reminder` (`sql/zella_reminder_unknown.sql`, envelope checked; no message update): the claim and the
   stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and no replan (a moved booking, a

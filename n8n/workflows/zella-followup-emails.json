@@ -220,7 +220,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Follow-up Emails: after the message is logged, decide whether to really send.\n// A repeat of the same task is never sent twice. In dry-run nothing is sent.\nconst d = $('Decide').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst done = (rpc, body) => ({ json: { task_id: d.task_id, finish: { rpc, body } } });\nconst complete = (outcome, notes) => done('zella_complete_followup_task', { p_task_id: d.task_id, p_outcome: outcome, p_notes: notes, p_retry_in_minutes: 15 });\n\nif (!(status >= 200 && status < 300)) return complete('failed', 'The database call zella_log_outbound_email returned ' + status + '.');\nif (b.duplicate === true) {\n  if (b.status === 'sent' || b.status === 'delivered') return complete('email_sent', null);\n  return done('zella_skip_followup_task', { p_task_id: d.task_id, p_reason: 'duplicate_suppressed' });\n}\nif (d.live !== true) return done('zella_skip_followup_task', { p_task_id: d.task_id, p_reason: 'dry_run: no email was sent' });\n\n// the business's own mailbox (Gmail, Outlook): the mailbox path sends it (mailbox-plan.js, mailbox-build.js)\nif (d.transport === 'gmail' || d.transport === 'outlook') {\n  return { json: { task_id: d.task_id, message_id: b.id, finish: null, transport: d.transport,\n    mail: { from: d.from, from_name: d.from_name, to: d.to, reply_to: d.reply_to, subject: d.subject, text: d.text, html: d.html, unsubscribe_url: d.unsubscribe_url } } };\n}\nconst name = String(d.from_name || '').replace(/[\\r\\n\"<>]+/g, ' ').trim();\nconst resend = { from: name ? name + ' <' + d.from + '>' : d.from, to: [d.to], subject: d.subject, text: d.text, html: d.html };\n// Replies go to the business's own inbox (owner, 26 Nov 2026).\nif (d.reply_to) resend.reply_to = d.reply_to;\n// Marketing email carries an unsubscribe header for mail apps as well as the link in the body.\nif (d.unsubscribe_url) resend.headers = { 'List-Unsubscribe': '<' + d.unsubscribe_url + '>' };\nreturn { json: { task_id: d.task_id, message_id: b.id, finish: null, transport: 'resend', resend } };\n"
+        "jsCode": "// Zella Voice - Follow-up Emails: after the message is logged, decide whether to really send.\n// A repeat of the same task is never sent twice. In dry-run nothing is sent.\n// Zella Voice - an email with no clear answer (ARC-4, sql/zella_email_same_key.sql): the database has the same email tried\n// again under the same key, or holds it for a person. Shared by the Email Sender and Follow-up Emails.\nconst emailUnsure = (item, messageId, hold, reason, retry) => ({ rpc: 'zella_email_unsure', body: { p_item: item.reminder_id ? 'reminder' : 'task',\n  p_id: item.reminder_id || item.task_id, p_message_id: messageId, p_hold: hold, p_reason: reason, p_retry_in_minutes: retry } });\nconst d = $('Decide').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst done = (rpc, body) => ({ json: { task_id: d.task_id, finish: { rpc, body } } });\nconst complete = (outcome, notes) => done('zella_complete_followup_task', { p_task_id: d.task_id, p_outcome: outcome, p_notes: notes, p_retry_in_minutes: 15 });\n\nif (!(status >= 200 && status < 300)) return complete('failed', 'The database call zella_log_outbound_email returned ' + status + '.');\n// logged by an earlier try that was never answered: the same email under the same key, whatever this run brings\n// (zella_email_send_begin decides; ARC-4)\nconst again = b.duplicate === true && b.status === 'queued';\nif (again && d.live !== true) {\n  const u = emailUnsure(d, b.id, true, 'Email was switched off before an earlier try was answered; the email may have been sent.', 15);\n  return done(u.rpc, u.body);\n}\nif (b.duplicate === true && !again) {\n  if (b.status === 'sent' || b.status === 'delivered') return complete('email_sent', null);\n  return done('zella_skip_followup_task', { p_task_id: d.task_id, p_reason: 'duplicate_suppressed' });\n}\nif (d.live !== true) return done('zella_skip_followup_task', { p_task_id: d.task_id, p_reason: 'dry_run: no email was sent' });\n\n// the business's own mailbox (Gmail, Outlook): the mailbox path sends it (mailbox-plan.js, mailbox-build.js)\nif (!again && (d.transport === 'gmail' || d.transport === 'outlook')) {\n  return { json: { task_id: d.task_id, message_id: b.id, finish: null, transport: d.transport,\n    mail: { from: d.from, from_name: d.from_name, to: d.to, reply_to: d.reply_to, subject: d.subject, text: d.text, html: d.html, unsubscribe_url: d.unsubscribe_url } } };\n}\nconst name = String(d.from_name || '').replace(/[\\r\\n\"<>]+/g, ' ').trim();\nconst resend = { from: name ? name + ' <' + d.from + '>' : d.from, to: [d.to], subject: d.subject, text: d.text, html: d.html };\n// Replies go to the business's own inbox (owner, 26 Nov 2026).\nif (d.reply_to) resend.reply_to = d.reply_to;\n// Marketing email carries an unsubscribe header for mail apps as well as the link in the body.\nif (d.unsubscribe_url) resend.headers = { 'List-Unsubscribe': '<' + d.unsubscribe_url + '>' };\nreturn { json: { task_id: d.task_id, message_id: b.id, finish: null, transport: 'resend', resend } };\n"
       },
       "id": "3389b79f-e885-4824-82a9-7506f5e23600",
       "name": "After log",
@@ -269,18 +269,27 @@
         "method": "POST",
         "url": "https://api.resend.com/emails",
         "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.key }}"
+            }
+          ]
+        },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.resend) }}",
         "options": {
+          "timeout": 30000,
           "response": {
             "response": {
               "fullResponse": true,
               "neverError": true,
               "responseFormat": "json"
             }
-          },
-          "timeout": 30000
+          }
         }
       },
       "id": "3dd92082-ffdb-42f3-82d9-3031edcce35b",
@@ -290,12 +299,13 @@
       "position": [
         2400,
         -100
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Follow-up Emails: turn the provider's answer into the message update and the task result.\n// The provider's response text is never stored, only its status and a short error name. A mailbox that refused for its\n// daily limit or its sign in goes to zella_business_email_mailbox_refused: the task is due again at once, without\n// using up a try, and goes out through the fallback (sql/zella_business_email.sql).\n// Zella Voice - the business's own mailbox (Gmail, Outlook): what the provider's answer to one send means. Shared by the\n// Email Sender and Follow-up Emails (inlined into their After send steps). Only a status, a short name and our own id\n// are kept: never the provider's text. refused: \"quota\" (its daily sending limit: the rest of the business's day goes\n// through the fallback) or \"sign_in\" (the mailbox needs reconnecting); both go to zella_business_email_mailbox_refused.\nfunction mailboxResult(transport, status, body, fail, messageId) {\n  if (fail === 'sign_in') return { ok: false, refused: 'sign_in', external_id: null, error: 'The mailbox sign in no longer works; it needs reconnecting.' };\n  if (fail === 'not_connected') return { ok: false, refused: null, external_id: null, error: 'The mailbox is not connected any more; trying again.' };\n  if (fail) return { ok: false, refused: null, external_id: null, error: 'No answer from the mailbox sign in; trying again later.' };\n  const b = body && typeof body === 'object' ? body : {};\n  const err = b.error && typeof b.error === 'object' ? b.error : {};\n  const name = (s) => (typeof s === 'string' && /^[A-Za-z_]{1,60}$/.test(s) ? ' (' + s + ')' : '');\n  if (transport === 'gmail') {\n    if (status >= 200 && status < 300 && typeof b.id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(b.id)) return { ok: true, refused: null, external_id: 'gmail:' + b.id, error: null };\n    const reasons = Array.isArray(err.errors) ? err.errors.map((e) => (e && typeof e.reason === 'string' ? e.reason : '')) : [];\n    if (status === 429 || err.status === 'RESOURCE_EXHAUSTED' || reasons.some((r) => ['dailyLimitExceeded', 'userRateLimitExceeded', 'rateLimitExceeded', 'quotaExceeded', 'limitExceeded'].includes(r))) {\n      return { ok: false, refused: 'quota', external_id: null, error: 'Gmail refused: its daily sending limit.' };\n    }\n    if (status === 401 || reasons.includes('authError') || reasons.includes('insufficientPermissions')) return { ok: false, refused: 'sign_in', external_id: null, error: 'Gmail refused the sign in; it needs reconnecting.' };\n    return { ok: false, refused: null, external_id: null, error: isNaN(status) ? 'No answer from Gmail (timed out); trying again later.' : 'Gmail returned ' + status + name(reasons[0]) + '.' };\n  }\n  // Microsoft Graph sendMail answers 202 Accepted with no body and no id: our own message id stands in for it\n  if (status >= 200 && status < 300) return { ok: true, refused: null, external_id: 'graph:' + String(messageId || '').replace(/[^0-9a-f-]/gi, '').slice(0, 40), error: null };\n  const code = typeof err.code === 'string' ? err.code : '';\n  if (status === 429 || ['ErrorExceededMessageLimit', 'ErrorQuotaExceeded', 'ErrorSubmissionQuotaExceeded'].includes(code)) {\n    return { ok: false, refused: 'quota', external_id: null, error: 'Outlook refused: its daily sending limit.' };\n  }\n  if (status === 401 || ['InvalidAuthenticationToken', 'ErrorAccessDenied', 'Authorization_RequestDenied'].includes(code)) return { ok: false, refused: 'sign_in', external_id: null, error: 'Outlook refused the sign in; it needs reconnecting.' };\n  return { ok: false, refused: null, external_id: null, error: isNaN(status) ? 'No answer from Outlook (timed out); trying again later.' : 'Outlook returned ' + status + name(code) + '.' };\n}\n\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nlet ok, externalId, error, refused = null;\nif (prev.transport === 'gmail' || prev.transport === 'outlook') {\n  const r = mailboxResult(prev.transport, status, $json.body, $json.mailbox_fail, prev.message_id);\n  ok = r.ok; externalId = r.external_id; error = r.error; refused = r.refused;\n} else {\n  externalId = b.id ? String(b.id) : null;\n  ok = status >= 200 && status < 300 && !!externalId;\n  const name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\n  error = ok ? null : status === 429 ? 'Rate limited (429); trying again later.' : isNaN(status) ? 'No answer from the provider (timed out); trying again later.' : 'The email provider returned ' + status + name + '.';\n}\n\nreturn {\n  json: {\n    task_id: prev.task_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: refused ? { rpc: 'zella_business_email_mailbox_refused', body: { p_message_id: prev.message_id, p_reason: refused } }\n      : { rpc: 'zella_complete_followup_task', body: { p_task_id: prev.task_id, p_outcome: ok ? 'email_sent' : 'failed', p_notes: error, p_retry_in_minutes: status === 429 ? 30 : 15 } },\n  },\n};\n"
+        "jsCode": "// Zella Voice - Follow-up Emails: turn the provider's answer into the message update and the task result.\n// The provider's response text is never stored, only its status and a short error name. A mailbox that refused for its\n// daily limit or its sign in goes to zella_business_email_mailbox_refused: the task is due again at once, without\n// using up a try, and goes out through the fallback (sql/zella_business_email.sql).\n// Zella Voice - the business's own mailbox (Gmail, Outlook): what the provider's answer to one send means. Shared by the\n// Email Sender and Follow-up Emails (inlined into their After send steps). Only a status, a short name and our own id\n// are kept: never the provider's text. refused: \"quota\" (its daily sending limit: the rest of the business's day goes\n// through the fallback) or \"sign_in\" (the mailbox needs reconnecting); both go to zella_business_email_mailbox_refused.\nfunction mailboxResult(transport, status, body, fail, messageId) {\n  if (fail === 'sign_in') return { ok: false, refused: 'sign_in', external_id: null, error: 'The mailbox sign in no longer works; it needs reconnecting.' };\n  if (fail === 'not_connected') return { ok: false, refused: null, external_id: null, error: 'The mailbox is not connected any more; trying again.' };\n  if (fail) return { ok: false, refused: null, external_id: null, error: 'No answer from the mailbox sign in; trying again later.' };\n  const b = body && typeof body === 'object' ? body : {};\n  const err = b.error && typeof b.error === 'object' ? b.error : {};\n  const name = (s) => (typeof s === 'string' && /^[A-Za-z_]{1,60}$/.test(s) ? ' (' + s + ')' : '');\n  if (transport === 'gmail') {\n    if (status >= 200 && status < 300 && typeof b.id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(b.id)) return { ok: true, refused: null, external_id: 'gmail:' + b.id, error: null };\n    const reasons = Array.isArray(err.errors) ? err.errors.map((e) => (e && typeof e.reason === 'string' ? e.reason : '')) : [];\n    if (status === 429 || err.status === 'RESOURCE_EXHAUSTED' || reasons.some((r) => ['dailyLimitExceeded', 'userRateLimitExceeded', 'rateLimitExceeded', 'quotaExceeded', 'limitExceeded'].includes(r))) {\n      return { ok: false, refused: 'quota', external_id: null, error: 'Gmail refused: its daily sending limit.' };\n    }\n    if (status === 401 || reasons.includes('authError') || reasons.includes('insufficientPermissions')) return { ok: false, refused: 'sign_in', external_id: null, error: 'Gmail refused the sign in; it needs reconnecting.' };\n    return { ok: false, refused: null, external_id: null, error: isNaN(status) ? 'No answer from Gmail (timed out); trying again later.' : 'Gmail returned ' + status + name(reasons[0]) + '.' };\n  }\n  // Microsoft Graph sendMail answers 202 Accepted with no body and no id: our own message id stands in for it\n  if (status >= 200 && status < 300) return { ok: true, refused: null, external_id: 'graph:' + String(messageId || '').replace(/[^0-9a-f-]/gi, '').slice(0, 40), error: null };\n  const code = typeof err.code === 'string' ? err.code : '';\n  if (status === 429 || ['ErrorExceededMessageLimit', 'ErrorQuotaExceeded', 'ErrorSubmissionQuotaExceeded'].includes(code)) {\n    return { ok: false, refused: 'quota', external_id: null, error: 'Outlook refused: its daily sending limit.' };\n  }\n  if (status === 401 || ['InvalidAuthenticationToken', 'ErrorAccessDenied', 'Authorization_RequestDenied'].includes(code)) return { ok: false, refused: 'sign_in', external_id: null, error: 'Outlook refused the sign in; it needs reconnecting.' };\n  return { ok: false, refused: null, external_id: null, error: isNaN(status) ? 'No answer from Outlook (timed out); trying again later.' : 'Outlook returned ' + status + name(code) + '.' };\n}\n\n// Zella Voice - Resend gave no clear answer (ARC-4): null when it did, otherwise whether to hold and how long to wait. Every\n// try carries the same Idempotency-Key, kept 24 hours by Resend, so asking again returns the first answer and sends nothing\n// twice. No HTTP answer, a 5xx, a 408 or a success with no id: ask again. 409 concurrent: the first is still running, ask\n// again soon. 409 invalid: the same key with another email, which our frozen email never is, so a person looks.\nfunction resendUnsure(answer) {\n  const status = Number(answer.statusCode);\n  const b = answer.body && typeof answer.body === 'object' ? answer.body : {};\n  if (!(Number.isFinite(status) && status >= 100)) return { hold: false, retry: 15, reason: 'No answer from the email provider (timed out); the email may have been sent.' };\n  if (status === 409 && b.name === 'invalid_idempotent_request') return { hold: true, retry: 15, reason: 'The email provider refused to compare this try with the first one (409); the first may have been sent.' };\n  if (status === 409) return { hold: false, retry: 5, reason: 'The email provider is still working on the first try (409).' };\n  if (status >= 500 || status === 408 || (status >= 200 && status < 300 && !b.id)) return { hold: false, retry: 15, reason: 'No clear answer from the email provider (' + status + '); the email may have been sent.' };\n  return null;\n}\n// Zella Voice - an email with no clear answer (ARC-4, sql/zella_email_same_key.sql): the database has the same email tried\n// again under the same key, or holds it for a person. Shared by the Email Sender and Follow-up Emails.\nconst emailUnsure = (item, messageId, hold, reason, retry) => ({ rpc: 'zella_email_unsure', body: { p_item: item.reminder_id ? 'reminder' : 'task',\n  p_id: item.reminder_id || item.task_id, p_message_id: messageId, p_hold: hold, p_reason: reason, p_retry_in_minutes: retry } });\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nlet ok, externalId, error, refused = null, unsure = null;\nif (prev.transport === 'gmail' || prev.transport === 'outlook') {\n  const r = mailboxResult(prev.transport, status, $json.body, $json.mailbox_fail, prev.message_id);\n  ok = r.ok; externalId = r.external_id; error = r.error; refused = r.refused;\n} else {\n  unsure = resendUnsure($json);   // no clear answer: the same email again under the same key, or held\n  externalId = b.id ? String(b.id) : null;\n  ok = status >= 200 && status < 300 && !!externalId;\n  const name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\n  error = ok ? null : status === 429 ? 'Rate limited (429); trying again later.' : 'The email provider returned ' + status + name + '.';\n}\n// no clear answer from Resend: no message update, so it stays waiting under its key (ARC-4)\nif (unsure) return { json: { task_id: prev.task_id, hold: true, finish: emailUnsure(prev, prev.message_id, unsure.hold, unsure.reason, unsure.retry) } };\n\nreturn {\n  json: {\n    task_id: prev.task_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: refused ? { rpc: 'zella_business_email_mailbox_refused', body: { p_message_id: prev.message_id, p_reason: refused } }\n      : { rpc: 'zella_complete_followup_task', body: { p_task_id: prev.task_id, p_outcome: ok ? 'email_sent' : 'failed', p_notes: error, p_retry_in_minutes: status === 429 ? 30 : 15 } },\n  },\n};\n"
       },
       "id": "b7016995-6b2a-4faf-8e0b-8124952d1931",
       "name": "After send",
@@ -303,6 +313,39 @@
       "typeVersion": 2,
       "position": [
         2640,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "200a0294-427d-4e35-8b5f-cf40f4e78681",
+              "leftValue": "={{ !$json.hold }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "393892e9-7c67-4eea-8272-2241b63fadfd",
+      "name": "Provider answered",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2760,
         -100
       ]
     },
@@ -421,6 +464,88 @@
       "position": [
         2280,
         -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_email_send_begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_message_id: $json.message_id, p_request: $json.resend }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "3df031d3-c407-4f65-8a53-bea01374af2e",
+      "name": "Start send",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2300,
+        60
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Email Sender and Follow-up Emails: read what zella_email_send_begin froze. The request and its key come from\n// the database, never from this run, so every try of one email is the same email under the same key (ARC-4).\n// Zella Voice - an email with no clear answer (ARC-4, sql/zella_email_same_key.sql): the database has the same email tried\n// again under the same key, or holds it for a person. Shared by the Email Sender and Follow-up Emails.\nconst emailUnsure = (item, messageId, hold, reason, retry) => ({ rpc: 'zella_email_unsure', body: { p_item: item.reminder_id ? 'reminder' : 'task',\n  p_id: item.reminder_id || item.task_id, p_message_id: messageId, p_hold: hold, p_reason: reason, p_retry_in_minutes: retry } });\nconst prev = $('After log').item.json;\nconst ids = prev.reminder_id ? { reminder_id: prev.reminder_id } : { task_id: prev.task_id };\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst read = status >= 200 && status < 300;\n\nif (read && b.state === 'send' && typeof b.key === 'string' && b.key && b.request && typeof b.request === 'object') {\n  return { json: { ...ids, message_id: prev.message_id, finish: null, key: b.key, resend: b.request } };\n}\nif (read && b.state === 'not_queued') {   // answered or resolved meanwhile\n  return { json: { ...ids, finish: { rpc: 'zella_skip_followup_task', body: { p_task_id: prev.reminder_id || prev.task_id, p_reason: 'duplicate_suppressed' } } } };\n}\nconst hold = read && b.state === 'hold';\nreturn { json: { ...ids, finish: emailUnsure(prev, prev.message_id, hold, hold ? String(b.reason || '').slice(0, 300) : 'The database call zella_email_send_begin returned ' + status + '.', 15) } };\n"
+      },
+      "id": "41a62089-a1bd-4254-8db2-b0cbdbfbd2c1",
+      "name": "Read start",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "49e9228a-fe29-44f7-84ce-e059a3fe4fb6",
+              "leftValue": "={{ !$json.finish }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4dbf505d-f08d-4205-82cd-a036fc95ab62",
+      "name": "May send",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        340
       ]
     },
     {
@@ -877,6 +1002,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -884,7 +1016,25 @@
       "main": [
         [
           {
+            "node": "Provider answered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Provider answered": {
+      "main": [
+        [
+          {
             "node": "Update message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finish follow-up",
             "type": "main",
             "index": 0
           }
@@ -924,7 +1074,47 @@
         ],
         [
           {
+            "node": "Start send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start send": {
+      "main": [
+        [
+          {
+            "node": "Read start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read start": {
+      "main": [
+        [
+          {
+            "node": "May send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "May send": {
+      "main": [
+        [
+          {
             "node": "Send via Resend",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finish follow-up",
             "type": "main",
             "index": 0
           }

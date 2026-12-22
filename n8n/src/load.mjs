@@ -23,6 +23,9 @@ export function loadCode(file, vars = {}) {
   // the email provider's answer read once for reminders and follow ups (ARC-7): the placeholder's line becomes the part
   // (its end of line matched either way, as above: a Windows checkout ends it in \r\n)
   if (text.includes('__EMAIL_SEND_RESULT__')) text = text.replace(/__EMAIL_SEND_RESULT__\r?\n/, () => readFileSync(join(here, 'email-send-result.js'), 'utf8'));
+  for (const [mark, file] of [['__EMAIL_UNSURE__', 'email-unsure.js'], ['__RESEND_UNSURE__', 'resend-unsure.js']]) {
+    if (text.includes(mark)) text = text.replace(new RegExp(mark + '\\r?\\n'), () => readFileSync(join(here, file), 'utf8'));
+  }
   if (text.includes('__TELNYX_RESULT__')) text = text.replace(/__TELNYX_RESULT__\r?\n/, () => readFileSync(join(here, 'telnyx-result.js'), 'utf8'));
   for (const [k, v] of Object.entries(vars)) text = text.replaceAll('__' + k + '__', v);
   // the Decide steps' result, one copy for reminders and follow ups (ARC-7): the placeholder's line becomes the part;

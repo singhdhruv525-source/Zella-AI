@@ -187,18 +187,27 @@
         "method": "POST",
         "url": "https://api.resend.com/emails",
         "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ 'owner-email:' + $json.message_id }}"
+            }
+          ]
+        },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.resend) }}",
         "options": {
+          "timeout": 30000,
           "response": {
             "response": {
               "fullResponse": true,
               "neverError": true,
               "responseFormat": "json"
             }
-          },
-          "timeout": 30000
+          }
         }
       },
       "id": "3dd92082-ffdb-42f3-82d9-3031edcce35b",
@@ -208,12 +217,13 @@
       "position": [
         1680,
         0
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Owner Emails: turn the provider's answer into the message update and the notification result.\n// The provider's response text is never stored, only its status and a short error name.\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst externalId = b.id ? String(b.id) : null;\nconst ok = status >= 200 && status < 300 && !!externalId;\nconst name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\nconst error = ok ? null : 'The email provider returned ' + status + name + '.';\n\nreturn {\n  json: {\n    notification_id: prev.notification_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: { rpc: 'zella_finish_owner_email', body: { p_id: prev.notification_id, p_result: ok ? 'sent' : 'failed', p_note: error } },\n  },\n};\n"
+        "jsCode": "// Zella Voice - Owner Emails: turn the provider's answer into the message update and the notification result.\n// The provider's response text is never stored, only its status and a short error name.\n// Zella Voice - Resend gave no clear answer (ARC-4): null when it did, otherwise whether to hold and how long to wait. Every\n// try carries the same Idempotency-Key, kept 24 hours by Resend, so asking again returns the first answer and sends nothing\n// twice. No HTTP answer, a 5xx, a 408 or a success with no id: ask again. 409 concurrent: the first is still running, ask\n// again soon. 409 invalid: the same key with another email, which our frozen email never is, so a person looks.\nfunction resendUnsure(answer) {\n  const status = Number(answer.statusCode);\n  const b = answer.body && typeof answer.body === 'object' ? answer.body : {};\n  if (!(Number.isFinite(status) && status >= 100)) return { hold: false, retry: 15, reason: 'No answer from the email provider (timed out); the email may have been sent.' };\n  if (status === 409 && b.name === 'invalid_idempotent_request') return { hold: true, retry: 15, reason: 'The email provider refused to compare this try with the first one (409); the first may have been sent.' };\n  if (status === 409) return { hold: false, retry: 5, reason: 'The email provider is still working on the first try (409).' };\n  if (status >= 500 || status === 408 || (status >= 200 && status < 300 && !b.id)) return { hold: false, retry: 15, reason: 'No clear answer from the email provider (' + status + '); the email may have been sent.' };\n  return null;\n}\nconst prev = $('After log').item.json;\nconst unsure = resendUnsure($json);\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst externalId = b.id ? String(b.id) : null;\nconst ok = status >= 200 && status < 300 && !!externalId;\nconst name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\nconst error = ok ? null : unsure ? unsure.reason + ' It is not sent again.' : 'The email provider returned ' + status + name + '.';\n\nreturn {\n  json: {\n    notification_id: prev.notification_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: { rpc: 'zella_finish_owner_email', body: { p_id: prev.notification_id, p_result: ok ? 'sent' : 'failed', p_note: error } },\n  },\n};\n"
       },
       "id": "b7016995-6b2a-4faf-8e0b-8124952d1931",
       "name": "After send",
@@ -403,6 +413,13 @@
     },
     "Send via Resend": {
       "main": [
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "After send",

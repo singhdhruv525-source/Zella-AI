@@ -1,12 +1,14 @@
 // Zella Voice - Owner Emails: turn the provider's answer into the message update and the notification result.
 // The provider's response text is never stored, only its status and a short error name.
+__RESEND_UNSURE__
 const prev = $('After log').item.json;
+const unsure = resendUnsure($json);
 const status = Number($json.statusCode);
 const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const externalId = b.id ? String(b.id) : null;
 const ok = status >= 200 && status < 300 && !!externalId;
 const name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';
-const error = ok ? null : 'The email provider returned ' + status + name + '.';
+const error = ok ? null : unsure ? unsure.reason + ' It is not sent again.' : 'The email provider returned ' + status + name + '.';
 
 return {
   json: {
