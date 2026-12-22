@@ -1,6 +1,0 @@
-# Self sign-up part 5, the admin approval: the New sign-ups queue and review, the decision (approve with the AI model,
-# ask for changes, decline with the full refund), one provisioning job per approval (ARCHITECTURE §10.21.13). Needs the
-# checklist (part 4): it replaces zella_signup_checklist_status and zella_signup_gate. Applying it changes nothing
-# anyone sees: sign-up stays behind self_signup_live (off) and its emails behind email_live (off); nothing runs the job.
-sql: sql/zella_signup_approval.sql
-after: zella_signup_checklist
