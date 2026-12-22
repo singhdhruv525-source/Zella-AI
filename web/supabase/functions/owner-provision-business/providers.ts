@@ -14,6 +14,9 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlatformKit } from "./platform.ts";
+import { ProviderLost, clip, makeSend, placePurchase as placeTelnyxPurchase, providerBase, providerConfig, providerMessage, searchAvailable, PROVIDER_TIMEOUT_MS } from "../_shared/telnyxNumbers.ts";
+// the same helpers, still importable from here (the Numbers page tests and other files use them)
+export { providerBase, providerConfig, PROVIDER_TIMEOUT_MS };
 
 type Json = Record<string, unknown>;
 
@@ -36,7 +39,6 @@ export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers st
 export const ORDERS_OFF = "Number orders are switched off. A Zella Voice owner switches them on in Platform settings (number_orders_enabled).";
 // What the admin types to confirm. The server checks it too, so a script can't skip it.
 export const CONFIRM_WORD: Record<string, string> = { purchase: "BUY", release: "RELEASE" };
-export const PROVIDER_TIMEOUT_MS = 10_000;
 export const TEST_LINE_NAME = "Zella Voice test line";
 // a purchase whose business's messaging profile couldn't be checked or made (another request making it, or an error)
 export const PROFILE_PENDING = "The number is bought, but this business's messaging profile wasn't checked or made just now. Open the business's Phone tab: Texting shows what's left to do.";
@@ -56,35 +58,12 @@ export function keywordReplies(businessName: string) {
 // A new profile's first daily spend limit, in dollars, until the plans set it (owner's 2x rule, not built yet).
 const FIRST_DAILY_LIMIT = "1.00";
 
-const DEFAULT_TELNYX = "https://api.telnyx.com/v2";
-const DEFAULT_VAPI = "https://api.vapi.ai";
 
 export type ProviderDeps = {
   env: { get(key: string): string | undefined };
   fetch: typeof fetch;
   timeoutMs?: number;
 };
-
-// A provider address: https only, or http on this machine (local fakes in tests). Anything else falls back to the
-// provider's real address, so a typo never sends a key somewhere unexpected.
-export function providerBase(value: string | undefined, fallback: string): string {
-  const v = (value ?? "").trim().replace(/\/+$/, "");
-  if (!v) return fallback;
-  try {
-    const u = new URL(v);
-    if (u.protocol === "https:" || (u.protocol === "http:" && ["127.0.0.1", "localhost"].includes(u.hostname))) return v;
-  } catch { /* fall through */ }
-  return fallback;
-}
-
-export function providerConfig(env: ProviderDeps["env"]) {
-  const val = (k: string) => (env.get(k) ?? "").trim();
-  return {
-    telnyxKey: val("TELNYX_API_KEY"), vapiKey: val("VAPI_API_KEY"),
-    telnyxBase: providerBase(env.get("TELNYX_API_BASE"), DEFAULT_TELNYX), vapiBase: providerBase(env.get("VAPI_API_BASE"), DEFAULT_VAPI),
-    connectionId: val("TELNYX_CONNECTION_ID"), messagingProfileId: val("TELNYX_MESSAGING_PROFILE_ID"), vapiCredentialId: val("VAPI_TELNYX_CREDENTIAL_ID"),
-  };
-}
 
 // Database refusals in words, with the status the admin gets.
 const REFUSALS: Record<string, [string, number]> = {
@@ -124,17 +103,7 @@ const REFUSALS: Record<string, [string, number]> = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const mask = (n: unknown) => (typeof n === "string" && n.length > 4 ? `…${n.replace(/\D/g, "").slice(-4)}` : null);
-const clip = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max) : v == null ? null : String(v).slice(0, max));
 
-// What a provider said went wrong, in at most 300 characters, without echoing anything we sent.
-function providerMessage(body: unknown, status: number): string {
-  const b = (body && typeof body === "object" ? body : {}) as Json;
-  const errs = Array.isArray(b.errors) ? b.errors as Json[] : [];
-  const m = errs[0]?.detail ?? errs[0]?.title ?? b.message ?? b.error;
-  return `${status}: ${clip(Array.isArray(m) ? m.join("; ") : m ?? "no details")}`;
-}
-
-class ProviderLost extends Error {}   // the request may have reached the provider, but no answer came back
 
 export function providerHandlers(admin: SupabaseClient, fields: Json, kit: PlatformKit, userId: string, role: string | null,
   deps: ProviderDeps = { env: Deno.env, fetch: (...a) => fetch(...a) }) {
@@ -171,24 +140,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (!(await enabled())) throw new InputError(ORDERS_OFF, 409);
   };
 
-  const send = async (which: "telnyx" | "vapi", path: string, init: RequestInit = {}) => {
-    const base = which === "telnyx" ? cfg.telnyxBase : cfg.vapiBase;
-    const key = which === "telnyx" ? cfg.telnyxKey : cfg.vapiKey;
-    let res: Response;
-    try {
-      res = await deps.fetch(`${base}${path}`, {
-        ...init,
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
-        signal: AbortSignal.timeout(deps.timeoutMs ?? PROVIDER_TIMEOUT_MS),
-      });
-    } catch (e) {
-      throw new ProviderLost(`${which === "telnyx" ? "Telnyx" : "Vapi"} didn't answer (${(e as Error).name})`);
-    }
-    // an answer that can't be read is marked unreadable, never taken as an empty success
-    let unreadable = false;
-    const body = res.status === 204 ? {} : await res.json().catch(() => { unreadable = true; return {}; });
-    return { ok: res.ok, status: res.status, body: body as Json, unreadable };
-  };
+  const send = makeSend(cfg, deps.fetch, deps.timeoutMs ?? PROVIDER_TIMEOUT_MS);
 
   // With a business (the setup panel), only that business's orders, so its own open purchase never drops out behind
   // newer orders of other businesses (sql/zella_number_orders_per_business.sql). Without one (AI and phone pages), the
@@ -210,19 +162,12 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     await requireLive();
     const area = text(fields.areaCode, 3);
     if (!/^[2-9]\d{2}$/.test(area)) throw new InputError("Enter a three digit US area code, like 415.");
-    const q = new URLSearchParams({ "filter[country_code]": "US", "filter[national_destination_code]": area, "filter[limit]": "10" });
-    q.append("filter[features][]", "voice"); q.append("filter[features][]", "sms");
     let r;
-    try { r = await send("telnyx", `/available_phone_numbers?${q}`); }
+    try { r = await searchAvailable(send, { areaCode: area, limit: 10 }); }
     catch (e) { if (e instanceof ProviderLost) throw new InputError(e.message, 502); throw e; }
-    if (!r.ok) throw new InputError(`Telnyx refused the search (${providerMessage(r.body, r.status)})`, 502);
     // only a real list of numbers is a result; anything else is "not available", never "no numbers found"
-    if (r.unreadable || !Array.isArray(r.body.data)) throw new InputError("Telnyx sent an answer that can't be read. Nothing was searched; try again.", 502);
-    const rows = (r.body.data as Json[]).map((n) => {
-      const region = (Array.isArray(n.region_information) ? n.region_information as Json[] : []).map((x) => x.region_name).filter(Boolean).join(", ");
-      const cost = (n.cost_information ?? {}) as Json;
-      return { e164: clip(n.phone_number, 20), region: clip(region, 100), monthly: cost.monthly_cost ?? null, upfront: cost.upfront_cost ?? null, currency: cost.currency ?? null };
-    }).filter((n) => typeof n.e164 === "string" && /^\+[1-9]\d{7,14}$/.test(n.e164));
+    if (r.kind !== "rows") throw new InputError(r.error, 502);
+    const rows = r.rows.map(({ e164, region, monthly, upfront, currency }) => ({ e164, region, monthly, upfront, currency }));
     return { rows };
   };
 
@@ -243,35 +188,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return { order };
   };
 
-  const placePurchase = async (o: Json): Promise<[string, Json]> => {
-    const body: Json = { phone_numbers: [{ phone_number: o.e164 }], customer_reference: `zella-voice-${o.id}` };
-    if (cfg.connectionId) body.connection_id = cfg.connectionId;
-    // never a shared messaging profile: Telnyx keeps opt-outs per profile, so a STOP to one business would block every
-    // business on it (NN-8, D-293). The number goes on its own business's profile once it is assigned (below).
-    const t = await send("telnyx", "/number_orders", { method: "POST", body: JSON.stringify(body) });
-    if (!t.ok) return ["failed", { error: `Telnyx refused the order (${providerMessage(t.body, t.status)})` }];
-    const d = (t.body.data ?? {}) as Json;
-    const numberId = clip(((Array.isArray(d.phone_numbers) ? d.phone_numbers[0] : null) as Json | null)?.id, 100);
-    const out: Json = { orderId: clip(d.id, 100), numberId };
-    if (d.status === "failure") return ["failed", { ...out, error: "Telnyx couldn't complete the order" }];
-    // only a finished order (success) is completed and added to Vapi; pending, or an answer that can't be read, waits for
-    // a check (never placed again)
-    if (t.unreadable || d.status !== "success") {
-      return ["needs_check", { ...out, error: d.status === "pending"
-        ? "Telnyx accepted the order and is still processing it. Check the Telnyx dashboard, then record the outcome."
-        : "Telnyx's answer couldn't be read. Check the Telnyx dashboard, then record the outcome." }];
-    }
-    const credentialId = await vapiCredential();
-    if (!credentialId) return ["completed", { ...out, error: "Bought at Telnyx, but not linked to the AI receptionist yet because the voice connection for Telnyx numbers isn't set up. Link the number once it is." }];
-    try {
-      const v = await send("vapi", "/phone-number", { method: "POST", body: JSON.stringify({ provider: "telnyx", number: o.e164, credentialId, name: `Zella Voice ${o.e164}` }) });
-      if (!v.ok) return ["completed", { ...out, error: `Bought at Telnyx, but adding it to Vapi failed (${providerMessage(v.body, v.status)})` }];
-      return ["completed", { ...out, vapiId: clip(v.body.id, 100) }];
-    } catch (e) {
-      if (e instanceof ProviderLost) return ["needs_check", { ...out, error: `Bought at Telnyx; ${e.message} when adding it. Check the Vapi dashboard.` }];
-      throw e;
-    }
-  };
+  const placePurchase = async (o: Json): Promise<[string, Json]> => placeTelnyxPurchase(send, cfg, await vapiCredential(), o);
 
   const placeRelease = async (o: Json): Promise<[string, Json]> => {
     const e164 = String(o.e164);

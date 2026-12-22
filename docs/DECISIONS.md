@@ -345,6 +345,7 @@ Not found (no record anywhere).
 | [D-353](#d-353) | 22 Dec 2026 | Decided (docs only, not built) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
+| [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval acts as the system identity "Zella Voice automatic approval", never as the owner who switched it on: audit rows and admin screens show "Approved automatically" with the rule; the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
 
 ## Each decision
 
@@ -2689,7 +2690,8 @@ The owner's answers (22 Dec 2026), each built the same day:
    review them.
 
 Still a default, changeable by the owner: **who the saves act for.** The person who approved; for an automatic approval,
-the Zella Voice owner who switched `signup_auto_approve_live` on (the saves refuse to run with nobody named,
+the Zella Voice owner who switched `signup_auto_approve_live` on (**changed by D-356:** the audit records an automatic
+approval as "Zella Voice automatic approval"; that owner is only the permission check) (the saves refuse to run with nobody named,
 `zella_setup_save_authorize`). Texting registration stays a "Finish setting up" card.
 
 ### D-352
@@ -2720,6 +2722,29 @@ and estimates are **not in the kit and not planned now**; they can be raised lat
 **No show deposits are optional (owner, 22 Dec 2026).** Asked whether salons, spas and clinics can take a deposit when
 booking, the owner chose "Yes, optional". Off by default; each business can switch it on and set the amount; payment
 goes through the existing Stripe path. Design only for now; nothing is built. Architecture §18.4a.5.
+
+### D-356
+
+**An automatic approval is Zella Voice's, and the first number is found by a worker (owner, 22 Dec 2026).** Asked to
+close the two open points of D-351, the owner answered "do this as well". So:
+
+- **Who an automatic approval acts as.** While `signup_auto_approve_live` approves a clean signup, everything its setting
+  up writes to the audit is recorded as **"Zella Voice automatic approval"** (a system actor, `user_id` empty,
+  `new_data.actor` = `zella_voice_automatic_approval`), never as the owner who switched the rule on. Admin screens say
+  "Approved automatically by Zella Voice automatic approval, after all N checks passed." The permission checks still run:
+  they check the owner who switched the rule on (the delegate, `zella_signup_provision_actor`), and a trigger on
+  `audit_logs` replaces that person with the system actor only inside the job's own transaction
+  (`zella_signup_provision_context`). Known limit: `number_orders.requested_by` and `decided_by` still hold the
+  delegate's id (the columns need a person); the orders list shows "Zella Voice automatic approval" for them.
+- **The number search.** Only while `number_orders_enabled` is on (NN-3), the worker `signup-number-worker` (woken each
+  minute by `zella_dispatch_signup_number`, like the other workers; secret `zella_signup_number_secret` in the Vault)
+  asks Telnyx for an available local number with voice and texts: first in the signup's area code (for "Keep my number",
+  the kept number's area code), then the business's city and state, then its state. The database refuses a number outside
+  the area code or state the rule names (REGION_MISMATCH). It orders it through the existing number order path
+  (`zella_signup_number_order`, approved with the signup, D-351), once per job and round (SKIP LOCKED claim, a token and a
+  unique order key), at most 5 searches a run, retries after 1 and 5 minutes. No number found: the step waits, both
+  owners get one urgent alert (`signup_number_not_found`), and the signup page offers **Pick a number** (the business's
+  Phone page) and **Search again**.
 
 ## Needs a number or conflicts
 

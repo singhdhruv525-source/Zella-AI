@@ -15,7 +15,7 @@
 - Lesson: Create Business's automations are built in the edge function (`automationStandard`) from the web's industry
   defaults, so the database can't call them; the rows are held as data in the SQL and a Deno test
   (`signup_automation_defaults_test.ts`) fails if either side changes without the other.
-- Still to build: the number worker that finds a number in the area code and calls `zella_signup_number_order`.
-- Still open for the owner: who an automatic approval acts as (the owner who switched it on, as built).
+- Built later the same day (D-356): the number worker; see `2026-12-22-signup-number-worker.md`.
+- Answered later the same day (D-356): an automatic approval acts as "Zella Voice automatic approval".
 - Checked read only in production (22 Dec 2026): `zella_signup_teach_save` is `8122306f…`, the version this file replaces;
   the number order, plan pack and automations saves this file calls exist.

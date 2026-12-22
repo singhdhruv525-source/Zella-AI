@@ -37,7 +37,7 @@
 -- email verified person who sent the signup, once.
 -- Adds: signup_provision_jobs.next_run_at and .alerted_steps; zella_signup_week_problem(jsonb),
 -- zella_signup_automation_inputs(uuid), zella_signup_owner_seat(public.signup_provision_jobs),
--- zella_signup_number_order(uuid,text); zella_signup_setup_inputs(uuid),
+-- zella_signup_number_order(uuid,text,text,text); zella_signup_setup_inputs(uuid),
 -- zella_signup_provision_actor(public.signup_provision_jobs), zella_signup_provision_set(uuid,text,jsonb),
 -- zella_signup_provision_draft(public.signup_provision_jobs), zella_signup_provision_tick(uuid),
 -- zella_signup_provision_sweep(integer), zella_signup_provision_words(text,text,text), zella_admin_signup_provision(uuid),
@@ -60,20 +60,34 @@ declare f record;
     "public.zella_signup_setup_inputs(uuid)": "27cbaf40562ef9a878c00709dc55e391",
     "public.zella_signup_provision_actor(public.signup_provision_jobs)": "1bfb46e3cfe389c5bc5d92bb954f72cd",
     "public.zella_signup_provision_set(uuid,text,jsonb)": "a0a42533c7bd4e00530d1e54b0de6b08",
-    "public.zella_signup_provision_draft(public.signup_provision_jobs)": "02c4c8769e952aa515a3b2ef41f65ff8",
-    "public.zella_signup_provision_words(text,text,text)": "125e8251e37438273a1eaacf050791b0",
-    "public.zella_signup_provision_tick(uuid)": "ce2f6b576717fe9f0a2853d304b3c9a1",
+    "public.zella_signup_provision_draft(public.signup_provision_jobs)": "c3ec938836c6e709d62a92603d7fd977",
+    "public.zella_signup_provision_words(text,text,text)": "51d5bb9b8e8aa751e24f25b5aa9e73de",
+    "public.zella_signup_provision_tick(uuid)": "b28098830553f7bd4b2463d7a5f9178a",
     "public.zella_signup_provision_sweep(integer)": "d36c18cce613b412bf67473880a6b4f6",
-    "public.zella_admin_signup_provision(uuid)": "75cf6a60ded3c862892c0b6a6937e5e6",
-    "public.zella_admin_signup_provision_retry(uuid,text)": "f41bcad0265a7820498e7a10d7e0c10b",
+    "public.zella_admin_signup_provision(uuid)": "bbb7b5082cb01a63273da66f6894e422",
+    "public.zella_admin_signup_provision_retry(uuid,text)": "93d88b369c5b248cff18d99d0abb1193",
     "public.zella_signup_week_problem(jsonb)": "d6f91a323515c6e9e5ceca3886501d69",
     "public.zella_signup_automation_inputs(uuid)": "fa116695e53b09a015ac731d9f11735e",
     "public.zella_signup_owner_seat(public.signup_provision_jobs)": "6977260d47fd98f7d96b217a1eeaf62f",
-    "public.zella_signup_number_order(uuid,text)": "841af93653f2b8902b1281ad8a7fde10"
+    "public.zella_signup_number_order(uuid,text,text,text)": "46603ee4ff12c6a85d3046c46d0eefcd",
+    "public.zella_signup_provision_context(public.signup_provision_jobs)": "fde338b00b174e3bc9798bca643eaefa",
+    "public.zella_audit_system_actor_trg()": "b22f37316ca744537026f355f17f0b11",
+    "public.zella_signup_number_key(public.signup_provision_jobs)": "cb7254eae4969e3621a0fce4adcd0c83",
+    "public.zella_signup_area_code(public.signup_applications)": "05965bc36329e9b868f78c903bd15734",
+    "public.zella_signup_number_claim(integer)": "7963b0287f2816cc39d7b60a4603b933",
+    "public.zella_signup_number_search_of(uuid,uuid)": "871da5d90fc511ac9c9bea6791a9b254",
+    "public.zella_signup_number_found(uuid,uuid,text,text,text)": "922f411a31678395d348e2bbc1d34d5f",
+    "public.zella_signup_number_none(uuid,uuid,jsonb)": "999c2443ad9ea1a80706418b87fddbfb",
+    "public.zella_signup_number_error(uuid,uuid,text)": "3f4a43cd03b090e750b5b198ddb789bb",
+    "public.zella_signup_number_place_claim(integer)": "64d3ad9f60eba063cc8b596892e3abb0",
+    "public.zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)": "6963b42f8175baba73201bb54e13a554",
+    "public.zella_signup_number_worker_check(text)": "7bc75f865aeb65814e46579c0f24a752",
+    "public.zella_dispatch_signup_number()": "2a59e7b4bec6c26c200212c69c126532"
   }';
   -- replaced: production's version (sql/zella_signup_hold.sql, read only on 22 Dec 2026) and this file's
   replaced constant jsonb := '{
-    "public.zella_signup_teach_save(text,jsonb,boolean)": ["8122306fe4de648ce172893902980554", "41a038df306de44d990f650bf120cc4e"]
+    "public.zella_signup_teach_save(text,jsonb,boolean)": ["8122306fe4de648ce172893902980554", "41a038df306de44d990f650bf120cc4e"],
+    "public.zella_number_orders_list(uuid,integer,uuid)": ["7ad690bfbdf14f324c7ab877f1d4e060", "f6aeac4f964861248a3c2eaf34865a47"]
   }';
 begin
   -- what this file builds on: the sign-up chain, Create Business's saves and the number orders (production, read only,
@@ -97,6 +111,11 @@ begin
      or to_regprocedure('public.zella_business_has_main_number(uuid)') is null
      or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null
      or to_regprocedure('public.zella_admin_can(text)') is null
+     or to_regprocedure('public.zella_number_order_claim(uuid,uuid)') is null
+     or to_regprocedure('public.zella_number_order_finish(uuid,uuid,text,text,text,text,text)') is null
+     or to_regprocedure('public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)') is null
+     or to_regprocedure('public.zella_number_orders_list(uuid,integer,uuid)') is null
+     or to_regclass('public.audit_logs') is null
      or to_regclass('public.live_switch_requests') is null or to_regclass('public.industry_automation_presets') is null
      or to_regclass('public.number_orders') is null or to_regclass('public.business_invitations') is null then
     raise exception 'VERSION_MISMATCH: the sign-up chain, the setup saves or the number orders this file builds on are missing';
@@ -122,7 +141,8 @@ end $$;
 -- 0. the replaced function, kept as it was (only the version this file was written against)
 insert into public.zella_function_archive (migration, signature, definition, definition_md5)
 select 'zella_signup_provision', s.sig, pg_get_functiondef(s.sig::regprocedure), md5(pg_get_functiondef(s.sig::regprocedure))
-  from (values ('public.zella_signup_teach_save(text,jsonb,boolean)', '8122306fe4de648ce172893902980554')) s(sig, want)
+  from (values ('public.zella_signup_teach_save(text,jsonb,boolean)', '8122306fe4de648ce172893902980554'),
+               ('public.zella_number_orders_list(uuid,integer,uuid)', '7ad690bfbdf14f324c7ab877f1d4e060')) s(sig, want)
  where md5(pg_get_functiondef(s.sig::regprocedure)) = s.want
 on conflict (migration, signature) do nothing;
 
@@ -380,6 +400,47 @@ language sql stable security definer set search_path = public as $$
       order by r.decided_at desc nulls last limit 1))
 $$;
 
+-- 3a. an automatic approval acts as Zella Voice, not as a person (owner, 22 Dec 2026, D-356): the saves and the number
+-- order still need an actor for their existing permission checks, and that is the owner who switched
+-- signup_auto_approve_live on (zella_signup_provision_actor, the accountable delegate, never shown); while one of this
+-- file's steps runs for an automatically approved signup, every audit row written for that delegate is the automatic
+-- approval's own (zella_audit_system_actor_trg): no person's id or name, actor "Zella Voice automatic approval". A
+-- signup a person approved keeps that person. Called with null to end it (the setting is transaction local).
+create or replace function public.zella_signup_provision_context(j public.signup_provision_jobs) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if j.id is not null and j.approved_by is null then
+    perform set_config('zella.system_actor', 'signup_auto_approval', true);
+    perform set_config('zella.system_delegate', coalesce(public.zella_signup_provision_actor(j)::text, ''), true);
+  else
+    perform set_config('zella.system_actor', '', true);
+    perform set_config('zella.system_delegate', '', true);
+  end if;
+end $$;
+
+create or replace function public.zella_audit_system_actor_trg() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if coalesce(current_setting('zella.system_actor', true), '') = 'signup_auto_approval'
+     and new.user_id is not null and new.user_id::text = coalesce(current_setting('zella.system_delegate', true), '') then
+    new.user_id := null;
+    new.new_data := coalesce(new.new_data, '{}'::jsonb)
+      || jsonb_build_object('actor', 'zella_voice_automatic_approval', 'actor_name', 'Zella Voice automatic approval');
+  end if;
+  return new;
+end $$;
+drop trigger if exists zella_audit_system_actor on public.audit_logs;
+create trigger zella_audit_system_actor before insert on public.audit_logs
+  for each row execute function public.zella_audit_system_actor_trg();
+
+-- 3b. the order key of a signup's first number: one per job and search round (a retry after a failed order is a new
+-- round, so a dead order never blocks the next one; within a round a second number is refused, KEY_REUSED)
+create or replace function public.zella_signup_number_key(j public.signup_provision_jobs) returns uuid
+language sql stable set search_path = public as $$
+  select md5('zella_signup_number:' || j.id::text || coalesce(':' || nullif((select x ->> 'round' from jsonb_array_elements(j.steps) x
+           where x ->> 'key' = 'number'), '0'), ''))::uuid
+$$;
+
 -- 4. one step's entry, merged (the job's updated_at moves)
 create or replace function public.zella_signup_provision_set(p_job uuid, p_key text, p_patch jsonb) returns void
 language sql security definer set search_path = public as $$
@@ -396,6 +457,7 @@ declare v_in jsonb := public.zella_signup_setup_inputs(j.application_id); v_acto
   v_ctx jsonb := jsonb_build_object('source', 'signup_provision', 'job', j.id);
 begin
   if v_actor is null then raise exception 'NO_ACTOR'; end if;
+  perform public.zella_signup_provision_context(j);   -- an automatic approval: the audit names Zella Voice, not a person (D-356)
   perform public.zella_setup_save_business(v_actor, j.business_id, v_in -> 'business', null, v_ctx);
   perform public.zella_setup_save_owner(v_actor, j.business_id, v_in -> 'owner', v_ctx);
   perform public.zella_setup_save_integrations(v_actor, j.business_id, v_in -> 'integrations', v_ctx);
@@ -406,6 +468,7 @@ begin
   -- the applicant's own account is the owner (D-351): no invitation email
   perform public.zella_signup_owner_seat(j);
   perform set_config('zella.actor', '', true);
+  perform public.zella_signup_provision_context(null);
 end $$;
 
 -- 6. a step's state in words, for the admin's sign-up page (no codes on screen)
@@ -421,6 +484,9 @@ language sql immutable set search_path = public as $$
     when p_reason = 'switch:dedicated_receptionist_live' then 'Waiting for receptionists to be turned on'
     when p_reason = 'number_search' then 'Finding a number in the chosen area code'
     when p_reason = 'number_buying' then 'Buying the number. Approved with the signup.'
+    when p_reason = 'no_number_found' then 'No number found in the chosen area code or the business''s state. Pick a number.'
+    when p_reason = 'number_assign' then 'Bought. Assign it to the business on Numbers.'
+    when p_reason = 'number_check' then 'Bought, but the order needs a check in the Telnyx dashboard.'
     when p_reason = 'no_phone_choice' then 'The business chose no phone setup'
     when p_reason = 'run_checks' then 'Ready: run the go live checks on the business page'
     when p_reason = 'needs_earlier_steps' then 'Waiting for the steps above'
@@ -467,8 +533,9 @@ begin
   select * into j from public.signup_provision_jobs where id = j.id;
   st := '{}'::jsonb; for s in select x from jsonb_array_elements(j.steps) x loop st := st || jsonb_build_object(s ->> 'key', s); end loop;
   if st #>> '{draft,state}' = 'done' then
-    -- number: done once the business has its main number; behind number_orders_enabled; a person picks and approves it
-    if st #>> '{number,state}' <> 'done' then
+    -- number: done once the business has its main number; behind number_orders_enabled; the number worker finds and buys
+    -- it (D-356); a failed step waits for Try again, a search that found nothing waits for a person to pick a number
+    if st #>> '{number,state}' not in ('done', 'failed') then
       if a.phone_choice is null then
         perform public.zella_signup_provision_set(j.id, 'number', '{"state": "waiting", "reason": "no_phone_choice"}');
       elsif public.zella_business_has_main_number(j.business_id) then
@@ -478,8 +545,11 @@ begin
       elsif exists (select 1 from public.number_orders o where o.business_id = j.business_id and o.kind = 'purchase' and coalesce(o.purpose, 'main') = 'main'
                       and o.status in ('requested', 'approved', 'placing', 'needs_check', 'completed')) then
         perform public.zella_signup_provision_set(j.id, 'number', '{"state": "waiting", "reason": "number_buying"}');
+      elsif coalesce((st #>> '{number,search,stopped}')::boolean, false) then
+        perform public.zella_signup_provision_set(j.id, 'number', '{"state": "waiting", "reason": "no_number_found"}');
       else
-        -- the number worker finds one in the area code and orders it with zella_signup_number_order (approved with the signup)
+        -- the number worker finds one in the area code and orders it with zella_signup_number_order (approved with the signup);
+        -- keeping their number, calls are forwarded to it, so it is found in the area code of the number they keep
         perform public.zella_signup_provision_set(j.id, 'number', '{"state": "waiting", "reason": "number_search"}');
       end if;
     end if;
@@ -531,17 +601,20 @@ begin
 end $$;
 
 -- 7a. the business's first number, approved with the signup (owner, 22 Dec 2026: "Approval buys it", D-351). Called by the
--- number worker once it has found a number in the chosen area code; server only. Only while number buying is on (NN-3),
--- for an approved signup whose draft step is done. The order is asked for through zella_number_order_request, as the
--- person who approved the signup (the actor), with one key per job, so a second call, a retry or a second worker gets the
--- same order and a different number for the same job is refused (KEY_REUSED): never two numbers. A new order is approved
--- at once as that person: for a signup's first number the signup's approval is the number's approval, replacing AP4's
--- second person for this one case (D-351); the allowance and one main number rules of zella_number_order_decide still
--- apply. Audited as an approval with the signup. The existing number worker places it.
-create or replace function public.zella_signup_number_order(p_job uuid, p_e164 text) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare j public.signup_provision_jobs; a public.signup_applications; v_actor uuid; r jsonb; o public.number_orders;
-  v_e164 text := regexp_replace(coalesce(p_e164, ''), '[\s()-]', '', 'g');
+-- number worker once it has found a number (zella_signup_number_found); server only. Only while number buying is on
+-- (NN-3), for an approved signup whose draft step is done. p_rule says how it was found (D-356): 'area_code', a number
+-- in the chosen area code (checked here), or 'same_state', a number elsewhere in the business's state when the area
+-- code has none (the region Telnyx gave must be the business's state, checked here). The order is asked for through
+-- zella_number_order_request with one key per job and search round (zella_signup_number_key), so a second call, a retry
+-- or a second worker gets the same order and a different number in the same round is refused (KEY_REUSED): never two
+-- numbers. A new order is approved at once: for a signup's first number the signup's approval is the number's approval,
+-- replacing AP4's second person for this one case (D-351); the allowance and one main number rules of
+-- zella_number_order_decide still apply. Audited as an approval with the signup (by Zella Voice automatic approval for an
+-- automatic approval, D-356). The number worker places it (zella_signup_number_place_claim).
+create or replace function public.zella_signup_number_order(p_job uuid, p_e164 text, p_rule text default 'area_code', p_region text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare j public.signup_provision_jobs; a public.signup_applications; v_actor uuid; r jsonb; o public.number_orders; v_state text;
+  v_e164 text := regexp_replace(coalesce(p_e164, ''), '[\s()-]', '', 'g'); v_auto boolean;
 begin
   select * into j from public.signup_provision_jobs where id = p_job for update;
   if j.id is null then raise exception 'NOT_FOUND'; end if;
@@ -554,26 +627,243 @@ begin
   if not exists (select 1 from jsonb_array_elements(j.steps) x where x ->> 'key' = 'draft' and x ->> 'state' = 'done') then
     raise exception 'NOT_READY';
   end if;
-  if a.phone_choice = 'new' and a.reserved_area_code is not null and v_e164 !~ ('^\+1' || a.reserved_area_code || '[0-9]{7}$') then
-    raise exception 'AREA_CODE_MISMATCH';
+  if p_rule is null or p_rule not in ('area_code', 'same_state') then raise exception 'BAD_RULE'; end if;
+  if p_rule = 'area_code' then
+    if public.zella_signup_area_code(a) is not null and v_e164 !~ ('^\+1' || public.zella_signup_area_code(a) || '[0-9]{7}$') then
+      raise exception 'AREA_CODE_MISMATCH';
+    end if;
+  else
+    -- the fallback: a US local number in the business's own state, as Telnyx reported its region
+    select upper(btrim(coalesce(state, ''))) into v_state from public.businesses where id = j.business_id;
+    if v_e164 !~ '^\+1[2-9][0-9]{9}$' or coalesce(v_state, '') = '' or upper(btrim(coalesce(p_region, ''))) <> v_state then
+      raise exception 'REGION_MISMATCH';
+    end if;
   end if;
   v_actor := public.zella_signup_provision_actor(j);
   if v_actor is null then raise exception 'NO_ACTOR'; end if;
+  v_auto := j.approved_by is null;
+  perform public.zella_signup_provision_context(j);
   r := public.zella_number_order_request(v_actor, 'purchase', v_e164, j.business_id, null,
-         'Signup approved: the business''s first number (D-351)', md5('zella_signup_number:' || j.id::text)::uuid, 'main');
+         case when v_auto then 'Signup approved automatically: the business''s first number (D-351, D-356)'
+              else 'Signup approved: the business''s first number (D-351)' end,
+         public.zella_signup_number_key(j), 'main');
   select * into o from public.number_orders where id = (r ->> 'id')::uuid for update;
   if o.status = 'requested' then
     if not public.zella_number_order_fits(o.business_id, o.id) then raise exception 'PHONE_NUMBER_LIMIT_REACHED'; end if;
     if public.zella_business_has_main_number(o.business_id) then raise exception 'BUSINESS_HAS_MAIN_NUMBER'; end if;
     update public.number_orders set status = 'approved', decided_by = v_actor, decided_at = now(),
-           decision_reason = 'Approved with the signup (D-351)', updated_at = now()
+           decision_reason = case when v_auto then 'Approved automatically with the signup (D-351, D-356)' else 'Approved with the signup (D-351)' end,
+           updated_at = now()
      where id = o.id returning * into o;
     perform public.zella_actor_audit(v_actor, 'telephony.number_order_approved', 'number_order', o.id, o.business_id,
       jsonb_build_object('status', 'requested'),
-      jsonb_build_object('status', o.status, 'kind', o.kind, 'e164', o.e164, 'reason', o.decision_reason, 'with_signup', a.id));
+      jsonb_build_object('status', o.status, 'kind', o.kind, 'e164', o.e164, 'reason', o.decision_reason, 'with_signup', a.id, 'rule', p_rule));
   end if;
+  perform public.zella_signup_provision_context(null);
   perform public.zella_signup_provision_set(j.id, 'number', '{"state": "waiting", "reason": "number_buying"}');
   return jsonb_build_object('order', o.id, 'status', o.status, 'repeated', coalesce((r ->> 'repeated')::boolean, false));
+end $$;
+
+-- 7b. the number worker (signup-number-worker, D-356): nobody starts a signup's first number by hand. Only while number
+-- buying is on (NN-3). A run claims at most 5 "finding a number" steps (rate limit, with each step's own wait after a
+-- try that didn't work), one worker each (FOR UPDATE SKIP LOCKED, and a 10 minute lease with a token: an answer with an
+-- old token is refused, CLAIM_LOST). For each, the worker searches Telnyx: the chosen area code first, then the
+-- business's city in its state, then the whole state, and answers with found, none or error below. Server only.
+create or replace function public.zella_signup_number_claim(p_limit integer default 3) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r record; v_out jsonb := '[]'::jsonb; v_tok uuid; v_s jsonb;
+begin
+  if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then
+    return v_out;
+  end if;
+  for r in select j.id, public.zella_signup_area_code(a) as area_code, b.city, b.state, s.x as step
+             from public.signup_provision_jobs j
+             join public.signup_applications a on a.id = j.application_id
+             join public.businesses b on b.id = j.business_id
+             cross join lateral (select y from jsonb_array_elements(j.steps) y where y ->> 'key' = 'number') s(x)
+            where j.status in ('waiting', 'running') and a.decision = 'approved' and a.phone_choice in ('new', 'keep')
+              and s.x ->> 'state' = 'waiting' and s.x ->> 'reason' = 'number_search'
+              and coalesce((s.x #>> '{search,next_at}')::timestamptz, '-infinity') <= now()
+              and coalesce((s.x #>> '{search,lease_until}')::timestamptz, '-infinity') <= now()
+            order by j.updated_at limit greatest(1, least(coalesce(p_limit, 3), 5))
+            for update of j skip locked loop
+    v_tok := gen_random_uuid();
+    v_s := coalesce(case when jsonb_typeof(r.step -> 'search') = 'object' then r.step -> 'search' end, '{}'::jsonb)
+           || jsonb_build_object('token', v_tok, 'lease_until', now() + interval '10 minutes', 'claimed_at', now());
+    perform public.zella_signup_provision_set(r.id, 'number', jsonb_build_object('search', v_s));
+    v_out := v_out || jsonb_build_object('job', r.id, 'token', v_tok, 'area_code', r.area_code,
+      'city', coalesce(r.city, ''), 'state', upper(btrim(coalesce(r.state, ''))), 'attempt', coalesce((v_s ->> 'attempts')::int, 0) + 1);
+  end loop;
+  return v_out;
+end $$;
+
+-- the area code a signup's number is found in: the one chosen for a new number, else that of the number they keep
+create or replace function public.zella_signup_area_code(a public.signup_applications) returns text
+language sql immutable set search_path = public as $$
+  select case when a.phone_choice = 'new' then a.reserved_area_code
+              when a.phone_choice = 'keep' and a.forward_number_e164 ~ '^\+1[2-9][0-9]{9}$' then substr(a.forward_number_e164, 3, 3) end
+$$;
+
+-- the step's search entry, if p_token still holds it (else CLAIM_LOST); the job's row is locked
+create or replace function public.zella_signup_number_search_of(p_job uuid, p_token uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare j public.signup_provision_jobs; v_s jsonb;
+begin
+  select * into j from public.signup_provision_jobs where id = p_job for update;
+  if j.id is null then raise exception 'NOT_FOUND'; end if;
+  select x -> 'search' into v_s from jsonb_array_elements(j.steps) x where x ->> 'key' = 'number';
+  if p_token is null or jsonb_typeof(v_s) is distinct from 'object' or v_s ->> 'token' is distinct from p_token::text then
+    raise exception 'CLAIM_LOST';
+  end if;
+  return v_s - 'token' - 'lease_until';
+end $$;
+
+-- found: the number is ordered and approved with the signup (7a); the step then says it is being bought
+create or replace function public.zella_signup_number_found(p_job uuid, p_token uuid, p_e164 text, p_rule text, p_region text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_s jsonb := public.zella_signup_number_search_of(p_job, p_token); r jsonb;
+begin
+  r := public.zella_signup_number_order(p_job, p_e164, p_rule, p_region);
+  perform public.zella_signup_provision_set(p_job, 'number', jsonb_build_object('search',
+    v_s || jsonb_build_object('rule', p_rule, 'found_at', now(), 'error', null, 'next_at', null)));
+  return r;
+end $$;
+
+-- none: no number with voice and texting in the area code, the city or the state. The search stops, the step waits for
+-- a person (Pick a number on the signup page, the existing number picker), and the owners get one urgent alert
+create or replace function public.zella_signup_number_none(p_job uuid, p_token uuid, p_tried jsonb default '[]'::jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_s jsonb := public.zella_signup_number_search_of(p_job, p_token); j public.signup_provision_jobs;
+begin
+  select * into j from public.signup_provision_jobs where id = p_job;
+  perform public.zella_signup_provision_set(p_job, 'number', jsonb_build_object('state', 'waiting', 'reason', 'no_number_found',
+    'search', v_s || jsonb_build_object('stopped', true, 'next_at', null, 'error', null, 'at', now(),
+      'tried', case when jsonb_typeof(p_tried) = 'array' then (select coalesce(jsonb_agg(left(t #>> '{}', 60)), '[]'::jsonb)
+                                                                  from (select t from jsonb_array_elements(p_tried) t limit 5) z) else '[]'::jsonb end)));
+  perform public.zella_platform_alert('signup_number_not_found', 'No phone number found for a signup',
+    'No number with calls and texts was found in the chosen area code or the business''s state. Open the signup and pick a number.',
+    'urgent', j.business_id, 'signup_number:' || j.id, jsonb_build_object('job', j.id, 'application_id', j.application_id));
+  return jsonb_build_object('job', p_job, 'reason', 'no_number_found');
+end $$;
+
+-- error: the search didn't work (refused, unreadable, no answer); tried again after 1 and 5 minutes, then failed (the
+-- runner's one urgent alert per failed step); Try again on the signup page starts a new search
+create or replace function public.zella_signup_number_error(p_job uuid, p_token uuid, p_error text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_s jsonb := public.zella_signup_number_search_of(p_job, p_token); n int := coalesce((v_s ->> 'attempts')::int, 0) + 1;
+  v_err text := left(regexp_replace(coalesce(p_error, 'error'), '[^A-Za-z0-9_:.,()'' -]', '', 'g'), 200);
+begin
+  if n >= 3 then
+    perform public.zella_signup_provision_set(p_job, 'number', jsonb_build_object('state', 'failed', 'reason', 'number_search_failed',
+      'search', v_s || jsonb_build_object('attempts', n, 'error', v_err, 'next_at', null)));
+    update public.signup_provision_jobs set next_run_at = now() where id = p_job;   -- the runner raises the alert now
+  else
+    perform public.zella_signup_provision_set(p_job, 'number', jsonb_build_object('search',
+      v_s || jsonb_build_object('attempts', n, 'error', v_err, 'next_at', now() + case n when 1 then interval '1 minute' else interval '5 minutes' end)));
+  end if;
+  return jsonb_build_object('job', p_job, 'attempts', n, 'failed', n >= 3);
+end $$;
+
+-- 7c. placing: the worker takes approved signup orders (at most 5 a run) and claims each through the number orders' own
+-- claim, as the order's approver (the same checks as the Numbers page: the allowance, one main number, never twice);
+-- an order another worker took, or one the claim refuses, is skipped with the reason kept on the step
+create or replace function public.zella_signup_number_place_claim(p_limit integer default 3) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare j public.signup_provision_jobs; v_order uuid; v_out jsonb := '[]'::jsonb; o jsonb;
+begin
+  if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then
+    return v_out;
+  end if;
+  for j in select x.* from public.signup_provision_jobs x
+            where x.status in ('waiting', 'running')
+              and exists (select 1 from public.number_orders n where n.idempotency_key = public.zella_signup_number_key(x) and n.status = 'approved')
+            order by x.updated_at limit greatest(1, least(coalesce(p_limit, 3), 5)) for update skip locked loop
+    select n.id into v_order from public.number_orders n where n.idempotency_key = public.zella_signup_number_key(j);
+    begin
+      perform public.zella_signup_provision_context(j);
+      o := public.zella_number_order_claim(public.zella_signup_provision_actor(j), v_order);
+      perform public.zella_signup_provision_context(null);
+      v_out := v_out || jsonb_build_object('job', j.id, 'order', o);
+    exception when others then
+      perform public.zella_signup_provision_set(j.id, 'number', jsonb_build_object('error',
+        left(regexp_replace(sqlerrm, '[^A-Za-z0-9_:. -]', '', 'g'), 120)));
+    end;
+  end loop;
+  return v_out;
+end $$;
+
+-- the provider's answer, recorded through the number orders' own finish as the approver; a bought number is the
+-- business's main number (the finish assigns it; if not, the Numbers page's own assign, with its Vapi id), and the step is
+-- done. Bought but
+-- not assigned (the assign refused), or waiting for a check, waits for a person in words; a failed order fails the step
+-- (the runner's one alert), and Try again starts a new round
+create or replace function public.zella_signup_number_place_finish(p_job uuid, p_order uuid, p_outcome text, p_order_id text,
+  p_number_id text, p_vapi_id text, p_error text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare j public.signup_provision_jobs; v_actor uuid; o jsonb; v_code text;
+begin
+  select * into j from public.signup_provision_jobs where id = p_job for update;
+  if j.id is null then raise exception 'NOT_FOUND'; end if;
+  if not exists (select 1 from public.number_orders n where n.id = p_order and n.idempotency_key = public.zella_signup_number_key(j)) then
+    raise exception 'NOT_FOUND';
+  end if;
+  v_actor := public.zella_signup_provision_actor(j);
+  perform public.zella_signup_provision_context(j);
+  o := public.zella_number_order_finish(v_actor, p_order, p_outcome, p_order_id, p_number_id, p_vapi_id, p_error);
+  if p_outcome = 'completed' then
+    begin
+      -- the number orders' own finish assigns a bought number to its business (assigned_number_id); assigned here only
+      -- when it didn't (an older finish, or its assign refused)
+      if not exists (select 1 from public.business_phone_numbers n where n.business_id = j.business_id and n.e164 = o ->> 'e164') then
+        perform public.zella_admin_number_assign(v_actor, j.business_id, o ->> 'e164', nullif(p_vapi_id, ''), 'Main number', null,
+          'Signup approved: the business''s first number (D-351)');
+      end if;
+      perform public.zella_signup_provision_set(j.id, 'number', jsonb_build_object('state', 'done', 'reason', null, 'error', null, 'at', now()));
+    exception when others then
+      v_code := left(regexp_replace(sqlerrm, '[^A-Za-z0-9_:. -]', '', 'g'), 120);
+      perform public.zella_signup_provision_set(j.id, 'number', jsonb_build_object('state', 'waiting', 'reason', 'number_assign', 'error', v_code));
+    end;
+  elsif p_outcome = 'needs_check' then
+    perform public.zella_signup_provision_set(j.id, 'number', jsonb_build_object('state', 'waiting', 'reason', 'number_check'));
+  else
+    perform public.zella_signup_provision_set(j.id, 'number', jsonb_build_object('state', 'failed', 'reason', 'number_order_failed'));
+  end if;
+  perform public.zella_signup_provision_context(null);
+  update public.signup_provision_jobs set next_run_at = now() where id = j.id;
+  return o;
+end $$;
+
+-- 7d. waking the worker: every minute, only with number buying on, the worker's address set (platform setting
+-- signup_number_worker_url, https) and its secret in the Vault (zella_signup_number_secret), and only when something is
+-- due; the call carries no business data (ARC-9)
+create or replace function public.zella_signup_number_worker_check(p_secret text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare v text;
+begin
+  select decrypted_secret into v from vault.decrypted_secrets where name = 'zella_signup_number_secret' limit 1;
+  return v is not null and length(v) >= 32 and p_secret is not null and p_secret = v;
+end $$;
+
+create or replace function public.zella_dispatch_signup_number() returns text
+language plpgsql security definer set search_path = public as $$
+declare v_url text := nullif(trim(coalesce((select value #>> '{}' from public.platform_settings where key = 'signup_number_worker_url'), '')), '');
+  v_secret text;
+begin
+  if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then return 'switch_off'; end if;
+  if v_url is null or v_url !~ '^https://' then return 'not_set_up'; end if;
+  if to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') is null then return 'no_net'; end if;
+  select decrypted_secret into v_secret from vault.decrypted_secrets where name = 'zella_signup_number_secret' limit 1;
+  if v_secret is null then return 'no_secret'; end if;
+  if not exists (select 1 from public.signup_provision_jobs j, jsonb_array_elements(j.steps) x
+                  where j.status in ('waiting', 'running') and x ->> 'key' = 'number'
+                    and ((x ->> 'reason' = 'number_search' and coalesce((x #>> '{search,next_at}')::timestamptz, '-infinity') <= now()
+                          and coalesce((x #>> '{search,lease_until}')::timestamptz, '-infinity') <= now())
+                         or exists (select 1 from public.number_orders n where n.idempotency_key = public.zella_signup_number_key(j) and n.status = 'approved'))) then
+    return 'nothing_due';
+  end if;
+  execute 'select net.http_post(url := $1, body := $2, headers := $3, timeout_milliseconds := 5000)'
+    using v_url, '{"task": "numbers"}'::jsonb, jsonb_build_object('Content-Type', 'application/json', 'X-Zella-Secret', v_secret);
+  return 'called';
 end $$;
 
 -- 8. the runner: due jobs, one worker each (SKIP LOCKED); every minute
@@ -597,10 +887,17 @@ begin
   if not public.zella_admin_can('businesses.view') then raise exception 'NOT_ALLOWED'; end if;
   select * into j from public.signup_provision_jobs where application_id = p_app;
   if j.id is null then return jsonb_build_object('job', null, 'steps', '[]'::jsonb); end if;
+  -- who approved, in words: an automatic approval is Zella Voice's own, never a person's name (D-356)
   return jsonb_build_object('job', j.id, 'status', j.status, 'updated_at', j.updated_at, 'can_retry', public.zella_admin_can('businesses.manage'),
+    'business_id', j.business_id, 'automatic', j.approved_by is null,
+    'approved_by_words', case when j.approved_by is null then 'Approved automatically by Zella Voice automatic approval' end,
+    'rules_passed', case when j.approved_by is null then (select jsonb_array_length(l.new_data -> 'rules') from public.audit_logs l
+                       where l.action = 'signup.auto_approved' and l.entity_id = j.application_id and jsonb_typeof(l.new_data -> 'rules') = 'array'
+                       order by l.created_at desc limit 1) end,
     'steps', (select jsonb_agg(jsonb_build_object('key', x ->> 'key', 'state', x ->> 'state', 'attempts', coalesce((x ->> 'attempts')::int, 0),
                 'words', public.zella_signup_provision_words(x ->> 'key', x ->> 'state', x ->> 'reason'),
-                'retry', x ->> 'state' = 'failed') order by o)
+                'retry', x ->> 'state' = 'failed' or (x ->> 'key' = 'number' and x ->> 'reason' = 'no_number_found'),
+                'action', case when x ->> 'key' = 'number' and x ->> 'reason' in ('no_number_found', 'number_assign') then 'pick_number' end) order by o)
                from jsonb_array_elements(j.steps) with ordinality t(x, o)));
 end $$;
 
@@ -612,10 +909,17 @@ begin
   if not public.zella_admin_can('businesses.manage') then raise exception 'NOT_ALLOWED'; end if;
   select * into j from public.signup_provision_jobs where application_id = p_app for update;
   if j.id is null then raise exception 'NOT_FOUND'; end if;
-  if not exists (select 1 from jsonb_array_elements(j.steps) x where x ->> 'key' = p_step and x ->> 'state' = 'failed') then
+  -- a failed step, or a number search that found nothing (Search again): back to waiting
+  if not exists (select 1 from jsonb_array_elements(j.steps) x where x ->> 'key' = p_step
+                   and (x ->> 'state' = 'failed' or (x ->> 'key' = 'number' and x ->> 'reason' = 'no_number_found'))) then
     raise exception 'NOT_FAILED';
   end if;
   perform public.zella_signup_provision_set(j.id, p_step, '{"state": "waiting", "reason": null, "attempts": 0, "next_at": null}');
+  -- the number: a new search (and a new order round, so a dead order never blocks the next one)
+  if p_step = 'number' then
+    perform public.zella_signup_provision_set(j.id, 'number', jsonb_build_object('search', '{}'::jsonb, 'error', null,
+      'round', coalesce((select (x ->> 'round')::int from jsonb_array_elements(j.steps) x where x ->> 'key' = 'number'), 0) + 1));
+  end if;
   update public.signup_provision_jobs set status = 'running', next_run_at = now(), alerted_steps = array_remove(alerted_steps, p_step) where id = j.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (j.business_id, auth.uid(), 'signup.provision_retried', 'signup_provision_job', j.id, jsonb_build_object('step', p_step));
@@ -623,7 +927,46 @@ begin
   return public.zella_admin_signup_provision(p_app);
 end $$;
 
--- 11. the cron job, recorded so the rollback removes only what this file made
+-- 10a. the Numbers page's list (replaced, production's version archived first): a signup's first number ordered by an
+-- automatic approval shows "Zella Voice automatic approval" as who asked and decided, never the delegate's email (D-356)
+CREATE OR REPLACE FUNCTION public.zella_number_orders_list(p_actor uuid, p_limit integer DEFAULT 50, p_business uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_approver boolean := public.zella_platform_is_approver(p_actor);
+begin
+  if not public.zella_actor_can(p_actor, 'businesses.view') then raise exception 'NOT_ALLOWED'; end if;
+  if p_business is not null and not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
+  -- with a business, only its orders (newest first, the same limit); without one, the newest of all, as before
+  return coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'kind', o.kind, 'e164', o.e164, 'business_id', o.business_id,
+      'business_name', b.name, 'status', o.status, 'requested_by', o.requested_by, 'requested_by_email', case when o.request_reason like 'Signup approved automatically:%' then 'Zella Voice automatic approval' else ru.email end, 'request_reason', o.request_reason,
+      'decided_by_email', case when o.decision_reason like 'Approved automatically with the signup%' then 'Zella Voice automatic approval' else du.email end, 'decided_at', o.decided_at, 'decision_reason', o.decision_reason, 'provider_order_id', o.provider_order_id,
+      'provider_number_id', o.provider_number_id, 'vapi_phone_number_id', o.vapi_phone_number_id, 'error', o.error,
+      'created_at', o.created_at, 'updated_at', o.updated_at,
+      'can_decide', v_approver and o.status = 'requested' and o.requested_by <> p_actor,
+      'can_resolve', v_approver and o.status = 'needs_check',
+      'waiting_hours', case when o.status = 'requested' then floor(extract(epoch from now() - o.created_at) / 3600)::int end,
+      'reminded_at', o.reminded_at, 'purpose', o.purpose, 'automatic', o.request_reason like 'Signup approved automatically:%') order by o.created_at desc)
+    from (select * from public.number_orders x where p_business is null or x.business_id = p_business
+           order by x.created_at desc limit least(greatest(coalesce(p_limit, 50), 1), 200)) o
+    left join public.businesses b on b.id = o.business_id
+    left join auth.users ru on ru.id = o.requested_by
+    left join auth.users du on du.id = o.decided_by), '[]'::jsonb);
+end $function$;
+
+-- 10b. the number worker's address, empty until the owner sets it (recorded so the rollback removes only what this made)
+do $$ begin
+  if not exists (select 1 from public.platform_settings where key = 'signup_number_worker_url') then
+    insert into public.platform_settings (key, value) values ('signup_number_worker_url', '""'::jsonb);
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_signup_provision', 'created: setting signup_number_worker_url', 'created by this migration', md5('created'))
+    on conflict (migration, signature) do nothing;
+  end if;
+end $$;
+
+-- 11. the cron jobs, recorded so the rollback removes only what this file made
 do $$
 declare v_id bigint;
 begin
@@ -632,6 +975,12 @@ begin
     v_id := cron.schedule('zella_signup_provision_sweep', '* * * * *', 'select public.zella_signup_provision_sweep()');
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_signup_provision', 'created: cron zella_signup_provision_sweep', 'created by this migration', md5('created'))
+    on conflict (migration, signature) do nothing;
+  end if;
+  if not exists (select 1 from cron.job where jobname = 'zella_signup_number_worker') then
+    v_id := cron.schedule('zella_signup_number_worker', '* * * * *', 'select public.zella_dispatch_signup_number()');
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_signup_provision', 'created: cron zella_signup_number_worker', 'created by this migration', md5('created'))
     on conflict (migration, signature) do nothing;
   end if;
 end $$;
@@ -644,7 +993,20 @@ begin
       'zella_signup_provision_set(uuid,text,jsonb)', 'zella_signup_provision_draft(public.signup_provision_jobs)',
       'zella_signup_provision_words(text,text,text)', 'zella_signup_provision_tick(uuid)', 'zella_signup_provision_sweep(integer)',
       'zella_signup_week_problem(jsonb)', 'zella_signup_automation_inputs(uuid)', 'zella_signup_owner_seat(public.signup_provision_jobs)',
-      'zella_signup_number_order(uuid,text)'] loop
+      'zella_signup_number_order(uuid,text,text,text)',
+      'zella_signup_provision_context(signup_provision_jobs)',
+      'zella_audit_system_actor_trg()',
+      'zella_signup_number_key(signup_provision_jobs)',
+      'zella_signup_area_code(signup_applications)',
+      'zella_signup_number_claim(integer)',
+      'zella_signup_number_search_of(uuid,uuid)',
+      'zella_signup_number_found(uuid,uuid,text,text,text)',
+      'zella_signup_number_none(uuid,uuid,jsonb)',
+      'zella_signup_number_error(uuid,uuid,text)',
+      'zella_signup_number_place_claim(integer)',
+      'zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)',
+      'zella_signup_number_worker_check(text)',
+      'zella_dispatch_signup_number()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
@@ -663,7 +1025,20 @@ select 'zella_signup_provision', s, 'owned by this migration', md5(pg_get_functi
     'public.zella_signup_provision_sweep(integer)', 'public.zella_admin_signup_provision(uuid)',
     'public.zella_admin_signup_provision_retry(uuid,text)', 'public.zella_signup_week_problem(jsonb)',
     'public.zella_signup_automation_inputs(uuid)', 'public.zella_signup_owner_seat(public.signup_provision_jobs)',
-    'public.zella_signup_number_order(uuid,text)']) s
+    'public.zella_signup_number_order(uuid,text,text,text)',
+    'public.zella_signup_provision_context(public.signup_provision_jobs)',
+    'public.zella_audit_system_actor_trg()',
+    'public.zella_signup_number_key(public.signup_provision_jobs)',
+    'public.zella_signup_area_code(public.signup_applications)',
+    'public.zella_signup_number_claim(integer)',
+    'public.zella_signup_number_search_of(uuid,uuid)',
+    'public.zella_signup_number_found(uuid,uuid,text,text,text)',
+    'public.zella_signup_number_none(uuid,uuid,jsonb)',
+    'public.zella_signup_number_error(uuid,uuid,text)',
+    'public.zella_signup_number_place_claim(integer)',
+    'public.zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)',
+    'public.zella_signup_number_worker_check(text)',
+    'public.zella_dispatch_signup_number()']) s
 on conflict (migration, signature) do update set definition_md5 = excluded.definition_md5
   where public.zella_function_archive.definition = 'owned by this migration';
 -- after: every function is exactly this file's version (the replaced one too)
@@ -673,17 +1048,31 @@ declare f record;
     "public.zella_signup_setup_inputs(uuid)": "27cbaf40562ef9a878c00709dc55e391",
     "public.zella_signup_provision_actor(public.signup_provision_jobs)": "1bfb46e3cfe389c5bc5d92bb954f72cd",
     "public.zella_signup_provision_set(uuid,text,jsonb)": "a0a42533c7bd4e00530d1e54b0de6b08",
-    "public.zella_signup_provision_draft(public.signup_provision_jobs)": "02c4c8769e952aa515a3b2ef41f65ff8",
-    "public.zella_signup_provision_words(text,text,text)": "125e8251e37438273a1eaacf050791b0",
-    "public.zella_signup_provision_tick(uuid)": "ce2f6b576717fe9f0a2853d304b3c9a1",
+    "public.zella_signup_provision_draft(public.signup_provision_jobs)": "c3ec938836c6e709d62a92603d7fd977",
+    "public.zella_signup_provision_words(text,text,text)": "51d5bb9b8e8aa751e24f25b5aa9e73de",
+    "public.zella_signup_provision_tick(uuid)": "b28098830553f7bd4b2463d7a5f9178a",
     "public.zella_signup_provision_sweep(integer)": "d36c18cce613b412bf67473880a6b4f6",
-    "public.zella_admin_signup_provision(uuid)": "75cf6a60ded3c862892c0b6a6937e5e6",
-    "public.zella_admin_signup_provision_retry(uuid,text)": "f41bcad0265a7820498e7a10d7e0c10b",
+    "public.zella_admin_signup_provision(uuid)": "bbb7b5082cb01a63273da66f6894e422",
+    "public.zella_admin_signup_provision_retry(uuid,text)": "93d88b369c5b248cff18d99d0abb1193",
     "public.zella_signup_week_problem(jsonb)": "d6f91a323515c6e9e5ceca3886501d69",
     "public.zella_signup_automation_inputs(uuid)": "fa116695e53b09a015ac731d9f11735e",
     "public.zella_signup_owner_seat(public.signup_provision_jobs)": "6977260d47fd98f7d96b217a1eeaf62f",
-    "public.zella_signup_number_order(uuid,text)": "841af93653f2b8902b1281ad8a7fde10",
-    "public.zella_signup_teach_save(text,jsonb,boolean)": "41a038df306de44d990f650bf120cc4e"
+    "public.zella_signup_number_order(uuid,text,text,text)": "46603ee4ff12c6a85d3046c46d0eefcd",
+    "public.zella_signup_provision_context(public.signup_provision_jobs)": "fde338b00b174e3bc9798bca643eaefa",
+    "public.zella_audit_system_actor_trg()": "b22f37316ca744537026f355f17f0b11",
+    "public.zella_signup_number_key(public.signup_provision_jobs)": "cb7254eae4969e3621a0fce4adcd0c83",
+    "public.zella_signup_area_code(public.signup_applications)": "05965bc36329e9b868f78c903bd15734",
+    "public.zella_signup_number_claim(integer)": "7963b0287f2816cc39d7b60a4603b933",
+    "public.zella_signup_number_search_of(uuid,uuid)": "871da5d90fc511ac9c9bea6791a9b254",
+    "public.zella_signup_number_found(uuid,uuid,text,text,text)": "922f411a31678395d348e2bbc1d34d5f",
+    "public.zella_signup_number_none(uuid,uuid,jsonb)": "999c2443ad9ea1a80706418b87fddbfb",
+    "public.zella_signup_number_error(uuid,uuid,text)": "3f4a43cd03b090e750b5b198ddb789bb",
+    "public.zella_signup_number_place_claim(integer)": "64d3ad9f60eba063cc8b596892e3abb0",
+    "public.zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)": "6963b42f8175baba73201bb54e13a554",
+    "public.zella_signup_number_worker_check(text)": "7bc75f865aeb65814e46579c0f24a752",
+    "public.zella_dispatch_signup_number()": "2a59e7b4bec6c26c200212c69c126532",
+    "public.zella_signup_teach_save(text,jsonb,boolean)": "41a038df306de44d990f650bf120cc4e",
+    "public.zella_number_orders_list(uuid,integer,uuid)": "f6aeac4f964861248a3c2eaf34865a47"
   }';
 begin
   for f in select key, value from jsonb_each_text(owned) loop

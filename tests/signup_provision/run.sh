@@ -19,6 +19,11 @@
 #     are on from the start, as the wizard saves them (the plan decides which may be on); the applicant's own verified
 #     account becomes the active owner with no invitation email, only once, never someone else; with number buying on,
 #     the signup's approval is the number's approval: one order, asked for and approved as the approver, never two
+#   * the number worker (D-356), written first: searches claimed at most 5 a run, one worker each, with a token; the area
+#     code, then the business's state; a search that didn't work waits, then fails; nothing found stops with one alert and
+#     Pick a number, Search again starts a new round; the approved order placed once and assigned as the business's number
+#   * an automatic approval acts as Zella Voice (D-356): no audit row of the delegate, the Numbers page and the signup
+#     page say Zella Voice automatic approval; a person's approval keeps the person
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -53,6 +58,8 @@ if [ -z "${BEFORE:-}" ]; then
   [ "$(q "select count(*) from cron.job where jobname = 'zella_signup_provision_sweep' and schedule = '* * * * *'")" = "1" ] && ok "the runner looks every minute" || bad "cron"
   "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
   [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "the rollback is exact (functions, columns, indexes, grants, cron, archive)" || bad "rollback not exact"
+  [ "$(q "select count(*) from pg_trigger where tgname = 'zella_audit_system_actor' and not tgisinternal")" = "0" ] && ok "the rollback removes the audit trigger" || bad "trigger left"
+  [ "$(q "select count(*) from public.platform_settings where key = 'signup_number_worker_url'")" = "0" ] && ok "and the worker's address setting it made" || bad "setting left"
   "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back twice" || bad "second rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
   "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "re-apply"
   q "create or replace function public.zella_signup_provision_words(p_key text, p_state text, p_reason text) returns text language sql immutable as \$\$ select 'x' \$\$" > /dev/null
@@ -335,6 +342,91 @@ sleep 0.5
 r=$(srv "select public.zella_signup_provision_sweep(10) ->> 'ran'")
 [ "$r" = "1" ] && ok "a second worker skips the job the first is running" || bad "concurrency: $r"
 wait
+
+# --- D-356: the number worker finds and buys the first number; an automatic approval acts as Zella Voice. Written before
+# the worker existed (run against the old file they fail). No provider is reached: the worker's provider answers are fed
+# to the functions it calls.
+A5=${U}a5
+q "insert into auth.users (id, email, raw_user_meta_data, invited_at, email_confirmed_at) values ('$A5', 'pat@provfive.test', '{\"full_name\": \"Pat Doe\"}', now(), now());
+   insert into public.live_switch_requests (switch_key, reason, requested_by, status, decided_by, decided_at)
+     values ('signup_auto_approve_live', 'Clean signups are approved automatically', '$PARTNER', 'applied', '$OWNER', now())" > /dev/null
+APP5=$(signup "$A5" "Doe Drains" "6e000000-0000-0000-0000-00000000b005")
+q "update public.signup_applications set phone_choice = 'new', reserved_area_code = '737', forward_number_e164 = null, decided_by = null where id = '$APP5'" > /dev/null
+B5=$(q "select business_id from public.signup_applications where id = '$APP5'")
+JOB5=$(srv "select public.zella_signup_provision_start(a, null, null) from public.signup_applications a where a.id = '$APP5'")
+q "update public.signup_provision_jobs set approved_by = null, steps = (select jsonb_agg(case when x ->> 'key' = 'payment' then x || '{\"state\": \"done\"}' else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB5'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB5')" > /dev/null
+[ "$(step "$JOB5" draft state)" = "done" ] && ok "an automatic approval sets the business up" || bad "auto draft: $(step "$JOB5" draft state) $(step "$JOB5" draft error)"
+r=$(q "select count(*) from public.audit_logs where business_id = '$B5' and user_id = '$OWNER'")
+[ "$r" = "0" ] && ok "an automatic approval's audit names no person (D-356)" || bad "auto audit person rows: $r"
+r=$(q "select count(*) from public.audit_logs where business_id = '$B5' and user_id is null and new_data ->> 'actor_name' = 'Zella Voice automatic approval'")
+[ "${r:-0}" -gt 0 ] && ok "its rows say Zella Voice automatic approval" || bad "auto audit rows: $r"
+r=$(as "$PARTNER" "select public.zella_admin_signup_provision('$APP5') ->> 'approved_by_words'" aal2)
+[ "$r" = "Approved automatically by Zella Voice automatic approval" ] && ok "the signup page says Approved automatically" || bad "approved words: $r"
+# a person's approval keeps the person
+[ "$(q "select count(*) from public.audit_logs where business_id = '$B1' and user_id = '$OWNER'")" != "0" ] && ok "a person's approval keeps the person in the audit" || bad "manual audit"
+# the worker: nothing to search while number buying is off
+[ "$(srv "select public.zella_signup_number_claim(5)")" = "[]" ] && ok "number buying off: the worker finds nothing to search (NN-3)" || bad "claim off"
+[ "$(srv "select public.zella_dispatch_signup_number()")" = "switch_off" ] && ok "and isn't woken" || bad "dispatch off"
+q "update public.platform_settings set value = 'true'::jsonb where key = 'number_orders_enabled'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB5')" > /dev/null
+[ "$(step "$JOB5" number reason)" = "number_search" ] && ok "number buying on: the step waits for the worker" || bad "search reason: $(step "$JOB5" number reason)"
+[ "$(srv "select public.zella_dispatch_signup_number()")" = "not_set_up" ] && ok "the worker isn't woken until its address is set" || bad "dispatch not set up"
+C=$(srv "select public.zella_signup_number_claim(5)")
+T5=$(q "select x ->> 'token' from jsonb_array_elements('$C'::jsonb) x where x ->> 'job' = '$JOB5'")
+[ -n "$T5" ] && [ "$(q "select x ->> 'area_code' || ':' || (x ->> 'state') from jsonb_array_elements('$C'::jsonb) x where x ->> 'job' = '$JOB5'")" = "737:TX" ] \
+  && ok "the worker claims the search with the chosen area code and the state" || bad "claim: $C"
+[ "$(srv "select jsonb_array_length(public.zella_signup_number_claim(5))")" = "0" ] && ok "a second worker gets nothing while it is claimed" || bad "double claim"
+r=$(srv "select public.zella_signup_number_found('$JOB5', gen_random_uuid(), '+17375550155', 'area_code')"); [ "$r" = "CLAIM_LOST" ] && ok "an answer with an old claim is refused" || bad "old token: $r"
+# a search that didn't work: tried again after a minute, failed on the third, one alert
+r=$(srv "select public.zella_signup_number_error('$JOB5', '$T5', 'Telnyx did not answer') ->> 'attempts'"); [ "$r" = "1" ] && ok "a search that didn't work is tried again" || bad "error 1: $r"
+[ "$(srv "select jsonb_array_length(public.zella_signup_number_claim(5))")" = "0" ] && ok "after a wait, not at once (rate limited)" || bad "no wait"
+q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'number' then jsonb_set(x, '{search,next_at}', to_jsonb(now() - interval '1 second')) else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB5'" > /dev/null
+T5=$(srv "select x ->> 'token' from jsonb_array_elements(public.zella_signup_number_claim(5)) x where x ->> 'job' = '$JOB5'")
+r=$(srv "select public.zella_signup_number_found('$JOB5', '$T5', '+15125550177', 'same_state', 'CA')"); [ "$r" = "REGION_MISMATCH" ] && ok "a number from another state is refused" || bad "region: $r"
+r=$(srv "select public.zella_signup_number_found('$JOB5', '$T5', '+15125550177', 'nearby')"); [ "$r" = "BAD_RULE" ] && ok "an unknown search rule is refused" || bad "rule: $r"
+# found in the business's state, as the fallback: ordered and approved with the signup, as Zella Voice
+r=$(srv "select public.zella_signup_number_found('$JOB5', '$T5', '+15125550177', 'same_state', 'TX') ->> 'status'")
+[ "$r" = "approved" ] && ok "the fallback number in the business's state is ordered and approved with the signup" || bad "found: $r"
+[ "$(q "select count(*) from public.number_orders where business_id = '$B5'")" = "1" ] && ok "one order" || bad "orders 5"
+L=$(srv "select x ->> 'requested_by_email' || '|' || (x ->> 'decided_by_email') || '|' || (x ->> 'automatic') from jsonb_array_elements(public.zella_number_orders_list('$OWNER', 50, '$B5')) x")
+[ "$L" = "Zella Voice automatic approval|Zella Voice automatic approval|true" ] && ok "the Numbers page shows Zella Voice automatic approval, not a person" || bad "list: $L"
+[ "$(step "$JOB5" number reason)" = "number_buying" ] && ok "the step says the number is being bought" || bad "buying 5: $(step "$JOB5" number reason)"
+# placing: one worker claims the order, the answer is recorded, the number becomes the business's main number
+PC=$(srv "select string_agg(x ->> 'job', ',') from jsonb_array_elements(public.zella_signup_number_place_claim(5)) x")
+O5=$(q "select id from public.number_orders where business_id = '$B5'")
+[[ ",$PC," == *",$JOB5,"* ]] && [ "$(q "select status from public.number_orders where id = '$O5'")" = "placing" ] && ok "the worker claims the approved order to place it" || bad "place claim: $PC"
+[ "$(srv "select jsonb_array_length(public.zella_signup_number_place_claim(5))")" = "0" ] && ok "a second worker never places it again" || bad "double place"
+r=$(srv "select public.zella_signup_number_place_finish('$JOB5', '$O5', 'completed', 'tnx-order-1', 'tnx-num-1', 'vapi-num-1', null) ->> 'status'")
+[ "$r" = "completed" ] && ok "the bought number is recorded" || bad "finish: $r"
+[ "$(q "select count(*) from public.business_phone_numbers where business_id = '$B5' and e164 = '+15125550177' and vapi_phone_number_id = 'vapi-num-1'")" = "1" ] \
+  && ok "and assigned to the business as its number, with its receptionist link" || bad "assigned"
+[ "$(step "$JOB5" number state)" = "done" ] && ok "the number step is done" || bad "number done: $(step "$JOB5" number state) $(step "$JOB5" number reason) $(step "$JOB5" number error)"
+[ "$(q "select count(*) from public.audit_logs where business_id = '$B5' and user_id = '$OWNER'")" = "0" ] && ok "every number audit row is Zella Voice's too" || bad "number audit person"
+r=$(as "$OWNER" "select public.zella_signup_number_claim(5)" aal2); [ "$r" = "permission denied for function zella_signup_number_claim" ] && ok "the worker's functions are server only" || bad "claim grant: $r"
+# nothing found anywhere: the search stops, the owners are alerted, Pick a number; Search again starts a new round
+APP6U=${U}a6
+q "insert into auth.users (id, email, raw_user_meta_data, invited_at, email_confirmed_at) values ('$APP6U', 'ray@provsix.test', '{}', now(), now())" > /dev/null
+APP6=$(signup "$APP6U" "Six Pipes" "6e000000-0000-0000-0000-00000000b006")
+q "update public.signup_applications set phone_choice = 'new', reserved_area_code = '737', forward_number_e164 = null where id = '$APP6'" > /dev/null
+JOB6=$(srv "select public.zella_signup_provision_start(a, null, '$OWNER') from public.signup_applications a where a.id = '$APP6'")
+q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'payment' then x || '{\"state\": \"done\"}' else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB6'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB6')" > /dev/null
+T6=$(srv "select x ->> 'token' from jsonb_array_elements(public.zella_signup_number_claim(5)) x where x ->> 'job' = '$JOB6'")
+srv "select public.zella_signup_number_none('$JOB6', '$T6', '[\"737\", \"Austin, TX\", \"TX\"]')" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB6')" > /dev/null
+[ "$(step "$JOB6" number reason)" = "no_number_found" ] && ok "nothing found: the step waits for a person" || bad "none: $(step "$JOB6" number reason)"
+[ "$(q "select count(*) from public.platform_alerts where kind = 'signup_number_not_found' and dedupe_key = 'signup_number:$JOB6'")" = "1" ] && ok "with one urgent alert to the owners" || bad "none alert"
+r=$(as "$PARTNER" "select (select s ->> 'action' || '|' || (s ->> 'words') from jsonb_array_elements(public.zella_admin_signup_provision('$APP6') -> 'steps') s where s ->> 'key' = 'number')" aal2)
+[ "$r" = "pick_number|No number found in the chosen area code or the business's state. Pick a number." ] && ok "the signup page offers Pick a number, in words" || bad "pick: $r"
+[ "$(srv "select jsonb_array_length(public.zella_signup_number_claim(5))")" = "0" ] && ok "and the worker stops searching" || bad "stopped"
+as "$PARTNER" "select public.zella_admin_signup_provision_retry('$APP6', 'number')" aal2 > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB6')" > /dev/null
+[ "$(step "$JOB6" number reason):$(step "$JOB6" number round)" = "number_search:1" ] && ok "Search again: a new search in a new round" || bad "search again: $(step "$JOB6" number reason) $(step "$JOB6" number round)"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'number_orders_enabled'" > /dev/null
 
 # --- rollback refused while a job uses this file's columns? (no: the columns are expand only and dropped with the data)
 echo "passed $passes, failed $fails"

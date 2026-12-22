@@ -51,3 +51,17 @@ test("the calls name the server's functions, and the side panel shows the card",
   assert.match(card, /Try again/);
   assert.match(card, /min-h-\[var\(--zella-tap-min\)\]/);
 });
+
+// D-356: the number worker's states on the card, and an automatic approval named as Zella Voice, never a person
+test("a number search that found nothing offers Pick a number and Search again", async () => {
+  const { retryWords, pickNumberPath } = await import("../src/admin/signups/settingUp.js");
+  assert.equal(retryWords({ key: "number", state: "waiting" }), "Search again");
+  assert.equal(retryWords({ key: "number", state: "failed" }), "Try again");
+  assert.equal(retryWords({ key: "draft", state: "failed" }), "Try again");
+  assert.equal(pickNumberPath({ business_id: "b1" }), "/businesses/b1/phone");
+  assert.equal(pickNumberPath({}), null);
+  const card = src("admin/signups/SettingUp.jsx");
+  assert.match(card, /s\.action === "pick_number"/);
+  assert.match(card, /data\?\.automatic/);
+  assert.match(card, /approved_by_words/);
+});

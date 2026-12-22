@@ -19,6 +19,11 @@ export const stepTone = (state) => TONES[state] ?? "neutral";
 const LABELS = { done: "Done", failed: "Stopped", waiting: "Waiting", running: "In progress", optional: "Optional", later: "Later" };
 export const stepLabel = (state) => LABELS[state] ?? "Waiting";
 
+// the number step's own actions (D-356): a search that found nothing is searched again; Pick a number opens the business's
+// Phone tab, where the existing number picker orders one
+export const retryWords = (step) => (step?.key === "number" && step?.state !== "failed" ? "Search again" : "Try again");
+export const pickNumberPath = (data) => (data?.business_id ? `/businesses/${data.business_id}/phone` : null);
+
 export function settingUpSummary(data) {
   const steps = Array.isArray(data?.steps) ? data.steps : [];
   if (!steps.length) return "";

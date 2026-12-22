@@ -2268,10 +2268,23 @@ functions: step 2 runs Create Business's own saves in the database with the inpu
 wizard (`zella_signup_setup_inputs`), and a test proves the result is the same rows as Create Business for the same answers
 (REQ-LC-03). The provider steps never call a provider: the number waits for `number_orders_enabled` (NN-3); once it is on,
 the signup's approval is the number's approval (owner, 22 Dec 2026, D-351, replacing AP4's second person for a signup's
-first number only): the number worker finds a number in the chosen area code and calls `zella_signup_number_order`, which
-asks for it through `zella_number_order_request` and approves it as the person who approved the signup, once per job (a
-second number for the same job is refused, KEY_REUSED), audited; the existing number worker places it. That number worker
-is not built yet. The receptionist asks the existing sync (`zella_assistant_mark_wanted`) only while
+first number only): the number worker `signup-number-worker` (D-356; woken each minute by `zella_dispatch_signup_number`,
+X-Zella-Secret from the Vault `zella_signup_number_secret`, claims at most 5 jobs with `zella_signup_number_claim`, SKIP
+LOCKED, a token and a 10 minute lease) asks Telnyx for an available local number with voice and texts by the rule: the
+chosen area code (`zella_signup_area_code`; for "Keep my number", the kept number's), then the business's city and state,
+then its state; the database refuses a number outside the rule's area code or state (REGION_MISMATCH). It calls
+`zella_signup_number_order`, which asks for it through `zella_number_order_request` and approves it with the signup, once
+per job and round (`zella_signup_number_key`; a second number is refused, KEY_REUSED), audited; the worker then places it
+through the existing purchase code (`_shared/telnyxNumbers.ts`, shared with owner-provision-business, and
+`zella_number_order_claim` / `zella_number_order_finish`, which assigns it). Provider errors retry after 1 and 5 minutes,
+then the step fails with one alert. No number found: the step waits (`no_number_found`), both owners get one urgent alert
+(`signup_number_not_found`), and the Setting up card offers **Pick a number** (the business's Phone page) and **Search
+again** (a new round). **Automatic approvals act as the system identity "Zella Voice automatic approval" (D-356):** the
+permission checks run as the owner who switched `signup_auto_approve_live` on (`zella_signup_provision_actor`), and inside
+the job's transaction (`zella_signup_provision_context`) a trigger on `audit_logs` (`zella_audit_system_actor`) records
+that person's rows as the system actor (`user_id` empty, `new_data.actor` `zella_voice_automatic_approval`); the admin
+card says "Approved automatically by Zella Voice automatic approval, after all N checks passed." and the orders list names
+the system actor. Known limit: `number_orders.requested_by`/`decided_by` still hold that owner's id. The receptionist asks the existing sync (`zella_assistant_mark_wanted`) only while
 `dedicated_receptionist_live` is on; texting registration is a Finish setting up card; go live waits for a person to run
 the checks (BIZ-9, REQ-LC-14). The owner's other answers (22 Dec 2026, D-351): the signup's hours card is Create
 Business's day by day picker (`web/src/signup/HoursDays.jsx` reuses the wizard's `DayRow`), confirmed only with real

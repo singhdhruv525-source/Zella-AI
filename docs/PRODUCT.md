@@ -568,6 +568,11 @@ with real opening times; its industry's automations are switched on from the sta
 the plan includes; nothing is sent while texts and emails are off); the person who signed up becomes the business's owner
 at once, with no invitation email; and the Zella Voice owner's approval of the signup also approves buying its first
 number once number buying is on.
+Since D-356 (22 Dec 2026, built, not applied): once number buying is on, Zella Voice finds the number itself, in the
+chosen area code, else the business's city and state, else its state, and buys it with the signup's approval; if none is
+found the card says so, the owners get an alert, and the card offers Pick a number and Search again. A signup approved
+automatically shows "Approved automatically by Zella Voice automatic approval" with the checks it passed, never a
+person's name, in the card and the audit.
 
 ### 8.10.1 Signups under Businesses (D-348; built 21 Dec 2026, not applied or deployed)
 
