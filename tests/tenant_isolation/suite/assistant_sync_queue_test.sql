@@ -3,7 +3,7 @@
 -- only A; another business's claim token changes nothing on A's row; a create answered with A's id is refused for B;
 -- A suspended defers only A; A closed queues only A's own id; no member of A (any role) runs the worker functions.
 insert into public.platform_settings (key, value) values
-  ('vapi_server_url', '"https://zella.test/functions/v1/voice-rules"'), ('vapi_credential_id', '"test-credential"'), ('voice_tts_voice_id', '"test-voice"'),
+  ('vapi_server_url', '"https://zella.test/functions/v1/voice-rules"'), ('vapi_credential_id', '"test-credential"'),
   ('voice_llm_model', to_jsonb((regexp_match(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure), 'v_vapi_models text\[\] := array\[''([^'']+)'''))[1]))
 on conflict (key) do update set value = excluded.value;
 update public.platform_settings set value = 'true' where key = 'dedicated_receptionist_live';
