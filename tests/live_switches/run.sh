@@ -13,17 +13,19 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zella_fixc}
+. "$REPO/tests/lib/own_state.sh" zella_live_switches zella_message_caller_match   # applied (sql/MANIFEST): the state this suite was written for, then production now
+DB=${DB:-zella_fixc_$$}
 # never the shared template: build_live.sh would hand it back as it is, and this suite would change it (review 6182355085)
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
 # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_live_switches.sql"; RB="$REPO/sql/rollback/zella_live_switches_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
 srv() { "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1; }
-"${P[@]}" -f "$REPO/sql/zella_admin_access_safety.sql" > /dev/null 2>&1 || { bad "needs zella_admin_access_safety"; exit 1; }
+zown_now || "${P[@]}" -f "$REPO/sql/zella_admin_access_safety.sql" > /dev/null 2>&1 || { bad "needs zella_admin_access_safety"; exit 1; }
 U=c8000000-0000-0000-0000-00000000000
 A=c8000000-0000-0000-0000-0000000000a1; B=c8000000-0000-0000-0000-0000000000b1; CA=c8000000-0000-0000-0000-0000000000c1; CB=c8000000-0000-0000-0000-0000000000c2
 # 1 owner, 2 platform operations (platform.configure), 3 support admin on call (platform.on_call), 4 read only admin,
@@ -40,6 +42,7 @@ q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@switch.
    insert into public.businesses (id, name) values ('$A', 'Switch Test Salon'), ('$B', 'Other Test Salon');
    insert into public.customers (id, business_id, first_name, phone) values ('$CA', '$A', 'Pat', '+15555550101'), ('$CB', '$B', 'Sam', '+15555550102')" > /dev/null || exit 1
 
+if ! zown_now; then
 # the gap
 [ "$(q "select to_regprocedure('public.zella_live_switch_off(uuid,text,uuid,text,text)') is null and to_regclass('public.business_message_only') is null")" = "t" ] \
   && ok "before: no switch off from the admin and no message only mode (the gap)" || bad "before: functions"
@@ -57,22 +60,41 @@ fp() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.p
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/false/0" ] && [ "$(fp)" = "$orig" ] && ok "rollback restores the five functions exactly" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$orig" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "7/true/5" ] && ok "applies again after the rollback" || bad "re-apply"
-
+fi
 off() { srv "select public.zella_live_switch_off('$1', '$2', ${3:-null}, ${4:-null}, ${5:-null})${6:-}"; }
 req() { srv "select public.zella_live_switch_request_on('$1', '$2', ${3:-null}, ${4:-null})"; }
 dec() { srv "select public.zella_live_switch_decide('$1', '$2', $3, ${4:-null}, ${5:-null})${6:-}"; }
 val() { q "select value from public.platform_settings where key = '$1'"; }
+# who may do what. As built: a person on call or with platform.configure turns off, one approving admin turns on. On
+# production now (sql/zella_platform_approvers.sql, sql/zella_partner_equal_owner.sql): only the two owners turn off, and
+# turning on takes a yes of both, so the approver is the partner and the owner says yes first
+OFF1=${U}3; OFF2=${U}2; APP=${U}5
+first_yes() { :; }; approver_back() { q "update public.platform_admins set can_approve = true where user_id = '$APP'" > /dev/null; }
+new_revoke() { revoke_sql="select public.zella_admin_access_set('${U}1', '$APP', 'security_admin', true, null, false) -> 'after' ->> 'can_approve'"; }
+if zown_now; then
+  OFF1=${U}6; OFF2=${U}6; APP=${U}7
+  q "insert into auth.users (id, email, invited_at) values ('$APP', 'partner@switch.test', now()); insert into public.platform_admins (user_id, role) values ('$APP', 'security_admin')" > /dev/null
+  [ "$(srv "select public.zella_platform_partner_set('${U}1', '$APP', 'Business partner') ->> 'changed'")" = true ] || { bad "the partner could not be named"; exit 1; }
+  first_yes() { local v; v=$(dec "${U}1" "$1" true "'ON'" null "->> 'waiting_for'"); [ "$v" = partner ] || bad "the owner's yes first: $v"; }
+  approver_back() { q "update public.platform_admins set is_active = true where user_id = '$APP'" > /dev/null; }
+  new_revoke() { local r; r=$(srv "select public.zella_access_request('${U}1', 'owner_change', '$APP', 'deactivate', null, 'Owner change in the test')")
+    revoke_sql="select (public.zella_access_decide('${U}6', '$r', true, 'Confirmed') ->> 'status' <> 'applied')::text"; }
+  for x in 2 3 5; do
+    [ "$(off "${U}$x" sms_live null "'OFF'" "'Wrong texts going out'")" = APPROVER_REQUIRED ] && [ "$(val sms_live)" = true ] \
+      && ok "an admin who isn't an owner can't turn a switch off now (person $x)" || bad "off by person $x"
+  done
+fi
 
 # turning off: one person, word and reason
-[ "$(off "${U}4" sms_live null "'OFF'" "'Wrong texts going out'")" = "NOT_ALLOWED" ] && ok "a read only admin can't turn a switch off" || bad "read only off"
-[ "$(off "${U}2" sms_live null "'off please'" "'Wrong texts going out'")" = "CONFIRM_MISMATCH" ] && ok "turning off needs the typed word OFF" || bad "confirm word"
-[ "$(off "${U}2" sms_live null "'OFF'" "' '")" = "REASON_REQUIRED" ] && ok "and a reason" || bad "off reason"
-[ "$(off "${U}2" payments_live null "'OFF'" "'Not listed'")" = "UNKNOWN_SWITCH" ] && ok "a switch with its own path (payments) isn't listed" || bad "payments"
+[ "$(off "${U}4" sms_live null "'OFF'" "'Wrong texts going out'")" = "$(zown_now && echo APPROVER_REQUIRED || echo NOT_ALLOWED)" ] && ok "a read only admin can't turn a switch off" || bad "read only off"
+[ "$(off "$OFF2" sms_live null "'off please'" "'Wrong texts going out'")" = "CONFIRM_MISMATCH" ] && ok "turning off needs the typed word OFF" || bad "confirm word"
+[ "$(off "$OFF2" sms_live null "'OFF'" "' '")" = "REASON_REQUIRED" ] && ok "and a reason" || bad "off reason"
+[ "$(off "$OFF2" payments_live null "'OFF'" "'Not listed'")" = "UNKNOWN_SWITCH" ] && ok "a switch with its own path (payments) isn't listed" || bad "payments"
 R0=$(req "${U}2" sms_live null "'Turn back on later'")
 [ "$R0" = "ALREADY_ON" ] && ok "asking to turn on a switch that is on is refused" || bad "already on: $R0"
-[ "$(off "${U}3" sms_live null "'off'" "'Wrong texts going out'" "->> 'changed'")" = "true" ] && [ "$(val sms_live)" = "false" ] && ok "an on call admin turns texts off at once (INC-1)" || bad "on call off"
-[ "$(q "select new_data ->> 'reason' from public.audit_logs where action = 'platform.live_switch_off' and user_id = '${U}3'")" = "Wrong texts going out" ] && ok "audited with the reason (platform.live_switch_off)" || bad "off audit"
-[ "$(off "${U}2" sms_live null "'OFF'" "'Again'" "->> 'changed'")" = "false" ] && ok "turning off a switch that is off changes nothing" || bad "off twice"
+[ "$(off "$OFF1" sms_live null "'off'" "'Wrong texts going out'" "->> 'changed'")" = "true" ] && [ "$(val sms_live)" = "false" ] && ok "$(zown_now && echo "an owner" || echo "an on call admin") turns texts off at once (INC-1)" || bad "on call off"
+[ "$(q "select new_data ->> 'reason' from public.audit_logs where action = 'platform.live_switch_off' and user_id = '$OFF1'")" = "Wrong texts going out" ] && ok "audited with the reason (platform.live_switch_off)" || bad "off audit"
+[ "$(off "$OFF2" sms_live null "'OFF'" "'Again'" "->> 'changed'")" = "false" ] && ok "turning off a switch that is off changes nothing" || bad "off twice"
 
 # turning on: two people
 [ "$(req "${U}3" sms_live null "'Fixed the template'")" = "NOT_ALLOWED" ] && ok "on call alone can't ask to turn on" || bad "on call request"
@@ -83,9 +105,10 @@ R1=$(req "${U}2" sms_live null "'Fixed the template'")
 [ "$(req "${U}1" sms_live null "'Me too'")" = "REQUEST_OPEN" ] && ok "one open request per switch" || bad "request twice"
 [ "$(dec "${U}2" "$R1" true "'ON'")" = "APPROVER_REQUIRED" ] && ok "the requester, not an approver, can't approve" || bad "requester approve"
 [ "$(dec "${U}4" "$R1" true "'ON'")" = "APPROVER_REQUIRED" ] && ok "a read only admin can't approve" || bad "read only approve"
-[ "$(dec "${U}5" "$R1" true "'yes'")" = "CONFIRM_MISMATCH" ] && ok "approving needs the typed word ON" || bad "approve word"
-[ "$(dec "${U}5" "$R1" true "'on'" "'Checked the fix'" "->> 'status'")" = "applied" ] && [ "$(val sms_live)" = "true" ] && ok "an approving admin approves and texts are on (R2)" || bad "approve"
-[ "$(q "select (new_data ->> 'requested_by') || '/' || user_id from public.audit_logs where action = 'platform.live_switch_on'")" = "${U}2/${U}5" ] && ok "audited with both people (platform.live_switch_on)" || bad "on audit"
+[ "$(dec "$APP" "$R1" true "'yes'")" = "CONFIRM_MISMATCH" ] && ok "approving needs the typed word ON" || bad "approve word"
+first_yes "$R1"
+[ "$(dec "$APP" "$R1" true "'on'" "'Checked the fix'" "->> 'status'")" = "applied" ] && [ "$(val sms_live)" = "true" ] && ok "an approving admin approves and texts are on (R2)" || bad "approve"
+[ "$(q "select (new_data ->> 'requested_by') || '/' || user_id from public.audit_logs where action = 'platform.live_switch_on'")" = "${U}2/$APP" ] && ok "audited with both people (platform.live_switch_on)" || bad "on audit"
 # an owner asks; the same owner can't approve; another owner can
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 R2=$(req "${U}1" email_live null "'Email provider verified'")
@@ -93,7 +116,7 @@ R2=$(req "${U}1" email_live null "'Email provider verified'")
 [ "$(dec "${U}6" "$R2" false)" = "REASON_REQUIRED" ] && ok "rejecting needs a reason" || bad "reject reason"
 [ "$(dec "${U}6" "$R2" false null "'Not before Monday'" "->> 'status'")" = "rejected" ] && [ "$(val email_live)" = "false" ] && ok "another owner rejects it; nothing changes" || bad "reject"
 R3=$(req "${U}1" email_live null "'Monday now'")
-[ "$(off "${U}3" email_live null "'OFF'" "'Still testing'" "->> 'changed'")" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$R3'")" = "cancelled" ] \
+[ "$(off "$OFF1" email_live null "'OFF'" "'Still testing'" "->> 'changed'")" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$R3'")" = "cancelled" ] \
   && ok "turning off a switch that is already off still cancels its request to turn on" || bad "off cancels request"
 q "update public.platform_settings set value = 'true' where key = 'email_live'" > /dev/null
 q "update public.live_switch_requests set status = 'requested' where id = '$R3'" > /dev/null
@@ -107,7 +130,7 @@ R4=$(req "${U}2" email_live null "'Try again'")
 # review 6182355085: a 300 character reason never stops a switch off ("Switched off: " is cut to the column's 300)
 LONG=$(printf 'r%.0s' $(seq 300))
 R7=$(req "${U}2" email_live null "'Ask once more'")
-[ "$(off "${U}3" email_live null "'OFF'" "'$LONG'" "->> 'requests_cancelled'")" = "1" ] && [ "$(q "select status || '/' || length(decision_reason) from public.live_switch_requests where id = '$R7'")" = "cancelled/300" ] \
+[ "$(off "$OFF1" email_live null "'OFF'" "'$LONG'" "->> 'requests_cancelled'")" = "1" ] && [ "$(q "select status || '/' || length(decision_reason) from public.live_switch_requests where id = '$R7'")" = "cancelled/300" ] \
   && ok "a switch off with a 300 character reason cancels the open request; its decision reason is cut to 300" || bad "long reason off: $(q "select status from public.live_switch_requests where id = '$R7'")"
 
 # the guard on direct writes
@@ -128,7 +151,7 @@ tools() { q "select coalesce((select string_agg(t, ',' order by t) from jsonb_ar
 before_tools=$(tools "$A")
 v=$(srv "begin; select public.zella_ai_tool(null, '$A', 'book_appointment', '{\"confirmed\": \"true\"}'::jsonb, 'k0') ->> 'status'; rollback")
 [ "$v" != "not_available" ] && ok "before message only, a booking isn't refused as not available ($v)" || bad "booking before: $v"
-[ "$(off "${U}3" full_service "'$A'" "'OFF'" "'Owner reports wrong bookings'" "->> 'changed'")" = "true" ] && ok "on call puts one business in message only" || bad "message only on"
+[ "$(off "$OFF1" full_service "'$A'" "'OFF'" "'Owner reports wrong bookings'" "->> 'changed'")" = "true" ] && ok "on call puts one business in message only" || bad "message only on"
 [ "$(srv "select public.zella_message_only('$A')::text || public.zella_message_only('$B')::text")" = "truefalse" ] && ok "only that business" || bad "message only scope"
 [ "$(q "select new_data ->> 'reason' from public.audit_logs where action = 'business.message_only_on' and business_id = '$A'")" = "Owner reports wrong bookings" ] && ok "audited on the business (business.message_only_on)" || bad "mo audit"
 v=$(tools "$A")
@@ -152,29 +175,32 @@ v=$(q "select status || '/' || coalesce(outcome, '') from public.callbacks where
 [ "$v" = "cancelled/do_not_contact" ] && ok "a do not call customer's callback still closes as do not contact, not to a person" || bad "dnc callback: $v"
 srv "select public.zella_claim_followup_calls(10, null)" > /dev/null
 [ "$(q "select status || '/' || outcome from public.followup_tasks where id = 'c8000000-0000-0000-0000-0000000000e1'")" = "skipped/message_only" ] && ok "a due follow up call is skipped, with the reason" || bad "followup"
-[ "$(off "${U}2" full_service "'$A'" "'OFF'" "'Twice'" "->> 'changed'")" = "false" ] && ok "message only twice changes nothing" || bad "mo twice"
+[ "$(off "$OFF2" full_service "'$A'" "'OFF'" "'Twice'" "->> 'changed'")" = "false" ] && ok "message only twice changes nothing" || bad "mo twice"
 RM=$(req "${U}2" full_service "'$A'" "'Bookings look fixed'")
-[ "$(off "${U}3" full_service "'$A'" "'OFF'" "'$LONG'" "->> 'requests_cancelled'")" = "1" ] && [ "$(q "select status from public.live_switch_requests where id = '$RM'")" = "cancelled" ] \
+[ "$(off "$OFF1" full_service "'$A'" "'OFF'" "'$LONG'" "->> 'requests_cancelled'")" = "1" ] && [ "$(q "select status from public.live_switch_requests where id = '$RM'")" = "cancelled" ] \
   && [ "$(srv "select public.zella_message_only('$A')")" = "t" ] && ok "message only again cancels a waiting request to return to full service" || bad "mo cancels request"
 [ "$(srv "insert into public.business_message_only (business_id, reason, set_by) values ('$B', 'sneak', '${U}2')" | grep -c 'permission denied')" = "1" ] && ok "the server key can't write the list directly" || bad "mo direct"
 # back to full service: two people
+if ! zown_now; then
 v=$("${P[@]}" -f "$RB" 2>&1); grep -q 'ROLLBACK_DRIFT: a business is in message only' <<< "$v" && [ "$(state)" = "7/true/5" ] && [ "$(srv "select public.zella_message_only('$A')")" = "t" ] \
   && ok "rollback refuses while a business is in message only (that reason), changing nothing" || bad "rollback with message only: $(echo "$v" | grep -m1 ERROR)"
+fi
 [ "$(req "${U}2" full_service "'$B'" "'Not in message only'")" = "ALREADY_ON" ] && ok "a business already at full service can't be asked for" || bad "full already"
 R5=$(req "${U}2" full_service "'$A'" "'Bookings fixed'")
 [ "$(dec "${U}2" "$R5" true "'ON'")" = "APPROVER_REQUIRED" ] && ok "the requester can't approve" || bad "full requester"
+if zown_now; then [ "$(dec "$APP" "$R5" true "'ON'" null "->> 'waiting_for'")" = owner ] && [ "$(srv "select public.zella_message_only('$A')")" = "t" ] && ok "one yes isn't enough to go back to full service" || bad "one yes for full service"; fi
 [ "$(dec "${U}1" "$R5" true "'ON'" "'Owner confirmed'" "->> 'status'")" = "applied" ] && [ "$(srv "select public.zella_message_only('$A')")" = "f" ] && ok "an owner approves; the business is back to full service" || bad "full approve"
 [ "$(q "select count(*) from public.audit_logs where action = 'business.message_only_off' and business_id = '$A' and user_id = '${U}1'")" = "1" ] && ok "audited (business.message_only_off)" || bad "full audit"
 [ "$(tools "$A")" = "$before_tools" ] && ok "its tools are back as before" || bad "tools back"
 # review 6182355085: switch off and approval take one lock for the switch, even when its setting row doesn't exist yet:
 # an approval in flight finishes first, then the switch off sees the switch on and turns it off (never "off" while on)
 q "delete from public.platform_settings where key = 'calls_live'" > /dev/null
-R9=$(req "${U}2" calls_live null "'Calls ready'")
+R9=$(req "${U}2" calls_live null "'Calls ready'"); first_yes "$R9"
 TMPD=$(mktemp -d)
 ( PGAPPNAME=zap1 "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "set local role service_role" \
-    -c "select public.zella_live_switch_decide('${U}5', '$R9', true, 'ON', 'Checked') ->> 'status'" -c "reset role" -c "select pg_sleep(3)" -c "commit" > "$TMPD/a1" 2>&1 ) &
+    -c "select public.zella_live_switch_decide('$APP', '$R9', true, 'ON', 'Checked') ->> 'status'" -c "reset role" -c "select pg_sleep(3)" -c "commit" > "$TMPD/a1" 2>&1 ) &
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zap1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
-( PGAPPNAME=zof1 "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "select public.zella_live_switch_off('${U}3', 'calls_live', null, 'OFF', 'Stop calls') ->> 'changed'" > "$TMPD/o1" 2>&1 ) &
+( PGAPPNAME=zof1 "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "select public.zella_live_switch_off('$OFF1', 'calls_live', null, 'OFF', 'Stop calls') ->> 'changed'" > "$TMPD/o1" 2>&1 ) &
 OW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zof1' and wait_event_type = 'Lock'")" = 1 ] && { OW=yes; break; }; sleep 0.1; done
 wait
 [ "$UP/$OW" = yes/yes ] && grep -q applied "$TMPD/a1" && grep -qx true "$TMPD/o1" && [ "$(val calls_live)" = "false" ] \
@@ -182,14 +208,14 @@ wait
 rm -rf "$TMPD"
 
 # Revocation and approval use conflicting locks on the actor's admin row.
-RREV=$(req "${U}2" calls_live null "'Ready after review'")
+RREV=$(req "${U}2" calls_live null "'Ready after review'"); first_yes "$RREV"
 TMPD=$(mktemp -d)
-revoke_sql="select public.zella_admin_access_set('${U}1', '${U}5', 'security_admin', true, null, false) -> 'after' ->> 'can_approve'"
+new_revoke
 ( PGAPPNAME=zrev1 "${P[@]}" -c "begin" -c "set local role service_role" -c "$revoke_sql" \
     -c "select pg_sleep(3)" -c "commit" > "$TMPD/revoke" 2>&1 ) &
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrev1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
 ( PGAPPNAME=zrev2 "${P[@]}" -c "set role service_role" \
-    -c "select public.zella_live_switch_decide('${U}5', '$RREV', true, 'ON', null)" > "$TMPD/approve" 2>&1 ) &
+    -c "select public.zella_live_switch_decide('$APP', '$RREV', true, 'ON', null)" > "$TMPD/approve" 2>&1 ) &
 AW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity a join pg_stat_activity b on b.pid = any(pg_blocking_pids(a.pid)) where a.datname = current_database() and a.application_name = 'zrev2' and b.application_name = 'zrev1'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
 wait
 [ "$UP/$AW" = yes/yes ] && grep -qx false "$TMPD/revoke" && grep -q 'ERROR:  APPROVER_REQUIRED' "$TMPD/approve" \
@@ -200,17 +226,17 @@ rm -rf "$TMPD"
 
 # Review 6194568225: a decision waiting for a revocation doesn't hold the switch's lock, so a switch off (INC-1) is not
 # held up behind it; the off cancels the request, and the decision is then refused.
-q "update public.platform_admins set can_approve = true where user_id = '${U}5'" > /dev/null
-ROFF=$(req "${U}2" calls_live null "'Ready after a second review'")
+approver_back
+ROFF=$(req "${U}2" calls_live null "'Ready after a second review'"); first_yes "$ROFF"; zown_now && new_revoke
 TMPD=$(mktemp -d)
 ( PGAPPNAME=zrev3 "${P[@]}" -c "begin" -c "set local role service_role" -c "$revoke_sql" \
     -c "select pg_sleep(3)" -c "commit" > "$TMPD/revoke" 2>&1 ) &
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrev3' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
 ( PGAPPNAME=zrev4 "${P[@]}" -c "set role service_role" \
-    -c "select public.zella_live_switch_decide('${U}5', '$ROFF', true, 'ON', null)" > "$TMPD/approve" 2>&1 ) &
+    -c "select public.zella_live_switch_decide('$APP', '$ROFF', true, 'ON', null)" > "$TMPD/approve" 2>&1 ) &
 AW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity a join pg_stat_activity b on b.pid = any(pg_blocking_pids(a.pid)) where a.datname = current_database() and a.application_name = 'zrev4' and b.application_name = 'zrev3'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
 OFFV=$("${P[@]}" -c "set client_min_messages = warning" -c "set statement_timeout = '1500ms'" -c "set role service_role" \
-    -c "select public.zella_live_switch_off('${U}3', 'calls_live', null, 'OFF', 'Stop calls now') ->> 'requests_cancelled'" 2>&1 | head -1)
+    -c "select public.zella_live_switch_off('$OFF1', 'calls_live', null, 'OFF', 'Stop calls now') ->> 'requests_cancelled'" 2>&1 | head -1)
 REVOKE_DONE=$([ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrev3'")" = 0 ] && echo yes || echo no)
 wait
 [ "$UP/$AW/$REVOKE_DONE" = yes/yes/no ] && [ "$OFFV" = 1 ] && grep -qx false "$TMPD/revoke" && grep -q 'ERROR:  APPROVER_REQUIRED' "$TMPD/approve" \
@@ -221,11 +247,11 @@ srv "select public.zella_live_switch_cancel('${U}2', '$ROFF')" > /dev/null   # o
 rm -rf "$TMPD"
 
 # Review 6194568225: expiry is the moment of the decision, not the start of its transaction.
-q "update public.platform_admins set can_approve = true where user_id = '${U}5'" > /dev/null
-RLATE=$(req "${U}2" calls_live null "'Ready, just in time'")
+approver_back
+RLATE=$(req "${U}2" calls_live null "'Ready, just in time'"); first_yes "$RLATE"
 v=$("${P[@]}" -c "set client_min_messages = warning" -c "begin" \
     -c "update public.live_switch_requests set expires_at = now() + interval '1 second' where id = '$RLATE'" -c "select pg_sleep(1.5)" \
-    -c "set local role service_role" -c "select public.zella_live_switch_decide('${U}5', '$RLATE', true, 'ON', null) ->> 'status'" -c "commit" 2>&1 | grep -v '^$' | tail -1)
+    -c "set local role service_role" -c "select public.zella_live_switch_decide('$APP', '$RLATE', true, 'ON', null) ->> 'status'" -c "commit" 2>&1 | grep -v '^$' | tail -1)
 [ "$v" = expired ] && [ "$(val calls_live)" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$RLATE'")" = expired ] \
   && ok "a request that expires while its decision runs expires instead of applying" || bad "expiry during the decision: $v value=$(val calls_live)"
 q "update public.platform_settings set value = 'false' where key = 'calls_live'" > /dev/null 2>&1
@@ -233,14 +259,14 @@ q "update public.platform_settings set value = 'false' where key = 'calls_live'"
 # Review 6195833250: a decision that starts before the deadline and waits on the switch's lock until after it expires;
 # the same wait with the deadline far off applies (control). The lock is the one a switch off holds.
 for kind in late control; do
-  q "update public.platform_admins set can_approve = true where user_id = '${U}5'" > /dev/null
-  RW=$(req "${U}2" calls_live null "'Ready, the $kind case'")
+  approver_back
+  RW=$(req "${U}2" calls_live null "'Ready, the $kind case'"); first_yes "$RW"
   [ "$kind" = late ] && q "update public.live_switch_requests set expires_at = clock_timestamp() + interval '1500 milliseconds' where id = '$RW'" > /dev/null
   TMPD=$(mktemp -d)
   ( PGAPPNAME=zlk_$kind "${P[@]}" -c "begin" -c "select public.zella_live_switch_lock('calls_live', null)" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
   UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zlk_$kind' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
   ( PGAPPNAME=zdw_$kind "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" \
-      -c "select public.zella_live_switch_decide('${U}5', '$RW', true, 'ON', null) ->> 'status'" > "$TMPD/d" 2>&1 ) &
+      -c "select public.zella_live_switch_decide('$APP', '$RW', true, 'ON', null) ->> 'status'" > "$TMPD/d" 2>&1 ) &
   AW=no; for i in $(seq 10); do [ "$(q "select count(*) from pg_stat_activity a join pg_stat_activity b on b.pid = any(pg_blocking_pids(a.pid)) where a.datname = current_database() and a.application_name = 'zdw_$kind' and b.application_name = 'zlk_$kind'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
   # the decision was waiting before the deadline (the late case's deadline is 1.5 seconds after it was set)
   BEFORE=$(q "select (expires_at > clock_timestamp())::text from public.live_switch_requests where id = '$RW'")
@@ -259,7 +285,13 @@ done
 
 # the page's read
 v=$(srv "select (j ->> 'can_turn_off') || (j ->> 'can_request') || (j ->> 'approver') || '/' || jsonb_array_length(j -> 'switches') from public.zella_live_switches('${U}3') j")
+if zown_now; then n=$(q "select count(*) from public.live_switch_catalog")
+  [ "$n" -ge 17 ] && [ "$v" = "falsefalsefalse/$n" ] && ok "the page read: on call can only see, with all $n listed switches" || bad "read: $v of $n"
+  v=$(srv "select (j ->> 'can_turn_off') || (j ->> 'can_request') || (j ->> 'approver') from public.zella_live_switches('$OFF1') j")
+  [ "$v" = truetruetrue ] && ok "and an owner may turn off, ask and approve" || bad "owner read: $v"
+else
 [ "$v" = "truefalsefalse/17" ] && ok "the page read says what on call may do, with 17 listed switches" || bad "read: $v"
+fi
 [ "$(srv "select public.zella_live_switches('${U}4') ->> 'can_turn_off'")" = "false" ] && ok "read only can see, not switch" || bad "read only read"
 
 # grants
@@ -268,6 +300,7 @@ for fn in "zella_live_switch_off(uuid,text,uuid,text,text)" "zella_live_switch_r
   [ "$v" = "falsefalsetrue" ] && ok "only the server calls $fn" || bad "grant $fn: $v"
 done
 
+if ! zown_now; then
 # rollback: refuses while a request waits; drift; then removes it and restores the functions
 R6=$(req "${U}2" calls_live null "'Waiting one'")
 v=$("${P[@]}" -f "$RB" 2>&1); grep -q 'ROLLBACK_DRIFT: a request to turn a switch on is waiting' <<< "$v" && [ "$(state)" = "7/true/5" ] \
@@ -301,5 +334,5 @@ q "do \$\$ begin execute replace((select d from public._ls_keep), 'AS \$function
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: public.zella_prepare_sms')" = "1" ] && ok "rollback refuses a function that matches neither known version" || bad "unknown version"
 q "do \$\$ begin execute (select d from public._ls_keep); end \$\$; drop table public._ls_keep" > /dev/null
 [ "$(fp)" = "$orig" ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "restored, the rollback runs again" || bad "restore after unknown version"
-
+fi
 echo "$fails failed"; [ "$fails" = 0 ]
