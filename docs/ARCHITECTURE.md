@@ -2281,10 +2281,12 @@ then the step fails with one alert. No number found: the step waits (`no_number_
 (`signup_number_not_found`), and the Setting up card offers **Pick a number** (the business's Phone page) and **Search
 again** (a new round). **Automatic approvals act as the system identity "Zella Voice automatic approval" (D-356):** the
 permission checks run as the owner who switched `signup_auto_approve_live` on (`zella_signup_provision_actor`), and inside
-the job's transaction (`zella_signup_provision_context`) a trigger on `audit_logs` (`zella_audit_system_actor`) records
-that person's rows as the system actor (`user_id` empty, `new_data.actor` `zella_voice_automatic_approval`); the admin
-card says "Approved automatically by Zella Voice automatic approval, after all N checks passed." and the orders list names
-the system actor. Known limit: `number_orders.requested_by`/`decided_by` still hold that owner's id. The receptionist asks the existing sync (`zella_assistant_mark_wanted`) only while
+the job's transaction (`zella_signup_provision_context`) a trigger on `audit_logs` (`zella_audit_system_actor`) adds the
+label to each row's detail (`actor` `zella_voice_automatic_approval`, `actor_name`, `enabled_by`: that owner's id) and
+never touches `user_id`. It believes only the job's own row, which holds the running transaction's id (`system_xact`,
+written by server functions only), so nobody can label or hide their own action. The admin card says "Approved
+automatically by Zella Voice automatic approval, after all N checks passed."; the audit log, a business's Activity, the
+home page and the export say "Approved automatically (Zella Voice automatic approval)"; the orders list names it too. The receptionist asks the existing sync (`zella_assistant_mark_wanted`) only while
 `dedicated_receptionist_live` is on; texting registration is a Finish setting up card; go live waits for a person to run
 the checks (BIZ-9, REQ-LC-14). The owner's other answers (22 Dec 2026, D-351): the signup's hours card is Create
 Business's day by day picker (`web/src/signup/HoursDays.jsx` reuses the wizard's `DayRow`), confirmed only with real

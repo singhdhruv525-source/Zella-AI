@@ -345,7 +345,7 @@ Not found (no record anywhere).
 | [D-353](#d-353) | 22 Dec 2026 | Decided (docs only, not built) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
-| [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval acts as the system identity "Zella Voice automatic approval", never as the owner who switched it on: audit rows and admin screens show "Approved automatically" with the rule; the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
+| [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
 
 ## Each decision
 
@@ -2691,7 +2691,7 @@ The owner's answers (22 Dec 2026), each built the same day:
 
 Still a default, changeable by the owner: **who the saves act for.** The person who approved; for an automatic approval,
 the Zella Voice owner who switched `signup_auto_approve_live` on (**changed by D-356:** the audit records an automatic
-approval as "Zella Voice automatic approval"; that owner is only the permission check) (the saves refuse to run with nobody named,
+approval as "Zella Voice automatic approval", with that owner's id as `enabled_by`) (the saves refuse to run with nobody named,
 `zella_setup_save_authorize`). Texting registration stays a "Finish setting up" card.
 
 ### D-352
@@ -2729,13 +2729,15 @@ goes through the existing Stripe path. Design only for now; nothing is built. Ar
 close the two open points of D-351, the owner answered "do this as well". So:
 
 - **Who an automatic approval acts as.** While `signup_auto_approve_live` approves a clean signup, everything its setting
-  up writes to the audit is recorded as **"Zella Voice automatic approval"** (a system actor, `user_id` empty,
-  `new_data.actor` = `zella_voice_automatic_approval`), never as the owner who switched the rule on. Admin screens say
-  "Approved automatically by Zella Voice automatic approval, after all N checks passed." The permission checks still run:
-  they check the owner who switched the rule on (the delegate, `zella_signup_provision_actor`), and a trigger on
-  `audit_logs` replaces that person with the system actor only inside the job's own transaction
-  (`zella_signup_provision_context`). Known limit: `number_orders.requested_by` and `decided_by` still hold the
-  delegate's id (the columns need a person); the orders list shows "Zella Voice automatic approval" for them.
+  up writes to the audit says **"Zella Voice automatic approval"** did it, and who is accountable: `user_id` is never
+  changed or emptied (it stays the owner who had switched the rule on, `zella_signup_provision_actor`, whom the
+  permission checks run as), and the row's detail gets `actor` = `zella_voice_automatic_approval`, `actor_name` and
+  `enabled_by`, that owner's id. The approval's own row (`signup.auto_approved`) gets them too. Admin screens and the
+  audit export say "Approved automatically (Zella Voice automatic approval)", never that owner's name.
+- **Nobody can give themselves the label.** A trigger on `audit_logs` adds it only when the row is written in the very
+  transaction the job's own row records (`signup_provision_jobs.system_xact`), which only the server's own functions can
+  write; the session setting `zella.system_job` only names the job and proves nothing by itself. A person who sets the
+  setting, or writes the label into a detail, gets no label and keeps their `user_id` (tested).
 - **The number search.** Only while `number_orders_enabled` is on (NN-3), the worker `signup-number-worker` (woken each
   minute by `zella_dispatch_signup_number`, like the other workers; secret `zella_signup_number_secret` in the Vault)
   asks Telnyx for an available local number with voice and texts: first in the signup's area code (for "Keep my number",

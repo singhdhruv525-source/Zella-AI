@@ -7,6 +7,9 @@ import { assertEquals } from "jsr:@std/assert@1";
 import { automationStandard } from "./index.ts";
 import { AUTOMATION_INDUSTRY_KEYS, automationDefaultsFor } from "../../../src/industryAutomations.js";
 
+// the web's lists are typed readonly; the wizard sends them as plain JSON, so they are read as JSON here
+const wizardRows = (key: string) => JSON.parse(JSON.stringify(automationStandard(automationDefaultsFor(key)))) as ReturnType<typeof rows>;
+
 type Def = { order: string[]; definitions: Record<string, { name: string; description: string; actions: unknown[] }>;
   sets: Record<string, { enabled: boolean; config: unknown }>[]; industries: Record<string, number> };
 
@@ -26,10 +29,10 @@ const rows = (d: Def, key: string) => {
 Deno.test("sign-up's automations are the wizard's for every industry", async () => {
   const d = await sqlDefaults();
   assertEquals(Object.keys(d.industries).sort(), ["base", ...AUTOMATION_INDUSTRY_KEYS].sort());
-  for (const key of AUTOMATION_INDUSTRY_KEYS) assertEquals(rows(d, key), automationStandard(automationDefaultsFor(key)), key);
+  for (const key of AUTOMATION_INDUSTRY_KEYS) assertEquals(rows(d, key), wizardRows(key), key);
   // an industry with no defaults of its own (and "Other") gets the base ones, as the wizard does
-  assertEquals(rows(d, "base"), automationStandard(automationDefaultsFor("")));
-  assertEquals(rows(d, "nosuchindustry"), automationStandard(automationDefaultsFor("No such industry")));
+  assertEquals(rows(d, "base"), wizardRows(""));
+  assertEquals(rows(d, "nosuchindustry"), wizardRows("No such industry"));
 });
 
 Deno.test("an industry's name finds its defaults the way the wizard does", () => {

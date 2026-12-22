@@ -65,3 +65,15 @@ test("a number search that found nothing offers Pick a number and Search again",
   assert.match(card, /data\?\.automatic/);
   assert.match(card, /approved_by_words/);
 });
+
+// D-356: every admin screen that names who did an audit row says Approved automatically for an automatic approval; the
+// row itself keeps who switched it on
+test("automatic approvals in the audit screens: Approved automatically on every list, person or no person on the row", async () => {
+  const { entryWho } = await import("../src/adminAccess.js");
+  const auto = { actor: "zella_voice_automatic_approval", enabled_by: "u1" };
+  assert.equal(entryWho({ user_id: null, action: "signup.auto_approved", new_data: auto }).person, true, "shows the server's words, not a system change");
+  assert.equal(entryWho({ user_id: null, action: "signup.auto_approved", new_data: {} }).person, false);
+  const fn = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
+  assert.equal((fn("index.ts").match(/actor: actorName\(/g) ?? []).length, 2, "the audit log and the home page's recent activity");
+  assert.equal((fn("detail.ts").match(/actor: actorName\(/g) ?? []).length, 1, "a business's Activity tab");
+});

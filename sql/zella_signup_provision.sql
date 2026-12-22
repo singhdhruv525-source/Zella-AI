@@ -35,7 +35,7 @@
 -- with real times (HOURS_INVALID). The owner's seat (owner, 22 Dec 2026, D-351): the applicant's own account becomes the
 -- business's active owner at approval (zella_signup_owner_seat), with no invitation email; only the same signed in,
 -- email verified person who sent the signup, once.
--- Adds: signup_provision_jobs.next_run_at and .alerted_steps; zella_signup_week_problem(jsonb),
+-- Adds: signup_provision_jobs.next_run_at, .alerted_steps and .system_xact; zella_signup_week_problem(jsonb),
 -- zella_signup_automation_inputs(uuid), zella_signup_owner_seat(public.signup_provision_jobs),
 -- zella_signup_number_order(uuid,text,text,text); zella_signup_setup_inputs(uuid),
 -- zella_signup_provision_actor(public.signup_provision_jobs), zella_signup_provision_set(uuid,text,jsonb),
@@ -58,9 +58,9 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_signup_setup_inputs(uuid)": "27cbaf40562ef9a878c00709dc55e391",
-    "public.zella_signup_provision_actor(public.signup_provision_jobs)": "1bfb46e3cfe389c5bc5d92bb954f72cd",
+    "public.zella_signup_provision_actor(public.signup_provision_jobs)": "f7047096d65f8694c3cd64109873c33c",
     "public.zella_signup_provision_set(uuid,text,jsonb)": "a0a42533c7bd4e00530d1e54b0de6b08",
-    "public.zella_signup_provision_draft(public.signup_provision_jobs)": "c3ec938836c6e709d62a92603d7fd977",
+    "public.zella_signup_provision_draft(public.signup_provision_jobs)": "4856fb1e601595727156a4f9f555c5f3",
     "public.zella_signup_provision_words(text,text,text)": "51d5bb9b8e8aa751e24f25b5aa9e73de",
     "public.zella_signup_provision_tick(uuid)": "b28098830553f7bd4b2463d7a5f9178a",
     "public.zella_signup_provision_sweep(integer)": "d36c18cce613b412bf67473880a6b4f6",
@@ -70,8 +70,8 @@ declare f record;
     "public.zella_signup_automation_inputs(uuid)": "fa116695e53b09a015ac731d9f11735e",
     "public.zella_signup_owner_seat(public.signup_provision_jobs)": "6977260d47fd98f7d96b217a1eeaf62f",
     "public.zella_signup_number_order(uuid,text,text,text)": "46603ee4ff12c6a85d3046c46d0eefcd",
-    "public.zella_signup_provision_context(public.signup_provision_jobs)": "fde338b00b174e3bc9798bca643eaefa",
-    "public.zella_audit_system_actor_trg()": "b22f37316ca744537026f355f17f0b11",
+    "public.zella_signup_provision_context(public.signup_provision_jobs)": "cbd7b8d8edbe2fd644cc768019663d6e",
+    "public.zella_audit_system_actor_trg()": "5dfb974104ae830089a44ff3f4198762",
     "public.zella_signup_number_key(public.signup_provision_jobs)": "cb7254eae4969e3621a0fce4adcd0c83",
     "public.zella_signup_area_code(public.signup_applications)": "05965bc36329e9b868f78c903bd15734",
     "public.zella_signup_number_claim(integer)": "7963b0287f2816cc39d7b60a4603b933",
@@ -149,6 +149,7 @@ on conflict (migration, signature) do nothing;
 -- 1. the job's runner columns (expand only)
 alter table public.signup_provision_jobs add column if not exists next_run_at timestamptz not null default now();
 alter table public.signup_provision_jobs add column if not exists alerted_steps text[] not null default '{}';
+alter table public.signup_provision_jobs add column if not exists system_xact xid8;   -- the transaction running it for an automatic approval (3a)
 create index if not exists signup_provision_jobs_due on public.signup_provision_jobs (next_run_at) where status in ('waiting', 'running');
 
 -- 1a. what's wrong with a week of opening hours, in words (null when nothing is): Create Business's own checks
@@ -397,35 +398,53 @@ create or replace function public.zella_signup_provision_actor(j public.signup_p
 language sql stable security definer set search_path = public as $$
   select coalesce(j.approved_by,
     (select r.decided_by from public.live_switch_requests r where r.switch_key = 'signup_auto_approve_live' and r.status = 'applied'
+        and r.decided_at <= j.created_at   -- who had it on when this signup was approved, not whoever did later
       order by r.decided_at desc nulls last limit 1))
 $$;
 
--- 3a. an automatic approval acts as Zella Voice, not as a person (owner, 22 Dec 2026, D-356): the saves and the number
--- order still need an actor for their existing permission checks, and that is the owner who switched
--- signup_auto_approve_live on (zella_signup_provision_actor, the accountable delegate, never shown); while one of this
--- file's steps runs for an automatically approved signup, every audit row written for that delegate is the automatic
--- approval's own (zella_audit_system_actor_trg): no person's id or name, actor "Zella Voice automatic approval". A
--- signup a person approved keeps that person. Called with null to end it (the setting is transaction local).
+-- 3a. an automatic approval acts as Zella Voice, and the audit still says who is accountable (owner, 22 Dec 2026,
+-- D-356). The saves and the number order need a person for their existing permission checks: the owner who had switched
+-- signup_auto_approve_live on (zella_signup_provision_actor). Every audit row keeps that person in user_id, never changed
+-- or emptied; the trigger only adds to the row's detail: actor and actor_name "Zella Voice automatic approval" and
+-- enabled_by, that owner's id (the approval's own row, signup.auto_approved, which has no person, gets them too). The screens show "Approved automatically" from it. A signup a person approved adds nothing.
+--
+-- Why a caller can't use it: the setting zella.system_job only names a job and proves nothing. The trigger believes it
+-- only when that job's own row holds this very transaction's id (system_xact), which only this function writes, in the
+-- same transaction. This function, and every function that calls it, is the server's own (no grant to anon or
+-- authenticated), signed in people can only read, never write, signup_provision_jobs, and a transaction id is never used
+-- twice. So a person who sets the setting (or the detail's label) by hand gets no label, and their user_id stays.
+-- Called with null to end it before the transaction goes on to another job.
 create or replace function public.zella_signup_provision_context(j public.signup_provision_jobs) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if j.id is not null and j.approved_by is null then
-    perform set_config('zella.system_actor', 'signup_auto_approval', true);
-    perform set_config('zella.system_delegate', coalesce(public.zella_signup_provision_actor(j)::text, ''), true);
+    update public.signup_provision_jobs set system_xact = pg_current_xact_id() where id = j.id;
+    perform set_config('zella.system_job', j.id::text, true);
   else
-    perform set_config('zella.system_actor', '', true);
-    perform set_config('zella.system_delegate', '', true);
+    perform set_config('zella.system_job', '', true);
   end if;
 end $$;
 
 create or replace function public.zella_audit_system_actor_trg() returns trigger
-language plpgsql set search_path = public as $$
+language plpgsql security definer set search_path = public as $$
+declare v_job text := coalesce(current_setting('zella.system_job', true), ''); v_by uuid;
 begin
-  if coalesce(current_setting('zella.system_actor', true), '') = 'signup_auto_approval'
-     and new.user_id is not null and new.user_id::text = coalesce(current_setting('zella.system_delegate', true), '') then
-    new.user_id := null;
-    new.new_data := coalesce(new.new_data, '{}'::jsonb)
-      || jsonb_build_object('actor', 'zella_voice_automatic_approval', 'actor_name', 'Zella Voice automatic approval');
+  if v_job <> '' and new.user_id is not null then
+    select public.zella_signup_provision_actor(j) into v_by from public.signup_provision_jobs j
+     where j.id::text = v_job and j.approved_by is null and j.system_xact = pg_current_xact_id()
+       and (new.business_id is null or new.business_id = j.business_id);
+  end if;
+  -- the approval's own row (sql/zella_signup_hold.sql writes it with no person), in the transaction that made the job
+  if new.action = 'signup.auto_approved' and new.user_id is null then
+    select public.zella_signup_provision_actor(j) into v_by from public.signup_provision_jobs j
+     where j.id::text = new.new_data ->> 'job_id' and j.application_id = new.entity_id and j.approved_by is null and j.created_at = now();
+  end if;
+  if v_by is not null and v_by = coalesce(new.user_id, v_by) then
+    new.new_data := case when new.new_data is null or jsonb_typeof(new.new_data) = 'null' then '{}'::jsonb
+                         when jsonb_typeof(new.new_data) = 'object' then new.new_data else jsonb_build_object('value', new.new_data) end
+      || jsonb_build_object('actor', 'zella_voice_automatic_approval', 'actor_name', 'Zella Voice automatic approval', 'enabled_by', v_by);
+  elsif jsonb_typeof(new.new_data) = 'object' and new.new_data ->> 'actor' = 'zella_voice_automatic_approval' then
+    new.new_data := new.new_data - 'actor' - 'actor_name' - 'enabled_by';   -- a label nobody but the job may give
   end if;
   return new;
 end $$;
@@ -457,7 +476,7 @@ declare v_in jsonb := public.zella_signup_setup_inputs(j.application_id); v_acto
   v_ctx jsonb := jsonb_build_object('source', 'signup_provision', 'job', j.id);
 begin
   if v_actor is null then raise exception 'NO_ACTOR'; end if;
-  perform public.zella_signup_provision_context(j);   -- an automatic approval: the audit names Zella Voice, not a person (D-356)
+  perform public.zella_signup_provision_context(j);   -- an automatic approval: the audit says Zella Voice did it and who switched it on (D-356)
   perform public.zella_setup_save_business(v_actor, j.business_id, v_in -> 'business', null, v_ctx);
   perform public.zella_setup_save_owner(v_actor, j.business_id, v_in -> 'owner', v_ctx);
   perform public.zella_setup_save_integrations(v_actor, j.business_id, v_in -> 'integrations', v_ctx);
@@ -928,7 +947,7 @@ begin
 end $$;
 
 -- 10a. the Numbers page's list (replaced, production's version archived first): a signup's first number ordered by an
--- automatic approval shows "Zella Voice automatic approval" as who asked and decided, never the delegate's email (D-356)
+-- automatic approval shows "Zella Voice automatic approval" as who asked and decided, never a person (D-356)
 CREATE OR REPLACE FUNCTION public.zella_number_orders_list(p_actor uuid, p_limit integer DEFAULT 50, p_business uuid DEFAULT NULL::uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1046,9 +1065,9 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_signup_setup_inputs(uuid)": "27cbaf40562ef9a878c00709dc55e391",
-    "public.zella_signup_provision_actor(public.signup_provision_jobs)": "1bfb46e3cfe389c5bc5d92bb954f72cd",
+    "public.zella_signup_provision_actor(public.signup_provision_jobs)": "f7047096d65f8694c3cd64109873c33c",
     "public.zella_signup_provision_set(uuid,text,jsonb)": "a0a42533c7bd4e00530d1e54b0de6b08",
-    "public.zella_signup_provision_draft(public.signup_provision_jobs)": "c3ec938836c6e709d62a92603d7fd977",
+    "public.zella_signup_provision_draft(public.signup_provision_jobs)": "4856fb1e601595727156a4f9f555c5f3",
     "public.zella_signup_provision_words(text,text,text)": "51d5bb9b8e8aa751e24f25b5aa9e73de",
     "public.zella_signup_provision_tick(uuid)": "b28098830553f7bd4b2463d7a5f9178a",
     "public.zella_signup_provision_sweep(integer)": "d36c18cce613b412bf67473880a6b4f6",
@@ -1058,8 +1077,8 @@ declare f record;
     "public.zella_signup_automation_inputs(uuid)": "fa116695e53b09a015ac731d9f11735e",
     "public.zella_signup_owner_seat(public.signup_provision_jobs)": "6977260d47fd98f7d96b217a1eeaf62f",
     "public.zella_signup_number_order(uuid,text,text,text)": "46603ee4ff12c6a85d3046c46d0eefcd",
-    "public.zella_signup_provision_context(public.signup_provision_jobs)": "fde338b00b174e3bc9798bca643eaefa",
-    "public.zella_audit_system_actor_trg()": "b22f37316ca744537026f355f17f0b11",
+    "public.zella_signup_provision_context(public.signup_provision_jobs)": "cbd7b8d8edbe2fd644cc768019663d6e",
+    "public.zella_audit_system_actor_trg()": "5dfb974104ae830089a44ff3f4198762",
     "public.zella_signup_number_key(public.signup_provision_jobs)": "cb7254eae4969e3621a0fce4adcd0c83",
     "public.zella_signup_area_code(public.signup_applications)": "05965bc36329e9b868f78c903bd15734",
     "public.zella_signup_number_claim(integer)": "7963b0287f2816cc39d7b60a4603b933",

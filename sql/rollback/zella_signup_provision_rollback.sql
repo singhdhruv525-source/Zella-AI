@@ -90,6 +90,7 @@ drop function if exists public.zella_signup_provision_actor(public.signup_provis
 drop function if exists public.zella_signup_setup_inputs(uuid);
 drop index if exists public.signup_provision_jobs_due;
 alter table public.signup_provision_jobs drop column if exists alerted_steps;
+alter table public.signup_provision_jobs drop column if exists system_xact;
 alter table public.signup_provision_jobs drop column if exists next_run_at;
 delete from public.zella_function_archive where migration = 'zella_signup_provision';
 commit;

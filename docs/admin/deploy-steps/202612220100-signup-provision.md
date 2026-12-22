@@ -11,7 +11,7 @@ Built, not applied. Needs the owner's approval before production (NN-4).
    (VERSION_MISMATCH) if production's version is different.
 3a. It also replaces `zella_number_orders_list(uuid,integer,uuid)` (production's `7ad690bfbdf14f324c7ab877f1d4e060`,
    archived; D-356: it names "Zella Voice automatic approval" for automatic orders), and adds a trigger
-   `zella_audit_system_actor` on `audit_logs` (it changes only rows written inside a signup job's transaction).
+   `zella_audit_system_actor` on `audit_logs` (it only adds a label to rows written inside an automatic signup job's own transaction; `user_id` is never touched).
 4. Nothing is switched on. The runner moves a job only for an approved signup whose payment is done; the number,
    receptionist and email steps wait for `number_orders_enabled`, `dedicated_receptionist_live` and `email_live`, each a
    separate owner decision (NN-3).
@@ -25,5 +25,5 @@ Built, not applied. Needs the owner's approval before production (NN-4).
      `zella_signup_number_worker` (every minute) calls it only while `number_orders_enabled` is on, the URL and secret are
      set, and a job is due (`zella_dispatch_signup_number` says which).
 6. Rollback: `sql/rollback/zella_signup_provision_rollback.sql` (removes both cron jobs, the trigger, the functions, the
-   setting if this file created it and the two columns, and puts `zella_signup_teach_save` and `zella_number_orders_list`
+   setting if this file created it and the three columns, and puts `zella_signup_teach_save` and `zella_number_orders_list`
    back as production had them; the jobs stay).

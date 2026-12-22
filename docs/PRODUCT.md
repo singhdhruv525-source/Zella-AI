@@ -572,7 +572,7 @@ Since D-356 (22 Dec 2026, built, not applied): once number buying is on, Zella V
 chosen area code, else the business's city and state, else its state, and buys it with the signup's approval; if none is
 found the card says so, the owners get an alert, and the card offers Pick a number and Search again. A signup approved
 automatically shows "Approved automatically by Zella Voice automatic approval" with the checks it passed, never a
-person's name, in the card and the audit.
+person's name, in the card and the audit screens; the audit row itself keeps who switched automatic approval on.
 
 ### 8.10.1 Signups under Businesses (D-348; built 21 Dec 2026, not applied or deployed)
 

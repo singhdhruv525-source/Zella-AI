@@ -22,8 +22,9 @@
 #   * the number worker (D-356), written first: searches claimed at most 5 a run, one worker each, with a token; the area
 #     code, then the business's state; a search that didn't work waits, then fails; nothing found stops with one alert and
 #     Pick a number, Search again starts a new round; the approved order placed once and assigned as the business's number
-#   * an automatic approval acts as Zella Voice (D-356): no audit row of the delegate, the Numbers page and the signup
-#     page say Zella Voice automatic approval; a person's approval keeps the person
+#   * an automatic approval acts as Zella Voice (D-356): every audit row keeps its user_id, names Zella Voice automatic
+#     approval and carries enabled_by (who switched it on); the Numbers page and the signup page say so; a person's
+#     approval, and the same owner's own action, keep the person and no label; nobody can give themselves the label
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -358,10 +359,40 @@ q "update public.signup_provision_jobs set approved_by = null, steps = (select j
      from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB5'" > /dev/null
 srv "select public.zella_signup_provision_tick('$JOB5')" > /dev/null
 [ "$(step "$JOB5" draft state)" = "done" ] && ok "an automatic approval sets the business up" || bad "auto draft: $(step "$JOB5" draft state) $(step "$JOB5" draft error)"
-r=$(q "select count(*) from public.audit_logs where business_id = '$B5' and user_id = '$OWNER'")
-[ "$r" = "0" ] && ok "an automatic approval's audit names no person (D-356)" || bad "auto audit person rows: $r"
-r=$(q "select count(*) from public.audit_logs where business_id = '$B5' and user_id is null and new_data ->> 'actor_name' = 'Zella Voice automatic approval'")
-[ "${r:-0}" -gt 0 ] && ok "its rows say Zella Voice automatic approval" || bad "auto audit rows: $r"
+# the audit keeps who is accountable: user_id is never touched; the row says Zella Voice did it and who switched it on
+AUTO="new_data ->> 'actor' = 'zella_voice_automatic_approval' and new_data ->> 'actor_name' = 'Zella Voice automatic approval' and new_data ->> 'enabled_by' = '$OWNER'"
+r=$(q "select count(*) || '|' || count(*) filter (where $AUTO) from public.audit_logs where business_id = '$B5' and user_id = '$OWNER'")
+[ "${r%|*}" -gt 0 ] && [ "${r%|*}" = "${r#*|}" ] && ok "every audit row of an automatic approval keeps the enabling owner's id, names Zella Voice automatic approval and carries enabled_by" || bad "auto audit rows (all|labelled): $r"
+r=$(q "select count(*) from public.audit_logs where user_id is null and new_data ->> 'actor' = 'zella_voice_automatic_approval'")
+[ "$r" = "0" ] && ok "no automatic row loses its user id" || bad "rows without a user: $r"
+# the approval's own row (signup.auto_approved, written with no person by the applied approval, in the transaction that makes
+# the job) says who had it switched on; the same row written later, outside that transaction, gets nothing
+q "insert into auth.users (id, email, raw_user_meta_data, invited_at, email_confirmed_at) values ('${U}a7', 'lou@provseven.test', '{}', now(), now())" > /dev/null
+APP7=$(signup "${U}a7" "Seven Pipes" "6e000000-0000-0000-0000-00000000b007")
+q "begin; insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data) select a.business_id, null, 'signup.auto_approved', 'signup_application', a.id,
+     jsonb_build_object('status', 'approved', 'job_id', public.zella_signup_provision_start(a, null, null)) from public.signup_applications a where a.id = '$APP7'; commit" > /dev/null
+r=$(q "select coalesce(user_id::text, 'none') || '|' || ($AUTO) from public.audit_logs where action = 'signup.auto_approved' and entity_id = '$APP7'")
+[ "$r" = "none|true" ] && ok "the approval's own row names Zella Voice automatic approval and carries enabled_by" || bad "approval row: $r"
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data) select a.business_id, null, 'signup.auto_approved', 'signup_application', a.id,
+     jsonb_build_object('test', 'late', 'job_id', j.id) from public.signup_applications a join public.signup_provision_jobs j on j.application_id = a.id where a.id = '$APP7'" > /dev/null
+r=$(q "select new_data ? 'actor' from public.audit_logs where action = 'signup.auto_approved' and new_data ->> 'test' = 'late'")
+[ "$r" = "f" ] && ok "the same row written outside the approval's transaction gets no label" || bad "late approval row: $r"
+# the same owner's own action on the same business is theirs alone
+q "select set_config('request.jwt.claims', json_build_object('sub', '$OWNER', 'role', 'authenticated')::text, false); select public.zella_admin_audit('test.manual', 'business', '$B5', '$B5', null, '{\"by\": \"hand\"}')" > /dev/null
+r=$(q "select user_id || '|' || new_data::text from public.audit_logs where action = 'test.manual'")
+[ "$r" = "$OWNER|{\"by\": \"hand\"}" ] && ok "a manual action by the same owner keeps their user id and no label" || bad "manual: $r"
+# a caller that sets the settings itself (today's names and the first version's) can't hide or label its own action, even
+# on an automatically approved business: only the job's own transaction, recorded on the job row by the server, counts
+FORGE="select set_config('zella.system_job', '$JOB5', true), set_config('zella.system_actor', 'signup_auto_approval', true), set_config('zella.system_delegate', '$OWNER', true)"
+q "begin; select set_config('request.jwt.claims', json_build_object('sub', '$OWNER', 'role', 'authenticated')::text, true); $FORGE; select public.zella_admin_audit('test.forged_setting', 'business', '$B5', '$B5', null, '{\"by\": \"hand\"}'); commit" > /dev/null
+r=$(q "select coalesce(user_id::text, 'nobody') || '|' || new_data::text from public.audit_logs where action = 'test.forged_setting'")
+[ "$r" = "$OWNER|{\"by\": \"hand\"}" ] && ok "setting the settings by hand hides nothing: the person's id stays and no label is added" || bad "forged setting: $r"
+# nor can a detail that claims the label get it
+q "select public.zella_actor_audit('$OWNER', 'test.forged_detail', 'business', '$B5', '$B5', null, '{\"actor\": \"zella_voice_automatic_approval\", \"actor_name\": \"Zella Voice automatic approval\", \"enabled_by\": \"$PARTNER\", \"kept\": 1}')" > /dev/null
+r=$(q "select user_id || '|' || new_data::text from public.audit_logs where action = 'test.forged_detail'")
+[ "$r" = "$OWNER|{\"kept\": 1}" ] && ok "a detail claiming the label outside the job loses the claim, never the person" || bad "forged detail: $r"
+r=$(as "$OWNER" "select public.zella_signup_provision_context(j) from public.signup_provision_jobs j limit 1" aal2); [[ "$r" == "permission denied"* ]] && ok "a signed in person can't start the job's context" || bad "context grant: $r"
+r=$(as "$OWNER" "update public.signup_provision_jobs set updated_at = now() where id = '$JOB5'" aal2); [[ "$r" == "permission denied"* ]] && ok "nor write the job row that proves it" || bad "job write: $r"
 r=$(as "$PARTNER" "select public.zella_admin_signup_provision('$APP5') ->> 'approved_by_words'" aal2)
 [ "$r" = "Approved automatically by Zella Voice automatic approval" ] && ok "the signup page says Approved automatically" || bad "approved words: $r"
 # a person's approval keeps the person
@@ -404,13 +435,15 @@ r=$(srv "select public.zella_signup_number_place_finish('$JOB5', '$O5', 'complet
 [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$B5' and e164 = '+15125550177' and vapi_phone_number_id = 'vapi-num-1'")" = "1" ] \
   && ok "and assigned to the business as its number, with its receptionist link" || bad "assigned"
 [ "$(step "$JOB5" number state)" = "done" ] && ok "the number step is done" || bad "number done: $(step "$JOB5" number state) $(step "$JOB5" number reason) $(step "$JOB5" number error)"
-[ "$(q "select count(*) from public.audit_logs where business_id = '$B5' and user_id = '$OWNER'")" = "0" ] && ok "every number audit row is Zella Voice's too" || bad "number audit person"
+r=$(q "select count(*) || '|' || count(*) filter (where $AUTO) from public.audit_logs where business_id = '$B5' and action like 'telephony.%' and user_id = '$OWNER'")
+[ "${r%|*}" -gt 0 ] && [ "${r%|*}" = "${r#*|}" ] && ok "every number audit row says so too, with the owner's id kept" || bad "number audit rows (all|labelled): $r"
 r=$(as "$OWNER" "select public.zella_signup_number_claim(5)" aal2); [ "$r" = "permission denied for function zella_signup_number_claim" ] && ok "the worker's functions are server only" || bad "claim grant: $r"
 # nothing found anywhere: the search stops, the owners are alerted, Pick a number; Search again starts a new round
 APP6U=${U}a6
 q "insert into auth.users (id, email, raw_user_meta_data, invited_at, email_confirmed_at) values ('$APP6U', 'ray@provsix.test', '{}', now(), now())" > /dev/null
 APP6=$(signup "$APP6U" "Six Pipes" "6e000000-0000-0000-0000-00000000b006")
 q "update public.signup_applications set phone_choice = 'new', reserved_area_code = '737', forward_number_e164 = null where id = '$APP6'" > /dev/null
+B6=$(q "select business_id from public.signup_applications where id = '$APP6'")
 JOB6=$(srv "select public.zella_signup_provision_start(a, null, '$OWNER') from public.signup_applications a where a.id = '$APP6'")
 q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'payment' then x || '{\"state\": \"done\"}' else x end order by o)
      from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB6'" > /dev/null
@@ -423,7 +456,9 @@ srv "select public.zella_signup_provision_tick('$JOB6')" > /dev/null
 r=$(as "$PARTNER" "select (select s ->> 'action' || '|' || (s ->> 'words') from jsonb_array_elements(public.zella_admin_signup_provision('$APP6') -> 'steps') s where s ->> 'key' = 'number')" aal2)
 [ "$r" = "pick_number|No number found in the chosen area code or the business's state. Pick a number." ] && ok "the signup page offers Pick a number, in words" || bad "pick: $r"
 [ "$(srv "select jsonb_array_length(public.zella_signup_number_claim(5))")" = "0" ] && ok "and the worker stops searching" || bad "stopped"
-as "$PARTNER" "select public.zella_admin_signup_provision_retry('$APP6', 'number')" aal2 > /dev/null
+as "$PARTNER" "select set_config('zella.system_job', '$JOB6', true), set_config('zella.system_actor', 'signup_auto_approval', true), set_config('zella.system_delegate', '$PARTNER', true); select public.zella_admin_signup_provision_retry('$APP6', 'number')" aal2 > /dev/null
+r=$(q "select coalesce(user_id::text, 'nobody') || '|' || (new_data ? 'actor') from public.audit_logs where action = 'signup.provision_retried' and business_id = '$B6' order by created_at desc limit 1")
+[ "$r" = "$PARTNER|false" ] && ok "a signed in admin who sets the settings first is still named on their own action" || bad "forged by a client: $r"
 srv "select public.zella_signup_provision_tick('$JOB6')" > /dev/null
 [ "$(step "$JOB6" number reason):$(step "$JOB6" number round)" = "number_search:1" ] && ok "Search again: a new search in a new round" || bad "search again: $(step "$JOB6" number reason) $(step "$JOB6" number round)"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'number_orders_enabled'" > /dev/null
