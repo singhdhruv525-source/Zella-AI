@@ -79,3 +79,13 @@ They were checked by file names and content markers only, not byte for byte. bil
   - Each sign-up and help-chat switch, as its own decision.
 
 Not yet proven: the browser parts of Stripe.js (3DS, wallets) and the §16.8(b) check on the first real `invoice.paid`.
+
+**22 Dec 2026, after the batch (owner approved, #935):** `zella_signup_drafts`, pasted by the owner with no migration
+log row, then `zella_admin_businesses_signups`, migration log 20261222100008. Both were rehearsed first, with and
+without `zella_billing_stop_words`, which still applies cleanly after them. Checked read only after:
+- Public functions 2179 `31d65eae`, equal to the isolated build.
+- The replaced Businesses list is archived.
+- Both sign-up switches are off.
+- The fingerprint is 256 groups and 8,311 items, and `tests/lib/live_check.sh` passes.
+
+The admin screens for these ship with the first web hosting.

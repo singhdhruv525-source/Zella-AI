@@ -15,12 +15,12 @@ It reads the catalog only, never rows.
 
 | What | Count |
 |---|---|
-| Tables (schema `public`) | 410 |
-| Tables with row security on | 410 of 410 |
+| Tables (schema `public`) | 411 |
+| Tables with row security on | 411 of 411 |
 | Row security policies | 533 |
-| Columns | 4661 |
+| Columns | 4676 |
 | Views | 3 |
-| Functions | 2158 (1933 security definer, 17 callable by `anon`) |
+| Functions | 2179 (1949 security definer, 17 callable by `anon`) |
 
 Rules every table follows:
 
@@ -75,7 +75,7 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Automations and background work](#automations-and-background-work): `automations`, `automation_runs`, `automation_events`, `automation_dead_letters`, `workflow_executions`, `n8n_dispatch_state`, `scheduled_job_intents`, `integrations`, `integration_secrets`, `provider_health`, `provider_bills`, `provider_budgets`
 - [Locations (sql/zella_location*.sql)](#locations-sqlzella_locationsql): `locations`, `location_settings`, `member_locations`, `staff_locations`, `resource_reservations`, `business_book_anyway`, `book_anyway_uses`, `location_requests`, `location_number_holds`, `location_extra_periods`, `location_go_live_checks`, `location_test_calls`, `location_number_choices`, `location_close_moves`
 - [Offers, reviews and growth](#offers-reviews-and-growth): `offers`, `offer_rules`, `offer_redemptions`, `offer_events`, `offer_job_runs`, `cross_sell_rules`, `review_sources`, `reviews`
-- [Billing and usage](#billing-and-usage): `billing_extra_lines`, `billing_next_bill_previews`, `renewal_checkouts`, `renewal_link_notices`, `renewal_upgrade_quotes`, `renewal_change_invoices`, `payment_stop_notices`, `signup_checkouts`, `billing_checkout_plan_addons`, `signup_provision_jobs`, `help_articles`, `help_article_versions`, `support_chats`, `support_chat_messages`, `signup_applications`, `payment_stop_events`, `plans`, `business_plans`, `billing_pack_catalog`, `pricing_catalog_versions`, `pricing_plans`, `pricing_plan_limits`, `pricing_addons`, `pricing_addon_plans`, `pricing_overage`, `pricing_automation_packs`, `pricing_automation_pack_plans`, `pricing_automations`, `business_plan_discounts`, `business_plan_discount_receipts`, `billing_discount_policy`, `discount_approvals`, `custom_plan_requests`, `business_addons`, `business_addon_requests`, `business_addon_notices`, `price_change_notices`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `payment_stop_tables`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_owner_requests`, `billing_payment_consents`, `billing_checkout_addons`, `billing_checkout_holds`, `auto_reload_cap_overrides`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `plan_change_verifications`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
+- [Billing and usage](#billing-and-usage): `billing_extra_lines`, `billing_next_bill_previews`, `renewal_checkouts`, `renewal_link_notices`, `renewal_upgrade_quotes`, `renewal_change_invoices`, `payment_stop_notices`, `signup_checkouts`, `billing_checkout_plan_addons`, `signup_provision_jobs`, `help_articles`, `help_article_versions`, `support_chats`, `support_chat_messages`, `signup_staff_notes`, `signup_applications`, `payment_stop_events`, `plans`, `business_plans`, `billing_pack_catalog`, `pricing_catalog_versions`, `pricing_plans`, `pricing_plan_limits`, `pricing_addons`, `pricing_addon_plans`, `pricing_overage`, `pricing_automation_packs`, `pricing_automation_pack_plans`, `pricing_automations`, `business_plan_discounts`, `business_plan_discount_receipts`, `billing_discount_policy`, `discount_approvals`, `custom_plan_requests`, `business_addons`, `business_addon_requests`, `business_addon_notices`, `price_change_notices`, `billing_periods`, `allowance_buckets`, `pack_purchases`, `usage_charges`, `auto_reload_settings`, `subscriptions`, `payments`, `billing_events`, `billing_stripe_links`, `billing_outbox`, `payment_stop_tables`, `billing_quarantine`, `billing_invoices`, `ledger_operation_keys`, `billing_owner_requests`, `billing_payment_consents`, `billing_checkout_addons`, `billing_checkout_holds`, `auto_reload_cap_overrides`, `billing_checkouts`, `billing_refunds`, `billing_disputes`, `billing_email_intents`, `billing_reconcile_runs`, `billing_plan_changes`, `plan_change_verifications`, `money_ledger`, `usage_records`, `usage_thresholds`, `usage_threshold_events`, `usage_processing_issues`, `voice_pricing`
 - [Notifications, reports and support](#notifications-reports-and-support): `notifications`, `notification_preferences`, `staff_notifications`, `admin_alert_prefs`, `platform_alerts`, `platform_alert_rules`, `platform_incidents`, `platform_incident_updates`, `business_report_schedules`, `business_report_runs`, `support_tickets`, `support_ticket_notes`, `business_staff_notes`, `business_recording_policies`, `data_retention_policies`, `retention_removed_files`, `retention_purge_runs`, `business_deletion_requests`, `provider_deletions`, `business_assistants`, `business_assistant_events`, `assistant_sync_wakes`, `call_recording_optouts`, `legal_holds`, `number_orders`, `number_moves`, `support_ticket_messages`
 - [Not yet described](#not-yet-described): `audit_logs_default`, `audit_logs_pre_partition`, `audit_logs_y2026m12`, `audit_logs_y2027m01`, `audit_logs_y2027m02`, `audit_logs_y2027m03`, `audit_logs_y2027m04`, `audit_logs_y2027m05`, `audit_logs_y2027m06`, `audit_logs_y2027m07`, `audit_logs_y2027m08`, `audit_logs_y2027m09`, `audit_logs_y2027m10`, `audit_logs_y2027m11`, `audit_logs_y2027m12`, `audit_logs_y2028m01`, `audit_logs_y2028m02`, `audit_logs_y2028m03`, `audit_logs_y2028m04`, `audit_logs_y2028m05`, `audit_logs_y2028m06`, `audit_logs_y2028m07`, `audit_logs_y2028m08`, `audit_logs_y2028m09`, `audit_logs_y2028m10`, `audit_logs_y2028m11`, `audit_logs_y2028m12`, `automation_runs_default`, `automation_runs_pre_partition`, `automation_runs_y2026m12`, `automation_runs_y2027m01`, `automation_runs_y2027m02`, `automation_runs_y2027m03`, `automation_runs_y2027m04`, `automation_runs_y2027m05`, `automation_runs_y2027m06`, `automation_runs_y2027m07`, `automation_runs_y2027m08`, `automation_runs_y2027m09`, `automation_runs_y2027m10`, `automation_runs_y2027m11`, `automation_runs_y2027m12`, `automation_runs_y2028m01`, `automation_runs_y2028m02`, `automation_runs_y2028m03`, `automation_runs_y2028m04`, `automation_runs_y2028m05`, `automation_runs_y2028m06`, `automation_runs_y2028m07`, `automation_runs_y2028m08`, `automation_runs_y2028m09`, `automation_runs_y2028m10`, `automation_runs_y2028m11`, `automation_runs_y2028m12`, `notifications_default`, `notifications_pre_partition`, `notifications_y2026m12`, `notifications_y2027m01`, `notifications_y2027m02`, `notifications_y2027m03`, `notifications_y2027m04`, `notifications_y2027m05`, `notifications_y2027m06`, `notifications_y2027m07`, `notifications_y2027m08`, `notifications_y2027m09`, `notifications_y2027m10`, `notifications_y2027m11`, `notifications_y2027m12`, `notifications_y2028m01`, `notifications_y2028m02`, `notifications_y2028m03`, `notifications_y2028m04`, `notifications_y2028m05`, `notifications_y2028m06`, `notifications_y2028m07`, `notifications_y2028m08`, `notifications_y2028m09`, `notifications_y2028m10`, `notifications_y2028m11`, `notifications_y2028m12`
 - [Functions](#functions)
@@ -5946,6 +5946,23 @@ The Zella Voice Help chat's messages (ARCHITECTURE §10.22): the person's, the a
 - `chat_id` → `public.support_chats` (on delete cascade).
 - Row security: on; policies: support_chat_messages_read (select).
 
+### `signup_staff_notes`
+
+Staff notes on a self sign-up (ARCHITECTURE §10.21.16, D-348): written by the Zella Voice team in the admin dashboard, append only, never shown to the business (no applicant access). Card numbers masked and keys refused on the way in; deleted with a removed signup's data. Written only by zella_admin_signup_note_add.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `application_id` | uuid | yes |  |
+| `author_id` | uuid | yes |  |
+| `body` | text | yes |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id`.
+- `application_id` → `public.signup_applications` (on delete cascade).
+- Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
+- Triggers: `zella_signup_staff_notes_append_only`.
+
 ### `signup_applications`
 
 Self sign-up applications (ARCHITECTURE §10.21, D-333): one per sign-up, tied to its user and draft business; the step reached, consents (version and sha256), the Teach Ava cards, voice and plan; risk flags and match columns for the reviewer only. One open application per user. Written only by the zella_signup_ functions; the applicant reads their own row without the flags.
@@ -5999,14 +6016,27 @@ Self sign-up applications (ARCHITECTURE §10.21, D-333): one per sign-up, tied t
 | `decision_source` | text |  |  |
 | `auto_check` | jsonb |  |  |
 | `submit_count` | integer | yes | 0 |
+| `active_at` | timestamp with time zone | yes | now() |
+| `last_edit_by` | text |  |  |
+| `staff_marks` | jsonb | yes | '{}' |
+| `draft_reminded_1_at` | timestamp with time zone |  |  |
+| `draft_reminded_2_at` | timestamp with time zone |  |  |
+| `finish_link_sent_at` | timestamp with time zone |  |  |
+| `finish_link_sent_by` | uuid |  |  |
+| `removed_at` | timestamp with time zone |  |  |
+| `removed_reason` | text |  |  |
+| `removed_by` | uuid |  |  |
 
 - Primary key: `id`.
 - Unique: `(business_id)`.
 - `business_id` → `public.businesses` (on delete cascade).
 - `decided_by` → `auth.users` (on delete no action).
+- `finish_link_sent_by` → `auth.users` (on delete set null).
 - `hold_checkout_id` → `public.billing_checkouts` (on delete set null).
+- `removed_by` → `auth.users` (on delete set null).
 - `user_id` → `auth.users` (on delete cascade).
 - Row security: on; policies: signup_applications_read (select).
+- Triggers: `zella_signup_draft_activity`.
 
 ### `payment_stop_events`
 
@@ -10099,7 +10129,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_addons_request_numbers(p_actor uuid, p_business_id uuid, p_numbers jsonb, p_key text)` | jsonb | yes | server only |
 | `zella_addons_resolve_limit(p_business_id uuid, p_code text, p_at timestamp with time zone)` | void | yes | server only |
 
-### `zella_admin_*` (187)
+### `zella_admin_*` (198)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -10147,6 +10177,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_admin_business_options()` | jsonb | yes | signed in |
 | `zella_admin_business_pilot_set(p_business_id uuid, p_pilot boolean, p_reason text)` | jsonb | yes | signed in |
 | `zella_admin_business_pricing_page(p jsonb)` | jsonb | yes | signed in |
+| `zella_admin_businesses_came_from(o text)` | text |  | signed in |
 | `zella_admin_businesses_page(p jsonb)` | jsonb | yes | signed in |
 | `zella_admin_call_detail(p_call_id uuid, p_with_content boolean)` | jsonb | yes | signed in |
 | `zella_admin_call_usage(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone, p_limit integer, p_offset integer)` | jsonb | yes | signed in |
@@ -10266,9 +10297,19 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_admin_setup_save_addons(p_business_id uuid, p_addons jsonb, p_idempotency_key text)` | jsonb | yes | signed in |
 | `zella_admin_setup_state(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_admin_signup_decide(p_id uuid, p_decision text, p_reason text, p_changes jsonb, p_ai_model text)` | jsonb | yes | signed in |
+| `zella_admin_signup_draft_contact(p_id uuid)` | jsonb | yes | signed in |
+| `zella_admin_signup_draft_finish_link(p_id uuid)` | jsonb | yes | signed in |
+| `zella_admin_signup_draft_get(p_id uuid)` | jsonb | yes | signed in |
+| `zella_admin_signup_draft_remove(p_id uuid, p_reason text, p_version timestamp with time zone)` | jsonb | yes | signed in |
+| `zella_admin_signup_draft_row(a signup_applications)` | jsonb | yes | server only |
+| `zella_admin_signup_draft_save(p_id uuid, p_step text, p_data jsonb, p_version timestamp with time zone)` | jsonb | yes | signed in |
+| `zella_admin_signup_drafts(p_filter text, p_search text, p_limit integer)` | jsonb | yes | signed in |
 | `zella_admin_signup_get(p_id uuid)` | jsonb | yes | signed in |
 | `zella_admin_signup_list(p_filter text, p_after text, p_limit integer)` | jsonb | yes | signed in |
+| `zella_admin_signup_note_add(p_id uuid, p_body text)` | jsonb | yes | signed in |
+| `zella_admin_signup_notes(p_id uuid)` | jsonb | yes | signed in |
 | `zella_admin_signup_row(a signup_applications)` | jsonb | yes | server only |
+| `zella_admin_signups(p_status text, p_search text, p_limit integer, p_offset integer)` | jsonb | yes | signed in |
 | `zella_admin_sms_range_holds(p_status text, p_limit integer, p_offset integer)` | jsonb | yes | signed in |
 | `zella_admin_support_chat_close(p_chat_id uuid)` | jsonb | yes | signed in |
 | `zella_admin_support_chat_context(p_chat_id uuid)` | jsonb | yes | signed in |
@@ -12239,12 +12280,13 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setup_transfer_patch(p_transfer_type text, p_transfer_phone text, p_integrations_number text, p_owner_phone text, p_current_number text, p_current_source text)` | jsonb |  | server only |
 | `zella_setup_voice_apply(p_business_id uuid, p_voice_id text, p_actor uuid)` | jsonb | yes | server only |
 
-### `zella_signup_*` (56)
+### `zella_signup_*` (66)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_signup_audit(a signup_applications, p_action text, p_data jsonb)` | void | yes | server only |
 | `zella_signup_auto_decide(p_app uuid)` | jsonb | yes | server only |
+| `zella_signup_bucket(a signup_applications)` | text |  | server only |
 | `zella_signup_business_save(p jsonb, p_key uuid)` | jsonb | yes | signed in |
 | `zella_signup_checklist_advance(p_app uuid)` | text | yes | server only |
 | `zella_signup_checklist_gate(p_action text)` | signup_applications | yes | server only |
@@ -12257,6 +12299,13 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_signup_checkout_start(p_idempotency_key text, p_expected_total_minor bigint)` | jsonb | yes | signed in |
 | `zella_signup_checkout_status()` | jsonb | yes | signed in |
 | `zella_signup_consent(p_kind text, p_version text, p_hash text, p_accept boolean)` | jsonb | yes | signed in |
+| `zella_signup_draft_activity_trg()` | trigger | yes | server only |
+| `zella_signup_draft_confirm(p_key text)` | jsonb | yes | signed in |
+| `zella_signup_draft_marks()` | jsonb | yes | signed in |
+| `zella_signup_draft_notice(p_app uuid, p_code text)` | boolean | yes | server only |
+| `zella_signup_draft_purge(p_app uuid, p_reason text, p_by uuid)` | text | yes | server only |
+| `zella_signup_draft_step(a signup_applications)` | jsonb |  | server only |
+| `zella_signup_draft_sweep()` | jsonb | yes | server only |
 | `zella_signup_email_exists(p_email text, p_ip text)` | boolean | yes | server only |
 | `zella_signup_flag(p_app uuid)` | jsonb | yes | server only |
 | `zella_signup_fresh_code()` | boolean |  | server only |
@@ -12273,6 +12322,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_signup_html(p text)` | text |  | server only |
 | `zella_signup_identity_document_add(p_business_id uuid, p_user uuid, p_kind text, p_path text, p_file_name text, p_mime text, p_size integer)` | jsonb | yes | server only |
 | `zella_signup_identity_upload_check(p_business_id uuid, p_kind text)` | jsonb | yes | signed in |
+| `zella_signup_is_draft(a signup_applications)` | boolean |  | server only |
 | `zella_signup_job_step(p_app uuid, p_key text, p_state text)` | void | yes | server only |
 | `zella_signup_live_guard()` | trigger | yes | server only |
 | `zella_signup_mask_email(p text)` | text |  | server only |
@@ -12293,6 +12343,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_signup_refund_state(p_application uuid)` | jsonb | yes | server only |
 | `zella_signup_review_confirm(p_hashes jsonb)` | jsonb | yes | signed in |
 | `zella_signup_risk_words(p jsonb)` | jsonb |  | server only |
+| `zella_signup_staff_notes_append_only()` | trigger |  | server only |
 | `zella_signup_start()` | jsonb | yes | signed in |
 | `zella_signup_status()` | jsonb | yes | signed in |
 | `zella_signup_submit()` | jsonb | yes | signed in |
