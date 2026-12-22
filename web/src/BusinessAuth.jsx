@@ -22,6 +22,7 @@ const INVITE_PROBLEMS = {
   TEAM_LIMIT_REACHED: "the team is full on its current plan. Ask the owner to make room or upgrade",
   EMAIL_CHANGED: "your account's email address changed after you were invited. Ask for a new invitation",
   BUSINESS_CLOSED: "that workspace is closed",
+  MEMBER_ROLE_PROTECTED: "you're already an owner or admin there, and an invitation can't change your role. Ask the owner to give you access again",
 };
 const missingFunction = (e) => /could not find the function|schema cache|PGRST202/i.test(e?.message ?? "");
 export async function acceptInvitations() {

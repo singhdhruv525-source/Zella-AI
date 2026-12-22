@@ -17,6 +17,7 @@ const ERRORS = {
   BAD_EMAIL: "That email address doesn't look right.",
   BAD_ROLE: "Choose a role from the list.",
   ALREADY_A_MEMBER: "That person already has access.",
+  MEMBER_ROLE_PROTECTED: "That person is an owner or admin here, and an invitation can't change their role. Change it from the team list.",
   ALREADY_INVITED: "That person already has an invitation waiting.",
   TOO_MANY_INVITES: "Too many invitations were sent from this workspace in a short time. Try again later.",
   RESEND_TOO_SOON: "This invitation was sent a few minutes ago. Wait 10 minutes before sending it again.",
