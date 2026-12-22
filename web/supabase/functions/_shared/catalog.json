@@ -589,6 +589,7 @@
     "draft_abandoned": "Draft business looks abandoned",
     "emergency_unacknowledged": "An emergency call wasn't acknowledged within 15 minutes",
     "engine_stuck_work": "Work stuck in the engine",
+    "event_quarantined": "Message or call kept for no business",
     "form_lead_callback_failed": "Callback could not be created",
     "form_lead_source_unknown": "Unrecognized lead form source",
     "identity_event_unmapped": "Identity check result matched no business",
