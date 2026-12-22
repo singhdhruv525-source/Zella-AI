@@ -10,7 +10,8 @@ q "update public.platform_settings set value = 'true' where key = 'payments_live
 b=$(zf_business "Invoice One"); u=$(owner_of "$b"); plan=$(zf_plan "$b" 29900 0); zf_active "$b" "$plan" 29900 I1
 b2=$(zf_business "Invoice Two"); u2=$(owner_of "$b2")
 ro=f2000000-0000-0000-0000-000000000001; sup=f2000000-0000-0000-0000-000000000002
-q "insert into auth.users (id, email) values ('$ro', 'ro@inv.test'), ('$sup', 'support@inv.test'); insert into public.platform_admins (user_id, role) values ('$ro', 'read_only_admin'), ('$sup', 'support_admin');
+zf_person "$ro" ro@inv.test; zf_person "$sup" support@inv.test   # an admin's email address must be verified (zella_platform_admin_email_check)
+q "insert into public.platform_admins (user_id, role) values ('$ro', 'read_only_admin'), ('$sup', 'support_admin');
    insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'billing.view'), ('support_admin', 'support.manage') on conflict do nothing" > /dev/null
 inv() { echo "{\"id\":\"$1\",\"object\":\"invoice\",\"status\":\"$2\",\"currency\":\"usd\",\"number\":${3:-null},\"amount_paid\":0,\"amount_due\":29900,\"total\":29900,\"customer\":\"${4:-cus_I1}\",\"billing_reason\":\"subscription_cycle\",\"livemode\":false,\"created\":$(date +%s),\"hosted_invoice_url\":${5:-null},\"parent\":{\"subscription_details\":{\"subscription\":\"sub_I1\"}},\"lines\":{\"data\":[{\"amount\":29900,\"pricing\":{\"price_details\":{\"price\":\"price_I1\"}}}],\"has_more\":false}}"; }
 zf_apply evt_i0 invoice.created "$(inv in_I0 draft)" > /dev/null

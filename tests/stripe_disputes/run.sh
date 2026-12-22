@@ -11,7 +11,8 @@ q "update public.platform_settings set value = 'true' where key = 'payments_live
 b=$(zf_business "Dispute One"); u=$(owner_of "$b"); plan=$(zf_plan "$b" 29900 0); zf_active "$b" "$plan" 29900 D1
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$b'" > /dev/null
 q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata) values ('$b', 299, 29900, 'usd', 'succeeded', 'stripe', 'pi_D1', now(), '{\"bound\":true}'), ('$b', 29, 2900, 'usd', 'succeeded', 'stripe', 'pi_D2', now(), '{\"bound\":true}')" > /dev/null
-ro=f4000000-0000-0000-0000-000000000001; q "insert into auth.users (id, email) values ('$ro', 'ro@dispute.test'); insert into public.platform_admins (user_id, role) values ('$ro', 'read_only_admin'); insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'billing.view') on conflict do nothing" > /dev/null
+ro=f4000000-0000-0000-0000-000000000001; zf_person "$ro" ro@dispute.test   # an admin's email address must be verified (zella_platform_admin_email_check)
+q "insert into public.platform_admins (user_id, role) values ('$ro', 'read_only_admin'); insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'billing.view') on conflict do nothing" > /dev/null
 dp() { echo "{\"id\":\"$1\",\"object\":\"dispute\",\"status\":\"$2\",\"amount\":$3,\"currency\":\"usd\",\"payment_intent\":\"$4\",\"reason\":\"fraudulent\",\"evidence_details\":{\"due_by\":$(( $(date +%s) + 604800 ))},\"livemode\":false}"; }
 zf_apply evt_d0 charge.dispute.created "$(dp dp_D0 needs_response 29900 pi_D1)" > /dev/null
 [ "$(q "select status from public.subscriptions where business_id = '$b'")" = "past_due" ] && ok "before: a chargeback changed nothing" || bad "before"

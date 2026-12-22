@@ -5,18 +5,21 @@
 # the proration time, once; downgrade written from the period end, hidden from the plan in force until then; a
 # cancelled downgrade restores the old plan; only the owner starts; Custom refused; payments off is a dry run; the old
 # start by version id refused; the team is told; another business never sees or changes this one's change.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../owner_plan_change/lib.sh"
-OPC_DB=${OPC_DB:-zopc_t_effect}
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_plan_change_on_effect   # applied (sql/MANIFEST): the state before it, then production now
+. "$HERE/../owner_plan_change/lib.sh"
+OPC_DB=${OPC_DB:-zopc_t_effect_$$}
 opc_build "$OPC_DB"
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
+admin=f6000000-0000-0000-0000-000000000001; zf_person "$admin" admin@effect.test
+q "insert into public.platform_admins (user_id, role) values ('$admin', 'zella_owner')" > /dev/null
 end_of() { q "select current_period_end from public.subscriptions where business_id = '$1'"; }
 plan_next() { q "select tier || ':' || minutes from public.zella_billing_plan_at('$1', (select current_period_end from public.subscriptions where business_id = '$1'))"; }
 plan_now() { q "select tier from public.zella_billing_plan_current('$1')"; }
 
+if ! zown_now; then
 # ---- before: the defect (c1) -----------------------------------------------------------------------------------
 read -r b0 v0 <<< "$(opc_biz "Effect Before" EB)"
-admin=f6000000-0000-0000-0000-000000000001; zf_person "$admin" admin@effect.test
-q "insert into public.platform_admins (user_id, role) values ('$admin', 'zella_owner')" > /dev/null
 apex0=$(q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash)
            values ('$b0', 2, 'apex', 'monthly', $(opc_price apex), 0, 1750, 1750, 5000, 10, 3, 3, array['en'], 'before-apex-1', 'x') returning id")
 c0=$(as_user "$admin" aal2 "select public.zella_admin_plan_change_start('$b0', '$apex0', 'Before the fix') ->> 'change_id'")
@@ -42,6 +45,7 @@ qa "update public.zella_function_archive set definition_md5 = md5(definition) wh
 out=$("${P[@]}" -d "$ARC" -f "$ZF_REPO/sql/rollback/zella_plan_change_on_effect_rollback.sql" 2>&1)
 [[ "$out" == *ROLLBACK_ARCHIVE_MISMATCH* ]] && [ "$(fpa)" = "$pre" ] && ok "rollback: a consistent archive row that isn't production's version is refused too" || bad "archive version: $(echo "$out" | grep -m1 ERROR)"
 "${P[@]}" -d postgres -c "drop database $ARC" > /dev/null
+fi
 
 # ---- the c1 case, fixed ----------------------------------------------------------------------------------------
 read -r b1 v1 <<< "$(opc_biz "Effect One" E1)"; u1=$(owner_of "$b1")
@@ -145,5 +149,8 @@ q "update public.subscriptions set metadata = metadata || '{\"collection_method\
 [ "$(as_user_e "$u1" aal2 "select public.zella_owner_plan_change_confirm('$b5', '$c5')")" = "NOT_ALLOWED" ] && ok "another business's owner can't confirm it" || bad "cross confirm"
 [ "$(as_user_e "$u1" aal2 "select public.zella_owner_plan_change('$b5')")" = "NOT_ALLOWED" ] && ok "nor read it" || bad "cross read"
 [ "$(as_user_e "$u1" aal2 "select public.zella_owner_plan_change_confirm('$b1', '$c5')")" = "NOT_FOUND" ] && ok "naming one's own business with another's change finds nothing" || bad "cross id"
-out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_plan_change_on_effect_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while changes by tier exist" || bad "rollback data: $(echo "$out" | grep -m1 ERROR)"
-echo "$fails failed"; [ "$fails" = 0 ]
+zown_now || { out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_plan_change_on_effect_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while changes by tier exist" || bad "rollback data: $(echo "$out" | grep -m1 ERROR)"; }
+"${P[@]}" -d postgres -c "drop database if exists $OPC_DB" > /dev/null 2>&1
+echo "$fails failed"; rc=0; [ "$fails" = 0 ] || rc=1
+zown_now || zown_again "$HERE/run.sh" || rc=1
+exit $rc

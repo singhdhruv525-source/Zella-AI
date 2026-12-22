@@ -13,10 +13,11 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zmsp_$ZSFX}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zmsp_tpl_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_messaging_profiles   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_messaging_profiles.sql"; RB="$REPO/sql/rollback/zella_messaging_profiles_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
@@ -31,8 +32,10 @@ q "insert into auth.users (id, email, invited_at) values ('$OWNER', 'owner@msp.t
      ('$SHUT', 'Closed Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', 'America/Chicago');
    update public.businesses set cancelled_at = now(), is_active = false where id = '$SHUT'" > /dev/null 2>&1 || { echo "FAIL fixtures"; ZCLAIM_STATUS=1; exit 1; }
 
+if ! zown_now; then
 [ "$(q "select to_regclass('public.business_messaging_profiles') is null")" = t ] && ok "before: nowhere to record a business's messaging profile (the gap)" || bad "before"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies, and applies again" || bad "apply $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m1 ERROR)"
+fi
 
 claim() { srv "select public.zella_messaging_profile_claim('$1', '$2')::text"; }
 v=$(claim "$RO" "$BIZ"); [[ "$v" == *NOT_ALLOWED* ]] && ok "only telephony.manage may claim" || bad "ro claim $v"
@@ -131,6 +134,7 @@ d1=$(cat "$HERE/.dl1_$ZSFX.log"); d2=$(cat "$HERE/.dl2_$ZSFX.log"); rm -f "$HERE
   && [ "$(q "select count(*) from public.business_messaging_profiles where '$Y1' = any (attached_numbers) or '$Y2' = any (attached_numbers)")" = 2 ] \
   && [ "$(q "select bool_and(not ('$Y2' = any (attached_numbers))) from public.business_messaging_profiles where business_id = '$BIZ'")" = t ] \
   && ok "two records at once, each holding a number the other has now, both finish: no deadlock" || bad "records at once: $d1 | $d2"
+if ! zown_now; then   # production now is never rolled back here
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *PROFILES_RECORDED* ]] && [ "$(q "select to_regclass('public.business_messaging_profiles') is not null")" = t ] && ok "the rollback refuses while a profile is recorded (DB-4)" || bad "rb refuse $v"
 q "delete from public.business_messaging_profiles; delete from public.number_moves where e164 like '+1555017000%'; delete from public.business_phone_numbers where e164 like '+1555017000%'" > /dev/null
 # CodeAnt on #823 (rollback:20): a claim that commits while the rollback runs is seen, never dropped with the table (the
@@ -156,6 +160,8 @@ q "delete from public.business_messaging_profiles" > /dev/null
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1
 q "create function public.zella_messaging_profile_get(p_actor uuid, p_business uuid) returns jsonb language sql as \$\$ select null::jsonb \$\$" > /dev/null
 v=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && [ "$(q "select to_regclass('public.business_messaging_profiles') is null")" = t ] && ok "a different function of the same name stops the file" || bad "mismatch $v"
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
-ZCLAIM_STATUS=$fails; exit $fails
+zown_now || zown_again || fails=$((fails + 1))
+ZCLAIM_STATUS=$((fails > 0)); exit $((fails > 0))

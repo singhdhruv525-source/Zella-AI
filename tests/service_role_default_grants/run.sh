@@ -24,11 +24,12 @@ ZSFX="$$_$RANDOM"; DB=${DB:-zsrg_$ZSFX}
 # the template build_live keeps: run-unique by default (never the shared zlive); names, isolation check, claim, OIDs
 # and cleanup are tests/lib/name_claim.sh's (#740): only what this run made is dropped
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zsrg_tpl_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_service_role_default_grants   # applied (sql/MANIFEST): the state before it
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off)
 MIG="$REPO/sql/zella_service_role_default_grants.sql"; RB="$REPO/sql/rollback/zella_service_role_default_grants_rollback.sql"
-zclaim_build || { echo "FAIL build"; exit 1; }
+zclaim_build --until "$zown_until" || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
@@ -45,11 +46,9 @@ can() { q "select string_agg(has_function_privilege('service_role', f, 'EXECUTE'
 rec() { q "select coalesce((select value::text from public.zella_migration_values where migration = 'zella_service_role_default_grants' and key = 'revoked'), 'none')"; }
 WANT_MD5="4f212ddbbd84ed4cf6c923a84843f47e 7cbefabbb16b2faf013b3413bd3d7ef9 0b8f40ab34fb826c9e231c59169c18f1"
 
-# the two files the migration fixes: in sql/MANIFEST once the 8 Dec 2026 record is merged; applied here otherwise
-# (each is safe to run twice, DB-2, so applying it again on a copy that has it changes nothing)
-for f in zella_dispatch_destination zella_auto_reload_cap_max; do
-  "${P[@]}" -d "$DB" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || bad "fixture: sql/$f.sql did not apply"
-done
+# the two files the migration fixes are in the state it is built from (sql/MANIFEST, before this file)
+[ "$(q "select to_regprocedure('public.zella_dispatch_destination_guard()') is not null and to_regclass('public.auto_reload_cap_overrides') is not null")" = t ] \
+  || bad "fixture: zella_dispatch_destination or zella_auto_reload_cap_max is not in the state before this file"
 # without production's default privileges (the isolated copy as built) there is nothing to revoke: no change, no record
 plain_acl=$(acl)
 out=$(mig) && [ "$(acl)" = "$plain_acl" ] && [ "$(rec)" = none ] && ok "with nothing to revoke it changes and records nothing" || bad "no-op apply: $out $(acl) $(rec)"

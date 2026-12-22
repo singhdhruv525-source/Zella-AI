@@ -6,11 +6,13 @@
 # on file (texts only with the owner's own choice on), is stored hashed, is never readable by an admin or by the business
 # after it is sent, used, locked or expired; 3 tries then locked and the owner told; expiry; rate limits; the verified
 # start is audited with the admin's name; the link only while waiting for the owner; cancel only before the owner paid.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/lib.sh"
-OPC_DB=${OPC_DB:-zopc_t_owner}
-opc_build "$OPC_DB" zella_plan_change_on_effect
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_owner_plan_change   # applied (sql/MANIFEST): the state before it, then production now
+. "$HERE/lib.sh"
+OPC_DB=${OPC_DB:-zopc_t_owner_$$}
+opc_build "$OPC_DB"   # zella_plan_change_on_effect, which this file needs, is applied before it
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
-zf_cycle zella_owner_plan_change zella_owner_plan_change_rollback 'public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)'
+zown_now || zf_cycle zella_owner_plan_change zella_owner_plan_change_rollback 'public.zella_admin_plan_change_code_send(uuid,uuid,text,boolean)'
 
 read -r b v <<< "$(opc_biz "Owner One" O1)"; u=$(owner_of "$b")
 q "insert into public.profiles (id, first_name, last_name, phone) values ('$u', 'Maria', 'Rossi', '+15555550177') on conflict (id) do update set first_name = 'Maria', last_name = 'Rossi', phone = '+15555550177'" > /dev/null
@@ -133,10 +135,20 @@ q "update public.plan_change_verifications set expires_at = now() - interval '1 
 # by text, with the owner's own choice on: the stored text and notification are masked once sent
 q "update public.business_members set sms_alerts = true where business_id = '$b3' and user_id = '$u3';
    update public.plan_change_verifications set created_at = created_at - interval '2 minutes' where business_id = '$b3'" > /dev/null
+if zown_now; then
+  # production now: a text while texts are off is a dry run at once (sql/zella_staff_sms_dry_run.sql; its check is at the
+  # end), so texts are on before the code is asked for; the sender number changes only by a Zella Voice owner, with a
+  # reason (sql/zella_sender_setting_rules.sql): the old direct write is refused
+  [ "$(qe "insert into public.platform_settings (key, value) values ('sms_from_number', '\"+15555550100\"') on conflict (key) do update set value = excluded.value")" = SENDER_CHANGE_NEEDS_REASON: ] \
+    && ok "the sender number can't be written directly (SENDER_CHANGE_NEEDS_REASON)" || bad "direct sender write"
+  q "select public.zella_admin_sender_setting_save('$za', 'sms_from_number', '+15555550100', 'Test sender number')" > /dev/null || bad "sender setting"
+  q "insert into public.platform_settings (key, value) values ('sms_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null || bad "texts on"
+  WANT3=queued
+else WANT3=dry_run; fi
 ver3=$(as_user "$za" aal2 "select public.zella_admin_plan_change_code_send('$b3', '$u3', 'text', true) ->> 'verification_id'")
 [ "$(q "select count(*) from public.staff_notifications where entity_id = '$ver3' and user_id = '$u3' and sms_status = 'pending'")" = "1" ] \
-  && [ "$(q "select new_data ->> 'delivery' from public.audit_logs where entity_id = '$ver3' and action = 'billing.plan_change_code_sent'")" = "dry_run" ] && ok "texts allowed: a code text waits for the owner's phone only (reported as a dry run while texts are off)" || bad "text queued"
-q "insert into public.platform_settings (key, value) values ('sms_from_number', '\"+15555550100\"') on conflict (key) do update set value = excluded.value;
+  && [ "$(q "select new_data ->> 'delivery' from public.audit_logs where entity_id = '$ver3' and action = 'billing.plan_change_code_sent'")" = "$WANT3" ] && ok "texts allowed: a code text waits for the owner's phone only (reported as a dry run while texts are off)" || bad "text queued"
+zown_now || q "insert into public.platform_settings (key, value) values ('sms_from_number', '\"+15555550100\"') on conflict (key) do update set value = excluded.value;
    update public.platform_settings set value = 'true' where key = 'sms_live'" > /dev/null
 q "insert into public.platform_settings (key, value) select 'sms_live', 'true' where not exists (select 1 from public.platform_settings where key = 'sms_live')" > /dev/null
 claim=$(q "select public.zella_claim_staff_sms(10)")
@@ -269,6 +281,7 @@ if "${P[@]}" -d "$DB" -f "$ZF_REPO/sql/zella_staff_sms_dry_run.sql" > /dev/null 
 else
   echo "NOTE sql/zella_staff_sms_dry_run.sql does not apply on this copy alone; its case is covered by the release rehearsal only"
 fi
+if ! zown_now; then
 # CodeAnt on #811: an owner's tier change with no phone verification must stop this rollback too, at its start, so
 # the release is never left half rolled back (the next rollback, zella_plan_change_on_effect's, refuses it)
 "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists ${OPC_DB}_rb" -c "create database ${OPC_DB}_rb template $OPC_TEMPLATE" > /dev/null
@@ -297,4 +310,8 @@ out=$("${P[@]}" -d "$RB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollb
   && ok "an owner's tier change (no verification) stops this rollback at its start, nothing changed" || bad "rollback with a tier change: $(echo "$out" | grep -m1 ERROR)"
 "${P[@]}" -d postgres -c "drop database $RB" > /dev/null
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while verifications exist" || bad "rollback data"
-echo "$fails failed"; [ "$fails" = 0 ]
+fi
+"${P[@]}" -d postgres -c "drop database if exists $OPC_DB" > /dev/null 2>&1
+echo "$fails failed"; rc=0; [ "$fails" = 0 ] || rc=1
+zown_now || zown_again "$HERE/run.sh" || rc=1
+exit $rc
