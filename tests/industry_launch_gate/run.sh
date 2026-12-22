@@ -8,12 +8,15 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_industry_launch_gate}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+. "$REPO/tests/lib/own_state.sh" zella_industry_launch_gate   # applied (sql/MANIFEST): the state before it, then production now
+trap 'for d in "$DB"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | grep -v '^$' | head -1; }   # (the lock select prints an empty row first)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_industry_launch_gate.sql"; RB="$REPO/sql/rollback/zella_industry_launch_gate_rollback.sql"
-"${P[@]}" -c "truncate public.industries cascade" > /dev/null 2>&1
+# (never truncate: append only tables that belong to a business refuse it)
+"${P[@]}" -c "delete from public.industries" > /dev/null || { echo "FAIL clearing the industries"; exit 1; }
 "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
 # the expand block of wt-ind's sql/zella_admin_industries.sql (claude/admin-industries-page), verbatim in effect: the
 # same three columns and two checks, created only when absent; regulated set by preset key only when key is new
@@ -28,6 +31,7 @@ fn() { q "select md5(pg_get_functiondef('public.zella_create_business_draft(json
 LIVE=$(fn)
 state() { echo "$(q "select count(*) from pg_trigger where tgname = 'zella_business_industry_gate_trg'")/$(q "select count(*) from information_schema.columns where table_name = 'businesses' and column_name = 'industry_pilot'")/$(q "select count(*) from information_schema.columns where table_name = 'industries' and column_name in ('launch_state','regulated')")/$(q "select count(*) from pg_proc where proname = 'zella_admin_business_pilot_set'")"; }
 
+if ! zown_now; then
 if [ -n "${BEFORE:-}" ]; then
   q "$WTIND" > /dev/null
 else
@@ -83,9 +87,10 @@ else
   "${P[@]}" -f "$RB" > /dev/null
   q "create or replace function public.zella_create_business_draft(p_fields jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
   [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && [ "$(state)" = 0/0/0/0 ] && ok "refuses a zella_create_business_draft it wasn't written for, changing nothing" || bad "version guard: $(state)"
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_industry_launch_gate || exit 1
   "${P[@]}" -c "truncate public.industries cascade" > /dev/null 2>&1; "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null
   "${P[@]}" -f "$F" > /dev/null || { bad "apply on a fresh copy"; exit 1; }
+fi
 fi
 
 ind() { q "select id from public.industries where slug = '$1'"; }

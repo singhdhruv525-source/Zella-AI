@@ -6,15 +6,19 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_industry_owner_controls}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+. "$REPO/tests/lib/own_state.sh" zella_industry_owner_controls   # applied (sql/MANIFEST): the state before it, then production now
+trap 'for d in "$DB"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | grep -v '^$' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_industry_owner_controls.sql"; RB="$REPO/sql/rollback/zella_industry_owner_controls_rollback.sql"
-"${P[@]}" -c "truncate public.industries cascade" > /dev/null 2>&1
+# (never truncate: append only tables that belong to a business refuse it)
+"${P[@]}" -c "delete from public.industries" > /dev/null || { echo "FAIL clearing the industries"; exit 1; }
 "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
 nfn() { q "select count(*) from pg_proc where proname in ('zella_admin_industry_status_set','zella_admin_industry_safety_lines','zella_admin_industry_safety_lines_save')"; }
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   [ "$(nfn)" = 0 ] || bad "a clean database to start with"
   "${P[@]}" -f "$F" > /dev/null && [ "$(nfn)" = 3 ] && ok "applies (three functions)" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | tail -2)"
@@ -23,6 +27,7 @@ if [ -z "${BEFORE:-}" ]; then
     && [ "$(q "select has_function_privilege('anon', 'public.zella_admin_industry_safety_lines_save(uuid,uuid,text,text,text,boolean)', 'execute')")" = f ] \
     && [ "$(q "select has_function_privilege('service_role', 'public.zella_admin_industry_safety_lines(uuid,uuid)', 'execute')")" = t ] \
     && ok "server only: signed in people and anonymous callers can't run them" || bad "grants"
+fi
 fi
 
 # people: 1 the owner, 2 the partner, 3 an admin with businesses.view and platform.configure, 4 nobody
@@ -82,9 +87,11 @@ M2=$(q "select md5(safety_rules) from public.industry_configurations where indus
 PM=$(q "select md5(coalesce(safety_rules, '')) from public.industry_configurations where industry_id = '$PLU'")
 [ "$(sv 2 "$PLU" "- Give no quote." "$PM" "Quotes come only from the business" false)" = "- Give no quote." ] && ok "save: the partner saves lines for an industry that isn't regulated, without the tick" || bad "save partner"
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   "${P[@]}" -f "$RB" > /dev/null && [ "$(nfn)" = 0 ] && [ "$(q "select launch_state from public.industries where id = '$HEA'")" = pilot ] \
     && [ "$(q "select md5(safety_rules) from public.industry_configurations where industry_id = '$HEA'")" = "$NM" ] && ok "rollback drops the three functions and keeps the data" || bad "rollback"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(nfn)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
+fi
 fi
 echo "$fails failed"; [ "$fails" = 0 ]

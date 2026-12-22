@@ -5,20 +5,14 @@
 # twice to the recorded md5s; no function says "Zella" alone afterwards except the two left to their open PRs; a
 # business going live gets the welcome notice with "open Zella Voice"; grants and every other function are unchanged;
 # the rollback (twice, through sql/rollback/run.sh) restores production's structure exactly and leaves no archive rows,
-# and refuses a changed function; applies again. Then on a copy with sql/zella_transfer_numbers_us.sql,
-# sql/zella_contact_window.sql and sql/zella_business_clock.sql (and what they need) applied: applies, patches
-# zella_config_migration_apply in that version, leaves the three already fixed functions alone, and rolls back exactly.
+# and refuses a changed function; applies again. Then the same on the versions production really had just before the file
+# (tests/lib/build_live.sh --until), where one of the 16 was already fixed. On production now: still no bare "Zella".
 #   tests/brand_name_full/run.sh      (env ZPG_HOST ZPG_PORT DB ZPG_TEMPLATE)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
-# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
-# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
-if [ -z "${ZBASE:-}" ]; then
-  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
-fi
-UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_brand_name_full}; DB2=${DB}_p
+. "$REPO/tests/lib/own_state.sh" zella_brand_name_full zella_message_caller_match   # applied (sql/MANIFEST): the state before it, then production now
+ZBASE=$(zown_now && echo today || echo before); UNTIL=(${zown_until:+--until "$zown_until"})
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_brand_name_full_$$}; DB2=${DB}_p
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 "$REPO/tests/lib/build_live.sh" "$DB" "${UNTIL[@]}" > /dev/null || { echo "FAIL could not build the copy"; exit 1; }
 A=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
@@ -32,16 +26,20 @@ rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U 
 BARE="select coalesce(string_agg(proname, ',' order by proname), '') from pg_proc p where p.pronamespace = 'public'::regnamespace
   and regexp_replace(pg_get_functiondef(p.oid), '--[^\n]*', '', 'g') ~ '(^|[^A-Za-z_-])Zella(\$|[^A-Za-z_ -]| [^V])' and proname <> 'zella_brand_name_pairs'"
 LEFT="zella_review_ingest,zella_review_post_result"
-OTHER="select md5(string_agg(oid::regprocedure::text || md5(pg_get_functiondef(oid)) || coalesce(proacl::text, ''), ',' order by oid::regprocedure::text)) from pg_proc
+OTHER="select md5(string_agg(oid::regprocedure::text || md5(pg_get_functiondef(oid)) || coalesce(proacl::text, ''), ',' order by oid::regprocedure::text collate \"C\")) from pg_proc
   where pronamespace = 'public'::regnamespace and proname not in ('zella_admin_message_retry_check', 'zella_business_welcome', 'zella_calendar_mark_error', 'zella_capture_lead',
   'zella_check_milestones', 'zella_config_migration_apply', 'zella_detect_transfer_failures', 'zella_finish_calendar_sync', 'zella_meta_fail_event',
   'zella_meta_record_check', 'zella_performance_review', 'zella_record_callback_attempt', 'zella_remind_integrations', 'zella_report_call_failure',
   'zella_website_record_discovery', 'zella_website_record_page')"
-GRANTS="select md5(string_agg(oid::regprocedure::text || coalesce(proacl::text, ''), ',' order by oid::regprocedure::text)) from pg_proc where pronamespace = 'public'::regnamespace"
+GRANTS="select md5(string_agg(oid::regprocedure::text || coalesce(proacl::text, ''), ',' order by oid::regprocedure::text collate \"C\")) from pg_proc where pronamespace = 'public'::regnamespace"
 WELCOME="begin; insert into public.businesses (id, name, onboarding_status) values ('b1290000-0000-0000-0000-000000000001', 'Test Brand Words', 'ready');
   update public.businesses set onboarding_status = 'active' where id = 'b1290000-0000-0000-0000-000000000001';
   select right(body, 50) from public.staff_notifications where business_id = 'b1290000-0000-0000-0000-000000000001' and kind = 'business_welcome'; rollback;"
-
+if zown_now; then   # later files have replaced several of these functions: none may bring the bare name back
+  [ "$(q "$BARE")" = "$LEFT" ] && ok "no function says \"Zella\" alone on production now, except the 2 left (Google reviews, not fixed since)" || bad "bare on production now: $(q "$BARE")"
+  [ "$(q "$WELCOME" | tail -1)" = " or messages, open Zella Voice and go to Settings." ] && ok "a business going live is told \"open Zella Voice and go to Settings.\"" || bad "welcome now: $(q "$WELCOME")"
+fi
+if ! zown_now; then
 before_bare=$(q "$BARE"); n=$(echo "$before_bare" | tr ',' '\n' | grep -vxE "${LEFT//,/|}" | grep -c .)
 [ "$n" = 16 ] && ok "before: 16 functions (besides the 2 left to open PRs) say \"Zella\" alone" || bad "before: $n ($before_bare)"
 [ "$(q "$WELCOME" | tail -1)" = ", team or messages, open Zella and go to Settings." ] && ok "before: the welcome notice says \"open Zella\"" || bad "welcome before: $(q "$WELCOME")"
@@ -76,22 +74,20 @@ rollback > /dev/null && rollback > /dev/null
 [ "$(q "$BARE")" = "$before_bare" ] && [ "$(q "$OTHER")" = "$other" ] && ok "after the rollback the same functions say \"Zella\" alone as before" || bad "after rollback: $(q "$BARE")"
 "${A[@]}" -d "$DB" -f "$F" > /dev/null && [ "$(q "$BARE")" = "$LEFT" ] && ok "applies again after the rollback" || bad "reapply"
 
-# on the versions the built, not applied files leave
-if [ "$ZBASE" = today ]; then echo "NOTE not run on today's production: the second copy (the pending files' versions) needs files that refuse there (stale base, D-258); it runs on the before base"; else
+# on the versions the files applied between that state and this one left (production just before this file)
+if zown_now; then echo "NOTE part 1 covers the versions this file met"; else
 "${A[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null
-"$REPO/tests/lib/build_live.sh" "$DB2" "${UNTIL[@]}" > /dev/null || { bad "could not build the second copy"; exit 1; }
-for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock zella_transfer_numbers_us; do
-  "${A[@]}" -d "$DB2" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "could not apply sql/$f.sql to the second copy"; exit 1; }
-done
+"$REPO/tests/lib/build_live.sh" "$DB2" --until zella_brand_name_full > /dev/null || { bad "could not build the second copy"; exit 1; }
 before2=$(fp "$DB2")
 [ "$(q "select md5(pg_get_functiondef('public.zella_config_migration_apply(uuid)'::regprocedure))" "$DB2")" = edd0318b1634a2ac89bfeb3214d6977a ] \
   && ok "the second copy has the pending files' versions" || bad "second copy version"
 "${A[@]}" -d "$DB2" -f "$F" > /dev/null && "${A[@]}" -d "$DB2" -f "$F" > /dev/null \
   && [ "$(q "select md5(pg_get_functiondef('public.zella_config_migration_apply(uuid)'::regprocedure))" "$DB2")" = b0bc6b23c7cae962b722e6cd76bd21c2 ] \
-  && [ "$(q "$BARE" "$DB2")" = "$LEFT" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_brand_name_full'" "$DB2")" = 13 ] \
-  && ok "on the pending versions: applies twice, patches zella_config_migration_apply, leaves the 3 already fixed alone, no bare \"Zella\" left" \
+  && [ "$(q "$BARE" "$DB2")" = "$LEFT" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_brand_name_full'" "$DB2")" = 15 ] \
+  && ok "on the pending versions: applies twice, patches zella_config_migration_apply, leaves the one already fixed (zella_record_callback_attempt, sql/zella_contact_window.sql) alone, no bare \"Zella\" left" \
   || bad "pending: $(q "$BARE" "$DB2") $(q "select count(*) from public.zella_function_archive where migration = 'zella_brand_name_full'" "$DB2")"
 rollback "$DB2" > /dev/null && [ "$(fp "$DB2")" = "$before2" ] && ok "on the pending versions the rollback restores everything exactly" || bad "pending rollback"
+fi
 fi
 
 echo
