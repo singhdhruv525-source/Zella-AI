@@ -7,5 +7,5 @@
 - **Viewers:** `sql/zella_business_request_viewer.sql`, built, **not applied**, after `zella_business_request_category`.
 - **Browser journeys:** `tests/browser/support-replies.cjs` follows the UI Kit's Support page again, and
   `support-request-lost.cjs` is new. The stand in (`local-backend.mjs`) now reads JSON paths in a select and a filter.
-- **Lesson:** `tests/browser/run-function.ts` no longer starts `owner-provision-business`: the function serves only as the
-  main module. These runs started it as the main module with a preload that sets the port; the runner needs the same.
+- **Lesson:** a function that serves only as the main module (`import.meta.main`) can't be started by importing it:
+  `tests/browser/run-function.ts` now runs it as a worker's own main module.
