@@ -2,12 +2,12 @@
 -- SEC-9, SEC-17, TEN-2; docs/admin/MFA_POLICY_GAP.md).
 -- Purpose: every table with row security carries the RESTRICTIVE policy zella_mfa_required (sql/zella_mfa_enforcement.sql),
 -- the layer that covers paths which don't pass the API's request check, such as Realtime. Files applied after
--- sql/zella_mfa_policy_gap.sql made 31 tables without it. Three of them can be read by a
--- session without the code today, on those paths: support_chats and support_chat_messages (both in the Realtime
--- publication; a Zella Voice admin's password only session reads every chat and the team's internal notes) and
--- signup_applications. renewal_checkouts has a read grant too, but such a session already reads nothing there: its rule
--- reads business_members, which has the policy. The other 27 are server only: no grant, nobody can reach them today. They get it in the same few
--- milliseconds so a later grant can't open one without the rule, and so the guard has no exceptions.
+-- sql/zella_mfa_policy_gap.sql made 31 tables without it. Three of them can be read by a session without the code today,
+-- on those paths: support_chats and support_chat_messages (both in the Realtime publication; a Zella Voice admin's
+-- password only session reads every chat and the team's internal notes) and signup_applications. renewal_checkouts has a
+-- read grant too, but such a session already reads nothing there: its rule reads business_members, which has the policy.
+-- The other 27 are server only: no grant, nobody can reach them today. They get it in the same few milliseconds so a
+-- later grant can't open one without the rule, and so the guard has no exceptions.
 -- The policy is exactly the one every other table has: RESTRICTIVE, for all, to authenticated, using and with check
 -- (select public.zella_mfa_satisfied()). It grants nothing. Two step sign in stays optional for businesses: a person with
 -- no authenticator is unaffected. Refused: a person who set one up and signed in without the code, and an active Zella
