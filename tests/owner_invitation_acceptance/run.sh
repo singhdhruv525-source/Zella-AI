@@ -15,21 +15,25 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 # run-unique names claimed for the whole run; only what this run made is dropped, by its OID (tests/lib/name_claim.sh:
 # the fixed-per-process name was dropped and rebuilt without checking it was this run's, CodeAnt on #777)
+. "$REPO/tests/lib/own_state.sh" zella_owner_invitation_acceptance   # applied (sql/MANIFEST): the state just before it, then production now
 DB="zoia_$$_$RANDOM"; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zoia_tpl_$$_$RANDOM}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_owner_invitation_acceptance.sql"; RB="$REPO/sql/rollback/zella_owner_invitation_acceptance_rollback.sql"
-zclaim_build --until zella_owner_invitation_acceptance || { echo "FAIL build"; exit 1; }   # applied 12 Dec (sql/MANIFEST): the state just before it
+zclaim_build ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
+if ! zown_now; then
 # production held zella_accept_my_invitations without its comments (13e7b4a7) when 04c was applied: its exact text
 # (a past-state build doesn't apply sql/live/production_text.sql, a full build does)
 "${P[@]}" -d "$DB" -f "$REPO/sql/live/production_text.sql" > /dev/null || { echo "FAIL production text"; exit 1; }
+fi
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 fp() { q "select md5(pg_get_functiondef('public.zella_accept_my_invitations()'::regprocedure))"; }
 acl() { q "select p.proowner::regrole || ' ' || coalesce(p.proacl::text, '') from pg_proc p where p.oid = 'public.zella_accept_my_invitations()'::regprocedure"; }
 behavior() { "${P[@]}" -d "$DB" -f "$REPO/tests/security/owner_invitation_acceptance_test.sql" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1; }
+if ! zown_now; then
 before=$(fp); before_acl=$(acl)
 # production's version is zella_invitation_hardening.sql's text without its comments (13e7b4a7, read 12 Dec 2026);
 # build_live gives the copy that exact text (sql/live/production_text.sql)
@@ -44,7 +48,7 @@ out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG
 after=$(fp)
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner unchanged ($before_acl)" || bad "grants changed: $(acl)"
-
+fi
 out=$(behavior); code=$?
 echo "$out" | grep -o 'PASS .*' | sed 's/^/  /'
 n=$(echo "$out" | grep -c '^PASS ')
@@ -102,6 +106,7 @@ inv=$(q "select status from public.business_invitations where id = '0c000000-000
 [ "$late" = "0" ] && [ "$seat" = "invited" ] && [ "$inv" = "sent" ] \
   && ok "an invitation that expires while the acceptance waits for its lock activates nothing" || bad "expiry after the wait: accepted=$late seat=$seat invitation=$inv"
 
+if ! zown_now; then
 # the migration refuses a drifted function, and so does the rollback
 q "begin; create or replace function public.zella_accept_my_invitations() returns integer language sql security definer set search_path = public as 'select -1';
    commit;" > /dev/null
@@ -117,6 +122,6 @@ rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_owner_invitation_acceptance'")" = "0" ] && ok "the rollback leaves no archive rows" || bad "archive rows left"
 out=$(behavior); [ $? -ne 0 ] && grep -q "FAILED: former recipient activates nothing" <<< "$out" && ok "after the rollback the finding is back (behavior test fails)" || { bad "after rollback: behavior test did not fail"; echo "$out" | tail -3; }
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
-
+fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 [ $fails = 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"
