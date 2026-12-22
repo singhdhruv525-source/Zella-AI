@@ -33,6 +33,7 @@ function BotCheck({ control }) {
     const draw = () => {
       if (!live || !window.turnstile || !box.current) return;
       widget = window.turnstile.render(box.current, { sitekey: SITE_KEY, appearance: "interaction-only",
+        action: "signup_email",   // the server refuses any other (signup-check/logic.ts)
         callback: (t) => give(t), "expired-callback": () => { current = ""; }, "error-callback": () => give("") });
     };
     // the token now (used up when taken), or the next one after a reset

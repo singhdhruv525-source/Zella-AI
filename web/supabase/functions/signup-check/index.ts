@@ -3,9 +3,10 @@
 //   POST { action: "available" }                          anyone: is self sign-up open (the self_signup_live switch)
 //   POST { action: "email_exists", email, captcha_token } anyone: does this email already have a Zella Voice account.
 //        The owner chose to say so at once (D-333), so this answer is guarded: the bot check token is verified with
-//        Cloudflare Turnstile first (the secret TURNSTILE_SECRET_KEY, never in code or logs), then
+//        Cloudflare Turnstile first (the secret TURNSTILE_SECRET_KEY, never in code or logs): solved, on one of our own
+//        addresses (TURNSTILE_HOSTNAMES) and for this action (logic.ts). Then
 //        zella_signup_email_exists counts it per IP and per email and audits only a sha256. It answers only
-//        { ok, exists }. Without the secret it answers { ok: false, state: "not_available" } and the screen goes straight
+//        { ok, exists }. Without the secret or the addresses it answers { ok: false, state: "not_available" } and the screen goes straight
 //        to the email code.
 //   POST { action: "catalog" }                            a signed in person: the approved voices, the "how calls are
 //        handled" text and its version, the industries, and the current price list (plans, the limits the cards show,
@@ -16,7 +17,7 @@ import { withCors } from "../_shared/cors.ts";
 import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { clientIp } from "../_shared/client_ip.ts";
 import { checkLimits, TOO_MANY_ATTEMPTS } from "../_shared/rate_limit.ts";
-import { cleanEmail, shapeCatalog } from "./logic.ts";
+import { allowedHostnames, captchaPassed, cleanEmail, shapeCatalog } from "./logic.ts";
 
 const TIMEOUT_MS = 10_000;
 const TURNSTILE_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -64,6 +65,11 @@ async function route(req: Request): Promise<Response> {
     if (!email) return json({ ok: false, error: "bad_email" }, 400);
     const secret = Deno.env.get("TURNSTILE_SECRET_KEY");
     if (!secret || !ip) return json({ ok: false, state: "not_available" });   // no bot check set up: the screen skips this
+    const hostnames = allowedHostnames(Deno.env.get("TURNSTILE_HOSTNAMES"));
+    if (!hostnames.length) {   // closed, before a token is spent; the screen skips this too
+      console.error("turnstile_hostnames_missing");
+      return json({ ok: false, state: "not_available" });
+    }
     const token = typeof body?.captcha_token === "string" ? body.captcha_token : "";
     if (!token || token.length > 2048) return json({ ok: false, error: "captcha_required" }, 400);
     const form = new FormData();
@@ -71,7 +77,7 @@ async function route(req: Request): Promise<Response> {
     const verify = await fetch(TURNSTILE_URL, { method: "POST", body: form, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!verify.ok) return tryAgain();
     const verdict = await verify.json().catch(() => null);
-    if (!verdict || verdict.success !== true) return json({ ok: false, error: "captcha_failed" }, 400);
+    if (!captchaPassed(verdict, hostnames)) return json({ ok: false, error: "captcha_failed" }, 400);
     const r = await rpc("zella_signup_email_exists", { p_email: email, p_ip: ip }, asServer);
     if (!r.ok) {
       const text = await r.text().catch(() => "");
