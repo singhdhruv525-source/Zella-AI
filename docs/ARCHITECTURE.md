@@ -3912,15 +3912,20 @@ flowchart TD
   Follow-up texts are held like reminder texts (`zella_hold_followup_task`, envelope checked): the task is `unknown`, no
   sweep, claim or new task of its kind touches it, and one urgent alert names it; an admin records what the provider shows
   (`zella_followup_reconcile`: sent, or not sent and it goes once more at the next allowed time). A staff text is marked
-  unknown with one alert (`zella_hold_staff_text`, `zella_staff_text_reconcile`) and never sent again. No admin screen
-  offers the two answers yet; the messaging overview's answer counts them (`followups_unknown`, `staff_texts_unknown`),
-  which no screen shows yet either. A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
+  unknown with one alert (`zella_hold_staff_text`, `zella_staff_text_reconcile`) and never sent again. **Open, not built:**
+  the admin screen for these held items. It must list them (reminders, follow ups, staff texts), say what to look for at the
+  provider, and offer "It was sent" and "It wasn't sent" with a note, through the three `_reconcile` functions
+  (`comms.manage`, two step sign in). Until then the alert is all an admin sees, and only those functions resolve one; the
+  messaging overview's answer already counts them (`reminders_unknown`, `followups_unknown`, `staff_texts_unknown`), which
+  no screen shows. It needs an approved mock-up (D-227) before texting or email goes live. A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
 - **An email with no clear answer** (audit R1, 22 Dec 2026; `sql/zella_email_same_key.sql`, built, not applied): every
   email through Resend carries an `Idempotency-Key` of ours, which Resend keeps 24 hours. The first try freezes the email
   and a random key in the database (`zella_email_send_begin`); no answer, a 5xx, a 408 or a 409 "still running" means the
   same email under the same key again (`zella_email_unsure`: due in 15 minutes, 5 for the 409, no try used up), so the
-  customer gets one. After 20 hours, or on a 409 "different email", it is held as unknown with one alert, like a text.
-  A clear refusal (any other 4xx) is failed as before, and its next try is a fresh email with a new key. The digest of
+  customer gets one; so does a 429 (30 minutes). After 20 hours, or at once on a 409 "different email", it is held as
+  unknown with one alert, like a text, and never sent under a new key by itself. Only a refusal of the very first try
+  (any other 4xx) is failed as before, and its next try is a fresh email with a new key: a refused repeat proves nothing
+  about the first try nobody answered for, so it is the same email again too. The digest of
   alerts to the Zella Voice admins works the same way (`admin_alert_email_sends`). Emails to businesses
   (`platform-emails`) already had the key, five tries within about an hour, then held with an alert and a screen.
 - **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender and Follow up Texts, D-129): a 429 is recorded as a rate limit and waits 30

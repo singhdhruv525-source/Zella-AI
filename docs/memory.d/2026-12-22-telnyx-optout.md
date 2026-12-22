@@ -21,6 +21,7 @@ sent, and no provider was called.
   message is lost or doubled.
 - **R1, an email with no answer.** Emails through Resend had no key, so a lost answer meant a dropped or doubled email. Each
   email is now frozen in the database with its key and tried again as the same email, held after 20 hours
-  (`sql/zella_email_same_key.sql`, built, not applied). Resend's rules are the audit's quotes: resend.com couldn't be
-  reached to read them, so check them against its documentation before publishing. **Lesson:** a key only works if the body
+  (`sql/zella_email_same_key.sql`, built, not applied). Resend's own pages (read 22 Dec 2026): a key lasts 24 hours, a failed
+  request isn't stored, a changed body is a 409 and a running one another 409. A new key follows only a refusal of the
+  first try: a refused repeat says nothing about the first. **Lesson:** a key only works if the body
   is identical too; freeze both together, where the retry reads them.

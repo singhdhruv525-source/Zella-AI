@@ -4,7 +4,7 @@ const plan = $('Plan').item.json;
 const status = Number($json.statusCode);
 const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 if (status >= 200 && status < 300 && b.id && b.key && b.request && typeof b.request === 'object') {
-  return { json: { send_id: b.id, ids: Array.isArray(b.ids) ? b.ids : plan.ids, key: String(b.key), resend: b.request, finish: null } };
+  return { json: { send_id: b.id, ids: Array.isArray(b.ids) ? b.ids : plan.ids, again: !!plan.send_id, key: String(b.key), resend: b.request, finish: null } };
 }
 // nothing was sent: a digest handed back stays waiting, a new one goes back to the alerts
 return { json: { finish: plan.send_id ? { rpc: 'zella_admin_alert_email_unsure', body: { p_id: plan.send_id, p_hold: false, p_reason: 'The database call returned ' + status + '.', p_retry_in_minutes: 15 } }

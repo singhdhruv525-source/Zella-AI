@@ -2,16 +2,17 @@
 -- customer gets one, and is held for a person once that is no longer safe (audit finding R1, 22 Dec 2026; ARC-4, AUT-4).
 -- WHY: the Email Sender, Follow-up Emails and Admin Alerts sent through Resend with no Idempotency-Key. When the answer was
 --   lost the run stopped, the sweep put the item back and it was dropped without a word, or sent a second time.
--- WHAT RESEND PROMISES (the audit's quotes of its documentation; resend.com wasn't reachable while this was written):
---   an Idempotency-Key (at most 256 characters) is kept 24 hours; the same key again answers with the first successful
---   answer and sends nothing; 409 invalid_idempotent_request = the same key with a different body; 409
---   concurrent_idempotent_requests = the first is still running.
+-- WHAT RESEND PROMISES (resend.com/docs, "Idempotency keys" and "Errors", read 22 Dec 2026): an Idempotency-Key (at most 256
+--   characters) is kept 24 hours; the same key again answers with the first successful answer and sends nothing; a failed
+--   request isn't stored; 409 invalid_idempotent_request = the same key with a different body; 409
+--   concurrent_idempotent_requests = the first is still running, safe to ask again later.
 -- WHAT IT ADDS:
 --   1. zella_email_send_begin(message, request): server only, called just before Resend. The first time it freezes the
 --      email: a random key and the time go on the logged message (metadata.send), with the few parts its row has no
 --      column for (sender name, reply address, unsubscribe header). Every later try gets the same request and key back,
 --      whatever the worker brings, so the body is identical. More than 20 hours after the first try (a safe margin under
---      24) it answers hold instead. So does a message whose lost try went through the business's own mailbox (no key there).
+--      24) it answers hold instead. again: true says an earlier try was never answered, so the worker reads no refusal of the
+--      repeat as proof that nothing was sent. So does a message whose lost try went through the business's own mailbox (no key there).
 --   2. zella_email_unsure(item, id, message, hold, reason, wait, business, claim token): server only, how the worker reports
 --      no clear answer. Inside the 20 hours and not told to hold: the reminder or follow-up is due again after the wait,
 --      without using up a try; its message stays queued. Otherwise it is held as unknown with one alert
@@ -50,7 +51,7 @@ begin
     raise exception 'VERSION_MISMATCH: apply sql/zella_text_unknown.sql first (zella_hold_followup_task)';
   end if;
   for f in select * from (values
-      ('public.zella_email_send_begin(uuid,jsonb)', '82b226916d24c4767eaadb97fe9d0a1d'),
+      ('public.zella_email_send_begin(uuid,jsonb)', '60c30bb82056f4c00f78f29f98e11dd2'),
       ('public.zella_email_unsure(text,uuid,uuid,boolean,text,integer,uuid,text)', '6d346a7c8646fa32860fd22430ed30f3'),
       ('public.zella_admin_alert_email_begin(uuid[],jsonb,uuid)', '8874295ba513534149298729aad75211'),
       ('public.zella_admin_alert_email_resume()', 'c43e02aa95c6702903dda1b7af0ad874'),
@@ -85,12 +86,12 @@ revoke all on table public.admin_alert_email_sends from public, anon, authentica
 
 create or replace function public.zella_email_send_begin(p_message_id uuid, p_request jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $function$
-declare m public.email_messages; s jsonb; v_full jsonb;
+declare m public.email_messages; s jsonb; v_full jsonb; v_again boolean;
 begin
   select * into m from public.email_messages where id = p_message_id and direction = 'outbound' for update;
   if m.id is null then raise exception 'NOT_FOUND'; end if;
   if m.status <> 'queued' then return jsonb_build_object('state', 'not_queued'); end if;
-  s := m.metadata -> 'send';
+  s := m.metadata -> 'send'; v_again := s is not null;
   if s is null then
     if coalesce(m.metadata ->> 'transport', 'resend') in ('gmail', 'outlook') then
       return jsonb_build_object('state', 'hold', 'reason', 'An earlier try through the business''s mailbox was never answered; the email may have been sent.');
@@ -112,7 +113,7 @@ begin
   end if;
   v_full := jsonb_strip_nulls(jsonb_build_object('to', jsonb_build_array(m.to_email), 'subject', m.subject, 'text', m.body_text, 'html', m.body_html))
             || (s -> 'request');
-  return jsonb_build_object('state', 'send', 'key', s ->> 'key', 'request', v_full);
+  return jsonb_build_object('state', 'send', 'key', s ->> 'key', 'request', v_full, 'again', v_again);
 end $function$;
 
 create or replace function public.zella_email_unsure(p_item text, p_id uuid, p_message_id uuid, p_hold boolean, p_reason text,
@@ -270,7 +271,7 @@ $n$),
     execute v_new;
   end loop;
   for e in select * from (values
-    ('public.zella_email_send_begin(uuid,jsonb)', '82b226916d24c4767eaadb97fe9d0a1d'),
+    ('public.zella_email_send_begin(uuid,jsonb)', '60c30bb82056f4c00f78f29f98e11dd2'),
     ('public.zella_email_unsure(text,uuid,uuid,boolean,text,integer,uuid,text)', '6d346a7c8646fa32860fd22430ed30f3'),
     ('public.zella_admin_alert_email_begin(uuid[],jsonb,uuid)', '8874295ba513534149298729aad75211'),
     ('public.zella_admin_alert_email_resume()', 'c43e02aa95c6702903dda1b7af0ad874'),

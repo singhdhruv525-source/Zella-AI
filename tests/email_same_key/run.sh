@@ -41,7 +41,8 @@ is "test data" "$(q "insert into auth.users (id, email, email_confirmed_at, invi
 log() { q "select public.zella_log_outbound_email('$A', '$C', 'ana@example.test', 'hello@zella.example', '$2', '${3:-text one}', '${4:-<p>html</p>}', '$1', 'queued', '$5'::jsonb)"; }
 req() { echo "{\"from\": \"Test Salon <hello@zella.example>\", \"to\": [\"ana@example.test\"], \"subject\": \"$1\", \"text\": \"${2:-text one}\", \"html\": \"${3:-<p>html</p>}\", \"reply_to\": \"salon@example.test\", \"headers\": {\"List-Unsubscribe\": \"<https://x.example/u>\"}}"; }
 begin_() { q "select public.zella_email_send_begin('$1', '$2'::jsonb)"; }
-same() { [ "$1" = "$2" ] && echo same || echo "different: $1 / $2"; }
+# the same email and key; "again" is its own check
+same() { [ "$(sed 's/"again": [a-z]*//' <<< "$1")" = "$(sed 's/"again": [a-z]*//' <<< "$2")" ] && echo same || echo "different: $1 / $2"; }
 task() { q "insert into public.followup_tasks (id, business_id, customer_id, kind, channel, status, due_at, attempts, max_attempts, claimed_at) values ('$(id "$1")', '$A', '$C', 'quote_follow_up', 'email', 'in_progress', now(), 2, 2, now())"; }
 mid() { q "select id from public.email_messages where metadata ->> 'dedupe_key' = '$1'"; }
 unsure() { q "select public.zella_email_unsure('task', '$(id "$1")', '$2', $3, 'No answer', 15)"; }
@@ -50,14 +51,16 @@ unsure() { q "select public.zella_email_unsure('task', '$(id "$1")', '$2', $3, '
 task 1; log "task:$(id 1)" "Your quote" "" "" "{\"task_id\": \"$(id 1)\", \"transport\": \"resend\"}" > /dev/null; M=$(mid "task:$(id 1)")
 first=$(begin_ "$M" "$(req 'Your quote')")
 has "the first try sends what the worker brought" "$first" '"state": "send"'
+has "and says it is the first" "$first" '"again": false'
 has "with the parts that have no column of their own" "$first" 'List-Unsubscribe'
 is "the logged row says what is sent; no address is copied beside the key" "$(one "select subject || '|' || body_text from public.email_messages where id = '$M'; select metadata -> 'send' -> 'request' ? 'to' from public.email_messages where id = '$M'")" "Your quote|text one f"
 is "no answer: the same email is due again, its try given back, its message still waiting" "$(unsure 1 "$M" false) $(one "select status || ':' || attempts || ':' || (due_at between now() + interval '14 minutes' and now() + interval '1 day') from public.followup_tasks where id = '$(id 1)'; select status from public.email_messages where id = '$M'")" "same_email_again pending:1:true queued"
 q "update public.followup_tasks set status = 'in_progress', claimed_at = now() where id = '$(id 1)'" > /dev/null
 has "the next run is told an earlier try is still waiting" "$(log "task:$(id 1)" "A new subject" "other words" "" "{\"task_id\": \"$(id 1)\"}")" '"status": "queued", "duplicate": true'
 is "and gets exactly the first email and key back, whatever it brings now" "$(same "$first" "$(begin_ "$M" "$(req 'A new subject' 'other words')")")" same
+has "and is told it was tried before, so no refusal of the repeat proves anything" "$(begin_ "$M" '{}')" '"again": true'
 # a longer text than its column is sent whole both times
-task 2; long=$(printf 'x%.0s' $(seq 1 41000)); q "insert into public.email_messages (id, business_id, customer_id, direction, status, from_email, to_email, subject, metadata) values ('$(id 2)', '$A', '$C', 'outbound', 'queued', 'hello@zella.example', 'ana@example.test', 's', '{\"task_id\": \"$(id 2)\"}')" > /dev/null
+task 2; long=$(printf 'x%.0s' $(seq 1 41000)); q "insert into public.email_messages (id, business_id, customer_id, direction, status, from_email, to_email, subject, metadata) values ('$(id 2)', '$A', '$C', 'outbound', 'queued', 'hello@zella.example', 'ana@example.test', 's', '{\"task_id\": \"$(id 2)\", \"dedupe_key\": \"task:$(id 2)\"}')" > /dev/null
 long1=$(echo "select public.zella_email_send_begin('$(id 2)', '$(req s t "$long")'::jsonb);" | "${P[@]}" -f - 2>&1); long2=$(begin_ "$(id 2)" '{}')
 is "an email longer than its column is sent whole, and the same again" "$(same "$long1" "$long2") $(echo "$long1" | grep -c "$long")" "same 1"
 
@@ -67,7 +70,11 @@ has "19 and a half hours after the first try it still goes, under the same key" 
 q "update public.email_messages set metadata = jsonb_set(metadata, '{send,at}', to_jsonb(now() - interval '20 hours 1 minute')) where id = '$M'" > /dev/null
 has "after 20 hours it is never sent again" "$(begin_ "$M" '{}')" '"state": "hold"'
 is "a report by then holds it, even when a retry was asked for" "$(unsure 1 "$M" false) $(q "select status from public.followup_tasks where id = '$(id 1)'") $(q "select count(*) || severity from public.platform_alerts where kind = 'followup_unknown' group by severity")" "unknown unknown 1urgent"
-is "told to hold (the same key with another body): held at once" "$(unsure 2 "$(id 2)" true) $(q "select status from public.followup_tasks where id = '$(id 2)'")" "unknown unknown"
+key() { q "select metadata -> 'send' ->> 'key' from public.email_messages where id = '$1'"; }
+K=$(key "$(id 2)")
+is "told to hold (the same key with another body, 409): held at once" "$(unsure 2 "$(id 2)" true) $(q "select status from public.followup_tasks where id = '$(id 2)'")" "unknown unknown"
+is "with its own urgent alert, its message still waiting, its key as it was: nothing sends it under a new one" "$(q "select count(*) || severity from public.platform_alerts where kind = 'followup_unknown' and meta ->> 'task_id' = '$(id 2)' group by severity") $(q "select status from public.email_messages where id = '$(id 2)'") $([ "$(key "$(id 2)")" = "$K" ] && echo same)" "1urgent queued same"
+has "a run that logged it again would still be told it is waiting, never given a fresh one" "$(q "select public.zella_log_outbound_email('$A', '$C', 'ana@example.test', 'hello@zella.example', 's2', 't2', 'h2', 'task:$(id 2)', 'queued', '{}')" > /dev/null; q "select metadata -> 'send' ->> 'key' from public.email_messages where id = '$(id 2)'")" "$K"
 rec() { q "select set_config('request.jwt.claims', '{\"sub\":\"$ADM\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', false); set role authenticated; select public.$1"; }
 has "an admin records it was not sent: it goes out once more" "$(rec "zella_followup_reconcile('$(id 1)', false)")" '"status": "pending"'
 has "as a fresh email" "$(log "task:$(id 1)" "A new subject" "other words" "" "{\"task_id\": \"$(id 1)\"}")" '"duplicate": false'
@@ -75,6 +82,9 @@ fresh=$(begin_ "$M" "$(req 'A new subject' 'other words')"); has "with today's w
 is "and a new key" "$([ "$(echo "$first" | grep -o '"key": "[^"]*"')" != "$(echo "$fresh" | grep -o '"key": "[^"]*"')" ] && echo new)" new
 q "select public.zella_update_outbound_email('$M', 'failed', null, 'Resend returned 422'); select public.zella_update_outbound_email('$M', 'sent', 're_1')" > /dev/null
 has "a message already answered is not sent" "$(begin_ "$M" '{}')" '"state": "not_queued"'
+
+task 5; log "task:$(id 5)" "First words" "" "" "{\"task_id\": \"$(id 5)\"}" > /dev/null; M5=$(mid "task:$(id 5)"); a5=$(begin_ "$M5" "$(req 'First words')")
+is "a clear refusal of the first try is the one way to a fresh email with a new key" "$(q "select public.zella_update_outbound_email('$M5', 'failed', null, 'refused')" > /dev/null; log "task:$(id 5)" "Better words" "" "" "{\"task_id\": \"$(id 5)\"}" > /dev/null; b5=$(begin_ "$M5" "$(req 'Better words')"); echo "$b5" | grep -o '"again": [a-z]*\|Better words' | sort -u | tr '\n' ' '; [ "$(grep -o '"key": "[^"]*"' <<< "$a5")" != "$(grep -o '"key": "[^"]*"' <<< "$b5")" ] && echo new)" '"again": false Better words new'
 
 # ---- whose email ----
 task 3; log "task:$(id 3)" "s" "" "" "{\"task_id\": \"$(id 3)\"}" > /dev/null; M3=$(mid "task:$(id 3)")
