@@ -21,6 +21,8 @@
 # and drops only the ones it created.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+ZOWN_ONLY_BEFORE="it checks the order, the refusals and the rollbacks of five files that are all applied; what they do is checked on production now by the stripe_*, billing_email_fixes and location_number_billing suites"
+. "$REPO/tests/lib/own_state.sh" zella_billing_email_fixes
 . "$REPO/tests/stripe_pipeline/lib.sh"            # q, as_user, zf_* helpers, the isolated guard
 . "$REPO/tests/billing_migration_order/flows.sh"
 # the template holds a past state, so it is always this run's own, dropped at the end. ZPG_TEMPLATE names a template of
