@@ -31,3 +31,5 @@ sent, and no provider was called.
   request isn't stored, a changed body is a 409 and a running one another 409. A new key follows only a refusal of the
   first try: a refused repeat says nothing about the first. **Lesson:** a key only works if the body
   is identical too; freeze both together, where the retry reads them.
+- **A new table needs the two step policy too, even a server only one.** `admin_alert_email_sends` lacked
+  `zella_mfa_required`; `tests/mfa_policy_gap/guard.sh` found it. **Lesson:** run that guard for every file that makes a table.

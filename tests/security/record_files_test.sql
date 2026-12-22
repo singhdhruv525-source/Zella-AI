@@ -1,15 +1,16 @@
 -- Photos and files on records (zella_record_files.sql), including the storage policies.
 \set ON_ERROR_STOP on
 begin;
-insert into public.industries (id, name, slug) values ('ea000000-0000-0000-0000-000000000001', 'Plumbing F', 'plumbing-f'), ('ea000000-0000-0000-0000-000000000002', 'Dental F', 'dental') on conflict do nothing;
+\ir lib/fixtures.sql
+select pg_temp.open_industry('plumbing', 'Plumbing') as plumbing, pg_temp.open_industry('dental', 'Dental') as dental \gset
 insert into auth.users (id, email, email_confirmed_at) values
  ('ea000000-0000-0000-0000-00000000000a', 'own@f.test', now()), ('ea000000-0000-0000-0000-00000000000b', 'mgr@f.test', now()),
  ('ea000000-0000-0000-0000-00000000000c', 'tech@f.test', now()), ('ea000000-0000-0000-0000-00000000000d', 'tech2@f.test', now()),
  ('ea000000-0000-0000-0000-00000000000e', 'view@f.test', now()), ('ea000000-0000-0000-0000-00000000000f', 'other@f.test', now());
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
- ('ea000000-0000-0000-0000-0000000000a1', 'Pipes', 'UTC', true, 'active', 'ea000000-0000-0000-0000-000000000001'),
- ('ea000000-0000-0000-0000-0000000000a2', 'Teeth', 'UTC', true, 'active', (select id from public.industries where slug = 'dental')),
- ('ea000000-0000-0000-0000-0000000000b1', 'Other', 'UTC', true, 'active', 'ea000000-0000-0000-0000-000000000001');
+ ('ea000000-0000-0000-0000-0000000000a1', 'Pipes', 'UTC', true, 'active', :'plumbing'),
+ ('ea000000-0000-0000-0000-0000000000a2', 'Teeth', 'UTC', true, 'active', :'dental'),
+ ('ea000000-0000-0000-0000-0000000000b1', 'Other', 'UTC', true, 'active', :'plumbing');
 insert into public.business_members (business_id, user_id, role, status)
 select b::uuid, u::uuid, r, 'active' from (values
  ('ea000000-0000-0000-0000-0000000000a1', 'ea000000-0000-0000-0000-00000000000a', 'owner'), ('ea000000-0000-0000-0000-0000000000a1', 'ea000000-0000-0000-0000-00000000000b', 'manager'),
@@ -41,7 +42,7 @@ do $$ declare a jsonb; p jsonb; begin
   insert into ids values ('a', a), ('p', p);
   -- only to the reserved path
   begin perform pg_temp.put('ea000000-0000-0000-0000-0000000000a1/ea000000-0000-0000-0000-0000000000f1/mine.jpg', 'image/jpeg', 10); raise exception 'upload to an unreserved path';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'new row violates row-level security policy%for table "objects"' then raise; end if; end;
   begin perform public.zella_finish_record_file((a ->> 'id')::uuid); raise exception 'finished without the file';
   exception when others then if sqlerrm <> 'UPLOAD_MISSING' then raise; end if; end;
   perform pg_temp.put(a ->> 'path', 'image/jpeg', 2000);
@@ -50,10 +51,10 @@ do $$ declare a jsonb; p jsonb; begin
   perform public.zella_finish_record_file((p ->> 'id')::uuid);
   -- the uploader can't pass their own file: the verdict is server-only
   begin perform public.zella_record_file_checked((a ->> 'id')::uuid, true, null, null, 2000); raise exception 'member recorded a verdict';
-  exception when insufficient_privilege then null; end;
-  begin perform public.zella_record_file_cleanup(); raise exception 'member ran cleanup'; exception when insufficient_privilege then null; end;
-  begin perform public.zella_record_files_purged(array['x']); raise exception 'member marked purged'; exception when insufficient_privilege then null; end;
-  begin update public.crm_record_files set status = 'ready'; raise exception 'member updated file rows'; exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_record_file_checked' then raise; end if; end;
+  begin perform public.zella_record_file_cleanup(); raise exception 'member ran cleanup'; exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_record_file_cleanup' then raise; end if; end;
+  begin perform public.zella_record_files_purged(array['x']); raise exception 'member marked purged'; exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_record_files_purged' then raise; end if; end;
+  begin update public.crm_record_files set status = 'ready'; raise exception 'member updated file rows'; exception when insufficient_privilege then if sqlerrm not like 'permission denied for table crm_record_files' then raise; end if; end;
 end $$;
 -- while checking, nobody else (not even the manager) can see or open it
 select set_config('request.jwt.claims', '{"sub":"ea000000-0000-0000-0000-00000000000b","role":"authenticated","aal":"aal1"}', true);

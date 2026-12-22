@@ -48,6 +48,9 @@ begin
      or to_regprocedure('public.zella_contact_class(text,text)') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
+  if to_regprocedure('public.zella_mfa_satisfied()') is null then
+    raise exception 'VERSION_MISMATCH: zella_mfa_satisfied is missing (sql/zella_admin_mfa.sql)';
+  end if;
   if to_regprocedure('public.zella_hold_followup_task(uuid,text)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_text_unknown.sql first (zella_hold_followup_task)';
   end if;
@@ -67,6 +70,12 @@ begin
     if v_cols is distinct from 'id:uuid,alert_ids:ARRAY,request:jsonb,status:text,first_sent_at:timestamp with time zone,next_try_at:timestamp with time zone,finished_at:timestamp with time zone' then
       raise exception 'VERSION_MISMATCH: a different admin_alert_email_sends table already exists';
     end if;
+    if exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'admin_alert_email_sends' and policyname = 'zella_mfa_required')
+       and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'admin_alert_email_sends' and policyname = 'zella_mfa_required'
+         and permissive = 'RESTRICTIVE' and cmd = 'ALL' and roles = '{authenticated}' and with_check is not distinct from qual
+         and replace(qual, 'public.', '') = '( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)') then
+      raise exception 'VERSION_MISMATCH: zella_mfa_required on admin_alert_email_sends is not the known pattern';
+    end if;
   end if;
 end $$;
 
@@ -84,6 +93,13 @@ create index if not exists admin_alert_email_sends_open_idx on public.admin_aler
 comment on table public.admin_alert_email_sends is 'Each alert digest emailed to the Zella Voice admins, frozen until it is answered (sql/zella_email_same_key.sql): server only';
 alter table public.admin_alert_email_sends enable row level security;
 revoke all on table public.admin_alert_email_sends from public, anon, authenticated;
+-- the two step sign in rule every table has (sql/zella_mfa_enforcement.sql): nobody signed in reaches this one, but a later grant would
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'admin_alert_email_sends' and policyname = 'zella_mfa_required') then
+    create policy zella_mfa_required on public.admin_alert_email_sends as restrictive for all to authenticated
+      using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()));
+  end if;
+end $$;
 
 create or replace function public.zella_email_send_begin(p_message_id uuid, p_request jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $function$
