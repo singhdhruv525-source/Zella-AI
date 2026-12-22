@@ -27,13 +27,14 @@ DB=${DB:-zr12_payauto_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_payauto_tpl
 # refuses any other build of a claimed name), and only what this run made is dropped, by its OID, in the library's
 # rename-then-drop step; a lost claim session, a failed drop or a failed fingerprint fails the run (CodeAnt on #679:
 # no harness keeps its own drop)
+. "$REPO/tests/lib/own_state.sh" zella_payment_stop_automations   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
 zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_automations.sql"; RB="$REPO/sql/rollback/zella_payment_stop_automations_rollback.sql"
 # BEFORE=1 (rebuild on production's state, 20 Dec 2026): run the same checks with a file that changes nothing, to show
 # they fail without sql/zella_payment_stop_automations.sql
@@ -58,6 +59,7 @@ q "insert into auth.users (id, email, invited_at) values ('$MA', 'a@aiphone.test
    insert into public.business_members (business_id, user_id, role, status) values ('$A', '$MA', 'staff', 'active'), ('$B', '$MB', 'owner', 'active');
    insert into public.subscriptions (business_id, status, past_due_since) values ('$A', 'past_due', now() - interval '1 hour'), ('$B', 'active', null);
    insert into public.business_message_only (business_id, reason, set_by) values ('$C', 'Test message only', '${U}1')" > /dev/null || { bad fixtures; finish; exit 1; }
+if ! zown_now; then
 switch true
 [ "$(only "$A")" = f ] && [ "$(sms "$A")" != message_only ] && ok "before: a stopped business's texts pass the message only check with the switch on (the gap)" || bad "before"
 CTL0=$(ctl)
@@ -68,7 +70,9 @@ M1=$(mo)
 CTL1=$(ctl)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mo)" = "$M1" ] && [ "$(ctl)" = "$CTL1" ] && [ "$CTL1" != "$CTL0" ] && [ "$(ARC)" = 3 ] \
   && ok "applies again; live switches' zella_message_only and the two switch controls archived once" || bad "twice: $(ARC) $CTL0 $CTL1"
+fi
 # off: a dry run
+switch false
 [ "$(only "$A")/$(sms "$A")" != "t/message_only" ] && [ "$(only "$A")" = f ] && [ "$(autos dry_run)" -ge 1 ] && ok "while off: nothing changes for the stopped business, counted as a dry run" || bad "off $(autos dry_run)"
 [ "$(state "$MA" paused)" = false ] && ok "while off: its members see no pause" || bad "state off"
 # on
@@ -121,6 +125,7 @@ R=""; for r in manager viewer; do R="$R$(state "$(uid $r)" paused)/$(state "$(ui
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 [ "$(only "$A")" = f ] && [ "$(sms "$A")" != message_only ] && [ "$(state "$MA" paused)" = false ] && ok "paid: automations run again at once" || bad "paid"
 [ "$(state "$(uid owner)" reason)" = "" ] && ok "paid: no reason given once it isn't paused" || bad "reason after paid: $(state "$(uid owner)" reason)"
+if zown_now; then finish; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"; fi   # production now: only what the file does is checked
 # rollback
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_message_only* ]] && ok "R12a's rollback refuses while zella_message_only asks its check" || bad "R12a rb"
@@ -203,4 +208,5 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_message_only(u
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(ARC)" = 3 ] && [ "$(ctl)" = "$CTL1" ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
 finish; ZCLAIM_STATUS=$?
+zown_again || ZCLAIM_STATUS=1
 exit "$ZCLAIM_STATUS"

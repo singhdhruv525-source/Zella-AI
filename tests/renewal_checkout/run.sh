@@ -21,6 +21,7 @@
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zrc_renewal_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zrc_renewal_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/own_state.sh" zella_renewal_checkout   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
@@ -88,12 +89,14 @@ q "update public.subscriptions set past_due_since = now() - interval '2 days' wh
    insert into public.billing_invoices (business_id, stripe_invoice_id, stripe_subscription_id, kind, status, currency, total_minor, amount_due_minor, amount_paid_minor, livemode)
    values ('$Y', 'in_renewY', 'sub_' || right('$Y', 6), 'renewal', 'open', 'usd', 23900, 23900, 0, false)" > /dev/null || bad "fixture invoice"
 
+if ! zown_now; then
 # before: the entry point the renewal stop needs is missing
 [ "$(q "select to_regprocedure('public.zella_owner_renewal_checkout(uuid)') is not null")" = t ] && bad "before: already there" || ok "before: no renewal checkout entry point"
 [ "$(PGOPTIONS="-c default_transaction_isolation=repeatable\\ read" "${P[@]}" -f "$F" 2>&1 | code)" = ISOLATION_REQUIRED ] && ok "refuses repeatable read" || bad "repeatable read not refused"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies twice" || bad "second apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 [ "$(hmd5)" = e23581f356b3bf09c0f116b2cee6b1f3 ] && ok "payment_intent.succeeded is this file's version" || bad "handler md5 $(hmd5)"
+fi
 
 # the window
 w() { as "$O" "select public.zella_owner_renewal_checkout('$1') ->> '$2'"; }
@@ -521,11 +524,13 @@ paidinverr() { "${P[@]}" -c "select public.zella_stripe_on_invoice_paid(e, $2) f
 # the schedule's renewal invoice (Apex to Nova at the renewal moment): Nova's price for the period, settled from the credit
 GI=$(inv in_changeG1 sub_0000b0 cus_renew13 49900 "jsonb_build_array($(line price_novaG 49900))")
 GE=$(invev evt_changeG1)
+if ! zown_now; then
 [ "$(paidinverr "$GE" "$GI")" = BINDING ] && ok "before the file: a renewal plan change invoice goes to the plan change grant and is refused (BINDING)" || bad "before: $(paidinverr "$GE" "$GI")"
 [ "$(PGOPTIONS="-c default_transaction_isolation=repeatable\\ read" "${P[@]}" -f "$F2" 2>&1 | code)" = ISOLATION_REQUIRED ] && ok "change invoice file: refuses repeatable read" || bad "F2 repeatable read"
 "${P[@]}" -f "$F2" > /dev/null 2>&1 && ok "change invoice file applies" || bad "F2 apply: $("${P[@]}" -f "$F2" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$F2" > /dev/null 2>&1 && ok "change invoice file applies twice" || bad "F2 second apply: $("${P[@]}" -f "$F2" 2>&1 | grep -m1 ERROR)"
 [ "$(q "select md5(pg_get_functiondef('public.zella_stripe_grant_subscription_update(jsonb,jsonb)'::regprocedure))")" = 884a143da2028b0d938fd90c8945fcbb ] && ok "the subscription_update router is this file's version" || bad "router md5"
+fi
 GPER=$(q "select count(*) from public.billing_periods where business_id = '$G'")
 [ "$(paidinv "$GE" "$GI")" = applied ] && ok "the schedule's renewal invoice (subscription_update, settled from the credit) applies" || bad "G invoice: $(paidinverr "$GE" "$GI")"
 [ "$(q "select count(*) from public.renewal_change_invoices where stripe_invoice_id = 'in_changeG1' and checkout_id = '$CG'")|$(q "select (select business_plan_id from public.billing_periods where id = (select period_id from public.renewal_change_invoices where stripe_invoice_id = 'in_changeG1')) = to_plan_id from public.renewal_checkouts where id = '$CG'")|$(q "select count(*) from public.allowance_buckets k join public.renewal_change_invoices r on r.period_id = k.period_id where r.stripe_invoice_id = 'in_changeG1' and k.kind = 'plan'")" = "1|t|3" ] \
@@ -571,6 +576,7 @@ OE=$(invev evt_other2)
   && ok "it reaches the plan change grant, as before (here BINDING: no confirmed change)" || bad "old path: $("${P[@]}" -c "select public.zella_stripe_on_invoice_paid(e, $OI) from public.billing_events e where e.id = '$OE'" 2>&1 | tail -1)"
 [ "$(aserr "$O" "select public.zella_renewal_change_invoice('{}'::jsonb, '{}'::jsonb)")" = "" ] && [ "$("${P[@]}" -c "set role authenticated; select public.zella_renewal_change_invoice('{}'::jsonb, '{}'::jsonb)" 2>&1 | grep -c 'permission denied')" = 1 ] \
   && ok "the change invoice grant is the server's only" || bad "change invoice callable"
+if ! zown_now; then
 # its rollback: refused while an invoice was granted through it, then exact, twice
 [ "$(ferr "$RB2")" = ROLLBACK_IN_USE ] && ok "change invoice rollback refused while an invoice was granted through it" || bad "RB2 in use: $(ferr "$RB2")"
 q "delete from public.renewal_change_invoices" > /dev/null
@@ -583,6 +589,7 @@ q "create table zz_router as select pg_get_functiondef('public.zella_stripe_gran
 [ "$(ferr "$F2")" = VERSION_MISMATCH ] && ok "change invoice file refuses a changed router" || bad "F2 drift"
 q "do \$x\$ begin execute (select d from zz_router); end \$x\$; drop table zz_router" > /dev/null
 [ "$(q "select md5(pg_get_functiondef('public.zella_stripe_grant_subscription_update(jsonb,jsonb)'::regprocedure))")" = "$RMD5" ] || bad "router not restored after the drift check"
+fi
 # stopped: a downgrade (Apex to Core) at once, the stop ends on payment
 [ "$(as "$O" "select string_agg(distinct c.value ->> 'starts', ',') || '|' || max((c.value ->> 'unused_credit_minor')::bigint) from jsonb_array_elements(public.zella_owner_renewal_checkout('$D') -> 'plans') p, jsonb_each(p -> 'choices') c")" = "now|0" ] \
   && ok "the offer while stopped: every choice starts at the payment, no credit" || bad "resume choices: $(as "$O" "select public.zella_owner_renewal_checkout('$D') -> 'plans'")"
@@ -642,13 +649,14 @@ n1=$(q "select public.zella_renewal_link_due(50)"); n2=$(q "select public.zella_
 # the renewal stop on top (its CHECKOUT_MISSING gate is met by this file)
 RS="$REPO/sql/zella_payment_stop_renewal.sql"
 if [ "${BEFORE:-0}" = 1 ]; then bad "the renewal stop needs the checkout (skipped before)"; else
-  "${P[@]}" -f "$RS" > /dev/null 2>&1 && ok "the renewal stop file applies on top" || bad "renewal stop: $("${P[@]}" -f "$RS" 2>&1 | grep -m1 ERROR)"
+  zown_now || { "${P[@]}" -f "$RS" > /dev/null 2>&1 && ok "the renewal stop file applies on top" || bad "renewal stop: $("${P[@]}" -f "$RS" 2>&1 | grep -m1 ERROR)"; }
   [ "$(q "select public.zella_payment_stop('$Z') ->> 'reason'")|$(w $Z kind)" = "renewal_unpaid|resume" ] && ok "an unpaid renewal is stopped, and the checkout is open to resume" || bad "Z stop $(q "select public.zella_payment_stop('$Z')")"
   CZ=$(start $Z nova monthly key-renewZ-01 "$H" checkout_id); OZ=$(q "select id from public.billing_outbox where local_id = '$CZ'")
   q "update public.billing_outbox set stripe_id = 'pi_renewZ', response = '{\"id\":\"pi_renewZ\",\"livemode\":false}'::jsonb, status = 'sent' where id = '$OZ';
      select public.zella_stripe_after_renewal_payment(b) from public.billing_outbox b where b.id = '$OZ'" > /dev/null
   EZ=$(ev evt_rz | head -1)
   [ "$(pay "$EZ" pi_renewZ 49900 cus_renew7 "$CZ")" = applied ] && [ "$(q "select public.zella_payment_stop('$Z') ->> 'stopped'")" = false ] && ok "paying the renewal ends the renewal stop at once" || bad "Z after pay $(q "select public.zella_payment_stop('$Z')")"
+  if zown_now; then finish; exit; fi   # production now: only what the files do is checked
   [ "$(ferr "$RB")" = ROLLBACK_IN_USE ] && ok "rollback refused while the renewal stop is applied" || bad "rollback with the stop applied"
   "${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_renewal_rollback.sql" > /dev/null 2>&1 || bad "renewal stop rollback: $("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_renewal_rollback.sql" 2>&1 | grep -m1 ERROR)"
 fi
@@ -670,4 +678,6 @@ end', 'return ''applied''; -- changed
 end'); end \$\$" > /dev/null
 [ "$(ferr "$RB")" = ROLLBACK_DRIFT ] && ok "rollback refuses a changed handler" || bad "rollback drift not refused"
 [ "$(ferr "$F")" = VERSION_MISMATCH ] && ok "apply refuses a changed handler" || bad "apply drift not refused"
-finish
+rc=0; finish || rc=1
+zown_again || rc=1
+exit $rc

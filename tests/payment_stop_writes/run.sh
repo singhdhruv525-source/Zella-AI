@@ -21,6 +21,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paywrites_$$}
 # once let a run rebuild another's database). Only the very database this run made (its OID) is dropped on exit, as in
 # tests/security/run.sh (MADE, dropmade)
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" zella_payment_stop_writes   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 PSQLD=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtA -d postgres)
 dboid() { "${PSQLD[@]}" -c "select oid from pg_database where datname = '$1'"; }
@@ -42,14 +43,11 @@ F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_paymen
 # the guarded tables: 89 when the file was written, and 14 of the 45 tables made since that hold business data (deploy
 # queue repair, 15 Dec 2026: the file decides each of them; production now is this suite's base)
 NG=103
-# the pending files before this one in the deploy order (tests/lib/pending_until.sh), as the deploy meets them; after
-# the fixtures, which make a business in an industry the launch gate (one of them) keeps closed
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_payment_stop_writes || { bad "the pending files before zella_payment_stop_writes"; finish; exit 1; }
 ROW727="zella_sms_stop_line_days:false:written by the server, or a record of another write"
 if [ "${PSW_STATE:-}" = 727 ]; then   # applied after live switches (main's live switches doesn't take #727's version yet)
-  for f in zella_message_caller_match zella_callback_customer; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
+  for f in zella_message_caller_match zella_callback_customer; do [[ "$IN_BUILD" == *" $f "* ]] && continue; "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
   q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
-  for f in zella_contact_key zella_sms_stop_line; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
+  for f in zella_contact_key zella_sms_stop_line; do [[ "$IN_BUILD" == *" $f "* ]] && continue; "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
   [ "$(q "select string_agg(table_name || ':' || guarded || ':' || why, ',') from public.payment_stop_tables")" = "$ROW727" ] \
     && ok "state 727: #727's list with its one row, before this file" || { bad "state 727 base"; finish; exit 1; }
 fi
@@ -59,6 +57,7 @@ fi
 # lists them nothing changes. The file must decide each of those tables and apply
 if [ "${PSW_STATE:-}" = 8dec ]; then
   for f in zella_rollback_approvals zella_shared_number_stop zella_auto_reload_cap_max zella_calls_at_same_time zella_checkout_never_sent zella_merge_ledger; do
+    [[ "$IN_BUILD" == *" $f "* ]] && continue   # applied since: the build holds it
     "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 8dec: $f"; finish; exit 1; }
   done
   [ "$(q "select count(*) from unnest(array['inbound_sms_routes','auto_reload_cap_overrides','concurrent_call_limit_reasons','billing_checkout_holds','zella_customer_merges']) t where to_regclass('public.' || t) is not null")" = 5 ] \
@@ -116,6 +115,7 @@ CU=ca000000-0000-0000-0000-0000000002a1; BT=ca000000-0000-0000-0000-0000000002a2
 q "insert into public.customers (id, business_id, first_name, phone) values ('$CU', '$A', 'Pat', '+15125550301');
    insert into public.blocked_times (id, business_id, title, start_time, end_time) values ('$BT', '$A', 'Lunch', now() + interval '1 day', now() + interval '1 day 1 hour')" > /dev/null || bad "seed"
 
+if ! zown_now; then
 [ "$(app "$MA" "update public.customers set notes = 'before' where id = '$CU'")" = "" ] && ok "before: a stopped business's member changes a customer freely" || bad "before"
 # the list as it is before this file: production has #727's (sql/zella_sms_stop_line.sql, applied 7 Dec 2026) with its
 # own row, so the rollback must leave exactly those rows (as PSW_STATE=727 checks); without it, the list must go
@@ -124,13 +124,27 @@ LIST0=$(q "select case when to_regclass('public.payment_stop_tables') is null th
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = $NG ] && ok "applies: $NG guarded tables" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(q "select md5(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure))")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = $NG ] && [ "$(q "select md5(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure))")" = "$M1" ] && ok "applies again (one trigger each)" || bad "twice"
+else NG=$(trg); fi
+if zown_now; then
+  # production now: 18 tables were made since the list was. None can be written directly by a member (checked here), and
+  # no function lets a member write one that a pause should refuse: paying a renewal and asking for help stay open
+  # (D-132, D-218), the rest are the server's. The list itself is out of date all the same: this file's apply would
+  # refuse them undecided. A table beyond these, or one a member can write, fails
+  UNDECIDED="ai_text_replies,audit_logs_pre_partition,automation_runs_pre_partition,backup_20261104_records,backup_20261104_types,billing_checkout_plan_addons,business_ai_texting,notifications_pre_partition,payment_stop_notices,renewal_change_invoices,renewal_checkouts,renewal_link_notices,renewal_upgrade_quotes,signup_applications,signup_checkouts,signup_provision_jobs,support_chat_messages,support_chats"
+  U_NOW=$(q "select coalesce(string_agg(coalesce(x.t, l.table_name), ',' order by coalesce(x.t, l.table_name) collate \"C\"), '') from (select c.relname::text t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') and not c.relispartition and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'business_id' and not a.attisdropped) union select 'businesses') x full join public.payment_stop_tables l on l.table_name = x.t where x.t is null or l.table_name is null")
+  U_WRITE=$(q "select coalesce(string_agg(t, ','), 'none') from unnest(string_to_array('$U_NOW', ',')) t where has_table_privilege('authenticated', 'public.' || t, 'insert, update, delete') or has_any_column_privilege('authenticated', 'public.' || t, 'insert, update')")
+  [ "$U_NOW" = "$UNDECIDED" ] && [ "$U_WRITE" = none ] && ok "production now: only the 18 tables known to be missing from the list are, and no member can write one directly" || bad "list now: $U_NOW; writable: $U_WRITE"
+else
 [ "$(q "select count(*) from (select c.relname::text t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') and not c.relispartition and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'business_id' and not a.attisdropped) union select 'businesses') x full join public.payment_stop_tables l on l.table_name = x.t where x.t is null or l.table_name is null")" = 0 ] \
   && ok "every table with a business's rows is listed exactly once (178)" || bad "list"
+fi
 [ "$(q "select count(*) from public.payment_stop_tables l where l.guarded <> exists (select 1 from pg_trigger t where t.tgrelid = ('public.' || l.table_name)::regclass and t.tgname = 'zella_payment_stop_guard' and t.tgenabled = 'O' and (t.tgtype & 31) = 31)")" = 0 ] \
   && ok "each guarded table has the trigger (before, each row, insert, update and delete); no other table has it" || bad "triggers"
+if ! zown_now; then
 "${P[@]}" -c "alter table public.calls add column zz int" > /dev/null; q "create table public.zz_new (id int, business_id uuid)" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*zz_new* ]] && ok "a new table with business_id that isn't decided stops the file" || bad "new table"
 q "drop table public.zz_new; alter table public.calls drop column zz" > /dev/null
+fi
 
 # switch off: a dry run only (D-125)
 switch false
@@ -155,7 +169,7 @@ R=$(app "$MB" "insert into public.customers (business_id, first_name, phone) val
 # member of both businesses can't move B's blocked time into stopped A; a member of B only gets row security's refusal
 MAB=ca000000-0000-0000-0000-0000000002b1; BTB=ca000000-0000-0000-0000-0000000002b2
 q "insert into auth.users (id, email, invited_at) values ('$MAB', 'ab@aiphone.test', now());
-   insert into public.business_members (business_id, user_id, role, status) values ('$A', '$MAB', 'owner', 'active'), ('$B', '$MAB', 'owner', 'active');
+   insert into public.business_members (business_id, user_id, role, status) values ('$A', '$MAB', 'admin', 'active'), ('$B', '$MAB', 'admin', 'active');   -- admins: a business has one active owner (sql/zella_one_active_owner.sql)
    insert into public.blocked_times (id, business_id, title, start_time, end_time) values ('$BTB', '$B', 'B lunch', now() + interval '1 day', now() + interval '1 day 1 hour')" > /dev/null || bad "move seed"
 R=$(app "$MAB" "update public.blocked_times set business_id = '$A' where id = '$BTB'")
 [ "$R" = PAYMENT_REQUIRED ] && [ "$(q "select business_id from public.blocked_times where id = '$BTB'")" = "$B" ] \
@@ -302,6 +316,7 @@ wait $HOLD
   && ok "a guarded write in flight holds the switch lock: a switch change waits for it to commit" || bad "no shared switch lock: $R"
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 
+if zown_now; then finish; exit; fi   # production now: only what the file does is checked
 # rollback
 # CodeAnt on #676 (P1): never while the stop is switched on (the guard gone, the switch still on), nor while a request
 # to turn it on waits; under the switch's own lock
@@ -340,4 +355,6 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop_g
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed guard" || bad "drift apply"
 switch false   # the drift check comes after the switch check
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(trg)" = $NG ] && ok "rollback refuses a changed guard, changing nothing" || bad "drift rb"
-finish
+rc=0; finish || rc=1
+zown_again || rc=1
+exit $rc

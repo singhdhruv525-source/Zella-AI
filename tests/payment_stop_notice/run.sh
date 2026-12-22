@@ -22,13 +22,14 @@ DB=${DB:-zr13_paynotice_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr13_paynotice
 # refuses any other build of a claimed name), and only what this run made is dropped, by its OID, in the library's
 # rename-then-drop step; a lost claim session, a failed drop or a failed fingerprint fails the run (CodeAnt on #679:
 # no harness keeps its own drop)
+. "$REPO/tests/lib/own_state.sh" zella_payment_stop_notice   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
 zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds it; its OIDs are recorded at once
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop zella_payment_stop_automations
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_notice.sql"; RB="$REPO/sql/rollback/zella_payment_stop_notice_rollback.sql"
 # BEFORE=1 (rebuild on production's state, 20 Dec 2026): run the same checks with a file that changes nothing, to show
 # they fail without sql/zella_payment_stop_notice.sql (tests that fail first)
@@ -64,6 +65,7 @@ q "insert into auth.users (id, email, invited_at) values ('$OWN', 'own@aiphone.t
      ('$B', 'active', null), ('$C', 'paused_nonpayment', now() - interval '6 days')" > /dev/null || { bad fixtures; finish; exit 1; }
 switch false
 
+if ! zown_now; then
 [ "$(fn)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_notices') is null")" = t ] && ok "before: nothing tells the business its service stopped" || bad "before"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fn)" = 0 ] \
   && ok "refuses repeatable read, changing nothing" || bad "isolation"
@@ -75,6 +77,7 @@ M1=$(md)
 q "update cron.job set active = true where jobname = 'zella_payment_stop_notify'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [[ "$(job)" == true\|* ]] && ok "a re-run keeps the owner's choice for the job" || bad "rerun job $(job)"
 q "update cron.job set active = false where jobname = 'zella_payment_stop_notify'" > /dev/null
+fi
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_payment_stop_notify_due(50)" 2>&1)" == *"permission denied"* ]] \
   && [[ "$("${P[@]}" -c "set role anon" -c "select public.zella_payment_stop_notify_due(50)" 2>&1)" == *"permission denied"* ]] \
   && [[ "$("${P[@]}" -c "set role authenticated" -c "select count(*) from public.payment_stop_notices" 2>&1)" == *"permission denied"* ]] \
@@ -145,6 +148,7 @@ lk_end commit; RRC=0; wait "$RPID" || RRC=$?
   || bad "race: held $RH, waited $RW, exit $RRC, runs $(tail -1 "$R1OUT")/$(tail -1 "$LK_DIR/race2.out"), notices $(notices "$R"), notifications $(notes "$R")"
 lk_kill "$LK_R1" "$LK_R2"
 
+if zown_now; then finish; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"; fi   # production now: only what the file does is checked
 # rollback
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fn)" = 1 ] && ok "rollback refuses repeatable read" || bad "rb iso"
 # CodeAnt on #676, the same rule for every part: never rolled back while the stop is switched on (the switch would
@@ -209,4 +213,5 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.$FN'::regprocedure),
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fn)" = 1 ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
 finish; ZCLAIM_STATUS=$?
+zown_again || ZCLAIM_STATUS=1
 exit "$ZCLAIM_STATUS"

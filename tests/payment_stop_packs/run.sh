@@ -20,6 +20,7 @@ DB=${DB:-zpb_stop_packs_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_stop_packs
 # refuses any other build of a claimed name), and only what this run made is dropped, by its OID, in the library's
 # rename-then-drop step; a lost claim session, a failed drop or a failed fingerprint fails the run (CodeAnt on #679:
 # no harness keeps its own drop)
+. "$REPO/tests/lib/own_state.sh" zella_payment_stop_packs   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
@@ -27,7 +28,7 @@ zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds 
 # production is enough: zella_payment_stop and zella_payment_stop_note (R12a) and the purchase and reload functions are applied
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 PF="$REPO/sql/zella_payment_stop_packs.sql"; PRB="$REPO/sql/rollback/zella_payment_stop_packs_rollback.sql"
 if [ "${BEFORE:-0}" = 1 ]; then PF=$(mktemp); printf 'begin;\ncommit;\n' > "$PF"; fi
 # Lock proofs (AI-12; CodeAnt on #679): a session with a run-unique application name holds its locks in an open
@@ -82,6 +83,7 @@ pfp() { q "select md5(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,
 q "update public.subscriptions set status = 'past_due', past_due_since = now() - interval '5 minutes' where business_id = '$BP'" > /dev/null
 switch true
 [ "$(stop "$BP" reason)/$(stop "$BP" enforced)" = "past_due/true" ] && ok "packs: the business is paused (past_due, enforced)" || bad "packs setup $(stop "$BP" reason)"
+if ! zown_now; then
 # before: the purchase is refused only as NO_ACTIVE_PLAN (status not 'active'), never asking the stop, so nothing is
 # counted against it; with the renewal stop (renewal_unpaid keeps the subscription 'active') that was the gap (D-210)
 W0=$(cnt "$BP" stopped writes); A0=$(cnt "$BP" stopped automations)
@@ -120,6 +122,7 @@ PFM=$(pfp); OUT=$("${P[@]}" -f "$PF" 2>&1)
   && ok "packs: re-run with an archived original gone: refused (VERSION_MISMATCH), changing nothing" || bad "packs missing archive accepted: $(grep -m1 ERROR <<< "$OUT")"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_packs' where migration = 'zpp_hidden'" > /dev/null
 [ "$(pfp)" = "$PFP1" ] || bad "packs archive not put back: $(pfp)"
+fi
 W0=$(cnt "$BP" stopped writes); A0=$(cnt "$BP" stopped automations)
 [ "$(buy "$BP" packs-key-0001)/$(packs "$BP")" = "PAYMENT_REQUIRED/0/0" ] && ok "paused (past_due): the pack purchase is refused PAYMENT_REQUIRED, asking the one check, nothing recorded or queued for Stripe (D-210)" || bad "buy paused $(buy "$BP" packs-key-0001) $(packs "$BP")"
 # a refusal raises, so its own count rolls back with it
@@ -161,6 +164,7 @@ expired_request_rollback() {
   lk_end commit; wait "$pid" || rc=$?
   q "update public.live_switch_requests set status = 'expired' where reason = 'expiring request $2'" > /dev/null
   RQ="$h/$w/$rc"; }
+if zown_now; then finish; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"; fi   # production now: only what the file does is checked
 # rollback
 [[ "$("${P[@]}" -f "$PRB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(pfp)" = "$PFP1" ] && ok "packs rollback refuses while the stop is switched on, changing nothing" || bad "packs rollback on"
 switch false
@@ -209,4 +213,5 @@ q "alter table public.zpl2_hidden_archive rename to zella_function_archive" > /d
 [ "$PAMRC" = 0 ] && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback with no archive table and nothing of its own installed: succeeds, changing nothing" || bad "packs no archive, rolled back: $PAMRC $(grep -m1 ERROR <<< "$PAM")"
 # the database and template go in the name claim's cleanup, by OID
 finish; ZCLAIM_STATUS=$?
+zown_again || ZCLAIM_STATUS=1
 exit "$ZCLAIM_STATUS"
