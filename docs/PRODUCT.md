@@ -558,6 +558,12 @@ signing out a member's devices, and the app versions in use with a lowest allowe
 The app never shows a compliance claim, "Zella AI", AI medical or insurance decisions, card details beyond brand and last 4,
 or internal system names (REQ-MOB-13). Release to the stores needs the owner's approval (REQ-MOB-14).
 
+**Setting up after approval (built 22 Dec 2026, not applied; D-351).** Once a signup is approved and paid, the business
+is set up through the same steps as Create Business: its details, owner, phone choice and Ava's answers are saved by
+Create Business's own saves. The signup page shows a Setting up card with each step in words ("Waiting for number buying
+to be turned on", "Done by the business in Finish setting up") and Try again on a step that stopped. Nothing is bought,
+connected or sent while the live switches are off.
+
 ### 8.10.1 Signups under Businesses (D-348; built 21 Dec 2026, not applied or deployed)
 
 | Feature | What it does | Status |

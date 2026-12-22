@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Self sign-up step 6, the setting up after approval (sql/zella_signup_provision.sql; ARCHITECTURE §10.21.6, D-351), on
+# an ISOLATED copy of production's schema (tests/lib/build_live.sh plus every pending file before this one, in deploy
+# order), never production (QA-1). Made up people and businesses only (SEC-4); no provider is reached: every switch stays
+# off unless a check turns one on, and no worker runs.
+# Checks:
+#   * the same result: one business made through Create Business's saves and one through sign-up, approval and this
+#     runner, with the same answers, end with the same rows in every business table (ids, times and where it came from
+#     aside); written first, before the runner existed (BEFORE=1 runs it without the file)
+#   * apply, again, the rollback exact (and twice), apply again; drift refused
+#   * nothing moves before the payment; the draft step runs once; running again changes nothing
+#   * each switch off: number and receptionist wait in words, nothing is bought or asked for
+#   * a failing save: tried again after 1 and 5 minutes, failed on the third try with one urgent alert; Try again
+#     (businesses.manage only, audited) puts it back
+#   * two workers at once: one runs a job, the other skips it
+#   * the admin read: businesses.view only, words not codes
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${DB:-zsprov_run_$$}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zsprov_live_tpl}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
+pick() { local o; o=$(cat); if grep -q 'ERROR:' <<< "$o"; then grep -m1 'ERROR:' <<< "$o" | sed -E 's/^.*ERROR: +([A-Z_]+)([: ].*)?$/\1/; s/^.*ERROR: +(.*)$/\1/'; else grep -v '^$' <<< "$o" | tail -1; fi; }
+claims() { echo "json_build_object('sub', '$1', 'role', 'authenticated', 'aal', '${2:-aal1}')::text"; }
+as() { "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "select set_config('request.jwt.claims', $(claims "$1" "${3:-aal1}"), true)" \
+  -c "set local role authenticated" -c "$2" -c "commit" 2>&1 | pick; }
+srv() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1 | pick; }
+for f in $(cd "$REPO" && node scripts/deploy_order.mjs 2>/dev/null | grep -v ' skip:' | sed -n '/^zella_signup_provision$/q;p'); do
+  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL prerequisite $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
+done
+F="$REPO/sql/zella_signup_provision.sql"; RB="$REPO/sql/rollback/zella_signup_provision_rollback.sql"
+SNAP="select md5(string_agg(x, E'\n' order by x)) from (
+ select 'f ' || p.oid::regprocedure || ' ' || md5(pg_get_functiondef(p.oid)) x from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind in ('f', 'p')
+ union all select 'c ' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '') from information_schema.columns where table_schema = 'public'
+ union all select 'i ' || indexname || ' ' || indexdef from pg_indexes where schemaname = 'public'
+ union all select 'r ' || grantee || ' ' || specific_name || ' ' || privilege_type from information_schema.routine_privileges where routine_schema = 'public'
+ union all select 'j ' || jobname || ' ' || schedule from cron.job
+ union all select 'a ' || migration || ' ' || signature from public.zella_function_archive) t"
+
+if [ -z "${BEFORE:-}" ]; then
+  BEFORE_SNAP=$(q "$SNAP")
+  "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "passed $passes, failed $fails"; exit 1; }
+  "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "second apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+  [ "$(q "select count(*) from cron.job where jobname = 'zella_signup_provision_sweep' and schedule = '* * * * *'")" = "1" ] && ok "the runner looks every minute" || bad "cron"
+  "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+  [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "the rollback is exact (functions, columns, indexes, grants, cron, archive)" || bad "rollback not exact"
+  "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back twice" || bad "second rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+  "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "re-apply"
+  q "create or replace function public.zella_signup_provision_words(p_key text, p_state text, p_reason text) returns text language sql immutable as \$\$ select 'x' \$\$" > /dev/null
+  r=$("${P[@]}" -f "$F" 2>&1 | pick); [ "$r" = "VERSION_MISMATCH" ] && ok "drift: apply refused" || bad "drift apply: $r"
+  r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_DRIFT" ] && ok "drift: rollback refused" || bad "drift rollback: $r"
+  q "drop function public.zella_signup_provision_words(text, text, text); delete from public.zella_function_archive where migration = 'zella_signup_provision'" > /dev/null
+  "${P[@]}" -f "$RB" > /dev/null 2>&1; "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies after the drift is removed" || bad "apply after drift: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+fi
+
+# --- fixtures: an approver, two applicants, plumbing open to sign-up
+U=6e000000-0000-0000-0000-0000000000; OWNER=${U}0a; PARTNER=${U}0b; SUPPORT=${U}0c; A1=${U}a1; A2=${U}a2
+IND=$(q "select id from public.industries where slug = 'plumbing'")
+VOICE=$(q "select c ->> 'id' from jsonb_array_elements(public.zella_voice_choices()) c where coalesce(c ->> 'language', 'en') like 'en%' order by 1 limit 1")
+q "update public.industries set is_active = true, launch_state = 'launched', regulated = false where id = '$IND';
+   insert into auth.users (id, email, raw_user_meta_data, invited_at) values ('$OWNER', 'owner@prov.test', '{}', now()), ('$PARTNER', 'partner@prov.test', '{}', now()),
+     ('$SUPPORT', 'support@prov.test', '{}', now()),
+     ('$A1', 'alex@provpipe.test', '{\"full_name\": \"Alex Rivera\"}', now()), ('$A2', 'sam@provtwo.test', '{\"full_name\": \"Sam Lee\"}', now());
+   insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$PARTNER', 'zella_owner'), ('$SUPPORT', 'support_admin') on conflict do nothing;
+   insert into public.platform_role_permissions (role, permission) values ('support_admin', 'businesses.view') on conflict do nothing;
+   update public.platform_settings set value = 'true'::jsonb where key in ('self_signup_live', 'payments_live');
+   update public.platform_settings set value = 'false'::jsonb where key in ('email_live', 'number_orders_enabled', 'dedicated_receptionist_live')" > /dev/null || { echo "FAIL fixtures"; exit 1; }
+# one applicant through sign-up's own functions (consent is set directly: it is not part of the business's records)
+signup() {   # $1 user, $2 business name, $3 key
+  as "$1" "select public.zella_signup_start()" > /dev/null
+  q "update public.signup_applications set status = 'consented' where user_id = '$1'" > /dev/null
+  as "$1" "select public.zella_signup_business_save(jsonb_build_object('name', '$2', 'industry_id', '$IND', 'phone', '+15125550100',
+    'website', 'https://$3.test', 'address_line_1', '100 Main St', 'city', 'Austin', 'state', 'TX', 'postal_code', '78701', 'timezone', 'America/Chicago'), '$3'::uuid) ->> 'status'" > /dev/null
+  for s in "services|{\"items\": [{\"name\": \"Drain cleaning\", \"price\": \"From \$149\"}, {\"name\": \"Water heater repair\", \"price\": \"From \$299\"}]}" \
+           "hours|{\"items\": [{\"days\": \"Monday to Friday\", \"hours\": \"8:00 AM to 6:00 PM\"}]}" \
+           "service_area|{\"items\": [{\"place\": \"Austin\"}, {\"place\": \"Round Rock\"}], \"note\": \"25 miles around\"}" \
+           "questions|{\"items\": [{\"q\": \"Do you work weekends?\", \"a\": \"Saturdays, 9 to 1\"}]}" \
+           "emergencies|{\"items\": [{\"kind\": \"Burst pipe\"}], \"then\": \"Puts the caller through to the person on call\"}" \
+           "transfers|{\"items\": [{\"name\": \"Jordan, on call\", \"when\": \"Emergencies\"}]}" \
+           "never_say|{\"items\": [{\"rule\": \"Never promise a same day visit\"}]}" \
+           "top_questions|{\"items\": [{\"question\": \"Do you fix water heaters?\", \"answer\": \"Yes, same day when we can\"}]}"; do
+    as "$1" "select public.zella_signup_teach_save('${s%%|*}', '${s#*|}'::jsonb, true) ->> 'status'" > /dev/null
+  done
+  as "$1" "select public.zella_signup_voice_save('$VOICE', array['en'], 'Ava', 'Thanks for calling $2, this is Ava.') ->> 'status'" > /dev/null
+  as "$1" "select public.zella_signup_plan_choose('nova', 'monthly', array[]::text[]) ->> 'status'" > /dev/null
+  q "update public.signup_applications set phone_choice = 'keep', forward_number_e164 = '+15125550123',
+       draft = jsonb_set(draft, '{checklist}', coalesce(draft -> 'checklist', '{}'::jsonb) || '{\"phone\": {\"forward_when\": \"always\"}}'::jsonb),
+       status = 'approved', decision = 'approved', decided_by = '$OWNER', decided_at = now() where user_id = '$1'" > /dev/null
+  q "select id from public.signup_applications where user_id = '$1'"
+}
+APP1=$(signup "$A1" "Rivera Pipe Pros" "6e000000-0000-0000-0000-00000000b001")
+B1=$(q "select business_id from public.signup_applications where id = '$APP1'")
+[ -n "$B1" ] && ok "sign-up made its draft business" || bad "sign-up fixtures"
+JOB1=$(srv "select public.zella_signup_provision_start(a, null, '$OWNER') from public.signup_applications a where a.id = '$APP1'")
+
+# --- the same result as Create Business (written first)
+# the business tables a setup writes, compared as rows with their ids, times, foreign ids and origin set aside
+NORM="create or replace function pg_temp.norm(j jsonb) returns jsonb language sql immutable as \$\$
+     select coalesce(jsonb_object_agg(k, case when jsonb_typeof(v) = 'object' then pg_temp.norm(v) else v end), '{}'::jsonb) from jsonb_each(j) e(k, v)
+      where k not in ('id', 'business_id', 'created_at', 'updated_at', 'creation_key', 'origin', 'invited_by', 'saved_steps', 'saved_steps_from', 'expires_at', 'token_hash', 'inbound_email_token')
+        and not (jsonb_typeof(v) = 'string' and (v #>> '{}' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-' or v #>> '{}' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:'))
+   \$\$"
+SHOT="create or replace function pg_temp.shot(p uuid) returns table (t text, rows text) language plpgsql as \$\$
+declare r record; v text;
+begin
+  for r in select c.table_name from information_schema.columns c join information_schema.tables x on x.table_schema = c.table_schema and x.table_name = c.table_name
+            where c.table_schema = 'public' and c.column_name = 'business_id' and x.table_type = 'BASE TABLE'
+              and c.table_name !~ '^(signup_|audit_logs|platform_alerts|zella_|billing_|rate_limits)' order by 1 loop
+    execute format('select string_agg(pg_temp.norm(to_jsonb(z))::text, E''\n'' order by pg_temp.norm(to_jsonb(z))::text) from public.%I z where z.business_id = \$1', r.table_name) into v using p;
+    if v is not null then t := r.table_name; rows := v; return next; end if;
+  end loop;
+  select pg_temp.norm(to_jsonb(b))::text into v from public.businesses b where b.id = p; t := 'businesses'; rows := v; return next;
+end \$\$"
+r=$(srv "select public.zella_signup_setup_inputs('$APP1') ? 'receptionist'")
+if [ "$r" = "t" ]; then
+  # Create Business: the same answers through the wizard's saves, as the admin, the business made by its own save
+  KEY=6e000000-0000-0000-0000-00000000c001
+  BA=$(srv "select public.zella_setup_save_business('$OWNER', null, public.zella_signup_setup_inputs('$APP1') -> 'business', '$KEY', '{}') ->> 'businessId'")
+  for s in owner integrations receptionist operations; do
+    r=$(srv "select public.zella_setup_save_$s('$OWNER', '$BA', public.zella_signup_setup_inputs('$APP1') -> '$s', '{}') ->> 'businessId'")
+    [ "$r" = "$BA" ] || bad "Create Business $s: $r"
+  done
+  "${P[@]}" -c "$NORM" -c "$SHOT" -c "drop table if exists public.zz_shot_a" -c "create table public.zz_shot_a as select * from pg_temp.shot('$BA')" > /dev/null
+  # the owner's invitation moves to the sign-up's business (one open owner invitation per email, INVITE_ELSEWHERE)
+  q "update public.business_invitations set status = 'revoked' where business_id = '$BA'" > /dev/null
+  q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'payment' then x || '{\"state\": \"done\"}' else x end order by o)
+       from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB1'" > /dev/null
+  srv "select public.zella_signup_provision_tick('$JOB1')" > /dev/null
+  r=$(q "select x ->> 'state' from public.signup_provision_jobs, jsonb_array_elements(steps) x where id = '$JOB1' and x ->> 'key' = 'draft'")
+  [ "$r" = "done" ] && ok "the draft step ran" || bad "draft step: $r $(q "select x from public.signup_provision_jobs, jsonb_array_elements(steps) x where id = '$JOB1' and x ->> 'key' = 'draft'")"
+  "${P[@]}" -c "$NORM" -c "$SHOT" -c "drop table if exists public.zz_shot_b" -c "create table public.zz_shot_b as select * from pg_temp.shot('$B1')" > /dev/null
+  q "select key, a.value, b.value from jsonb_each((select rows::jsonb from public.zz_shot_a where t = 'businesses')) a
+       full join jsonb_each((select rows::jsonb from public.zz_shot_b where t = 'businesses')) b using (key) where a.value is distinct from b.value" | cut -c1-400
+  DIFF=$(q "select string_agg(coalesce(a.t, b.t), ', ' order by coalesce(a.t, b.t)) from public.zz_shot_a a full join public.zz_shot_b b on a.t = b.t where a.rows is distinct from b.rows")
+  [ -z "$DIFF" ] && ok "the same result: every business table matches Create Business" || {
+    bad "the same result: these tables differ: $DIFF"
+    for t in $(tr -d ' ' <<< "$DIFF" | tr ',' ' '); do
+      echo "  -- $t, Create Business:"; q "select rows from public.zz_shot_a where t = '$t'" | head -5 | cut -c1-600
+      echo "  -- $t, sign-up:"; q "select rows from public.zz_shot_b where t = '$t'" | head -5 | cut -c1-600
+    done; }
+  q "drop table if exists public.zz_shot_a; drop table if exists public.zz_shot_b" > /dev/null
+else
+  bad "the same result: the sign-up's answers can't become Create Business's inputs yet ($r)"
+fi
+[ -n "${BEFORE:-}" ] && { echo "passed $passes, failed $fails"; [ "$fails" = 0 ]; exit; }
+
+step() { q "select x ->> '$3' from public.signup_provision_jobs, jsonb_array_elements(steps) x where id = '$1' and x ->> 'key' = '$2'"; }
+# --- running again changes nothing (idempotent)
+q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'draft' then x || '{\"state\": \"waiting\"}' else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB1'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB1')" > /dev/null
+r=$(q "select count(*) from public.business_invitations where business_id = '$B1' and role = 'owner'")
+[ "$r" = "1" ] && ok "running the draft step again makes no second owner invitation" || bad "invitations: $r"
+[ "$(q "select count(*) from public.ai_agents where business_id = '$B1' and agent_type = 'receptionist'")" = "1" ] && ok "and no second receptionist" || bad "agents"
+
+# --- every switch off: the later steps wait in words, nothing is asked of a provider
+[ "$(step "$JOB1" number reason)" = "switch:number_orders_enabled" ] && ok "number waits for number buying to be turned on" || bad "number: $(step "$JOB1" number reason)"
+[ "$(step "$JOB1" receptionist reason)" = "switch:dedicated_receptionist_live" ] && ok "receptionist waits for receptionists to be turned on" || bad "receptionist: $(step "$JOB1" receptionist reason)"
+[ "$(q "select count(*) from public.number_orders where business_id = '$B1'")" = "0" ] && ok "no number order is placed" || bad "number orders"
+[ "$(q "select count(*) from public.business_assistants where business_id = '$B1'")" = "0" ] && ok "no receptionist is asked for" || bad "assistants"
+[ "$(step "$JOB1" texting state)" = "later" ] && ok "texting registration is a Finish setting up card" || bad "texting"
+[ "$(step "$JOB1" welcome_email reason)" = "email_off" ] && ok "the welcome email is recorded, sent once emails are on" || bad "welcome"
+[ "$(step "$JOB1" go_live_checks reason)" = "needs_earlier_steps" ] && ok "go live checks wait for the steps above" || bad "go live: $(step "$JOB1" go_live_checks reason)"
+[ "$(q "select coalesce(is_active, false) from public.businesses where id = '$B1'")" = "f" ] && ok "the business is not active (BIZ-9)" || bad "active"
+q "update public.platform_settings set value = 'true'::jsonb where key = 'number_orders_enabled'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB1')" > /dev/null
+[ "$(step "$JOB1" number reason)" = "number_pick" ] && ok "number buying on: a person picks and approves the number" || bad "number on: $(step "$JOB1" number reason)"
+[ "$(q "select count(*) from public.number_orders where business_id = '$B1'")" = "0" ] && ok "still nothing bought by the runner" || bad "orders on"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'number_orders_enabled'" > /dev/null
+
+# --- nothing moves before the payment
+APP2=$(signup "$A2" "Lee Drains" "6e000000-0000-0000-0000-00000000b002")
+JOB2=$(srv "select public.zella_signup_provision_start(a, null, '$OWNER') from public.signup_applications a where a.id = '$APP2'")
+srv "select public.zella_signup_provision_tick('$JOB2')" > /dev/null
+[ "$(step "$JOB2" draft state)" = "waiting" ] && [ "$(step "$JOB2" draft attempts)" = "" ] && ok "nothing moves before the payment" || bad "before payment: $(step "$JOB2" draft state)"
+
+# --- a failing save: 1 and 5 minutes, failed on the third try with one alert, Try again
+q "update public.signup_provision_jobs set approved_by = '$SUPPORT', steps = (select jsonb_agg(case when x ->> 'key' = 'payment' then x || '{\"state\": \"done\"}' else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB2'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB2')" > /dev/null
+[ "$(step "$JOB2" draft attempts)" = "1" ] && [ "$(step "$JOB2" draft reason)" = "retrying" ] && ok "a failing save waits and is tried again" || bad "first failure: $(step "$JOB2" draft state) $(step "$JOB2" draft attempts)"
+r=$(q "select round(extract(epoch from ((x ->> 'next_at')::timestamptz - now())) / 60) from public.signup_provision_jobs, jsonb_array_elements(steps) x where id = '$JOB2' and x ->> 'key' = 'draft'")
+[ "$r" = "1" ] && ok "after 1 minute" || bad "first wait: $r"
+srv "select public.zella_signup_provision_tick('$JOB2')" > /dev/null
+[ "$(step "$JOB2" draft attempts)" = "1" ] && ok "not before its time" || bad "early retry"
+q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'draft' then x || jsonb_build_object('next_at', now() - interval '1 second') else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB2'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB2')" > /dev/null
+r=$(q "select round(extract(epoch from ((x ->> 'next_at')::timestamptz - now())) / 60) from public.signup_provision_jobs, jsonb_array_elements(steps) x where id = '$JOB2' and x ->> 'key' = 'draft'")
+[ "$(step "$JOB2" draft attempts)" = "2" ] && [ "$r" = "5" ] && ok "then after 5 minutes" || bad "second wait: $r"
+q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'draft' then x || jsonb_build_object('next_at', now() - interval '1 second') else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB2'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB2')" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB2')" > /dev/null
+[ "$(step "$JOB2" draft state)" = "failed" ] && [ "$(q "select status from public.signup_provision_jobs where id = '$JOB2'")" = "failed" ] && ok "the third failure marks it failed" || bad "third: $(step "$JOB2" draft state)"
+[ "$(q "select count(*) || ':' || max(severity) || ':' || max(occurrences) from public.platform_alerts where kind = 'signup_provision_failed' and meta ->> 'job' = '$JOB2'")" = "1:urgent:1" ] \
+  && ok "one urgent alert for the owners, once" || bad "alert: $(q "select count(*), max(occurrences) from public.platform_alerts where kind = 'signup_provision_failed'")"
+r=$(as "$SUPPORT" "select public.zella_admin_signup_provision_retry('$APP2', 'draft')" aal2); [ "$r" = "NOT_ALLOWED" ] && ok "Try again needs businesses.manage" || bad "retry rights: $r"
+q "update public.signup_provision_jobs set approved_by = '$OWNER' where id = '$JOB2'" > /dev/null
+r=$(as "$PARTNER" "select public.zella_admin_signup_provision_retry('$APP2', 'draft') ->> 'status'" aal2); [ "$r" = "running" ] && ok "Try again puts it back" || bad "retry: $r"
+srv "select public.zella_signup_provision_sweep(10)" > /dev/null
+[ "$(step "$JOB2" draft state)" = "done" ] && ok "and the runner finishes it" || bad "retry done: $(step "$JOB2" draft state) $(step "$JOB2" draft error)"
+[ "$(q "select count(*) from public.audit_logs where action = 'signup.provision_retried' and user_id = '$PARTNER'")" = "1" ] && ok "Try again is audited" || bad "retry audit"
+r=$(as "$PARTNER" "select public.zella_admin_signup_provision_retry('$APP2', 'draft')" aal2); [ "$r" = "NOT_FAILED" ] && ok "a step that isn't failed can't be retried" || bad "retry twice: $r"
+
+# --- the admin read: businesses.view, words not codes
+r=$(as "$A1" "select public.zella_admin_signup_provision('$APP1')"); [ "$r" = "NOT_ALLOWED" ] && ok "an applicant can't read the setting up" || bad "applicant read: $r"
+r=$(as "$SUPPORT" "select (select string_agg(s ->> 'words', '|') from jsonb_array_elements(public.zella_admin_signup_provision('$APP1') -> 'steps') s)" aal2)
+[[ "$r" == *"Waiting for receptionists to be turned on"* && "$r" == *"Done by the business in Finish setting up"* && "$r" != *"switch:"* ]] && ok "the admin reads each step in words" || bad "words: $r"
+r=$(as "$SUPPORT" "select public.zella_admin_signup_provision('$APP1') ->> 'can_retry'" aal2); [ "$r" = "false" ] && ok "a read only admin sees no Try again" || bad "can_retry: $r"
+
+# --- two workers at once: one runs a job, the other skips it
+q "update public.signup_provision_jobs set next_run_at = now() - interval '1 minute', status = 'running' where id in ('$JOB1', '$JOB2')" > /dev/null
+( "${P[@]}" -c "begin" -c "select id from public.signup_provision_jobs where id = '$JOB1' for update" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 & )
+sleep 0.5
+r=$(srv "select public.zella_signup_provision_sweep(10) ->> 'ran'")
+[ "$r" = "1" ] && ok "a second worker skips the job the first is running" || bad "concurrency: $r"
+wait
+
+# --- rollback refused while a job uses this file's columns? (no: the columns are expand only and dropped with the data)
+echo "passed $passes, failed $fails"
+[ "$fails" = 0 ]

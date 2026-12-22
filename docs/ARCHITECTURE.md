@@ -2262,6 +2262,17 @@ Create Business already uses; only the joining is new.
   owner sees "Almost ready. We're connecting your number and Ava." with a simple progress list, and the Welcome screen
   ("Ava is live") only when every step is Done.
 
+**Built, not applied (22 Dec 2026, D-351; `sql/zella_signup_provision.sql`, tests `tests/signup_provision/run.sh`).** The
+runner is a database job (`zella_signup_provision_sweep`, every minute, `FOR UPDATE SKIP LOCKED`), not a call to the edge
+functions: step 2 runs Create Business's own saves in the database with the inputs owner-provision-business builds for the
+wizard (`zella_signup_setup_inputs`), and a test proves the result is the same rows as Create Business for the same answers
+(REQ-LC-03). The provider steps never call a provider: the number waits for `number_orders_enabled` and then for a person
+to pick and a second to approve it on Numbers (AP4, not the approval itself: D-351 asks the owner); the receptionist asks
+the existing sync (`zella_assistant_mark_wanted`) only while `dedicated_receptionist_live` is on; texting registration and
+automations are Finish setting up cards; go live waits for a person to run the checks (BIZ-9, REQ-LC-14). Retries after 1
+and 5 minutes, then failed with one urgent alert (`signup_provision_failed`); Try again on the signup page (businesses.manage,
+audited). The signup page's side panel shows a Setting up card (`web/src/admin/signups/SettingUp.jsx`).
+
 **The steps, in order.**
 
 | # | Step | Provider | What it does | Live switch | Exists today / to build |

@@ -340,6 +340,7 @@ Not found (no record anywhere).
 | [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change; layout amended the same day) | Every business that starts signing up shows under Businesses, Signups (a sub item of Businesses; one list with status tabs; a signup opens with the business page's look; a signup is in All businesses only once approved, with Came from); owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
+| [D-351](#d-351) | 22 Dec 2026 | Built, not applied; three choices for the owner to confirm | Setting up after approval runs Create Business's own saves with the signup's answers; the automatic approval's actor; free text hours; the number and the owner's seat wait for a person |
 
 ## Each decision
 
@@ -2658,6 +2659,26 @@ different total goes back to the owner to agree again); our whole days figure is
 or 5% away: not offered, an urgent alert). The seconds between the quote and the switch can still leave a few cents:
 up to $1 or 1% of the plan Zella Voice absorbs them (an open remainder marked paid outside Stripe, or a balance left owing
 credited back), so the owner pays exactly what was shown; more is an urgent alert. Changes D-330's credit.
+
+### D-351
+
+**Setting up a signup after approval (build step 6; the owner said "continue", 22 Dec 2026).** The runner
+(`sql/zella_signup_provision.sql`, ARCHITECTURE §10.21.6) turns the approved answers into the business through Create
+Business's own database saves (`zella_setup_save_business`, `_owner`, `_integrations`, `_receptionist`, `_operations`),
+with the inputs owner-provision-business builds for the setup wizard (REQ-LC-03): a test makes one business through
+Create Business and one through signup with the same answers and finds the same rows in every business table (ids, times,
+where it came from and the per-business email token aside). Defaults chosen here, each changeable by the owner:
+1. **Who the saves act for.** The person who approved; for an automatic approval, the Zella Voice owner who switched
+   `signup_auto_approve_live` on (the saves refuse to run with nobody named, `zella_setup_save_authorize`).
+2. **Hours.** The signup's hours card is words ("Monday to Friday", "8:00 AM to 6:00 PM"); no opening times are guessed
+   from them. Ava gets the words; the opening times stay empty until the business sets them on Hours and services. The go
+   live checks need them, so either the signup card becomes Create Business's day by day picker, or the team sets them.
+3. **Phone number.** Never bought by the runner (NN-3). With number buying off it waits in words; on, a person picks
+   the number and a second person approves it on Numbers (number orders stay two people, AP4), not the approval itself
+   as §10.21.6 first proposed (D-320). The owner decides whether the approval should count as the number's approval.
+4. **The owner's seat.** The owner save makes the owner's invitation, as Create Business does; the applicant already has
+   an account, so whether their seat is made at once or through the invitation's usual email is for the owner.
+5. Texting registration and automations are "Finish setting up" cards, not setting up steps.
 
 ## Needs a number or conflicts
 
