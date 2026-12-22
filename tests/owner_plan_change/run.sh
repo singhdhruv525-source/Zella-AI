@@ -216,7 +216,7 @@ zf_sent "$b8" price_CDC "{\"unit_amount\":$(opc_price core)}" > /dev/null
   && ok "its schedule request still queued: the change is cancelled and the request never goes to Stripe" || bad "cancel queued downgrade: $(as_user_e "$u8" aal2 "select 1")"
 d2=$(as_user "$u8" aal2 "select public.zella_owner_plan_change_start('$b8', 'core') ->> 'change_id'")
 zf_sent "$b8" price_CDC2 "{\"unit_amount\":$(opc_price core)}" > /dev/null
-zf_sent "$b8" sub_sched_CD2 > /dev/null   # Stripe made the schedule; its phases are queued
+zf_sent "$b8" sub_sched_CD2 '{"phases":[{"start_date":1797945489,"end_date":1800623889,"items":[{"price":"price_CD","quantity":1}]}]}' > /dev/null   # Stripe made the schedule; its phases are queued
 [ "$(as_user "$u8" aal2 "select public.zella_owner_plan_change_cancel('$b8', '$d2') ->> 'status'")" = "cancelled" ] \
   && [ "$(q "select status from public.billing_outbox where idempotency_key = 'downgrade:$d2:phases'")" = "cancelled" ] \
   && [ "$(q "select path from public.billing_outbox where idempotency_key = 'release:$d2'")" = "/v1/subscription_schedules/sub_sched_CD2/release" ] \
