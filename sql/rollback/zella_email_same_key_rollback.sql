@@ -16,17 +16,20 @@ set local lock_timeout = '3s';
 do $$
 declare e record; a record; v_live text; v_open boolean;
 begin
+  -- no email starts a try between the check and the end: every table checked is locked
+  lock table public.email_messages in share row exclusive mode;
   if exists (select 1 from public.email_messages where direction = 'outbound' and status = 'queued' and metadata ? 'send') then
     raise exception 'EMAIL_UNSURE: an email is between tries; wait for its answer or resolve it first';
   end if;
   if to_regclass('public.admin_alert_email_sends') is not null then
+    execute 'lock table public.admin_alert_email_sends in share row exclusive mode';
     execute $q$select exists (select 1 from public.admin_alert_email_sends where status = 'sending')$q$ into v_open;
     if v_open then raise exception 'EMAIL_UNSURE: an alert digest is between tries; wait for its answer first'; end if;
   end if;
   for e in select * from (values
-      ('public.zella_email_send_begin(uuid,jsonb)', '60c30bb82056f4c00f78f29f98e11dd2'),
+      ('public.zella_email_send_begin(uuid,jsonb)', '238773a803e6c5aad5e14b08830b1898'),
       ('public.zella_email_unsure(text,uuid,uuid,boolean,text,integer,uuid,text)', '6d346a7c8646fa32860fd22430ed30f3'),
-      ('public.zella_admin_alert_email_begin(uuid[],jsonb,uuid)', '8874295ba513534149298729aad75211'),
+      ('public.zella_admin_alert_email_begin(uuid[],jsonb,uuid)', '099585076771f38668d74d44083276fd'),
       ('public.zella_admin_alert_email_resume()', 'c43e02aa95c6702903dda1b7af0ad874'),
       ('public.zella_admin_alert_email_unsure(uuid,boolean,text,integer)', 'b71352be47953ba2837ac167002bfb47')) v(sig, want) loop
     if to_regprocedure(e.sig) is not null and md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then

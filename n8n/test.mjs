@@ -206,10 +206,26 @@ test('follow-up and staff texts: no answer from Telnyx is held as unknown, never
     assert.deepEqual(staffAfter(item), { hold: { p_message_id: 'm1', p_reason: why } });
   }
 });
+test('staff text: a 429 took nothing, so the database has it sent again later; every other refusal is final (CodeAnt on PR 950)', () => {
+  assert.deepEqual(staffAfter({ statusCode: 429, body: { errors: [{ code: '10011' }] } }), { retry: { p_message_id: 'm1', p_reason: 'Rate limited (429).' } });
+  assert.equal(staffAfter({ statusCode: 400, body: { errors: [{ code: '40310' }] } }).retry, undefined);
+  const w = JSON.parse(readFileSync(new URL('./workflows/zella-staff-texts.json', import.meta.url), 'utf8'));
+  const to = (n) => w.connections[n].main.map((o) => o.map((l) => l.node));
+  assert.deepEqual(to('Provider answered'), [['Rate limited'], ['Hold text']]);
+  assert.deepEqual(to('Rate limited'), [['Send later'], ['Update message']]);
+  assert.match(JSON.stringify(w.nodes.find((x) => x.name === 'Send later').parameters), /zella_staff_text_rate_limited/);
+});
+test('no sender promises another try in words: whether there is one is the database\'s to say, after counting the tries', () => {
+  const dir = new URL('./src/', import.meta.url);
+  for (const f of readdirSync(dir).filter((x) => /^(telnyx-result|mailbox-result|resend-unsure|email-unsure|call-after|.*-after(-send|-log)?|.*-decide|email-send-result|meta-send-request)\.js$/.test(x))) {
+    const strings = readFileSync(new URL(f, dir), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n').match(/'(?:[^'\\\n]|\\.)*'/g) || [];
+    for (const x of strings) assert.doesNotMatch(x, /try(?:ing)? again|retrying/i, f);
+  }
+});
 test('reminder text: a 429 is named as a rate limit and waits 30 minutes', () => {
   const a = afterSend(429, { errors: [{ code: '10011' }] });
-  assert.equal(a.update.p_status, 'failed'); assert.equal(a.update.p_error, 'Rate limited (429); trying again later.');
-  assert.deepEqual(a.finish, { rpc: 'zella_complete_reminder', body: { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Rate limited (429); trying again later.', p_retry_in_minutes: 30 } });
+  assert.equal(a.update.p_status, 'failed'); assert.equal(a.update.p_error, 'Rate limited (429).');
+  assert.deepEqual(a.finish, { rpc: 'zella_complete_reminder', body: { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Rate limited (429).', p_retry_in_minutes: 30 } });
 });
 // ARC-4 (CodeAnt on #677, main's ruling): no answer from Telnyx means the result was lost and the text may have gone
 // out. The reminder is held: no message update (it stays as logged), no finish (it stays claimed, never retried
@@ -480,9 +496,17 @@ test('owner email log failure sends nothing', () => { const a = oAfterLog(500, {
 const oAfterSend = (statusCode, body) => runCode('owner-after-send.js', { json: { statusCode, body }, nodes: { 'After log': { notification_id: O.notification_id, message_id: 'm1' } } }).json;
 test('owner email provider success records the id and reports sent', () => { const a = oAfterSend(200, { id: 're-1' }); assert.deepEqual(a.update, { p_id: 'm1', p_status: 'sent', p_external_id: 're-1', p_error: null }); assert.equal(a.finish.body.p_result, 'sent'); });
 test('owner email provider rejection reports failed without leaking details', () => { const a = oAfterSend(422, { name: 'validation_error', message: 'PRIVATE' }); assert.equal(a.update.p_status, 'failed'); assert.equal(a.finish.body.p_result, 'failed'); assert.equal(JSON.stringify(a).includes('PRIVATE'), false); });
-test('owner email provider 200 without an id is not trusted', () => assert.equal(oAfterSend(200, {}).finish.body.p_result, 'failed'));
-
 const owFile = JSON.parse(readFileSync(new URL('./workflows/zella-owner-emails.json', import.meta.url), 'utf8'));
+test('owner email with no clear answer is never recorded as failed: the message stays as logged and it is not sent again (ARC-4, CodeAnt on PR 950)', () => {
+  for (const [st, body, why] of [[undefined, undefined, /timed out/], [503, '<html>', /503/], [408, {}, /408/], [200, {}, /200/], [409, { name: 'concurrent_idempotent_requests' }, /409/], [409, { name: 'invalid_idempotent_request' }, /409/], [429, {}, /429/]]) {
+    const a = oAfterSend(st, body);
+    assert.equal(a.hold, true, String(st)); assert.equal(a.update, undefined, String(st));
+    assert.equal(a.finish.rpc, 'zella_finish_owner_email'); assert.equal(a.finish.body.p_result, 'skipped', String(st));
+    assert.match(a.finish.body.p_note, why); assert.match(a.finish.body.p_note, /It is not sent again\.$/);
+  }
+  assert.deepEqual(owFile.connections['After send'].main, [[{ node: 'Provider answered', type: 'main', index: 0 }]]);
+  assert.deepEqual(owFile.connections['Provider answered'].main.map((o) => o.map((l) => l.node)), [['Update message'], ['Finish notification']]);
+});
 test('owner workflow claims through the owner function and reports only through its finish function', () => {
   assert.ok(owFile.nodes.find((x) => x.name === 'Claim owner emails').parameters.url.endsWith('/rpc/zella_claim_owner_emails'));
   const t = JSON.stringify(owFile);
@@ -3091,11 +3115,11 @@ test('SMS Sender: a Telnyx request that fails (timeout) reaches After send, and 
 test('Follow-up Texts and Staff Texts: a Telnyx request that fails reaches After send, and a held text never reaches the message update', () => {
   const to = (w, name) => w.connections[name].main.map((o) => o.map((l) => l.node));
   const st = wfJson('zella-staff-texts.json');
-  for (const [w, hold] of [[fuFile, 'Finish follow-up'], [st, 'Hold text']]) {
+  for (const [w, hold, next] of [[fuFile, 'Finish follow-up', 'Update message'], [st, 'Hold text', 'Rate limited']]) {
     assert.equal(w.nodes.find((x) => x.name === 'Send via Telnyx').onError, 'continueErrorOutput');
     assert.deepEqual(to(w, 'Send via Telnyx'), [['After send'], ['After send']]);
     assert.deepEqual(to(w, 'After send'), [['Provider answered']]);
-    assert.deepEqual(to(w, 'Provider answered'), [['Update message'], [hold]]);
+    assert.deepEqual(to(w, 'Provider answered'), [[next], [hold]]);
   }
   assert.ok(st.nodes.find((x) => x.name === 'Hold text').parameters.url.endsWith('/rpc/zella_hold_staff_text'));
 });

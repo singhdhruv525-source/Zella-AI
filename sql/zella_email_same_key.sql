@@ -20,7 +20,8 @@
 --   3. zella_log_outbound_email: a message clearly refused and sent again starts afresh (metadata.send is dropped: a new
 --      key, the email as it is now). zella_reminder_reconcile: an unknown email reminder can be resolved too.
 --   4. admin_alert_email_sends: one row per digest to the Zella Voice admins (server only; the addresses and text are
---      erased when it is finished). zella_admin_alert_email_begin freezes the digest and its key;
+--      erased when it is answered, or given up after 20 hours with no clear answer).
+--      zella_admin_alert_email_begin freezes the digest and its key;
 --      zella_claim_admin_alert_email hands an unanswered one back first (admin_alert_email_resume);
 --      zella_admin_alert_email_unsure asks for another try, or gives up with one alert (admin_alert_email_unknown).
 -- VERSION GUARD (DB-3): functions replaced must be production's or this file's, functions and the table made must be absent
@@ -51,9 +52,9 @@ begin
     raise exception 'VERSION_MISMATCH: apply sql/zella_text_unknown.sql first (zella_hold_followup_task)';
   end if;
   for f in select * from (values
-      ('public.zella_email_send_begin(uuid,jsonb)', '60c30bb82056f4c00f78f29f98e11dd2'),
+      ('public.zella_email_send_begin(uuid,jsonb)', '238773a803e6c5aad5e14b08830b1898'),
       ('public.zella_email_unsure(text,uuid,uuid,boolean,text,integer,uuid,text)', '6d346a7c8646fa32860fd22430ed30f3'),
-      ('public.zella_admin_alert_email_begin(uuid[],jsonb,uuid)', '8874295ba513534149298729aad75211'),
+      ('public.zella_admin_alert_email_begin(uuid[],jsonb,uuid)', '099585076771f38668d74d44083276fd'),
       ('public.zella_admin_alert_email_resume()', 'c43e02aa95c6702903dda1b7af0ad874'),
       ('public.zella_admin_alert_email_unsure(uuid,boolean,text,integer)', 'b71352be47953ba2837ac167002bfb47')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
@@ -108,6 +109,8 @@ begin
            - (case when m.body_text is not distinct from p_request ->> 'text' then 'text' else '' end)
            - (case when m.body_html is not distinct from p_request ->> 'html' then 'html' else '' end));
     update public.email_messages set metadata = metadata || jsonb_build_object('send', s), updated_at = now() where id = m.id;
+    /* undone while this waited for the rollback's lock: refused, nothing recorded without its way out */
+    if to_regprocedure('public.zella_email_unsure(text,uuid,uuid,boolean,text,integer,uuid,text)') is null then raise exception 'NOT_AVAILABLE: zella_email_same_key was rolled back'; end if;
   elsif (s ->> 'at')::timestamptz < now() - interval '20 hours' then
     return jsonb_build_object('state', 'hold', 'reason', 'The email provider never gave a clear answer; the email may have been sent.');
   end if;
@@ -173,6 +176,8 @@ begin
   else
     if coalesce(cardinality(p_ids), 0) = 0 or jsonb_typeof(p_request) is distinct from 'object' then raise exception 'INVALID_REQUEST'; end if;
     insert into public.admin_alert_email_sends (alert_ids, request) values (p_ids, p_request) returning * into a;
+    /* undone while this waited for the rollback's lock: refused, nothing recorded without its way out */
+    if to_regprocedure('public.zella_admin_alert_email_unsure(uuid,boolean,text,integer)') is null then raise exception 'NOT_AVAILABLE: zella_email_same_key was rolled back'; end if;
     -- this row answers for these alerts now: the claim's own 15 minute second look never puts them in another digest
     update public.platform_alerts set meta = meta - 'email_claimed_at' where id = any (p_ids);
   end if;
@@ -271,9 +276,9 @@ $n$),
     execute v_new;
   end loop;
   for e in select * from (values
-    ('public.zella_email_send_begin(uuid,jsonb)', '60c30bb82056f4c00f78f29f98e11dd2'),
+    ('public.zella_email_send_begin(uuid,jsonb)', '238773a803e6c5aad5e14b08830b1898'),
     ('public.zella_email_unsure(text,uuid,uuid,boolean,text,integer,uuid,text)', '6d346a7c8646fa32860fd22430ed30f3'),
-    ('public.zella_admin_alert_email_begin(uuid[],jsonb,uuid)', '8874295ba513534149298729aad75211'),
+    ('public.zella_admin_alert_email_begin(uuid[],jsonb,uuid)', '099585076771f38668d74d44083276fd'),
     ('public.zella_admin_alert_email_resume()', 'c43e02aa95c6702903dda1b7af0ad874'),
     ('public.zella_admin_alert_email_unsure(uuid,boolean,text,integer)', 'b71352be47953ba2837ac167002bfb47'),
     ('public.zella_log_outbound_email(uuid,uuid,text,text,text,text,text,text,text,jsonb)', 'f87599969aa2f6d731eabceb3712707a'),

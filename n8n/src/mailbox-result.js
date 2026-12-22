@@ -4,8 +4,8 @@
 // through the fallback) or "sign_in" (the mailbox needs reconnecting); both go to zella_business_email_mailbox_refused.
 function mailboxResult(transport, status, body, fail, messageId) {
   if (fail === 'sign_in') return { ok: false, refused: 'sign_in', external_id: null, error: 'The mailbox sign in no longer works; it needs reconnecting.' };
-  if (fail === 'not_connected') return { ok: false, refused: null, external_id: null, error: 'The mailbox is not connected any more; trying again.' };
-  if (fail) return { ok: false, refused: null, external_id: null, error: 'No answer from the mailbox sign in; trying again later.' };
+  if (fail === 'not_connected') return { ok: false, refused: null, external_id: null, error: 'The mailbox is not connected any more.' };
+  if (fail) return { ok: false, refused: null, external_id: null, error: 'No answer from the mailbox sign in.' };
   // no answer or a server error: it may have been sent, and a mailbox has no retry key, so a person looks in its Sent mail (ARC-4)
   if (!(Number.isFinite(status) && status >= 100) || status >= 500 || status === 408) {
     return { ok: false, refused: null, external_id: null, error: null, hold: 'No clear answer from the business\'s mailbox (' + (Number.isFinite(status) && status >= 100 ? status : 'timed out') + '); the email may be in its Sent mail.' };

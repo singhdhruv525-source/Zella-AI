@@ -3967,7 +3967,8 @@ flowchart TD
   business's owner, admin or manager looks in its own inbox and answers on Sending failed ("It was sent" or "Send again").
   An email from the business's own mailbox: no answer or a 5xx is held like a text (our permission is to send only, so
   its Sent mail can't be read). A reply to a Google review writes over itself, so it is simply tried again.
-- **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender and Follow up Texts, D-129): a 429 is recorded as a rate limit and waits 30
+- **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender, Follow up Texts and, since `sql/zella_text_unknown.sql`
+  (built, not applied), Staff Texts, at most twice in all like a reminder; D-129): a 429 is recorded as a rate limit and waits 30
   minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
   `sql/zella_reminder_retry_wait.sql`, built, not applied); a text with no answer:
   the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through

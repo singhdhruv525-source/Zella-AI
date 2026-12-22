@@ -102,9 +102,54 @@ has "rollback refuses while one is unknown" "$(rb)" UNKNOWN_TEXTS; is "and chang
 has "it was not sent: failed, never sent again" "$(srec false)" '"status": "failed"'
 has "resolved once" "$(srec true)" NOT_UNKNOWN
 
-# ---- grants, guard, rollback ----
-is "holding is server only; resolving is never for anyone signed out" "$(one "select bool_or(has_function_privilege(r, p.oid, 'execute')) from pg_proc p, unnest(array['anon','authenticated']) r where p.proname in ('zella_hold_followup_task', 'zella_hold_staff_text'); select bool_or(has_function_privilege('anon', p.oid, 'execute')) from pg_proc p where p.proname in ('zella_followup_reconcile', 'zella_staff_text_reconcile')")" "f f"
 q "update public.followup_tasks set status = 'done' where status = 'unknown'" > /dev/null
+# ---- a staff text the provider refused for its rate limit: sent again once, 30 minutes later (CodeAnt on PR 950) ----
+N=f8300000-0000-4000-8000-0000000000f1; q "delete from public.sms_messages where metadata ->> 'staff_alert' = 'true';
+  update public.business_members set sms_alerts = true where business_id = '$A';
+  alter table public.platform_settings disable trigger user;
+  insert into public.platform_settings (key, value) values ('sms_live', 'true'), ('sms_from_number', '\"+15555550100\"') on conflict (key) do update set value = excluded.value; alter table public.platform_settings enable trigger user" > /dev/null
+alert() { q "delete from public.staff_notifications where id = '$1'; insert into public.staff_notifications (id, business_id, kind, title, severity) values ('$1', '$A', 'test_alert', 'Something needs you', 'urgent')"; }
+claim() { q "select public.zella_claim_staff_sms(10)"; }
+mid() { q "select id from public.sms_messages where metadata ->> 'dedupe_key' like 'staffsms:$1:%'"; }
+limited() { q "select public.zella_staff_text_rate_limited('$1', 'Rate limited (429).')"; }
+sms() { one "select status || ':' || coalesce(metadata ->> 'tries', '1') || ':' || coalesce(metadata ->> 'error', '-') from public.sms_messages where id = '$1'"; }
+due() { q "select (count(*) = 1)::text from public.staff_notifications where id = '$1' and sms_status = 'sending' and sms_claimed_at < now() - interval '15 minutes' + interval '$2'"; }
+is "an urgent alert waits for its text" "$(alert "$N")$(q "select sms_status from public.staff_notifications where id = '$N'")" pending
+first=$(claim); K=$(mid "$N"); has "the text is handed out" "$first" "$K"
+is "refused for the rate limit: it goes out again" "$(limited "$K") $(sms "$K")" "again queued:2:Rate limited (429)."
+is "a second report changes nothing" "$(limited "$K") $(sms "$K")" "not_waiting queued:2:Rate limited (429)."
+is "in 30 minutes, not before" "$(due "$N" '29 minutes') $(due "$N" '31 minutes') $(claim)" "false true []"
+q "update public.staff_notifications set sms_claimed_at = now() - interval '16 minutes' where id = '$N'" > /dev/null
+is "then the very same text is handed out" "$(claim)" "$first"
+is "with no second message, and never by itself again" "$(q "select count(*) from public.sms_messages where metadata ->> 'dedupe_key' like 'staffsms:$N:%'") $(claim)" "1 []"
+is "refused again: failed, its two tries used" "$(limited "$K") $(sms "$K")" "failed failed:2:Rate limited (429)."
+q "update public.staff_notifications set sms_claimed_at = now() - interval '1 day'" > /dev/null; is "and no claim takes it" "$(claim)" "[]"
+N2=f8300000-0000-4000-8000-0000000000f2; alert "$N2" > /dev/null; claim > /dev/null; K2=$(mid "$N2"); limited "$K2" > /dev/null
+q "update public.staff_notifications set sms_claimed_at = now() - interval '16 minutes' where id = '$N2'; update public.business_members set sms_alerts = false where business_id = '$A'" > /dev/null
+is "the person turned texts off meanwhile: not sent, and recorded so" "$(claim) $(sms "$K2")" "[] failed:2:Not sent: the provider was limiting texts, then the alert was no longer due."
+q "update public.business_members set sms_alerts = true where business_id = '$A'" > /dev/null
+N3=f8300000-0000-4000-8000-0000000000f3; alert "$N3" > /dev/null; claim > /dev/null; K3=$(mid "$N3"); q "update public.staff_notifications set created_at = now() - interval '5 hours 30 minutes' where id = '$N3'" > /dev/null
+is "an alert that would be too old by then is not tried again" "$(limited "$K3") $(sms "$K3")" "failed failed:1:Rate limited (429)."
+is "a customer's text isn't handled this way" "$(limited "$O")" not_waiting
+N4=f8300000-0000-4000-8000-0000000000f4; q "delete from public.sms_messages where metadata ->> 'staff_alert' = 'true'" > /dev/null; alert "$N4" > /dev/null; claim > /dev/null; K4=$(mid "$N4"); limited "$K4" > /dev/null
+has "rollback refuses while one waits" "$(rb)" UNKNOWN_TEXTS; is "and changes nothing then" "$(fp)" "$after"
+q "update public.platform_settings set value = 'false' where key = 'sms_live'; update public.staff_notifications set sms_claimed_at = now() - interval '16 minutes' where id = '$N4'" > /dev/null
+is "texting switched off: the waiting one is settled as not sent" "$(claim) $(sms "$K4" | cut -d: -f1,2) $(q "select sms_status from public.staff_notifications where id = '$N4'")" "[] failed:2 dry_run"
+
+# ---- two sessions: nothing becomes unknown between the rollback's check and its end ----
+q "insert into public.sms_messages (id, business_id, direction, status, to_number, message_body, metadata) values ('$M', '$A', 'outbound', 'queued', '+15556670009', 'x', '{\"staff_alert\": \"true\"}')" > /dev/null
+out=$(mktemp); ( "${P[@]}" -c "begin; select public.zella_hold_staff_text('$M', 'No answer'); select pg_sleep(2); commit" > /dev/null 2>&1 ) & sleep 0.7
+has "a hold not yet saved: the rollback waits for it, then refuses" "$(rb)" UNKNOWN_TEXTS; wait; is "and changes nothing" "$(fp)" "$after"
+q "update public.sms_messages set metadata = metadata - 'send_unknown' - 'error' where id = '$M'" > /dev/null
+seen() { q "select coalesce(sum(occurrences), 0) from public.platform_alerts where kind = 'staff_text_unknown'"; }; was=$(seen)
+slow=$(mktemp --suffix=.sql); sed 's/^commit;$/select pg_sleep(2);\ncommit;/' "$R" > "$slow"
+( "${P[@]}" -f "$slow" > "$out" 2>&1 ) & sleep 0.7
+has "a hold that comes during the rollback is refused" "$(q "select public.zella_hold_staff_text('$M', 'No answer')")" NOT_AVAILABLE; wait
+is "nothing is left marked, no alert is raised, and production is back exactly" "$(q "select count(*) from public.sms_messages where metadata ? 'send_unknown'") $(seen) $([ "$(fp)" = "$before" ] && echo same)" "0 $was same"
+rm -f "$out" "$slow"; "${P[@]}" -f "$F" > /dev/null 2>&1; is "applied once more" "$(fp)" "$after"
+
+# ---- grants, guard, rollback ----
+is "holding is server only; resolving is never for anyone signed out" "$(one "select bool_or(has_function_privilege(r, p.oid, 'execute')) from pg_proc p, unnest(array['anon','authenticated']) r where p.proname in ('zella_hold_followup_task', 'zella_hold_staff_text', 'zella_staff_text_rate_limited', 'zella_staff_texts_settle'); select bool_or(has_function_privilege('anon', p.oid, 'execute')) from pg_proc p where p.proname in ('zella_followup_reconcile', 'zella_staff_text_reconcile')")" "f f"
 def=$(q "select pg_get_functiondef('public.zella_message_policy_trg()'::regprocedure)")
 q "create or replace function public.zella_message_policy_trg() returns trigger language plpgsql security definer set search_path = public as 'begin return new; end'" > /dev/null
 has "apply refuses a changed function" "$("${P[@]}" -f "$F" 2>&1)" VERSION_MISMATCH
