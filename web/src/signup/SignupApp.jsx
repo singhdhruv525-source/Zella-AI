@@ -34,6 +34,7 @@ export default function SignupApp() {
   const [catalogProblem, setCatalogProblem] = useState("");
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [problem, setProblem] = useState("");
+  const [heldFor, setHeldFor] = useState(undefined);   // whose status is held (null: read before signing in)
   const [attempt, setAttempt] = useState(0);
 
   // the address changes without a page load; Back and Forward in the browser work too
@@ -62,15 +63,17 @@ export default function SignupApp() {
     return s;
   }, []);
 
-  // where the person is: the server's status when signed in, else only whether sign-up is open
+  // where the person is: the server's status when signed in, else only whether sign-up is open. Read again when the
+  // sign in is refreshed or the tab comes back: a read that fails then keeps the step and what was typed (below).
+  const who = session === undefined ? undefined : session?.user?.id ?? null;
   useEffect(() => {
     if (session === undefined) return undefined;
     let live = true;
     (session ? signupStatus() : signupAvailable().then((available) => ({ available, application: null })))
-      .then((s) => { if (live) setStatus(s); })
+      .then((s) => { if (live) { setStatus(s); setHeldFor(who); setProblem(""); } })
       .catch((e) => { if (live) setProblem(signupError(e)); });
     return () => { live = false; };
-  }, [session, attempt]);
+  }, [session, who, attempt]);
 
   // the voices, consent text, industries and price list, once signed in
   useEffect(() => {
@@ -89,7 +92,9 @@ export default function SignupApp() {
     if (decision?.redirect && decision.redirect !== window.location.pathname) window.history.replaceState({}, "", decision.redirect);
   }, [decision?.redirect]);
 
-  if (problem) {
+  // one failed read behind an open step says so above it, never instead of it; another person's status is never kept
+  const keeps = Boolean(problem && status && heldFor === who);
+  if (problem && !keeps) {
     return (
       <SignupMessage icon="wifi_off" title="We couldn't load your signup" action={<Button className={TAP} onClick={() => { setProblem(""); setAttempt((n) => n + 1); }}>Try again</Button>}>
         {problem}
@@ -122,9 +127,17 @@ export default function SignupApp() {
   const marksOn = Boolean(session && appStatus && !["submitted", "approved", "live", "declined", "refunded", "abandoned"].includes(appStatus));
   // Zella Voice Help on every step once signed in (D-341); it shows nothing while support_chat_live is off
   return (
-    <TeamMarksProvider enabled={marksOn} go={go}>
-      {session && decision.page !== "welcome" ? <>{page}<HelpChat step={decision.page} go={go} /></> : page}
-    </TeamMarksProvider>
+    <>
+      {keeps ? (
+        <div role="status" data-signup-check className="zv tw:flex tw:flex-wrap tw:items-center tw:justify-center tw:gap-x-4 tw:gap-y-1 tw:border-b tw:border-border tw:bg-muted tw:px-4 tw:py-2 tw:text-sm">
+          <span>We couldn&apos;t check your signup just now. What you typed is still here.</span>
+          <Button variant="outline" size="sm" className={TAP} onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+        </div>
+      ) : null}
+      <TeamMarksProvider enabled={marksOn} go={go}>
+        {session && decision.page !== "welcome" ? <>{page}<HelpChat step={decision.page} go={go} /></> : page}
+      </TeamMarksProvider>
+    </>
   );
 }
 

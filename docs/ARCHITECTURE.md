@@ -5074,7 +5074,10 @@ scheduling, checkins, waitlist, dispatch, classes, orders, tables, money, access
 follows the same gate as the page it replaces. Hiding an item is presentation only, never the protection.
 
 **REQ-CRM-IND-03 (plans).** Core has no web CRM (app only, D-77); Nova, Apex and Custom get it (D-278, the server's
-`zella_web_crm`, D-307). Plan limits (users, locations) are unchanged.
+`zella_web_crm`, D-307). Plan limits (users, locations) are unchanged. The answer is asked for again each time the
+businesses are read. While the same person's sign in is checked again (a token refresh, coming back to the tab) the
+workspace stays, so typed text is kept; a check that couldn't be made is tried again and never counts as passed; a
+refusal, another person, a code needed, or access removed closes it at once (`mfaGate.js`, `lib/recheck.js`).
 
 #### 18.4a.3 The 28 industries (REQ-CRM-IND-04)
 

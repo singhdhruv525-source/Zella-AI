@@ -29,6 +29,7 @@ async function open(browser, path, now, start = session()) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await ctx.addInitScript(([k, s]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem(k, s); sessionStorage.setItem("seeded", "1"); } }, [KEY, JSON.stringify(start)]);
   const p = await ctx.newPage(); p.setDefaultTimeout(15000);
+  p.on("dialog", (d) => d.accept());   // leaving a half typed form asks first
   const errors = []; p.on("pageerror", (e) => errors.push(e.message)); p.reads = [];
   await p.route("https://example.supabase.co/**", async (r) => {
     const u = r.request().url(), cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
@@ -61,6 +62,7 @@ async function comeBack(p, { due = false, as = null } = {}) {
   }, [KEY, due, as && JSON.stringify(as)]);
   await p.waitForTimeout(2500);
 }
+const menu = async (p) => (await p.locator("nav").getByText("Calendar", { exact: true }).filter({ visible: true }).count()) > 0;   // the CRM's menu is on screen
 const text = (p) => p.locator("body").innerText();
 
 (async () => {
@@ -73,7 +75,7 @@ const text = (p) => p.locator("body").innerText();
     o.title = o.p.getByRole("dialog").getByLabel("Title");
     await o.title.fill("Half typed");
     o.typed = () => o.title.inputValue({ timeout: 1500 }).catch(() => null);
-    o.locked = async () => (await o.typed()) === null && !(await o.p.getByRole("link", { name: /Calendar/ }).filter({ visible: true }).count());
+    o.locked = async () => (await o.typed()) === null && !(await menu(o.p));
     return o;
   }
   const base = (more = {}) => ({ zella_my_workspaces: list, refresh: () => session(), ...more });
@@ -114,9 +116,10 @@ const text = (p) => p.locator("body").innerText();
     await o.p.waitForTimeout(6000);
     check("CRM: it is tried again by itself, and said when it goes on", NOTICE.test(await text(o.p)) && (await o.typed()) === "Half typed", await text(o.p));
     now.zella_my_workspaces = list;
-    await o.p.keyboard.press("Escape"); await o.p.waitForTimeout(300);
-    await o.p.locator("[data-sign-in-check]").getByRole("button", { name: "Try again" }).click().catch(() => {}); await o.p.waitForTimeout(1500);
-    check("CRM: Try again clears the message once it answers", !NOTICE.test(await text(o.p)) && (await o.p.getByRole("link", { name: /Calendar/ }).filter({ visible: true }).count()) > 0, await text(o.p));
+    await o.p.getByRole("dialog").getByRole("button", { name: "Cancel" }).click({ timeout: 3000 }).catch(() => {}); await o.p.waitForTimeout(300);
+    const discard = o.p.getByRole("button", { name: /discard|leave|close without/i }).first(); if (await discard.count()) await discard.click();
+    await o.p.locator("[data-sign-in-check]").getByRole("button", { name: "Try again" }).click({ timeout: 3000 }).catch(() => {}); await o.p.waitForTimeout(1500);
+    check("CRM: Try again clears the message once it answers", !NOTICE.test(await text(o.p)) && await menu(o.p), await text(o.p));
     await o.ctx.close();
   }
   {   // the sign in level itself can't be read
@@ -141,7 +144,7 @@ const text = (p) => p.locator("body").innerText();
   ];
   for (const [name, now, how, change, ok] of locks) {
     const o = await crm(now);
-    check(`lock, ${name}: the form was open before`, (await o.typed()) === "Half typed");
+    check(`lock, ${name}: the form and the menu were open before`, (await o.typed()) === "Half typed" && await menu(o.p));
     change(now); await comeBack(o.p, how);
     check(`lock, ${name}: the form is gone and the right screen shows`, (await o.typed()) === null && await ok(o), await text(o.p));
     await o.ctx.close();
@@ -162,7 +165,7 @@ const text = (p) => p.locator("body").innerText();
     const note = p.locator("[data-signup-check]");
     check("signup: and says so in a small message with Try again", await note.isVisible() && (await note.getByRole("button", { name: "Try again" }).count()) === 1, await text(p));
     now.zella_signup_status = status;
-    await note.getByRole("button", { name: "Try again" }).click().catch(() => {}); await p.waitForTimeout(1200);
+    await note.getByRole("button", { name: "Try again" }).click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(1200);
     check("signup: Try again clears the message, the text is still there", (await note.count()) === 0 && (await typed()) === "Half typed", await text(p));
     now.refresh = null; await comeBack(p, { due: true });
     check("signup, lock: signed out leaves the step", (await typed()) === null, await text(p));
