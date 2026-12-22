@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  attentionRows, callbacksOverdue, callsByDay, comparison, messagesWaiting, nameOr, openNow, presetRange, previousRange, rangeBounds, sumCalls, trend, withoutHelp,
+  attentionRows, callbacksOverdue, callsByDay, comparison, messagesWaiting, nameOr, openNow, openRecords, presetRange, previousRange, rangeBounds, sumCalls, trend, withoutHelp,
 } from "../src/home/homeReads.js";
 
 const NY = "America/New_York", LA = "America/Los_Angeles";
@@ -140,4 +140,45 @@ test("Home never reads the hours or closures tables, which the browser may not: 
   const CARDS = read("home/HomeCards.jsx");
   assert.doesNotMatch(CARDS, /from\("business_(hours|closures)"\)/);
   assert.match(CARDS, /rpc\("zella_business_settings", \{ p_business_id: id \}\)/);
+});
+
+// A stand in for the database client that filters the way the real one would.
+function fakeClient(tables) {
+  return { from(table) {
+    let rows = [...tables[table]];
+    const q = {
+      select: () => q, order: () => q,
+      eq: (k, v) => { rows = rows.filter((r) => r[k] === v); return q; },
+      in: (k, vs) => { rows = rows.filter((r) => vs.includes(r[k])); return q; },
+      is: (k, v) => { rows = rows.filter((r) => (r[k] ?? null) === v); return q; },
+      not: (k, op, list) => { assert.equal(op, "in"); const out = JSON.parse(`[${list.slice(1, -1)}]`); rows = rows.filter((r) => !out.includes(r[k])); return q; },
+      limit: (n) => { rows = rows.slice(0, n); return q; },
+      then: (ok, bad) => Promise.resolve({ data: rows, error: null }).then(ok, bad),
+    };
+    return q;
+  } };
+}
+
+test("a record card's list agrees with its count: no type crowds out another, and a closed status is not open", async () => {
+  const rec = (type_key, n, status = "open") => ({ id: `${type_key}${n}`, business_id: "b", type_key, status, closed_at: null, archived_at: null });
+  const client = fakeClient({
+    crm_record_types: [{ business_id: "b", key: "cards", closed_statuses: ["done"] }, { business_id: "b", key: "memberships", closed_statuses: ["ended"] }],
+    crm_records: [...Array.from({ length: 14 }, (_, n) => rec("cards", n)), rec("memberships", 1), rec("memberships", 2), rec("memberships", 3, "ended")],
+  });
+  const { data } = await openRecords(client, "b", ["cards", "memberships"]);
+  assert.equal(data.filter((r) => r.type_key === "cards").length, 5);
+  assert.deepEqual(data.filter((r) => r.type_key === "memberships").map((r) => r.id), ["memberships1", "memberships2"], "listed even after 14 client cards, without the ended one");
+});
+
+test("record types that can't be read fail the cards, never show them empty", async () => {
+  const broken = { from: () => { const q = { select: () => q, eq: () => q, in: () => Promise.resolve({ data: null, error: new Error("no") }) }; return q; } };
+  await assert.rejects(openRecords(broken, "b", ["cards"]));
+});
+
+test("on a phone a booking is a simple row: name first, then the facts on one line, status, and the actions together", () => {
+  const today = read("BusinessToday.jsx");
+  const row = today.slice(today.indexOf("rows.length && phoneRows"), today.indexOf(") : rows.length ? ("));
+  const at = ["{who}", "{facts}", "{status}", "{actions}"].map((x) => row.indexOf(x));
+  assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), String(at));
+  assert.match(row, /size-\[var\(--zella-tap-min\)\]">\{actions\}/);
 });

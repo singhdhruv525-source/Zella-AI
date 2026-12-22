@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { useMatchMedia } from "./navigation/usePhoneLayout";
-import { addDays, comparison, dayBounds, messagesWaiting, trend } from "./home/homeReads";
+import { addDays, comparison, dayBounds, messagesWaiting, openRecords, trend } from "./home/homeReads";
 import { ActivityCard, AvaCard, CallsCard, CountStat, DateRangePicker, FactRow, HomeCard, NeedsAttentionCard, StatCard, StatRow } from "./home/HomeCards";
 
 // Home (the renamed Today, D-352; its layout approved 22 Dec 2026): the figures, what needs attention, the receptionist,
@@ -124,7 +124,6 @@ function TableLayoutCard({ workspace, tz, refresh, onGo }) {
 }
 
 const PAIR = "tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-6 tw:xl:grid-cols-12", WIDE = "tw:min-w-0 tw:xl:col-span-8", SIDE = "tw:min-w-0 tw:xl:col-span-4";
-const FOLD = "tw:hidden tw:md:table-cell";   // a column a phone folds under the time
 const article = (word) => (/^[aeiou]/i.test(word) ? "an" : "a");
 const shortDate = (date) => formatLongDate(`${date}T12:00:00Z`, "UTC").replace(/^\w+, /, "");
 const noteOf = (change) => ({ note: change?.text, tone: change?.tone });
@@ -230,6 +229,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const name = workspace.receptionist?.name ?? "Ava";
   const usage = useUsage(workspace, refresh);
   const wide = useMatchMedia("(min-width: 1024px)");
+  const phoneRows = !useMatchMedia("(min-width: 768px)");   // under this the bookings are simple rows, not a table
   const [tab, setTab] = useState("all");
   const [loaded, setData] = useState(null);
   // the data names its own day: on the first render after another day is chosen it is already hidden, before any load
@@ -277,10 +277,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         visits: supabase.from("appointments").select("customer_id, status").eq("business_id", id).eq("status", "completed").gte("start_time", since90).not("customer_id", "is", null).limit(3000),
         upcoming: supabase.from("appointments").select("id, title, start_time, customer_id, status, party_size").eq("business_id", id).neq("status", "cancelled")
           .gte("start_time", iso(next7.start)).lt("start_time", iso(next7.end)).order("start_time").limit(6),
-        records: opsKeys.length
-          ? supabase.from("crm_records").select("id, type_key, title, status, due_at, customer_id, updated_at").eq("business_id", id).in("type_key", opsKeys)
-            .is("closed_at", null).is("archived_at", null).order("due_at", { ascending: true, nullsFirst: false }).limit(12)
-          : { data: [] },
+        records: opsKeys.length ? openRecords(supabase, id, opsKeys) : { data: [] },
         staff: cfg.staffColumn ? supabase.from("staff_members").select("id, name").eq("business_id", id) : { data: [] },
       };
       // each part on its own: one that fails is named in `failed`, and only its card says so
@@ -395,6 +392,39 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const tasksWaitingUndo = hiddenTasks.some((t) => store.has(t.id));
   const person = (id, label) => (id && onOpenPerson ? <button type="button" className="ba-namebtn" onClick={() => onOpenPerson(id)}>{label}</button> : <span>{label}</span>);
 
+  // what a booking's row says and offers: the same on a phone's simple rows and in the table
+  const bookingParts = (a) => {
+    const [stageLabel, tone] = STAGE[a.stage];
+    const [src, srcIcon] = SOURCE[a.customer?.source] ?? (a.customer?.source ? [a.customer.source, "more_horiz"] : ["", null]);
+    const busy = working === `appt-${a.id}`;
+    const mins = minutes(a);
+    const note = a.description || a.internal_notes || a.location || "";
+    const tableName = !(a.table_ids ?? []).length ? "–" : tableNames === null ? "…" : tableNames === "failed" ? "Couldn't load" : a.table_ids.map((id) => tableNames[id] ?? "Table").join(" + ");
+    const staffName = data.staff[a.staff_id] ?? "–";
+    const who = (
+      <>
+        {person(a.customer?.id, personName(a.customer) ?? a.title)}
+        <span className="tw:block tw:text-xs tw:text-muted-foreground">{srcIcon && <Icon name={srcIcon} size="sm" className="tw:me-1 tw:align-middle" />}{[src, personName(a.customer) ? a.title : "", a.forTitle ? `for ${a.forTitle}` : ""].filter(Boolean).join(", ")}</span>
+      </>
+    );
+    const action = (label, icon, run) => <Button key={label} variant="ghost" size="icon" disabled={busy} onClick={run} title={label} aria-label={`${label}: ${personName(a.customer) ?? a.title}`}><Icon name={icon} size="sm" /></Button>;
+    const status = <><StatusBadge tone={tone}>{stageLabel}</StatusBadge>{a.booking_state === "requested" && <span className="tw:mt-1 tw:block tw:text-xs tw:text-muted-foreground">Request, not booked</span>}</>;
+    const actions = (
+      <>
+        {a.customer?.phone && <Button asChild variant="ghost" size="icon"><a href={`tel:${a.customer.phone}`} aria-label={`Call ${personName(a.customer) ?? ""}`} title="Call"><Icon name="call" size="sm" /></a></Button>}
+        {/* Up to four actions, by state: upcoming = confirm, arrived, reschedule; late = arrived, no show;
+            arrived = completed, undo. */}
+        {canEdit && a.stage === "upcoming" && a.status === "scheduled" && action("Confirm", "check", () => setStatus(a, "confirmed", `${oneBooking} confirmed.`))}
+        {canEdit && checkinsOn && ["upcoming", "late"].includes(a.stage) && action(`Mark ${cfg.arrived.toLowerCase()}`, "how_to_reg", () => checkIn(a))}
+        {canEdit && a.stage === "upcoming" && action("Reschedule", "event_repeat", () => setMoving(a))}
+        {canEdit && a.stage === "late" && action("Mark no show", "person_off", () => markNoShow(a))}
+        {canEdit && a.stage === "arrived" && action("Mark completed", "task_alt", () => setStatus(a, "completed", `${oneBooking} completed.`))}
+        {canEdit && checkinsOn && a.stage === "arrived" && a.checked_in_at && action(`Undo ${cfg.arrived.toLowerCase()}`, "undo", () => checkIn(a))}
+      </>
+    );
+    return { mins, note, tableName, staffName, who, status, actions };
+  };
+
   const now = Date.now();
   const appts = (data?.appts ?? []).map((a) => ({ ...a, stage: stage(a, now) }));
   const active = appts.filter((a) => !["cancelled", "no_show"].includes(a.stage));
@@ -485,51 +515,47 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               </TabsList>
             </Tabs>
           }>
-          {rows.length ? (
+          {rows.length && phoneRows ? (
+            <ul className="tw:divide-y tw:divide-border">
+              {rows.map((a) => {
+                const { mins, note, tableName, staffName, who, status, actions } = bookingParts(a);
+                const yours = yourTime(a.start_time, tz);
+                const facts = [formatTime(a.start_time, tz), mins ? `${mins} min` : "", showStaff && a.staff_id ? staffName : "", showGuests && a.party_size ? `${a.party_size} ${term("customers").toLowerCase()}` : "", tablesOn && (a.table_ids ?? []).length ? `Table ${tableName}` : ""].filter(Boolean).join(", ");
+                return (
+                  <li key={a.id} className="tw:py-3">
+                    <div className="tw:font-medium">{who}</div>
+                    <p className="tw:mt-1 tw:text-sm tw:tabular-nums">{facts}</p>
+                    {yours && <p className="tw:text-xs tw:text-muted-foreground">{yours}</p>}
+                    {note && <p className="tw:truncate tw:text-xs tw:text-muted-foreground">{note}</p>}
+                    <div className="tw:mt-2 tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
+                      <div>{status}</div>
+                      <div className="tw:ms-auto tw:flex tw:shrink-0 tw:*:size-[var(--zella-tap-min)]">{actions}</div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : rows.length ? (
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Time</TableHead><TableHead className={FOLD}>{term("customer")}</TableHead>{showGuests && <TableHead className={FOLD}>{term("customers")}</TableHead>}{tablesOn && <TableHead className={FOLD}>Table</TableHead>}{showStaff && <TableHead className={FOLD}>{term("staff")}</TableHead>}
-                <TableHead className={FOLD}>Notes</TableHead><TableHead>Status</TableHead><TableHead><span className="tw:sr-only">Actions</span></TableHead>
+                <TableHead>Time</TableHead><TableHead>{term("customer")}</TableHead>{showGuests && <TableHead>{term("customers")}</TableHead>}{tablesOn && <TableHead>Table</TableHead>}{showStaff && <TableHead>{term("staff")}</TableHead>}
+                <TableHead>Notes</TableHead><TableHead>Status</TableHead><TableHead><span className="tw:sr-only">Actions</span></TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {rows.map((a) => {
-                  const [stageLabel, tone] = STAGE[a.stage];
-                  const [src, srcIcon] = SOURCE[a.customer?.source] ?? (a.customer?.source ? [a.customer.source, "more_horiz"] : ["", null]);
-                  const busy = working === `appt-${a.id}`;
-                  const mins = minutes(a);
-                  const note = a.description || a.internal_notes || a.location || "";
-                  const tableName = !(a.table_ids ?? []).length ? "–" : tableNames === null ? "…" : tableNames === "failed" ? "Couldn't load" : a.table_ids.map((id) => tableNames[id] ?? "Table").join(" + ");
-                  const staffName = data.staff[a.staff_id] ?? "–";
-                  const who = (
-                    <>
-                      {person(a.customer?.id, personName(a.customer) ?? a.title)}
-                      <span className="tw:block tw:text-xs tw:text-muted-foreground">{srcIcon && <Icon name={srcIcon} size="sm" className="tw:me-1 tw:align-middle" />}{[src, personName(a.customer) ? a.title : "", a.forTitle ? `for ${a.forTitle}` : ""].filter(Boolean).join(", ")}</span>
-                    </>
-                  );
-                  // on a phone the folded columns read under the time instead
-                  const folded = [showGuests && a.party_size ? `${a.party_size} ${term("customers").toLowerCase()}` : "", tablesOn && (a.table_ids ?? []).length ? `Table ${tableName}` : "", showStaff && a.staff_id ? staffName : "", note].filter(Boolean).join(", ");
-                  const action = (label, icon, run) => <Button key={label} variant="ghost" size="icon" disabled={busy} onClick={run} title={label} aria-label={`${label}: ${personName(a.customer) ?? a.title}`}><Icon name={icon} size="sm" /></Button>;
+                  const { mins, note, tableName, staffName, who, status, actions } = bookingParts(a);
                   return (
                     <TableRow key={a.id}>
-                      <TableCell className="tw:align-top tw:font-medium tw:tabular-nums tw:whitespace-normal tw:md:align-middle">{formatTime(a.start_time, tz)}{mins ? <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground">{mins} min</span> : null}{yourTime(a.start_time, tz) ? <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground">{yourTime(a.start_time, tz)}</span> : null}
-                        <span className="tw:mt-1 tw:block tw:font-normal tw:md:hidden">{who}{folded && <span className="tw:block tw:text-xs tw:text-muted-foreground">{folded}</span>}</span></TableCell>
-                      <TableCell className={FOLD}>{who}</TableCell>
-                      {showGuests && <TableCell className={FOLD}>{a.party_size ?? "–"}</TableCell>}
-                      {tablesOn && <TableCell className={FOLD}>{tableName}</TableCell>}
-                      {showStaff && <TableCell className={`${FOLD} tw:text-muted-foreground`}>{staffName}</TableCell>}
-                      <TableCell className={`${FOLD} tw:max-w-56 tw:truncate tw:text-muted-foreground`} title={note}>{note || "–"}</TableCell>
-                      <TableCell className="tw:align-top tw:whitespace-normal tw:md:align-middle"><StatusBadge tone={tone}>{stageLabel}</StatusBadge>{a.booking_state === "requested" && <span className="tw:mt-1 tw:block tw:text-xs tw:text-muted-foreground">Request, not booked</span>}</TableCell>
-                      <TableCell className="tw:p-0 tw:align-top tw:md:align-middle">
+                      <TableCell className="tw:font-medium tw:tabular-nums tw:whitespace-normal">{formatTime(a.start_time, tz)}{mins ? <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground">{mins} min</span> : null}{yourTime(a.start_time, tz) ? <span className="tw:block tw:text-xs tw:font-normal tw:text-muted-foreground">{yourTime(a.start_time, tz)}</span> : null}</TableCell>
+                      <TableCell>{who}</TableCell>
+                      {showGuests && <TableCell>{a.party_size ?? "–"}</TableCell>}
+                      {tablesOn && <TableCell>{tableName}</TableCell>}
+                      {showStaff && <TableCell className="tw:text-muted-foreground">{staffName}</TableCell>}
+                      <TableCell className="tw:max-w-56 tw:truncate tw:text-muted-foreground" title={note}>{note || "–"}</TableCell>
+                      <TableCell className="tw:whitespace-normal">{status}</TableCell>
+                      <TableCell className="tw:p-0">
                         <div className="tw:flex tw:flex-wrap tw:justify-end">
-                          {a.customer?.phone && <Button asChild variant="ghost" size="icon"><a href={`tel:${a.customer.phone}`} aria-label={`Call ${personName(a.customer) ?? ""}`} title="Call"><Icon name="call" size="sm" /></a></Button>}
-                          {/* Up to four actions, by state: upcoming = confirm, arrived, reschedule; late = arrived, no show;
-                              arrived = completed, undo. */}
-                          {canEdit && a.stage === "upcoming" && a.status === "scheduled" && action("Confirm", "check", () => setStatus(a, "confirmed", `${oneBooking} confirmed.`))}
-                          {canEdit && checkinsOn && ["upcoming", "late"].includes(a.stage) && action(`Mark ${cfg.arrived.toLowerCase()}`, "how_to_reg", () => checkIn(a))}
-                          {canEdit && a.stage === "upcoming" && action("Reschedule", "event_repeat", () => setMoving(a))}
-                          {canEdit && a.stage === "late" && action("Mark no show", "person_off", () => markNoShow(a))}
-                          {canEdit && a.stage === "arrived" && action("Mark completed", "task_alt", () => setStatus(a, "completed", `${oneBooking} completed.`))}
-                          {canEdit && checkinsOn && a.stage === "arrived" && a.checked_in_at && action(`Undo ${cfg.arrived.toLowerCase()}`, "undo", () => checkIn(a))}
+                          {actions}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -555,7 +581,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         {scheduling && <NeedsRecordCard workspace={workspace} tz={tz} canEdit={canEdit} onGo={onGo} onNotice={onNotice} />}
 
         <PartFailed.Provider value={partFailed("records")}>{opsTypes.map((t) => {
-          const recs = (data?.records ?? []).filter((r) => r.type_key === t.key).slice(0, 5);
+          const recs = (data?.records ?? []).filter((r) => r.type_key === t.key);
           const count = data?.work?.find((w) => w.key === t.key);
           return (
             <Card key={t.key} title={t.plural} description={count ? workWords(count) : data?.workFailed ? "Couldn't load how many are open" : null} action={<Button variant="outline" onClick={() => onGo(`rec:${t.key}`)}>View all</Button>}>

@@ -5257,7 +5257,7 @@ on its own (`home/useCard.js`), and days are the business's own (`home/homeReads
 | Calls by day | `calls_view`, 7 or 30 days, every row read a page at a time |
 | Recent activity | latest `calls_view`, `conversations` answered by the AI, `customers` |
 | New leads, spam (Also today) | `customers` created in the days shown; `zella_spam_overview` (owner, admin, manager) |
-| Industry records | `crm_records`; the open, due today, overdue and unassigned counts from `zella_today_operations` |
+| Industry records | `crm_records`, five of each type, open by the same rule as the count (not closed, not in a closed status); the open, due today, overdue and unassigned counts from `zella_today_operations` |
 
 **Comparisons are like for like** (`comparison` in `home/homeReads.js`): while today isn't over, calls, new leads and spam are
 compared with last week up to the same time of day ("vs this time last week"); bookings, which are known ahead, with the

@@ -112,3 +112,19 @@ export function openNow(hours, closures, tz, now = new Date()) {
   const next = rangesOn(today).find((r) => r.start > now);
   return next ? `Closed, opens at ${formatTime(next.start, tz)}` : "Closed now";
 }
+
+// The first few open records of each type a card lists. Read type by type, so one type's records never crowd out
+// another's, and "open" means what the card's count means (zella_today_operations): not closed, and not in a status the
+// business counts as closed (a status can be marked closed later, while older records still have no closed date).
+export async function openRecords(client, businessId, keys, each = 5) {
+  const read = async (query) => { const { data, error } = await query; if (error) throw error; return data ?? []; };
+  const types = await read(client.from("crm_record_types").select("key, closed_statuses").eq("business_id", businessId).in("key", keys));
+  const lists = await Promise.all(keys.map((key) => {
+    const closed = types.find((t) => t.key === key)?.closed_statuses ?? [];
+    let query = client.from("crm_records").select("id, type_key, title, status, due_at, customer_id, updated_at").eq("business_id", businessId).eq("type_key", key)
+      .is("closed_at", null).is("archived_at", null);
+    if (closed.length) query = query.not("status", "in", `(${closed.map((c) => `"${String(c).replace(/(["\\])/g, "\\$1")}"`).join(",")})`);
+    return read(query.order("due_at", { ascending: true, nullsFirst: false }).limit(each));
+  }));
+  return { data: lists.flat() };
+}

@@ -20,4 +20,8 @@
   not; only the local stand in over the isolated database showed it. Try each new page against that stand in.
 - The browser scripts in `tests/browser` follow the new menu. The stand in only trusts pages served on port 5199: on
   another port every count reads as "couldn't check".
+- Fixed: the record cards on Home read 12 records for two types together, so one busy type could make the other say "No
+  open ..." under a count of five. Each type is now read on its own (`openRecords`).
+- Found, not fixed: when the sign in token is refreshed (about hourly), `useMfaGate` starts again and the CRM redraws, so
+  a half typed form is lost. Main does the same. On signup, one failed status read at that moment replaces the step.
 - D-356 is used on another branch that isn't merged.
