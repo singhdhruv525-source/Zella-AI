@@ -1,0 +1,3 @@
+# Public tables that may go without the two step sign in policy zella_mfa_required (tests/mfa_policy_gap/guard.sh).
+# One per line: <table>|<why, at least 20 characters>. Only with the owner's approval. A table signed in people or
+# visitors can reach is never excused by this list. Empty: every table has it.

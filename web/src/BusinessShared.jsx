@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ListTools } from "./navigation/phoneContext";
 import { supabase } from "./supabase";
+import { authErrorIs } from "./authCodes";
 import { EmptyState } from "./ui/EmptyState";
 import { ZellaLoader } from "./ui/ZellaLoader";
 import { humanize } from "./copy/labels";
@@ -181,7 +182,7 @@ export async function changed(query) {
 export const friendly = (error) => {
   const message = error?.message ?? String(error);
   if (/does not exist|schema cache|Could not find the/i.test(message)) return NEEDS_UPDATE;
-  if (/JWT expired|invalid JWT|refresh token/i.test(message)) return CODES.NOT_SIGNED_IN;
+  if (authErrorIs(error, "sessionEnded")) return CODES.NOT_SIGNED_IN;
   if (/failed to fetch|network|load failed/i.test(message)) return "Couldn't reach Zella Voice. Check your internet connection and try again.";
   if (CODES[message.trim()]) return CODES[message.trim()];
   // an internal code no screen explains yet: say what happened and keep the code for support
