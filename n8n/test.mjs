@@ -708,11 +708,20 @@ test('mailbox: a sign in that no longer works asks for a reconnect and uses the 
   }
 });
 test('mailbox: any other failure is a normal retry (never a silent drop)', () => {
-  const a = mAfter(500, { error: { errors: [{ reason: 'backendError' }] } });
-  assert.equal(a.finish.rpc, 'zella_complete_reminder'); assert.equal(a.finish.body.p_ok, false); assert.match(a.update.p_error, /Gmail returned 500 \(backendError\)/);
+  const a = mAfter(400, { error: { errors: [{ reason: 'invalidArgument' }] } });
+  assert.equal(a.finish.rpc, 'zella_complete_reminder'); assert.equal(a.finish.body.p_ok, false); assert.match(a.update.p_error, /Gmail returned 400 \(invalidArgument\)/);
   assert.equal(mAfter(undefined, undefined, 'gmail', { mailbox_fail: 'not_connected' }).finish.rpc, 'zella_complete_reminder');
   assert.equal(mAfter(undefined, undefined, 'gmail', { mailbox_fail: 'token_failed' }).finish.body.p_ok, false);
-  const t = mTaskAfter(503, {}, 'outlook'); assert.equal(t.finish.rpc, 'zella_complete_followup_task'); assert.equal(t.finish.body.p_outcome, 'failed');
+  const t = mTaskAfter(400, {}, 'outlook'); assert.equal(t.finish.rpc, 'zella_complete_followup_task'); assert.equal(t.finish.body.p_outcome, 'failed');
+});
+// audit N1 (ARC-4): a mailbox has no retry key, and we only hold permission to send, so its Sent mail can't be read either
+test('mailbox: no answer, a server error or Gmail accepting without an id is held for a person, never sent again', () => {
+  for (const [st, body, tr] of [[undefined, undefined, 'gmail'], [undefined, undefined, 'outlook'], [500, { error: { errors: [{ reason: 'backendError' }] } }, 'gmail'], [503, {}, 'outlook'], [504, '<html>', 'outlook'], [200, {}, 'gmail']]) {
+    for (const [f, item, ids] of [['email-after-send.js', 'reminder', { reminder_id: R.reminder_id }], ['email-task-after-send.js', 'task', { task_id: 't' }]]) {
+      const a = runCode(f, { json: { statusCode: st, body }, nodes: { 'After log': { ...ids, message_id: 'm1', transport: tr } } }).json; assert.equal(a.update, undefined, st + tr); assert.equal(a.hold, true);
+      assert.equal(a.finish.rpc, 'zella_email_unsure'); assert.equal(a.finish.body.p_item, item); assert.equal(a.finish.body.p_hold, true); assert.match(a.finish.body.p_reason, /Sent mail/);
+    }
+  }
 });
 test('Resend emails are read as before', () => { const a = mAfter(200, { id: 're-1' }, 'resend'); assert.equal(a.update.p_external_id, 're-1'); assert.equal(a.finish.body.p_ok, true); });
 for (const [label, w] of [['email sender', emFile], ['follow-up emails', feFile]]) {
@@ -789,13 +798,48 @@ test('the shared path (switch off) is unchanged: no saved-prompt variables, no o
   const v = cplan(CT).call.assistantOverrides.variableValues;
   assert.deepEqual(Object.keys(v).sort(), ['appointment_time', 'appointment_title', 'business_name', 'call_reason', 'first_name']);
 });
-const cafter = (r, plan) => runCode('call-after.js', { json: r, nodes: { Plan: plan } }).json;
+const ATT = '7a000000-0000-4000-8000-000000000001';
+const vapiAfter = (json) => runCode('call-after.js', { json, nodes: { 'Add attempt': { attempt_id: ATT } } }).json.record;
 test('Vapi accepted the call: the provider call id is remembered', () => {
-  const r = cafter({ statusCode: 201, body: { id: 'call_123' } }, { source: 'task', id: 't-1', call: {} }); assert.equal(r.record.rpc, 'zella_mark_call_placed'); assert.equal(r.record.body.p_provider_call_id, 'call_123');
+  assert.deepEqual(vapiAfter({ statusCode: 201, body: { id: 'call_123' } }), { p_attempt: ATT, p_outcome: 'placed', p_provider_call_id: 'call_123', p_error: null });
 });
-test('Vapi refused the call: it counts as a failed attempt so the retry rules apply', () => {
-  const t = cafter({ statusCode: 400, body: {} }, { source: 'task', id: 't-1' }); assert.equal(t.record.rpc, 'zella_complete_followup_task'); assert.equal(t.record.body.p_outcome, 'failed');
-  const c = cafter({ statusCode: 500, body: {} }, { source: 'callback', id: 'cb-1' }); assert.equal(c.record.rpc, 'zella_record_callback_attempt'); assert.equal(c.record.body.p_outcome, 'failed_connection');
+test('Vapi clearly refused the call: a failed try, so the retry rules apply', () => {
+  for (const st of [400, 401, 402, 403, 404, 422, 429]) assert.deepEqual(vapiAfter({ statusCode: st, body: {} }), { p_attempt: ATT, p_outcome: 'refused', p_provider_call_id: null, p_error: 'vapi_' + st });
+});
+// audit N1 (ARC-4): the phone may be ringing
+test('Vapi gave no clear answer: unknown, never a failed try, so the customer is not phoned again', () => {
+  for (const json of [{ error: { message: 'timeout' } }, { statusCode: 0 }, { statusCode: null }, { statusCode: 500, body: {} }, { statusCode: 504 }, { statusCode: 408 }, { statusCode: 201, body: {} }]) assert.equal(vapiAfter(json).p_outcome, 'unknown', JSON.stringify(json));
+});
+test('a call is written down before it is asked for, and carries our own attempt id where Vapi documents it', () => {
+  const call = { assistantId: 'as_1', phoneNumberId: 'pn_1', customer: { number: '+14155550123' }, assistantOverrides: { variableValues: { first_name: 'Ana' } }, metadata: { zella_source: 'task', zella_id: 't-1', business_id: BIZ } };
+  const add = (statusCode, body) => runCode('call-attempt.js', { json: { statusCode, body }, nodes: { Plan: { call } } }).json;
+  const a = add(200, { ok: true, attempt_id: ATT });
+  assert.equal(a.call.name, ATT); assert.deepEqual(a.call.assistantOverrides, { variableValues: { first_name: 'Ana' }, metadata: { ...call.metadata, zella_attempt: ATT } }); assert.equal(a.call.customer.number, '+14155550123');
+  for (const [st, b] of [[200, { ok: false, why: 'earlier_attempt_open' }], [500, {}], [200, { ok: true, attempt_id: 'x' }]]) assert.deepEqual(add(st, b), { attempt_id: null, call: null });
+  const w = wfJson('zella-outbound-calls.json'), into = (n) => Object.entries(w.connections).filter(([, v]) => v.main.flat().some((l) => l.node === n)).map(([k]) => k);
+  assert.deepEqual(into('Start Vapi call'), ['Attempt written']); assert.deepEqual(into('Attempt written'), ['Add attempt']); assert.deepEqual(into('Add attempt'), ['Register attempt']); assert.deepEqual(into('Register attempt'), ['Place call']);
+  assert.equal(w.settings.saveDataSuccessExecution, 'none', "Vapi's list carries other calls' words");
+});
+test('a lost call is looked up by our own attempt id only, never by the phone number, and not found is only not found', () => {
+  const plan = (c) => runCode('call-check-plan.js', { json: c }).json;
+  const c = { attempt_id: ATT, source: 'task', source_id: '7a000000-0000-4000-8000-0000000000aa', assistant_id: 'assistant_1', from: '2026-12-22T10:00:00Z', to: '2026-12-22T10:17:00Z', provider_call_id: null };
+  const p = plan(c); assert.equal(p.url, 'https://api.vapi.ai/call?assistantId=assistant_1&createdAtGe=2026-12-22T10%3A00%3A00Z&createdAtLe=2026-12-22T10%3A17%3A00Z&limit=100');
+  assert.equal(plan({ ...c, provider_call_id: 'call_12345' }).url, 'https://api.vapi.ai/call/call_12345'); assert.equal(plan({ ...c, provider_call_id: '../x', from: 'x' }).skip, true);
+  const read = (statusCode, body, from = p) => runCode('call-check-read.js', { json: { statusCode, body }, nodes: { 'Plan check': from } }).json.record;
+  const other = { id: 'call_other', name: 'someone else', status: 'ended', customer: { number: '+14155550123' } };
+  assert.deepEqual(read(200, [other]), { p_attempt: ATT, p_status_code: 200, p_found: false, p_complete: true, p_provider_call_id: null, p_outcome: null, p_notes: null });
+  assert.equal(read(200, Array(100).fill(other)).p_complete, false, 'a full page may hide it'); assert.equal(read(503, {}).p_complete, false); assert.equal(read(undefined, undefined).p_status_code, null);
+  const mine = { id: 'call_mine', name: ATT, status: 'in-progress' };
+  assert.deepEqual([read(200, [other, mine]).p_found, read(200, [other, mine]).p_provider_call_id, read(200, [mine]).p_outcome], [true, 'call_mine', null]);
+  assert.equal(read(200, [{ id: 'call_m', status: 'ringing', assistantOverrides: { metadata: { zella_attempt: ATT } } }]).p_found, true);
+  const done = read(200, [{ ...mine, status: 'ended', endedReason: 'customer-did-not-answer' }]); assert.equal(done.p_outcome, 'no_answer');
+  const talked = read(200, { ...mine, name: undefined, status: 'ended', endedReason: 'customer-ended-call', startedAt: '2026-12-22T10:01:00Z', endedAt: '2026-12-22T10:03:00Z', analysis: { summary: 'Wants Friday.' } }, { ...p, known: 'call_mine' });
+  assert.equal(talked.p_outcome, 'wants_callback'); assert.equal(talked.p_notes, 'Wants Friday.');
+});
+test('a call report names its item from the assistant overrides too, the place Vapi documents', () => {
+  const ev = (call) => runCode('call-result-plan.js', { json: { body: { message: { type: 'end-of-call-report', endedReason: 'voicemail', call: { id: 'call_1', type: 'outboundPhoneCall', ...call } } } } }).json.record;
+  const ids = { zella_source: 'callback', zella_id: '7a000000-0000-4000-8000-0000000000aa' };
+  assert.deepEqual(ev({ assistantOverrides: { metadata: ids } }), ev({ metadata: ids })); assert.equal(ev({ metadata: ids }).p_outcome, 'voicemail');
 });
 test('the Vapi box ships with no credential and the dispatcher counts calls that are due', () => {
   const w = wfJson('zella-outbound-calls.json'); const v = w.nodes.find((n) => n.name === 'Start Vapi call'); assert.equal(v.parameters.authentication, 'none'); assert.ok(!v.credentials);
@@ -1459,6 +1503,11 @@ test('meta sender: the destination depends on the channel, the 24 hour rules are
   assert.equal(after({ statusCode: 200, body: { message_id: 'mid.1' } }, p).p_external_id, 'mid.1'); assert.equal(after({ statusCode: 200, body: { messages: [{ id: 'wamid.1' }] } }, p).p_external_id, 'wamid.1');
   const a = after({ statusCode: 400, body: { error: { code: 190, message: 'secret' } } }, p); assert.equal(a.p_auth_failed, true); assert.equal(a.p_retry, false); assert.ok(!JSON.stringify(a).includes('secret'));
   assert.equal(after({ statusCode: 429, body: {} }, p).p_retry, true); assert.equal(after({ statusCode: 400, body: { error: { code: 551 } } }, p).p_retry, false);
+  // audit N1 (ARC-4): no answer or a server error may have been sent: held, never sent again by itself
+  for (const [res, why] of [[{ error: { message: 'timeout' } }, 'timeout'], [{ statusCode: 0 }, 'timeout'], [{ statusCode: 500, body: { error: { code: 1 } } }, '500'], [{ statusCode: 503 }, '503']]) {
+    assert.deepEqual(runCode('meta-send-after.js', { json: res, nodes: { 'Build request': p } }).json, { hold: { p_id: 'o1', p_reason: 'no_clear_answer_' + why } });
+  }
+  const w2 = wfJson('zella-meta-sender.json'); assert.deepEqual(w2.connections['Provider answered'].main.map((o) => o.map((l) => l.node)), [['Record send'], ['Hold reply']]);
 });
 test('meta health: a dead token means reconnect, a working one checks templates only when WhatsApp is set up', () => {
   const plan = runCode('meta-health-plan.js', { json: { page_id: '1234567890123', waba_id: '555000111' } }).json;
@@ -3030,19 +3079,10 @@ const MISSING_ANSWER_LISTED = {
   'zella-calendar-sync.json | Get Microsoft token': 'a new access token: asking again is harmless',
   'zella-calendar-sync.json | Get pull token': 'a new access token: asking again is harmless',
   'zella-calendar-sync.json | Get Microsoft pull token': 'a new access token: asking again is harmless',
-  'zella-email-sender.json | Get Google mail token': 'a new access token: asking again is harmless',
-  'zella-email-sender.json | Get Microsoft mail token': 'a new access token: asking again is harmless',
-  'zella-followup-emails.json | Get Google mail token': 'a new access token: asking again is harmless',
-  'zella-followup-emails.json | Get Microsoft mail token': 'a new access token: asking again is harmless',
   'zella-calendar-sync.json | Reconciled update': 'put right on the next try: the event is looked up by our own id before anything is written again',
   'zella-calendar-sync.json | Reconciled call': 'put right on the next try: the event is looked up by our own id before anything is written again',
   'zella-calendar-sync.json | Google call': 'put right on the next try: the event is looked up by our own id before anything is written again',
   'zella-calendar-sync.json | Google delete': 'put right on the next try: the event is looked up by our own id before anything is written again',
-  'zella-email-sender.json | Send via mailbox': 'NEEDS ITS OWN WORK: hold and look in the sent mail (audit N1)',
-  'zella-followup-emails.json | Send via mailbox': 'NEEDS ITS OWN WORK: hold and look in the sent mail (audit N1)',
-  'zella-meta-sender.json | Send reply': 'NEEDS ITS OWN WORK: hold (audit N1)',
-  'zella-outbound-calls.json | Start Vapi call': 'NEEDS ITS OWN WORK: hold and look the call up (audit N1)',
-  'zella-review-replies.json | Post reply on Google': 'harmless to repeat: the reply is replaced, not added (audit N1 adds the normal retry)',
 };
 // audit R1: every email through Resend carries a key of ours, the same on every try, and reads a missing answer
 test('every Resend node sends our own Idempotency-Key and has its missing answer read', () => {

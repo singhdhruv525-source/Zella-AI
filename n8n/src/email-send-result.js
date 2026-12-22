@@ -5,6 +5,7 @@ let ok, externalId, error, refused = null, unsure = null;
 if (prev.transport === 'gmail' || prev.transport === 'outlook') {
   const r = mailboxResult(prev.transport, status, $json.body, $json.mailbox_fail, prev.message_id);
   ok = r.ok; externalId = r.external_id; error = r.error; refused = r.refused;
+  if (r.hold) unsure = { hold: true, retry: 15, reason: r.hold };
 } else {
   unsure = resendUnsure($json);   // no clear answer: the same email again under the same key, or held
   externalId = b.id ? String(b.id) : null;

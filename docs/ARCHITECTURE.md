@@ -3923,9 +3923,20 @@ flowchart TD
   A clear refusal (any other 4xx) is failed as before, and its next try is a fresh email with a new key. The digest of
   alerts to the Zella Voice admins works the same way (`admin_alert_email_sends`). Emails to businesses
   (`platform-emails`) already had the key, five tries within about an hour, then held with an alert and a screen.
+- **A call or a social reply with no clear answer** (audit N1, 22 Dec 2026; `sql/zella_send_unknown.sql`, built, not
+  applied). A call: the attempt is written down before Vapi is asked (`outbound_call_attempts`) and its id goes in the
+  call's name, which Vapi's list of calls returns; only a 4xx (not 408) is a failed try. No answer, a 5xx, a run that
+  stopped, or a placed call with no report after 45 minutes is looked up by that id (never by the phone number), after 2
+  minutes and then 5, 15, 30, 60 and 120. Vapi documents no time by which a new call is listed, so "not found" is never
+  read as "not made": after the last look a callback goes to Needs review on the Callbacks page and a follow up is held as
+  unknown, with one alert, and nothing dials it again by itself. The try stays counted, and a later one goes through the
+  claim with its hours and limits (COM-3, COM-4). A Facebook, Instagram or WhatsApp reply: no answer or a 5xx is held; the
+  business's owner, admin or manager looks in its own inbox and answers on Sending failed ("It was sent" or "Send again").
+  An email from the business's own mailbox: no answer or a 5xx is held like a text (our permission is to send only, so
+  its Sent mail can't be read). A reply to a Google review writes over itself, so it is simply tried again.
 - **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender and Follow up Texts, D-129): a 429 is recorded as a rate limit and waits 30
   minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
-  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer from a connected mailbox is recorded as a timeout; for a text:
+  `sql/zella_reminder_retry_wait.sql`, built, not applied); a text with no answer:
   the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through
   `zella_hold_reminder` (`sql/zella_reminder_unknown.sql`, envelope checked; no message update): the claim and the
   stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and no replan (a moved booking, a

@@ -347,6 +347,14 @@ export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
     onNotice("Queued to send again. It goes out on the next sending run.");
     reload();
   }
+  // a social reply nobody answered for (sql/zella_send_unknown.sql): someone looks in the business's own inbox and says
+  async function markSent(row) {
+    const r = await flight.current.run(`${row.kind}-${row.id}`, () => supabase.rpc("zella_social_mark_sent", { p_business_id: workspace.id, p_id: row.id }));
+    if (r.skipped) return;
+    if (r.value.error) return onNotice(say(r.value.error));
+    onNotice("Marked as sent. It won't be sent again.");
+    reload();
+  }
 
   return (
     <>
@@ -360,8 +368,8 @@ export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
             {rows.map((r) => (
               <li key={`${r.kind}-${r.id}`}>
                 <span className="ba-thread-icon"><Icon name="error" size="sm" /></span>
-                <div><strong>{r.label}{r.channel ? ` by ${humanize(r.channel).toLowerCase()}` : ""}</strong><small>{words(r.outcome || r.error || r.kind)}, {timeAgo(r.at || r.due_at)}</small></div>
-                <div className="ba-thread-meta"><button type="button" className="ba-btn sm" disabled={sending.has(`${r.kind}-${r.id}`)} onClick={() => retry(r)}>{sending.has(`${r.kind}-${r.id}`) ? "Sending again…" : "Send again"}</button></div>
+                <div><strong>{r.label}{r.channel ? ` by ${humanize(r.channel).toLowerCase()}` : ""}</strong><small>{r.unknown ? "May have been sent. Check the conversation in your own inbox first" : words(r.outcome || r.error || r.kind)}, {timeAgo(r.at || r.due_at)}</small></div>
+                <div className="ba-thread-meta">{r.unknown && <button type="button" className="ba-btn sm" disabled={sending.has(`${r.kind}-${r.id}`)} onClick={() => markSent(r)}>It was sent</button>}<button type="button" className="ba-btn sm" disabled={sending.has(`${r.kind}-${r.id}`)} onClick={() => retry(r)}>{sending.has(`${r.kind}-${r.id}`) ? "Sending again…" : "Send again"}</button></div>
               </li>
             ))}
           </ul>

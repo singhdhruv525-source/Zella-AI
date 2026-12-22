@@ -436,7 +436,8 @@
       "position": [
         960,
         500
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -658,6 +659,13 @@
     },
     "Post reply on Google": {
       "main": [
+        [
+          {
+            "node": "Read result",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Read result",
