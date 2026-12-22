@@ -105,6 +105,10 @@ q "update public.appointment_reminders set status = 'sending', claim_token_hash 
 is "told to hold: unknown" "$(ru true) $(q "select status from public.appointment_reminders where id = '$(id 9)'")" "unknown unknown"
 has "an admin records it was sent" "$(rec "zella_reminder_reconcile('$(id 9)', true)")" '"status": "sent"'
 is "its email is sent too" "$(q "select status from public.email_messages where id = '$M9'")" sent
+q "insert into public.appointment_reminders (id, appointment_id, business_id, customer_id, kind, channel, hours_before, due_at, status, attempts) values ('$(id 10)', '$AP', '$A', '$C', 'reminder', 'email', 48, now(), 'unknown', 1)" > /dev/null
+log "reminder:$(id 10)" "Reminder" "" "" "{\"reminder_id\": \"$(id 10)\", \"transport\": \"resend\"}" > /dev/null; M10=$(mid "reminder:$(id 10)"); k10=$(begin_ "$M10" "$(req Reminder)" | grep -o '"key": "[^"]*"')
+has "an admin records one was not sent" "$(rec "zella_reminder_reconcile('$(id 10)', false)")" '"id": "'
+is "its email is failed, so its next try is a fresh one, never dropped as a duplicate" "$(q "select status from public.email_messages where id = '$M10'") $(log "reminder:$(id 10)" "Reminder" "" "" "{\"reminder_id\": \"$(id 10)\"}" | grep -o '"duplicate": [a-z]*') $([ "$(begin_ "$M10" "$(req Reminder)" | grep -o '"key": "[^"]*"')" != "$k10" ] && echo new)" 'failed "duplicate": false new'
 
 # ---- alert digests to the admins ----
 is "email is on, in this test copy only" "$(q "set session_replication_role = replica; insert into public.platform_settings (key, value) values ('email_live', 'true'), ('email_from_address', '\"hello@zella.example\"') on conflict (key) do update set value = excluded.value")" ""
