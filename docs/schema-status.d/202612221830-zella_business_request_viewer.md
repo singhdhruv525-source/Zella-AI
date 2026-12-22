@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_business_request_viewer.sql` | **Built, not applied.** 22 Dec 2026 (a viewer is read only; TEN-2, DB-3): `zella_business_request` refuses a viewer (`NOT_ALLOWED`), as the CRM's form already says; until then a viewer who calls it directly is accepted for a question, problem, feature request or feedback. Nobody else's answers change. After `zella_business_request_category` (guard md5 `ce376822`), new md5 `f228dcf9`; archived; exact rollback. Tests `tests/business_request_viewer/run.sh`: 33 passed, 0 failed; with `BEFORE=1` 19 passed, 14 failed (isolated server, production's state, 22 Dec 2026). | No |

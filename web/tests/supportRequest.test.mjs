@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as labels from "../src/supportLabels.js";
-import { requestProblem, sendRequest } from "../src/settings/supportRequest.js";
+import * as request from "../src/settings/supportRequest.js";
+const { checkRequest, requestProblem, sendRequest } = request;
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const settings = src("../src/BusinessSettings.jsx");
@@ -60,30 +61,113 @@ test("a failed send is said in words, never the database's own", () => {
   // a refusal keeps its own words
   assert.equal(requestProblem({ code: "P0001", message: "NOT_ALLOWED" }, say).message, "Your role can't change this.");
   assert.equal(requestProblem({ message: "SUBJECT_REQUIRED" }, say).message, "Write a short subject.");
-  // a lost answer may have been sent: say so, so it isn't sent twice
-  for (const message of ["TypeError: Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
-    const p = requestProblem({ message }, say);
-    assert.equal(p.unsure, true);
-    assert.equal(p.message, "The connection dropped, so your request may or may not have been sent. Look at Your requests, under Help and support, before you try again.");
+});
+
+const LOST_ERRORS = ["TypeError: Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."];
+// a server that answers send and find from lists, and what was asked of it
+function server({ send = [], find = [] }) {
+  const log = [];
+  const next = (list) => { const a = list.length > 1 ? list.shift() : list[0]; if (a instanceof Error) throw a; return a; };
+  return { log, say, pause: async () => { log.push("wait"); },
+    call: async (name, args) => { log.push(["send", name, args.p_details.ref, args.p_details.urgent]); return next(send); },
+    find: async (ref) => { log.push(["find", ref]); return next(find); } };
+}
+const outcome = async (promise) => { try { return { ok: await promise }; } catch (e) { return { message: e.message, unsure: e.unsure, ref: e.ref }; } };
+const ARGS = { p_business_id: "b", p_kind: "issue", p_details: { urgent: true } };
+
+test("sending: the answer comes back, with a reference of its own stored beside what was asked", async () => {
+  const s = server({ send: [{ data: "id-1", error: null }] });
+  assert.deepEqual(await sendRequest(s, ARGS), { arrived: false });
+  const [kind, name, ref, urgent] = s.log[0];
+  assert.deepEqual([kind, name, urgent, s.log.length], ["send", "zella_business_request", true, 1]);
+  assert.match(ref, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(ARGS.p_details, { urgent: true }, "the form's own values are not changed");
+});
+
+test("a definite failure throws its words and never looks for the request", async () => {
+  const s = server({ send: [{ data: null, error: RAW[0] }] });
+  const r = await outcome(sendRequest(s, ARGS));
+  assert.deepEqual(r, { message: "Your request wasn't sent. What you typed is still here. Try again.", unsure: false, ref: undefined });
+  assert.equal(s.log.length, 1);
+});
+
+test("a lost answer is looked up by its reference before anything is offered", async () => {
+  for (const message of LOST_ERRORS) for (const send of [{ data: null, error: { message } }, new TypeError(message)]) {
+    // it arrived
+    let s = server({ send: [send], find: [{ data: [{ id: "t" }], error: null }] });
+    assert.deepEqual(await sendRequest(s, ARGS), { arrived: true });
+    assert.equal(s.log[1][1], s.log[0][2], "looked up by the reference that was sent");
+    // a gateway that gave up is a lost answer too
+    s = server({ send: [{ status: 504, error: { message: "<html>Gateway timeout</html>" } }], find: [{ data: [{ id: "t" }] }] });
+    assert.deepEqual(await sendRequest(s, ARGS), { arrived: true });
+    // it arrived a moment later
+    s = server({ send: [send], find: [{ data: [], error: null }, { data: [{ id: "t" }], error: null }] });
+    assert.deepEqual(await sendRequest(s, ARGS), { arrived: true });
+    // it didn't: looked for twice, then Try again is right
+    s = server({ send: [send], find: [{ data: [], error: null }] });
+    assert.deepEqual(await outcome(sendRequest(s, ARGS)), { message: "The connection dropped and your request didn't arrive. What you typed is still here. Try again.", unsure: false, ref: undefined });
+    assert.deepEqual(s.log.slice(1).map((x) => (x === "wait" ? x : x[0])), ["find", "wait", "find"]);
+    // the list can't be read: it is not known, and the reference is kept to check again
+    for (const bad of [{ data: null, error: { message: "Failed to fetch" } }, new TypeError("Load failed")]) {
+      s = server({ send: [send], find: [bad] });
+      const r = await outcome(sendRequest(s, ARGS));
+      assert.equal(r.message, "The connection dropped and Your requests can't be read, so we can't tell if your request was sent. What you typed is still here. Check again before you send it.");
+      assert.equal(r.unsure, true);
+      assert.equal(r.ref, s.log[0][2]);
+    }
   }
 });
 
-test("sending: the answer comes back, a failure throws the words, a thrown request too", async () => {
-  assert.equal(await sendRequest(async (name, args) => ({ data: `${name} ${args.p_kind}`, error: null }), { p_kind: "issue" }, say), "zella_business_request issue");
-  await assert.rejects(sendRequest(async () => ({ data: null, error: RAW[0] }), {}, say), /^Error: Your request wasn't sent\./);
-  await assert.rejects(sendRequest(async () => { throw new TypeError("Failed to fetch"); }, {}, say), (e) => e.unsure === true && /may or may not/.test(e.message));
+test("Check again only looks, it never sends", async () => {
+  let s = server({ find: [{ data: [{ id: "t" }], error: null }] });
+  assert.deepEqual(await checkRequest(s, "ref-1"), { arrived: true });
+  assert.deepEqual(s.log, [["find", "ref-1"]]);
+  // the connection comes back between the two looks
+  s = server({ find: [new TypeError("Load failed"), { data: [{ id: "t" }] }] });
+  assert.deepEqual(await checkRequest(s, "ref-1"), { arrived: true });
+  // the second look fails: not known, never "didn't arrive"
+  s = server({ find: [{ data: [] }, { error: { message: "Failed to fetch" } }] });
+  assert.equal((await outcome(checkRequest(s, "ref-1"))).unsure, true);
+  s = server({ find: [{ data: [], error: null }] });
+  assert.equal((await outcome(checkRequest(s, "ref-1"))).unsure, false);
+  s = server({ find: [{ data: null, error: { message: "Failed to fetch" } }] });
+  assert.deepEqual([(await outcome(checkRequest(s, "ref-1"))).unsure, s.log.some((x) => x[0] === "send")], [true, false]);
 });
 
-test("the form keeps the typed text, offers Try again and reads the list again after a lost answer", () => {
+test("the cancellation dialog has its own words: the reason is kept, nothing sends the owner away from it", async () => {
+  const kept = "Your reason is still here.";
+  for (const s of [server({ send: [{ error: RAW[0] }] }), server({ send: [{ error: { message: "Load failed" } }], find: [{ data: [] }] }), server({ send: [{ error: { message: "Load failed" } }], find: [{ error: { message: "Load failed" } }] })]) {
+    const { message } = await outcome(sendRequest({ ...s, kept }, ARGS));
+    assert.match(message, /Your reason is still here\./);
+    assert.doesNotMatch(message, /What you typed|Look at|Help and support/);
+  }
+  const dialog = settings.slice(settings.indexOf("function Cancellation("), settings.indexOf("/* ---------- 6. Calendar"));
+  assert.match(dialog, /kept: "Your reason is still here\."/);
+  assert.match(dialog, /confirmLabel=\{pending \? "Check again" : failed \? "Try again" : "Send request"\}/);
+  assert.match(dialog, /pending \? await checkRequest\(/);
+});
+
+test("the form: Send, then Try again only after a definite failure, Check again while it isn't known", () => {
   const form = settings.slice(settings.indexOf("function SupportTickets("), settings.indexOf("function SystemStatus("));
-  assert.match(form, /label=\{form\.status\.error \? "Try again" : "Send"\}/);
-  assert.match(form, /catch \(err\) \{ if \(err\.unsure\) state\.reload\(\); throw err; \}/);
+  assert.match(form, /label=\{unsure \? "Check again" : form\.status\.error \? "Try again" : "Send"\}/);
+  assert.match(form, /unsure \? await checkRequest\(/);
+  // while it isn't known the typed text is shown but can't be changed, so what arrived is what is shown
+  assert.equal(form.match(/disabled=\{unsure\}/g).length, 4);
   // useForm changes the values only after the send worked, so a failure leaves them typed
   const kit = src("../src/settings/SettingsKit.jsx");
   const save = kit.slice(kit.indexOf("async function save("), kit.indexOf("const cancel ="));
   assert.ok(save.indexOf("await fn(values)") < save.indexOf("setValues("));
   assert.doesNotMatch(save.slice(save.indexOf("catch (err)")), /setValues\(/);
-  // both senders go through it, the cancellation request too; none sends with the plain helper
   assert.equal(settings.match(/sendRequest\(/g).length, 2);
   assert.doesNotMatch(settings, /rpc\("zella_business_request"/);
+});
+
+test("BusinessSettings.jsx imports every React hook it uses", () => {
+  const imported = settings.match(/^import \{([^}]+)\} from "react";/m)[1].split(",").map((x) => x.trim());
+  const used = new Set([...settings.matchAll(/(?<![\w.])(useState|useEffect|useRef|useMemo|useCallback|useId)\(/g)].map((m) => m[1]));
+  assert.deepEqual([...used].filter((h) => !imported.includes(h)), []);
+});
+
+test("the Support page's phone rows say what was asked too", () => {
+  assert.match(src("../src/SupportTickets.jsx"), /<small>\{\[t\.business_name, ticketTopic\(t\), t\.assignee \?\? "Not assigned", timeAgo\(t\.created_at\)\]\.filter\(Boolean\)\.join\("\. "\)\}<\/small>/);
 });

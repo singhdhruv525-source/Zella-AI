@@ -127,6 +127,7 @@ export function useForm(initial) {
   dirtyRef.current = dirty;
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
   const set = (key) => (v) => setValues((f) => ({ ...f, [key]: v?.target ? (v.target.type === "checkbox" ? v.target.checked : v.target.value) : v }));
+  // message: the words once saved, or a function that gives them (when they depend on how the save went)
   async function save(fn, message = "Saved.") {
     setBusy(true);
     setStatus({ text: "", error: "" });
@@ -141,7 +142,7 @@ export function useForm(initial) {
         }
         return merged;
       });
-      setStatus({ text: message, error: "" });
+      setStatus({ text: typeof message === "function" ? message() : message, error: "" });
     } catch (err) {
       // A save made of several requests can fail partway: what the server already stored counts as saved.
       if (err?.acknowledged && typeof err.acknowledged === "object") setSaved((s) => ({ ...s, ...err.acknowledged }));

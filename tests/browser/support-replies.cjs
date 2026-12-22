@@ -35,6 +35,7 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1";
     await k.signIn(p, ADMIN);
     await p.goto(k.APP + "/support");
     // a ticket that has waited three days without a reply is overdue; the request just opened isn't yet
+    const show = (name) => p.getByRole("group", { name: "Show" }).getByRole("button", { name, exact: true }).click();
     const overdue = `Overdue fixture ${tag} ${Date.now().toString(36)}`;
     const filler = `Filler ${tag} ${Date.now().toString(36)}`;
     // the ids are chosen here, before the inserts, so the clean up knows them whatever an insert or a wait does
@@ -46,27 +47,35 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1";
       // can find it
       k.sql(`insert into public.support_tickets (id, business_id, subject, status, priority, category, created_at, resolved_at) select f.id, '${BIZ}', '${filler} ' || f.n, 'resolved', 'normal', 'other', now() - interval '1 hour', now() from unnest('{${fillerIds.join(",")}}'::uuid[]) with ordinality f(id, n)`);
       await p.reload(); await p.waitForSelector(`text=${subject}`);
-      await p.click('button[role="tab"]:has-text("All")');
+      await show("All");
       await p.waitForSelector(`text=${filler} 1`);
       k.check(`${tag}: the overdue ticket is not in the regular list`, !(await p.isVisible(`text=${overdue}`)));
-      await p.click('button[role="tab"]:has-text("Waiting too long")');
+      await show("Waiting too long");
       await p.waitForSelector(`text=${overdue}`);
       k.check(`${tag}: Waiting too long shows the overdue ticket from the server and not the new one`, await p.isVisible(`text=${overdue}`) && !(await p.isVisible(`text=${subject}`)));
     } finally {
       // only the rows this run inserted, by id
       k.sql(`delete from public.support_tickets where business_id = '${BIZ}' and id = any ('{${[overdueId, ...fillerIds].join(",")}}'::uuid[])`);
     }
-    await p.click('button[role="tab"]:has-text("Open & in progress")');
-    await p.click(`button:has-text("${subject}")`);
-    // the detail panel of the ticket just opened says it has no reply yet
-    await p.locator("aside.st-detail").filter({ hasText: subject }).locator("text=No reply yet").waitFor();
-    await p.fill('textarea[aria-label="Reply to the business"]', "We are looking at your phone line now.");
+    await show("Open and in progress");
+    // the row says what was asked, on a phone too
+    const row = width < 700 ? p.locator("button.pn-item", { hasText: subject }) : p.locator("tr", { hasText: subject });
+    k.check(`${tag}: the ticket's row says what was asked`, (await row.innerText()).includes("Something isn't working"));
+    await p.waitForTimeout(400); await p.screenshot({ path: path.join(SHOTS, `admin-list-${tag}.png`) });
+    if (width < 700) await row.click(); else await p.getByRole("button", { name: `Open ${subject}` }).click();
+    // the ticket just opened says it has no reply yet
+    await p.locator("[data-view-heading]", { hasText: subject }).waitFor();
+    await p.locator("text=No replies yet.").waitFor();
+    k.check(`${tag}: the ticket says what was asked`, await p.isVisible("text=/Something isn't working\\. Opened/"));
+    await p.getByLabel("Reply to the business").fill("We are looking at your phone line now.");
     await p.click('button:has-text("Send reply")');
+    // it waits 10 seconds with Undo, then it is sent
     await p.waitForSelector("text=We are looking at your phone line now.");
+    k.check(`${tag}: nothing is sent while Undo is offered`, k.sql(`select count(*) from public.support_ticket_messages where ticket_id = '${ticket}'`) === "0");
     await p.fill('textarea[placeholder="Add a note for the Zella Voice team"]', "Internal: carrier issue suspected");
     await p.click('button:has-text("Add note")');
     await p.waitForSelector("text=Internal: carrier issue suspected");
-    await p.waitForSelector("text=First reply:");
+    await p.waitForSelector("text=First reply:", { timeout: 30000 });   // once the 10 seconds of Undo have passed
     k.check(`${tag}: the reply sets the first response time`, k.sql(`select first_response_at is not null from public.support_tickets where id = '${ticket}'`) === "t");
     k.check(`${tag}: the ticket_update audit entry records the reply`, k.sql(`select count(*) from public.audit_logs where action = 'ticket.updated' and new_data ->> 'reply_added' = 'true' and entity_id = '${ticket}'`) !== "0");
     k.check(`${tag}: the owner is told in the app only`, k.sql(`select delivery_status || ':' || sms_status from public.staff_notifications where kind = 'support_reply' and entity_id = '${ticket}'`) === "skipped:skipped");
