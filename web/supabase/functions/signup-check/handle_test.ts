@@ -8,11 +8,14 @@ Deno.env.set("ZELLA_SERVER_SECRET_KEY", "server-key");
 Deno.env.set("SUPABASE_ANON_KEY", "anon-key");
 const realFetch = globalThis.fetch;
 type Call = { url: string; method: string; headers: Record<string, string>; body: string };
-type World = { live?: boolean; limit?: boolean | null; exists?: boolean | "RATE_LIMITED"; captcha?: boolean; user?: number };
+type World = { live?: boolean; limit?: boolean | null; exists?: boolean | "RATE_LIMITED"; captcha?: boolean; user?: number;
+  hostname?: unknown; action?: unknown; hosts?: string | null };
 const j = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 
 function mock(w: World, fn: (calls: Call[]) => Promise<void>, secret: string | null = "ts-secret") {
   return async () => {
+    const hosts = w.hosts === undefined ? "app.example.com" : w.hosts;
+    if (hosts === null) Deno.env.delete("TURNSTILE_HOSTNAMES"); else Deno.env.set("TURNSTILE_HOSTNAMES", hosts);
     const calls: Call[] = [];
     if (secret) Deno.env.set("TURNSTILE_SECRET_KEY", secret); else Deno.env.delete("TURNSTILE_SECRET_KEY");
     globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
@@ -24,7 +27,8 @@ function mock(w: World, fn: (calls: Call[]) => Promise<void>, secret: string | n
         const k = JSON.parse(c.body).p_key;
         return j(k === "self_signup_live" ? (w.live ?? true) : k === "signup_calls_consent" ? { version: "c1", text: "I understand." } : null);
       }
-      if (url.startsWith("https://challenges.cloudflare.com/")) return j({ success: w.captcha ?? true });
+      if (url.startsWith("https://challenges.cloudflare.com/")) return j({ success: w.captcha ?? true,
+        hostname: "hostname" in w ? w.hostname : "app.example.com", action: "action" in w ? w.action : "signup_email" });
       if (url.endsWith("/rpc/zella_signup_email_exists")) return w.exists === "RATE_LIMITED" ? j({ message: "RATE_LIMITED" }, 400) : j(w.exists ?? false);
       if (url === "http://db.test/auth/v1/user") return w.user ? j({}, w.user) : j({ id: "u1" });
       if (url.includes("/rest/v1/pricing_catalog_versions")) return j([{ version: "v12" }]);
@@ -38,7 +42,7 @@ function mock(w: World, fn: (calls: Call[]) => Promise<void>, secret: string | n
       if (url.endsWith("/rpc/zella_voice_choices")) return j([{ id: "v1", name: "Marissa", provider: "cartesia", language: "en", gender: "female", secret: "x" }]);
       return j({ unexpected: url }, 599);
     }) as typeof fetch;
-    try { await fn(calls); } finally { globalThis.fetch = realFetch; Deno.env.delete("TURNSTILE_SECRET_KEY"); }
+    try { await fn(calls); } finally { globalThis.fetch = realFetch; Deno.env.delete("TURNSTILE_SECRET_KEY"); Deno.env.delete("TURNSTILE_HOSTNAMES"); }
   };
 }
 const call = (body: unknown, auth: string | null = null) => handle(new Request("http://fn/signup-check", { method: "POST", body: JSON.stringify(body),
@@ -69,6 +73,33 @@ Deno.test("a failed bot check never reaches the database", mock({ captcha: false
   assertEquals((await r.json()).error, "captcha_failed");
   assertEquals(calls.some((c) => c.url.endsWith("zella_signup_email_exists")), false);
 }));
+
+// audit C1: success alone proves only that somebody solved a check for this widget, not where or for what
+for (const [name, w] of [
+  ["another site", { hostname: "evil.example" }], ["a subdomain of ours", { hostname: "x.app.example.com" }],
+  ["a name that only ends like ours", { hostname: "evilapp.example.com" }], ["no hostname", { hostname: undefined }], ["a hostname that isn't text", { hostname: ["app.example.com"] }],
+  ["another action", { action: "login" }], ["no action", { action: undefined }], ["an empty action", { action: "" }],
+] as [string, World][]) {
+  Deno.test(`a solved bot check from ${name} is refused and never reaches the database`, mock({ exists: true, ...w }, async (calls) => {
+    const r = await call({ action: "email_exists", email: "a@b.co", captcha_token: "tok" });
+    assertEquals(r.status, 400);
+    assertEquals(await r.json(), { ok: false, error: "captcha_failed" });
+    assertEquals(calls.some((c) => c.url.endsWith("zella_signup_email_exists")), false);
+  }));
+}
+
+Deno.test("the allowed addresses: several, spaces and capitals are fine", mock({ hosts: " crm.example.com, App.Example.com ,", exists: true }, async () => {
+  assertEquals(await (await call({ action: "email_exists", email: "a@b.co", captcha_token: "tok" })).json(), { ok: true, exists: true });
+}));
+
+for (const [name, hosts] of [["not set", null], ["empty", ""], ["only commas", " , ,"], ["a wildcard", "*"], ["a wildcard subdomain", "*.example.com"], ["a full address", "https://app.example.com/signup"]] as [string, string | null][]) {
+  Deno.test(`allowed addresses ${name}: not available, no token spent, no lookup`, mock({ hosts, exists: true }, async (calls) => {
+    const r = await call({ action: "email_exists", email: "a@b.co", captcha_token: "tok" });
+    assertEquals(r.status, 200);
+    assertEquals(await r.json(), { ok: false, state: "not_available" });
+    assertEquals(calls.some((c) => c.url.startsWith("https://challenges") || c.url.endsWith("zella_signup_email_exists")), false);
+  }));
+}
 
 Deno.test("no bot check secret: not available, so the screen goes straight to the code", mock({}, async (calls) => {
   assertEquals((await (await call({ action: "email_exists", email: "a@b.co", captcha_token: "tok" })).json()).state, "not_available");

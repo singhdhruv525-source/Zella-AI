@@ -1,4 +1,4 @@
-# Webhook secrets (audit R2, 22 Dec 2026)
+# Webhook secrets and the bot check (audit R2 and C1, 22 Dec 2026)
 
 ## R2: no secret means refused
 
@@ -28,3 +28,16 @@
 | Telnyx | not built yet | none exists |
 
 - **Lesson:** a function PostgREST calls must be volatile to raise an alert; a stable one runs read only.
+
+## C1: a solved bot check must be ours
+
+- `signup-check` accepted any solved Turnstile token. It now also needs one of our own addresses (`TURNSTILE_HOSTNAMES`,
+  exact hostnames) and the action `signup_email`, which the widget sends. With no address set: "not available", no token
+  spent, no lookup, and the screen goes on to the email code. The 2048 character limit was already there.
+- It is the only place in the repository that checks a Turnstile token. Supabase Auth checks its own: same widget, but a
+  fresh token for each, since a token works once (already so since #919).
+- **Open, must be fixed before Auth's captcha goes on:** that setting covers the whole project, and only the sign-up
+  screens send a token. Turning it on now would refuse every other sign in, password reset and invitation link
+  (`App.jsx`, `BusinessAuth.jsx`, `PersonalPanels.jsx`, `staff-invite`, `owner-provision-business`).
+- Not deployed. The web app has no address yet, so the owner's steps wait for hosting: ARCHITECTURE §10.21.10, step 2.
+- Proof: unit tests with Cloudflare mocked. No real Turnstile check has been made.

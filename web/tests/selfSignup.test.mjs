@@ -255,3 +255,15 @@ test("changing the preview line or the custom words while a sample loads drops t
   assert.match(effect[1], /token\.current \+= 1;/);
   assert.match(effect[1], /releaseAudio\(owner\.current\);/);
 });
+
+test("the bot check says what it is for, in the same word the server requires (audit C1)", () => {
+  const widget = src("signup/SignupAccount.jsx").match(/turnstile\.render\([^)]*\baction: "([^"]+)"/s)?.[1];
+  const server = readFileSync(new URL("../supabase/functions/signup-check/logic.ts", import.meta.url), "utf8").match(/CAPTCHA_ACTION = "([^"]+)"/)?.[1];
+  assert.match(widget ?? "", /^[a-z0-9_-]{1,32}$/i, "Cloudflare allows 32 letters, digits, _ and -");
+  assert.equal(widget, server);
+});
+
+test("a check the server can't or won't confirm never blocks sign-up: the screen goes on to the email code", () => {
+  const s = src("signup/SignupAccount.jsx");
+  assert.match(s, /answer\?\.ok && answer\.exists/, "only a plain yes stops the email step");
+});
