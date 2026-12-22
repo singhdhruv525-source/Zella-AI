@@ -42,7 +42,6 @@ import "./CrmMotion.css";
 import { warm } from "./zellaVoice";
 import { latestOnly, workspaceList, workspaceScreen } from "./crm/workspaceScreen";
 import { APP_ONLY_WORDS, readWebCrm } from "./lib/webCrm";
-import { keepSession } from "./lib/keepSession";
 import BusinessToday from "./BusinessToday";
 import { MoneyPage } from "./BusinessMoney";
 import { AddLeadModal, BookAppointmentModal } from "./BusinessForms";
@@ -812,7 +811,7 @@ function BusinessHome() {
   useEffect(() => {
     let active = true;
     supabase.auth.getSession().then(({ data }) => active && setSession(data.session));
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => setSession((current) => keepSession(current, next)));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => {
       active = false;
       listener.subscription.unsubscribe();

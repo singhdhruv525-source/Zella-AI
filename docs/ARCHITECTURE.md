@@ -5361,9 +5361,8 @@ pages (customers, leads, records) have their own search box under the page's tit
 
 **A person's look (REQ-CRM-LOOK-01).** The person's own choices on their sign in account (`appearance.js`), so no table and
 no migration; applied only by the signed in workspace. Saving a look changes the account's metadata, which the sign in
-library announces as a new session: `lib/keepSession.js` keeps the current session when nothing else changed, so the two
-step check doesn't start again and nothing on screen is lost. A new token, person, email, name or two step factor is
-always taken over (`SEC` rules unchanged). DESIGN_SYSTEM §12.
+library announces as a new session: the two step check then runs behind the open workspace (`mfaGate.js`), so nothing on
+screen is lost (`SEC` rules unchanged). DESIGN_SYSTEM §12.
 
 **Home's data (REQ-CRM-HOME-01).** Every read uses the member's own session (row level security); each card reads and fails
 on its own (`home/useCard.js`), and days are the business's own (`home/homeReads.js`).

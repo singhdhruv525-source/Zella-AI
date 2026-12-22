@@ -8,7 +8,8 @@
 - Moved, not removed: Tell callers, Add lead, New booking and the walk in are in Home's More actions and the search (Add
   lead also on Leads, New booking on Calendar). The receptionist card's test call is on Home and in the search.
 - Lesson: saving anything to the sign in account's metadata makes the sign in library announce a new session. The CRM
-  used to redraw its whole workspace then (folding the sidebar lost a half typed form). `lib/keepSession.js` stops that;
+  used to redraw its whole workspace then (folding the sidebar lost a half typed form). The two step check now runs behind the open workspace
+  (`mfaGate.js`, its own memory entry);
   the admin dashboard doesn't have the problem (it reacts only to signing out; checked in a browser with made up answers).
 - Lesson: a theme test on tokens isn't enough. A stylesheet's own alias of the primary color (`--zs-accent`) had fixed
   white text; the test now follows aliases.
@@ -22,6 +23,4 @@
   another port every count reads as "couldn't check".
 - Fixed: the record cards on Home read 12 records for two types together, so one busy type could make the other say "No
   open ..." under a count of five. Each type is now read on its own (`openRecords`).
-- Found, not fixed: when the sign in token is refreshed (about hourly), `useMfaGate` starts again and the CRM redraws, so
-  a half typed form is lost. Main does the same. On signup, one failed status read at that moment replaces the step.
 - D-356 is used on another branch that isn't merged.
