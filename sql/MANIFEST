@@ -411,3 +411,4 @@ zella_renewal_change_invoice             # 21 Dec 2026, migration log 2026122120
 seed/zella_help_articles_seed            # 21 Dec 2026, migration log 20261221201700 (owner approved, payments go-live)
 zella_signup_drafts                      # 22 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #935)
 zella_admin_businesses_signups           # 22 Dec 2026, migration log 20261222100008 (owner approved, #935)
+zella_webhook_secret_missing             # 22 Dec 2026, migration log 20261222133634 (owner approved, #941)
