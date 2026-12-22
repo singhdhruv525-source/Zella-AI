@@ -1,6 +1,7 @@
 // The self sign-up's rules on the screen side (ARCHITECTURE §10.21, D-324, D-333, D-334). Pure, so they are tested
 // without a browser (tests/selfSignup.test.mjs). The server decides everything that matters (sql/zella_self_signup.sql):
 // these only say which page to show, how a step is worded and how the server's answers are drawn.
+import { hoursProblem } from "../wizard/stepSaves.js";
 
 // The numbered steps, in the order the owner approved (D-324, D-333); the welcome before them has no number.
 export const STEPS = [
@@ -194,8 +195,8 @@ export function yearlySaving(plans = []) {
 export const TEACH = [
   { key: "services", icon: "home_repair_service", title: "What you do and what it costs", add: "Add a service",
     fields: [["name", "Service"], ["price", "Price, for example From $149"]], empty: "No services yet. Add your first one.", required: true },
-  { key: "hours", icon: "schedule", title: "When you're open", add: "Add hours",
-    fields: [["days", "Days, for example Monday to Friday"], ["hours", "Hours, for example 8:00 AM to 6:00 PM"]], empty: "No hours yet." },
+  // Create Business's day by day hours picker (owner, 22 Dec 2026, D-351): real opening times, the wizard's own shape
+  { key: "hours", icon: "schedule", title: "When you're open", kind: "days", fields: [], empty: "No hours yet." },
   { key: "service_area", icon: "map", title: "Where you work", add: "Add a place", later: true,
     fields: [["place", "Town or area"]], text: ["note", "For example: Austin and 25 miles around"], empty: "No areas yet." },
   { key: "questions", icon: "quiz", title: "What callers ask", description: "And what Ava says back.", add: "Add a question",
@@ -213,8 +214,25 @@ export const TOP_QUESTIONS = { key: "top_questions", icon: "quiz", title: "The t
   add: "Add a question", fields: [["question", "Question, for example Do you fix water heaters?"], ["answer", "Ava's answer, for example Yes, same day"]],
   empty: "No questions yet. Add the one you hear most.", required: true, max: 3, both: true };
 export const quickDone = (teach = {}) => Boolean(teach?.top_questions?.confirmed);
-export const emptyContent = (section) => ({ items: [], ...(section.text ? { [section.text[0]]: "" } : {}) });
+// the week as the hours picker holds it (wizard/options.js emptyHours), and a saved week read back the same way
+export const HOUR_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+export const emptyWeek = () => Object.fromEntries(HOUR_DAYS.map((d) => [d, { closed: false, open: "", close: "", extra: [] }]));
+const hm = (t) => (/^\d{2}:\d{2}/.test(String(t ?? "")) ? String(t).slice(0, 5) : "");
+export function cleanWeek(days) {
+  const src = days && typeof days === "object" ? days : {};
+  return Object.fromEntries(HOUR_DAYS.map((d) => {
+    const h = src[d] && typeof src[d] === "object" ? src[d] : {};
+    if (h.closed === true) return [d, { closed: true, open: "", close: "", extra: [] }];
+    const extra = (Array.isArray(h.extra) ? h.extra : []).map((r) => ({ open: hm(r?.open), close: hm(r?.close) })).filter((r) => r.open || r.close);
+    return [d, { closed: false, open: hm(h.open), close: hm(h.close), extra }];
+  }));
+}
+// what's wrong with a week, in Create Business's words (wizard/stepSaves.js hoursProblem), "" when nothing is
+export const weekProblem = (days) => hoursProblem(cleanWeek(days));
+export const openDays = (days) => HOUR_DAYS.filter((d) => { const h = cleanWeek(days)[d]; return !h.closed && h.open && h.close; }).length;
+export const emptyContent = (section) => (section.kind === "days" ? { days: emptyWeek() } : { items: [], ...(section.text ? { [section.text[0]]: "" } : {}) });
 export function cleanContent(section, content) {
+  if (section.kind === "days") return { days: cleanWeek(content?.days) };
   const items = (Array.isArray(content?.items) ? content.items : [])
     .map((row) => Object.fromEntries(section.fields.map(([k]) => [k, String(row?.[k] ?? "").trim()])))
     .filter((row) => Object.values(row).some(Boolean));
@@ -222,12 +240,13 @@ export function cleanContent(section, content) {
   if (section.text) out[section.text[0]] = String(content?.[section.text[0]] ?? "").trim();
   return out;
 }
-export const contentEmpty = (section, content) => cleanContent(section, content).items.length === 0
-  && !(section.text && cleanContent(section, content)[section.text[0]]);
+export const contentEmpty = (section, content) => (section.kind === "days" ? openDays(content?.days) === 0 : cleanContent(section, content).items.length === 0
+  && !(section.text && cleanContent(section, content)[section.text[0]]));
 export const knownCount = (teach = {}) => TEACH.filter((s) => teach?.[s.key]?.confirmed).length;
 
 // A short summary of each part, for Review ("5 services", "3 answers")
 export function teachSummary(section, content) {
+  if (section.kind === "days") { const n = openDays(content?.days); return n ? `Open ${n} ${n === 1 ? "day" : "days"} a week` : "None yet"; }
   const c = cleanContent(section, content);
   const n = c.items.length;
   const word = { services: ["service", "services"], hours: ["line of hours", "lines of hours"], service_area: ["area", "areas"],

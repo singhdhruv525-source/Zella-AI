@@ -561,8 +561,13 @@ or internal system names (REQ-MOB-13). Release to the stores needs the owner's a
 **Setting up after approval (built 22 Dec 2026, not applied; D-351).** Once a signup is approved and paid, the business
 is set up through the same steps as Create Business: its details, owner, phone choice and Ava's answers are saved by
 Create Business's own saves. The signup page shows a Setting up card with each step in words ("Waiting for number buying
-to be turned on", "Done by the business in Finish setting up") and Try again on a step that stopped. Nothing is bought,
-connected or sent while the live switches are off.
+to be turned on", "Buying the number. Approved with the signup.", "Done by the business in Finish setting up") and Try
+again on a step that stopped. Nothing is bought, connected or sent while the live switches are off. The owner's answers
+(22 Dec 2026, D-351): the signup asks for opening hours with Create Business's day by day picker, so the business starts
+with real opening times; its industry's automations are switched on from the start, as Create Business does (only what
+the plan includes; nothing is sent while texts and emails are off); the person who signed up becomes the business's owner
+at once, with no invitation email; and the Zella Voice owner's approval of the signup also approves buying its first
+number once number buying is on.
 
 ### 8.10.1 Signups under Businesses (D-348; built 21 Dec 2026, not applied or deployed)
 
@@ -617,7 +622,7 @@ with a fake AI provider only; no real AI provider has been called (architecture 
 **Status: decided by the owner, not built yet** (architecture §18.4a). Today's CRM (§8.1 to §8.7) is built in the
 older style and stays as it is until the mock-ups are approved, then the build in the shadcn UI Kit.
 
-**One menu for every business, in plain words** (D-352): Home (with "Needs attention" for everything waiting);
+**One menu for every business, in plain words** (D-352): Home (with "Needs attention", the calls and messages waiting for someone);
 Customers (Calls, with missed calls, callbacks, voicemails and transcripts; Messages, for texts and emails, kept
 separate from calls, D-353; the customer list with Leads; Tasks); Schedule; the business's own work, named for it ("Jobs",
 "Listings", "Stays"); Ava and growth (Ava, Automations, Reports); Business (Money, Team, Settings). Who sees what

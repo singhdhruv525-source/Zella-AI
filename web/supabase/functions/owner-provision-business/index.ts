@@ -801,13 +801,11 @@ export function namedByKind(error: unknown) {
   return kind ? Object.assign(error as object, { automation: kind }) : error;
 }
 
-// The standard automations are built here from their definitions; the database function gives each its status
-// (zella_setup_automation_status, BIZ-07) with the switch passed in, checks the rows and writes them with the
-// industry's rules and the daily report, in one transaction.
-async function saveAutomations(fields: Json, save: Save) {
-  const businessId = requireId(fields.businessId);
-  const input = obj(fields.automations);
-  const standard = AUTOMATION_TYPES.map((type) => {
+// The standard automations as the setup save sends them, from the wizard's choices ({ type: { enabled, settings } }).
+// Self sign-up's setting up sends the same rows for the industry's defaults (sql/zella_signup_provision.sql holds them,
+// checked against this by signup_automation_defaults_test.ts, D-351).
+export function automationStandard(input: Json) {
+  return AUTOMATION_TYPES.map((type) => {
     const definition = AUTOMATIONS[type];
     const item = obj(input[type]);
     return {
@@ -823,6 +821,15 @@ async function saveAutomations(fields: Json, save: Save) {
       actions: definition.actions,
     };
   });
+}
+
+// The standard automations are built here from their definitions; the database function gives each its status
+// (zella_setup_automation_status, BIZ-07) with the switch passed in, checks the rows and writes them with the
+// industry's rules and the daily report, in one transaction.
+async function saveAutomations(fields: Json, save: Save) {
+  const businessId = requireId(fields.businessId);
+  const input = obj(fields.automations);
+  const standard = automationStandard(input);
   const rules = Array.isArray(fields.industryRules)
     ? fields.industryRules.map((raw) => {
       const item = obj(raw);

@@ -14,6 +14,11 @@
 #     (businesses.manage only, audited) puts it back
 #   * two workers at once: one runs a job, the other skips it
 #   * the admin read: businesses.view only, words not codes
+#   * the owner's four answers (22 Dec 2026, D-351), written first: the hours card is Create Business's day picker and
+#     becomes real opening times (a card confirmed without real times is refused); the industry's default automations
+#     are on from the start, as the wizard saves them (the plan decides which may be on); the applicant's own verified
+#     account becomes the active owner with no invitation email, only once, never someone else; with number buying on,
+#     the signup's approval is the number's approval: one order, asked for and approved as the approver, never two
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -53,22 +58,48 @@ if [ -z "${BEFORE:-}" ]; then
   q "create or replace function public.zella_signup_provision_words(p_key text, p_state text, p_reason text) returns text language sql immutable as \$\$ select 'x' \$\$" > /dev/null
   r=$("${P[@]}" -f "$F" 2>&1 | pick); [ "$r" = "VERSION_MISMATCH" ] && ok "drift: apply refused" || bad "drift apply: $r"
   r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_DRIFT" ] && ok "drift: rollback refused" || bad "drift rollback: $r"
-  q "drop function public.zella_signup_provision_words(text, text, text); delete from public.zella_function_archive where migration = 'zella_signup_provision'" > /dev/null
-  "${P[@]}" -f "$RB" > /dev/null 2>&1; "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies after the drift is removed" || bad "apply after drift: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+  q "drop function public.zella_signup_provision_words(text, text, text)" > /dev/null
+  "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back once the drifted function is gone" || bad "rollback after drift: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+  "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies after the drift is removed" || bad "apply after drift: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+  # the replaced function: refused when it was changed since, and when this file's version has lost its original
+  T="public.zella_signup_teach_save(text,jsonb,boolean)"
+  q "create table public.zz_teach as select * from public.zella_function_archive where migration = 'zella_signup_provision' and signature = '$T'" > /dev/null
+  q "create or replace function public.zella_signup_teach_save(p_section text, p_content jsonb, p_confirmed boolean default true) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
+  r=$("${P[@]}" -f "$F" 2>&1 | pick); [ "$r" = "VERSION_MISMATCH" ] && ok "a changed Teach Ava save: apply refused" || bad "teach drift apply: $r"
+  r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_DRIFT" ] && ok "a changed Teach Ava save: rollback refused" || bad "teach drift rollback: $r"
+  q "do \$\$ begin execute (select definition from public.zz_teach); end \$\$" > /dev/null
+  "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again once it is production's version" || bad "teach restore apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+  q "delete from public.zella_function_archive where migration = 'zella_signup_provision' and signature = '$T'" > /dev/null
+  r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_ARCHIVE" ] && ok "its original lost: rollback refused" || bad "archive lost rollback: $r"
+  r=$("${P[@]}" -f "$F" 2>&1 | pick); [ "$r" = "VERSION_MISMATCH" ] && ok "its original lost: apply refused" || bad "archive lost apply: $r"
+  q "insert into public.zella_function_archive select * from public.zz_teach; drop table public.zz_teach" > /dev/null
+  "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies once its original is back" || bad "archive back: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 fi
 
 # --- fixtures: an approver, two applicants, plumbing open to sign-up
-U=6e000000-0000-0000-0000-0000000000; OWNER=${U}0a; PARTNER=${U}0b; SUPPORT=${U}0c; A1=${U}a1; A2=${U}a2
+U=6e000000-0000-0000-0000-0000000000; OWNER=${U}0a; PARTNER=${U}0b; SUPPORT=${U}0c; A1=${U}a1; A2=${U}a2; A3=${U}a3
 IND=$(q "select id from public.industries where slug = 'plumbing'")
 VOICE=$(q "select c ->> 'id' from jsonb_array_elements(public.zella_voice_choices()) c where coalesce(c ->> 'language', 'en') like 'en%' order by 1 limit 1")
 q "update public.industries set is_active = true, launch_state = 'launched', regulated = false where id = '$IND';
    insert into auth.users (id, email, raw_user_meta_data, invited_at) values ('$OWNER', 'owner@prov.test', '{}', now()), ('$PARTNER', 'partner@prov.test', '{}', now()),
      ('$SUPPORT', 'support@prov.test', '{}', now()),
-     ('$A1', 'alex@provpipe.test', '{\"full_name\": \"Alex Rivera\"}', now()), ('$A2', 'sam@provtwo.test', '{\"full_name\": \"Sam Lee\"}', now());
+     ('$A1', 'alex@provpipe.test', '{\"full_name\": \"Alex Rivera\"}', now()), ('$A2', 'sam@provtwo.test', '{\"full_name\": \"Sam Lee\"}', now()),
+     ('$A3', 'kim@provthree.test', '{\"full_name\": \"Kim Park\"}', now());
+   update auth.users set email_confirmed_at = now() where id in ('$A1', '$A2');
+   insert into public.profiles (id, first_name) values ('$OWNER', 'Owner'), ('$PARTNER', 'Partner'), ('$SUPPORT', 'Support') on conflict do nothing;
    insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$PARTNER', 'zella_owner'), ('$SUPPORT', 'support_admin') on conflict do nothing;
    insert into public.platform_role_permissions (role, permission) values ('support_admin', 'businesses.view') on conflict do nothing;
    update public.platform_settings set value = 'true'::jsonb where key in ('self_signup_live', 'payments_live');
    update public.platform_settings set value = 'false'::jsonb where key in ('email_live', 'number_orders_enabled', 'dedicated_receptionist_live')" > /dev/null || { echo "FAIL fixtures"; exit 1; }
+# the hours as Create Business's day picker holds them (D-351): Monday to Friday 8:00 AM to 6:00 PM, a break on Wednesday,
+# Saturday closed, Sunday not set
+WEEK='{"days": {"mon": {"closed": false, "open": "08:00", "close": "18:00", "extra": []},
+  "tue": {"closed": false, "open": "08:00", "close": "18:00", "extra": []},
+  "wed": {"closed": false, "open": "08:00", "close": "12:00", "extra": [{"open": "13:00", "close": "18:00"}]},
+  "thu": {"closed": false, "open": "08:00", "close": "18:00", "extra": []},
+  "fri": {"closed": false, "open": "08:00", "close": "18:00", "extra": []},
+  "sat": {"closed": true, "open": "", "close": "", "extra": []},
+  "sun": {"closed": false, "open": "", "close": "", "extra": []}}}'
 # one applicant through sign-up's own functions (consent is set directly: it is not part of the business's records)
 signup() {   # $1 user, $2 business name, $3 key
   as "$1" "select public.zella_signup_start()" > /dev/null
@@ -76,7 +107,7 @@ signup() {   # $1 user, $2 business name, $3 key
   as "$1" "select public.zella_signup_business_save(jsonb_build_object('name', '$2', 'industry_id', '$IND', 'phone', '+15125550100',
     'website', 'https://$3.test', 'address_line_1', '100 Main St', 'city', 'Austin', 'state', 'TX', 'postal_code', '78701', 'timezone', 'America/Chicago'), '$3'::uuid) ->> 'status'" > /dev/null
   for s in "services|{\"items\": [{\"name\": \"Drain cleaning\", \"price\": \"From \$149\"}, {\"name\": \"Water heater repair\", \"price\": \"From \$299\"}]}" \
-           "hours|{\"items\": [{\"days\": \"Monday to Friday\", \"hours\": \"8:00 AM to 6:00 PM\"}]}" \
+           "hours|$WEEK" \
            "service_area|{\"items\": [{\"place\": \"Austin\"}, {\"place\": \"Round Rock\"}], \"note\": \"25 miles around\"}" \
            "questions|{\"items\": [{\"q\": \"Do you work weekends?\", \"a\": \"Saturdays, 9 to 1\"}]}" \
            "emergencies|{\"items\": [{\"kind\": \"Burst pipe\"}], \"then\": \"Puts the caller through to the person on call\"}" \
@@ -124,9 +155,13 @@ if [ "$r" = "t" ]; then
     r=$(srv "select public.zella_setup_save_$s('$OWNER', '$BA', public.zella_signup_setup_inputs('$APP1') -> '$s', '{}') ->> 'businessId'")
     [ "$r" = "$BA" ] || bad "Create Business $s: $r"
   done
+  # the wizard's Automations step for this industry, unchanged (D-351: on from the start, the same rows)
+  r=$(srv "select public.zella_setup_save_automations('$OWNER', '$BA', public.zella_signup_automation_inputs('$B1'), '{}') ->> 'businessId'")
+  [ "$r" = "$BA" ] || bad "Create Business automations: $r"
+  # Create Business's owner once they accept the invitation (zella_accept_my_invitations): sign-up reaches this at once (D-351)
+  q "insert into public.business_members (business_id, user_id, role, status) values ('$BA', '$A1', 'owner', 'active');
+     update public.business_invitations set status = 'accepted', accepted_at = now(), auth_user_id = '$A1' where business_id = '$BA' and role = 'owner'" > /dev/null
   "${P[@]}" -c "$NORM" -c "$SHOT" -c "drop table if exists public.zz_shot_a" -c "create table public.zz_shot_a as select * from pg_temp.shot('$BA')" > /dev/null
-  # the owner's invitation moves to the sign-up's business (one open owner invitation per email, INVITE_ELSEWHERE)
-  q "update public.business_invitations set status = 'revoked' where business_id = '$BA'" > /dev/null
   q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'payment' then x || '{\"state\": \"done\"}' else x end order by o)
        from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB1'" > /dev/null
   srv "select public.zella_signup_provision_tick('$JOB1')" > /dev/null
@@ -143,6 +178,18 @@ if [ "$r" = "t" ]; then
       echo "  -- $t, sign-up:"; q "select rows from public.zz_shot_b where t = '$t'" | head -5 | cut -c1-600
     done; }
   q "drop table if exists public.zz_shot_a; drop table if exists public.zz_shot_b" > /dev/null
+  # the hours are real opening times (D-351): Monday to Friday, two ranges on Wednesday, nothing on Saturday or Sunday
+  r=$(q "select string_agg(weekday || ' ' || to_char(opens, 'HH24:MI') || '-' || to_char(closes, 'HH24:MI'), ', ' order by weekday, opens) from public.business_hours where business_id = '$B1'")
+  [ "$r" = "1 08:00-18:00, 2 08:00-18:00, 3 08:00-12:00, 3 13:00-18:00, 4 08:00-18:00, 5 08:00-18:00" ] && ok "the hours card became real opening times" || bad "hours: $r"
+  # the industry's default automations are on from the start, within the plan (D-351)
+  r=$(q "select count(*) from public.automations where business_id = '$B1' and trigger_type in ('appointment_reminder', 'appointment_confirmation', 'no_show_follow_up', 'missed_call_follow_up', 'new_lead_callback', 'post_appointment_follow_up', 'quote_follow_up', 'lead_reactivation', 'waitlist_offer', 'staff_unavailable')")
+  [ "$r" = "10" ] && ok "every standard automation is set up" || bad "automations: $r"
+  [ "$(q "select status <> 'disabled' from public.automations where business_id = '$B1' and trigger_type = 'appointment_reminder'")" = "t" ] && ok "an industry default the plan includes is on" || bad "reminder on"
+  [ "$(q "select status from public.automations where business_id = '$B1' and trigger_type = 'quote_follow_up'")" = "disabled" ] && ok "a default the plan doesn't include stays off" || bad "quote off"
+  # the applicant's own account is the active owner, the invitation accepted, no email (D-351)
+  [ "$(q "select role || ':' || status from public.business_members where business_id = '$B1' and user_id = '$A1'")" = "owner:active" ] && ok "the applicant is the business's active owner" || bad "seat: $(q "select role, status from public.business_members where business_id = '$B1'")"
+  [ "$(q "select status || ':' || (auth_user_id = '$A1') from public.business_invitations where business_id = '$B1' and role = 'owner'")" = "accepted:true" ] && ok "their invitation is accepted, never sent" || bad "invitation"
+  [ "$(q "select count(*) from public.audit_logs where business_id = '$B1' and action = 'invitation.accepted' and new_data ->> 'source' = 'signup_approval'")" = "1" ] && ok "the seat is audited" || bad "seat audit"
 else
   bad "the same result: the sign-up's answers can't become Create Business's inputs yet ($r)"
 fi
@@ -156,6 +203,8 @@ srv "select public.zella_signup_provision_tick('$JOB1')" > /dev/null
 r=$(q "select count(*) from public.business_invitations where business_id = '$B1' and role = 'owner'")
 [ "$r" = "1" ] && ok "running the draft step again makes no second owner invitation" || bad "invitations: $r"
 [ "$(q "select count(*) from public.ai_agents where business_id = '$B1' and agent_type = 'receptionist'")" = "1" ] && ok "and no second receptionist" || bad "agents"
+[ "$(q "select count(*) from public.audit_logs where business_id = '$B1' and action = 'invitation.accepted'")" = "1" ] && ok "and the seat isn't made twice" || bad "seat twice"
+[ "$(q "select count(*) from public.automations where business_id = '$B1' and trigger_type = 'appointment_reminder'")" = "1" ] && ok "and no second automation" || bad "automations twice"
 
 # --- every switch off: the later steps wait in words, nothing is asked of a provider
 [ "$(step "$JOB1" number reason)" = "switch:number_orders_enabled" ] && ok "number waits for number buying to be turned on" || bad "number: $(step "$JOB1" number reason)"
@@ -163,14 +212,29 @@ r=$(q "select count(*) from public.business_invitations where business_id = '$B1
 [ "$(q "select count(*) from public.number_orders where business_id = '$B1'")" = "0" ] && ok "no number order is placed" || bad "number orders"
 [ "$(q "select count(*) from public.business_assistants where business_id = '$B1'")" = "0" ] && ok "no receptionist is asked for" || bad "assistants"
 [ "$(step "$JOB1" texting state)" = "later" ] && ok "texting registration is a Finish setting up card" || bad "texting"
+[ "$(step "$JOB1" automations state)" = "done" ] && ok "the automations step is done with the draft (on from the start)" || bad "automations step: $(step "$JOB1" automations state)"
 [ "$(step "$JOB1" welcome_email reason)" = "email_off" ] && ok "the welcome email is recorded, sent once emails are on" || bad "welcome"
 [ "$(step "$JOB1" go_live_checks reason)" = "needs_earlier_steps" ] && ok "go live checks wait for the steps above" || bad "go live: $(step "$JOB1" go_live_checks reason)"
 [ "$(q "select coalesce(is_active, false) from public.businesses where id = '$B1'")" = "f" ] && ok "the business is not active (BIZ-9)" || bad "active"
 q "update public.platform_settings set value = 'true'::jsonb where key = 'number_orders_enabled'" > /dev/null
 srv "select public.zella_signup_provision_tick('$JOB1')" > /dev/null
-[ "$(step "$JOB1" number reason)" = "number_pick" ] && ok "number buying on: a person picks and approves the number" || bad "number on: $(step "$JOB1" number reason)"
+[ "$(step "$JOB1" number reason)" = "number_search" ] && ok "number buying on: the number worker finds one" || bad "number on: $(step "$JOB1" number reason)"
 [ "$(q "select count(*) from public.number_orders where business_id = '$B1'")" = "0" ] && ok "still nothing bought by the runner" || bad "orders on"
+# the signup's approval is the number's approval (D-351): one order, asked for and approved as the approver
+r=$(srv "select public.zella_signup_number_order('$JOB1', '+1 (512) 555-0147') ->> 'status'")
+[ "$r" = "approved" ] && ok "the number is approved with the signup" || bad "number order: $r"
+[ "$(q "select count(*) || ':' || bool_and(requested_by = '$OWNER' and decided_by = '$OWNER' and purpose = 'main') from public.number_orders where business_id = '$B1'")" = "1:true" ] \
+  && ok "one order, asked for and approved as the person who approved the signup" || bad "order row: $(q "select status, requested_by, decided_by from public.number_orders where business_id = '$B1'")"
+[ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_order_approved' and new_data ->> 'with_signup' = '$APP1'")" = "1" ] && ok "the approval is audited with the signup" || bad "order audit"
+r=$(srv "select public.zella_signup_number_order('$JOB1', '+15125550147') ->> 'repeated'"); [ "$r" = "true" ] && ok "asking again gets the same order" || bad "repeat: $r"
+r=$(srv "select public.zella_signup_number_order('$JOB1', '+15125550199')"); [ "$r" = "KEY_REUSED" ] && ok "a second number for the same signup is refused" || bad "second number: $r"
+[ "$(q "select count(*) from public.number_orders where business_id = '$B1'")" = "1" ] && ok "never two numbers" || bad "orders: $(q "select count(*) from public.number_orders where business_id = '$B1'")"
+srv "select public.zella_signup_provision_tick('$JOB1')" > /dev/null
+[ "$(step "$JOB1" number reason)" = "number_buying" ] && ok "the step says the number is being bought" || bad "buying: $(step "$JOB1" number reason)"
+r=$(as "$OWNER" "select public.zella_signup_number_order('$JOB1', '+15125550147')" aal2)
+[ "$r" = "permission denied for function zella_signup_number_order" ] && ok "a signed in person can't call it (server only)" || bad "grant: $r"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'number_orders_enabled'" > /dev/null
+r=$(srv "select public.zella_signup_number_order('$JOB1', '+15125550147')"); [ "$r" = "SWITCH_OFF" ] && ok "number buying off: nothing is ordered (NN-3)" || bad "switch off: $r"
 
 # --- nothing moves before the payment
 APP2=$(signup "$A2" "Lee Drains" "6e000000-0000-0000-0000-00000000b002")
@@ -207,6 +271,56 @@ srv "select public.zella_signup_provision_sweep(10)" > /dev/null
 [ "$(q "select count(*) from public.audit_logs where action = 'signup.provision_retried' and user_id = '$PARTNER'")" = "1" ] && ok "Try again is audited" || bad "retry audit"
 r=$(as "$PARTNER" "select public.zella_admin_signup_provision_retry('$APP2', 'draft')" aal2); [ "$r" = "NOT_FAILED" ] && ok "a step that isn't failed can't be retried" || bad "retry twice: $r"
 
+# --- a new number's area code, and two workers at once ordering one number (D-351)
+q "update public.signup_applications set phone_choice = 'new', reserved_area_code = '737', forward_number_e164 = null where id = '$APP2';
+   update public.platform_settings set value = 'true'::jsonb where key = 'number_orders_enabled'" > /dev/null
+r=$(srv "select public.zella_signup_number_order('$JOB2', '+15125550188')"); [ "$r" = "AREA_CODE_MISMATCH" ] && ok "a number outside the chosen area code is refused" || bad "area: $r"
+B2=$(q "select business_id from public.signup_applications where id = '$APP2'")
+( srv "select public.zella_signup_number_order('$JOB2', '+17375550101') ->> 'status'" > /dev/null 2>&1 & )
+( srv "select public.zella_signup_number_order('$JOB2', '+17375550101') ->> 'status'" > /dev/null 2>&1 & )
+sleep 2; wait
+[ "$(q "select count(*) || ':' || min(status) from public.number_orders where business_id = '$B2'")" = "1:approved" ] && ok "two workers at once: one order" || bad "two workers: $(q "select count(*), min(status) from public.number_orders where business_id = '$B2'")"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'number_orders_enabled'" > /dev/null
+
+# --- the owner's seat only for the verified person who sent the signup (D-351)
+APP3=$(signup "$A3" "Park Plumbing" "6e000000-0000-0000-0000-00000000b003")
+JOB3=$(srv "select public.zella_signup_provision_start(a, null, '$OWNER') from public.signup_applications a where a.id = '$APP3'")
+q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'payment' then x || '{\"state\": \"done\"}' else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB3'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB3')" > /dev/null
+[ "$(step "$JOB3" draft error)" = "OWNER_NOT_VERIFIED" ] && ok "an applicant whose email isn't verified doesn't get the seat" || bad "unverified: $(step "$JOB3" draft state) $(step "$JOB3" draft error)"
+B3=$(q "select business_id from public.signup_applications where id = '$APP3'")
+[ "$(q "select count(*) from public.business_members where business_id = '$B3' and status = 'active'")" = "0" ] && ok "and nothing of the draft step is kept" || bad "partial seat"
+q "update auth.users set email_confirmed_at = now() where id = '$A3';
+   insert into public.business_members (business_id, user_id, role, status) values ('$B3', '$A2', 'owner', 'active')" > /dev/null
+q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'draft' then x || jsonb_build_object('next_at', now() - interval '1 second') else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB3'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB3')" > /dev/null
+[ "$(step "$JOB3" draft error)" = "OWNER_SEAT_TAKEN" ] && ok "never someone else's seat: a business with another active owner is refused" || bad "seat taken: $(step "$JOB3" draft error)"
+q "delete from public.business_members where business_id = '$B3' and user_id = '$A2'" > /dev/null
+q "update public.signup_provision_jobs set steps = (select jsonb_agg(case when x ->> 'key' = 'draft' then x || jsonb_build_object('next_at', now() - interval '1 second') else x end order by o)
+     from jsonb_array_elements(steps) with ordinality t(x, o)) where id = '$JOB3'" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB3')" > /dev/null
+[ "$(step "$JOB3" draft state):$(q "select role || ':' || status from public.business_members where business_id = '$B3' and user_id = '$A3'")" = "done:owner:active" ] \
+  && ok "once verified, the person who sent the signup gets the seat" || bad "verified seat: $(step "$JOB3" draft state) $(step "$JOB3" draft error)"
+
+# --- the hours card is confirmed only with real opening times (D-351)
+A4=${U}a4
+q "insert into auth.users (id, email, raw_user_meta_data, invited_at, email_confirmed_at) values ('$A4', 'lee@provfour.test', '{}', now(), now())" > /dev/null
+as "$A4" "select public.zella_signup_start()" > /dev/null
+q "update public.signup_applications set status = 'consented' where user_id = '$A4'" > /dev/null
+as "$A4" "select public.zella_signup_business_save(jsonb_build_object('name', 'Four Pipes', 'industry_id', '$IND', 'phone', '+15125550104',
+  'website', 'https://four.test', 'address_line_1', '4 Main St', 'city', 'Austin', 'state', 'TX', 'postal_code', '78701', 'timezone', 'America/Chicago'), '6e000000-0000-0000-0000-00000000b004'::uuid)" > /dev/null
+BAD='{"days": {"mon": {"closed": false, "open": "18:00", "close": "08:00"}, "tue": {"closed": true}, "wed": {"closed": true}, "thu": {"closed": true}, "fri": {"closed": true}, "sat": {"closed": true}, "sun": {"closed": true}}}'
+r=$(as "$A4" "select public.zella_signup_teach_save('hours', '$BAD'::jsonb, true)"); [ "$r" = "HOURS_INVALID" ] && ok "hours closing before they open can't be confirmed" || bad "hours invalid: $r"
+r=$(as "$A4" "select public.zella_signup_teach_save('hours', '{\"items\": [{\"days\": \"Monday to Friday\", \"hours\": \"8 to 6\"}]}'::jsonb, true)"); [ "$r" = "HOURS_INVALID" ] && ok "hours in words can't be confirmed any more" || bad "words: $r"
+r=$(as "$A4" "select public.zella_signup_teach_save('hours', '$BAD'::jsonb, false) ->> 'section'"); [ "$r" = "hours" ] && ok "unfinished hours still save as a draft" || bad "draft hours: $r"
+r=$(as "$A4" "select public.zella_signup_teach_save('hours', '$WEEK'::jsonb, true) ->> 'section'"); [ "$r" = "hours" ] && ok "real opening times are confirmed" || bad "good hours: $r"
+r=$(srv "select public.zella_signup_week_problem('{\"mon\": {\"closed\": false, \"open\": \"09:00\", \"close\": \"12:00\", \"extra\": [{\"open\": \"11:00\", \"close\": \"14:00\"}]}, \"tue\": {\"closed\": true}, \"wed\": {\"closed\": true}, \"thu\": {\"closed\": true}, \"fri\": {\"closed\": true}, \"sat\": {\"closed\": true}, \"sun\": {\"closed\": true}}')")
+[ "$r" = "On mon the hours overlap." ] && ok "overlapping hours are named" || bad "overlap: $r"
+r=$(srv "select public.zella_signup_week_problem('{\"mon\": {\"closed\": true}, \"tue\": {\"closed\": true}, \"wed\": {\"closed\": true}, \"thu\": {\"closed\": true}, \"fri\": {\"closed\": true}, \"sat\": {\"closed\": true}, \"sun\": {\"closed\": true}}')")
+[ "$r" = "Enter the opening hours for at least one day." ] && ok "a week with no open day is refused" || bad "closed week: $r"
+
 # --- the admin read: businesses.view, words not codes
 r=$(as "$A1" "select public.zella_admin_signup_provision('$APP1')"); [ "$r" = "NOT_ALLOWED" ] && ok "an applicant can't read the setting up" || bad "applicant read: $r"
 r=$(as "$SUPPORT" "select (select string_agg(s ->> 'words', '|') from jsonb_array_elements(public.zella_admin_signup_provision('$APP1') -> 'steps') s)" aal2)
@@ -214,7 +328,8 @@ r=$(as "$SUPPORT" "select (select string_agg(s ->> 'words', '|') from jsonb_arra
 r=$(as "$SUPPORT" "select public.zella_admin_signup_provision('$APP1') ->> 'can_retry'" aal2); [ "$r" = "false" ] && ok "a read only admin sees no Try again" || bad "can_retry: $r"
 
 # --- two workers at once: one runs a job, the other skips it
-q "update public.signup_provision_jobs set next_run_at = now() - interval '1 minute', status = 'running' where id in ('$JOB1', '$JOB2')" > /dev/null
+q "update public.signup_provision_jobs set next_run_at = now() + interval '1 hour' where id not in ('$JOB1', '$JOB2');
+   update public.signup_provision_jobs set next_run_at = now() - interval '1 minute', status = 'running' where id in ('$JOB1', '$JOB2')" > /dev/null
 ( "${P[@]}" -c "begin" -c "select id from public.signup_provision_jobs where id = '$JOB1' for update" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 & )
 sleep 0.5
 r=$(srv "select public.zella_signup_provision_sweep(10) ->> 'ran'")

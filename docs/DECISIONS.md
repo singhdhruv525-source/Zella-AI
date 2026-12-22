@@ -340,7 +340,7 @@ Not found (no record anywhere).
 | [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change; layout amended the same day) | Every business that starts signing up shows under Businesses, Signups (a sub item of Businesses; one list with status tabs; a signup opens with the business page's look; a signup is in All businesses only once approved, with Came from); owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
-| [D-351](#d-351) | 22 Dec 2026 | Built, not applied; three choices for the owner to confirm | Setting up after approval runs Create Business's own saves with the signup's answers; the automatic approval's actor; free text hours; the number and the owner's seat wait for a person |
+| [D-351](#d-351) | 22 Dec 2026 | Decided (built, not applied) | Setting up after approval runs Create Business's own saves with the signup's answers; the owner's answers: the day by day hours picker, the signup's approval buys the first number, the applicant is the owner at once, automations on from the start | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql` |
 | [D-352](#d-352) | 22 Dec 2026 | Decided (docs only, not built) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
 | [D-353](#d-353) | 22 Dec 2026 | Decided (docs only, not built) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
@@ -2186,6 +2186,8 @@ live until it is approved; the business sees its welcome screen only after appro
 business's first number is bought at once after payment and the ID check, with no separate approval" (4 Dec 2026,
 REQ-LC-03 and REQ-LC-10). _(20 Dec 2026; Decided; mock-up only, not built)_
 
+> **Amended by D-351 (22 Dec 2026): the approval of a sign-up also approves buying its first number, once number buying is on; no second person is needed for that one order.**
+
 ### D-321
 
 **The photo ID check comes right after payment (owner, 20 Dec 2026).** The owner uploads a photo ID on the setup
@@ -2668,21 +2670,27 @@ credited back), so the owner pays exactly what was shown; more is an urgent aler
 
 **Setting up a signup after approval (build step 6; the owner said "continue", 22 Dec 2026).** The runner
 (`sql/zella_signup_provision.sql`, ARCHITECTURE §10.21.6) turns the approved answers into the business through Create
-Business's own database saves (`zella_setup_save_business`, `_owner`, `_integrations`, `_receptionist`, `_operations`),
-with the inputs owner-provision-business builds for the setup wizard (REQ-LC-03): a test makes one business through
-Create Business and one through signup with the same answers and finds the same rows in every business table (ids, times,
-where it came from and the per-business email token aside). Defaults chosen here, each changeable by the owner:
-1. **Who the saves act for.** The person who approved; for an automatic approval, the Zella Voice owner who switched
-   `signup_auto_approve_live` on (the saves refuse to run with nobody named, `zella_setup_save_authorize`).
-2. **Hours.** The signup's hours card is words ("Monday to Friday", "8:00 AM to 6:00 PM"); no opening times are guessed
-   from them. Ava gets the words; the opening times stay empty until the business sets them on Hours and services. The go
-   live checks need them, so either the signup card becomes Create Business's day by day picker, or the team sets them.
-3. **Phone number.** Never bought by the runner (NN-3). With number buying off it waits in words; on, a person picks
-   the number and a second person approves it on Numbers (number orders stay two people, AP4), not the approval itself
-   as §10.21.6 first proposed (D-320). The owner decides whether the approval should count as the number's approval.
-4. **The owner's seat.** The owner save makes the owner's invitation, as Create Business does; the applicant already has
-   an account, so whether their seat is made at once or through the invitation's usual email is for the owner.
-5. Texting registration and automations are "Finish setting up" cards, not setting up steps.
+Business's own database saves (`zella_setup_save_business`, `_owner`, `_integrations`, `_receptionist`, `_operations`,
+`_automations`), with the inputs owner-provision-business builds for the setup wizard (REQ-LC-03): a test makes one
+business through Create Business and one through signup with the same answers and finds the same rows in every business
+table (ids, times, where it came from and the per-business email token aside).
+
+The owner's answers (22 Dec 2026), each built the same day:
+1. **Hours: "Use the day picker".** The signup's hours card is Create Business's day by day picker, so the business
+   starts with real opening times; the card is confirmed only with real times (HOURS_INVALID).
+2. **Phone number: "Approval buys it".** With number buying on (NN-3), the signup's approval (or the automatic approval)
+   is the number's approval: `zella_signup_number_order` asks for the number and approves it as the person who approved
+   the signup, once per job, audited. For a signup's first number this replaces the second person of AP4 (D-320
+   amended); every other number order stays two people.
+3. **The owner's seat: "yes, activate directly".** The applicant's own account becomes the active owner at approval, with
+   no invitation email: only the person who sent the signup, with a verified email, once.
+4. **Automations: "yes, on from the start".** The industry's default automations are saved as Create Business saves them
+   (the plan decides which may be on); sending still waits for their own switches; Finish setting up lets the business
+   review them.
+
+Still a default, changeable by the owner: **who the saves act for.** The person who approved; for an automatic approval,
+the Zella Voice owner who switched `signup_auto_approve_live` on (the saves refuse to run with nobody named,
+`zella_setup_save_authorize`). Texting registration stays a "Finish setting up" card.
 
 ### D-352
 
