@@ -13,6 +13,7 @@
 // address. Keys never leave the server.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { START_WORDS, STOP_WORDS } from "../_shared/stopWords.ts";
 import type { PlatformKit } from "./platform.ts";
 
 type Json = Record<string, unknown>;
@@ -46,11 +47,12 @@ export const TELNYX_NOT_CONNECTED = "Not connected yet. The Telnyx key isn't add
 
 // The keyword replies on a business's own profile (COM-7: every text names the business; NN-8: STOP stays STOP). HELP
 // is answered by Zella Voice itself (zella_inbound_replies: a help task for the business), so Telnyx isn't given one.
+// A stop rule replaces Telnyx's built-in one for its country, so it carries every reserved word (_shared/stopWords.ts).
 export function keywordReplies(businessName: string) {
   const name = businessName.trim().slice(0, 40) || "This business";
   return [
-    { op: "stop", keywords: ["STOP"], resp_text: `${name}: you're unsubscribed and won't get more texts from this number. Reply START to resubscribe.`, country_code: "US" },
-    { op: "start", keywords: ["START"], resp_text: `${name}: you're subscribed again. Reply STOP to unsubscribe.`, country_code: "US" },
+    { op: "stop", keywords: STOP_WORDS, resp_text: `${name}: you're unsubscribed and won't get more texts from this number. Reply START to resubscribe.`, country_code: "US" },
+    { op: "start", keywords: START_WORDS, resp_text: `${name}: you're subscribed again. Reply STOP to unsubscribe.`, country_code: "US" },
   ];
 }
 // A new profile's first daily spend limit, in dollars, until the plans set it (owner's 2x rule, not built yet).
@@ -442,6 +444,28 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (!(await enabled())) throw new InputError(ORDERS_OFF, 409);
     return await makeProfile(business);
   };
+  // The STOP and START replies on a profile, made or corrected: a missing one is added, one whose words or reply differ is
+  // replaced in place (PUT, never deleted first, so there is no moment without an opt out), a right one is left alone.
+  // null when both are right; otherwise what went wrong, in words.
+  // https://developers.telnyx.com/api-reference/opt-out-management/update-auto-response-setting
+  const syncReplies = async (profile: string, businessName: string): Promise<string | null> => {
+    const path = `/messaging_profiles/${encodeURIComponent(profile)}/autoresp_configs`;
+    const have = await send("telnyx", path);
+    // a list Telnyx can't give back is never read as empty (that would add the STOP reply a second time)
+    if (!have.ok || have.unreadable || !Array.isArray(have.body.data)) {
+      return `Telnyx couldn't list this profile's replies (${providerMessage(have.body, have.status)}), so none were changed. Try again.`;
+    }
+    const words = (v: unknown) => (Array.isArray(v) ? v : []).map((k) => String(k).trim().toUpperCase()).sort().join("|");
+    for (const reply of keywordReplies(businessName)) {
+      const mine = (have.body.data as Json[]).filter((x) => x.op === reply.op && x.country_code === reply.country_code);
+      if (mine.some((x) => words(x.keywords) === words(reply.keywords) && String(x.resp_text ?? "").trim() === reply.resp_text)) continue;
+      const id = clip(mine[0]?.id, 100);
+      if (mine.length && !id) return `Telnyx listed the ${reply.op.toUpperCase()} reply without its id, so it wasn't updated. Try again.`;
+      const r = await send("telnyx", id ? `${path}/${encodeURIComponent(id)}` : path, { method: id ? "PUT" : "POST", body: JSON.stringify(reply) });
+      if (!r.ok || r.unreadable) return `Telnyx refused the ${reply.op.toUpperCase()} reply (${providerMessage(r.body, r.status)})`;
+    }
+    return null;
+  };
   // the business's own profile, made (or finished) at Telnyx, then its numbers put on it; callers checked the key and switch
   const makeProfile = async (business: string): Promise<Json> => {
     const c = await rpc("zella_messaging_profile_claim", { p_actor: userId, p_business: business });
@@ -484,34 +508,36 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         profile = clip((r.body.data as Json | undefined)?.id, 100);
         if (!profile) return await finish("failed", "Telnyx made no profile id. Check the Telnyx portal, then try again.");
       }
-      // only the replies not there yet (a retry after a failure adds what's missing)
-      const have = await send("telnyx", `/messaging_profiles/${encodeURIComponent(profile)}/autoresp_configs`);
-      // a list Telnyx can't give back is never read as empty (that would add the STOP reply a second time)
-      if (!have.ok || have.unreadable || !Array.isArray(have.body.data)) {
-        return await finish("failed", `Telnyx couldn't list this profile's replies (${providerMessage(have.body, have.status)}), so none were added. Try again.`);
-      }
-      const ops = new Set((Array.isArray(have.body.data) ? have.body.data as Json[] : []).map((x) => x.op));
-      for (const reply of keywordReplies(String(c.business_name ?? ""))) {
-        if (ops.has(reply.op)) continue;
-        const r = await send("telnyx", `/messaging_profiles/${encodeURIComponent(profile)}/autoresp_configs`, { method: "POST", body: JSON.stringify(reply) });
-        if (!r.ok) return await finish("failed", `Telnyx refused the ${reply.op.toUpperCase()} reply (${providerMessage(r.body, r.status)})`);
-      }
+      const wrong = await syncReplies(profile, String(c.business_name ?? ""));
+      if (wrong) return await finish("failed", wrong);
       const done = await finish("ready", null);
-      return { ...done, ...(await numbersOnto(business)) };
+      return { ...done, ...(await numbersOnto(business, true)) };
     } catch (e) {
       if (!(e instanceof ProviderLost)) throw e;
       return await finish("failed", `${e.message}. Try again: it finds the profile if Telnyx made it, and never makes a second one.`);
     }
   };
   // the profile is ready either way; putting numbers on it can be tried again from the Texting card
-  const numbersOnto = async (business: string): Promise<Json> => {
-    try { return await attachNumbers(business); } catch { return { numbers_error: "The profile is made, but its numbers weren't put on it yet. Try Put numbers on the profile." }; }
+  const numbersOnto = async (business: string, checked = false): Promise<Json> => {
+    try { return await attachNumbers(business, checked); } catch { return { numbers_error: "The profile is made, but its numbers weren't put on it yet. Try Put numbers on the profile." }; }
   };
   // The business's own active numbers onto its ready profile at Telnyx: found by number (digits only, exact match), then
   // put on the profile. Only what Telnyx put on is recorded; a number Telnyx doesn't have is named, never guessed.
-  const attachNumbers = async (business: string): Promise<Json> => {
+  // checked: the profile's STOP and START replies were made right just now. Otherwise they are checked first (a profile
+  // made before a word was added is corrected here), and no number is put on a profile whose replies aren't right (NN-8).
+  const repliesError = async (business: string, profile: string): Promise<string | null> => {
+    const { data, error } = await admin.from("businesses").select("name").eq("id", business).maybeSingle();
+    if (error || !data?.name) return "The business's name couldn't be read. Try again.";
+    try { return await syncReplies(profile, String(data.name)); } catch (e) {
+      if (!(e instanceof ProviderLost)) throw e;
+      return `${e.message}. Try again.`;
+    }
+  };
+  const attachNumbers = async (business: string, checked = false): Promise<Json> => {
     const n = await rpc("zella_messaging_profile_numbers", { p_actor: userId, p_business: business });
     if (n.ready !== true) throw new InputError("Make this business's messaging profile first.", 409);
+    const wrong = checked ? null : await repliesError(business, String(n.profile_id ?? ""));
+    if (wrong) return { numbers_error: `The profile's STOP and START replies weren't checked or corrected, so no number was put on it. ${wrong}` };
     const wanted = (Array.isArray(n.to_attach) ? n.to_attach as string[] : []).filter((e) => /^\+[1-9]\d{7,14}$/.test(e));
     if (!wanted.length) return {};
     const on: string[] = [], notFound: string[] = [], refused: string[] = [], unchecked: string[] = [], gone: string[] = [];
