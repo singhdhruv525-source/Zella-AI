@@ -1,4 +1,4 @@
--- Exact rollback of sql/zella_tenant_server_links.sql: its keys and indexes dropped. ROLLBACK_DRIFT, nothing changed, when one of them differs. No row
+-- Exact rollback of sql/zella_tenant_server_links.sql: its keys, indexes, check, trigger and function dropped. ROLLBACK_DRIFT, nothing changed, when one of them differs. No row
 -- changes. Safe to run twice.
 begin;
 do $$ begin
@@ -41,8 +41,7 @@ insert into zt_links values
   ('signup_applications', 'hold_checkout_id', 'billing_checkouts', ''),
   ('signup_checkouts', 'application_id', 'signup_applications', ''),
   ('signup_checkouts', 'checkout_id', 'billing_checkouts', ''),
-  ('signup_provision_jobs', 'application_id', 'signup_applications', ''),
-  ('support_chats', 'application_id', 'signup_applications', '');
+  ('signup_provision_jobs', 'application_id', 'signup_applications', '');
 do $do$
 declare r record;
 begin
@@ -63,6 +62,12 @@ begin
     end if;
   end loop;
 end $do$;
+do $do$ begin
+  if exists (select 1 from pg_trigger where tgrelid = 'public.support_chats'::regclass and tgname = 'zz_support_chat_link' and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zz_support_chat_link BEFORE INSERT OR UPDATE OF application_id, business_id, user_id ON public.support_chats FOR EACH ROW EXECUTE FUNCTION zella_support_chat_link_guard()')
+     or exists (select 1 from pg_constraint where conrelid = 'public.signup_applications'::regclass and conname = 'signup_applications_hold_has_business' and pg_get_constraintdef(oid) <> 'CHECK (((hold_checkout_id IS NULL) OR (business_id IS NOT NULL)))') then
+    raise exception 'ROLLBACK_DRIFT: a different zz_support_chat_link or signup_applications_hold_has_business exists';
+  end if;
+end $do$;
 do $do$
 declare r record;
 begin
@@ -79,4 +84,16 @@ drop index if exists public.retention_purge_runs_biz_id_key;
 drop index if exists public.signup_applications_biz_id_key;
 drop index if exists public.staff_notifications_biz_id_key;
 drop index if exists public.website_forms_biz_id_key;
+drop trigger if exists zz_support_chat_link on public.support_chats;
+alter table public.signup_applications drop constraint if exists signup_applications_hold_has_business;
+do $do$
+declare e record;
+begin
+  for e in select * from (values
+      ('public.zella_support_chat_link_guard()', '112287d28794b25db5c7c26e1e7216de')) v(sig, want) loop
+    continue when to_regprocedure(e.sig) is null;
+    if md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then raise exception 'ROLLBACK_DRIFT: % changed since', e.sig; end if;
+    execute format('drop function %s', e.sig);
+  end loop;
+end $do$;
 commit;

@@ -312,7 +312,7 @@ reset role;
 -- is gone or has a key now. (4) uuid[] link columns that don't refuse another business's IDs: every one is probed by behavior
 -- (appointments.resource_ids, crew_staff_ids and table_ids, table_combinations.table_ids, recurring_plans.resource_ids): a row
 -- of A naming B's resource, staff member or table must be refused with a tenant code; one this file has no probe for is counted
--- as not verified. A monthly partition is judged by its parent's column. Not counted: business_id itself, user and actor columns
+-- as not verified; the one listed link that has a key on the id alone (support_chats.application_id) is probed too. A monthly partition is judged by its parent's column. Not counted: business_id itself, user and actor columns
 -- (they point at sign in accounts, not at a business's record) and trace columns (correlation_id, causation_id).
 create temp table zti_f10_never (tbl text, col text, why text not null check (length(why) > 20), primary key (tbl, col)) on commit drop;
 insert into zti_f10_never values
@@ -333,7 +333,8 @@ insert into zti_f10_never values
   ('store_lookup_guards', 'reservation_id', 'a random token of one lookup, not the id of a row'),
   ('provisioning_steps', 'attempt_id', 'a random token of one attempt, not the id of a row'),
   ('concurrent_call_limit_reasons', 'audit_log_id', 'audit_logs is split by month, so its only unique key includes created_at and none can be on (business_id, id)'),
-  ('number_orders', 'assigned_number_id', 'a number can move to another business, and the order stays with the one that bought it');
+  ('number_orders', 'assigned_number_id', 'a number can move to another business, and the order stays with the one that bought it'),
+  ('support_chats', 'application_id', 'a chat keeps its business while its person''s next application has none yet; a guard is probed below instead');
 do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; v_probed text[] := '{}'; v_stale text; begin
   -- behavior probes for appointments' uuid[] links: B's resource, staff member and table, each on a new appointment of A
   insert into public.resources (id, business_id, name, kind) values ('7a000000-0000-4000-8000-0000000009cb', '7a000000-0000-4000-8000-00000000000b', 'zti B room', 'room');
@@ -376,7 +377,8 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_
   select (select count(*) from fk where not ('business_id' = any (cols)) and not exists (
             select 1 from pg_constraint d where d.contype = 'f' and d.convalidated and d.conrelid = fk.conrelid and d.confrelid = fk.confrelid
                and cardinality(d.conkey) = 2 and fk.conkey[1] = any (d.conkey)
-               and (select attnum from pg_attribute where attrelid = fk.conrelid and attname = 'business_id') = any (d.conkey))),
+               and (select attnum from pg_attribute where attrelid = fk.conrelid and attname = 'business_id') = any (d.conkey))
+            and not exists (select 1 from zti_f10_never n where fk.conrelid = to_regclass('public.' || n.tbl) and array[n.col] = fk.cols)),
          (select count(*) from fk where 'business_id' = any (cols) and not exists (
             select 1 from generate_subscripts(fk.conkey, 1) i
              where (select attname from pg_attribute where attrelid = fk.conrelid and attnum = fk.conkey[i]) = 'business_id'
@@ -395,10 +397,20 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_
   select string_agg(n.tbl || '.' || n.col, ', ' order by n.tbl, n.col) into v_stale from zti_f10_never n
    where not exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.' || n.tbl) and a.attname = n.col and not a.attisdropped)
       or exists (select 1 from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
-                  where c.contype = 'f' and c.conrelid = to_regclass('public.' || n.tbl) and a.attname = n.col);
+                  where c.contype = 'f' and cardinality(c.conkey) = 2 and c.conrelid = to_regclass('public.' || n.tbl) and a.attname = n.col);
+  -- support_chats.application_id: A's owner's chat, with and without a business, can't name B's owner's application
+  insert into public.signup_applications (id, user_id, business_id, status) values ('7a000000-0000-4000-8000-0000000009a1', '7a000000-0000-4000-8000-0000000000b1', '7a000000-0000-4000-8000-00000000000b', 'started');
+  foreach v in array array['''7a000000-0000-4000-8000-00000000000a''', 'null'] loop
+    begin
+      execute format('insert into public.support_chats (user_id, business_id, application_id) values (%L, %s, %L)', '7a000000-0000-4000-8000-0000000000a1', v, '7a000000-0000-4000-8000-0000000009a1');
+      n_arr := n_arr + 1; v_probe := v_probe || ' support_chats.application_id accepted B''s application (chat''s business: ' || v || ');';
+    exception when others then
+      if not public.zti_is_refusal(sqlstate, sqlerrm) then n_arr := n_arr + 1; v_probe := v_probe || ' support_chats.application_id: ' || sqlstate || ' (not a tenant refusal);'; end if;
+    end;
+  end loop;
   insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0 and n_arr = 0 and v_stale is null,
     n_single || ' single column FKs with no key on (business_id, column) beside them, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK (' || n_trig || ' of them have a trigger that reads the column; the target is a composite FK), '
-    || n_arr || ' uuid[] link columns not refusing another business''s IDs or not probed' || case when v_probe <> '' then ' (probes:' || v_probe || ')' else '' end
+    || n_arr || ' probed links (uuid[] lists and the Help chat''s application) not refusing another business''s IDs or not probed' || case when v_probe <> '' then ' (probes:' || v_probe || ')' else '' end
     || coalesce('; on the never list but gone or keyed now: ' || v_stale, ''));
 end $$;
 

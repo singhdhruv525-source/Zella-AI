@@ -124,7 +124,8 @@ do $$ declare e text; c text; begin
     e := pg_temp.err(format(c, 'a')); perform pg_temp.t('F-10 allowed: ' || split_part(split_part(c, 'public.', 2), ' ', 1) || ' naming its own', e = 'no error', e);
   end loop;
 end $$;
-select pg_temp.t('F-10 every link between two business tables has a key with the business in it, except keys on business_id itself', count(*) = 0,
+select pg_temp.t('F-10 every link between two business tables has a key with the business in it, except keys on business_id itself and the guarded Help chat link',
+  coalesce(string_agg(c.conrelid::regclass || '.' || a.attname, ',' order by c.conrelid::regclass::text, a.attname), '') = 'support_chats.application_id',
   string_agg(c.conrelid::regclass || '.' || a.attname, ',' order by c.conrelid::regclass::text, a.attname))
   from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
  where c.contype = 'f' and cardinality(c.conkey) = 1 and c.conparentid = 0 and c.confrelid <> 'public.businesses'::regclass and a.attname <> 'business_id'
@@ -149,6 +150,31 @@ do $$ declare e text; begin
   insert into public.on_call_reminders_sent (shift_id, starts_at) values ('7e000000-0000-4000-8000-000000000b2a', now());
   delete from public.on_call_shifts where id = '7e000000-0000-4000-8000-000000000b2a';
   perform pg_temp.t('F-10 a deleted shift takes its sent marker with it', not exists (select 1 from public.on_call_reminders_sent where shift_id = '7e000000-0000-4000-8000-000000000b2a'));
+end $$;
+
+-- sign-up rows that may have no business yet
+insert into public.signup_applications (id, user_id, business_id, status) values
+  ('7e000000-0000-4000-8000-00000000aa01', '7e000000-0000-4000-8000-0000000000a1', pg_temp.biz('a'), 'declined'), ('7e000000-0000-4000-8000-00000000aa0b', '7e000000-0000-4000-8000-0000000000b1', pg_temp.biz('b'), 'started');
+set local session_replication_role = replica;   -- only for this one made up row: B's checkout, without building B a whole plan
+insert into public.billing_checkouts (id, business_id, business_plan_id, mode, first_amount_minor, setup_fee_minor, idempotency_key)
+values ('7e000000-0000-4000-8000-00000000ab0b', pg_temp.biz('b'), gen_random_uuid(), 'pay', 100, 0, 'zti-checkout-b');
+set local session_replication_role = origin;
+do $$ declare e text; c text; begin
+  foreach c in array array['''7e000000-0000-4000-8000-00000000000a''', 'null'] loop
+    e := pg_temp.err(format('insert into public.support_chats (user_id, business_id, application_id) values (%L, %s, %L)', '7e000000-0000-4000-8000-0000000000a1', c, '7e000000-0000-4000-8000-00000000aa0b'));
+    perform pg_temp.t('F-10 a Help chat can''t name another person''s application (its business: ' || c || ')', e like '23514 TENANT_MISMATCH%', e);
+  end loop;
+  insert into public.support_chats (id, user_id, application_id, business_id) values ('7e000000-0000-4000-8000-00000000aa0c', '7e000000-0000-4000-8000-0000000000a1', '7e000000-0000-4000-8000-00000000aa01', pg_temp.biz('a'));
+  insert into public.signup_applications (id, user_id, status) values ('7e000000-0000-4000-8000-00000000aa02', '7e000000-0000-4000-8000-0000000000a1', 'started');
+  e := pg_temp.err($q$select public.zella_support_chat_bind('7e000000-0000-4000-8000-00000000aa0c')$q$);
+  perform pg_temp.t('F-10 a chat still follows its person to a new application that has no business yet', e = 'no error'
+    and (select application_id = '7e000000-0000-4000-8000-00000000aa02' and business_id = pg_temp.biz('a') from public.support_chats where id = '7e000000-0000-4000-8000-00000000aa0c'), e);
+  e := pg_temp.err($q$update public.signup_applications set hold_checkout_id = '7e000000-0000-4000-8000-00000000ab0b' where id = '7e000000-0000-4000-8000-00000000aa02'$q$);
+  perform pg_temp.t('F-10 an application with no business can''t hold a card on anyone''s checkout', e like '23514%signup_applications_hold_has_business%', e);
+  e := pg_temp.err($q$update public.signup_applications set business_id = '7e000000-0000-4000-8000-00000000000a', hold_checkout_id = '7e000000-0000-4000-8000-00000000ab0b' where id = '7e000000-0000-4000-8000-00000000aa01'$q$);
+  perform pg_temp.t('F-10 nor one with a business on another''s', e like '23503%signup_applications_hold_checkout_id_fkey_same_biz%', e);
+  e := pg_temp.err($q$insert into public.signup_provision_jobs (application_id, business_id, steps, approved_by) values ('7e000000-0000-4000-8000-00000000aa02', '7e000000-0000-4000-8000-00000000000b', '[]', '7e000000-0000-4000-8000-000000000801')$q$);
+  perform pg_temp.t('F-10 a set up job can''t name an application of no business or another''s', e like '23503%signup_provision_jobs_application_id_fkey_same_biz%', e);
 end $$;
 
 -- ---- kept events: erasure and age (PRV-4, PRV-5)

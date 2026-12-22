@@ -4,12 +4,14 @@
   `zella_tenant_link_arrays`, `zella_invitation_keeps_role`, `zella_store_lookup_log_business`, `zella_export_list`,
   `zella_admin_reads_audited`, `zella_tenant_server_links`. Each applies and rolls back alone, except where `after:` says so.
 - **Closed by them:** F-04, F-07, F-09, F-11, F-15, F-16, F-18, F-19, F-20, F-23, and F-10: the proof passes 19 of 19 with them.
-  F-10's proof has an explicit list of the 18 columns that can never have a key with the business in it, one reason each.
+  F-10's proof has an explicit list of the 19 columns that can't have a key with the business in it, one reason each.
 - **A STOP is never lost.** A text the request names the wrong business for is kept, not refused outright: an error would have
   rolled the STOP back with it. Its opt out counts for the business that owns the number it reached.
 - **Kept events hold little and not for long:** no message text, a whole number only for a STOP nobody could record, gone after 90
-  days, cleared when the person is erased. `tests/tenant_isolation_fixes/proof_mutations.sh` breaks the fixes in 8 ways and shows the
+  days, cleared when the person is erased. `tests/tenant_isolation_fixes/proof_mutations.sh` breaks the fixes in 9 ways and shows the
   proof catches each.
+- **Lesson:** a key on (business_id, id) broke the Help chat's own step when a person starts a second application (the chat keeps its
+  business, the new application has none), and no suite caught it: before adding one, read who moves each side and when.
 - **What a business sees when we look:** "Zella Voice viewed your calls" in its Security log, one entry per staff member and list a day.
 - **The three business suite passes again:** its 9 failures were all stale set up (files applied twice, a test voice, an unregistered
   number, the sender setting's new rule), no real gap.

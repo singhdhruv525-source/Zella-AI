@@ -293,8 +293,9 @@ Checked against production's own state (isolated rebuild; the changed functions'
 | F-20 | real for the server's key only; its one caller checks first | built: `sql/zella_store_lookup_log_business.sql` |
 | F-23 | real; production has no such invitation waiting | built: `sql/zella_invitation_keeps_role.sql` |
 
-**F-10 is closed once these files are applied** (the proof passes with them). `sql/zella_tenant_server_links.sql` adds the keys for the 32
-links still without one. 18 columns can never have such a key (they name a row of any table, hold a random token, point into the
+**F-10 is closed once these files are applied** (the proof passes with them). `sql/zella_tenant_server_links.sql` adds the keys for 31 of the 32
+links still without one. The last, `support_chats.application_id`, has a guard instead: a chat keeps its business while its person's next application has
+none yet, so the trigger refuses another person's or business's application. 19 columns can't have such a key (that one, and 18 that name a row of any table, hold a random token, point into the
 monthly audit log, or, for `number_orders.assigned_number_id`, name a number that may move to another business): each is on an explicit
 list in the proof with its reason, and any other column fails it. Optional clean up, not needed: the 141 older keys on the id alone
 that now have a second key beside them (`DB-6`).

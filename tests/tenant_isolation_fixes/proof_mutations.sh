@@ -29,6 +29,7 @@ mutate "a STOP nobody can place raises an alert that is not urgent" F-07 "not ke
 mutate "a STOP nobody can place is kept without the number needed to honour it" F-07 "not kept under an urgent alert" "$(patch zella_quarantine_event 'v_stop is not null and p_alert then v_sender' 'false then v_sender')"
 mutate "a new link column with no key" F-10 "1 link columns with no FK" "alter table public.customer_requests add column zti_new_id uuid;"
 mutate "a new link with a key on the id alone" F-10 "1 single column FKs" "alter table public.customer_requests add column zti_new_id uuid references public.calls (id);"
+mutate "a Help chat can name another person's application" F-10 "support_chats.application_id accepted B's application" "drop trigger zz_support_chat_link on public.support_chats;"
 mutate "a column on the never list that has a key after all" F-10 "on the never list but gone or keyed now: number_orders" \
   "alter table public.number_orders add constraint zti_k foreign key (business_id, assigned_number_id) references public.business_phone_numbers (business_id, id);"
 echo; [ $fails = 0 ] && echo "ALL CAUGHT" || { echo "$fails NOT CAUGHT"; exit 1; }
