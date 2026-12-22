@@ -6,10 +6,17 @@
 # Isolated server only (QA-1); fake businesses, people, cards and numbers (SEC-4). Template ZPG_TEMPLATE (zbill_live).
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zbill_live}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_billing_email_fixes   # applied (sql/MANIFEST): the state before it, then production now
 . "$(dirname "$0")/../locations/lib.sh"
-loc_build ${ZT_DB:-zbill_emailfix}
+. "$REPO/tests/locations/own_now.sh"
+loc_build ${ZT_DB:-zbill_emailfix_$$}
 loc_people
-BA=$(mkbiz 'Test Acme Salons' 'America/Los_Angeles'); BB=$(mkbiz 'Test Other Salon' 'America/Denver'); BZ=$(mkbiz 'Test No Zone Salon' 'Nowhere/Unknown')
+BA=$(mkbiz 'Test Acme Salons' 'America/Los_Angeles'); BB=$(mkbiz 'Test Other Salon' 'America/Denver'); 
+if zown_now; then   # today a zone that isn't one is refused; a business that saved it before that rule still gets its emails
+  [[ "$(mkbiz 'Test No Zone Salon' 'Nowhere/Unknown' 2>&1)" == *BAD_TIMEZONE* ]] && ok "a time zone that isn't one is refused (BAD_TIMEZONE)" || bad "bad zone saved"
+  BZ=$(mkbiz 'Test No Zone Salon' 'America/Denver'); q "set session_replication_role = replica; update public.businesses set timezone = 'Nowhere/Unknown' where id = '$BZ'" > /dev/null
+else BZ=$(mkbiz 'Test No Zone Salon' 'Nowhere/Unknown'); fi
 for b in "$BA" "$BB" "$BZ"; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
 member "$BA" "${U}01" owner > /dev/null; member "$BB" "${U}06" owner > /dev/null; member "$BZ" "${U}11" owner > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
@@ -76,11 +83,17 @@ evt evt_p2 invoice.paid "$(inv in_B1 paid subscription_cycle 109900 109900 B)" >
 
 # ---- 2. dates on the business's own clock, American style (AA21, AA27)
 [ "$(fact C3 date "$BA")" = "$(la)" ] && ok "the paid date is Acme's own date: $(la)" || bad "date $(fact C3 date "$BA")"
-PTXT=$(q "select to_char(period_start at time zone 'America/Los_Angeles', 'Mon FMDD') || ' to ' || to_char(period_end at time zone 'America/Los_Angeles', 'Mon FMDD, YYYY') from public.billing_invoices where stripe_invoice_id = 'in_A1'")
+YEAR=; zown_now && YEAR=", YYYY"   # today a period over the new year names both years
+PTXT=$(q "select to_char(period_start at time zone 'America/Los_Angeles', 'Mon FMDD' || case when extract(year from period_start at time zone 'America/Los_Angeles') <> extract(year from period_end at time zone 'America/Los_Angeles') then '$YEAR' else '' end) || ' to ' || to_char(period_end at time zone 'America/Los_Angeles', 'Mon FMDD, YYYY') from public.billing_invoices where stripe_invoice_id = 'in_A1'")
 [ "$(fact C3 period "$BA")" = "$PTXT" ] && ! grep -q UTC <<< "$(fact C3 period "$BA")" && ok "and the period too: $PTXT" || bad "period $(fact C3 period "$BA")"
 evt evt_p3 invoice.paid "$(inv in_Z1 paid subscription_cycle 109900 109900 Z)" > /dev/null
+if ! zown_now; then
 [ "$(q "select (data ? 'date') || ',' || (data ? 'period') from public.billing_email_intents where code = 'C3' and business_id = '$BZ'")" = "false,false" ] \
-  && ok "a business with no known zone gets no date at all (held for a person, never UTC)" || bad "no zone"
+  && ok "a business with no known zone gets no date at all (held for a person, never UTC)" || bad "no zone: $(q "select data from public.billing_email_intents where code = 'C3' and business_id = '$BZ'")"
+else   # since sql/zella_business_clock.sql a zone Postgres doesn't know means the platform's default clock (New York), never UTC
+  NY=$(q "select to_char(now() at time zone 'America/New_York', 'Mon FMDD, YYYY')")
+  [ "$(fact C3 date "$BZ")" = "$NY" ] && ! grep -q UTC <<< "$(fact C3 period "$BZ")" && ok "a business with no known zone gets New York's date ($NY), never UTC" || bad "no zone $(fact C3 date "$BZ")"
+fi
 
 # ---- 3. the bank's reason, the retry date, the bank check
 NEXT=$(( $(date +%s) + 3 * 86400 ))
