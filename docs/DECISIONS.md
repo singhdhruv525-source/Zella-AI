@@ -341,6 +341,10 @@ Not found (no record anywhere).
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
 | [D-351](#d-351) | 22 Dec 2026 | Built, not applied; three choices for the owner to confirm | Setting up after approval runs Create Business's own saves with the signup's answers; the automatic approval's actor; free text hours; the number and the owner's seat wait for a person |
+| [D-352](#d-352) | 22 Dec 2026 | Decided (docs only, not built) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
+| [D-353](#d-353) | 22 Dec 2026 | Decided (docs only, not built) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
+| [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
+| [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
 
 ## Each decision
 
@@ -2679,6 +2683,35 @@ where it came from and the per-business email token aside). Defaults chosen here
 4. **The owner's seat.** The owner save makes the owner's invitation, as Create Business does; the applicant already has
    an account, so whether their seat is made at once or through the invitation's usual email is for the owner.
 5. Texting registration and automations are "Finish setting up" cards, not setting up steps.
+
+### D-352
+
+**The CRM menu has six groups for every business (owner, 22 Dec 2026).** Asked whether every business should get the
+shorter menu, the owner chose "Yes, 6 groups": Home; Customers; Schedule; the industry's own work, named for it ("Jobs",
+"Listings", "Stays"); Ava and growth; Business. The three gates (industry, business, role) and the capability gate stay
+exactly as they are; only where an item sits changes. Architecture §18.4a.2.
+
+### D-353
+
+**Calls and texts stay separate (owner, 22 Dec 2026).** Asked whether calls, texts, emails and callbacks should be one
+Inbox, the owner answered: "calls and text should be separate". So Customers holds two items: **Calls** (calls, missed
+calls and callbacks, with voicemails and transcripts as tabs) and **Messages** (texts and emails, the inbox). "Needs
+attention" stays a combined view on Home. Architecture §18.4a.2.
+
+### D-354
+
+**New CRM pages come from the UI Kit (owner, 22 Dec 2026).** Asked which new pages to add, the owner answered: "go with
+the shadcn ui kit". So exactly the pages the kit's templates provide are added: the **Orders** page (the kit E-commerce
+template's Orders page) for e-commerce; the **Classes** pages (the kit Academy/School template's courses) for education,
+childcare and fitness; a **Jobs board** (the kit Kanban app) for the trades, beside the Logistics dispatch pages. The
+kit has no quotes or estimates template (searched 22 Dec 2026: only an "Invoice line items" form component), so quotes
+and estimates are **not in the kit and not planned now**; they can be raised later. Architecture §18.4a.4.
+
+### D-355
+
+**No show deposits are optional (owner, 22 Dec 2026).** Asked whether salons, spas and clinics can take a deposit when
+booking, the owner chose "Yes, optional". Off by default; each business can switch it on and set the amount; payment
+goes through the existing Stripe path. Design only for now; nothing is built. Architecture §18.4a.5.
 
 ## Needs a number or conflicts
 
