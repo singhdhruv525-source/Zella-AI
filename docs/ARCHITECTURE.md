@@ -3923,6 +3923,10 @@ flowchart TD
   other. A failed save raises an alert without the token; the old one still works meanwhile. `invalid_grant` means the
   connection needs reconnecting, with one notice to the owner (now also while a booking is copied to a calendar). The
   edge functions only exchange the first sign in code. A connection not used for 90 days still ends.
+- **Meta's Graph API version** (audit M1, 22 Dec 2026): written once (`META_GRAPH` in `n8n/src/load.mjs`), now v25.0, which
+  Meta ends on 29 July 2028; v21.0 ends on 21 January 2027. A test refuses a version written anywhere else and fails 60
+  days before the constant's last day. The app's own version and each webhook field's are set in Meta's app settings
+  (`n8n/GO-LIVE.md`).
 - **An email with no clear answer** (audit R1, 22 Dec 2026; `sql/zella_email_same_key.sql`, built, not applied): every
   email through Resend carries an `Idempotency-Key` of ours, which Resend keeps 24 hours. The first try freezes the email
   and a random key in the database (`zella_email_send_begin`); no answer, a 5xx, a 408 or a 409 "still running" means the

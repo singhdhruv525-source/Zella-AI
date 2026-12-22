@@ -4,7 +4,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadCode } from './load.mjs';
+import { loadCode, META_GRAPH } from './load.mjs';
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'workflows');
 mkdirSync(out, { recursive: true });
@@ -994,7 +994,7 @@ const metaHealth = wf('Zella Voice - Meta Health', [
   code('Read result', [1920, 200], 'meta-health-after.js'),
   rpcNode('Record check', [2160, 200], 'zella_meta_record_check', '={{ JSON.stringify($json.record) }}', { full: true }),
   ifBool('Has WhatsApp', [2400, 200], "={{ $('Read result').item.json.templates }}"),
-  graphGet('Get templates', [2640, 100], "={{ 'https://graph.facebook.com/v21.0/' + $('Build request').item.json.waba_id + '/message_templates?fields=name,language,status,category,components&limit=100' }}", "={{ $('Build request').item.json.auth }}"),
+  graphGet('Get templates', [2640, 100], "={{ '" + META_GRAPH.url + "' + $('Build request').item.json.waba_id + '/message_templates?fields=name,language,status,category,components&limit=100' }}", "={{ $('Build request').item.json.auth }}"),
   code('Map templates', [2880, 100], 'meta-templates-map.js'),
   ifBool('Has templates', [3120, 100], '={{ !!$json.record }}'),
   rpcNode('Record templates', [3360, 100], 'zella_meta_record_templates', '={{ JSON.stringify($json.record) }}', { full: true }),

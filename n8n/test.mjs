@@ -3,7 +3,7 @@
 // It does NOT import into n8n (the installed n8n version has not been checked).
 import { readFileSync, readdirSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
-import { runCode, runCodeAsync, runCodeAll, eventTypes, loadCode } from './src/load.mjs';
+import { runCode, runCodeAsync, runCodeAll, eventTypes, loadCode, META_GRAPH } from './src/load.mjs';
 
 let passed = 0;
 const failures = [];
@@ -1476,31 +1476,50 @@ test('meta webhook: the raw bytes and the signature go to the database, and a wr
   const ans = (plan, body) => runCode('meta-receive-after.js', { json: { statusCode: 200, body }, nodes: { Prepare: plan } }).json;
   assert.equal(ans({ ok: true }, { result: 'unauthorized' }).code, 403); assert.equal(ans({ ok: false }, { result: 'ok' }).code, 403); assert.equal(ans({ ok: true }, { result: 'ok' }).code, 200);
 });
+// audit M1: v21.0 ends on 21 January 2027; the version was written in four places
+test("Meta's Graph API version is written once, is the one every workflow calls, and is changed before it ends", () => {
+  const wrong = [], root = new URL('../', import.meta.url).pathname;
+  const walk = (dir) => { for (const e of readdirSync(root + dir, { withFileTypes: true })) {
+    const f = dir + '/' + e.name;
+    if (e.isDirectory()) { if (!['node_modules', 'dist', 'mockups'].includes(e.name)) walk(f); continue; }
+    if (!/\.(m?js|jsx|ts|json|sql)$/.test(e.name)) continue;
+    for (const m of readFileSync(root + f, 'utf8').matchAll(/graph\.(?:facebook|instagram)\.com\/(v\d+\.\d+)?/g)) {
+      if (f === 'n8n/src/load.mjs' ? m[1] === META_GRAPH.version : f.startsWith('n8n/workflows/') && m[1] === META_GRAPH.version) continue;
+      wrong.push(f + ': ' + m[0]);
+    }
+  } };
+  for (const dir of ['n8n/src', 'n8n/workflows', 'web/src', 'web/supabase/functions', 'sql']) walk(dir);
+  assert.deepEqual(wrong, [], 'write __META_GRAPH__ (n8n/src/load.mjs), never a version');
+  assert.equal(META_GRAPH.url, 'https://graph.facebook.com/' + META_GRAPH.version + '/');
+  const days = (Date.parse(META_GRAPH.ends) - Date.now()) / 86400000;
+  assert.ok(days > 60, 'Meta ends ' + META_GRAPH.version + ' on ' + META_GRAPH.ends + ': move to a newer one (n8n/src/load.mjs says how)');
+});
 test('meta leads: only plain ids reach Meta, a missing token is retried, and a deleted lead is not', () => {
   const plan = runCode('meta-lead-plan.js', { json: { event_id: '3f1c2b4e-5a6d-4e7f-8a9b-0c1d2e3f4a5b', page_id: '1234567890123', leadgen_id: '444455556666' } }).json;
   assert.equal(plan.valid, true);
   assert.equal(runCode('meta-lead-plan.js', { json: { event_id: 'x', page_id: '1', leadgen_id: '../' } }).json.skip, true);
   assert.equal(runCode('meta-lead-plan.js', { json: { event_id: '3f1c2b4e-5a6d-4e7f-8a9b-0c1d2e3f4a5b', page_id: '12', leadgen_id: '../x' } }).json.valid, false);
   const req = (body, p = plan) => runCode('meta-lead-request.js', { json: { body }, nodes: { Plan: p } }).json;
-  const ok = req('tok_' + 'a'.repeat(30)); assert.equal(ok.fail, null); assert.ok(ok.url.startsWith('https://graph.facebook.com/v21.0/444455556666?')); assert.ok(ok.auth.startsWith('Bearer '));
+  const ok = req('tok_' + 'a'.repeat(30)); assert.equal(ok.fail, null); assert.ok(ok.url.startsWith('https://graph.facebook.com/v25.0/444455556666?')); assert.ok(ok.auth.startsWith('Bearer '));
   assert.equal(req(null).fail.p_permanent, false); assert.equal(req('short').fail.p_error, 'no_token_reconnect_needed');
   const after = (res, p) => runCode('meta-lead-after.js', { json: res, nodes: { 'Build request': p } }).json;
-  const good = after({ statusCode: 200, body: { field_data: [{ name: 'email', values: ['a@b.com'] }, { name: 'x', values: ['y'] }], campaign_name: 'Autumn' } }, ok);
+  const good = after({ statusCode: 200, body: { id: '444455556666', created_time: '2026-12-22T10:00:00+0000', form_id: '777788889999', ad_name: 'Ad one', field_data: [{ name: 'email', values: ['a@b.com'] }, { name: 'x', values: ['y'] }], campaign_name: 'Autumn' } }, ok);
   assert.equal(good.save.p_fields.length, 2); assert.equal(good.save.p_campaign, 'Autumn'); assert.equal(good.fail, null);
   assert.equal(after({ statusCode: 400, body: { error: { code: 100, message: 'secret detail' } } }, ok).fail.p_permanent, true);
   const temp = after({ statusCode: 500, body: { error: { message: 'secret detail' } } }, ok); assert.equal(temp.fail.p_permanent, false); assert.ok(!JSON.stringify(temp).includes('secret'));
 });
 test('meta sender: the destination depends on the channel, the 24 hour rules are honoured, and failures say what to do', () => {
   const planOf = (o) => runCode('meta-send-plan.js', { json: { id: '3f1c2b4e-5a6d-4e7f-8a9b-0c1d2e3f4a5b', page_id: '1234567890123', text: 'Hello', whatsapp_phone_id: '109999999', instagram_id: '17841400000000', ...o } }).json;
-  const m = planOf({ channel: 'messenger', kind: 'message', recipient: '999111' }); assert.equal(m.url, 'https://graph.facebook.com/v21.0/1234567890123/messages'); assert.equal(m.body.messaging_type, 'RESPONSE');
-  const w = planOf({ channel: 'whatsapp', kind: 'message', recipient: '14155550777' }); assert.equal(w.url, 'https://graph.facebook.com/v21.0/109999999/messages'); assert.equal(w.body.messaging_product, 'whatsapp');
-  const pr = planOf({ channel: 'instagram', kind: 'private_reply', recipient: 'c_9' }); assert.equal(pr.url, 'https://graph.facebook.com/v21.0/17841400000000/messages'); assert.equal(pr.body.recipient.comment_id, 'c_9');
+  const m = planOf({ channel: 'messenger', kind: 'message', recipient: '999111' }); assert.equal(m.url, 'https://graph.facebook.com/v25.0/1234567890123/messages'); assert.equal(m.body.messaging_type, 'RESPONSE');
+  const w = planOf({ channel: 'whatsapp', kind: 'message', recipient: '14155550777' }); assert.equal(w.url, 'https://graph.facebook.com/v25.0/109999999/messages'); assert.equal(w.body.messaging_product, 'whatsapp');
+  const pr = planOf({ channel: 'instagram', kind: 'private_reply', recipient: 'c_9' }); assert.equal(pr.url, 'https://graph.facebook.com/v25.0/17841400000000/messages'); assert.equal(pr.body.recipient.comment_id, 'c_9');
   assert.equal(planOf({ channel: 'whatsapp', kind: 'message', recipient: 'not a number' }).valid, false);
   assert.equal(planOf({ channel: 'messenger', kind: 'message', recipient: '../../x' }).valid, false);
   assert.equal(runCode('meta-send-plan.js', { json: { id: 'nope' } }).json.skip, true);
   const after = (res, p) => runCode('meta-send-after.js', { json: res, nodes: { 'Build request': p } }).json.record;
   const p = { id: 'o1', fail: null };
-  assert.equal(after({ statusCode: 200, body: { message_id: 'mid.1' } }, p).p_external_id, 'mid.1'); assert.equal(after({ statusCode: 200, body: { messages: [{ id: 'wamid.1' }] } }, p).p_external_id, 'wamid.1');
+  assert.equal(after({ statusCode: 200, body: { recipient_id: '999111', message_id: 'mid.1' } }, p).p_external_id, 'mid.1');
+  assert.equal(after({ statusCode: 200, body: { messaging_product: 'whatsapp', contacts: [{ input: '14155550777', wa_id: '14155550777' }], messages: [{ id: 'wamid.1', message_status: 'accepted' }] } }, p).p_external_id, 'wamid.1');
   const a = after({ statusCode: 400, body: { error: { code: 190, message: 'secret' } } }, p); assert.equal(a.p_auth_failed, true); assert.equal(a.p_retry, false); assert.ok(!JSON.stringify(a).includes('secret'));
   assert.equal(after({ statusCode: 429, body: {} }, p).p_retry, true); assert.equal(after({ statusCode: 400, body: { error: { code: 551 } } }, p).p_retry, false);
   // audit N1 (ARC-4): no answer or a server error may have been sent: held, never sent again by itself
@@ -1514,9 +1533,9 @@ test('meta health: a dead token means reconnect, a working one checks templates 
   assert.equal(plan.waba_id, '555000111'); assert.equal(runCode('meta-health-plan.js', { json: { page_id: 'x' } }).json.skip, true);
   const req = runCode('meta-health-request.js', { json: { body: 'tok_' + 'b'.repeat(30) }, nodes: { Plan: plan } }).json; assert.equal(req.fail, null);
   const after = (res) => runCode('meta-health-after.js', { json: res, nodes: { 'Build request': req } }).json;
-  assert.equal(after({ statusCode: 200, body: { id: '1' } }).templates, true); assert.equal(after({ statusCode: 200, body: {} }).record.p_ok, true);
+  assert.equal(after({ statusCode: 200, body: { id: '1234567890123', name: 'Test page' } }).templates, true); assert.equal(after({ statusCode: 200, body: {} }).record.p_ok, true);
   assert.equal(after({ statusCode: 400, body: { error: { code: 190 } } }).record.p_auth_failed, true); assert.equal(after({ statusCode: 500, body: {} }).record.p_auth_failed, false);
-  const t = runCode('meta-templates-map.js', { json: { statusCode: 200, body: { data: [{ name: 'hello', language: 'en_US', status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}' }] }] } }, nodes: { 'Build request': req } }).json;
+  const t = runCode('meta-templates-map.js', { json: { statusCode: 200, body: { data: [{ name: 'hello', language: 'en_US', status: 'APPROVED', category: 'UTILITY', id: '1', components: [{ type: 'BODY', text: 'Hi {{1}}' }] }], paging: { cursors: { before: 'a', after: 'b' } } } }, nodes: { 'Build request': req } }).json;
   assert.equal(t.record.p_templates[0].body, 'Hi {{1}}'); assert.equal(t.record.p_page_id, '1234567890123');
 });
 // ---------------- website crawler

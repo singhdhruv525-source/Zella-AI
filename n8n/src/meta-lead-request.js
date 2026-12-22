@@ -7,7 +7,7 @@ if (!token) return { json: { ...plan, fail: { p_event_id: plan.event_id, p_error
 return {
   json: {
     ...plan, fail: null,
-    url: 'https://graph.facebook.com/v21.0/' + plan.leadgen_id + '?fields=field_data,campaign_name,ad_name,form_id,created_time',
+    url: '__META_GRAPH__' + plan.leadgen_id + '?fields=field_data,campaign_name,ad_name,form_id,created_time',
     auth: 'Bearer ' + token,
   },
 };

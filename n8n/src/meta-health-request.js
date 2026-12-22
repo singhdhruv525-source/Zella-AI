@@ -3,4 +3,4 @@ const plan = $('Plan').item.json;
 const t = $json.body;
 const token = typeof t === 'string' && t.length >= 20 && t.length < 1000 ? t : null;
 if (!token) return { json: { ...plan, fail: { p_page_id: plan.page_id, p_ok: false, p_permissions: null, p_auth_failed: true, p_error: 'no_token' } } };
-return { json: { ...plan, fail: null, auth: 'Bearer ' + token, url: 'https://graph.facebook.com/v21.0/me?fields=id,name' } };
+return { json: { ...plan, fail: null, auth: 'Bearer ' + token, url: '__META_GRAPH__me?fields=id,name' } };

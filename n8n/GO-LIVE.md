@@ -65,6 +65,7 @@ Nothing below has been done yet on purpose: all n8n workflows are unpublished an
 - Vault secrets: `zella_meta_app_secret` (the app secret) and `zella_meta_verify_token` (any long random word).
 - In the Meta app, webhook callback URL `https://dhruvsingh.app.n8n.cloud/webhook/zella/meta` with that verify token; subscribe to `leadgen`, `feed`, `messages` (and Instagram/WhatsApp equivalents). Check Meta's webhook test succeeds, since the signature depends on n8n handing over the raw bytes.
 - Connect flow (front-end screen still to build) must call `zella_meta_store_connection` with the page id and long-lived page token. Owner confirms lead-form consent through `zella_meta_settings` (`call_consent_confirmed`) before leads are auto-called.
+- Meta's API version: the workflows call v25.0 (one constant, `META_GRAPH` in `n8n/src/load.mjs`; Meta ends it on 29 July 2028). In the Meta app, set the same version by hand: Settings, Advanced, Upgrade API version, v25.0 for all calls; then in Webhooks (and in the WhatsApp and Instagram products' own webhook settings) set v25.0 on every field we subscribe to (`leadgen`, `feed`, `messages`, `comments`), since each field has its own version and decides the shape of what Meta posts to us.
 - WhatsApp: create and get approved message templates; WhatsApp may need a system-user token.
 - In n8n set the four Meta workflows to not save successful executions, put the Supabase credential on their boxes, then publish them.
 

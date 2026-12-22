@@ -13,3 +13,11 @@ Audit fixes, built and tested locally only: nothing was applied, deployed, publi
   use. It is now kept, swapped in only over the one we sent (`sql/zella_oauth_token_rotation.sql`, built, not applied).
   Microsoft's rules were read through a search of learn.microsoft.com, not the page itself (this environment can't open
   it). **Open:** no real Microsoft account has proved the round trip. **Lesson:** a token answer has two tokens in it.
+- **M1, Meta's Graph API v21.0 ends on 21 January 2027.** The version was written in four places; it is now one constant,
+  v25.0. Why not a newer one: v26.0 and v27.0 exist (29 July and 4 November 2026), v25.0 is the newest the Messenger
+  changelog names and it lasts until 29 July 2028. What the changelogs say between v22.0 and v25.0 that is near us, none
+  of which touches a field or call we use: page recommendations gone (v22.0), Messenger lead forms can't be made through the
+  API and `message_templates` answers a bad page cursor with 131059 (v24.0), `metadata=1` ignored (v25.0). From 27 October
+  2026 Meta also dropped `ids=`, `date_format`, `pretty` and `debug` for every version; we use none. **Read through search
+  results, not the changelog pages themselves** (this environment can't open developers.facebook.com, and nothing was
+  found for v23.0): open versions 22.0 to 25.0 before publishing. Nothing was called at Meta.
