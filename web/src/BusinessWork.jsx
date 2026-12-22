@@ -250,7 +250,7 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
   return (
     <>
       {/* counts and "nothing waiting" only from a read that worked: before it, or after a failed first read, no count */}
-      <PageHead crumb="Workspace / Tasks and follow ups" title="Tasks and follow ups" sub={!data ? undefined : open.length ? `${plural(open.length, "thing")} to do.` : "Nothing waiting. Zella Voice adds tasks when a lead needs contacting, a quote is open or a booking needs rearranging."}>
+      <PageHead crumb="Customers / Tasks and follow ups" title="Tasks and follow ups" sub={!data ? undefined : open.length ? `${plural(open.length, "thing")} to do.` : "Nothing waiting. Zella Voice adds tasks when a lead needs contacting, a quote is open or a booking needs rearranging."}>
         {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="add_task" size="sm" />Add task</button>}
         <Segment label="Task filter" value={filter} onChange={setFilter} options={[["open", data ? `To do (${open.length})` : "To do"], ["done", "Done"]]} />
       </PageHead>
@@ -429,7 +429,7 @@ export function WaitlistPage({ workspace, term, refreshKey, onNotice, onOpenPers
 
   return (
     <>
-      <PageHead crumb="Workspace / Waitlist" title="Waitlist" sub="People who want an earlier time. When someone cancels, Zella Voice can offer the opening to the next person. Nothing is booked until they say yes.">
+      <PageHead crumb="Schedule / Waitlist" title="Waitlist" sub="People who want an earlier time. When someone cancels, Zella Voice can offer the opening to the next person. Nothing is booked until they say yes.">
         {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="playlist_add" size="sm" />Add to waitlist</button>}
         <Segment label="Waitlist filter" value={filter} onChange={setFilter} options={[["active", `Waiting (${active.length})`], ["past", "Booked or removed"]]} />
       </PageHead>

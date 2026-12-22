@@ -136,7 +136,7 @@ export function TablesPage({ workspace, stopped = false, refreshKey, onNotice, o
 
   return (
     <>
-      <PageHead crumb="Workspace / Tables" title="Tables" sub={data ? `${data.today ? "Now" : "Planned"}, ${tables.length} table${tables.length === 1 ? "" : "s"}` : "Live seating"}>
+      <PageHead crumb="Tables" title="Tables" sub={data ? `${data.today ? "Now" : "Planned"}, ${tables.length} table${tables.length === 1 ? "" : "s"}` : "Live seating"}>
         {canEdit && <button type="button" className="ba-btn" onClick={() => onBook?.()}><Icon name="event" size="sm" />Reservation</button>}
         {canEdit && data?.today && <button type="button" className="ba-btn primary" onClick={() => setModal({ kind: "walk_in" })}><Icon name="directions_walk" size="sm" />Walk in</button>}
       </PageHead>

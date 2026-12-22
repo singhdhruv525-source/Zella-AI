@@ -1120,7 +1120,7 @@ function Templates({ w }) {
           {open && (() => { const t = rows.find((x) => x.id === open); return <div className="zs-card" style={{ padding: 12, marginTop: 10 }}>{t.subject && <strong>{t.subject}</strong>}<p style={{ whiteSpace: "pre-wrap" }}>{t.body}</p></div>; })()}
         </Card>
       )}</LoadState>
-      <BillingNeeds title="Editing templates here isn't available yet." have="Suggested messages (in the sidebar) can be reviewed before they send." />
+      <BillingNeeds title="Editing templates here isn't available yet." have="Suggested messages (under Messages) can be reviewed before they send." />
     </>
   );
 }

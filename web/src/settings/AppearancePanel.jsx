@@ -59,7 +59,7 @@ export function AppearancePanel() {
       </Banner>
       <SaveStatus />
 
-      <Card title="Sidebar" sub={`Now: ${sidebarMode(look) === "compact" ? "a slim dock" : "the full list"}. The button at the top of the sidebar switches it too.`}>
+      <Card title="Sidebar" sub={`Now: ${sidebarMode(look) === "compact" ? "a slim dock" : "the full list"}. The button at the top ${APP_SCOPE === "crm" ? "left of the page" : "of the sidebar"} switches it too.`}>
         <div className="zs-look-grid" role="radiogroup" aria-label="Sidebar">
           {SIDEBAR.map((o) => (
             <button key={o.key} type="button" role="radio" aria-checked={sidebarMode(look) === o.key}

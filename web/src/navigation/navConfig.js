@@ -102,7 +102,7 @@ export const NAV_ITEMS = [
   ] },
 
   { id: "money", group: "business", label: "Money", icon: "payments", pages: [
-    { id: "money", label: "Invoices & payments", icon: "payments", page: "money", capability: "money", capabilityRequired: true, roles: WORK_ROLES },
+    { id: "money", label: "Money", icon: "payments", page: "money", capability: "money", capabilityRequired: true, roles: WORK_ROLES },
   ] },
   { id: "team", group: "business", label: "Team", icon: "badge", pages: [
     { id: "team", label: (term) => term("staff_plural"), icon: "groups", page: "team" },

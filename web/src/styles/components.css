@@ -1022,7 +1022,7 @@
 /* ---------- Admin popups: icon header, soft entrance, bottom sheet on phones ---------- */
 .zs-dialog-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .zs-dialog-head h3 { margin: 0; }
-.zs-dialog-icon { flex-shrink: 0; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--color-primary-subtle); color: var(--color-primary); }
+.zs-dialog-icon { flex-shrink: 0; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--color-primary-subtle); color: var(--zella-primary-text); }
 .zs-dialog.danger .zs-dialog-icon, .bd-confirm.danger .zs-dialog-icon { background: var(--status-danger-bg); color: var(--status-danger); }
 .zs-overlay { backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 @media (prefers-reduced-motion: no-preference) {

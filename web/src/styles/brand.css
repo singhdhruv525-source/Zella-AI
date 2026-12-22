@@ -163,3 +163,5 @@
 [data-collapsible="icon"] .zv-brand { padding-left: 0; padding-right: 0; }
 [data-collapsible="icon"] .zv-brand-full { opacity: 0; transform: translateX(-6px); }
 [data-collapsible="icon"] .zv-brand-mark { left: calc(50% - var(--zv-mark-w) / 2); }
+/* Dark (not offered yet, DARK_READY in crmLook.js): the logo's white version */
+:root[data-crm-mode="dark"] .zv-brand-full { content: url("/brand/zella-voice-logo-sidebar-white.png"); }

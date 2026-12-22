@@ -114,8 +114,8 @@ export function CommandSearch({ open, onOpenChange, customers, onFind, pages, on
   const done = (run) => () => { onOpenChange(false); setWords(""); run(); };
   const row = "tw:min-h-[var(--zella-tap-min)]";
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description={`Find ${customers}, pages and actions`} className="zv">
-      <CommandInput value={words} onValueChange={setWords} placeholder={`Search ${customers} and pages`} />
+    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description={`Find ${customers}, pages and actions`} className="zv" showCloseButton={false}>
+      <CommandInput className="tw:border-0! tw:shadow-none! tw:outline-none!" value={words} onValueChange={setWords} placeholder={`Search ${customers} and pages`} />
       <CommandList>
         <CommandEmpty>Nothing found.</CommandEmpty>
         {words.trim() ? (

@@ -59,7 +59,7 @@ function NewCharge({ workspace, currency, onClose, onSaved }) {
   }
 
   return (
-    <Modal title="Add to Invoices & payments" description="A record for your team. Zella Voice doesn't send it or charge anyone." onClose={onClose} busy={busy}
+    <Modal title="Add to Money" description="A record for your team. Zella Voice doesn't send it or charge anyone." onClose={onClose} busy={busy}
       footer={<><button type="button" className="ba-btn" onClick={onClose} disabled={busy}>Cancel</button>
         <button type="submit" form="ba-money-form" className="ba-btn primary" disabled={busy}>{busy ? "Saving…" : "Add"}</button></>}>
       <form id="ba-money-form" className="ba-modal-body" onSubmit={save}>
@@ -199,7 +199,7 @@ export function MoneyPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
 
   return (
     <>
-      <PageHead crumb="CRM / Invoices & payments" title="Invoices & payments" sub="Estimates, invoices, deposits, fees and gift cards your team records. Zella Voice never takes card details or charges anyone.">
+      <PageHead crumb="Business / Money" title="Money" sub="Estimates, invoices, deposits, fees and gift cards your team records. Zella Voice never takes card details or charges anyone.">
         {workspace.role !== "viewer" && <button type="button" className="ba-btn primary" disabled={!currency.data || Boolean(currency.error) || currency.loading} onClick={() => setModal({ new: true })}><Icon name="add" size="sm" />Add</button>}
       </PageHead>
       {currency.error && <div className="ba-banner error">{explain(currency.error)} <button type="button" className="ba-btn sm" onClick={currency.reload}>Try again</button></div>}

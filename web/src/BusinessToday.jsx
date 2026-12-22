@@ -429,7 +429,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         </div>
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
           <DateRangePicker range={range} today={today} wide={wide} onChange={(next) => setRange(next.from === today && next.to === today ? null : next)} />
-          {canEdit && scheduling && <Button onClick={() => onBook({ date: day })}><Icon name="add" size="sm" />Book {article(oneBooking)} {oneBooking.toLowerCase()}</Button>}
+          {canEdit && scheduling && <Button onClick={() => onBook({ date: day })} aria-label={`Book ${article(oneBooking)} ${oneBooking.toLowerCase()}`}><Icon name="add" size="sm" />Book<span className="tw:-ms-1 tw:hidden tw:sm:inline">{article(oneBooking)} {oneBooking.toLowerCase()}</span></Button>}
           {canEdit && !scheduling && <Button onClick={onAddLead}><Icon name="person_add" size="sm" />Add lead</Button>}
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="More actions"><Icon name="more_horiz" size="sm" /></Button></DropdownMenuTrigger>

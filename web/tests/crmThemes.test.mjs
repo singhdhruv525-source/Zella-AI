@@ -144,3 +144,24 @@ test("themes are for the signed in CRM only: one hook puts the attributes on, an
   for (const f of ["OwnerDashboard.jsx", "App.jsx", "BusinessAuth.jsx", "signup/SignupApp.jsx"]) assert.doesNotMatch(read(f), /useCrmLook|data-crm-/, f);
   assert.doesNotMatch(read("appearance.js").replace(/^\s*\/\/.*$/gm, ""), /useCrmLook|data-crm-/, "the store only stores");
 });
+
+// Found by eye (22 Dec 2026): Settings' main button had fixed white text through its own alias of the primary color, so it
+// was unreadable under the nine lighter theme colors. Aliases are followed, whichever stylesheet names them. Sign in and the
+// admin dashboard have their own stylesheets and are never themed, so theirs are left out.
+test("no stylesheet puts fixed white on the theme or danger color, or writes with the raw theme color", async () => {
+  const { readdirSync } = await import("node:fs");
+  const dir = new URL("../src/", import.meta.url);
+  const sheets = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith(".css") && !/^(dev\/|App\.css|Owner|CreateBusinessWizard)|tokens\.css$/.test(f)).map((f) => [f, readFileSync(new URL(f, dir), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")]);
+  const aliasesOf = (token) => {
+    const names = new Set([token]);
+    for (let grew = true; grew;) { grew = false; for (const [, s] of sheets) for (const m of s.matchAll(/(--[\w-]+):\s*var\((--[\w-]+)\)/g)) if (names.has(m[2]) && !names.has(m[1])) { names.add(m[1]); grew = true; } }
+    return [...names].join("|");
+  };
+  const primary = aliasesOf("--zella-primary"), danger = aliasesOf("--zella-danger");
+  const bad = [];
+  for (const [f, s] of sheets) for (const [, sel, body] of s.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (new RegExp(`background(-color)?:[^;]*var\\((${primary}|${danger})\\)\\s*(;|$)`).test(body) && /(^|[;\s])color:\s*(#fff(fff)?|white)\b/i.test(body)) bad.push(`${f} ${sel.trim().slice(0, 60)}: fixed white`);
+    if (!/\.pn-live/.test(sel) && new RegExp(`(^|[;\\s])color:\\s*var\\((${primary})\\)`).test(body)) bad.push(`${f} ${sel.trim().slice(0, 60)}: raw theme color as text`);
+  }
+  assert.deepEqual(bad, []);
+});

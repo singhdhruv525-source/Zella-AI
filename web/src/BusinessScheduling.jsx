@@ -110,7 +110,7 @@ export function DispatchPage({ workspace, refreshKey, onNotice, onOpenPerson }) 
 
   return (
     <>
-      <PageHead crumb="Workspace / Dispatch" title="Dispatch" sub="Who is on which job today, where they are, and what's left. Nobody can be booked on two jobs at once.">
+      <PageHead crumb="Dispatch" title="Dispatch" sub="Who is on which job today, where they are, and what's left. Nobody can be booked on two jobs at once.">
         <div className="ba-day-nav">
           <button type="button" className="ba-btn sm" onClick={() => setDay(shiftDay(day, -1))} aria-label="Previous day"><Icon name="chevron_left" size="sm" /></button>
           <button type="button" className="ba-btn sm" onClick={() => setDay(todayInput(tz))}>Today</button>
@@ -270,7 +270,7 @@ export function ResourcesPage({ workspace, refreshKey, onNotice }) {
 
   return (
     <>
-      <PageHead crumb="Workspace / Resources" title="Resources" sub="Rooms, chairs, bays, equipment and spaces that bookings use. Zella Voice never books one twice at the same time, and keeps the gap you set after each booking.">
+      <PageHead crumb="Schedule / Resources" title="Resources" sub="Rooms, chairs, bays, equipment and spaces that bookings use. Zella Voice never books one twice at the same time, and keeps the gap you set after each booking.">
         {canManage && <button type="button" className="ba-btn primary" onClick={() => setEditing("new")}><Icon name="add" size="sm" />Add a resource</button>}
         {canManage && <button type="button" className="ba-btn" onClick={() => setNeedsOpen(true)}>What services need</button>}
       </PageHead>
@@ -397,7 +397,7 @@ export function RecurringPage({ workspace, refreshKey, onNotice }) {
 
   return (
     <>
-      <PageHead crumb="Workspace / Recurring visits" title="Recurring visits" sub="Repeat work on a schedule: cleanings, maintenance, treatments. Zella Voice books the next weeks as planned visits that hold the time; nothing is sent to the customer. Confirm each visit when it's agreed.">
+      <PageHead crumb="Schedule / Recurring visits" title="Recurring visits" sub="Repeat work on a schedule: cleanings, maintenance, treatments. Zella Voice books the next weeks as planned visits that hold the time; nothing is sent to the customer. Confirm each visit when it's agreed.">
         {canManage && <button type="button" className="ba-btn primary" onClick={() => setEditing("new")}><Icon name="add" size="sm" />Add a plan</button>}
         {canManage && d?.plans.some((p) => p.is_active) && <button type="button" className="ba-btn" disabled={busy} onClick={() => generate(null)}>Book the next 4 weeks</button>}
       </PageHead>

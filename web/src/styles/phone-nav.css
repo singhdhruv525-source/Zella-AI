@@ -109,7 +109,7 @@ html:root .pn-tab[aria-current="page"] .ba-icon { color: var(--zella-text); }
 .pn-count {
   position: absolute; top: -3px; left: calc(50% + 4px); min-width: 18px; height: 18px; padding: 0 5px; margin: 0;
   display: inline-grid; place-items: center; border-radius: 999px;
-  background: var(--zella-danger); color: #fff; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
+  background: var(--zella-danger); color: var(--zella-on-danger); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
   box-shadow: 0 0 0 2px var(--pn-bar-bg);
 }
 

@@ -40,6 +40,7 @@ import "./CrmMotion.css";
 import { warm } from "./zellaVoice";
 import { latestOnly, workspaceList, workspaceScreen } from "./crm/workspaceScreen";
 import { APP_ONLY_WORDS, readWebCrm } from "./lib/webCrm";
+import { keepSession } from "./lib/keepSession";
 import BusinessToday from "./BusinessToday";
 import { MoneyPage } from "./BusinessMoney";
 import { AddLeadModal, BookAppointmentModal } from "./BusinessForms";
@@ -498,7 +499,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         current={menuItem?.id}
         collapsible={look.collapse} variant={look.variant}
         open={sidebarMode(appearance) === "full"} onOpenChange={(open) => updateAppearance({ sidebar: open ? "full" : "compact" })}
-        contentClassName={`ba-content tw:lg:px-10! tw:lg:pt-8! ${look.layout === "centered" ? "tw:mx-auto tw:max-w-[1320px]!" : "tw:max-w-none!"}`}
+        
+        contentClassName={["ba-content", "tw:lg:px-10! tw:lg:pt-8!", look.layout === "centered" ? "tw:mx-auto tw:max-w-[1320px]!" : "tw:max-w-none!"].join(" ")}
         brand={<CrmBrand onSearch={() => setSearchOpen(true)} />}
         header={(
           <CrmHeader
@@ -595,7 +597,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
                 <Icon name="search" size="sm" />
                 <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} enterKeyHint="search" placeholder={`Search ${searchLabel}`} aria-label={`Search ${searchLabel}`} />
               </label>
-              {!phone && canLead && ["leads", "customers"].includes(current.key) && <button type="button" className="ba-btn primary" onClick={() => setModal("lead")}><Icon name="person_add" /><span>Add lead</span></button>}
+              {!phone && canLead && current.key === "leads" && <button type="button" className="ba-btn primary" onClick={() => setModal("lead")}><Icon name="person_add" /><span>Add lead</span></button>}
             </div>
           )}
           {phone
@@ -781,7 +783,7 @@ function BusinessHome() {
   useEffect(() => {
     let active = true;
     supabase.auth.getSession().then(({ data }) => active && setSession(data.session));
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => setSession((current) => keepSession(current, next)));
     return () => {
       active = false;
       listener.subscription.unsubscribe();

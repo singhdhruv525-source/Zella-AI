@@ -87,7 +87,7 @@ export function StatCard({ label, icon, value, status = "ready", failedText = "C
     </Card>
   );
 }
-export const StatRow = ({ children, label }) => <section aria-label={label} className="tw:grid tw:grid-cols-2 tw:gap-4 tw:sm:grid-cols-3 tw:sm:gap-6 tw:xl:grid-cols-[repeat(auto-fit,minmax(0,1fr))] tw:xl:grid-flow-col tw:xl:auto-cols-fr">{children}</section>;
+export const StatRow = ({ children, label }) => <section aria-label={label} className="tw:grid tw:grid-cols-2 tw:gap-4 tw:max-sm:[&>:last-child:nth-child(odd)]:col-span-2 tw:sm:grid-cols-3 tw:sm:gap-6 tw:xl:grid-cols-[repeat(auto-fit,minmax(0,1fr))] tw:xl:grid-flow-col tw:xl:auto-cols-fr">{children}</section>;
 
 // A figure counted by the server. With range: that many in those days, against the days before. Without: right now.
 //   count: (bounds) => a query with an exact count and no rows
@@ -270,7 +270,8 @@ export function ActivityCard({ workspace, refresh, receptionist, note }) {
   }, `activity|${id}`, refresh);
   return (
     <HomeCard title="Recent activity" description="The latest calls, messages and new leads">
-      <Stale show={status === "stale" || data?.partial} retry={retry} />
+      <Stale show={status === "stale"} retry={retry} />
+      {data?.partial && status === "ready" ? <p role="status" className="tw:mb-3 tw:text-xs tw:text-muted-foreground">Some of the latest activity couldn't be loaded. <button type="button" className="tw:font-medium tw:text-primary tw:underline" onClick={retry}>Try again</button></p> : null}
       {status === "loading" ? <StateView state="loading" rows={4} /> : status === "failed" ? <StateView state="error" title="Couldn't load activity" onRetry={retry} />
         : !data.rows.length ? <StateView state="empty" title="No activity yet" detail={note} /> : (
           <ul className="tw:flex tw:flex-col tw:gap-4">
