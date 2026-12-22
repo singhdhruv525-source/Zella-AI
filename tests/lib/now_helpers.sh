@@ -15,7 +15,12 @@ zown_sql() {
   local f out rc=0
   for f in "$@"; do
     if out=$(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1 -f "$f" 2>&1); then
-      grep -oE 'PASS .*' <<< "$out"; echo "PASS ${f##*/} passes on production now"
-    else grep -oE 'PASS .*' <<< "$out"; echo "FAIL ${f##*/} on production now: $(grep -m3 -E 'ERROR|FAIL|CONTEXT' <<< "$out" | tr '\n' ' ')"; rc=1; fi
+      grep -oE 'PASS .*' <<< "$out" || true; echo "PASS ${f##*/} passes on production now"
+    else grep -oE 'PASS .*' <<< "$out" || true; echo "FAIL ${f##*/} on production now: $(grep -m3 -E 'ERROR|FAIL|CONTEXT' <<< "$out" | tr '\n' ' ')"; rc=1; fi
   done
   exit $rc; }
+# zella_confirm_emails [<db>]: every test person's email address verified, as an admin's must be (zella_platform_admin_email_check)
+zella_confirm_emails() {
+  psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "${1:-$DB}" -qtAX -v ON_ERROR_STOP=1 -c "insert into auth.identities (user_id, provider, email, identity_data)
+    select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u
+     where not exists (select 1 from auth.identities i where i.user_id = u.id)" > /dev/null || { echo "FAIL could not confirm the test people's email addresses"; exit 1; }; }

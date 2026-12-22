@@ -7,9 +7,9 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 . "$REPO/tests/lib/own_state.sh" zella_calendar_link_guard   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"}
 . "$REPO/tests/lib/now_helpers.sh"; zown_sql "$HERE/test.sql"
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_calendar_link_guard.sql"; RB="$REPO/sql/rollback/zella_calendar_link_guard_rollback.sql"
 . "$REPO/tests/lib/live_migration_check.sh"
 zella_expect_test_fails_without

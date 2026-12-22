@@ -23,7 +23,7 @@ select pg_temp.as_user('b3000000-0000-0000-0000-00000000000d');
 do $$ begin if public.zella_module_on('b3000000-0000-0000-0000-0000000000a1', (select slug from zz_mod)) then raise exception 'Beta owner learned Alpha''s module'; end if; end $$;
 reset role;
 select 'PASS zella_module_on answers the server and the business''s members; another business gets false';
-do $$ begin
+do $$ declare v_bare text; begin
   if not coalesce((select 'security_barrier=true' = any(reloptions) from pg_class where oid = 'public.calls_view'::regclass), false) then raise exception 'calls_view barrier'; end if;
   if (select proconfig from pg_proc where oid = 'public.zella_business_deletion_freeze_note()'::regprocedure) is distinct from '{search_path=public}' then raise exception 'search_path'; end if;
   if has_function_privilege('anon', 'public.zella_valid_email(text)', 'execute') or not has_function_privilege('authenticated', 'public.zella_valid_email(text)', 'execute')
@@ -38,9 +38,10 @@ do $$ begin
         ('support_access_grants', 'support_access_grants_owner_read'), ('billing_payment_consents', 'billing_payment_consents_owner_read'))
         and position('( SELECT auth.uid()' in qual) > 0) <> 6 then
     raise exception 'not all six policies exist and read auth.uid() once'; end if;
-  if exists (select 1 from pg_constraint c join pg_class cl on cl.oid = c.conrelid where c.contype = 'f' and cl.relnamespace = 'public'::regnamespace and cl.relkind in ('r', 'p') and c.conparentid = 0
+  select string_agg(c.conrelid::regclass || '.' || c.conname, ', ' order by c.conrelid::regclass::text, c.conname) into v_bare from pg_constraint c join pg_class cl on cl.oid = c.conrelid where c.contype = 'f' and cl.relnamespace = 'public'::regnamespace and cl.relkind in ('r', 'p') and c.conparentid = 0
               and not exists (select 1 from pg_index x where x.indrelid = c.conrelid and x.indpred is null and x.indisvalid and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey
-                                and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] <@ c.conkey)) then raise exception 'a foreign key has no index'; end if;
+                                and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] <@ c.conkey);
+  if v_bare is not null then raise exception 'foreign keys without an index (DB-15): %', v_bare; end if;
   if has_table_privilege('authenticated', 'public.zella_db_small_fixes_record', 'select') then raise exception 'record table readable'; end if;
 end $$;
 select 'PASS calls_view barrier, fixed search_path, helpers signed-in only, six policies read auth.uid() once, every foreign key indexed';
