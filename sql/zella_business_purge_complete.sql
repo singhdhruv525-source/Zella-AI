@@ -48,11 +48,11 @@ set local client_min_messages = warning;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_business_purge_rules()": "004996f82e8b0aa862ce0dc9d232b1c5",
+    "public.zella_business_purge_rules()": "04c783b7dec73592405f826b18539504",
     "public.zella_business_purge_unlisted()": "53431481b218881e4159b92b2a45ecfe",
     "public.zella_business_purge_stop(uuid)": "d6e42249662587256fabaae514e7db2c",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "045da7e02243d5a4082e1141651c667d"
+    "public.zella_business_purge_rows(uuid)": "4d070996f42ff9f123eee3debc3cedb3"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
@@ -94,7 +94,8 @@ language sql immutable set search_path = '' as $$
   --       keep    stays, with the reason the documents give
   --       owner   stays for now: the documents don't say, so it is the owner's decision
   --       blocks  while the business has any, the purge refuses with code
-  -- A table that goes with the business (on delete cascade) needs no row here.
+  -- A table that goes with the business (on delete cascade) needs no row here. A table named here that doesn't exist (its
+  -- own file isn't applied yet) is passed over, so either file may be applied first.
   select * from (values
     ('lead_submissions',               'delete', null, 'business_id = $1', 'Website, social and Google leads: names, numbers and messages (PRV-4)'),
     ('email_events',                   'delete', null, 'business_id = $1', 'Delivery events with the address a customer''s email went to (PRV-4)'),
@@ -127,6 +128,7 @@ language sql immutable set search_path = '' as $$
     ('quarantined_events',             'keep', null, null, 'Provider events that map to no business or to more than one: no message text, swept after 90 days (tenant isolation F-11; from sql/zella_quarantined_events.sql)'),
     ('ai_change_rollouts',             'keep', null, null, 'Zella Voice''s own AI model rollouts: only which business was the pilot, which becomes null'),
     ('number_orders',                  'owner', null, null, 'Phone number orders and releases, with the number; business_id becomes null'),
+    ('number_order_attempts',          'owner', null, null, 'Each try to buy a number, with the number: it follows its order in number_orders (from sql/zella_signup_provision.sql)'),
     ('offer_events',                   'owner', null, null, 'History of offer changes; business_id becomes null'),
     ('payments',                       'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1', 'Billing: how long it is kept after a business is deleted is not decided'),
     ('customer_charge_payments',       'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1', 'Billing: not decided'),
@@ -231,6 +233,11 @@ begin
   -- the copies at the voice provider: queued with the business still there, sent only while vapi_deletion_live is on
   perform public.zella_queue_provider_deletion(p_business, c.external_call_id, 'business_deletion') from public.calls c
     where c.business_id = p_business and c.external_call_id is not null;
+  -- a call the provider placed and never reported on has no row in calls, only its attempt (sql/zella_send_unknown.sql)
+  if to_regclass('public.outbound_call_attempts') is not null then
+    execute $q$select public.zella_queue_provider_deletion($1, a.provider_call_id, 'business_deletion') from public.outbound_call_attempts a
+      where a.business_id = $1 and a.provider_call_id is not null$q$ using p_business;
+  end if;
   -- the saved sign ins of its calendars, mailbox and Meta pages (Supabase Vault), unless another business names the same one
   select array_agg(n) into v_secrets from (
     select vault_secret_name as n from public.calendar_connections where business_id = p_business

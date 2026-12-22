@@ -1,6 +1,7 @@
 # Tables that hold no business's or customer's data, so deleting a business does nothing with them: <table> | <why>.
 # Every other table is filled and checked by run.sh. A new table that names no business and hangs from none of theirs
-# must be added here with its reason, or the suite fails.
+# must be added here with its reason, or the suite fails. A table whose own file isn't applied yet ends with
+# '| not before sql/<file>.sql', so it may be there or not.
 admin_alert_prefs | Zella Voice's own staff, their access and their settings
 admin_mfa_permits | Zella Voice's own staff, their access and their settings
 platform_access_requests | Zella Voice's own staff, their access and their settings
@@ -72,3 +73,4 @@ zella_mfa_policy_gap_prior | What a migration changed, for its rollback: functio
 zella_migration_settings | What a migration changed, for its rollback: function and setting definitions
 zella_migration_values | What a migration changed, for its rollback: function and setting definitions
 zella_same_business_links | What a migration changed, for its rollback: function and setting definitions
+admin_alert_email_sends | Alert digests emailed to Zella Voice's own admins; the text is cleared once the email is answered for | not before sql/zella_email_same_key.sql

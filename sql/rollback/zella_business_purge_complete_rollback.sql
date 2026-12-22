@@ -19,11 +19,11 @@ set local client_min_messages = warning;
 do $$
 declare f record; arch record; v_n int := 0;
   owned constant jsonb := '{
-    "public.zella_business_purge_rules()": "004996f82e8b0aa862ce0dc9d232b1c5",
+    "public.zella_business_purge_rules()": "04c783b7dec73592405f826b18539504",
     "public.zella_business_purge_unlisted()": "53431481b218881e4159b92b2a45ecfe",
     "public.zella_business_purge_stop(uuid)": "d6e42249662587256fabaae514e7db2c",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "045da7e02243d5a4082e1141651c667d"
+    "public.zella_business_purge_rows(uuid)": "4d070996f42ff9f123eee3debc3cedb3"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],

@@ -70,7 +70,7 @@ filled
 BLOCKS=$STOPS
 f "insert into zpf.over values ('calendar_connections', 'vault_secret_name', '$A', 'cal_a'), ('calendar_connections', 'vault_secret_name', '$B', 'cal_b'),
    ('meta_connections', 'token_secret', '$A', 'shared'), ('meta_connections', 'token_secret', '$B', 'shared'), ('business_email_senders', 'mailbox_secret_name', '$A', 'mail_a'),
-   ('business_email_senders', 'mailbox_secret_name', '$B', 'mail_b'), ('calls', 'external_call_id', '$A', 'vapi_a'), ('calls', 'external_call_id', '$B', 'vapi_b'),
+   ('business_email_senders', 'mailbox_secret_name', '$B', 'mail_b'), ('calls', 'external_call_id', '$A', 'vapi_a'), ('outbound_call_attempts', 'provider_call_id', '$A', 'vapi_a2'), ('outbound_call_attempts', 'provider_call_id', '$B', 'vapi_b2'), ('calls', 'external_call_id', '$B', 'vapi_b'),
    ('business_deletion_requests', 'status', '$A', 'confirmed'), ('business_deletion_requests', 'status', '$B', 'requested'), ('business_deletion_requests', 'business_name', '$A', 'Maple Test Salon'),
    ('business_deletion_requests', 'purge_after', '$A', (now() - interval '1 day')::text), ('business_deletion_requests', 'requested_by', '$A', '$ADM'), ('business_deletion_requests', 'confirmed_by', '$A', '$ADM'),
    ('business_export_jobs', 'status', null, 'ready'), ('retention_purge_runs', 'status', null, 'done'), ('retention_purge_runs', 'data_class', null, 'cancelled_business'), ('business_members', 'role', null, 'staff'), ('business_members', 'status', null, 'active');
@@ -91,6 +91,7 @@ try() { "${PF[@]}" -c "set client_min_messages = warning" -c begin -c "set local
   -c "select 'EXPORT ' || status || ' ' || (business_id is null) from public.business_export_jobs where id = zpf.val('public.business_export_jobs'::regclass, 'id', '$A')::uuid" \
   -c "select 'REQUEST ' || status || ' ' || coalesce(last_error, '') from public.business_deletion_requests where business_id = '$A'" \
   -c "select 'FILES ' || coalesce(array_to_string(file_paths, ' '), '') || ' ' || status from public.retention_purge_runs where business_id = '$A' and status <> 'done'" -c "${2:-select 1}" -c rollback 2>&1; }
+ATT=""; [ "$(f "select to_regclass('public.outbound_call_attempts') is not null" | tail -1)" = t ] && ATT=" vapi_a2:queued"   # and a call only its attempt knows, once that file is applied
 line() { sed -n "s/^$1 //p" <<< "$2" | head -1 | sed 's/ *$//'; }
 gone_ok() { # name, output: nothing left but what the rules keep, the other business as it was
   local left; left=$(line LEFT "$2"); [ "$(line BIZ "$2")" = "0 1" ] || { bad "$1: not deleted: $(grep -m1 ERROR <<< "$2")"; return; }
@@ -98,7 +99,7 @@ gone_ok() { # name, output: nothing left but what the rules keep, the other busi
   [ -z "$extra" ] && ok "$1: nothing of the business is left but what the rules keep ($(wc -w <<< "$left") of $NA rows)" || bad "$1: left behind: $extra"
   [ "$(line OTHER "$2")" = 0 ] && ok "$1: the other business's $NB rows are untouched" || bad "$1: other business changed: $(line OTHER "$2")"
   [ "$(line VAULT "$2")" = "cal_b mail_b shared" ] && ok "$1: its saved sign ins are gone from the vault; the other's, and one both name, stay" || bad "$1: vault $(line VAULT "$2")"
-  [ "$(line PROVIDER "$2")" = "vapi_a:queued" ] && ok "$1: its calls are queued for deletion at the voice provider" || bad "$1: provider $(line PROVIDER "$2")"
+  [ "$(line PROVIDER "$2")" = "vapi_a:queued$ATT" ] && ok "$1: its calls are queued for deletion at the voice provider" || bad "$1: provider $(line PROVIDER "$2")"
   [ "$(line EXPORT "$2")" = "expired true" ] && ok "$1: its open export has ended and is kept without the business, so its files can go (D-229)" || bad "$1: export $(line EXPORT "$2")"; }
 stopped() { [ "$(line BIZ "$2")" = "1 1" ] && [ "$(line OTHER "$2")" = 0 ] && [ "$(line VAULT "$2")" = "cal_a cal_b mail_a mail_b shared" ] && [ "$(wc -w <<< "$(line LEFT "$2")")" = "$NA" ]; }
 
@@ -163,7 +164,7 @@ found() { f "begin; $1; select 'U ' || coalesce(string_agg(u, ' '), '') from pub
 [ "$(found "create table public.zt_new (id uuid, client uuid references public.businesses(id), note text)")" = "U zt_new S PURGE_LIST_INCOMPLETE: zt_new" ] && ok "and one that names the business in another way" || bad "guard 3"
 [ "$(found "create table public.zt_new (id uuid, business_id uuid references public.businesses(id) on delete cascade, seen_by_business_id uuid)")" = "U zt_new S PURGE_LIST_INCOMPLETE: zt_new" ] && ok "and one that names a second business beside its own" || bad "guard 4"
 [ "$(found "create table public.zt_new (id uuid, business_id uuid not null references public.businesses(id) on delete cascade)")" = "U S none" ] && ok "one linked to its business needs nothing" || bad "guard 5: $(found "create table public.zt_new (id uuid, business_id uuid not null references public.businesses(id) on delete cascade)")"
-r=$(comm -3 <(f "select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and c.relname <> 'businesses' and c.relname::text not in (select tbl from zpf.tables)" | sort) <(sed -e 's/#.*//' -e 's/|.*//' -e 's/[[:space:]]//g' "$HERE/platform_tables.txt" | grep -v '^$' | sort) | tr -d '\t' | tr '\n' ' ')
+r=$(comm -3 <(f "select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and c.relname <> 'businesses' and c.relname::text not in (select tbl from zpf.tables)" | sort) <(sed -e 's/#.*//' -e 's/|.*//' -e 's/[[:space:]]//g' "$HERE/platform_tables.txt" | grep -v '^$' | sort) | tr -d '\t' | grep -vxF -f <(grep -E '\| not before sql/zella_[a-z0-9_]+\.sql *$' "$HERE/platform_tables.txt" | sed 's/ *|.*//') | tr '\n' ' ')
 [ -z "$r" ] && ok "every other table is named, with a reason, in platform_tables.txt" || bad "say in platform_tables.txt why these hold no business's data, or remove them there: $r"
 r=$(sed -e 's/#.*//' "$HERE/platform_tables.txt" | grep -v '^ *$' | awk -F'|' 'NF < 2 || length($2) < 12 {print $1}'); [ -z "$r" ] && ok "each with a reason" || bad "no reason: $r"
 [ "$(f "select string_agg(id, ' ' order by id) from storage.buckets" | tail -1)" = "brand-assets business-documents business-exports record-files voice-samples" ] && ok "every storage bucket is known: three are cleared, export files go with their export (D-229), voice samples are the platform's" || bad "a new bucket: decide what a purge does with it: $(f "select string_agg(id, ' ' order by id) from storage.buckets" | tail -1)"
