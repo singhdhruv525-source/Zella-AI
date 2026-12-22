@@ -73,7 +73,8 @@ begin
         execute format('select count(*) from public.%I where business_id is distinct from %L', t.table_name, 'a1000000-0000-0000-0000-00000000000a') into n;
         checked := checked + 1;
         if n > 0 then leaks := leaks || format('user%s:%s(%s) ', u, t.table_name, n); end if;
-      exception when insufficient_privilege then checked := checked + 1;   -- no access at all is fine
+      exception when insufficient_privilege then   -- no access at all is fine
+        if sqlerrm not like 'permission denied for %' then raise; end if; checked := checked + 1;
       end;
     end loop;
     select count(*) into n from public.businesses where id <> 'a1000000-0000-0000-0000-00000000000a';
@@ -81,6 +82,16 @@ begin
     reset role;
   end loop;
   assert leaks = '', 'cross-business rows visible: ' || leaks;
+  -- the same reads do find rows for someone who may see them, so "none" above is a refusal and not an empty table
+  for t in select unnest(array['customers', 'appointments', 'conversations']) table_name loop
+    perform pg_temp.act('e0000000-0000-0000-0000-000000000001');
+    execute format('select count(*) from public.%I where business_id = %L', t.table_name, 'a1000000-0000-0000-0000-00000000000a') into n;
+    assert n > 0, 'control: A''s owner can''t read A''s ' || t.table_name;
+    reset role; perform pg_temp.act('e0000000-0000-0000-0000-000000000006');
+    execute format('select count(*) from public.%I where business_id = %L', t.table_name, 'b1000000-0000-0000-0000-00000000000b') into n;
+    assert n > 0, 'control: B''s owner can''t read B''s ' || t.table_name;
+    reset role;
+  end loop;
   raise notice 'PASS reads: % table/view checks across owner, admin, manager, staff, viewer and an outsider; none sees business B', checked;
 end $$;
 
@@ -91,28 +102,48 @@ begin
   for u in select unnest(array[1, 2, 3, 4, 5, 7]) loop
     perform pg_temp.act(('e0000000-0000-0000-0000-00000000000' || u)::uuid);
     begin insert into public.customers (business_id, first_name) values ('b1000000-0000-0000-0000-00000000000b', 'x'); bad := bad || 'insertB:' || u || ' ';
-    exception when insufficient_privilege then null; end;
+    exception when insufficient_privilege then if sqlerrm not like 'new row violates row-level security policy%for table "customers"' then raise; end if; end;
     update public.customers set first_name = 'pwned' where business_id = 'b1000000-0000-0000-0000-00000000000b';
     get diagnostics ok = row_count; if ok > 0 then bad := bad || 'updateB:' || u || ' '; end if;
     begin delete from public.calls where business_id = 'b1000000-0000-0000-0000-00000000000b'; get diagnostics ok = row_count;
       if ok > 0 then bad := bad || 'deleteB:' || u || ' '; end if;
-    exception when insufficient_privilege then null; end;
+    exception when insufficient_privilege then if sqlerrm not like 'permission denied for table calls' then raise; end if; end;
     reset role;
   end loop;
   -- role matrix inside A: viewer cannot add a customer; staff can
   perform pg_temp.act('e0000000-0000-0000-0000-000000000005');
   begin insert into public.customers (business_id, first_name) values ('a1000000-0000-0000-0000-00000000000a', 'v'); bad := bad || 'viewer-insertA ';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'new row violates row-level security policy%for table "customers"' then raise; end if; end;
   reset role;
   perform pg_temp.act('e0000000-0000-0000-0000-000000000004');
   insert into public.customers (business_id, first_name) values ('a1000000-0000-0000-0000-00000000000a', 'staff-added');
   reset role;
   assert bad = '', 'writes allowed: ' || bad;
+  -- the same update by B's own owner changes B's row (undone at once), so "0 rows" above is a refusal
+  begin
+    perform pg_temp.act('e0000000-0000-0000-0000-000000000006');
+    update public.customers set first_name = 'pwned' where business_id = 'b1000000-0000-0000-0000-00000000000b';
+    get diagnostics ok = row_count;
+    raise exception using message = 'ZSEC_UNDO ' || ok;
+  exception when raise_exception then
+    assert sqlerrm like 'ZSEC_UNDO %', sqlerrm;
+    assert sqlerrm = 'ZSEC_UNDO 1', 'control: B''s owner can''t update B''s customer: ' || sqlerrm;
+  end;
+  reset role;
   raise notice 'PASS writes: no role can insert, update or delete business B rows; a viewer cannot add customers in A, staff can';
 end $$;
 
 -- 3. every callable function that takes a business id, called with B's id
 reset role;
+-- The other arguments are empty, except the ones a function checks before it asks who is calling: without a real value
+-- there the call stops at that check, and proves nothing about the other business
+create function pg_temp.probe_value(p_name text, p_type oid) returns text language sql stable as $$
+  select case when p_type = 'text'::regtype and p_name = 'p_reason' then quote_literal('Security test, made up data only')
+              when p_type = 'text'::regtype and p_name = 'p_number_mode' then quote_literal('new')
+              when p_type = 'uuid'::regtype and p_name = 'p_document_id' then coalesce(quote_literal((select id from public.legal_documents where version = 'zsec-probe')) || '::uuid', 'null::uuid')
+              else 'null::' || format_type(p_type, null) end
+$$;
+insert into public.legal_documents (kind, version, title, status) values ('cookies', 'zsec-probe', 'Probe', 'published');
 create table pg_temp.fn_results (who int, fn text, outcome text, leaked boolean);
 grant all on pg_temp.fn_results to authenticated;
 do $$ declare u int; f record; sql text; res text; outcome text; tried int := 0;
@@ -134,7 +165,7 @@ begin
         select string_agg(format('%I => %s', f.proargnames[i + 1],
                  case when f.types[i] = 'uuid'::regtype and f.proargnames[i + 1] ~ '^p_(business_id|business|bid)$'
                       then quote_literal('b1000000-0000-0000-0000-00000000000b') || '::uuid'
-                      else 'null::' || format_type(f.types[i], null) end), ', ' order by i)
+                      else pg_temp.probe_value(f.proargnames[i + 1], f.types[i]) end), ', ' order by i)
         from generate_subscripts(f.types, 1) i));
       if f.proretset then sql := format('select string_agg(x::text, %L) from (%s) x', '|', replace(sql, 'select ', 'select * from ')); end if;
       perform pg_temp.act(('e0000000-0000-0000-0000-00000000000' || u)::uuid);
@@ -158,6 +189,13 @@ begin
   select count(*) into n from pg_temp.fn_results;
   assert n > 50, 'too few functions exercised: ' || n;
   assert leaks is null, 'functions returned business B data: ' || leaks;
+  -- every call either answered (checked above) or was refused because of who asked: any other error means the function
+  -- stopped before that check, so nothing was tested (a bad input, a timeout, a missing object)
+  select string_agg(distinct fn || ' (' || outcome || ')', ', ') into changed from pg_temp.fn_results
+   where outcome <> 'ok' and outcome !~ '(NOT_ALLOWED|NOT_A_MEMBER|NOT_PERMITTED|NOT_OWNER|[A-Z]_ONLY|Access denied for this business)'
+     -- works only on the caller's own signup and is off here; its other business check: tests/signup_checklist/run.sh
+     and not (fn = 'zella_signup_identity_upload_check' and outcome like '%SELF_SIGNUP_OFF');
+  assert changed is null, 'calls that never reached the access check: ' || changed;
   select case when pg_temp.b_footprint() = fp then null else 'before ' || fp || ' after ' || pg_temp.b_footprint() end into changed from pg_temp.before;
   assert changed is null, 'business B changed by A owner / outsider calls: ' || changed;
   raise notice 'PASS functions: % calls with business B''s id (as A''s owner and an outsider) returned none of B''s data and changed nothing in B', n;
@@ -185,7 +223,7 @@ begin
         select string_agg(format('%I => %s', f.proargnames[i + 1],
                  case when f.types[i] = 'uuid'::regtype and f.proargnames[i + 1] ~ '^p_(business_id|business|bid)$'
                       then quote_literal('b1000000-0000-0000-0000-00000000000b') || '::uuid'
-                      else 'null::' || format_type(f.types[i], null) end), ', ' order by i)
+                      else pg_temp.probe_value(f.proargnames[i + 1], f.types[i]) end), ', ' order by i)
         from generate_subscripts(f.types, 1) i));
       if f.proretset then sql := format('select string_agg(x::text, %L) from (%s) x', '|', replace(sql, 'select ', 'select * from ')); end if;
       perform pg_temp.act(('e0000000-0000-0000-0000-00000000000' || u)::uuid);
