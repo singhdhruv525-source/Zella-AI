@@ -37,14 +37,15 @@ do $$ declare x jsonb; y jsonb; n int; begin
   y := pg_temp.text_in('b', 'zti-forged-0002', '{"from": "+15555550303", "to": "+15555550111", "body": "Stop"}');
   select count(*) into n from public.contact_consents where phone_digits = '5555550303';
   perform pg_temp.t('F-07 a STOP sent to A but named B''s counts for A, once', pg_temp.outs('+15555550303') = 'a' and n = 2 and (y ->> 'duplicate')::boolean, x::text || y::text || n);
+  perform pg_temp.t('F-11 a STOP that was recorded is kept without the whole number', (select sender from public.quarantined_events where id = (x ->> 'id')::uuid) = '…0303');
   x := pg_temp.text_in('c', 'zti-forged-0002', '{"from": "+15555550304", "to": "+15555550111", "body": "STOP"}');
   perform pg_temp.t('F-07 the same key from another named business is another event', pg_temp.outs('+15555550304') = 'a', x::text);
 
   x := pg_temp.text_in('b', 'zti-unknown-001', '{"from": "+15555550305", "to": "+15555550998", "body": "STOP"}');
   perform pg_temp.t('F-11 a STOP to a number nobody owns is kept with its sender, for no business', x ->> 'reason' = 'unknown_number' and pg_temp.outs('+15555550305') = '-'
     and exists (select 1 from public.quarantined_events where id = (x ->> 'id')::uuid and sender = '+15555550305' and stop_keyword = 'STOP'), x::text);
-  perform pg_temp.t('F-11 and it raises an urgent alert that hides the number', exists (select 1 from public.platform_alerts where kind = 'event_quarantined' and severity = 'urgent'
-    and meta ->> 'quarantine_id' = x ->> 'id' and detail like '%0305%' and detail not like '%5555550305%'));
+  perform pg_temp.t('F-11 and it raises an urgent alert with no part of the number', exists (select 1 from public.platform_alerts where kind = 'event_quarantined' and severity = 'urgent'
+    and meta ->> 'quarantine_id' = x ->> 'id' and to_jsonb(platform_alerts)::text not like '%0305%'));
   x := pg_temp.text_in('b', 'zti-unknown-002', '{"from": "+15555550306", "to": "+15555550998", "body": "my secret text"}');
   perform pg_temp.t('F-11 another text is kept with a masked sender and no message text', exists (select 1 from public.quarantined_events q where id = (x ->> 'id')::uuid
     and sender = '…0306' and to_jsonb(q)::text not like '%secret%'), x::text);
@@ -123,9 +124,7 @@ do $$ declare e text; c text; begin
     e := pg_temp.err(format(c, 'a')); perform pg_temp.t('F-10 allowed: ' || split_part(split_part(c, 'public.', 2), ' ', 1) || ' naming its own', e = 'no error', e);
   end loop;
 end $$;
-select pg_temp.t('F-10 every link between two business tables has a key with the business in it, except keys on business_id itself, sign-ups and their checkouts',
-  coalesce(string_agg(c.conrelid::regclass || '.' || a.attname, ',' order by c.conrelid::regclass::text, a.attname), 'none')
-    = 'signup_applications.hold_checkout_id,signup_checkouts.application_id,signup_checkouts.checkout_id,signup_provision_jobs.application_id,support_chats.application_id',
+select pg_temp.t('F-10 every link between two business tables has a key with the business in it, except keys on business_id itself', count(*) = 0,
   string_agg(c.conrelid::regclass || '.' || a.attname, ',' order by c.conrelid::regclass::text, a.attname))
   from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
  where c.contype = 'f' and cardinality(c.conkey) = 1 and c.conparentid = 0 and c.confrelid <> 'public.businesses'::regclass and a.attname <> 'business_id'
@@ -133,6 +132,45 @@ select pg_temp.t('F-10 every link between two business tables has a key with the
    and exists (select 1 from pg_attribute x where x.attrelid = c.confrelid and x.attname = 'business_id' and not x.attisdropped)
    and not exists (select 1 from pg_constraint d where d.contype = 'f' and d.conrelid = c.conrelid and d.confrelid = c.confrelid and d.convalidated
                      and cardinality(d.conkey) = 2 and a.attnum = any (d.conkey));
+
+-- the server's links: another business's record is refused, its own kept; a deleted record empties the link or takes the marker
+insert into public.website_forms (id, business_id, name, public_key) select ('7e000000-0000-4000-8000-000000000b1' || b)::uuid, pg_temp.biz(b), 'Form', 'zti-form-key-' || b from unnest(array['a', 'b']) b;
+insert into public.on_call_shifts (id, business_id, staff_id, kind, weekday, starts, ends) select ('7e000000-0000-4000-8000-000000000b2' || b)::uuid, pg_temp.biz(b), ('7e000000-0000-4000-8000-0000000005f' || b)::uuid, 'weekly', 1, '09:00', '17:00' from unnest(array['a', 'b']) b;
+insert into public.email_messages (id, business_id, direction, status, from_email, to_email, subject) values ('7e000000-0000-4000-8000-000000000b3b', pg_temp.biz('b'), 'inbound', 'received', 'x@example.com', 'y@example.com', 'x');
+do $$ declare e text; begin
+  e := pg_temp.err($q$insert into public.email_events (provider_event_id, type, business_id, email_message_id) values ('zti-ev', 'delivered', '7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-000000000b3b')$q$);
+  perform pg_temp.t('F-10 the server can''t file B''s email under A', e like '23503%email_events_email_message_id_fkey_same_biz%', e);
+  e := pg_temp.err($q$insert into public.email_events (provider_event_id, type, business_id, email_message_id) values ('zti-ev2', 'delivered', '7e000000-0000-4000-8000-00000000000b', '7e000000-0000-4000-8000-000000000b3b')$q$);
+  perform pg_temp.t('F-10 but it can under B', e = 'no error', e);
+  delete from public.email_messages where id = '7e000000-0000-4000-8000-000000000b3b';
+  perform pg_temp.t('F-10 deleting the email empties the link and keeps the row', exists (select 1 from public.email_events where provider_event_id = 'zti-ev2' and email_message_id is null and business_id is not null));
+  e := pg_temp.err($q$insert into public.lead_submissions (business_id, form_id, kind, channel, status) values ('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-000000000b1b', 'lead', 'website', 'failed')$q$);
+  perform pg_temp.t('F-10 A''s lead can''t name B''s form', e like '23503%lead_submissions_form_id_fkey_same_biz%', e);
+  insert into public.on_call_reminders_sent (shift_id, starts_at) values ('7e000000-0000-4000-8000-000000000b2a', now());
+  delete from public.on_call_shifts where id = '7e000000-0000-4000-8000-000000000b2a';
+  perform pg_temp.t('F-10 a deleted shift takes its sent marker with it', not exists (select 1 from public.on_call_reminders_sent where shift_id = '7e000000-0000-4000-8000-000000000b2a'));
+end $$;
+
+-- ---- kept events: erasure and age (PRV-4, PRV-5)
+insert into public.customers (id, business_id, first_name, phone, email) values ('7e000000-0000-4000-8000-000000000c0a', pg_temp.biz('a'), 'Erin', '+1 (555) 555-0340', 'erin@example.com');
+do $$ declare x jsonb; y jsonb; z jsonb; n int; begin
+  x := pg_temp.text_in('a', 'zti-erase-0001', '{"from": "+15555550340", "to": "+15555550998", "body": "STOP"}');
+  y := pg_temp.text_in('b', 'zti-erase-0002', '{"from": "+15555550340", "to": "+15555550998", "body": "STOP"}');
+  insert into public.sensitive_approvals (business_id, action, entity_id, status, requested_by, decided_by, decided_at, expires_at)
+  values (pg_temp.biz('a'), 'erase_customer', '7e000000-0000-4000-8000-000000000c0a', 'approved', '7e000000-0000-4000-8000-0000000000a2', '7e000000-0000-4000-8000-0000000000a1', now(), now() + interval '1 day');
+  perform pg_temp.zti_as('7e000000-0000-4000-8000-0000000000a1');
+  perform public.zella_erase_customer(pg_temp.biz('a'), '7e000000-0000-4000-8000-000000000c0a');
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.t('F-11 erasing a person clears their number from A''s kept events', (select sender from public.quarantined_events where id = (x ->> 'id')::uuid) is null);
+  perform pg_temp.t('F-11 and their waiting STOP counts for A first', pg_temp.outs('+15555550340') = 'a', pg_temp.outs('+15555550340'));
+  perform pg_temp.t('F-11 what they sent about B is not A''s to erase', (select sender from public.quarantined_events where id = (y ->> 'id')::uuid) = '+15555550340');
+  update public.quarantined_events set last_seen_at = now() - interval '91 days' where id in ((x ->> 'id')::uuid, (y ->> 'id')::uuid);
+  insert into public.legal_holds (business_id, reason, placed_by) values (pg_temp.biz('b'), 'zti hold for the test', '7e000000-0000-4000-8000-000000000801');
+  select count(*) into n from public.quarantined_events;
+  x := to_jsonb(public.zella_quarantine_sweep());
+  perform pg_temp.t('F-11 a kept event goes after 90 days, a newer one and one on a legal hold stay', x = '1' and (select count(*) from public.quarantined_events) = n - 1
+    and exists (select 1 from public.quarantined_events where id = (y ->> 'id')::uuid), n::text);
+end $$;
 
 -- ---- F-20
 insert into public.integrations (id, business_id, provider, integration_type, status) select ('7e000000-0000-4000-8000-0000000008d' || b)::uuid, pg_temp.biz(b), 'shopify', 'store', 'active' from unnest(array['a', 'b']) b;
@@ -216,7 +254,16 @@ do $$ declare s text; begin
     (select count(*) from unnest(string_to_array(s, ',')) x) = 8 and s like '%a:calls%' and s like '%b:messages%' and s like '%a:automation_runs%' and s like '%a:automations%' and s like '%a:platform_emails%'
       and s like '%a:call_usage%' and s like '%-:messages:email%' and s like '%-:calls:number%', s);
 end $$;
+do $$ begin
+  perform public.zella_admin_calls(null, null, pg_temp.biz('a'), p_q => 'x'); perform public.zella_admin_calls(null, null, pg_temp.biz('a'), p_direction => 'inbound');
+  perform pg_temp.t('F-19 opening the same list again the same day adds nothing', (select count(*) from unnest(string_to_array(pg_temp.reads(), ',')) x) = 8, pg_temp.reads());
+end $$;
 select pg_temp.zti_as('7e000000-0000-4000-8000-0000000000a1');
+do $$ declare l jsonb; begin
+  select jsonb_agg(e) into l from jsonb_array_elements(public.zella_security_log(pg_temp.biz('a'))) e where e ->> 'action' = 'platform.business_data_viewed';
+  perform pg_temp.t('F-19 A''s owner sees that Zella Voice looked, at which list, without a staff email', jsonb_array_length(l) = 5 and l::text not like '%zv-1@%'
+    and exists (select 1 from jsonb_array_elements(l) e where e ->> 'who' = 'Zella Voice' and e ->> 'view' = 'calls'), l::text);
+end $$;
 do $$ begin perform pg_temp.t('F-19 a member who isn''t Zella Voice staff is refused, and nothing is written', pg_temp.err($q$select public.zella_admin_calls(null, null, '7e000000-0000-4000-8000-00000000000b')$q$) like '%NOT_ALLOWED' and pg_temp.reads() not like '%b:calls%'); end $$;
 reset role;
 select pg_temp.t('F-19 what was searched for is not kept', not exists (select 1 from public.audit_logs where action = 'platform.business_data_viewed' and (new_data::text like '%ann.private%' or new_data::text like '%0101%')));

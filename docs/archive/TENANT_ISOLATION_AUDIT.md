@@ -286,24 +286,18 @@ Checked against production's own state (isolated rebuild; the changed functions'
 | F-01, F-02, F-03, F-05, F-06, F-08 | closed and applied | the proof passes |
 | F-04, F-09, F-15, F-16 | real. F-09 can no longer mix rows (a key added 13 Dec refuses the timeline row, and the whole call with it), but its refusal was a bare key error | built: `sql/zella_tenant_writer_links.sql` (from `claude/tenant-g3-writer-links`, never merged, rebuilt) |
 | F-07 | real, not used yet: no provider webhook sends texts to the gateway, and production has 0 such events | built: `sql/zella_inbound_text_binding.sql` |
-| F-10 | mostly closed: `sql/zella_same_business_links.sql` (applied) gave 132 links a key with the business in it. Open to a mixed row: 3 lists of ids, 9 newer links, links with no key | the lists, those 9 and 6 of the links with no key are built: `sql/zella_tenant_link_arrays.sql`. **Stays open**, see below |
+| F-10 | mostly closed: `sql/zella_same_business_links.sql` (applied) gave 132 links a key with the business in it. Open to a mixed row: 3 lists of ids, 9 newer links, links with no key | the lists, those 9 and 6 of the links with no key are built: `sql/zella_tenant_link_arrays.sql`. Closed with `sql/zella_tenant_server_links.sql`, see below |
 | F-11 | real | built: `sql/zella_quarantined_events.sql` |
 | F-18 | real, and wider: each monthly partition was exported next to its table. Production has made no export yet | built: `sql/zella_export_list.sql` |
 | F-19 | half closed: the sender's address is masked on production. The missing audit record was real | built: `sql/zella_admin_reads_audited.sql` |
 | F-20 | real for the server's key only; its one caller checks first | built: `sql/zella_store_lookup_log_business.sql` |
 | F-23 | real; production has no such invitation waiting | built: `sql/zella_invitation_keeps_role.sql` |
 
-**What F-10 still needs.** (1) The contract step (`DB-6`): drop the 141 single keys that now have a second key beside them,
-moving their delete rule to it. No row can mix through them; it is a heavy change to live tables and earns its own pull
-request. (2) Links with no key and no guard, written only by the server: `automation_dead_letters.source_id`,
-`billing_events.subscription_id`, `billing_payment_consents.payment_id`, `book_anyway_uses.staff_id`,
-`business_assistants.in_flight_version_id`, `business_deletion_requests.run_id`, `concurrent_call_limit_reasons.audit_log_id`,
-`email_events.email_message_id`, `google_lead_events.submission_id`, `industry_automation_runs` (2), `lead_submissions` (3),
-`number_orders.assigned_number_id`, `on_call_reminders_sent.shift_id`, `price_change_notices.plan_id`,
-`provisioning_steps.attempt_id`, `renewal_change_invoices.period_id`, `store_lookup_guards.reservation_id`,
-`time_off_requests.blocked_time_id`, `usage_threshold_events.notification_id`. (3) The proof also counts columns that
-point at many kinds of row (`entity_id`, `source_id`, `local_id`) and every monthly partition, which can never have such a key:
-the case can't pass until the target names them as exceptions, which is the owner's or the auditor's call, not this fix's.
+**F-10 is closed once these files are applied** (the proof passes with them). `sql/zella_tenant_server_links.sql` adds the keys for the 32
+links still without one. 18 columns can never have such a key (they name a row of any table, hold a random token, point into the
+monthly audit log, or, for `number_orders.assigned_number_id`, name a number that may move to another business): each is on an explicit
+list in the proof with its reason, and any other column fails it. Optional clean up, not needed: the 141 older keys on the id alone
+that now have a second key beside them (`DB-6`).
 
 The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #711); each group adds its own
 `suite/<group>_test.sql`.

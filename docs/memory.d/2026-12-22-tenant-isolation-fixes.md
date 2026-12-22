@@ -1,12 +1,18 @@
 # Tenant isolation: the 11 open findings (22 Dec 2026)
 
-- **Built, not applied:** eight files, `zella_quarantined_events`, `zella_inbound_text_binding`, `zella_tenant_writer_links`,
+- **Built, not applied:** nine files, `zella_quarantined_events`, `zella_inbound_text_binding`, `zella_tenant_writer_links`,
   `zella_tenant_link_arrays`, `zella_invitation_keeps_role`, `zella_store_lookup_log_business`, `zella_export_list`,
-  `zella_admin_reads_audited`. Each applies and rolls back alone, except two pairs (`after:` in the deploy order).
-- **Closed by them:** F-04, F-07, F-09, F-11, F-15, F-16, F-18, F-19, F-20, F-23. **F-10 stays open** for its contract step; what is
-  left is listed in `docs/archive/TENANT_ISOLATION_AUDIT.md`, status of 22 Dec.
+  `zella_admin_reads_audited`, `zella_tenant_server_links`. Each applies and rolls back alone, except where `after:` says so.
+- **Closed by them:** F-04, F-07, F-09, F-11, F-15, F-16, F-18, F-19, F-20, F-23, and F-10: the proof passes 19 of 19 with them.
+  F-10's proof has an explicit list of the 18 columns that can never have a key with the business in it, one reason each.
 - **A STOP is never lost.** A text the request names the wrong business for is kept, not refused outright: an error would have
   rolled the STOP back with it. Its opt out counts for the business that owns the number it reached.
+- **Kept events hold little and not for long:** no message text, a whole number only for a STOP nobody could record, gone after 90
+  days, cleared when the person is erased. `tests/tenant_isolation_fixes/proof_mutations.sh` breaks the fixes in 8 ways and shows the
+  proof catches each.
+- **What a business sees when we look:** "Zella Voice viewed your calls" in its Security log, one entry per staff member and list a day.
+- **The three business suite passes again:** its 9 failures were all stale set up (files applied twice, a test voice, an unregistered
+  number, the sender setting's new rule), no real gap.
 - **The proof's second F-07 case changed form:** it now also passes when the event is quarantined, and then only if the other
   business got nothing and the STOP counted for the right one, once. Before, any answer that wasn't an error failed.
 - **`ZTI_FILES="sql/a.sql ..." tests/tenant_isolation/run.sh`** shows what built files close. Without it the proof reads production as
