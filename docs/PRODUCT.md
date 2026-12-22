@@ -606,6 +606,39 @@ with a fake AI provider only; no real AI provider has been called (architecture 
   (`ANTHROPIC_API_KEY`), the model setting (`support_chat_ai_model`), deploying `support-assistant`, then the switch.
   The CRM for live businesses gets the same icon later.
 
+### 8.12 The CRM by industry (decided 22 Dec 2026, D-352 to D-355; not built)
+
+**Status: decided by the owner, not built yet** (architecture §18.4a). Today's CRM (§8.1 to §8.7) is built in the
+older style and stays as it is until the mock-ups are approved, then the build in the shadcn UI Kit.
+
+**One menu for every business, in plain words** (D-352): Home (with "Needs attention" for everything waiting);
+Customers (Calls, with missed calls, callbacks, voicemails and transcripts; Messages, for texts and emails, kept
+separate from calls, D-353; the customer list with Leads; Tasks); Schedule; the business's own work, named for it ("Jobs",
+"Listings", "Stays"); Ava and growth (Ava, Automations, Reports); Business (Money, Team, Settings). Who sees what
+stays exactly as today: the industry, what the business has switched on, and the person's role.
+
+**Each kind of business uses a ready-made UI Kit design made for its kind of work.** The kit has no menu per design,
+so each business's menu is built from its design's pages inside the menu above.
+
+| Kind of business | Kit design | What the owner sees and does | Status |
+|---|---|---|---|
+| Plumbers, electricians, HVAC, home services, pest control, landscapers, cleaners | Logistics | Home with today's jobs and alerts; jobs from bookings; Dispatch to send a technician; a jobs board; properties and service plans; invoices | Dispatch, jobs, properties, plans and invoices built (older style); a jobs board decided (D-354), not built. Quotes are not in the kit and not planned now |
+| Auto repair | Logistics | Cars in today, cars waiting approval and ready for pickup; vehicles, repair orders, loaner cars; bays | Records built |
+| Real estate agents | Real Estate | Home with listings and offers; listings with filters and a detail page with photos; buyer needs; offers and deals; showings calendar; open houses | Records built; the kit pages proposed |
+| Property managers | Real Estate | Maintenance requests, units, leases, vendors, rental applications; dispatch for repairs | Records built; the kit pages proposed |
+| Hotels, inns, travel | Hotel | Arrivals and departures; stays or trips; guest requests; group enquiries; traveler documents | Records built; the kit pages proposed |
+| Restaurants | POS (tables only) | Tables tonight, with reservations and a waitlist; events and catering; special requests. No point of sale | Tables, waitlist and records built; the kit table view proposed |
+| Salons, spas, photographers, other | CRM Dashboard | Bookings today, open slots, no shows; memberships and packages; client cards; galleries for photographers | Records built; optional no show deposits decided (D-355), not built |
+| Clinics, dentists, vets | Hospital Management | Appointments today, recalls and vaccines due, pets, referrals, forms. No medical charts | Records built; optional no show deposits decided (D-355); dentists and clinics wait for legal review |
+| Schools, gyms, childcare | Academy/School | Classes and sessions, memberships, trials, enrolments | Records built; a Classes page decided (D-354), not built; childcare waits for legal review |
+| Lawyers, financial advisers, insurance, consultants | Sales and Project Management | Inquiries, consultations, matters or policies or projects, deadlines and renewals | Records built; lawyers, financial services and insurance wait for legal review |
+| Online shops | E-commerce | Orders, returns and support cases | Records built; an Orders page decided (D-354), not built |
+
+**Decided (22 Dec 2026):** the six-group menu (D-352); calls and texts separate (D-353); new pages only from the UI
+Kit: Orders, Classes and a jobs board, with quotes and estimates not planned now (D-354); optional no show deposits,
+off by default, the amount set by each business, paid through Stripe (D-355). **Still to settle:** which kinds of
+business come first after the common base.
+
 ## 9. Platform admin (Zella Voice staff)
 
 Each page needs a named permission, the same one the server checks for its data. An admin with a restricted role sees
