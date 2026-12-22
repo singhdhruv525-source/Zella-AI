@@ -5,11 +5,13 @@
 # Never point this at production.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zsamebiz}
-export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zlive_samebiz}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zsamebiz_$$}
+. "$REPO/tests/lib/own_state.sh" zella_same_business_links   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1"
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
+. "$REPO/tests/lib/now_helpers.sh"; zown_sql "$HERE/test.sql"
 fails=0
 q="select md5(coalesce(string_agg(x, ',' order by x), '')) from (select conrelid::regclass || ':' || conname || ':' || pg_get_constraintdef(oid) x from pg_constraint where connamespace = 'public'::regnamespace and contype = 'f' union all select indexrelid::regclass::text from pg_index i join pg_class c on c.oid = i.indrelid where c.relnamespace = 'public'::regnamespace) s"
 before=$($P -d "$DB" -c "$q")

@@ -8,7 +8,9 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_closures_local_day}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+. "$REPO/tests/lib/own_state.sh" zella_closures_local_day   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -16,6 +18,7 @@ F="$REPO/sql/zella_closures_local_day.sql"; RB="$REPO/sql/rollback/zella_closure
 md5() { q "select md5(pg_get_functiondef('public.zella_brain_context(uuid)'::regprocedure))"; }
 LIVE=$(md5)
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   "${P[@]}" -f "$F" > /dev/null && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
   AFTER=$(md5)
@@ -29,8 +32,9 @@ if [ -z "${BEFORE:-}" ]; then
   q "create or replace function public.zella_brain_context(p_business_id uuid) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
   [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && ok "refuses a zella_brain_context it wasn't written for" || bad "no version guard"
   "${P[@]}" -c "drop function public.zella_brain_context(uuid)" > /dev/null
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
   "${P[@]}" -f "$F" > /dev/null || { bad "apply on a fresh copy"; exit 1; }
+fi
 fi
 
 # businesses: one per time zone; the brain context lists a closure only while it is today or later in that zone

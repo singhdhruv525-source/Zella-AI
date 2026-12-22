@@ -9,7 +9,9 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_honest_numbers}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+. "$REPO/tests/lib/own_state.sh" zella_honest_numbers   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -17,6 +19,7 @@ F="$REPO/sql/zella_honest_numbers.sql"; RB="$REPO/sql/rollback/zella_honest_numb
 md5s() { q "select md5(pg_get_functiondef('public.zella_admin_voice_overview(timestamptz,timestamptz)'::regprocedure)) || '/' || md5(pg_get_functiondef('public.zella_admin_routing_missing(integer,integer)'::regprocedure))"; }
 LIVE=$(md5s)
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   "${P[@]}" -f "$F" > /dev/null && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
   AFTER=$(md5s)
@@ -26,8 +29,9 @@ if [ -z "${BEFORE:-}" ]; then
   q "create or replace function public.zella_admin_routing_missing(p_limit integer default 25, p_offset integer default 0) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
   [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && [ "$(q "select md5(pg_get_functiondef('public.zella_admin_voice_overview(timestamptz,timestamptz)'::regprocedure))")" = "${LIVE%%/*}" ] \
     && ok "refuses a function it wasn't written for, changing nothing" || bad "version guard"
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
   "${P[@]}" -f "$F" > /dev/null || { bad "apply on a fresh copy"; exit 1; }
+fi
 fi
 
 U=c9000000-0000-0000-0000-00000000000
@@ -46,8 +50,11 @@ B=$(q "insert into public.businesses (name, onboarding_status) values ('Calls Co
 for i in 1 2 3; do q "insert into public.calls (business_id, direction, status, answered_at, created_at) values ('$B', 'inbound', 'answered', now(), now() - interval '1 hour')" > /dev/null; done
 [ "$(voice inbound)/$(voice answer_rate)/$(voice answer_rate_reason)" = "3/null/not_enough_calls" ] \
   && ok "3 inbound calls, 0 completed: no answer rate, the reason is not_enough_calls (never 100%)" || bad "0 completed: $(voice inbound)/$(voice answer_rate)/$(voice answer_rate_reason)"
-q "insert into public.calls (business_id, direction, status, answered_at, created_at) values ('$B', 'inbound', 'completed', now(), now() - interval '1 hour'), ('$B', 'inbound', 'failed', null, now() - interval '1 hour')" > /dev/null
-[ "$(voice answer_rate)/$(voice answer_rate_reason)" = "80.0/null" ] && ok "once an inbound call completed: answered ÷ inbound (4 of 5, 80.0%)" || bad "rate: $(voice answer_rate)/$(voice answer_rate_reason)"
+q "insert into public.calls (business_id, direction, status, answered_at, created_at, ended_at, duration_seconds, ai_handled) values ('$B', 'inbound', 'completed', now(), now() - interval '1 hour', now(), 60, true), ('$B', 'inbound', 'failed', null, now() - interval '1 hour', now(), 0, false)" > /dev/null
+# today only calls that ended count, and one is answered when the receptionist really took it (zella_call_answered.sql): 1 of 2
+RATE=80.0
+if zown_now; then RATE=50.0; q "update public.calls set caller_spoke = true where status = 'completed'" > /dev/null; fi
+[ "$(voice answer_rate)/$(voice answer_rate_reason)" = "$RATE/null" ] && ok "once an inbound call completed there is a rate: $RATE%" || bad "rate: $(voice answer_rate)/$(voice answer_rate_reason)"
 q "delete from public.calls" > /dev/null
 [ "$(voice answer_rate)/$(voice answer_rate_reason)" = "null/no_calls" ] && ok "no inbound calls: no answer rate, the reason is no_calls" || bad "no calls: $(voice answer_rate)/$(voice answer_rate_reason)"
 

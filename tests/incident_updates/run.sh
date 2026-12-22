@@ -8,20 +8,18 @@
 # then runs twice; reapply; a changed function stops the file and the rollback.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zla_incidents}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zla_incidents_$$}
+. "$REPO/tests/lib/own_state.sh" zella_incident_updates   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # this suite drops and recreates DB: only a database named for this suite, and never the template
-[[ "$DB" =~ ^z[a-z0-9_]*incident[a-z0-9_]*$ ]] && [ "$DB" != "$TEMPLATE" ] || { echo "REFUSED: DB must be this suite's own database (z...incident...), not '$DB'" >&2; exit 1; }
+[[ "$DB" =~ ^z[a-z0-9_]*incident[a-z0-9_]*_[0-9]+$ ]] || { echo "REFUSED: DB must be this suite's own database (z...incident...), not '$DB'" >&2; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_incident_updates.sql"; RB="$REPO/sql/rollback/zella_incident_updates_rollback.sql"
 # the production chain this builds on: the writing clean up (applied) and the admin permissions (merged, not applied;
-# it is what puts zella_admin_can('support.manage') into zella_open_incident). Both are safe to run again.
-for f in zella_writing_cleanup zella_admin_permissions; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "could not load sql/$f.sql"; exit 1; }
-done
 q "select position('zella_admin_can' in pg_get_functiondef('public.zella_open_incident(text,text)'::regprocedure)) > 0" | grep -q t || { echo "zella_open_incident is not the admin permissions version"; exit 1; }
 as() {   # as <sub> <sql>: authenticated with a code (aal2); prints R=<result or error>
   local claims; claims=$(printf '{"role":"%s","aal":"aal2"%s}' "${3:-authenticated}" "${1:+,\"sub\":\"$1\"}")
@@ -30,7 +28,9 @@ as() {   # as <sub> <sql>: authenticated with a code (aal2); prints R=<result or
 }
 SA=f5000000-0000-0000-0000-000000000001; RO=f5000000-0000-0000-0000-000000000002; OW=f5000000-0000-0000-0000-000000000003
 B1=f5000000-0000-0000-0000-0000000000b1
-q "insert into auth.users (id, email, email_confirmed_at) select u, 'inc' || right(u::text, 1) || '@incidents.test', now() from unnest(array['$SA','$RO','$OW']::uuid[]) u" > /dev/null || exit 1
+q "insert into auth.users (id, email, email_confirmed_at) select u, 'inc' || right(u::text, 1) || '@incidents.test', now() from unnest(array['$SA','$RO','$OW']::uuid[]) u;
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id)" > /dev/null || exit 1
 q "insert into public.profiles (id) select u from unnest(array['$SA','$RO','$OW']::uuid[]) u on conflict do nothing" > /dev/null || exit 1
 q "insert into public.platform_admins (user_id, role, is_active) values ('$SA', 'support_admin', true), ('$RO', 'read_only_admin', true)" > /dev/null || exit 1
 q "insert into public.platform_role_permissions (role, permission) values ('support_admin', 'support.manage'), ('support_admin', 'businesses.view'), ('read_only_admin', 'businesses.view') on conflict do nothing" > /dev/null || exit 1
@@ -41,11 +41,15 @@ notes() { q "select count(*) from public.staff_notifications where business_id =
 before=$(notes)
 as "$SA" "select public.zella_open_incident(''Texts delayed'', null)::text" > /dev/null
 as "$SA" "select public.zella_open_incident(''texts delayed!'', null)::text" > /dev/null
+if ! zown_now; then
 [ "$(q "select count(*) from public.platform_incidents where lower(title) like 'texts delayed%'")" = "2" ] && ok "before: the same problem opens twice and owners are told twice (the gap; $before to $(notes) notices)" || bad "before"
+fi
 q "delete from public.platform_incidents" > /dev/null
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 r=$(as "$SA" "select public.zella_open_incident_checked(''Text messages delayed'', ''Carrier slow'', false) ->> ''opened''")
 [ "$r" = "true" ] && ok "a support admin opens an incident" || bad "open: $r"
@@ -107,6 +111,7 @@ r=$(as "$SA" "select public.zella_incident_edit(''$INC'', ''Too late'', null)::t
 r=$(as "$SA" "select public.zella_incident_post_update(''$INC'', ''Posted too late'')::text")
 [[ "$r" == *"NOT_OPEN"* ]] && ok "nor given new updates" || bad "resolved post: $r"
 
+if ! zown_now; then
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1)
 [[ "$out" == *"DRIFT"* ]] && ok "the rollback refuses while updates exist" || bad "rollback with updates: $out"
 q "delete from public.platform_incident_updates" > /dev/null   # test updates only; the rollback never deletes updates itself
@@ -145,6 +150,7 @@ out=$("${P[@]}" -d $DB -f "$RB" 2>&1)
 q "create or replace function public.zella_public_status() returns jsonb language sql stable as \$f\$ select coalesce(jsonb_agg(i.title), '[]'::jsonb) from public.platform_incidents i \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$MIG" 2>&1)
 [[ "$out" == *"shows incident titles"* ]] && ok "a status page that shows incident titles stops the file (an edit must never publish a title)" || bad "title guard: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
