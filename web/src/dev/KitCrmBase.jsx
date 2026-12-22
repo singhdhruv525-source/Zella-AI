@@ -116,9 +116,9 @@ function TopBar({ b, crumbs }) {
   const people = b.words.customers.toLowerCase();
   return (
     <div className="zv tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
-      <nav aria-label="Breadcrumb" className="tw:flex tw:items-center tw:gap-2">
+      <nav aria-label="Breadcrumb" className="tw:flex tw:min-w-0 tw:flex-wrap tw:items-center tw:gap-2">
         {crumbs.map((c, i) => (
-          <span key={c} className="tw:flex tw:items-center tw:gap-2">
+          <span key={c} className={`tw:items-center tw:gap-2 ${i && i < crumbs.length - 1 ? "tw:hidden tw:md:flex" : "tw:flex"}`}>
             {i ? <Icon name="chevron_right" size="sm" className="tw:text-muted-foreground" /> : null}
             <span className={i === crumbs.length - 1 ? "tw:font-semibold" : "tw:text-muted-foreground"} aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c}</span>
           </span>
@@ -651,3 +651,6 @@ export const CRM_BASE = {
   "crmb-list-empty": () => <Shell b={BIZ.salon} current="customers" crumbs={[BIZ.salon.name, "CRM", "Clients"]}><ListPage b={BIZ.salon} state="empty" /></Shell>,
   "crmb-list-loading": () => <Shell b={BIZ.salon} current="customers" crumbs={[BIZ.salon.name, "CRM", "Clients"]}><ListPage b={BIZ.salon} state="loading" /></Shell>,
 };
+
+// Shared with the common base mock-ups (KitCrmCommonBase.jsx).
+export { BIZ, term, Brand, Footer, TopBar, PageTitle, Stat, FinishSlot, CallsCard, AvaCard, Activity, TodayTable, DateRange, ListPage, DetailPage };
