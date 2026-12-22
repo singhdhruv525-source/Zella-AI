@@ -16,7 +16,7 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-RUN=$(mktemp -d) || exit 1; trap 'rm -rf "$RUN"' EXIT   # this run's own worker output
+RUN=$(mktemp -d) || exit 1; trap 'rm -rf "$RUN"; "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT   # this run's own worker output
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_admin_sessions.sql"; RB="$REPO/sql/rollback/zella_admin_sessions_rollback.sql"
 A=f3000000-0000-0000-0000-000000000001; B=f3000000-0000-0000-0000-000000000002
