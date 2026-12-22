@@ -1078,8 +1078,8 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-thread-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--ba-muted); font-size: 12px; }
 @media (max-width: 600px) { .ba-message-threads li { flex-wrap: wrap; } .ba-message-threads .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } }   /* the Messages list only */
 /* Sending failed: a reply that may have been sent shows its whole note, and on a phone its two buttons go under it */
-.ba-threads li.ba-unsure-row small { white-space: normal; }
-@media (max-width: 600px) { .ba-unsure-row { flex-wrap: wrap; } .ba-unsure-row .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } .ba-unsure-row .ba-btn { min-height: 44px; } }
+.ba-threads li.ba-failed-row small { white-space: normal; }
+@media (max-width: 600px) { .ba-failed-row { flex-wrap: wrap; } .ba-failed-row .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } .ba-failed-row .ba-btn { min-height: 44px; } }
 
 .ba-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .ba-stack-1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }

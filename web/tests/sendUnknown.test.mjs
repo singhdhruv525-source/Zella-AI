@@ -8,7 +8,7 @@ const page = readFileSync(new URL("../src/BusinessAccess.jsx", import.meta.url),
 test("a held reply says it may have been sent and offers It was sent beside Send again", () => {
   assert.match(page, /r\.unknown \? "May have been sent\. Check the conversation in your own inbox first"/);
   assert.match(page, /r\.unknown && <button[^>]*disabled=\{busy\(r\)\} onClick=\{\(\) => markSent\(r\)\}>\{sending\.has\(sentKey\(r\)\) \? "Saving…" : "It was sent"\}</);
-  assert.match(page, /className=\{r\.unknown \? "ba-unsure-row"/, "its whole note shows on a phone too");
+  assert.match(page, /<li key=[^>]* className="ba-failed-row">/, "every row shows its whole reason on a phone, with full size buttons");
   assert.match(page, /rpc\("zella_social_mark_sent", \{ p_business_id: workspace\.id, p_id: row\.id \}\)/);
 });
 

@@ -369,9 +369,9 @@ export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
         ) : (
           <ul className="ba-threads">
             {rows.map((r) => (
-              <li key={`${r.kind}-${r.id}`} className={r.unknown ? "ba-unsure-row" : undefined}>
+              <li key={`${r.kind}-${r.id}`} className="ba-failed-row">
                 <span className="ba-thread-icon"><Icon name="error" size="sm" /></span>
-                <div><strong>{r.label}{byChannel(r.channel)}</strong><small>{r.unknown ? "May have been sent. Check the conversation in your own inbox first" : sendReason(r.error)}, {timeAgo(r.at || r.due_at)}</small></div>
+                <div><strong>{r.label}{byChannel(r.channel)}</strong><small>{r.unknown ? "May have been sent. Check the conversation in your own inbox first" : sendReason(r.error)}. {timeAgo(r.at || r.due_at)}</small></div>
                 <div className="ba-thread-meta">{r.unknown && <button type="button" className="ba-btn sm" disabled={busy(r)} onClick={() => markSent(r)}>{sending.has(sentKey(r)) ? "Saving…" : "It was sent"}</button>}<button type="button" className="ba-btn sm" disabled={busy(r)} onClick={() => retry(r)}>{sending.has(againKey(r)) ? "Sending again…" : "Send again"}</button></div>
               </li>
             ))}
