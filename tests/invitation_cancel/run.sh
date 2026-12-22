@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BIZ-21 part b (owner-provision-business invitation_cancel) on an ISOLATED copy of the production schema (zprod3;
+# BIZ-21 part b (owner-provision-business invitation_cancel) on an ISOLATED copy of the production schema (tests/lib/build_live.sh;
 # never production). Test data only. What the cancel relies on in the database:
 #   1. a revoked owner invitation stops zella_accept_my_invitations from activating the invited seat, even if the seat
 #      row were left behind;

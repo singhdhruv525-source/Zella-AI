@@ -6,7 +6,7 @@
 # checkout, plan version); Stripe's client_secret is never stored; the owner can't read the server only session lookup;
 # the server can; the owner's payment status shows the open checkout without a hosted link; the rollback refuses while a
 # checkout is open, and restores the hosted page body once none is.
-# Needs the production schema template (TEMPLATE, default zprod3), like every lane F suite.
+# Builds from the shared template of tests/stripe_pipeline/lib.sh, like every lane F suite.
 HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
 zf_build zlf_t_embedded zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout
 zf_cycle zella_stripe_embedded_checkout zella_stripe_embedded_checkout_rollback 'public.zella_billing_checkout_session(uuid,uuid)' '^zella_billing_checkout_(continue|session)$'

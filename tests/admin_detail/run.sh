@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The admin Business page's data (owner-provision-business detail.ts, payload v2) on an ISOLATED copy of the production
-# schema (zprod3; never production). Test data only. Checks:
+# schema (tests/lib/build_live.sh; never production). Test data only. Checks:
 #   - the readiness, activation and delivery functions answer the server key (auth.uid() null), and the routing one
 #     refuses it (so detail.ts works routing out itself);
 #   - reading them creates no billing period (the page writes nothing);

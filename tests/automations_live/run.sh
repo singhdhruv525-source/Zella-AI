@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BIZ-07 (owner-provision-business live.ts) on an ISOLATED copy of the production schema (zprod3; never production).
+# BIZ-07 (owner-provision-business live.ts) on an ISOLATED copy of the production schema (tests/lib/build_live.sh; never production).
 # Test data only. The database paths the new save rule relies on:
 #   1. an automation saved paused with paused_by_suspension while its business is suspended is restarted when the
 #      business is reactivated (by the lifecycle trigger, not by zella_reactivate_business's suspended_state list);
