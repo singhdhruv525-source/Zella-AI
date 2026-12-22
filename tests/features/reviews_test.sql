@@ -74,6 +74,9 @@ begin
   raise notice 'PASS while reviews_live and review_ai_live are off, nothing is waiting and nothing can be claimed';
 
   update platform_settings set value = 'true' where key in ('reviews_live', 'review_ai_live');
+  update platform_settings set value = 'null' where key = 'review_ai_model';
+  assert zella_review_claim_ai(5) = '[]'::jsonb, 'drafts asked for with no model chosen';
+  insert into platform_settings (key, value) values ('review_ai_model', '"test-review-model"') on conflict (key) do update set value = excluded.value;
   assert zella_review_work_waiting() >= 1;
   r := zella_review_claim_fetch(10);
   assert jsonb_array_length(r) = 1 and r #>> '{0,location_id}' = '456', r::text;
