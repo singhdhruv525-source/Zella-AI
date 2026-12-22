@@ -15,6 +15,9 @@ export const STEP_TITLES = {
 
 const TONES = { done: "success", failed: "danger", waiting: "warning", running: "warning" };
 export const stepTone = (state) => TONES[state] ?? "neutral";
+// each state its own label (CodeAnt on PR 940): optional and running never read "Later"
+const LABELS = { done: "Done", failed: "Stopped", waiting: "Waiting", running: "In progress", optional: "Optional", later: "Later" };
+export const stepLabel = (state) => LABELS[state] ?? "Waiting";
 
 export function settingUpSummary(data) {
   const steps = Array.isArray(data?.steps) ? data.steps : [];

@@ -4,11 +4,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { getProvision, retryProvision } from "./draftsApi.js";
-import { STEP_TITLES, provisionRefusal, settingUpSummary, stepTone } from "./settingUp.js";
+import { STEP_TITLES, provisionRefusal, settingUpSummary, stepLabel, stepTone } from "./settingUp.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 
@@ -28,24 +27,25 @@ export function SettingUp({ id }) {
     try { setData(await retryProvision(id, step)); } catch (e) { setProblem(provisionRefusal(e)); } finally { setBusy(""); }
   }
 
-  if (!loadError && data && !data.job) return null;   // not approved yet: nothing to set up
+  // nothing at all until the read has answered with a job (no skeleton, nothing that flashes or shifts; CodeAnt on PR 940)
+  if (!loadError && !data?.job) return null;
   const steps = Array.isArray(data?.steps) ? data.steps : [];
   return (
     <Card className="tw:gap-3">
       <CardHeader>
         <CardTitle>Setting up</CardTitle>
-        <CardDescription>{data ? settingUpSummary(data) || "Starts once the signup is approved." : "Loading"}</CardDescription>
+        <CardDescription>{data ? settingUpSummary(data) || "Starts once the signup is approved." : "Couldn't load"}</CardDescription>
       </CardHeader>
       <CardContent className="tw:grid tw:gap-3 tw:text-sm">
         {loadError ? (
           <div className="tw:grid tw:gap-2"><p role="alert" className="tw:m-0 tw:text-[var(--zella-danger)]">{loadError}</p><Button variant="outline" className={TAP} onClick={load}>Try again</Button></div>
-        ) : !data ? <Skeleton className="tw:h-24 tw:w-full" /> : (
+        ) : (
           <ol className="tw:m-0 tw:grid tw:list-none tw:gap-3 tw:p-0">
             {steps.map((s) => (
               <li key={s.key} className="tw:grid tw:gap-1 tw:border-b tw:pb-3 tw:last:border-b-0 tw:last:pb-0">
                 <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
                   <span className="tw:font-medium">{STEP_TITLES[s.key] ?? "Another step"}</span>
-                  <StatusBadge tone={stepTone(s.state)}>{s.state === "done" ? "Done" : s.state === "failed" ? "Stopped" : s.state === "waiting" ? "Waiting" : "Later"}</StatusBadge>
+                  <StatusBadge tone={stepTone(s.state)}>{stepLabel(s.state)}</StatusBadge>
                 </div>
                 <span className="tw:text-muted-foreground">{s.words}</span>
                 {s.retry && data.can_retry ? (

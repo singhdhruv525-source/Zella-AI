@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { saveTeach } from "./signupApi";
-import { TEACH, TOP_QUESTIONS, cleanContent, contentEmpty, emptyContent, knownCount, quickDone, saveQueue, signupError, teachSeed, weekProblem } from "./signupModel";
+import { TEACH, TOP_QUESTIONS, cleanContent, contentEmpty, emptyContent, knownCount, quickDone, saveQueue, signupError, teachSeed, hoursReason } from "./signupModel";
 import { HoursDays } from "./HoursDays";
 import { SignupFrame, TAP } from "./SignupFrame";
 
@@ -41,7 +41,7 @@ function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
   const half = section.both && rows.some((r) => section.fields.some(([k]) => String(r[k] ?? "").trim()) && section.fields.some(([k]) => !String(r[k] ?? "").trim()));
   const full = section.max && rows.length >= section.max;
   // the hours: Create Business's day picker and its checks (D-351); "That's right" waits for real times
-  const hoursProblem = days ? weekProblem(content.days) : "";
+  const hoursProblem = days ? hoursReason(content.days) : "";   // always a reason while it's off; DayRow keeps the per-day detail
   const id = `teach-${section.key}`;
   return (
     <Card ref={box} className="tw:min-w-0 tw:gap-3 tw:shadow-none" aria-labelledby={`${id}-title`}>
@@ -54,7 +54,7 @@ function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
       <fieldset disabled={locked} aria-busy={locked || undefined} className="tw:contents">
       <CardContent className="tw:grid tw:gap-2 tw:text-sm">
         {days ? <HoursDays value={content.days} onChange={(d) => onChange({ ...content, days: d })} /> : null}
-        {days && hoursProblem && !empty ? <p role="status" className="tw:text-sm tw:text-muted-foreground">{hoursProblem}</p> : null}
+        {days && hoursProblem ? <p role="status" className="tw:text-sm tw:text-muted-foreground">{hoursProblem}</p> : null}
         {!days && rows.length === 0 ? <p className="tw:rounded-[var(--zella-radius-md)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-4 tw:text-center tw:text-muted-foreground">{section.empty}</p> : null}
         {rows.map((row, i) => (
           <div key={i} data-row className="tw:flex tw:items-start tw:gap-2">

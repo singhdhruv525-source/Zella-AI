@@ -229,6 +229,9 @@ export function cleanWeek(days) {
 }
 // what's wrong with a week, in Create Business's words (wizard/stepSaves.js hoursProblem), "" when nothing is
 export const weekProblem = (days) => hoursProblem(cleanWeek(days));
+// why "That's right" is off for a week, always in words: Create Business's problem, else, for a week with no day that has
+// both times yet, what to do first (CodeAnt on PR 940); "" once the week is real opening times
+export const hoursReason = (days) => weekProblem(days) || (openDays(days) === 0 ? "Set the opening and closing times for at least one day." : "");
 export const openDays = (days) => HOUR_DAYS.filter((d) => { const h = cleanWeek(days)[d]; return !h.closed && h.open && h.close; }).length;
 export const emptyContent = (section) => (section.kind === "days" ? { days: emptyWeek() } : { items: [], ...(section.text ? { [section.text[0]]: "" } : {}) });
 export function cleanContent(section, content) {

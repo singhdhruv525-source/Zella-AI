@@ -12,7 +12,7 @@ export function HoursDays({ value, onChange, showErrors }) {
   const mon = value.mon;
   const copyMonday = () => onChange(Object.fromEntries(DAYS.map(([day]) => [day, day === "mon" || value[day].closed ? value[day] : { ...mon, extra: [...(mon.extra ?? [])] }])));
   return (
-    <div className="tw:grid tw:gap-2">
+    <div className="zv-hours tw:grid tw:gap-2">
       <div>{DAYS.map(([day, label]) => <DayRow key={day} label={label} h={value[day]} showErrors={showErrors} onChange={(h) => setDay(day, h)} />)}</div>
       <Button type="button" variant="outline" className={`${TAP} tw:w-fit`} onClick={copyMonday}
         disabled={mon.closed || !mon.open || !mon.close}><Icon name="content_copy" size="sm" />Copy Monday's hours to every open day</Button>
