@@ -4992,12 +4992,12 @@ One chronological list per customer, scoped to one business. It shows:
 
 Each item links to its source, and the timeline is filterable by type.
 
-### 18.4a CRM by industry (proposed 22 Dec 2026; docs only, nothing built from this section yet)
+### 18.4a CRM by industry (decided 22 Dec 2026, D-352 to D-355; docs only, nothing built from this section yet)
 
-**Status:** a proposal written for the owner's decision (owner, 22 Dec 2026: "first write the architecture or PRD of
+**Status:** decided by the owner on 22 Dec 2026 (D-352 to D-355; §18.4a.5), first written as a proposal (owner, 22 Dec 2026: "first write the architecture or PRD of
 what each industry should have; then, where the shadcn UI Kit has a CRM for the industry, we use that same one"; and
 "not only for three": every family the kit covers). What exists today (§18.3, `web/src/navigation/navConfig.js`) is
-unchanged until the owner approves this section, then mock-ups, then the build (`ARC-11`). The industry data below was
+unchanged until the mock-ups of this section are approved, then the build (`ARC-11`). The industry data below was
 read from production on 22 Dec 2026, read only: `industries`, `industry_configurations.features.capabilities`,
 `industry_modules`, `industry_crm_presets`.
 
@@ -5017,15 +5017,16 @@ So "use the kit's CRM and its sidebar options" means, precisely:
 Every screen keeps the kit components in `web/src/components/ui` and the tokens in `web/src/styles/tokens.css`
 (`docs/DESIGN_SYSTEM.md`).
 
-#### 18.4a.2 The common sidebar (REQ-CRM-IND-01, proposed)
+#### 18.4a.2 The common sidebar (REQ-CRM-IND-01, D-352, D-353)
 
-Today's sidebar has seven groups and about thirty items (§18.3). The proposal is six groups in plain words, the same
-for every industry, with the industry's own words and its template's pages inside them:
+Today's sidebar has seven groups and about thirty items (§18.3). Decided (D-352): six groups in plain words, the same
+for every industry, with the industry's own words and its template's pages inside them. Calls and texts stay separate
+items (D-353):
 
 | # | Group | Items | Comes from today |
 |---|---|---|---|
-| 1 | **Home** | Home (the family template's dashboard) | Today (renamed) |
-| 2 | **Customers** | Inbox (calls, texts, emails, callbacks in one place, with a "Needs you" count); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages (8 sub-items become Inbox tabs); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
+| 1 | **Home** | Home (the family template's dashboard), with **Needs attention** as a combined view of calls and messages waiting | Today (renamed); Needs attention |
+| 2 | **Customers** | **Calls** (calls, missed calls, callbacks; voicemails and transcripts as tabs); **Messages** (texts and emails: the inbox; suggested messages and sending failed as tabs); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
 | 3 | **Schedule** | Calendar, or the family's main view (§18.4a.4) | Calendar; Resources, Recurring visits, Check ins, Waitlist become its tabs |
 | 4 | **[Industry work]**, named by the industry ("Jobs", "Listings", "Stays") | The industry's record types, on the family template's pages | Business operations (renamed per industry) and Customize records |
 | 5 | **Ava and growth** | Ava (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
@@ -5039,7 +5040,9 @@ flowchart LR
   SB --> W["4 Industry work<br/>named per industry"]
   SB --> A["5 Ava and growth"]
   SB --> B["6 Business"]
-  C --> C1["Inbox<br/>calls · texts · emails · callbacks"]
+  H --> H1["Needs attention<br/>calls and messages waiting"]
+  C --> C0["Calls<br/>missed · callbacks · voicemails · transcripts"]
+  C --> C1["Messages<br/>texts · emails"]
   C --> C2["Customers word<br/>Leads tab"]
   C --> C3["Tasks"]
   S --> S1["Calendar or the family view<br/>Resources · Recurring · Check ins · Waitlist as tabs"]
@@ -5102,7 +5105,7 @@ Record types are the starting set from `industry_crm_presets`; each business can
 records). The proposed Home numbers, pipelines and automations reuse existing automations and record statuses
 wherever they exist (`zella_industry_presets*.sql`, `zella_industry_data.sql`); new ones need the owner's approval.
 
-#### 18.4a.4 The UI Kit template each industry family uses (REQ-CRM-IND-05, proposed)
+#### 18.4a.4 The UI Kit template each industry family uses (REQ-CRM-IND-05, D-354)
 
 The owner's correction (22 Dec 2026): "not only for three". **Every industry family uses its kit template directly**:
 the template's own pages and sections become that family's pages. No family is drawn from scratch. Each family's
@@ -5115,10 +5118,10 @@ template (§18.4a.1). Sections were listed from the kit catalog (`list_dashboard
 | **Real Estate** | Real estate, property management | Four pages: dashboard, Listings (`/real-estate/list`), Listings with filters (`/real-estate/filter`), Property detail (`/real-estate/detail`). Sections: featured property, active listing table, property table, property listing and listing card, deals progress, performance chart, calendar widget, leads contact, property overview card, photo gallery dialog, expandable description, market value section, agent contact form | Home; Listings (list, filters, detail); Offers and deals from deals progress; showings calendar from the calendar widget. Property management: Units (list, filters, detail) and Maintenance requests |
 | **Hotel** | Hospitality, travel | Two pages: dashboard, Bookings (`/hotel/bookings`). Sections: stat cards, revenue stat, reservations card, bookings card, booking list, booking form drawer, recent activities, meeting room schedule, campaign overview | Home; Stays (travel: Trips) from the booking list and booking form drawer; arrivals calendar; Guest requests; group and event enquiries from the meeting room schedule |
 | **Hospital Management** | Healthcare, dental, pet care and veterinary | One page. Sections: summary cards, upcoming appointments, planned calendar, patient visits chart, patients by department chart, patients with last procedure, top treatment, notes, reports | Home; Schedule from the planned calendar and upcoming appointments; the patient (pet owner) card with last visit; recalls and reminders. No clinical charting |
-| **Academy/School** | Education, childcare, fitness | One page. Sections: welcome card, courses list, course progress by month, progress statistics, learning path, student success, most activity chart, leader board | Home; **Classes** (open decision) from the courses list; Memberships, Enrolments or Applications; attendance from progress statistics |
-| **Logistics** | Plumbing, electrical, HVAC, home services, pest control, landscaping and lawn care, cleaning, automotive (and property management maintenance) | Five pages: dashboard, Appointments (`/logistics/appointments`), Fleet (`/logistics/fleet`), Shipments (`/logistics/shipments`), Live map. Sections: fleet KPI strip, alerts card, drivers card, calendar card, appointments KPIs, appointments table and view, appointment dialog, assign driver and assign vehicle dialogs, delivery trend, fleet map, active shipments | Home (jobs today, alerts); Jobs from Appointments; **Dispatch** from drivers and the assign dialogs (technicians); a Jobs board from the kit Kanban; automotive: bays and vehicles from Fleet. Live map and shipments not used at first (no vehicle tracking) |
+| **Academy/School** | Education, childcare, fitness | One page. Sections: welcome card, courses list, course progress by month, progress statistics, learning path, student success, most activity chart, leader board | Home; **Classes** (D-354) from the courses list; Memberships, Enrolments or Applications; attendance from progress statistics |
+| **Logistics** | Plumbing, electrical, HVAC, home services, pest control, landscaping and lawn care, cleaning, automotive (and property management maintenance) | Five pages: dashboard, Appointments (`/logistics/appointments`), Fleet (`/logistics/fleet`), Shipments (`/logistics/shipments`), Live map. Sections: fleet KPI strip, alerts card, drivers card, calendar card, appointments KPIs, appointments table and view, appointment dialog, assign driver and assign vehicle dialogs, delivery trend, fleet map, active shipments | Home (jobs today, alerts); Jobs from Appointments; **Dispatch** from drivers and the assign dialogs (technicians); a **Jobs board** (D-354) from the kit Kanban; automotive: bays and vehicles from Fleet. Live map and shipments not used at first (no vehicle tracking) |
 | **POS App** | Restaurant | Two pages: POS, Tables (`/apps/pos-system/tables`). Sections: tables render, table list item, table detail dialog, add table dialog, assign order to table; menu, product list, cart | Schedule becomes **Tables** (tables render and table detail) with Reservations and Waitlist tabs. Menu, products and cart not used (Zella Voice is not a point of sale) |
-| **E-commerce** | E-commerce | Dashboard plus the Orders and Products pages. Sections: welcome, stat cards, revenue, total revenue, sales, recent orders, best selling products, return rate, customer reviews, new customers, sales by location, visit by source; Orders: data table and customer details card | Home; **Orders** (open decision) from the Orders page; Returns; Support cases |
+| **E-commerce** | E-commerce | Dashboard plus the Orders and Products pages. Sections: welcome, stat cards, revenue, total revenue, sales, recent orders, best selling products, return rate, customer reviews, new customers, sales by location, visit by source; Orders: data table and customer details card | Home; **Orders** (D-354) from the Orders page; Returns; Support cases |
 | **Sales** and **Project Management** | Legal, financial services, insurance, professional services | Sales: one page (sales stat cards, revenue chart, income, expense, balance, table order status, customer orders, best selling products). Project Management: dashboard and Reports (`/project-management/reports`); sections: summary cards, project overview and efficiency charts, recent projects table, reminders, add reminder dialog, success metrics, achievement by year | Home; Matters, Policies, Opportunities or Projects from the recent projects table and order status table; deadlines and renewals from Reminders; Reports |
 
 **Apps every family uses:**
@@ -5126,8 +5129,8 @@ template (§18.4a.1). Sections were listed from the kit catalog (`list_dashboard
 | Kit app | Sections | Becomes |
 |---|---|---|
 | Event Calendar | month, week, day and agenda views, event dialog, drag and drop | Schedule (every family with scheduling) |
-| Mail | mail list, mail display, account switcher | Inbox (email) |
-| Chat | chat list, chat bubbles, chat header and footer, call dialog | Inbox (texts and calls) |
+| Mail | mail list, mail display, account switcher | Messages (email) |
+| Chat | chat list, chat bubbles, chat header and footer, call dialog | Messages (texts); the call dialog for Calls |
 | Kanban | kanban board, add task drawer, task detail drawer | Jobs board and pipelines (deals, matters) |
 | Tasks, Todo List | task list, status tabs, add task drawer, todo detail sheet | Tasks |
 | Notes | note list, note content, labels | Notes on a customer |
@@ -5149,35 +5152,37 @@ flowchart TB
   CRM1 & RE1 & HO1 & HM1 & AC1 & LO1 & PO1 & EC1 & SP1 --> APPS["Apps for all: Event Calendar · Mail · Chat · Kanban · Tasks · Notes · Users · Settings"]
 ```
 
-**What each family adds inside the common sidebar** (proposed):
+**What each family adds inside the common sidebar** (D-354, D-355):
 
 | Family | Schedule shows | Industry work group | Money adds |
 |---|---|---|---|
-| Logistics: field trades | Jobs board (new) plus Dispatch and Calendar | Jobs, properties or sites, plans | Quotes (open decision) |
-| Logistics: automotive | Calendar by bay, with Check ins | Vehicles, repair orders, loaners | Estimates (open decision) |
-| CRM Dashboard: salon, spa, other | Calendar by staff, room or chair, with Check ins and Waitlist tabs | Memberships and packages, client cards | No show deposits (open decision) |
-| CRM Dashboard: photography | Shoots calendar | Bookings, galleries | Quotes and deposits (open decision) |
-| Hospital Management | Planned calendar, with Check ins and Waitlist tabs | Recalls, pets, referrals, forms | No show deposits (open decision) |
-| Academy/School | Classes (open decision) | Memberships and trials, courses and applications, enrolments | |
+| Logistics: field trades | Jobs board (D-354) plus Dispatch and Calendar | Jobs, properties or sites, plans | |
+| Logistics: automotive | Calendar by bay, with Check ins | Vehicles, repair orders, loaners | |
+| CRM Dashboard: salon, spa, other | Calendar by staff, room or chair, with Check ins and Waitlist tabs | Memberships and packages, client cards | No show deposits, optional (D-355) |
+| CRM Dashboard: photography | Shoots calendar | Bookings, galleries | |
+| Hospital Management | Planned calendar, with Check ins and Waitlist tabs | Recalls, pets, referrals, forms | No show deposits, optional (D-355) |
+| Academy/School | Classes (D-354) | Memberships and trials, courses and applications, enrolments | |
 | Hotel | Arrivals calendar | Stays and room types, trips and documents | |
 | POS App | Tables, with Reservations and Waitlist tabs | Events and catering, special requests | |
 | Real Estate: real estate | Showings calendar | Listings, buyer needs, offers and deals pipeline, open houses | |
 | Real Estate: property management | Calendar plus Dispatch | Maintenance requests, units, leases, vendors | |
 | Sales and Project Management | Consultations calendar | Matters and deadlines, reviews, policies and claims, projects | |
-| E-commerce | none (scheduling optional) | Orders (open decision), returns, support cases | |
+| E-commerce | none (scheduling optional) | Orders (D-354), returns, support cases | |
 
-#### 18.4a.5 Open decisions for the owner (not decided)
+#### 18.4a.5 The owner's decisions (22 Dec 2026)
 
-1. **The six-group sidebar** (§18.4a.2), including the industry-named work group.
-2. **One Inbox:** the eight "Calls and messages" items become tabs of one Inbox.
-3. **A Classes page** for fitness, education and childcare (the classes capability has no page today).
-4. **An Orders page** for e-commerce (the orders capability has no page today, only a record type).
-5. **A Jobs board** (status columns, from the kit Kanban) for the field trades, beside Dispatch.
-6. **Quotes and estimates** in Money (trades, automotive, photography); not confirmed to exist today.
-7. **No show deposits** for appointment businesses; not confirmed to exist today.
-8. **The build order of the families** after the common base. Proposal: the common base, then Logistics (eight
-   industries), then CRM Dashboard, Real Estate, POS, Hotel, Academy, Hospital, Sales and Project Management,
-   E-commerce.
+1. **D-352, the six-group sidebar:** "Yes, 6 groups" (§18.4a.2).
+2. **D-353, calls and texts separate:** "calls and text should be separate". Calls and Messages are two items in
+   Customers; Needs attention stays a combined view on Home.
+3. **D-354, new pages from the UI Kit:** "go with the shadcn ui kit". Orders (E-commerce template), Classes (Academy
+   template), Jobs board (Kanban app). **Quotes and estimates: not in the kit, not planned now** (the kit catalog has
+   no quote or estimate template, only an "Invoice line items" form component, searched 22 Dec 2026); they can be
+   raised later.
+4. **D-355, no show deposits:** "Yes, optional". Off by default; each salon, spa or clinic can switch them on and set
+   the amount; paid through the existing Stripe path (PAYMENTS_ARCHITECTURE). Design only for now.
+5. **Still to settle:** the build order of the families after the common base. Proposal: the common base, then
+   Logistics (eight industries), then CRM Dashboard, Real Estate, POS, Hotel, Academy, Hospital, Sales and Project
+   Management, E-commerce.
 
 Not in scope for any family (Zella Voice is an AI receptionist and a light CRM, not an ERP): the kit's point of sale,
 menu, products and cart; stock; payroll; accounting; clinical charting; channel managers; the kit's vehicle tracking
