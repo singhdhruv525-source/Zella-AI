@@ -58,7 +58,9 @@ function withOthers() {
   const more = 5000, back = 667;   // $50 a month, and its 4 unused days
   const only = (p) => { const m = p.choices.monthly, credit = m.unused_credit_minor ? m.unused_credit_minor + back : 0;
     return { ...p, choices: { monthly: { ...m, unused_credit_minor: credit, total_minor: p.monthly_minor + more - credit } } }; };
-  return { ...OPEN, plans: PLANS.map(only), other_items: OTHERS };
+  // as the server: what is billed already isn't offered a second time
+  const addons = Object.fromEntries(Object.entries(ADDONS).map(([tier, list]) => [tier, list.filter((a) => !OTHERS.some((o) => o.code === a.code))]));
+  return { ...OPEN, plans: PLANS.map(only), addons, other_items: OTHERS };
 }
 
 export const RENEW_SCENARIOS = {

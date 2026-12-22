@@ -24,7 +24,7 @@ import { Icon } from "@/Icon";
 import { formatDate } from "../lib/format.js";
 import { getBillingApi } from "./billingApi.js";
 import { consentHash } from "./addons.js";
-import { addonCodes, addonRows, canRenew, choiceProblem, choiceSignature, daysWords, firstChoice, focusPriceAlert, intervalNote, priceAlertShown, priceChangedWords, priceOf, quoteView, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
+import { addonCodes, addonRows, billedWords, canRenew, choiceProblem, choiceSignature, daysWords, firstChoice, focusPriceAlert, intervalNote, priceAlertShown, priceChangedWords, priceOf, quoteView, readCheckout, renewalAsPayment, renewalConsent, summaryOf, usd, yearlySaving } from "./renewalModel.js";
 import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 
 const GlassCheckout = lazy(() => import("./GlassCheckout.jsx"));
@@ -108,6 +108,20 @@ function AddonRow({ addon, interval, on, onToggle, disabled }) {
       <span className={`tw:grid ${TAP} tw:shrink-0 tw:place-items-center`}>
         <Switch id={id} checked={on} disabled={disabled} onCheckedChange={onToggle} aria-label={`${addon.name}, ${on ? "added" : "not added"}`} />
       </span>
+    </div>
+  );
+}
+
+// what Stripe already bills with the plan: a row that says how many, with no switch (it isn't chosen here)
+function BilledRow({ item, interval }) {
+  return (
+    <div className="tw:flex tw:min-h-[64px] tw:items-center tw:gap-3 tw:bg-[var(--zella-primary-soft)]/40 tw:px-4 tw:py-3">
+      <span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-subtle)]"><Icon name={item.icon} size="sm" /></span>
+      <div className="tw:grid tw:min-w-0 tw:flex-1 tw:gap-0.5">
+        <span className="tw:text-base tw:font-medium">{item.name}</span>
+        <span className="tw:text-sm tw:text-muted-foreground">{billedWords(item)}</span>
+      </div>
+      <span className="tw:shrink-0 tw:text-sm tw:font-medium tw:tabular-nums">+{usd(item.minor)}{interval === "yearly" ? "/yr" : "/mo"}</span>
     </div>
   );
 }
@@ -538,6 +552,14 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
               ...(replacing === "waiting" ? { submitting: { label: "Replacing your earlier checkout…", body: "One moment. You won't be charged twice." } } : {}),
               ...(replacing === "stuck" ? { server: { label: "Your earlier checkout is still closing", body: "Try again in a minute. You weren't charged.", action: "Try again" } } : {}) }}
             start={start} confirm={confirm}
+            // a refusal that trying again can't change offers the way out instead
+            refusedActions={{
+              PLAN_CHANGE_OPEN: { label: "Go to Plan changes", onClick: () => onGo?.("settings/billing/changes") },
+              PAY_INVOICE: { label: "See your bills", onClick: () => onGo?.("settings/billing/invoices") },
+              CHECKOUT_CLOSED: { label: "Go to Billing", onClick: () => onGo?.("settings/billing/plan") },
+              ...Object.fromEntries(["EXTRAS_KEEP_INTERVAL", "NOT_OFFERED", "ADDON_NOT_OFFERED", "ADDON_INCLUDED", "ADDON_ACTIVE"]
+                .map((code) => [code, { label: "Change my choice", onClick: () => setStep("choose") }])),
+            }}
             onPayment={(p) => { if (p?.status === "confirmed") setStep("paid"); }}
             mount={api.mountPayment ? (slots, opts) => api.mountPayment(slots, opts) : undefined} />
         </Suspense>
@@ -567,7 +589,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
       {priceShown && priceChangedWords(summary.totalMinor) && (
         <Alert role="alert" ref={priceAlert} tabIndex={-1} className="tw:outline-none tw:focus-visible:ring-2 tw:focus-visible:ring-ring">
           <Icon name="info" size="sm" />
-          <AlertTitle>The total changed</AlertTitle>
+          <AlertTitle className="tw:line-clamp-none">The total changed</AlertTitle>
           <AlertDescription>{priceChangedWords(summary.totalMinor)}</AlertDescription>
         </Alert>
       )}
@@ -575,13 +597,13 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
       {paused ? (
         <Alert variant="destructive">
           <Icon name="error" size="sm" />
-          <AlertTitle>{c.since ? `Your AI receptionist stopped answering on ${day(c.since)}` : "Your AI receptionist stopped answering"}</AlertTitle>
+          <AlertTitle className="tw:line-clamp-none">{c.since ? `Your AI receptionist stopped answering on ${day(c.since)}` : "Your AI receptionist stopped answering"}</AlertTitle>
           <AlertDescription>Calls are being forwarded to your own phone and automations are paused. Paying now turns them back on at once. You can also choose a smaller plan.</AlertDescription>
         </Alert>
       ) : (
         <Alert>
           <Icon name="event" size="sm" />
-          <AlertTitle>You turned off automatic payment, so you pay before each renewal</AlertTitle>
+          <AlertTitle className="tw:line-clamp-none">You turned off automatic payment, so you pay before each renewal</AlertTitle>
           <AlertDescription>Your plan renews {day(c.periodStart)}. Pay by then to keep your AI receptionist answering; if it isn&apos;t paid by {day(c.periodStart)}, it stops answering until you pay.
             <button type="button" className={`tw:mt-1 tw:block ${TAP} tw:font-medium tw:underline tw:underline-offset-4`} onClick={() => setDialog("on")}>Turn automatic payment back on</button>
           </AlertDescription>
@@ -602,21 +624,27 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
           {problem && (
             <Alert variant="destructive" role="status">
               <Icon name="error" size="sm" />
-              <AlertTitle>This choice can&apos;t be paid</AlertTitle>
+              <AlertTitle className="tw:line-clamp-none">This choice can&apos;t be paid</AlertTitle>
               <AlertDescription>{problem}</AlertDescription>
             </Alert>
           )}
 
-          {summary && (paidAddons.length > 0 || included.length > 0 || summary.nowIncluded.length > 0 || summary.ending.length > 0) && (
+          {summary && (c.otherItems.length > 0 || paidAddons.length > 0 || included.length > 0 || summary.nowIncluded.length > 0 || summary.ending.length > 0) && (
             <section aria-labelledby="renew-addons" className="tw:grid tw:gap-3">
               <div>
                 <h2 id="renew-addons" className="tw:text-lg tw:font-semibold">Add-ons</h2>
-                <p className="tw:text-sm tw:text-muted-foreground">Extras on top of {summary.plan.name}, charged with each renewal. Turn them on or off any time.</p>
+                <p className="tw:text-sm tw:text-muted-foreground">Extras on top of {summary.plan.name}, charged with each renewal.{paidAddons.length > 0 && " Use the switches to choose what renews."}</p>
               </div>
               <Card className="tw:gap-0 tw:overflow-hidden tw:py-0">
+                {c.otherItems.map((a, i) => (
+                  <div key={`billed:${a.code}`}>
+                    {i > 0 && <Separator />}
+                    <BilledRow item={a} interval={interval} />
+                  </div>
+                ))}
                 {paidAddons.map((a, i) => (
                   <div key={a.code}>
-                    {i > 0 && <Separator />}
+                    {(i > 0 || c.otherItems.length > 0) && <Separator />}
                     <AddonRow addon={a} interval={interval} on={choice.addons.includes(a.code)}
                       onToggle={(v) => setChoice((x) => ({ ...x, addons: v ? [...new Set([...x.addons, a.code])] : x.addons.filter((code) => code !== a.code) }))} />
                   </div>

@@ -201,6 +201,10 @@ eq "$(jq -c '[.other_items[] | [.name, .quantity, .amount_minor]]' <<< "$PG")" "
 eq "$(jq -r '.plans[] | select(.tier == "core") | .choices.monthly.total_minor' <<< "$PG")" $((CORE + OTHER)) "the total before paying includes them"
 eq "$(jq -c '[.plans[] | .choices | keys] | unique' <<< "$PG")" '[["monthly"]]' "another billing interval isn't offered while they are billed monthly (their Prices can't be carried over)"
 eq "$(jq -r ".addons.core | map(select(.code == \"$ADDON\")) | length" <<< "$PG")" 0 "the add-on already billed isn't offered a second time"
+eq "$(jq -r '[.addons[][] | select(.code == "extra_phone_number")] | length' <<< "$PG")" 0 "nor is another extra phone number, since its switch would bill the ones they have a second time"
+for dup in "$ADDON" extra_phone_number; do
+  eq "$(as_user_e "$(owner_of "$g")" aal2 "select public.zella_owner_renewal_checkout_start('$g', 'nova', 'monthly', '[{\"code\":\"$dup\"}]'::jsonb, 'key-ssp-dup-1', '$(hash 1)')")|$(q "select count(*) from public.renewal_checkouts where business_id = '$g'")" "ADDON_ACTIVE|0" "asking for $dup anyway: refused, nothing charged"
+done
 eq "$(rstart_e "$g" core yearly key-ssp-yearly 100)" EXTRAS_KEEP_INTERVAL "starting another interval is refused before anything is charged"
 eq "$(rstart_e "$g" core monthly key-ssp-old00 "$CORE")" CONSENT_MISMATCH "agreeing to the plan's price alone is refused: that isn't the total"
 k=$(rstart "$g" core monthly key-ssp-00001 $((CORE + OTHER)))

@@ -82,7 +82,7 @@ function liveReduce(s, e) {
 }
 
 function Checkout({ summary, payment, kind = "checkout", start, actStart, confirm, onPayment, mount, returned = false, payLabel = "Pay securely",
-  words: over = {}, onUpdateCard, detailsNote, saveNote, fallbackUrl, autopay, hostedFallback, beforeSubmit, addons = null, consentText = null, restartKey = "", after = null }) {
+  words: over = {}, onUpdateCard, detailsNote, saveNote, fallbackUrl, autopay, hostedFallback, beforeSubmit, addons = null, consentText = null, restartKey = "", after = null, refusedActions = null }) {
   const [m, dispatch] = useReducer(reduce, payment, (p) => (returned && fromServer(p).state !== "confirmed" ? { state: "confirming", attempt: 0 } : fromServer(p)));
   const [live, onLive] = useReducer(liveReduce, NO_LIVE);
   const secret = useRef(null);           // { clientSecret, publishableKey, livemode }: memory only, dropped once mounted
@@ -138,6 +138,9 @@ function Checkout({ summary, payment, kind = "checkout", start, actStart, confir
   // the server's word moves the machine (it is the only source of "confirmed")
   useEffect(() => { dispatch({ type: "SERVER", payment }); }, [payment]);
 
+  // refusedActions { <code>: { label, onClick } }: where to go when trying the same thing again can't work
+  const [refusedCode, setRefusedCode] = useState("");
+  const wayOut = m.state === "error" && m.kind === "refused" ? refusedActions?.[refusedCode] ?? null : null;
   async function begin(which) {
     if (m.state !== "idle" && m.state !== "error") return;
     if (!consentOk()) return;
@@ -154,6 +157,7 @@ function Checkout({ summary, payment, kind = "checkout", start, actStart, confir
       dispatch({ type: "SECRET" });
     } catch (err) {
       const k = failureKind(err);
+      setRefusedCode(k === "refused" ? String(err?.code ?? "") : "");
       dispatch(k === "already_paid" ? { type: "ALREADY_PAID" } : { type: "FAIL", kind: k, words: k === "refused" ? err?.words ?? err?.message : undefined });
     }
   }
@@ -384,7 +388,7 @@ function Checkout({ summary, payment, kind = "checkout", start, actStart, confir
               )}
               {m.state === "error" && words.action && (
                 <button type="button" className={`ba-btn primary zgc-pay-btn${actKinds && blocked ? " is-blocked" : ""}`} aria-disabled={actKinds && blocked ? "true" : undefined}
-                  aria-describedby={actKinds && consentShown ? "zgc-consent-e" : undefined} onClick={errorAction}>{words.action}</button>
+                  aria-describedby={actKinds && consentShown ? "zgc-consent-e" : undefined} onClick={wayOut?.onClick ?? errorAction}>{wayOut?.label ?? words.action}</button>
               )}
               {m.state === "error" && m.kind === "stripe_load" && fallbackUrl && <FallbackLink url={fallbackUrl} />}
               {m.state === "error" && m.kind === "card_declined" && onUpdateCard && (

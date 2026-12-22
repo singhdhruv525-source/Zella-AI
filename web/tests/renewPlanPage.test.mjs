@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { autopayConsentText, consentText } from "../supabase/functions/_shared/paymentConsent.js";
-import { addonCodes, addonRows, canRenew, changeOf, choiceProblem, choiceSignature, firstChoice, intervalNote, limitLines, offersInterval, plainName, readCheckout, renewalAsPayment, renewalConsent, runningOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
+import { addonCodes, addonRows, billedWords, canRenew, changeOf, choiceProblem, choiceSignature, firstChoice, intervalNote, limitLines, offersInterval, plainName, readCheckout, renewalAsPayment, renewalConsent, runningOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
 import { RENEW_SCENARIOS, createRenewFake } from "../src/dev/renewFake.js";
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -66,6 +66,12 @@ test("the add-ons and extras billed with the plan are listed and in the total on
   assert.equal(s.totalMinor, was.totalMinor + 5000);
   assert.equal(s.planMinor + s.lines.reduce((n, l) => n + l.minor, 0), s.totalMinor, "the lines add up to the total");
   assert.deepEqual(addonCodes(c, pick), ["call_intelligence"], "they are never sent as add-ons to buy");
+  // even when an answer still lists it: what is billed already is a row that says so, never a second switch
+  assert.ok(raw.addons.nova.some((a) => a.code === "extra_phone_number"));
+  assert.ok(!addonRows(c, "nova").paid.some((a) => a.code === "extra_phone_number"));
+  assert.deepEqual(addonCodes(c, { ...pick, addons: ["extra_phone_number"] }), []);
+  assert.deepEqual(c.otherItems.map(billedWords), ["You have this now, billed with your plan. Message us to change it.", "You have 2, billed with your plan. Message us to add or stop one."]);
+  assert.doesNotMatch(PAGE, /on or off any time/);
   const yearly = { ...pick, interval: "yearly" };
   assert.equal(summaryOf(c, yearly), null);
   assert.equal(choiceProblem(c, yearly), "Your total includes Two way AI texting, $20; Extra phone number (2), $30. These are billed monthly with your plan, so you can't switch to yearly billing here. Message us and we'll help.");

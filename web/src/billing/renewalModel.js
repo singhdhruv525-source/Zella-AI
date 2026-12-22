@@ -122,7 +122,7 @@ export function readCheckout(raw) {
   // the add-ons and extras billed with the plan (sql/zella_stripe_schedule_phases.sql): already in each choice's total,
   // so they are only listed, never added again
   const otherItems = (Array.isArray(raw.other_items) ? raw.other_items : []).filter((i) => i && typeof i.code === "string" && isCents(i.amount_minor))
-    .map((i) => { const n = Number.isInteger(i.quantity) && i.quantity > 1 ? i.quantity : 1, name = plainName(i.name) || "Add on"; return { code: i.code, name: n > 1 ? `${name} (${n})` : name, minor: i.amount_minor }; });
+    .map((i) => { const n = Number.isInteger(i.quantity) && i.quantity > 1 ? i.quantity : 1, name = plainName(i.name) || "Add on"; return { code: i.code, name: n > 1 ? `${name} (${n})` : name, minor: i.amount_minor, plainName: name, quantity: n, icon: ADDON_WORDS[i.code]?.icon ?? "add_circle" }; });
   return { ...base, kind: raw.kind === "resume" ? "resume" : "renew", since: raw.since ?? null, custom, owned, running, otherItems,
     plans: custom ? plans.filter((p) => p.tier === "custom") : plans.filter((p) => p.tier !== "custom"), addons, current };
 }
@@ -161,7 +161,10 @@ export function changeOf(c, plan) {
 // The add-ons the chosen plan allows: what can be added (a switch each), then one line for what it already includes.
 // An add-on that keeps running shows the price it renews at and its quantity (D-331), and comes first.
 export function addonRows(c, tier) {
-  const list = c.addons[tier] ?? [];
+  // what Stripe already bills with the plan is never also a switch: turning it on would bill it a second time (the server
+  // leaves it out and refuses it too, ADDON_ACTIVE)
+  const billed = new Set((c.otherItems ?? []).map((i) => i.code));
+  const list = (c.addons[tier] ?? []).filter((a) => !billed.has(a.code));
   const { renewing } = runningOn(c, tier);
   const run = new Map(renewing.map((r) => [r.code, r]));
   const fromList = list.filter((a) => !a.included && !run.has(a.code));
@@ -223,6 +226,10 @@ export function offersInterval(c, tier, interval) {
   const plan = c?.plans?.find((p) => p.tier === tier);
   return Boolean(plan && isCents(priceOf(plan, interval)) && plan.choices?.[interval]);
 }
+
+// What the business already has, on its row in the add-ons list. The owner has no way to change these here or in Settings
+// yet, so the words send them to us
+export const billedWords = (i) => (i.quantity > 1 ? `You have ${i.quantity}, billed with your plan. Message us to add or stop one.` : "You have this now, billed with your plan. Message us to change it.");
 
 // Why the other billing interval isn't offered while add-ons or extras are billed with the plan (null: it is offered)
 export function intervalNote(c) {
