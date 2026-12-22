@@ -62,7 +62,7 @@ v=$(q "insert into public.call_costs (business_id, call_id, provider_call_id, to
 q "delete from public.call_costs where provider_call_id = 'forged'" > /dev/null
 
 # reconciliation: a call whose report was lost gets its cost from Vapi's provider record (owner, 15 Dec 2026)
-[ "$(md "$RCSIG")" = "$RC_AFTER" ] && ok "zella_reconcile_call is this file's version after two applies" || bad "reconcile after apply $(md "$RCSIG")"
+[ "$(md "$RCSIG")" = "$RC_AFTER" ] && ok "zella_reconcile_call is this file's version$(zown_now || echo " after two applies")" || bad "reconcile after apply $(md "$RCSIG")"
 END='"status": "ended", "startedAt": "2026-12-15T10:00:00Z", "endedAt": "2026-12-15T10:03:00Z", "endedReason": "customer-ended-call"'
 rc() { srv "select public.zella_reconcile_call('$1', 200, '{\"id\": \"$1\", $END, $2}'::jsonb)"; }
 row() { q "select coalesce(total_micros::text, '-') || '|' || coalesce(transport_micros::text, '-') || '|' || coalesce(stt_micros::text, '-') || '|' || coalesce(llm_micros::text, '-') || '|' || coalesce(tts_micros::text, '-') || '|' || coalesce(vapi_micros::text, '-') || '|' || coalesce(voice_provider, '-') || '|' || coalesce(tts_characters::text, '-') || '|' || (business_id = '$R') from public.call_costs where provider_call_id = '$1'"; }

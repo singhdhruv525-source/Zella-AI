@@ -15,8 +15,8 @@ q() { "${P[@]}" -d $DB -c "$1"; }
 
 if ! zown_now; then
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_business_moments.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
-fi
 ok "applies twice"
+fi
 [ "$(q "select count(*) from regexp_matches(pg_get_functiondef('public.zella_run_schedule_group(text)'::regprocedure), 'zella_check_business_moments', 'g')")" = 1 ] \
   && ok "runs hourly (added to the hourly group once)" || bad "not in the hourly group exactly once"
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_check_business_moments(timestamptz)', 'execute')")" = f ] && ok "server only" || bad "callable by signed in users"

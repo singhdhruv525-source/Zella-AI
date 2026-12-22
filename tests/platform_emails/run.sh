@@ -16,8 +16,8 @@ q() { "${P[@]}" -d $DB -c "$1"; }
 
 if ! zown_now; then
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_platform_emails.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
-fi
 ok "applies twice"
+fi
 for f in "zella_queue_platform_email(uuid,text,text,text,text,text,text,boolean,uuid,text[])" "zella_claim_platform_emails(integer)" "zella_finish_platform_email(uuid,uuid,boolean,text,text)"; do
   [ "$(q "select has_function_privilege('authenticated', 'public.$f', 'execute') or has_function_privilege('anon', 'public.$f', 'execute')")" = f ] || bad "$f callable from the browser"
 done

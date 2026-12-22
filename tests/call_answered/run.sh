@@ -16,7 +16,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # never rebuilds the database under the first (CodeAnt on #805; the same lock as tests/tenant_isolation/run.sh)
 LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
 exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL could not lock $DB for this run"; exit 1; }
-[ "$DB" = "$ZPG_TEMPLATE" ] && { echo "FAIL DB must not be the build template ($DB)"; exit 1; }
+[ "$DB" = "${ZPG_TEMPLATE:-}" ] && { echo "FAIL DB must not be the build template ($DB)"; exit 1; }
 export PGOPTIONS='-c client_min_messages=warning'
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB"
 A="$REPO/sql/zella_call_answered.sql"; B="$REPO/sql/zella_call_answered_readers.sql"

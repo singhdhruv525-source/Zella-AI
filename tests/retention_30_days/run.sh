@@ -66,8 +66,8 @@ fi
 after1=$(state)
 if ! zown_now; then
 out=$(apply) && ok "the file applies again" || bad "second apply: $(echo "$out" | grep -m1 ERROR)"
-fi
 [ "$(state)" = "$after1" ] && ok "the second run changes nothing" || bad "the second run changed something"
+fi
 
 # ---- after
 B1=$(mk "Canceled after"); cancel "$B1"
@@ -170,7 +170,7 @@ fi
 # ---- sql/zella_money_dates.sql's lifecycle trigger (built, not applied) is accepted and changed too
 DB2=${DB}_md; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
 if ! zown_now; then
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB2" -c "create database $DB2 template $ZPG_TEMPLATE" > /dev/null || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB2" --until "$zown_until" > /dev/null || { echo "FAIL build $DB2"; exit 1; }
 { echo "set check_function_bodies = off;"; sed -n '/^CREATE OR REPLACE FUNCTION public.zella_business_lifecycle_trigger()/,/^end \$function\$;/p' "$REPO/sql/zella_money_dates.sql"; } | "${P[@]}" -d "$DB2" -f - > /dev/null || bad "money_dates trigger"
 m0=$("${P[@]}" -d "$DB2" -c "select md5(pg_get_functiondef('public.zella_business_lifecycle_trigger()'::regprocedure))")
 "${P[@]}" -d "$DB2" -c "set client_min_messages = warning" -f "$MIG" > /dev/null 2>&1 && ok "applies on top of zella_money_dates's lifecycle trigger" || bad "money_dates version refused"

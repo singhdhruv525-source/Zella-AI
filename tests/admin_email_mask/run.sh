@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zemailmask_$$}
 . "$REPO/tests/lib/own_state.sh" zella_admin_email_mask   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-[ "$DB" = "$ZPG_TEMPLATE" ] && { echo "FAIL DB must not be the build template ($DB)"; exit 1; }
+[ "$DB" = "${ZPG_TEMPLATE:-}" ] && { echo "FAIL DB must not be the build template ($DB)"; exit 1; }
 export PGOPTIONS='-c client_min_messages=notice'
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB"
 M="$REPO/sql/zella_admin_email_mask.sql"; RM="$REPO/sql/rollback/zella_admin_email_mask_rollback.sql"
@@ -29,7 +29,7 @@ fi
 out=$(check); echo "$out" | grep -q "^FAIL" && ok "before the file the check fails" || bad "the check passes before the file"
 for i in 1 2; do out=$($P -f "$M" 2>&1) || bad "apply $i: $(echo "$out" | grep -m1 ERROR)"; done
 fi
-[ "$(md "$MS") $(md "$DS")" = "635312e6c2838ac061b2db52b80e503a f137128d2c4311eb4955df23c86edbf0" ] && ok "applies twice; both reads are this file's" || bad "after apply: $(md "$MS") $(md "$DS")"
+[ "$(md "$MS") $(md "$DS")" = "635312e6c2838ac061b2db52b80e503a f137128d2c4311eb4955df23c86edbf0" ] && ok "$(zown_now || echo "applies twice; ")both reads are this file's" || bad "after apply: $(md "$MS") $(md "$DS")"
 [ "$($P -c "select count(*) from public.zella_function_archive where migration = 'zella_admin_email_mask'")" = 2 ] && ok "both replaced reads are archived" || bad "archive"
 [ "$($P -c "select has_function_privilege('authenticated', '$DS', 'execute') and not has_function_privilege('anon', '$DS', 'execute')")" = t ] && ok "grants unchanged" || bad "grants"
 out=$(check); echo "$out"; echo "$out" | grep -q "^FAIL" && bad "the check after the file"
