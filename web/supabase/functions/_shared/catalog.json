@@ -534,6 +534,7 @@
     "workflow_"
   ],
   "alert_kinds": {
+    "cancel_after_paid_renewal": "A plan was cancelled after its renewal was paid",
     "agent_failures": "AI receptionist failures",
     "agent_sync_failed": "AI receptionist sync failed",
     "ai_call_failure": "AI call failure",

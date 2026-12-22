@@ -613,6 +613,14 @@ subscription too. So:
   outcome** (no answer, a 5xx, a reused key) is held for a person and never treated as failed.
 - **When the next phase has started** the schedule is released (`schedule_done`): while one is attached Stripe refuses
   cancelling and any other schedule.
+- **Cancelling the plan while a schedule is attached** (`sql/zella_stripe_cancel_with_schedule.sql`, built, not applied):
+  Stripe refuses any change of `cancel_at_period_end` then. The schedule is released first (a scheduled switch is
+  cancelled, today's plan kept in our records and the owner told; a finished schedule is only released), and the cancelling
+  is sent when Stripe confirms the release, from that answer. A release refused or with no clear answer is held with its one
+  alert and nothing is sent on a guess; "released already" counts as released. **A paid renewal's waiting schedule is never
+  released:** one alert (`cancel_after_paid_renewal`) asks a person, and keeping the plan closes it. Changing one's mind
+  before the release is confirmed ends in the last choice. A plan change is refused while the plan is cancelling
+  (`PLAN_CANCELLING`): Stripe takes the cancelling off once such a schedule's phases are set.
 - **Nothing else changes the items meanwhile:** a plan change (`CHANGE_OPEN`) or a new extra (`PLAN_CHANGE_OPEN`) is refused
   while a paid renewal's schedule waits, and a renewal checkout (`PLAN_CHANGE_OPEN`) while a plan change is under way.
 - **What Stripe bills beside the plan** (`zella_renewal_stripe_items`: the paid sign-up's add-ons, the active extra
@@ -2320,6 +2328,9 @@ two extras at $15; every clock deleted after):
 | An upgrade renewing early | **Passed:** Stripe's preview $1,094.26 is what is charged; one invoice of exactly that, amount due $0, accepted; Stripe re-bills the add-on and extras for the new period less their unused days |
 | Discounts, tax rates and days until due | **Passed** with both phases carrying them: they stay on the subscription through the switch |
 | Cancelling at the period end while a schedule is attached | **Refused by Stripe** (400, "managed by the subscription schedule"); accepted once the schedule is released. Changing `collection_method` or an item's quantity is accepted, but a changed item is not carried into the next phase |
+| The owner cancels with a downgrade scheduled, without `sql/zella_stripe_cancel_with_schedule.sql` | **Failed:** the cancelling is held and the subscription is still active, and billed, after the period |
+| The same with the file | **Passed:** the schedule is released, then `cancel_at_period_end` is true on today's plan and items; after the period the subscription is `canceled` with no further invoice |
+| A schedule made on a plan that is cancelling | accepted, and it **takes the cancelling off** once its phases are set: refused by us (`PLAN_CANCELLING`) |
 | A second schedule while one is attached | **Refused by Stripe** (400) |
 | A yearly plan beside monthly items in one phase | accepted by Stripe (flexible billing), refused by us |
 
