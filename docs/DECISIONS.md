@@ -2756,7 +2756,9 @@ close the two open points of D-351, the owner answered "do this as well". So:
   orders with our reference, then the number on the account). Found: adopted. Not found is believed only after 30
   minutes and 4 clean checks in a row; then the same number is sent once more, never a third time. Three failed lookups
   in a row, an unclear answer or 2 hours still processing: it stops, the owners get one urgent alert
-  (`number_order_unresolved`) and a person decides. The waits are ours; Telnyx documents none.
+  (`number_order_unresolved`) and a person decides. A failed lookup is tried again twice on purpose (confirmed
+  22 Dec 2026): a lookup only reads, so trying it again can never buy anything, and a short outage at Telnyx doesn't
+  call a person. The waits are ours; Telnyx documents none.
 
 ## Needs a number or conflicts
 
