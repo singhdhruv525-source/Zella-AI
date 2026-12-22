@@ -287,7 +287,7 @@ r=$(q "select a.decision_source || ':' || (j.approved_by = '$OWNER') || ':' || (
 # the capture refused for good (the hold lapsed): approval kept, pay again (Y5)
 CAP3=$(q "select id from public.billing_outbox where idempotency_key = 'signup-capture:pi_hold3'")
 q "update public.billing_outbox set status = 'sending', attempts = 1 where id = '$CAP3'" > /dev/null
-q "select public.zella_billing_outbox_result('$CAP3', false, null, '{}'::jsonb, 'invalid_request_error: charge_expired_for_capture', false, false, 1)" > /dev/null
+q "select public.zella_billing_outbox_result('$CAP3', false, null, '{\"status\": 400, \"type\": \"invalid_request_error\", \"code\": \"charge_expired_for_capture\"}'::jsonb, 'invalid_request_error: charge_expired_for_capture', false, false, 1)" > /dev/null
 r=$(q "select status || ':' || decision || ':' || hold_release_reason from public.signup_applications where id = '$AP3'")
 [ "$r" = "hold_released:approved:hold_lapsed" ] && [ "$(q "select count(*) from public.platform_emails where code = 'Y5' and business_id = '$B3'")" = "1" ] \
   && ok "a lapsed hold after approval: the approval kept, pay again (Y5)" || bad "lapsed: $r"
