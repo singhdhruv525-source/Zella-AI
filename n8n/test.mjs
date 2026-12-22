@@ -213,6 +213,18 @@ test('reminder text: no answer from Telnyx holds the reminder as unknown in the 
     assert.ok(!JSON.stringify(a).includes('secret-claim-token') && !JSON.stringify(a).includes('from-telnyx-never-used'));
   }
 });
+// NN-8 (audit T2, 22 Dec 2026): Telnyx error 40300 is "Blocked due to STOP message": the person opted out, so it is never
+// tried again and never shown as a plain failure, in every sender; the database records the opt out from 'blocked'.
+test('texts: Telnyx 40300 (opted out) is blocked and skipped as opted_out in every sender, never failed or retried', () => {
+  for (const [st, body] of [[403, { errors: [{ code: '40300', detail: 'PRIVATE' }] }], [400, { errors: [{ code: 40300 }] }], [422, { errors: [{ code: '10015' }, { code: '40300' }] }]]) {
+    const update = { p_id: 'm1', p_status: 'blocked', p_external_id: null, p_error: 'Not sent: this person opted out of texts (Telnyx code 40300).' };
+    const a = afterSend(st, body), t = taskTextAfter(st, body);
+    assert.deepEqual(a.update, update); assert.deepEqual(a.finish, { rpc: 'zella_skip_reminder', body: { p_reminder_id: R.reminder_id, p_reason: 'opted_out' } });
+    assert.deepEqual(t.update, update); assert.deepEqual(t.finish, { rpc: 'zella_skip_followup_task', body: { p_task_id: 't', p_reason: 'opted_out' } });
+    assert.deepEqual(runCode('staff-sms-after.js', { json: { statusCode: st, body }, nodes: { Plan: { message_id: 'm1' } } }).json.update, update);
+    assert.ok(!JSON.stringify([a, t]).includes('PRIVATE'));
+  }
+});
 test('reminder text: any other refusal sends the same request as before (no wait given)', () => {
   assert.deepEqual(afterSend(500, { errors: [{ code: '10007' }] }).finish.body, { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Telnyx returned 500 (code 10007).' });
 });
@@ -1498,7 +1510,7 @@ test('staff texts: only well formed numbers and short plain messages are sent, a
   assert.equal(sp(ok).skip, false); assert.equal(sp(ok).telnyx.type, 'SMS');
   for (const bad of [{ ...ok, to: '4155550123' }, { ...ok, to: '+1415; drop' }, { ...ok, message_id: 'x' }, { ...ok, text: '' }]) assert.equal(sp(bad).skip, true);
   const af = runCode('staff-sms-after.js', { json: { statusCode: 200, body: { data: { id: 'm1' } } }, nodes: { Plan: { message_id: ok.message_id } } }).json.update;
-  assert.equal(af.p_status, 'sent'); assert.equal(runCode('staff-sms-after.js', { json: { statusCode: 400, body: { errors: [{ code: '40300' }] } }, nodes: { Plan: { message_id: ok.message_id } } }).json.update.p_status, 'failed');
+  assert.equal(af.p_status, 'sent'); assert.equal(runCode('staff-sms-after.js', { json: { statusCode: 400, body: { errors: [{ code: '40310' }] } }, nodes: { Plan: { message_id: ok.message_id } } }).json.update.p_status, 'failed');
   const ssql = readFileSync(new URL('../sql/zella_staff_sms.sql', import.meta.url), 'utf8');
   assert.ok(ssql.includes('bm.sms_alerts') && ssql.includes('v_sent >= 5') && ssql.includes("if not v_live or v_from is null then return v_out"));
   assert.ok(dispatcherSql.includes("('staff-sms')") && dispatcherSql.includes("when 'staff-sms'"));

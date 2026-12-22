@@ -3677,7 +3677,12 @@ flowchart TD
   inbox --> staff["Staff reply: a service message, sent at once<br/>(dry run while that channel is off)"]
 ```
 
-- **REQ-MSG-20** SMS replies: STOP and its variants opt out, START opts in, HELP sends help. Any other reply goes to
+- **REQ-MSG-20** SMS replies: STOP and its variants opt out, START opts in, HELP sends help. The variants are the 11
+  words Telnyx reserves (`_shared/stopWords.ts`): one list for the rule given to Telnyx and for our own
+  (`zella_sms_stop_keyword`), compared by their letters only and only when the word is the whole text ("cancel my
+  appointment" is an ordinary reply). A text Telnyx refuses because the person opted out (error 40300) is kept as
+  blocked, never failed or tried again, and recorded as an opt out of that business's texts
+  (`zella_update_outbound_sms`; `sql/zella_sms_stop_words.sql`, built, not applied). Any other reply goes to
   the CRM inbox and pauses related sequences.
 - **REQ-MSG-21** Email replies arrive through the inbound email domain into the inbox, signed and rate-limited.
   The sender is the one address in From (a bare address, or the address in angle brackets after a display name),

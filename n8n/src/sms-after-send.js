@@ -7,6 +7,7 @@
 // (zella_hold_reminder, sql/zella_reminder_unknown.sql, through the envelope finish like every reminder finish): the
 // stuck-work sweep and the claim leave it alone, and the database raises one urgent alert naming it. The message gets no
 // update: it stays as logged, since it may have been sent.
+__TELNYX_RESULT__
 const prev = $('After log').item.json;
 const status = Number($json.statusCode);
 // no HTTP status (missing, null, '' or 0: a network failure, as website-parse.js marks it) is no answer (CodeAnt on #677)
@@ -19,17 +20,15 @@ if (!(Number.isFinite(status) && status >= 100)) {
     },
   };
 }
-const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
-const externalId = b.data && b.data.id ? String(b.data.id) : null;
-const ok = status >= 200 && status < 300 && !!externalId;
-const code = Array.isArray(b.errors) && b.errors[0] && b.errors[0].code ? ' (code ' + String(b.errors[0].code).slice(0, 20) + ')' : '';
-const error = ok ? null : status === 429 ? 'Rate limited (429); trying again later.' : 'Telnyx returned ' + status + code + '.';
+const t = telnyxResult($json);
 
 return {
   json: {
     reminder_id: prev.reminder_id,
-    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },
-    finish: { rpc: 'zella_complete_reminder', body: ok ? { p_reminder_id: prev.reminder_id, p_ok: true }
-      : { p_reminder_id: prev.reminder_id, p_ok: false, p_error: error, ...(status === 429 ? { p_retry_in_minutes: 30 } : {}) } },
+    update: { p_id: prev.message_id, ...t.update },
+    // opted out at Telnyx: skipped like any opt out, never tried again
+    finish: t.blocked ? { rpc: 'zella_skip_reminder', body: { p_reminder_id: prev.reminder_id, p_reason: 'opted_out' } }
+      : { rpc: 'zella_complete_reminder', body: t.ok ? { p_reminder_id: prev.reminder_id, p_ok: true }
+        : { p_reminder_id: prev.reminder_id, p_ok: false, p_error: t.error, ...(t.status === 429 ? { p_retry_in_minutes: 30 } : {}) } },
   },
 };

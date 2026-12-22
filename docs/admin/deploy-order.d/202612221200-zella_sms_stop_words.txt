@@ -1,0 +1,4 @@
+# Every Telnyx opt out word opts out here too, and a text Telnyx blocked for an opt out is recorded as one (audit T2,
+# 22 Dec 2026; NN-8). Before the three texting workflows that report a text as 'blocked'.
+sql: sql/zella_sms_stop_words.sql
+after: zella_shared_number_stop

@@ -9,3 +9,7 @@ sent, and no provider was called.
   deleted first. Production had no messaging profiles on 22 Dec 2026 (read only check), so nothing needs correcting; one
   made before owner-provision-business is deployed is corrected the next time a number is put on it. **Lesson:** a
   provider's custom rule can switch off its built in one, so read what a setting replaces before adding it.
+- **T2, our own list and a text Telnyx blocked.** Three functions each had a copy of the stop words, all without REVOKE and
+  OPT OUT. Now one function has the list and the tests compare it with the one given to Telnyx. Telnyx's 40300 (the person
+  opted out) is kept as blocked and recorded as an opt out, never retried. `sql/zella_sms_stop_words.sql`, built, not
+  applied; apply it before publishing the three texting workflows, which send the new status.
