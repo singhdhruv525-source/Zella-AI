@@ -148,7 +148,7 @@ LB=$(line "$L1" location_id)
   && [ "$(q "select count(*) from public.ledger_operation_keys where operation_key = 'invoice:in_LA1'")" = 1 ] && ok "a second event for the same invoice: no second line, payment, ledger entry or email (BIL-3)" || bad "second event"
 
 [ "$(evt evt_pc1 invoice.paid "$(inv in_PC1 paid subscription_update 5000 5000 A price_A:5000)")" = quarantined ] \
-  && q "select error from public.billing_events where external_event_id = 'evt_pc1'" | grep -q '' && [ "$(q "select reason from public.billing_quarantine q join public.billing_events e on e.id = q.event_id where e.external_event_id = 'evt_pc1'")" = "a plan change invoice with no confirmed change" ] \
+  && grep -q '' <<< "$(q "select error from public.billing_events where external_event_id = 'evt_pc1'")" && [ "$(q "select reason from public.billing_quarantine q join public.billing_events e on e.id = q.event_id where e.external_event_id = 'evt_pc1'")" = "a plan change invoice with no confirmed change" ] \
   && ok "a plan's own update invoice still goes to the plan change grant, unchanged" || bad "router: $(q "select reason from public.billing_quarantine q join public.billing_events e on e.id = q.event_id where e.external_event_id = 'evt_pc1'")"
 
 # ---- 6. monthly bills carry the line; never more units than sold (BIL-4)

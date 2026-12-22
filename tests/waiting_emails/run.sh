@@ -96,7 +96,7 @@ AMDATE() { echo "[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4} at [0-9]{1,2}:[0-9]{2} (AM|P
 AMDAY='[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4}'
 dated() { # code business fact pattern: the fact is a date in that pattern and the rendered email shows it
   local d t; d=$(fact "$1" "$3" "$2"); t=$(render "$1" "$2")
-  echo "$d" | grep -Eqx "$4" && grep -qF "$d" <<< "$t" && ! grep -q '^ERROR' <<< "$t" && ok "$1: renders strictly, with \"$d\" on the business's own clock" || bad "$1 $3 \"$d\" / $(head -c 200 <<< "$t")"
+  grep -Eqx "$4" <<< "$d" && grep -qF "$d" <<< "$t" && ! grep -q '^ERROR' <<< "$t" && ok "$1: renders strictly, with \"$d\" on the business's own clock" || bad "$1 $3 \"$d\" / $(head -c 200 <<< "$t")"
 }
 
 # ---- M6: an emergency call not acknowledged in 15 minutes (AP9), to the owners; never the caller

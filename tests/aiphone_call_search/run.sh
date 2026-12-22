@@ -29,9 +29,9 @@ cs() { srv "select public.zella_aiphone_call_search('$1', $2, $3, ${4:-null}, ${
 [ "$(cs "${U}4" null "'7788'" "now() - interval '40 days'" "now()")" = "INVALID_WINDOW" ] && ok "at most 31 days at a time" || bad "window"
 v=$(cs "${U}4" null "'7788'" null null "" 50 0 "::text")
 [ "$(echo "$v" | grep -o '"total": [0-9]*')" = '"total": 2' ] && ok "support finds the caller's two calls in the last 24 hours, across two businesses" || bad "search: $v"
-echo "$v" | grep -q 'number_paused' && ok "with the failure reason" || bad "reason field"
+grep -q 'number_paused' <<< "$v" && ok "with the failure reason" || bad "reason field"
 [ "$(echo "$v" | grep -cE 'Pat|Private|prices|5125557788|transcript|summary')" = "0" ] && ok "never a transcript, summary, name or full number" || bad "masked"
-echo "$v" | grep -q '"caller": "…7788"' && ok "the caller as the last 4 digits" || bad "caller last4"
+grep -q '"caller": "…7788"' <<< "$v" && ok "the caller as the last 4 digits" || bad "caller last4"
 [ "$(cs "${U}6" null "'7788'" "now() - interval '4 days'" "now()" "" 50 0 "->> 'total'")" = "3" ] && ok "a content admin searches a wider window" || bad "content wide"
 [ "$(cs "${U}4" "'birch'" null null null "" 1 1 "->> 'calls'" | grep -o '"call_id"' | wc -l)" = "1" ] && [ "$(cs "${U}4" "'birch'" null null null "" 1 0 "->> 'total'")" = "2" ] \
   && ok "by business name, paginated" || bad "name search"

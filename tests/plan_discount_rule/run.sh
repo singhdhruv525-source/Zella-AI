@@ -317,7 +317,7 @@ BW=$(mk 'Test Disc Waiting'); plan "$BW"; set_disc 3 "$BW" 1500 w1 > /dev/null
 
 # ---- the rollback never loses an approval record
 if ! zown_now; then
-out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(q "select count(*) from public.discount_approvals")" -ge 1 ] \
+out=$("${P[@]}" -f "$RB" 2>&1); grep -q ROLLBACK_WOULD_LOSE_DATA <<< "$out" && [ "$(q "select count(*) from public.discount_approvals")" -ge 1 ] \
   && ok "the rollback refuses while approval records exist, and changes nothing" || bad "rollback with data: $out"
 fi
 

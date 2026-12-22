@@ -37,7 +37,7 @@ if [ -z "${BEFORE:-}" ]; then
   out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$F"; } | "${P[@]}" -f - 2>&1)
   [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(state)" = "$ORIG" ] && ok "refuses repeatable read, nothing changed" || bad "isolation: $out"
   out=$("${P[@]}" -f "$F" 2>&1) && ok "applies over a business that already has two active owners" || { bad "apply: $out"; echo "$fails failed"; exit 1; }
-  echo "$out" | grep -q "1 business(es) already have more than one active owner" && ok "it says how many businesses already have two (1)" || bad "warning: $out"
+  grep -q "1 business(es) already have more than one active owner" <<< "$out" && ok "it says how many businesses already have two (1)" || bad "warning: $out"
   NEW=$(state)
   [ "${NEW#* }" = 2 ] && ok "two triggers" || bad "triggers: $NEW"
   "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "$NEW" ] && ok "applies again (no change)" || bad "second apply"

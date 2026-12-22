@@ -195,14 +195,14 @@ G=$(as 3 "select public.zella_admin_plan_get('$BA')")
 [ "$(echo "$G" | jq -r '.options.custom.defaults.minutes')" = 4000 ] && ok "Custom defaults from the price list" || bad "custom defaults"
 [ "$(echo "$G" | jq -r '[.can_set_trial, .costs_visible, .can_approve] | join(",")')" = "false,false,false" ] \
   && ok "billing admin: no trial switch, no costs, not an approver" || bad "flags: $(echo "$G" | jq -c '{can_set_trial,costs_visible,can_approve}')"
-echo "$G" | grep -Eq "$COSTKEYS" && bad "a cost field reaches a billing admin" || ok "no cost or margin field in the read for a billing admin"
+grep -Eq "$COSTKEYS" <<< "$G" && bad "a cost field reaches a billing admin" || ok "no cost or margin field in the read for a billing admin"
 [ "$(as 1 "select public.zella_admin_plan_get('$BA') -> 'can_set_trial'")" = true ] && [ "$(as 1 "select public.zella_admin_plan_get('$BA') -> 'costs_visible'")" = true ] \
   && ok "owner: trial switch and costs" || bad "owner flags"
 # D-72 (owner, 4 Dec 2026): costs and profit only for the Zella Voice owner and the partner, never a delegated approver
 G2=$(as 2 "select public.zella_admin_plan_get('$BA')")
 [ "$(echo "$G2" | jq -r '[.can_set_trial, .costs_visible, .can_approve] | join(",")')" = "true,false,true" ] \
   && ok "delegated approver: trial switch and approves, but no costs (D-72)" || bad "delegated approver flags: $(echo "$G2" | jq -c '{can_set_trial,costs_visible,can_approve}')"
-echo "$G2" | grep -Eq "$COSTKEYS" && bad "a cost field reaches a delegated approver" || ok "no cost or margin field in the read for a delegated approver"
+grep -Eq "$COSTKEYS" <<< "$G2" && bad "a cost field reaches a delegated approver" || ok "no cost or margin field in the read for a delegated approver"
 [ "$(as 8 "select public.zella_admin_plan_get('$BA') -> 'costs_visible'")" = false ] \
   && ok "fails closed: with no partner rule applied (zella_platform_approver_kind absent), only the owner sees costs" || bad "partner to be sees costs before the partner rule"
 GS=$(as 3 "select public.zella_admin_plan_get('$BS')")
@@ -213,8 +213,8 @@ GS=$(as 3 "select public.zella_admin_plan_get('$BS')")
 
 # the evaluator: costs only for the owner and the partner (D-72)
 E3=$(as 3 "select public.zella_plan_evaluate('$CUST')"); E2=$(as 2 "select public.zella_plan_evaluate('$CUST')"); E1=$(as 1 "select public.zella_plan_evaluate('$CUST')")
-echo "$E3" | grep -Eq "$COSTKEYS" && bad "evaluate gives a billing admin costs" || ok "evaluate: no cost for a billing admin (costs_visible $(echo "$E3" | jq -r .costs_visible))"
-[ "$(echo "$E2" | jq -r .costs_visible)" = false ] && ! echo "$E2" | grep -Eq "$COSTKEYS" && ok "evaluate: no cost for a delegated approver (D-72)" || bad "delegated approver evaluate: $E2"
+grep -Eq "$COSTKEYS" <<< "$E3" && bad "evaluate gives a billing admin costs" || ok "evaluate: no cost for a billing admin (costs_visible $(echo "$E3" | jq -r .costs_visible))"
+[ "$(echo "$E2" | jq -r .costs_visible)" = false ] && ! grep -Eq "$COSTKEYS" <<< "$E2" && ok "evaluate: no cost for a delegated approver (D-72)" || bad "delegated approver evaluate: $E2"
 [ "$(echo "$E1" | jq -r .costs_visible)" = true ] && echo "$E1" | jq -e '.estimate | has("monthly_cost_cents")' > /dev/null && ok "evaluate: the owner sees the cost estimate" || bad "owner evaluate: $E1"
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -362,9 +362,9 @@ RB_ID=$(echo "$SR" | jq -r .request_id)
   && [ "$(as 2 "select public.zella_admin_approvals_page('{}')" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail.custom_reason')" = "Fake: needs a bespoke contract" ] \
   && [ "$(as 3 "select public.zella_admin_plan_get('$BB') -> 'custom_request' -> 'values' ->> 'custom_reason'")" = "Fake: needs a bespoke contract" ] \
   && ok "\"Why Custom\" is kept on the request, in the audit, in the approvers' list and in the read" || bad "custom_reason stored"
-echo "$(as 3 "select public.zella_admin_approvals_page('{}')")" | grep -Eq "$COSTKEYS" && bad "approvals list gives a billing admin costs" || ok "approvals list: no cost for a billing admin"
+grep -Eq "$COSTKEYS" <<< "$(as 3 "select public.zella_admin_approvals_page('{}')")" && bad "approvals list gives a billing admin costs" || ok "approvals list: no cost for a billing admin"
 AP2=$(as 2 "select public.zella_admin_approvals_page('{}')")
-[ "$(echo "$AP2" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | [.can_decide, (.detail | has("estimate"))] | join(",")')" = "true,false" ] && ! echo "$AP2" | grep -Eq "$COSTKEYS" \
+[ "$(echo "$AP2" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | [.can_decide, (.detail | has("estimate"))] | join(",")')" = "true,false" ] && ! grep -Eq "$COSTKEYS" <<< "$AP2" \
   && ok "approvals list: a delegated approver can decide but sees no cost (D-72)" || bad "approvals list for a delegated approver: $(echo "$AP2" | jq -c --arg id "$RB_ID" '.rows[] | select(.id == $id)')"
 [ "$(as 1 "select public.zella_admin_approvals_page('{}')" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail | has("estimate")')" = true ] \
   && ok "approvals list: the owner sees the estimate" || bad "approvals list estimate for the owner"

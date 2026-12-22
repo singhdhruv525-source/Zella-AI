@@ -85,7 +85,7 @@ if ! zown_now; then
 "${P[@]}" -f "$RB" > /dev/null 2>&1
 q "create or replace function public.zella_offer_on_payment() returns trigger language plpgsql security definer set search_path = public as \$\$ begin return new; end \$\$" > /dev/null
 DRIFT=$(fp)
-out=$("${P[@]}" -f "$F" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && [ "$(fp)" = "$DRIFT" ] && ok "refuses a version it wasn't written for and changes nothing" || bad "guard: $out"
+out=$("${P[@]}" -f "$F" 2>&1); grep -q VERSION_MISMATCH <<< "$out" && [ "$(fp)" = "$DRIFT" ] && ok "refuses a version it wasn't written for and changes nothing" || bad "guard: $out"
 out=$("${P[@]}" -f "$RB" 2>&1); [ "$(fp)" = "$DRIFT" ] && ok "the rollback leaves a version it didn't make alone" || bad "rollback on drift: $out"
 fi
 

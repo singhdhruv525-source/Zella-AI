@@ -93,7 +93,7 @@ q "update public.offers set updated_at = now() where id = '$OF'" > /dev/null
 OD=$(q "insert into public.offers (name, status, discount_kind, percent_off_bp, channels) values ('Fake draft code', 'draft', 'percent', 500, array['dashboard']) returning id" | head -1)
 [ "$(as 3 "select public.zella_admin_offer_code_generate('$OD')")" = OWNER_ONLY ] && ok "only the owner generates a code" || bad "billing generate"
 CODE=$(as 1 "select public.zella_admin_offer_code_generate('$OD') ->> 'code'")
-echo "$CODE" | grep -qE '^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{10}$' && ok "a generated code: 10 readable characters, no look-alikes ($CODE)" || bad "code: $CODE"
+grep -qE '^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{10}$' <<< "$CODE" && ok "a generated code: 10 readable characters, no look-alikes ($CODE)" || bad "code: $CODE"
 [ "$(as 1 "select public.zella_admin_offer_code_generate('$OF')")" = NOT_DRAFT ] && ok "a live offer's code isn't replaced" || bad "live generate"
 [ "$(q "select count(distinct public.zella_offer_code_new()) from generate_series(1, 300)")" = 300 ] && ok "300 generated codes, all different" || bad "uniqueness"
 [ "$(as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'no')")" = NOTE_REQUIRED ] && ok "turning a code off needs a reason" || bad "note"
@@ -199,13 +199,13 @@ KEEP=$(mktemp); q "select pg_get_functiondef('public.zella_admin_offer_code_swit
 q "create or replace function public.zella_admin_offer_code_switch(p_offer_id uuid, p_enabled boolean, p_note text default null) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 G1=$(snap)
 if ! zown_now; then
-out=$("${P[@]}" -f "$F" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && [ "$(snap)" = "$G1" ] && [[ "$G1" =~ ^[0-9a-f]{32}$ ]] \
+out=$("${P[@]}" -f "$F" 2>&1); grep -q VERSION_MISMATCH <<< "$out" && [ "$(snap)" = "$G1" ] && [[ "$G1" =~ ^[0-9a-f]{32}$ ]] \
   && ok "a re-run refuses a changed zella_admin_offer_code_switch (VERSION_MISMATCH) and changes nothing" || bad "owned guard: $(echo "$out" | grep -m1 ERROR)"
-out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(snap)" = "$G1" ] && ok "the rollback refuses it too (ROLLBACK_DRIFT)" || bad "owned rollback guard: $(echo "$out" | grep -m1 ERROR)"
+out=$("${P[@]}" -f "$RB" 2>&1); grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(snap)" = "$G1" ] && ok "the rollback refuses it too (ROLLBACK_DRIFT)" || bad "owned rollback guard: $(echo "$out" | grep -m1 ERROR)"
 "${P[@]}" -f "$KEEP" > /dev/null && rm -f "$KEEP"   # this file's own definition again, for the checks below
 # ---- the rollback keeps a turned-off code's record
 as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'Fake: leaked again')" > /dev/null
-out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && ok "the rollback refuses while a code is turned off" || bad "rollback with data: $out"
+out=$("${P[@]}" -f "$RB" 2>&1); grep -q ROLLBACK_WOULD_LOSE_DATA <<< "$out" && ok "the rollback refuses while a code is turned off" || bad "rollback with data: $out"
 fi
 
 echo "$passes passed, $fails failed"

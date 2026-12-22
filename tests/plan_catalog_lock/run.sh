@@ -76,7 +76,7 @@ BZ=$(mk 'Test Lock Zulu'); LO=$(mktemp)
 if bgwait zt_pcl_dl; then RB_OUT=$(PGAPPNAME=zt_fg_dl "${P[@]}" -f "$RB" 2>&1); else bad "deadlock race setup: the background save never started"; RB_OUT=""; fi
 wait $BG
 DL=$(cat "$LO" <(echo "$RB_OUT") | grep -c deadlock); SEEN=$(grep -c fg_seen:true "$LO"); rm -f "$LO"
-[ "$SEEN" = 1 ] && [ "$DL" = 0 ] && echo "$RB_OUT" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(q "select count(*) from public.business_plans where business_id = '$BZ'")" = 1 ] \
+[ "$SEEN" = 1 ] && [ "$DL" = 0 ] && grep -q ROLLBACK_WOULD_LOSE_DATA <<< "$RB_OUT" && [ "$(q "select count(*) from public.business_plans where business_id = '$BZ'")" = 1 ] \
   && ok "a save that read the requests and then writes a plan version: no deadlock; the version is kept and blocks the rollback" || bad "rollback deadlock: deadlocks=$DL $(echo "$RB_OUT" | grep -m1 ERROR)"
 q "delete from public.business_plans where business_id = '$BZ'" > /dev/null 2>&1
 # a function this file makes that changed after it was applied is never overwritten by a re-run, nor dropped by the rollback
@@ -267,7 +267,7 @@ q "begin; $PAST update public.pricing_catalog_versions set is_current = false$OL
    update public.pricing_catalog_versions set is_current = true$CUR where version = '$CV'; commit;" > /dev/null 2>&1 || bad "$CV could not be made current again"
 
 if ! zown_now; then
-out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(row "$BA" | cut -d: -f11)" = $CV ] \
+out=$("${P[@]}" -f "$RB" 2>&1); grep -q ROLLBACK_WOULD_LOSE_DATA <<< "$out" && [ "$(row "$BA" | cut -d: -f11)" = $CV ] \
   && ok "the rollback refuses while plan versions record their price list version" || bad "rollback with data: $out"
 fi
 

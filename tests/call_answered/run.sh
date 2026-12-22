@@ -80,11 +80,11 @@ out=$($P -f "$A" 2>&1); grep -q VERSION_MISMATCH <<< "$out" && ok "another overl
 # sql/zella_business_clock.sql's zella_check_kpis (pending, earlier in the order) is accepted, and edited the same way
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_call_answered > /dev/null || { echo "FAIL rebuild"; exit 1; }
 awk '/^-- ---- replaced: public.zella_check_kpis\(\)$/ {on = 1; next} on {print} on && /^end \$function\$/ {exit}' "$REPO/sql/zella_business_clock.sql" > "/tmp/zella_bc_kpis_$$.sql"
-for f in zella_business_local_now zella_business_moment; do $P -c "select 1 from pg_proc where proname = '$f'" | grep -q 1 || \
+for f in zella_business_local_now zella_business_moment; do grep -q 1 <<< "$($P -c "select 1 from pg_proc where proname = '$f'")" || \
   $P -c "create function public.$f(uuid$( [ $f = zella_business_moment ] && echo ', timestamp' )) returns $( [ $f = zella_business_moment ] && echo timestamptz || echo timestamp ) language sql as \$\$ select $( [ $f = zella_business_moment ] && echo 'now()' || echo 'now()::timestamp' ) \$\$" > /dev/null; done
 $P -f "/tmp/zella_bc_kpis_$$.sql" > /dev/null 2>&1
 if [ "$(md 'public.zella_check_kpis()')" = e200a6de93df1d1eed532d63a10c49f8 ]; then
-  $P -f "$A" > /dev/null && out=$($P -f "$B" 2>&1) && $P -c "select pg_get_functiondef('public.zella_check_kpis()'::regprocedure)" | grep -q "direction = 'inbound' and status = 'missed'" \
+  $P -f "$A" > /dev/null && out=$($P -f "$B" 2>&1) && grep -q "direction = 'inbound' and status = 'missed'" <<< "$($P -c "select pg_get_functiondef('public.zella_check_kpis()'::regprocedure)")" \
     && ok "zella_business_clock.sql's zella_check_kpis (e200a6de...) is accepted and edited" || bad "business clock's check_kpis: $(echo "$out" | grep -m1 ERROR)"
 else echo "NOTE zella_business_clock.sql's zella_check_kpis could not be rebuilt here as its md5 e200a6de... (got $(md 'public.zella_check_kpis()')); that case is not tested"; fi
 fi

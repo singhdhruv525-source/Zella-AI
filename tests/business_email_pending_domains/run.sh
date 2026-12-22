@@ -102,7 +102,7 @@ r=$(run); run > /dev/null
 [ "$(notes $A business_email_domain_pending)" = 1 ] && [ "$(q "select severity || ' ' || title from staff_notifications where business_id = '$A' and kind = 'business_email_domain_pending'")" = "warning Your email domain isn't verified yet" ] \
   && ok "job: day 2, one reminder (a warning, so it is emailed), not twice" || bad "day 2: $r"
 until2=$(q "select to_char((domain_pending_since + interval '7 days') at time zone 'America/Denver', 'FMDD Mon YYYY') from business_email_senders where business_id = '$A'")
-q "select body from staff_notifications where business_id = '$A' and kind = 'business_email_domain_pending'" | grep -q "verified by $until2, it is removed" \
+grep -q "verified by $until2, it is removed" <<< "$(q "select body from staff_notifications where business_id = '$A' and kind = 'business_email_domain_pending'")" \
   && ok "job: the reminder says the date it is removed, in the business's time zone" || bad "reminder date"
 [ "$(notes $C business_email_domain_pending) $(since $C | cut -c1-4)" != "0 none" ] && [ "$(q "select domain_reminded_day5_at is not null and route = 'domain' from business_email_senders where business_id = '$C'")" = t ] \
   && ok "job: a domain already past day 7 with no warning (the job was off) gets the day 5 reminder first, and is not removed" || bad "late job removed without warning"

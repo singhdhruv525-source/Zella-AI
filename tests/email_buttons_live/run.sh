@@ -34,13 +34,13 @@ if ! zown_now; then
 out=$(apply "$SEND"; echo "exit=$?"; apply "$SEND"; echo "exit=$?")
 [ "$(echo "$out" | grep -c '^exit=0$')" = 2 ] && ok "sql/zella_business_email_send.sql applies on production's versions, twice" \
   || bad "zella_business_email_send: $(echo "$out" | grep -m1 -E 'ERROR|MISMATCH')"
-src "$PREP" | grep -q "|| public.zella_business_email_sender(p_business_id)" && [ "$(md5of "$SND")" = 4869cab9ec6319740667de295508c884 ] \
+grep -q "|| public.zella_business_email_sender(p_business_id)" <<< "$(src "$PREP")" && [ "$(md5of "$SND")" = 4869cab9ec6319740667de295508c884 ] \
   && ok "zella_prepare_email asks the sender; the sender itself is unchanged" || bad "zella_prepare_email doesn't ask the sender"
 
 out=$(apply "$BTN"; echo "exit=$?"; apply "$BTN"; echo "exit=$?")
 [ "$(echo "$out" | grep -c '^exit=0$')" = 2 ] && ok "sql/zella_email_action_buttons.sql applies after it, twice" \
   || bad "zella_email_action_buttons: $(echo "$out" | grep -m1 -E 'ERROR|MISMATCH')"
-src "$PREP" | grep -q "|| public.zella_email_action_buttons(p_vars, v_body, v_html)" \
+grep -q "|| public.zella_email_action_buttons(p_vars, v_body, v_html)" <<< "$(src "$PREP")" \
   && ok "zella_prepare_email adds the buttons after the sender" || bad "zella_prepare_email doesn't add the buttons"
 fi
 [ "$("${P[@]}" -d "$DB" -c "select count(*) from pg_proc p where p.oid in (to_regprocedure('public.zella_reschedule_attend(text,text)'), to_regprocedure('public.zella_email_action_buttons(jsonb,text,text)'))

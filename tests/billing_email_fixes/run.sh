@@ -77,7 +77,7 @@ evt evt_p2 invoice.paid "$(inv in_B1 paid subscription_cycle 109900 109900 B)" >
 # ---- 2. dates on the business's own clock, American style (AA21, AA27)
 [ "$(fact C3 date "$BA")" = "$(la)" ] && ok "the paid date is Acme's own date: $(la)" || bad "date $(fact C3 date "$BA")"
 PTXT=$(q "select to_char(period_start at time zone 'America/Los_Angeles', 'Mon FMDD') || ' to ' || to_char(period_end at time zone 'America/Los_Angeles', 'Mon FMDD, YYYY') from public.billing_invoices where stripe_invoice_id = 'in_A1'")
-[ "$(fact C3 period "$BA")" = "$PTXT" ] && ! fact C3 period "$BA" | grep -q UTC && ok "and the period too: $PTXT" || bad "period $(fact C3 period "$BA")"
+[ "$(fact C3 period "$BA")" = "$PTXT" ] && ! grep -q UTC <<< "$(fact C3 period "$BA")" && ok "and the period too: $PTXT" || bad "period $(fact C3 period "$BA")"
 evt evt_p3 invoice.paid "$(inv in_Z1 paid subscription_cycle 109900 109900 Z)" > /dev/null
 [ "$(q "select (data ? 'date') || ',' || (data ? 'period') from public.billing_email_intents where code = 'C3' and business_id = '$BZ'")" = "false,false" ] \
   && ok "a business with no known zone gets no date at all (held for a person, never UTC)" || bad "no zone"

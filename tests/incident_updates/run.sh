@@ -20,7 +20,7 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_incident_updates.sql"; RB="$REPO/sql/rollback/zella_incident_updates_rollback.sql"
 # the production chain this builds on: the writing clean up (applied) and the admin permissions (merged, not applied;
-q "select position('zella_admin_can' in pg_get_functiondef('public.zella_open_incident(text,text)'::regprocedure)) > 0" | grep -q t || { echo "zella_open_incident is not the admin permissions version"; exit 1; }
+grep -q t <<< "$(q "select position('zella_admin_can' in pg_get_functiondef('public.zella_open_incident(text,text)'::regprocedure)) > 0")" || { echo "zella_open_incident is not the admin permissions version"; exit 1; }
 as() {   # as <sub> <sql>: authenticated with a code (aal2); prints R=<result or error>
   local claims; claims=$(printf '{"role":"%s","aal":"aal2"%s}' "${3:-authenticated}" "${1:+,\"sub\":\"$1\"}")
   q "do \$\$ declare r text; begin perform set_config('request.jwt.claims', '$claims', true); execute 'set local role ${3:-authenticated}';

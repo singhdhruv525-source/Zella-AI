@@ -220,7 +220,7 @@ q "update public.businesses set onboarding_status = 'active', is_active = true w
 OUT=$("${P[@]}" -f "$RB" 2>&1); RC=$?
 [ $RC = 0 ] && [ "$(bg "$BG")|$(lg "$BG")" = "$NEW_DENTAL|$NEW_DENTAL" ] && [ "$(bg "$BF")|$(lg "$BF")" = "$OLD_DENTAL|$OLD_DENTAL" ] \
   && ok "the rollback leaves a business that went live since (both greetings) and still restores the drafts" || bad "live since: $(bg "$BG") / $(lg "$BG")"
-echo "$OUT" | grep -q "live" && ok "and names the skipped live business in a notice" || bad "live notice: $OUT"
+grep -q "live" <<< "$OUT" && ok "and names the skipped live business in a notice" || bad "live notice: $OUT"
 [ "$(q "select count(*) from public.audit_logs where action = 'receptionist.greeting_rebrand_undone' and business_id = '$BG'")" = 0 ] \
   && ok "a skipped live business gets no undo audit row" || bad "live undo audit"
 "${P[@]}" -f "$F" > /dev/null 2>&1

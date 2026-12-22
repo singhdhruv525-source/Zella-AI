@@ -62,7 +62,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   t "migration: zella_contact_window_rollback refuses while a later change sits on top (ROLLBACK_DRIFT)" \
     "begin; create or replace function public.zella_contact_class(p_channel text, p_kind text) returns text language sql immutable as 'select ''service''::text'; commit; select 1" 1
   drifted=$(q "$FP"); err=$("${P[@]}" -f "$MRB" 2>&1); rc=$?
-  [ $rc -ne 0 ] && echo "$err" | grep -q 'ROLLBACK_DRIFT: public.zella_contact_class(text,text) has changed' && [ "$(q "$FP")" = "$drifted" ] \
+  [ $rc -ne 0 ] && grep -q 'ROLLBACK_DRIFT: public.zella_contact_class(text,text) has changed' <<< "$err" && [ "$(q "$FP")" = "$drifted" ] \
     && ok "migration: ... and changes nothing (every definition, owner and grant as before the refused rollback)" || bad "rollback drift not refused or changed something: $(echo "$err" | grep -m1 ERROR)"
   "$REPO/tests/lib/build_live.sh" $DB --until zella_message_caller_match || exit 1
   for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do run "$REPO/sql/$f.sql"; done

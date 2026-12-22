@@ -145,7 +145,7 @@ if [ -n "$DENO" ]; then
   if out=$(cd "$WORK" && "$DENO" check assistant_*.ts 2>&1); then
     ok "the English, Spanish and two language configs type-check as Vapi's CreateAssistantDto"
     out=$(cd "$WORK" && "$DENO" check wrong.ts 2>&1) && bad "the type check accepted a wrong hook" || ok "and the same check refuses a hook with a wrong option"
-  elif echo "$out" | grep -q "TS[0-9]"; then bad "config does not match Vapi's types: $(echo "$out" | grep -m1 -A3 TS)"
+  elif grep -q "TS[0-9]" <<< "$out"; then bad "config does not match Vapi's types: $(echo "$out" | grep -m1 -A3 TS)"
   else skip "Vapi type check (package not reachable): $out"; fi
 else skip "deno not installed"; fi
 

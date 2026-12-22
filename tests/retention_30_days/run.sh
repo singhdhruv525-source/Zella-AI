@@ -87,7 +87,7 @@ fn=$(q "select position(\$\$interval '30 days'\$\$ in pg_get_functiondef('public
 pol=$(q "select string_agg(data_class || '=' || days || ':' || legal_status, ',' order by data_class) from public.data_retention_policies")
 [ "$pol" = "audit_logs=2555:pending_legal_review,call_recordings=30:pending_legal_review,call_transcripts=90:pending_legal_review,cancelled_business=30:pending_legal_review,documents_cancelled_business=30:pending_legal_review,documents_owner_id_verified=90:pending_legal_review,documents_replaced=30:pending_legal_review,message_bodies=730:pending_legal_review" ] \
   && ok "recordings 30 days, transcripts 90, every other period and every legal status unchanged" || bad "periods: $pol"
-q "select note from public.data_retention_policies where data_class = 'cancelled_business'" | grep -q "retention_days, 30 today" && ok "the cancelled_business note says 30" || bad "cb note"
+grep -q "retention_days, 30 today" <<< "$(q "select note from public.data_retention_policies where data_class = 'cancelled_business'")" && ok "the cancelled_business note says 30" || bad "cb note"
 [ "$(q "select value from public.platform_settings where key = 'retention_purge_enabled'")" = false ] && ok "automatic deletion stays off" || bad "purge switch"
 doc=$(q "select (d ->> 'version') || ',' || (d ->> 'draft') || ',' || (position('a. Call recordings: 30 days after the call' in d ->> 'body') > 0) || ',' || (position('Call transcripts: 90 days after the call' in d ->> 'body') > 0)
   || ',' || (position('kept for 30 days and then removed' in d ->> 'body') > 0) || ',' || (position('90 days and then removed' in d ->> 'body') = 0) from public.zella_legal_current('privacy') d")

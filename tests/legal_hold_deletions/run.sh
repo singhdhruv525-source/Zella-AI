@@ -173,7 +173,7 @@ echo "PASS the rollback refuses a changed trigger (ROLLBACK_DRIFT), changing not
   alter table public.provider_deletions add constraint provider_deletions_status_check
   check (status = any (array['queued', 'sending', 'done', 'failed', 'not_found', 'cancelled', 'dead_letter', 'paused']))"
 out=$("${P[@]}" -f "$RB" 2>&1) && { echo "FAIL the rollback ran over a changed status check"; exit 1; }
-[[ "$out" == *ROLLBACK_DRIFT* ]] && "${P[@]}" -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'provider_deletions_status_check'" | grep -q paused \
+[[ "$out" == *ROLLBACK_DRIFT* ]] && grep -q paused <<< "$("${P[@]}" -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'provider_deletions_status_check'")" \
   || { echo "FAIL status check drift: $out"; exit 1; }
 "${P[@]}" -c "alter table public.provider_deletions drop constraint provider_deletions_status_check;
   alter table public.provider_deletions add constraint provider_deletions_status_check

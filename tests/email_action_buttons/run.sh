@@ -68,7 +68,7 @@ grep -q "^Confirm: https://app.example.test/r/$TB?do=confirm$" <<< "$txt" && gre
 html=$(prep $A $CA "$L1" true body_html)
 grep -q "Your confirmation code is K7Q2MP." <<< "$html" && ! grep -q "Need a new time" <<< "$html" && grep -q '>Confirm</a>' <<< "$html" \
   && ok "a template with the reschedule sentence: the buttons replace it in the HTML, the confirmation code stays" || bad "sentence handling: $html"
-echo "$(prep $A $CA "$L1" true body_text)" | grep -q "Need a new time" && ok "the plain text keeps the sentence (it is the text link)" || bad "text lost the sentence"
+grep -q "Need a new time" <<< "$(prep $A $CA "$L1" true body_text)" && ok "the plain text keeps the sentence (it is the text link)" || bad "text lost the sentence"
 [ "$(prep $B $CB "$LB" false body_html | grep -c 'do=confirm')" = 0 ] && ok "no buttons unless the email asks for them (follow ups, owner emails)" || bad "buttons without asking"
 [ "$(prep $B $CB "" true body_html | grep -c 'do=confirm')" = 0 ] && ok "no buttons without a link (no app address): never a dead button" || bad "buttons without a link"
 [ "$(prep $B $CB " Need a new time? https://evil.example.test/x/r/$(printf 'a%.0s' {1..63})" true body_html | grep -c 'do=confirm')" = 0 ] \

@@ -41,7 +41,7 @@ if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   [ "$(state)" = 0/0/t/t ] || bad "a clean database to start with: $(state)"
   OUT=$("${P[@]}" -f "$F" 2>&1) && [ "$(state)" = 3/1/f/t ] && ok "applies (check function, US normalizer, guard, trigger; zella_normalize_e164 untouched)" || { bad "apply: $(echo "$OUT" | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
-  echo "$OUT" | grep -q "receptionists whose saved transfer or fallback number this rule would refuse: 2" && ok "applying reports how many saved numbers the rule would refuse (2: Old Route Co and Legacy Route Co), without the numbers" || bad "notice: $OUT"
+  grep -q "receptionists whose saved transfer or fallback number this rule would refuse: 2" <<< "$OUT" && ok "applying reports how many saved numbers the rule would refuse (2: Old Route Co and Legacy Route Co), without the numbers" || bad "notice: $OUT"
   "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 3/1/f/t ] && ok "applies twice" || bad "second apply"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/t/t ] && ok "rollback removes all of it and restores the replaced functions exactly" || bad "rollback: $(state)"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/t/t ] && ok "rollback runs twice" || bad "second rollback"

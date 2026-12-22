@@ -154,7 +154,7 @@ wait $BG; SEEN=$(grep -c fg_seen:true "$HO"); rm -f "$HO"
   && ok "a draft save seen waiting on a publish refuses (NOT_DRAFT); the published price stays as published" || bad "draft save race: $VR $RS seen=$SEEN"
 
 if ! zown_now; then
-out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && ok "the rollback refuses once versions or notices exist" || bad "rollback with data: $out"
+out=$("${P[@]}" -f "$RB" 2>&1); grep -q ROLLBACK_WOULD_LOSE_DATA <<< "$out" && ok "the rollback refuses once versions or notices exist" || bad "rollback with data: $out"
 fi
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]
