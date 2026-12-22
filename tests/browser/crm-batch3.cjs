@@ -132,7 +132,7 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
 
   // links whose lookup fails say so
   s = await login(b, "own-a@b3.test", { path: "/app/records/b3jobs", block: [(q) => q.url().includes("/rest/v1/crm_records") && q.url().includes("select=id%2Ctitle")] });
-  await go(s.p, "/app/records/b3jobs"); await s.p.locator(".ba-table tbody tr td:nth-child(3)").first().waitFor({ timeout: 15000 }).catch(() => {});
+  await go(s.p, "/app/records/b3jobs"); await s.p.locator(".ba-table tbody tr td:nth-child(3)", { hasText: "Couldn't load" }).first().waitFor({ timeout: 15000 }).catch(() => {});
   check(/Couldn't load/.test(await text(s.p, ".ba-table tbody tr td:nth-child(3)")), "B3-07 a failed title lookup shows 'Couldn't load', not a wrong title");
   await s.ctx.close();
 

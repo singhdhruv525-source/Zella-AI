@@ -9,8 +9,15 @@
   lead also on Leads, New booking on Calendar). The receptionist card's test call is on Home and in the search.
 - Lesson: saving anything to the sign in account's metadata makes the sign in library announce a new session. The CRM
   used to redraw its whole workspace then (folding the sidebar lost a half typed form). `lib/keepSession.js` stops that;
-  the admin dashboard wasn't checked for the same thing.
+  the admin dashboard doesn't have the problem (it reacts only to signing out; checked in a browser with made up answers).
 - Lesson: a theme test on tokens isn't enough. A stylesheet's own alias of the primary color (`--zs-accent`) had fixed
   white text; the test now follows aliases.
 - Dark mode stays hidden (`DARK_READY`); what was and wasn't checked is in DESIGN_SYSTEM §12.
+- After review (22 Dec 2026): Home is shorter. The usage rings are rows in the receptionist's card, the open work counts are
+  in the record cards, new leads and spam are in "Also today", revenue and reviews share one row. Customize records moved
+  under Settings.
+- Lesson: made up answers hide a refused read. Home read `business_hours` straight from the table, which the browser may
+  not; only the local stand in over the isolated database showed it. Try each new page against that stand in.
+- The browser scripts in `tests/browser` follow the new menu. The stand in only trusts pages served on port 5199: on
+  another port every count reads as "couldn't check".
 - D-356 is used on another branch that isn't merged.

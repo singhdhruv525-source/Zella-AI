@@ -5225,7 +5225,8 @@ database decides (`NN-6`).
 
 **Frame.** `components/zv/AppShell.jsx` (the kit's sidebar) from 1024px, a sheet below; `navigation/CrmHeader.jsx`. The
 search (Cmd+K) finds customers by the words typed, pages in the person's own menu, and the actions they may use. List
-pages (customers, leads, records) have their own search box above the list.
+pages (customers, leads, records) have their own search box under the page's title. Customize records is a page of Settings
+(same gate and address), no longer in the industry's group.
 
 **A person's look (REQ-CRM-LOOK-01).** The person's own choices on their sign in account (`appearance.js`), so no table and
 no migration; applied only by the signed in workspace. Saving a look changes the account's metadata, which the sign in
@@ -5248,13 +5249,19 @@ on its own (`home/useCard.js`), and days are the business's own (`home/homeReads
 | Missed calls to return | `calls_view` missed in 7 days, not marked followed up |
 | Overdue tasks, spam to review | `crm_tasks`, `zella_spam_overview` (the bell's reads) |
 | Home's count | callers asking for a person + late callbacks |
-| Minutes, texts, emails | `zella_billing_overview` (owner only) |
-| Open now | `business_hours`, `business_closures` |
+| Minutes, texts, emails (in the receptionist's card) | `zella_billing_overview` (owner only) |
+| Open now | `zella_business_settings` (any member; the hours and closures tables aren't readable from the browser) |
 | Answered without help | calls answered in 7 days, share with no `escalated_at` |
 | Passed to the team today | `calls_view` `escalated_at` today |
 | Questions to review | `knowledge_gaps` open |
 | Calls by day | `calls_view`, 7 or 30 days, every row read a page at a time |
 | Recent activity | latest `calls_view`, `conversations` answered by the AI, `customers` |
+| New leads, spam (Also today) | `customers` created in the days shown; `zella_spam_overview` (owner, admin, manager) |
+| Industry records | `crm_records`; the open, due today, overdue and unassigned counts from `zella_today_operations` |
+
+**Comparisons are like for like** (`comparison` in `home/homeReads.js`): while today isn't over, calls, new leads and spam are
+compared with last week up to the same time of day ("vs this time last week"); bookings, which are known ahead, with the
+whole day; several days with the same number of days before. Nothing to compare with says so ("None last week").
 
 Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
