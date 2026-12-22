@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_admin_reads_audited.sql` | **Built, not applied.** Zella Voice staff reading one business's data leaves an audit entry (audit F-19; TEN-6, SUP-1): six admin lists write `platform.business_data_viewed`, at most one per person, business and list every 15 minutes, never the number or email searched for. The business sees the entries in its own log. Version guarded, exact rollback, originals in `zella_function_archive` where a function changes. Tests `tests/tenant_isolation_fixes/run.sh` (isolated only). | No (writes `audit_logs` rows) |
