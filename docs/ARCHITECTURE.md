@@ -379,7 +379,7 @@ flowchart TB
   read(["Direct read from the app<br/>(no function involved)"]) --> rls
   subgraph DB["Postgres: the rules engine and the data"]
     fn["SECURITY DEFINER function:<br/>pinned search_path, first statement<br/>authorizes the caller against the row's business<br/>(it runs as the owner, so row security<br/>does not do this check for it)"]
-    rls["Row security on every table:<br/>membership policy on tenant tables,<br/>two step sign in policy zella_mfa_required<br/>(most tables; the 60-table gap fix is built, not applied)"]
+    rls["Row security on every table:<br/>membership policy on tenant tables,<br/>two step sign in policy zella_mfa_required<br/>(all but 31 tables; that fix is built, not applied)"]
     fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5); every tenant<br/>link gets one in zella_same_business_links.sql"]
     trg["Guard triggers as a backstop:<br/>refuse with a stable code,<br/>for example TENANT_MISMATCH"]
     tbl[("Tenant owned tables:<br/>business_id NOT NULL,<br/>unique rules include business_id")]
@@ -1038,7 +1038,7 @@ every finding (1 Sev1, 8 Sev2, 14 Sev3), a diagram of each scenario as built, th
 | Acceptance criterion | Proven by |
 |---|---|
 | Row security on every table, with a membership policy on every tenant table | CI schema test |
-| The two step sign in policy `zella_mfa_required` (RESTRICTIVE, to `authenticated`, `zella_mfa_satisfied()`) on every table with row security, including tables added later | `tests/mfa_policy_gap/run.sh` guard (fails on any table without it unless listed with a reason); `docs/admin/MFA_POLICY_GAP.md` |
+| The two step sign in policy `zella_mfa_required` (RESTRICTIVE, to `authenticated`, `zella_mfa_satisfied()`) on every table with row security, including tables added later | `tests/mfa_policy_gap/guard.sh` on the final state, every applied and pending file (fails on any table without it; a monthly partition is covered by its parent while it has no grant of its own); 31 tables made since 12 Dec lack it until `sql/zella_mfa_policy_gap_2.sql` is applied; `docs/admin/MFA_POLICY_GAP.md` |
 | Every security-definer function authorizes the caller first (membership and role; or the §6.3 non-member check for server, link and API-key functions; or the platform permission for audited admin functions; or the reviewed public list) | CI static test |
 | Every tenant relationship uses a composite foreign key with `business_id` | CI schema test |
 | Every uniqueness rule on business data includes `business_id` | CI schema test |
