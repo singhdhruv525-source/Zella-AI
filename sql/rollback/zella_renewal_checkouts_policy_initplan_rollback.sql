@@ -3,6 +3,8 @@
 -- Refuses, changing nothing:
 --   ROLLBACK_DRIFT   the rule is neither this file's version nor the one it replaced, or it changed after the archive
 --   ROLLBACK_ARCHIVE the rule is this file's version but the archived original is missing or doesn't bring it back
+-- Any other rule on the table (the two step rule zella_mfa_required) is neither read nor changed, so this works with it
+-- or without it, whichever was added or removed first.
 -- Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Verify: tests/renewal_checkouts_policy_initplan/run.sh.
 begin;

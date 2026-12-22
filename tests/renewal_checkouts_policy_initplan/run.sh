@@ -6,7 +6,9 @@
 # read, add, change or delete a renewal checkout is exactly the same before, after and after the rollback, for every
 # kind of person (each member role, a suspended and a deleted member, another business's owner, each platform admin
 # role, anonymous, signed in without an id, an owner who still owes the two step code, the server); the plan reads
-# the person once; apply, twice, rollback exact, twice, apply again; drift, a missing archive and repeatable read refused.
+# the person once; apply, twice, rollback exact, twice, apply again; drift, a missing archive and repeatable read refused;
+# with the standard two step rule zella_mfa_required on the table: applied before or after it, and rolled back in either
+# order, always exact and with the same access; any other extra rule, or that name in another form, is refused.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -115,10 +117,52 @@ drift "apply with a changed condition" "$AP using (true)" "$AP using ($OLDQ)" "$
 drift "apply with a wider role" "$AP to public" "$AP to authenticated" "$F" VERSION_MISMATCH
 drift "apply with a second rule on the table" "create policy extra on public.renewal_checkouts for select to authenticated using (false)" "drop policy extra on public.renewal_checkouts" "$F" VERSION_MISMATCH
 drift "apply over the new condition without its archive" "$AP using ($NEWQ)" "$AP using ($OLDQ)" "$F" VERSION_MISMATCH
+# the two step rule's name in any other form is refused too
+MW="public.zella_mfa_satisfied()"; EXTRA="drop policy zella_mfa_required on public.renewal_checkouts"
+wrong() { drift "apply with $1" "create policy zella_mfa_required on public.renewal_checkouts $2" "$EXTRA" "$F" VERSION_MISMATCH; }
+wrong "a permissive rule named zella_mfa_required" "for all to authenticated using ((select $MW)) with check ((select $MW))"
+wrong "zella_mfa_required open to everyone's condition" "as restrictive for all to authenticated using (true) with check (true)"
+wrong "zella_mfa_required for reads only" "as restrictive for select to authenticated using ((select $MW))"
+wrong "zella_mfa_required for another role" "as restrictive for all to public using ((select $MW)) with check ((select $MW))"
+wrong "zella_mfa_required without its check" "as restrictive for all to authenticated using ((select $MW))"
+wrong "zella_mfa_required with a wider check" "as restrictive for all to authenticated using ((select $MW)) with check (true)"
+drift "apply with another restrictive rule beside the two step one" "create policy zella_mfa_required on public.renewal_checkouts as restrictive for all to authenticated using ((select $MW)) with check ((select $MW));
+  create policy other on public.renewal_checkouts as restrictive for all to authenticated using ((select $MW)) with check ((select $MW))" "$EXTRA; drop policy other on public.renewal_checkouts" "$F" VERSION_MISMATCH
 [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "a refused apply changes nothing" || bad "a refused apply changed something"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "re-apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 drift "roll back a changed condition" "$AP using (false)" "$AP using ($NEWQ)" "$RB" ROLLBACK_DRIFT
 drift "roll back without the archive" "create table zarch as select * from public.zella_function_archive where migration = 'zella_renewal_checkouts_policy_initplan'; delete from public.zella_function_archive where migration = 'zella_renewal_checkouts_policy_initplan'" \
   "insert into public.zella_function_archive select * from zarch; drop table zarch" "$RB" ROLLBACK_ARCHIVE
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "rolls back exactly after all that" || bad "last rollback"
+
+# --- beside the standard two step rule, in every order. The rule is made as the other tables have it: the statement and
+# the comment of sql/zella_mfa_policy_gap.sql, and its rollback's drop
+mfa_on() { q "create policy zella_mfa_required on public.renewal_checkouts as restrictive for all to authenticated using ((select $MW)) with check ((select $MW));
+  comment on policy zella_mfa_required on public.renewal_checkouts is 'zella_mfa_policy_gap: two step sign in rule (sql/zella_mfa_enforcement.sql), added by a test'" > /dev/null; }
+mfa_off() { q "$EXTRA" > /dev/null; }
+mine_on() { "${P[@]}" -f "$F" > /dev/null 2>&1; }
+mine_off() { "${P[@]}" -f "$RB" > /dev/null 2>&1; }
+RULES="select string_agg(p.polname || coalesce(obj_description(p.oid, 'pg_policy'), '') || v.permissive || v.roles::text || v.cmd || v.qual || coalesce(v.with_check, ''), E'\n' order by p.polname)
+  from pg_policy p join pg_policies v on v.policyname = p.polname and v.tablename = 'renewal_checkouts' where p.polrelid = 'public.renewal_checkouts'::regclass"
+[ "$(q "select count(distinct (permissive, cmd, roles, qual, with_check)) from pg_policies where policyname = 'zella_mfa_required' and qual like '%SELECT%'")" = 1 ] || bad "the other tables' two step rule is not one form"
+mfa_on; ONLY_MFA=$(q "$RULES")
+[ "$(q "select count(distinct (permissive, cmd, roles, qual, with_check)) from pg_policies where policyname = 'zella_mfa_required' and qual like '%SELECT%'")" = 1 ] && ok "the test's two step rule has the other tables' exact form" || bad "the test's two step rule differs"
+mfa_off; mine_on; ONLY_MINE=$(q "$RULES"); mine_off
+for first in mfa mine; do for undo in mfa mine; do
+  [ $first = mfa ] && second=mine || second=mfa; [ $undo = mfa ] && last=mine || last=mfa
+  what="$first rule first, undone $undo first"; good=1
+  { ${first}_on && ${second}_on; } || { good=0; bad "$what: does not apply"; }
+  mine_on || { good=0; bad "$what: a second run of this file is refused"; }
+  [ "$(q "$BARE")" = 0 ] || { good=0; bad "$what: a bare auth call is left"; }
+  [ "$(matrix)" = "$M0" ] || { good=0; bad "$what: access changed"; }
+  ${undo}_off || { good=0; bad "$what: the first undo is refused"; }
+  [ $undo = mine ] && left=$ONLY_MFA || left=$ONLY_MINE
+  [ "$(q "$RULES")" = "$left" ] || { good=0; bad "$what: the other change is not left exactly as it was"; }
+  ${last}_off || { good=0; bad "$what: the second undo is refused"; }
+  [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] || { good=0; bad "$what: not back exactly"; }
+  [ $good = 1 ] && ok "$what: applies, runs twice, same access, exact both ways"
+done; done
+# the 18 oldest tables spell the same rule without the select; that form is accepted too
+q "create policy zella_mfa_required on public.renewal_checkouts as restrictive for all to authenticated using ($MW) with check ($MW)" > /dev/null
+mine_on && [ "$(q "$BARE")" = 0 ] && mine_off && mfa_off && [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "the older spelling of the two step rule is accepted" || bad "older spelling refused"
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

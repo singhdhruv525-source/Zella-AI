@@ -8,3 +8,6 @@ Needs the owner's approval (NN-4). It changes no table and no data, and nobody's
    `45816580d36875841794a8c287b39a03` (before: `0ad2c66130a96f681d7a54a44b9cb7c2`).
 
 Rollback: `sql/rollback/zella_renewal_checkouts_policy_initplan_rollback.sql` (exact).
+
+The file that adds the two step rule `zella_mfa_required` to `renewal_checkouts` may be applied or rolled back before or
+after this one, in any order. Any other rule on that table stops this file (VERSION_MISMATCH).

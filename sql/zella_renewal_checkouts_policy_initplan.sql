@@ -7,9 +7,12 @@
 -- Replaces: that rule's condition, archived in zella_function_archive (signature 'policy public.renewal_checkouts.
 -- renewal_checkouts_owner_read') as the exact ALTER POLICY statement that brings it back.
 -- Version guard (DB-3): the rule is exactly production's (condition md5 0ad2c66130a96f681d7a54a44b9cb7c2) or already this
--- file's (with its archive); permissive, SELECT, to authenticated only, no check, row security on, and the only rule on
--- the table. Otherwise VERSION_MISMATCH and nothing changes. Read committed only, under the zella_schema_change lock.
--- Safe to run twice.
+-- file's (with its archive); permissive, SELECT, to authenticated only, no check, row security on. The table may also
+-- hold the standard two step rule zella_mfa_required, in exactly the form every other table has it (restrictive, for
+-- all, to authenticated, using and check zella_mfa_satisfied(), in the two spellings sql/zella_mfa_policy_gap.sql
+-- knows); it is never touched, so the file that adds it may be applied before or after this one, and either may be
+-- rolled back first. Any other rule on the table: VERSION_MISMATCH and nothing changes. Read committed only, under the
+-- zella_schema_change lock. Safe to run twice.
 -- Needs, applied first: sql/zella_renewal_checkout.sql (it is).
 -- Verify: tests/renewal_checkouts_policy_initplan/run.sh (isolated database only).
 -- Rollback: sql/rollback/zella_renewal_checkouts_policy_initplan_rollback.sql.
@@ -39,14 +42,22 @@ begin
   end if;
   lock table public.renewal_checkouts in access exclusive mode;   -- the rule can't change between the check and the change
   select p.*, md5(coalesce(p.qual, '')) as qual_md5,
-         (select count(*) from pg_catalog.pg_policies o where o.schemaname = 'public' and o.tablename = 'renewal_checkouts') as rules,
+         (select string_agg(o.policyname, ', ' order by o.policyname) from pg_catalog.pg_policies o
+           where o.schemaname = 'public' and o.tablename = 'renewal_checkouts' and o.policyname <> 'renewal_checkouts_owner_read'
+             -- the standard two step rule, exactly; "is not true" so a rule with no condition (NULL) is not it
+             and (o.policyname = 'zella_mfa_required' and o.permissive = 'RESTRICTIVE' and o.cmd = 'ALL' and o.roles = array['authenticated'::name]
+                  and o.qual in ('( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)', 'zella_mfa_satisfied()')
+                  and o.with_check is not distinct from o.qual) is not true) as others,
          (select c.relrowsecurity from pg_catalog.pg_class c where c.oid = 'public.renewal_checkouts'::regclass) as rls
     into v from pg_catalog.pg_policies p
    where p.schemaname = 'public' and p.tablename = 'renewal_checkouts' and p.policyname = 'renewal_checkouts_owner_read';
   if not found then raise exception 'VERSION_MISMATCH: the policy renewal_checkouts_owner_read is missing'; end if;
   if v.permissive <> 'PERMISSIVE' or v.cmd <> 'SELECT' or v.roles <> array['authenticated'::name] or v.with_check is not null
-     or v.rules <> 1 or not v.rls or v.qual_md5 not in (old_qual, new_qual) then
-    raise exception 'VERSION_MISMATCH: renewal_checkouts_owner_read is not the version this file replaces (condition md5 %, % rules)', v.qual_md5, v.rules;
+     or not v.rls or v.qual_md5 not in (old_qual, new_qual) then
+    raise exception 'VERSION_MISMATCH: renewal_checkouts_owner_read is not the version this file replaces (condition md5 %)', v.qual_md5;
+  end if;
+  if v.others is not null then
+    raise exception 'VERSION_MISMATCH: renewal_checkouts has a rule this file does not know: %', v.others;
   end if;
   if v.qual_md5 = new_qual then
     if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_renewal_checkouts_policy_initplan'
