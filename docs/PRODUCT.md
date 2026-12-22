@@ -1116,6 +1116,7 @@ of the paid period with no refund for the rest; data is deleted 30 days after ca
 - the add-ons as a compact list: a switch per row, the price on the right, and what the plan already includes on one line. The add-ons that keep running start switched on and are charged in the renewal as their own lines (D-331); switched off, a row says "Stops on <date>". One the new plan includes says "Now included in <plan>", and one the new plan doesn't sell is listed as ending;
 - packs, each bought on its own page;
 - a summary from the server's answer for each choice. An upgrade starts today, shows "Unused days of <plan>" taken off and the new due date; the same plan and a smaller one start on the renewal date. On a phone it is a bar at the bottom.
+- the add-ons from sign-up and the extra locations and numbers billed with the plan, listed and in the total (built, not applied, 22 Dec 2026, `sql/zella_stripe_schedule_phases.sql`); while there are any, the other billing interval isn't offered;
 
 Pay opens the usual Stripe card form. An earlier checkout still closing is asked again a few times, then said in words with Try again. "Paid" shows only when the server confirms.
 

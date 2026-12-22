@@ -54,6 +54,24 @@ test("the total is the plan for the period plus each add-on for the same period,
   assert.deepEqual(addonCodes(c, apex), ["extra_location"]);
 });
 
+test("the add-ons and extras billed with the plan are listed and in the total once, and keep their billing period", () => {
+  const raw = structuredClone(RENEW_SCENARIOS.renew);
+  raw.other_items = [{ code: "ai_texting", name: "Two way AI texting", quantity: 1, amount_minor: 2000 }, { code: "extra_phone_number", name: "Extra phone number", quantity: 2, amount_minor: 3000 },
+    { code: "broken", name: "Broken", quantity: 1 }];
+  for (const p of raw.plans) { p.choices.monthly.total_minor += 5000; delete p.choices.yearly; }   // as the server answers
+  const c = readCheckout(raw), before = readCheckout(RENEW_SCENARIOS.renew);
+  const pick = { tier: "nova", interval: "monthly", addons: ["call_intelligence"] };
+  const s = summaryOf(c, pick), was = summaryOf(before, pick);
+  assert.deepEqual(s.lines.map((l) => [l.name, l.minor]), [["Two way AI texting", 2000], ["Extra phone number (2)", 3000], ...was.lines.map((l) => [l.name, l.minor])]);
+  assert.equal(s.totalMinor, was.totalMinor + 5000);
+  assert.equal(s.planMinor + s.lines.reduce((n, l) => n + l.minor, 0), s.totalMinor, "the lines add up to the total");
+  assert.deepEqual(addonCodes(c, pick), ["call_intelligence"], "they are never sent as add-ons to buy");
+  const yearly = { ...pick, interval: "yearly" };
+  assert.equal(summaryOf(c, yearly), null);
+  assert.equal(choiceProblem(c, yearly), "Your extras (Two way AI texting, Extra phone number (2)) are billed monthly, so you can't switch to yearly here. Choose monthly, or message us and we'll help.");
+  assert.notEqual(choiceSignature(c, pick), choiceSignature(before, pick), "a new total is a new payment");
+});
+
 test("the add-ons: a switch for what can be added, one line for what the plan includes", () => {
   const c = readCheckout(RENEW_SCENARIOS.renew);
   const { paid, included } = addonRows(c, "nova");
