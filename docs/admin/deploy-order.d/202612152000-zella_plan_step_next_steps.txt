@@ -1,3 +1,0 @@
-# Owner, 15 Dec 2026 (approved mock-up create-plan): the Plan and pricing step shows what each plan sets for the later
-# Create Business steps, read from the current price list. A new read only function; no dependency.
-sql: sql/zella_plan_step_next_steps.sql

@@ -1,4 +1,0 @@
-# Self sign-up part 1, the database (ARCHITECTURE §10.21, D-333). Builds only on applied files (businesses.creation_key,
-# zella_create_business_draft(jsonb,uuid), zella_rate_limit, zella_voice_choices, zella_legal_current, the price list
-# tables); its switch self_signup_live stays off.
-sql: sql/zella_self_signup.sql

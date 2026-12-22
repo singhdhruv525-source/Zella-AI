@@ -1,6 +1,0 @@
-# The Zella Voice Help chat (D-341, D-342; ARCHITECTURE §10.22): the chat tables, the person's, the assistant's and the
-# team's functions, the alert and the hourly sweep. It reads the card hold's columns (held_at, hold_deadline), so it
-# goes after the hold file. Applying it changes nothing anyone sees: the chat stays behind support_chat_live (made off)
-# and the assistant answers only once support_chat_ai_model is set.
-sql: sql/zella_support_chat.sql
-after: zella_signup_hold

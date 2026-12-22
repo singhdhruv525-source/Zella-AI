@@ -1,5 +1,0 @@
-# Self sign-up part 4, the setup checklist after payment and Submit (ARCHITECTURE §10.21.13). Needs the sign-up
-# database (part 1) and payment (part 3, its paid states). Applying it changes nothing anyone sees: sign-up stays
-# behind self_signup_live (off), test calls behind setup_test_calls_live (off); nothing is bought or called.
-sql: sql/zella_signup_checklist.sql
-after: zella_signup_checkout
