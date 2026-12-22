@@ -22,6 +22,8 @@
 #   * the number worker (D-356), written first: searches claimed at most 5 a run, one worker each, with a token; the area
 #     code, then the business's state; a search that didn't work waits, then fails; nothing found stops with one alert and
 #     Pick a number, Search again starts a new round; the approved order placed once and assigned as the business's number
+#   * one purchase, never two (7e): recorded before it is sent, one sender, one checker, not found believed only after 30
+#     minutes and 4 clean checks, sent once more at most, else one alert and a person; rollback refused while unsettled
 #   * an automatic approval acts as Zella Voice (D-356): every audit row keeps its user_id, names Zella Voice automatic
 #     approval and carries enabled_by (who switched it on); the Numbers page and the signup page say so; a person's
 #     approval, and the same owner's own action, keep the person and no label; nobody can give themselves the label
@@ -461,6 +463,77 @@ r=$(q "select coalesce(user_id::text, 'nobody') || '|' || (new_data ? 'actor') f
 [ "$r" = "$PARTNER|false" ] && ok "a signed in admin who sets the settings first is still named on their own action" || bad "forged by a client: $r"
 srv "select public.zella_signup_provision_tick('$JOB6')" > /dev/null
 [ "$(step "$JOB6" number reason):$(step "$JOB6" number round)" = "number_search:1" ] && ok "Search again: a new search in a new round" || bad "search again: $(step "$JOB6" number reason) $(step "$JOB6" number round)"
+# --- one purchase, never two (7e): Telnyx has no idempotency key on number orders, so every purchase (this worker's and the
+# Numbers page's) is recorded before it is sent and looked up, never repeated blindly. Written before the functions.
+bk() { q "update public.number_order_attempts set $2 where order_id = '$1'" > /dev/null; }                       # move the clock
+due() { bk "$1" "next_check_at = now() - interval '1 second', lease_until = null"; }
+tok() { srv "select x ->> 'token' from jsonb_array_elements(public.zella_number_order_check_claim(5)) x where x #>> '{order,id}' = '$1'"; }
+chk() { due "$1"; local t; t=$(tok "$1"); srv "select public.zella_number_order_check_result('$1', '$t', '$2', '${3:-}', null) ->> 'next'"; }
+alerts() { q "select count(*) from public.platform_alerts where kind = 'number_order_unresolved' and dedupe_key = 'number_order_unresolved:$1'"; }
+buying() {   # an order of the Numbers page (no signup behind it), asked by the partner, approved and claimed by the owner
+  local id; id=$(srv "select public.zella_number_order_request('$PARTNER', 'purchase', '$1', null, null, 'A spare line', gen_random_uuid()) ->> 'id'")
+  srv "select public.zella_number_order_decide('$OWNER', '$id', true, 'Fine')" > /dev/null; srv "select public.zella_number_order_claim('$OWNER', '$id')" > /dev/null; echo "$id"; }
+NO1=$(buying +17375550201)
+r=$(srv "select public.zella_number_order_attempt_start('$NO1') ->> 'send'"); [ "$r" = "true" ] && ok "the purchase is recorded before it is sent" || bad "attempt start: $r"
+[ "$(q "select reference || '|' || e164 || '|' || sends from public.number_order_attempts where order_id = '$NO1'")" = "zella-voice-$NO1|+17375550201|1" ] && ok "with our reference and the number" || bad "attempt row"
+r=$(srv "select public.zella_number_order_attempt_start('$NO1') ->> 'send'"); [ "$r" = "false" ] && ok "only one caller may ever send it" || bad "second start: $r"
+[ "$(srv "select jsonb_array_length(public.zella_number_order_check_claim(5))")" = "0" ] && ok "a check waits until the sender must have finished" || bad "early check"
+r=$(q "select next_check_at <= now() + interval '2 minutes' from public.number_order_attempts where order_id = '$NO1'"); [ "$r" = "t" ] && ok "a crash after sending is covered: a check is due by itself" || bad "crash cover: $r"
+srv "select public.zella_number_order_attempt_unresolved('$NO1', 'Telnyx didn''t answer (TimeoutError)', null)" > /dev/null
+[ "$(q "select status || '|' || (error like 'Telnyx didn''t answer%checking%') from public.number_orders where id = '$NO1'")" = "placing|true" ] && ok "an unknown outcome leaves the order being placed, said in words" || bad "unresolved words: $(q "select status || error from public.number_orders where id = '$NO1'")"
+r=$(srv "select public.zella_number_order_request('$PARTNER', 'purchase', '+17375550201', null, null, 'Again', gen_random_uuid())"); [ "$r" = "ORDER_OPEN" ] && ok "the number can't be ordered again meanwhile" || bad "order open: $r"
+due "$NO1"; T1=$(tok "$NO1"); [ -n "$T1" ] && [ -z "$(tok "$NO1")" ] && ok "one worker at a time checks it" || bad "check claim"
+r=$(srv "select public.zella_number_order_check_result('$NO1', gen_random_uuid(), 'absent', null, null)"); [ "$r" = "CLAIM_LOST" ] && ok "an old check's answer is refused" || bad "check token: $r"
+srv "select public.zella_number_order_check_result('$NO1', '$T1', 'absent', null, null)" > /dev/null
+r="$(chk "$NO1" absent)$(chk "$NO1" absent)$(chk "$NO1" absent)$(chk "$NO1" absent)"; [ "$r" = "waitwaitwaitwait" ] && ok "not found is no proof before 30 minutes, however often it was checked" || bad "too early: $r"
+bk "$NO1" "last_sent_at = now() - interval '31 minutes'"
+r=$(chk "$NO1" lookup_failed 'no answer'); r="$r$(chk "$NO1" absent)$(chk "$NO1" absent)$(chk "$NO1" absent)"; [ "$r" = "waitwaitwaitwait" ] && ok "a failed lookup starts the clean checks again" || bad "reset: $r"
+r=$(chk "$NO1" absent); [ "$r" = "send" ] && [ "$(q "select sends from public.number_order_attempts where order_id = '$NO1'")" = "2" ] && ok "30 minutes and four clean checks in a row: sent once more, recorded first" || bad "send: $r"
+bk "$NO1" "last_sent_at = now() - interval '31 minutes'"
+r="$(chk "$NO1" absent)$(chk "$NO1" absent)$(chk "$NO1" absent)$(chk "$NO1" absent)"; [ "$r" = "waitwaitwaitstop" ] && ok "never a third time: it stops for a person" || bad "third: $r"
+srv "select public.zella_number_order_settle('$NO1', 'needs_check', null, null, null, 'Stopped')" > /dev/null
+[ "$(alerts "$NO1")" = "1" ] && [ "$(q "select status from public.number_orders where id = '$NO1'")" = "needs_check" ] && ok "with one urgent alert to the owners" || bad "stop alert: $(alerts "$NO1")"
+[ "$(srv "select jsonb_array_length(public.zella_number_order_check_claim(5))")" = "0" ] && ok "and nothing checks or sends it any more" || bad "after stop"
+# the lookup itself fails
+NO2=$(buying +17375550202); srv "select public.zella_number_order_attempt_start('$NO2')" > /dev/null
+r="$(chk "$NO2" lookup_failed)$(chk "$NO2" lookup_failed)$(chk "$NO2" lookup_failed)"; [ "$r" = "waitwaitstop" ] && [ "$(alerts "$NO2")" = "1" ] && ok "three failed lookups: stopped, one alert, nothing sent" || bad "lookup: $r $(alerts "$NO2")"
+r=$(chk "$NO2" lookup_failed); [ "$r" = "stop" ] && [ "$(alerts "$NO2")" = "1" ] && ok "a stop that wasn't recorded is said again, still one alert" || bad "stop again: $r"
+# still processing, then too long; found, adopted as the approver
+NO3=$(buying +17375550203); srv "select public.zella_number_order_attempt_start('$NO3')" > /dev/null
+[ "$(chk "$NO3" pending)" = "wait" ] && ok "an order Telnyx is still processing is looked at again" || bad "pending"
+bk "$NO3" "provider_order_id = 'ord-9'"; [ "$(chk "$NO3" absent)" = "stop" ] && ok "an order seen once that is gone later is unclear: a person looks" || bad "seen then absent"
+srv "select public.zella_number_order_settle('$NO3', 'completed', 'ord-9', 'num-9', 'vapi-9', null)" > /dev/null
+[ "$(q "select status || '|' || provider_order_id || '|' || provider_number_id from public.number_orders where id = '$NO3'")" = "completed|ord-9|num-9" ] && ok "an order found at Telnyx is adopted" || bad "adopt"
+[ "$(q "select user_id || '|' || (new_data ? 'actor') from public.audit_logs where action = 'telephony.number_order_completed' and entity_id = '$NO3'")" = "$OWNER|false" ] && ok "in the name of the person who approved it" || bad "adopt audit"
+# nobody checks (the worker is down, or an older caller crashed with nothing recorded): the database itself stops it
+NO4=$(buying +17375550204); q "update public.number_orders set updated_at = now() - interval '4 hours' where id = '$NO4'" > /dev/null
+srv "select public.zella_dispatch_signup_number()" > /dev/null
+[ "$(q "select status from public.number_orders where id = '$NO4'")|$(alerts "$NO4")" = "needs_check|1" ] && ok "a purchase nobody settled in 3 hours goes to a person, with one alert" || bad "watch: $(q "select status from public.number_orders where id = '$NO4'") $(alerts "$NO4")"
+# the switch: nothing is sent, and nothing is checked, while number buying is off
+NO5=$(buying +17375550205)
+q "update public.platform_settings set value = 'false'::jsonb where key = 'number_orders_enabled'" > /dev/null
+r=$(srv "select public.zella_number_order_attempt_start('$NO5')"); [ "$r" = "SWITCH_OFF" ] && ok "switched off at the last moment: nothing may be sent (NN-3)" || bad "switch at start: $r"
+q "update public.platform_settings set value = 'true'::jsonb where key = 'number_orders_enabled'" > /dev/null
+r=$(as "$OWNER" "select public.zella_number_order_check_claim(1)" aal2); [[ "$r" == "permission denied"* ]] && ok "the purchase functions are server only" || bad "attempt grant: $r"
+r=$(as "$OWNER" "select count(*) from public.number_order_attempts" aal2); [[ "$r" == "permission denied"* ]] && ok "and so is the record" || bad "attempt table: $r"
+# a signup whose number was taken in between looks for another by itself; a purchase that needs a check says so
+T6=$(srv "select x ->> 'token' from jsonb_array_elements(public.zella_signup_number_claim(5)) x where x ->> 'job' = '$JOB6'")
+srv "select public.zella_signup_number_found('$JOB6', '$T6', '+17375550301', 'area_code')" > /dev/null
+srv "select public.zella_signup_number_place_claim(5)" > /dev/null; O6=$(q "select id from public.number_orders where e164 = '+17375550301'")
+srv "select public.zella_signup_number_place_finish('$JOB6', '$O6', 'failed', null, null, null, 'This number was taken before it could be bought (422: no longer available)')" > /dev/null
+[ "$(step "$JOB6" number state):$(step "$JOB6" number reason):$(step "$JOB6" number round)" = "waiting:number_search:2" ] && ok "a number taken in between: another one is searched for by itself, in a new round" || bad "taken: $(step "$JOB6" number state) $(step "$JOB6" number reason) $(step "$JOB6" number round)"
+T6=$(srv "select x ->> 'token' from jsonb_array_elements(public.zella_signup_number_claim(5)) x where x ->> 'job' = '$JOB6'")
+srv "select public.zella_signup_number_found('$JOB6', '$T6', '+17375550302', 'area_code')" > /dev/null
+srv "select public.zella_signup_number_place_claim(5)" > /dev/null; O6=$(q "select id from public.number_orders where e164 = '+17375550302'")
+srv "select public.zella_number_order_attempt_start('$O6')" > /dev/null; srv "select public.zella_number_order_attempt_unresolved('$O6', 'Telnyx didn''t answer', null)" > /dev/null
+srv "select public.zella_signup_provision_tick('$JOB6')" > /dev/null
+[ "$(srv "select jsonb_array_length(public.zella_signup_number_claim(5))")" = "0" ] && ok "while a signup's purchase is unresolved no other number is searched for" || bad "searched while unresolved"
+srv "select public.zella_number_order_settle('$O6', 'needs_check', null, null, null, 'Stopped')" > /dev/null; srv "select public.zella_signup_provision_tick('$JOB6')" > /dev/null
+[ "$(step "$JOB6" number reason)" = "number_check" ] && ok "a signup's purchase that needs a check says so on its step" || bad "check reason: $(step "$JOB6" number reason)"
+[ "$(alerts "$O6")" = "1" ] && ok "and alerts the owners once" || bad "signup check alert: $(alerts "$O6")"
+srv "select public.zella_number_order_resolve('$OWNER', '$O6', 'failed', 'Not at Telnyx', null, null)" > /dev/null; srv "select public.zella_signup_provision_tick('$JOB6')" > /dev/null
+[ "$(step "$JOB6" number state):$(step "$JOB6" number reason)" = "failed:number_order_failed" ] && ok "a person records it wasn't bought: the step waits for Try again" || bad "resolved: $(step "$JOB6" number state) $(step "$JOB6" number reason)"
+r=$("${P[@]}" -f "$RB" 2>&1 | pick); [ "$r" = "ROLLBACK_IN_USE" ] && ok "the rollback is refused while a purchase is unresolved" || bad "rollback in use: $r"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'number_orders_enabled'" > /dev/null
 
 # --- rollback refused while a job uses this file's columns? (no: the columns are expand only and dropped with the data)

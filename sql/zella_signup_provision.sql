@@ -41,7 +41,7 @@
 -- zella_signup_provision_actor(public.signup_provision_jobs), zella_signup_provision_set(uuid,text,jsonb),
 -- zella_signup_provision_draft(public.signup_provision_jobs), zella_signup_provision_tick(uuid),
 -- zella_signup_provision_sweep(integer), zella_signup_provision_words(text,text,text), zella_admin_signup_provision(uuid),
--- zella_admin_signup_provision_retry(uuid,text); the cron job zella_signup_provision_sweep. Replaces
+-- zella_admin_signup_provision_retry(uuid,text); the table number_order_attempts and its functions (7e); the cron job zella_signup_provision_sweep. Replaces
 -- zella_signup_teach_save(text,jsonb,boolean) (production's version, from sql/zella_signup_hold.sql, archived first).
 -- Version guard (DB-3): every function of this file absent or exactly this file's, the saves it calls present (checked
 -- read only against production on 22 Dec 2026), else VERSION_MISMATCH and nothing changes. Read committed only, under
@@ -61,8 +61,8 @@ declare f record;
     "public.zella_signup_provision_actor(public.signup_provision_jobs)": "f7047096d65f8694c3cd64109873c33c",
     "public.zella_signup_provision_set(uuid,text,jsonb)": "a0a42533c7bd4e00530d1e54b0de6b08",
     "public.zella_signup_provision_draft(public.signup_provision_jobs)": "4856fb1e601595727156a4f9f555c5f3",
-    "public.zella_signup_provision_words(text,text,text)": "51d5bb9b8e8aa751e24f25b5aa9e73de",
-    "public.zella_signup_provision_tick(uuid)": "b28098830553f7bd4b2463d7a5f9178a",
+    "public.zella_signup_provision_words(text,text,text)": "3381c5724508ac13409280a01ba885b8",
+    "public.zella_signup_provision_tick(uuid)": "798b0cbe1dbefca2632136a747d61ca6",
     "public.zella_signup_provision_sweep(integer)": "d36c18cce613b412bf67473880a6b4f6",
     "public.zella_admin_signup_provision(uuid)": "bbb7b5082cb01a63273da66f6894e422",
     "public.zella_admin_signup_provision_retry(uuid,text)": "93d88b369c5b248cff18d99d0abb1193",
@@ -80,9 +80,16 @@ declare f record;
     "public.zella_signup_number_none(uuid,uuid,jsonb)": "999c2443ad9ea1a80706418b87fddbfb",
     "public.zella_signup_number_error(uuid,uuid,text)": "3f4a43cd03b090e750b5b198ddb789bb",
     "public.zella_signup_number_place_claim(integer)": "64d3ad9f60eba063cc8b596892e3abb0",
-    "public.zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)": "6963b42f8175baba73201bb54e13a554",
+    "public.zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)": "061977cbd07aa03ea9975aa02ca05b16",
     "public.zella_signup_number_worker_check(text)": "7bc75f865aeb65814e46579c0f24a752",
-    "public.zella_dispatch_signup_number()": "2a59e7b4bec6c26c200212c69c126532"
+    "public.zella_number_order_check_alert(uuid,text)": "85fe15ef0f7432f5ca910e9678a42acd",
+    "public.zella_number_order_attempt_start(uuid)": "1bce624c527576e5312898828236b128",
+    "public.zella_number_order_attempt_unresolved(uuid,text,text)": "ef65fc9f8a0bf2d19e9037dc0a5cd84d",
+    "public.zella_number_order_check_claim(integer)": "f444403b85beab2d04b013da2efef231",
+    "public.zella_number_order_check_result(uuid,uuid,text,text,text)": "b9f6b139cec0d7857c129a62f7e0cc65",
+    "public.zella_number_order_settle(uuid,text,text,text,text,text)": "8f530674759b0b1015b54be1477eeb41",
+    "public.zella_number_order_watch()": "14fe33aa957e638c863f6302e467b60c",
+    "public.zella_dispatch_signup_number()": "1330f5cd163a5a64cd089891aae7f843"
   }';
   -- replaced: production's version (sql/zella_signup_hold.sql, read only on 22 Dec 2026) and this file's
   replaced constant jsonb := '{
@@ -150,6 +157,27 @@ on conflict (migration, signature) do nothing;
 alter table public.signup_provision_jobs add column if not exists next_run_at timestamptz not null default now();
 alter table public.signup_provision_jobs add column if not exists alerted_steps text[] not null default '{}';
 alter table public.signup_provision_jobs add column if not exists system_xact xid8;   -- the transaction running it for an automatic approval (3a)
+-- each number purchase sent to Telnyx, by the Numbers page or the number worker (7e): recorded before it is sent, so an
+-- answer that never comes back, or a crash, is looked up at Telnyx and never bought twice. Server only.
+create table if not exists public.number_order_attempts (
+  order_id uuid primary key references public.number_orders(id),
+  reference text not null unique,          -- our customer_reference at Telnyx
+  e164 text not null,
+  sends integer not null default 1 check (sends between 1 and 2),
+  first_sent_at timestamptz not null default now(),
+  last_sent_at timestamptz not null default now(),
+  provider_order_id text,
+  checks integer not null default 0,
+  absences integer not null default 0,     -- clean checks in a row that found nothing
+  failures integer not null default 0,     -- lookups in a row that didn't work
+  next_check_at timestamptz not null,
+  token uuid,
+  lease_until timestamptz,
+  last_error text,
+  updated_at timestamptz not null default now());
+alter table public.number_order_attempts enable row level security;
+revoke all on table public.number_order_attempts from public, anon, authenticated;
+create index if not exists number_order_attempts_due on public.number_order_attempts (next_check_at);
 create index if not exists signup_provision_jobs_due on public.signup_provision_jobs (next_run_at) where status in ('waiting', 'running');
 
 -- 1a. what's wrong with a week of opening hours, in words (null when nothing is): Create Business's own checks
@@ -505,7 +533,7 @@ language sql immutable set search_path = public as $$
     when p_reason = 'number_buying' then 'Buying the number. Approved with the signup.'
     when p_reason = 'no_number_found' then 'No number found in the chosen area code or the business''s state. Pick a number.'
     when p_reason = 'number_assign' then 'Bought. Assign it to the business on Numbers.'
-    when p_reason = 'number_check' then 'Bought, but the order needs a check in the Telnyx dashboard.'
+    when p_reason = 'number_check' then 'Not sure the number was bought. Check the order in the Telnyx dashboard, then record it on Numbers.'
     when p_reason = 'no_phone_choice' then 'The business chose no phone setup'
     when p_reason = 'run_checks' then 'Ready: run the go live checks on the business page'
     when p_reason = 'needs_earlier_steps' then 'Waiting for the steps above'
@@ -562,8 +590,14 @@ begin
       elsif not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then
         perform public.zella_signup_provision_set(j.id, 'number', '{"state": "waiting", "reason": "switch:number_orders_enabled"}');
       elsif exists (select 1 from public.number_orders o where o.business_id = j.business_id and o.kind = 'purchase' and coalesce(o.purpose, 'main') = 'main'
+                      and o.status = 'needs_check') then
+        perform public.zella_signup_provision_set(j.id, 'number', '{"state": "waiting", "reason": "number_check"}');
+      elsif exists (select 1 from public.number_orders o where o.business_id = j.business_id and o.kind = 'purchase' and coalesce(o.purpose, 'main') = 'main'
                       and o.status in ('requested', 'approved', 'placing', 'needs_check', 'completed')) then
         perform public.zella_signup_provision_set(j.id, 'number', '{"state": "waiting", "reason": "number_buying"}');
+      elsif exists (select 1 from public.number_orders o where o.idempotency_key = public.zella_signup_number_key(j) and o.status in ('failed', 'rejected', 'cancelled')) then
+        -- this round's order ended without a number (a person recorded it, or turned it down): Try again starts a new one
+        perform public.zella_signup_provision_set(j.id, 'number', '{"state": "failed", "reason": "number_order_failed"}');
       elsif coalesce((st #>> '{number,search,stopped}')::boolean, false) then
         perform public.zella_signup_provision_set(j.id, 'number', '{"state": "waiting", "reason": "no_number_found"}');
       else
@@ -844,12 +878,149 @@ begin
     end;
   elsif p_outcome = 'needs_check' then
     perform public.zella_signup_provision_set(j.id, 'number', jsonb_build_object('state', 'waiting', 'reason', 'number_check'));
+    perform public.zella_number_order_check_alert(p_order, p_error);
+  elsif p_error like 'This number was taken before it could be bought%'
+        and coalesce((select (x ->> 'round')::int from jsonb_array_elements(j.steps) x where x ->> 'key' = 'number'), 0) < 5 then
+    -- Telnyx said clearly it wasn't bought because someone else took it: another number is searched for, in a new round
+    perform public.zella_signup_provision_set(j.id, 'number', jsonb_build_object('state', 'waiting', 'reason', 'number_search', 'search', '{}'::jsonb,
+      'round', coalesce((select (x ->> 'round')::int from jsonb_array_elements(j.steps) x where x ->> 'key' = 'number'), 0) + 1));
   else
     perform public.zella_signup_provision_set(j.id, 'number', jsonb_build_object('state', 'failed', 'reason', 'number_order_failed'));
   end if;
   perform public.zella_signup_provision_context(null);
   update public.signup_provision_jobs set next_run_at = now() where id = j.id;
   return o;
+end $$;
+
+-- 7e. one purchase, never two (D-356). Telnyx's POST /number_orders has no idempotency key and may answer "pending"; its
+-- retries guide says a purchase that got no answer is reconciled first, never repeated (read 22 Dec 2026). Used by both
+-- callers (the Numbers page through owner-provision-business, and the number worker; _shared/telnyxNumbers.ts):
+--   attempt_start       before the POST: records the order, its number and our reference; only the first caller may send
+--   attempt_unresolved  no clear answer: the order stays 'placing', so nothing else is bought for it, and a check is due
+--   check_claim/result  the worker's lookups, one at a time per order, after about 1, 2, 4, 8 and then 15 minutes. Not
+--                       found is believed only after 30 minutes and 4 clean checks in a row; then the same number is sent
+--                       once more, never a third time. An unclear answer, 3 failed lookups in a row or 2 hours still
+--                       processing: stop, one urgent alert, a person decides
+--   settle              records what was found, as the order's approver (a signup's order through its own finish, 7c)
+--   watch               nobody settled it in 3 hours (no worker, or a crash before anything was recorded): a person decides
+create or replace function public.zella_number_order_check_alert(p_order uuid, p_error text) returns void
+language plpgsql security definer set search_path = public as $$
+declare o public.number_orders;
+begin
+  select * into o from public.number_orders where id = p_order;
+  perform public.zella_platform_alert('number_order_unresolved', 'Not sure a phone number was bought',
+    left(coalesce(nullif(btrim(p_error), ''), 'Telnyx''s answer never came back'), 250) || '. Look for the order zella-voice-' || p_order::text
+      || ' in the Telnyx dashboard, then record what happened on Numbers. Nothing is bought again until then.',
+    'urgent', o.business_id, 'number_order_unresolved:' || p_order::text, jsonb_build_object('order_id', p_order));
+end $$;
+
+create or replace function public.zella_number_order_attempt_start(p_order uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare o public.number_orders;
+begin
+  select * into o from public.number_orders where id = p_order for update;
+  if o.id is null or o.kind <> 'purchase' or o.status <> 'placing' then raise exception 'NOT_PLACING'; end if;
+  if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then
+    raise exception 'SWITCH_OFF';
+  end if;
+  insert into public.number_order_attempts (order_id, reference, e164, next_check_at)
+  values (o.id, 'zella-voice-' || o.id::text, o.e164, now() + interval '2 minutes') on conflict do nothing;
+  return jsonb_build_object('send', found);
+end $$;
+
+create or replace function public.zella_number_order_attempt_unresolved(p_order uuid, p_error text, p_order_id text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare o public.number_orders;
+begin
+  update public.number_order_attempts set provider_order_id = coalesce(left(p_order_id, 100), provider_order_id), last_error = left(p_error, 300),
+         next_check_at = now() + interval '1 minute', updated_at = now() where order_id = p_order;
+  if not found then raise exception 'NOT_FOUND'; end if;
+  update public.number_orders set updated_at = now(), provider_order_id = coalesce(left(p_order_id, 100), provider_order_id),
+         error = left(coalesce(nullif(btrim(p_error), ''), 'Telnyx didn''t answer'), 300) || '. Zella Voice is checking Telnyx and won''t send it again until it is sure.'
+   where id = p_order and status = 'placing' returning * into o;
+  return to_jsonb(o);
+end $$;
+
+create or replace function public.zella_number_order_check_claim(p_limit integer default 3) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r record; v_tok uuid; v_out jsonb := '[]'::jsonb;
+begin
+  if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then return v_out; end if;
+  for r in select a.order_id, a.sends, to_jsonb(o) as ord from public.number_order_attempts a join public.number_orders o on o.id = a.order_id
+            where o.status = 'placing' and a.next_check_at <= now() and coalesce(a.lease_until, '-infinity') <= now()
+            order by a.next_check_at limit greatest(1, least(coalesce(p_limit, 3), 5)) for update of a skip locked loop
+    v_tok := gen_random_uuid();
+    update public.number_order_attempts set token = v_tok, lease_until = now() + interval '3 minutes', updated_at = now() where order_id = r.order_id;
+    v_out := v_out || jsonb_build_object('order', r.ord, 'token', v_tok, 'sends', r.sends);
+  end loop;
+  return v_out;
+end $$;
+
+create or replace function public.zella_number_order_check_result(p_order uuid, p_token uuid, p_result text, p_error text, p_order_id text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a public.number_order_attempts; v_next text := 'wait'; v_why text := nullif(btrim(p_error), '');
+begin
+  if p_result is null or p_result not in ('pending', 'absent', 'lookup_failed', 'unclear') then raise exception 'BAD_RESULT'; end if;
+  select * into a from public.number_order_attempts where order_id = p_order for update;
+  if a.order_id is null then raise exception 'NOT_FOUND'; end if;
+  if p_token is null or a.token is distinct from p_token
+     or not exists (select 1 from public.number_orders where id = p_order and status = 'placing') then raise exception 'CLAIM_LOST'; end if;
+  a.checks := a.checks + 1;
+  a.provider_order_id := coalesce(left(p_order_id, 100), a.provider_order_id);
+  a.absences := case when p_result = 'absent' then a.absences + 1 else 0 end;
+  a.failures := case when p_result = 'lookup_failed' then a.failures + 1 else 0 end;
+  a.next_check_at := now() + make_interval(mins => least(15, (2 ^ least(a.checks, 4))::int));
+  if p_result = 'unclear' then v_next := 'stop';
+  elsif p_result = 'lookup_failed' then
+    if a.failures >= 3 then v_next := 'stop'; v_why := 'Telnyx couldn''t be asked: ' || coalesce(v_why, 'no answer'); end if;
+  elsif p_result = 'pending' then
+    if a.last_sent_at <= now() - interval '2 hours' then v_next := 'stop'; v_why := 'Telnyx is still processing the order after 2 hours'; end if;
+  elsif a.provider_order_id is not null then
+    v_next := 'stop'; v_why := 'Telnyx had the order and doesn''t list it any more';
+  elsif a.absences >= 4 and a.last_sent_at <= now() - interval '30 minutes' then
+    if a.sends >= 2 then v_next := 'stop'; v_why := 'Telnyx was asked twice and lists no order';
+    elsif coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then
+      -- recorded as sent before it is, as the first time
+      v_next := 'send'; a.sends := 2; a.last_sent_at := now(); a.absences := 0; a.checks := 0; a.next_check_at := now() + interval '2 minutes';
+    end if;
+  end if;
+  update public.number_order_attempts set checks = a.checks, absences = a.absences, failures = a.failures, sends = a.sends, last_sent_at = a.last_sent_at,
+         next_check_at = a.next_check_at, provider_order_id = a.provider_order_id, last_error = left(v_why, 300), token = null, lease_until = null, updated_at = now()
+   where order_id = p_order;
+  if v_next = 'stop' then perform public.zella_number_order_check_alert(p_order, v_why); end if;
+  return jsonb_build_object('next', v_next, 'error', case when v_next = 'stop' then left(coalesce(v_why, 'Telnyx''s answer never came back'), 250)
+    || '. Look for the order zella-voice-' || p_order::text || ' in the Telnyx dashboard, then record what happened.' end);
+end $$;
+
+create or replace function public.zella_number_order_settle(p_order uuid, p_outcome text, p_order_id text, p_number_id text, p_vapi_id text, p_error text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare o public.number_orders; v_job uuid;
+begin
+  select * into o from public.number_orders where id = p_order;
+  if o.id is null then raise exception 'NOT_FOUND'; end if;
+  select j.id into v_job from public.signup_provision_jobs j where j.business_id = o.business_id and public.zella_signup_number_key(j) = o.idempotency_key;
+  if v_job is not null then
+    return public.zella_signup_number_place_finish(v_job, p_order, p_outcome, p_order_id, p_number_id, p_vapi_id, p_error);
+  end if;
+  if p_outcome = 'needs_check' then perform public.zella_number_order_check_alert(p_order, p_error); end if;
+  return public.zella_number_order_finish(o.decided_by, p_order, p_outcome, p_order_id, p_number_id, p_vapi_id, p_error);
+end $$;
+
+create or replace function public.zella_number_order_watch() returns integer
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid; n int := 0;
+begin
+  for v_id in select o.id from public.number_orders o left join public.number_order_attempts a on a.order_id = o.id
+               where o.kind = 'purchase' and o.status = 'placing' and coalesce(a.last_sent_at, o.updated_at) <= now() - interval '3 hours'
+               order by o.updated_at limit 20 for update of o skip locked loop
+    begin
+      perform public.zella_number_order_settle(v_id, 'needs_check', null, null, null, 'Nobody could confirm this purchase in 3 hours. Check the Telnyx dashboard, then record what happened.');
+      n := n + 1;
+    exception when others then   -- its approver is no longer an owner: the alert still goes out
+      perform public.zella_number_order_check_alert(v_id, 'Nobody could confirm this purchase in 3 hours');
+    end;
+  end loop;
+  return n;
 end $$;
 
 -- 7d. waking the worker: every minute, only with number buying on, the worker's address set (platform setting
@@ -868,6 +1039,7 @@ language plpgsql security definer set search_path = public as $$
 declare v_url text := nullif(trim(coalesce((select value #>> '{}' from public.platform_settings where key = 'signup_number_worker_url'), '')), '');
   v_secret text;
 begin
+  perform public.zella_number_order_watch();   -- database only: a purchase nobody settled goes to a person, whatever is set up (7e)
   if not coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then return 'switch_off'; end if;
   if v_url is null or v_url !~ '^https://' then return 'not_set_up'; end if;
   if to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') is null then return 'no_net'; end if;
@@ -877,7 +1049,9 @@ begin
                   where j.status in ('waiting', 'running') and x ->> 'key' = 'number'
                     and ((x ->> 'reason' = 'number_search' and coalesce((x #>> '{search,next_at}')::timestamptz, '-infinity') <= now()
                           and coalesce((x #>> '{search,lease_until}')::timestamptz, '-infinity') <= now())
-                         or exists (select 1 from public.number_orders n where n.idempotency_key = public.zella_signup_number_key(j) and n.status = 'approved'))) then
+                         or exists (select 1 from public.number_orders n where n.idempotency_key = public.zella_signup_number_key(j) and n.status = 'approved')))
+     and not exists (select 1 from public.number_order_attempts a join public.number_orders o on o.id = a.order_id
+                      where o.status = 'placing' and a.next_check_at <= now() and coalesce(a.lease_until, '-infinity') <= now()) then
     return 'nothing_due';
   end if;
   execute 'select net.http_post(url := $1, body := $2, headers := $3, timeout_milliseconds := 5000)'
@@ -1025,6 +1199,13 @@ begin
       'zella_signup_number_place_claim(integer)',
       'zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)',
       'zella_signup_number_worker_check(text)',
+      'zella_number_order_check_alert(uuid,text)',
+      'zella_number_order_attempt_start(uuid)',
+      'zella_number_order_attempt_unresolved(uuid,text,text)',
+      'zella_number_order_check_claim(integer)',
+      'zella_number_order_check_result(uuid,uuid,text,text,text)',
+      'zella_number_order_settle(uuid,text,text,text,text,text)',
+      'zella_number_order_watch()',
       'zella_dispatch_signup_number()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
@@ -1057,6 +1238,13 @@ select 'zella_signup_provision', s, 'owned by this migration', md5(pg_get_functi
     'public.zella_signup_number_place_claim(integer)',
     'public.zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)',
     'public.zella_signup_number_worker_check(text)',
+    'public.zella_number_order_check_alert(uuid,text)',
+    'public.zella_number_order_attempt_start(uuid)',
+    'public.zella_number_order_attempt_unresolved(uuid,text,text)',
+    'public.zella_number_order_check_claim(integer)',
+    'public.zella_number_order_check_result(uuid,uuid,text,text,text)',
+    'public.zella_number_order_settle(uuid,text,text,text,text,text)',
+    'public.zella_number_order_watch()',
     'public.zella_dispatch_signup_number()']) s
 on conflict (migration, signature) do update set definition_md5 = excluded.definition_md5
   where public.zella_function_archive.definition = 'owned by this migration';
@@ -1068,8 +1256,8 @@ declare f record;
     "public.zella_signup_provision_actor(public.signup_provision_jobs)": "f7047096d65f8694c3cd64109873c33c",
     "public.zella_signup_provision_set(uuid,text,jsonb)": "a0a42533c7bd4e00530d1e54b0de6b08",
     "public.zella_signup_provision_draft(public.signup_provision_jobs)": "4856fb1e601595727156a4f9f555c5f3",
-    "public.zella_signup_provision_words(text,text,text)": "51d5bb9b8e8aa751e24f25b5aa9e73de",
-    "public.zella_signup_provision_tick(uuid)": "b28098830553f7bd4b2463d7a5f9178a",
+    "public.zella_signup_provision_words(text,text,text)": "3381c5724508ac13409280a01ba885b8",
+    "public.zella_signup_provision_tick(uuid)": "798b0cbe1dbefca2632136a747d61ca6",
     "public.zella_signup_provision_sweep(integer)": "d36c18cce613b412bf67473880a6b4f6",
     "public.zella_admin_signup_provision(uuid)": "bbb7b5082cb01a63273da66f6894e422",
     "public.zella_admin_signup_provision_retry(uuid,text)": "93d88b369c5b248cff18d99d0abb1193",
@@ -1087,9 +1275,16 @@ declare f record;
     "public.zella_signup_number_none(uuid,uuid,jsonb)": "999c2443ad9ea1a80706418b87fddbfb",
     "public.zella_signup_number_error(uuid,uuid,text)": "3f4a43cd03b090e750b5b198ddb789bb",
     "public.zella_signup_number_place_claim(integer)": "64d3ad9f60eba063cc8b596892e3abb0",
-    "public.zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)": "6963b42f8175baba73201bb54e13a554",
+    "public.zella_signup_number_place_finish(uuid,uuid,text,text,text,text,text)": "061977cbd07aa03ea9975aa02ca05b16",
     "public.zella_signup_number_worker_check(text)": "7bc75f865aeb65814e46579c0f24a752",
-    "public.zella_dispatch_signup_number()": "2a59e7b4bec6c26c200212c69c126532",
+    "public.zella_number_order_check_alert(uuid,text)": "85fe15ef0f7432f5ca910e9678a42acd",
+    "public.zella_number_order_attempt_start(uuid)": "1bce624c527576e5312898828236b128",
+    "public.zella_number_order_attempt_unresolved(uuid,text,text)": "ef65fc9f8a0bf2d19e9037dc0a5cd84d",
+    "public.zella_number_order_check_claim(integer)": "f444403b85beab2d04b013da2efef231",
+    "public.zella_number_order_check_result(uuid,uuid,text,text,text)": "b9f6b139cec0d7857c129a62f7e0cc65",
+    "public.zella_number_order_settle(uuid,text,text,text,text,text)": "8f530674759b0b1015b54be1477eeb41",
+    "public.zella_number_order_watch()": "14fe33aa957e638c863f6302e467b60c",
+    "public.zella_dispatch_signup_number()": "1330f5cd163a5a64cd089891aae7f843",
     "public.zella_signup_teach_save(text,jsonb,boolean)": "41a038df306de44d990f650bf120cc4e",
     "public.zella_number_orders_list(uuid,integer,uuid)": "f6aeac4f964861248a3c2eaf34865a47"
   }';

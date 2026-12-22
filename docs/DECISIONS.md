@@ -2740,13 +2740,23 @@ close the two open points of D-351, the owner answered "do this as well". So:
   setting, or writes the label into a detail, gets no label and keeps their `user_id` (tested).
 - **The number search.** Only while `number_orders_enabled` is on (NN-3), the worker `signup-number-worker` (woken each
   minute by `zella_dispatch_signup_number`, like the other workers; secret `zella_signup_number_secret` in the Vault)
-  asks Telnyx for an available local number with voice and texts: first in the signup's area code (for "Keep my number",
-  the kept number's area code), then the business's city and state, then its state. The database refuses a number outside
-  the area code or state the rule names (REGION_MISMATCH). It orders it through the existing number order path
-  (`zella_signup_number_order`, approved with the signup, D-351), once per job and round (SKIP LOCKED claim, a token and a
-  unique order key), at most 5 searches a run, retries after 1 and 5 minutes. No number found: the step waits, both
-  owners get one urgent alert (`signup_number_not_found`), and the signup page offers **Pick a number** (the business's
-  Phone page) and **Search again**.
+  asks Telnyx for an available US local number with voice and texts, exact matches only: first in the signup's area code
+  (for "Keep my number", the kept number's area code), then the business's city and state, then its state. The database
+  refuses a number outside the area code or state the rule names (REGION_MISMATCH). It orders it through the existing
+  number order path (`zella_signup_number_order`, approved with the signup, D-351), at most 5 searches a run, retries
+  after 1 and 5 minutes. No number found: the step waits, both owners get one urgent alert (`signup_number_not_found`),
+  and the signup page offers **Pick a number** and **Search again**. A number someone else took in between is replaced by
+  another search by itself.
+- **One purchase, never two.** Telnyx has **no idempotency key** on `POST /number_orders`, and its retries guide says a
+  purchase that got no answer is reconciled first, never repeated (developers.telnyx.com, read 22 Dec 2026). So every
+  purchase, from the Numbers page or the worker (`_shared/telnyxNumbers.ts`), is recorded before it is sent
+  (`number_order_attempts`, with our reference `zella-voice-<order id>`, sent as `customer_reference`), and only one
+  caller may send it. A timeout, a lost connection, a 5xx, 408, 409 or 429, an unreadable answer, "pending" or a crash
+  leaves the order being placed: nothing else can be bought for that business, and the worker looks it up at Telnyx (the
+  orders with our reference, then the number on the account). Found: adopted. Not found is believed only after 30
+  minutes and 4 clean checks in a row; then the same number is sent once more, never a third time. Three failed lookups
+  in a row, an unclear answer or 2 hours still processing: it stops, the owners get one urgent alert
+  (`number_order_unresolved`) and a person decides. The waits are ours; Telnyx documents none.
 
 ## Needs a number or conflicts
 

@@ -188,7 +188,8 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return { order };
   };
 
-  const placePurchase = async (o: Json): Promise<[string, Json]> => placeTelnyxPurchase(send, cfg, await vapiCredential(), o);
+  // null: Telnyx didn't say clearly; the order stays "being placed" and the number worker finds out (never sent twice)
+  const placePurchase = async (o: Json): Promise<[string, Json] | null> => placeTelnyxPurchase(send, cfg, await vapiCredential(), o, rpc);
 
   const placeRelease = async (o: Json): Promise<[string, Json]> => {
     const e164 = String(o.e164);
@@ -256,7 +257,12 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const o = await rpc("zella_number_order_claim", { p_actor: userId, p_id: id });
     let outcome: string, r: Json;
     try {
-      [outcome, r] = o.kind === "purchase" ? await placePurchase(o) : await placeRelease(o);
+      const done = o.kind === "purchase" ? await placePurchase(o) : await placeRelease(o);
+      if (!done) {
+        const { data: now } = await admin.from("number_orders").select("*").eq("id", id).maybeSingle();
+        return { order: now ?? o, checking: true };
+      }
+      [outcome, r] = done;
     } catch (e) {
       if (!(e instanceof ProviderLost)) {
         await rpc("zella_number_order_finish", { p_actor: userId, p_id: id, p_outcome: "needs_check", p_order_id: null, p_number_id: null, p_vapi_id: null, p_error: "Stopped by an unexpected error. Check the provider dashboards." });

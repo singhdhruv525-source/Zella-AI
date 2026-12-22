@@ -5,6 +5,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { handle, runOnce, searchOne, type Search } from "./index.ts";
 import { ProviderLost, providerConfig, type Send } from "../_shared/telnyxNumbers.ts";
+import { fakeAttempts, fakeTelnyx as statefulTelnyx } from "../_shared/telnyxTestKit.ts";
 
 type Json = Record<string, unknown>;
 const env = (o: Record<string, string>) => ({ get: (k: string) => o[k] });
@@ -65,6 +66,8 @@ function fakeDb(o: { searches?: Search[]; orders?: { job: string; order: Json }[
   const calls: [string, Json][] = [];
   const rpc = async (fn: string, args: Json) => {
     calls.push([fn, args]);
+    if (fn === "zella_number_order_attempt_start") return { send: true };
+    if (fn === "zella_number_order_check_claim") return [];
     if (fn === "zella_signup_number_claim") return o.searches ?? [];
     if (fn === "zella_signup_number_place_claim") return o.orders ?? [];
     if (fn === "zella_signup_number_found" && o.refuse) throw new Error(`rpc failed (400): ${o.refuse}`);
@@ -77,7 +80,7 @@ Deno.test("the worker tells the database what it found, found nothing, or couldn
   const db = fakeDb({ searches: [S, { ...S, job: "j2", token: "t2" }, { ...S, job: "j3", token: "t3", area_code: null, state: "" }] });
   const t = fakeTelnyx((q) => q.get("filter[national_destination_code]") === "737" ? { body: { data: [row("+17375550101")] } } : { body: { data: [] } });
   const out = await runOnce({ rpc: db.rpc, send: t.send, cfg, vapiCredential: async () => "" });
-  assertEquals(out, { searched: 3, found: 2, none: 0, errors: 1, placed: 0 });
+  assertEquals(out, { checked: 0, searched: 3, found: 2, none: 0, errors: 1, placed: 0, unresolved: 0 });
   assertEquals(db.calls.filter(([f]) => f === "zella_signup_number_found").map(([, a]) => [a.p_job, a.p_e164, a.p_rule]), [["j1", "+17375550101", "area_code"], ["j2", "+17375550101", "area_code"]]);
   assertEquals(db.calls.find(([f]) => f === "zella_signup_number_error")?.[1].p_job, "j3");
 });
@@ -98,6 +101,46 @@ Deno.test("an approved order is bought once with the Numbers page's code and the
   assertEquals(t.calls, ["telnyx POST /number_orders", "vapi POST /phone-number"]);
   const fin = db.calls.find(([f]) => f === "zella_signup_number_place_finish")?.[1];
   assertEquals([fin?.p_order, fin?.p_outcome, fin?.p_order_id, fin?.p_number_id, fin?.p_vapi_id], ["o1", "completed", "ord-1", "num-1", "vapi-1"]);
+});
+
+// the purchase's answer is lost (D-356): the worker's own path, run after run, over the stateful fake Telnyx that never
+// deduplicates and the database's attempts (telnyxTestKit.ts)
+const lostRun = (o: Parameters<typeof statefulTelnyx>[0]) => {
+  const t = statefulTelnyx(o), at = fakeAttempts({ id: "o1", e164: "+17375550101" });
+  let claimed = false;
+  const rpc = async (fn: string, a: Json) => {
+    if (fn === "zella_signup_number_claim") return [];
+    if (fn === "zella_signup_number_place_claim") { if (claimed) return []; claimed = true; return [{ job: "j1", order: at.st.order }]; }
+    return await at.rpc(fn, a);
+  };
+  const run = () => runOnce({ rpc, send: t.send, cfg, vapiCredential: async () => "cred-1" });
+  const minutes = async (n: number) => { for (let m = 0; m < n && at.st.order.status === "placing"; m++) { at.st.now += 60; await run(); } };
+  return { t, at, run, minutes };
+};
+Deno.test("the POST times out but the order exists: adopted on the next run, one order", async () => {
+  const k = lostRun({ posts: ["made_then_lost"] });
+  assertEquals([(await k.run()).unresolved, k.at.st.order.status], [1, "placing"]);
+  await k.minutes(5);
+  assertEquals([k.at.st.order.status, k.t.orders.length, k.t.posted()], ["completed", 1, 1]);
+});
+Deno.test("the worker dies between the POST and saving: the next run adopts the order", async () => {
+  const k = lostRun({ crash: () => { throw new Error("the worker died"); } });
+  await k.run().catch(() => null);
+  k.at.st.a!.next = k.at.st.now + 120; k.at.st.a!.seen = null;   // as if nothing after the POST was written
+  await k.minutes(10);
+  assertEquals([k.at.st.order.status, k.t.orders.length, k.t.posted()], ["completed", 1, 1]);
+});
+Deno.test("two workers during an unresolved purchase, and an order that appears late: one order", async () => {
+  const k = lostRun({ posts: ["made_then_lost"], hiddenFor: 2 });
+  await Promise.all([k.run(), k.run()]);
+  for (let m = 0; m < 60 && k.at.st.order.status === "placing"; m++) { k.at.st.now += 60; await Promise.all([k.run(), k.run()]); }
+  assertEquals([k.at.st.order.status, k.t.orders.length, k.t.posted(), k.t.vapiNumbers.length], ["completed", 1, 1, 1]);
+});
+Deno.test("the lookup fails: no second order, one alert; confirmed absent: one new order", async () => {
+  const f = lostRun({ posts: ["lost"], lookup: "lost" }); await f.run(); await f.minutes(120);
+  assertEquals([f.at.st.order.status, f.t.posted(), f.at.st.alerts], ["needs_check", 1, 1]);
+  const a = lostRun({ posts: ["lost", "ok"] }); await a.run(); await a.minutes(90);
+  assertEquals([a.at.st.order.status, a.t.orders.length, a.t.posted()], ["completed", 1, 2]);
 });
 
 Deno.test("off until configured, and only with the database's secret", async () => {

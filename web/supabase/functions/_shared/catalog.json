@@ -612,6 +612,7 @@
     "number_assign_failed": "A bought number could not be assigned to its business",
     "number_move_destination_closed": "A number move was canceled: the new business is closed",
     "number_move_stopped": "A business stopped a move of its number",
+    "number_order_unresolved": "Not sure a phone number was bought",
     "number_order_waiting": "A number order is waiting for a decision",
     "offer_activation_failed": "Offer activation failed",
     "offer_completed": "Offer completed",

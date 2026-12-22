@@ -24,6 +24,14 @@ begin
     end if;
   end loop;
 end $$;
+-- a purchase whose outcome isn't settled is what stops a second one: settle it first (record it on Numbers)
+do $$ declare v boolean := false; begin
+  if to_regclass('public.number_order_attempts') is not null then
+    lock table public.number_order_attempts in access exclusive mode;
+    execute 'select exists (select 1 from public.number_order_attempts a join public.number_orders o on o.id = a.order_id where o.status in (''placing'', ''needs_check''))' into v;
+  end if;
+  if v then raise exception 'ROLLBACK_IN_USE: a number purchase is not settled yet; record its outcome on Numbers first'; end if;
+end $$;
 -- the replaced functions: this file's version comes back as the archived original; already the original, left alone
 do $$
 declare f record; v_now text; v_orig record;
@@ -63,6 +71,14 @@ end $$;
 drop trigger if exists zella_audit_system_actor on public.audit_logs;
 drop function if exists public.zella_audit_system_actor_trg();
 drop function if exists public.zella_dispatch_signup_number();
+drop function if exists public.zella_number_order_watch();
+drop function if exists public.zella_number_order_settle(uuid, text, text, text, text, text);
+drop function if exists public.zella_number_order_check_result(uuid, uuid, text, text, text);
+drop function if exists public.zella_number_order_check_claim(integer);
+drop function if exists public.zella_number_order_attempt_unresolved(uuid, text, text);
+drop function if exists public.zella_number_order_attempt_start(uuid);
+drop function if exists public.zella_number_order_check_alert(uuid, text);
+drop table if exists public.number_order_attempts;
 drop function if exists public.zella_signup_number_worker_check(text);
 drop function if exists public.zella_signup_number_place_finish(uuid, uuid, text, text, text, text, text);
 drop function if exists public.zella_signup_number_place_claim(integer);

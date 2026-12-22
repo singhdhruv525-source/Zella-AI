@@ -2275,8 +2275,12 @@ chosen area code (`zella_signup_area_code`; for "Keep my number", the kept numbe
 then its state; the database refuses a number outside the rule's area code or state (REGION_MISMATCH). It calls
 `zella_signup_number_order`, which asks for it through `zella_number_order_request` and approves it with the signup, once
 per job and round (`zella_signup_number_key`; a second number is refused, KEY_REUSED), audited; the worker then places it
-through the existing purchase code (`_shared/telnyxNumbers.ts`, shared with owner-provision-business, and
-`zella_number_order_claim` / `zella_number_order_finish`, which assigns it). Provider errors retry after 1 and 5 minutes,
+through the one purchase code (`_shared/telnyxNumbers.ts`, shared with owner-provision-business, and
+`zella_number_order_claim` / `zella_number_order_finish`, which assigns it). Telnyx has no idempotency key on number
+orders, so the attempt is recorded before it is sent (`number_order_attempts`, our `customer_reference`
+`zella-voice-<order id>`) and an outcome that isn't clear is looked up, never sent again blindly: adopted when found,
+sent once more only after 30 minutes and 4 clean checks that find nothing, else stopped with one urgent alert
+(`number_order_unresolved`) for a person (D-356). Provider errors retry after 1 and 5 minutes,
 then the step fails with one alert. No number found: the step waits (`no_number_found`), both owners get one urgent alert
 (`signup_number_not_found`), and the Setting up card offers **Pick a number** (the business's Phone page) and **Search
 again** (a new round). **Automatic approvals act as the system identity "Zella Voice automatic approval" (D-356):** the

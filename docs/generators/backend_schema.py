@@ -374,6 +374,7 @@ GROUPS = [
         "assistant_sync_wakes": "Each wake of the assistant-sync edge function, so a burst of edits makes one call (no business data; server only; sql/zella_assistant_sync_wake.sql).",
         "call_recording_optouts": "Calls whose caller asked not to be recorded (the do_not_record tool, voice-rules verified): Zella Voice keeps nothing of that call (sql/zella_recording_per_plan.sql; server only).",
         "legal_holds": "Businesses whose data must be kept whatever the retention periods say, until a Zella Voice owner releases the hold (server only).",
+        "number_order_attempts": "Each number purchase sent to Telnyx, recorded before it is sent (our reference, how often, the checks since), so a lost answer is looked up and never bought twice (server only).",
         "number_orders": "Phone number purchases and releases through Telnyx and Vapi: who asked, which owner approved, the provider's answer (server only).",
         "number_moves": "Moving a Zella Voice number between businesses: prepared with consent, approved by the owner or the partner, a 24 hour hold (server only).",
         "support_ticket_messages": "The conversation on a support ticket that the business sees: Zella Voice replies and the business's answers (never the internal notes).",

@@ -7,12 +7,14 @@
 //      state, then anywhere in its state. Found: zella_signup_number_found (ordered and approved with the signup, D-351).
 //      None anywhere: zella_signup_number_none (the owners are alerted; a person picks one). A search that didn't work
 //      (refused, unreadable, no answer, or the order refused): zella_signup_number_error (tried again later).
-//   2. placing: approved signup orders (zella_signup_number_place_claim, the number orders' own claim, once) are bought
+//   2. checks: every purchase whose outcome isn't known (also the Numbers page's) is looked up at Telnyx, adopted when it is
+//      there, and only sent once more when it is proven absent (checkPurchases; sql/zella_signup_provision.sql, 7e).
+//   3. placing: approved signup orders (zella_signup_number_place_claim, the number orders' own claim, once) are bought
 //      with the same code as the Numbers page (_shared/telnyxNumbers.ts) and recorded (zella_signup_number_place_finish).
 // The database decides every rule: the switch (NN-3), the area code or state, one number per signup, the allowance.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { rpcClient, type Rpc } from "../_shared/billingWorker.ts";
-import { ProviderLost, makeSend, placePurchase, providerConfig, searchAvailable, type ProviderConfig, type ProviderEnv, type Send } from "../_shared/telnyxNumbers.ts";
+import { ProviderLost, checkPurchases, makeSend, placePurchase, providerConfig, searchAvailable, type ProviderConfig, type ProviderEnv, type Send } from "../_shared/telnyxNumbers.ts";
 
 type Json = Record<string, unknown>;
 export type Search = { job: string; token: string; area_code: string | null; city: string; state: string };
@@ -45,7 +47,9 @@ export async function searchOne(send: Send, s: Search): Promise<{ found?: { e164
 export type Deps = { rpc: Rpc; send: Send; cfg: ProviderConfig; vapiCredential: () => Promise<string> };
 
 export async function runOnce(d: Deps): Promise<Json> {
-  const out = { searched: 0, found: 0, none: 0, errors: 0, placed: 0 };
+  const out = { checked: 0, searched: 0, found: 0, none: 0, errors: 0, placed: 0, unresolved: 0 };
+  // first the purchases whose outcome isn't known (this worker's and the Numbers page's): looked up, never sent blindly
+  out.checked = await checkPurchases(d.send, d.cfg, d.vapiCredential, d.rpc).catch((e) => { console.error("purchase checks failed", (e as Error).message?.slice(0, 200)); return 0; });
   const searches = (await d.rpc("zella_signup_number_claim", { p_limit: 3 }) ?? []) as Search[];
   for (const s of Array.isArray(searches) ? searches : []) {
     out.searched++;
@@ -70,14 +74,9 @@ export async function runOnce(d: Deps): Promise<Json> {
   // placing: each approved order is claimed once by the database, bought, and the answer recorded
   const orders = (await d.rpc("zella_signup_number_place_claim", { p_limit: 3 }) ?? []) as { job: string; order: Json }[];
   for (const p of Array.isArray(orders) ? orders : []) {
-    let outcome: string, res: Json;
-    try {
-      [outcome, res] = await placePurchase(d.send, d.cfg, await d.vapiCredential(), p.order);
-    } catch (e) {
-      [outcome, res] = ["needs_check", { error: e instanceof ProviderLost
-        ? `${e.message}. It may have gone through: check the Telnyx and Vapi dashboards, then record the outcome.`
-        : "Stopped by an unexpected error. Check the provider dashboards." }];
-    }
+    const done = await placePurchase(d.send, d.cfg, await d.vapiCredential(), p.order, d.rpc);
+    if (!done) { out.unresolved++; continue; }   // not known yet: it stays recorded and a later run looks it up
+    const [outcome, res] = done;
     await d.rpc("zella_signup_number_place_finish", { p_job: p.job, p_order: p.order.id, p_outcome: outcome,
       p_order_id: res.orderId ?? null, p_number_id: res.numberId ?? null, p_vapi_id: res.vapiId ?? null, p_error: res.error ?? null });
     out.placed++;

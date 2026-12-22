@@ -24,6 +24,8 @@ Built, not applied. Needs the owner's approval before production (NN-4).
    - Set the platform setting `signup_number_worker_url` to the function's URL. The cron job
      `zella_signup_number_worker` (every minute) calls it only while `number_orders_enabled` is on, the URL and secret are
      set, and a job is due (`zella_dispatch_signup_number` says which).
-6. Rollback: `sql/rollback/zella_signup_provision_rollback.sql` (removes both cron jobs, the trigger, the functions, the
+   - **Before `number_orders_enabled` is ever turned on: redeploy `owner-provision-business`** (after this SQL). The deployed
+     version doesn't record a purchase before sending it. The new one refuses to buy until this SQL is applied.
+6. Rollback (refused, ROLLBACK_IN_USE, while a number purchase isn't settled): `sql/rollback/zella_signup_provision_rollback.sql` (removes both cron jobs, the trigger, the functions, the
    setting if this file created it and the three columns, and puts `zella_signup_teach_save` and `zella_number_orders_list`
    back as production had them; the jobs stay).
