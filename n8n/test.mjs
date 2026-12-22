@@ -177,18 +177,35 @@ test('live new message goes to Telnyx with the right payload', () => {
 });
 test('dry run never builds a Telnyx payload', () => { const a = afterLog(200, { id: 'm1', duplicate: false, status: 'dry_run' }, { live: false }); assert.equal(a.telnyx, undefined); assert.equal(a.finish.rpc, 'zella_skip_reminder'); assert.match(a.finish.body.p_reason, /dry_run/); });
 test('already-sent duplicate is not sent again and completes ok', () => { const a = afterLog(200, { id: 'm1', duplicate: true, status: 'sent' }); assert.equal(a.telnyx, undefined); assert.equal(a.finish.body.p_ok, true); });
-test('in-flight duplicate is suppressed', () => { const a = afterLog(200, { id: 'm1', duplicate: true, status: 'queued' }); assert.equal(a.telnyx, undefined); assert.equal(a.finish.body.p_reason, 'duplicate_suppressed'); });
+test('a text an earlier try logged but never reported is held, never sent again and never dropped silently (ARC-4)', () => { const a = afterLog(200, { id: 'm1', duplicate: true, status: 'queued' }); assert.equal(a.telnyx, undefined); assert.equal(a.finish.rpc, 'zella_hold_reminder'); assert.match(a.finish.body.p_reason, /may have been sent/); });
+test('any other duplicate is suppressed', () => { const a = afterLog(200, { id: 'm1', duplicate: true, status: 'blocked' }); assert.equal(a.telnyx, undefined); assert.equal(a.finish.body.p_reason, 'duplicate_suppressed'); });
 test('log failure fails the reminder and sends nothing', () => { const a = afterLog(500, {}); assert.equal(a.telnyx, undefined); assert.equal(a.finish.body.p_ok, false); });
 
 const afterSend = (statusCode, body) => runCode('sms-after-send.js', { json: { statusCode, body }, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1' } } }).json;
 test('Telnyx success records the external id and completes ok', () => { const a = afterSend(200, { data: { id: 'tx-1' } }); assert.deepEqual(a.update, { p_id: 'm1', p_status: 'sent', p_external_id: 'tx-1', p_error: null }); assert.equal(a.finish.body.p_ok, true); });
-test('Telnyx 200 without an id is not trusted', () => assert.equal(afterSend(200, {}).update.p_status, 'failed'));
 test('Telnyx rejection fails the message and lets the database retry', () => { const a = afterSend(422, { errors: [{ code: '40310', detail: 'PRIVATE DETAIL' }] }); assert.equal(a.update.p_status, 'failed'); assert.equal(a.finish.body.p_ok, false); assert.match(a.update.p_error, /422 \(code 40310\)/); assert.equal(JSON.stringify(a).includes('PRIVATE DETAIL'), false); });
 test('Telnyx rate limit is a failure the database retries', () => assert.equal(afterSend(429, {}).finish.body.p_ok, false));
 // D-129, extended to texts (owner, 5 Dec 2026): reminder texts name a rate limit or a timeout like follow-up texts do,
 // and wait 30 minutes after a 429 (zella_complete_reminder's p_retry_in_minutes, sql/zella_reminder_retry_wait.sql);
 // other failures keep the database's 10 minute wait and the same request as before.
+const staffAfter = (json) => runCode('staff-sms-after.js', { json, nodes: { Plan: { message_id: 'm1' } } }).json;
 const taskTextAfter = (statusCode, body) => runCode('sms-task-after-send.js', { json: { statusCode, body }, nodes: { 'After log': { task_id: 't', message_id: 'm1' } } }).json;
+test('texts: accepted without an id, or a 5xx with no Telnyx code, is no clear answer: held in every sender (ARC-4)', () => {
+  for (const [st, body] of [[200, {}], [202, { data: {} }], [502, '<html>'], [503, undefined], [504, {}]]) {
+    const why = 'No clear answer from the provider (' + st + '); the text may have been sent.';
+    assert.deepEqual(afterSend(st, body), { reminder_id: R.reminder_id, hold: true, finish: { rpc: 'zella_hold_reminder', body: { p_reminder_id: R.reminder_id, p_reason: why } } });
+    assert.deepEqual(taskTextAfter(st, body), { task_id: 't', hold: true, finish: { rpc: 'zella_hold_followup_task', body: { p_task_id: 't', p_reason: why } } });
+    assert.deepEqual(staffAfter({ statusCode: st, body }), { hold: { p_message_id: 'm1', p_reason: why } });
+  }
+});
+test('follow-up and staff texts: no answer from Telnyx is held as unknown, never failed and never retried (audit T3)', () => {
+  const why = 'No answer from the provider (timed out); the text may have been sent.';
+  for (const item of [{ statusCode: undefined }, { error: { message: 'timeout of 300000ms exceeded' } }, { statusCode: 0 }, { statusCode: null }, { statusCode: '' }]) {
+    const t = runCode('sms-task-after-send.js', { json: item, nodes: { 'After log': { task_id: 't', message_id: 'm1' } } }).json;
+    assert.deepEqual(t, { task_id: 't', hold: true, finish: { rpc: 'zella_hold_followup_task', body: { p_task_id: 't', p_reason: why } } });
+    assert.deepEqual(staffAfter(item), { hold: { p_message_id: 'm1', p_reason: why } });
+  }
+});
 test('reminder text: a 429 is named as a rate limit and waits 30 minutes', () => {
   const a = afterSend(429, { errors: [{ code: '10011' }] });
   assert.equal(a.update.p_status, 'failed'); assert.equal(a.update.p_error, 'Rate limited (429); trying again later.');
@@ -289,13 +306,12 @@ const tAfterLog = (statusCode, body, d) => runCode('sms-task-after-log.js', { js
 test('task live new message goes to Telnyx', () => { const a = tAfterLog(200, { id: 'm1', duplicate: false, status: 'queued' }); assert.equal(a.finish, null); assert.deepEqual(a.telnyx, { from: '+15550001111', to: '+14155550123', text: 'Hi', type: 'SMS' }); });
 test('task dry run never builds a Telnyx payload', () => { const a = tAfterLog(200, { id: 'm1', duplicate: false, status: 'dry_run' }, { live: false }); assert.equal(a.telnyx, undefined); assert.match(a.finish.body.p_reason, /dry_run/); });
 test('task already sent is not sent again and completes', () => { const a = tAfterLog(200, { id: 'm1', duplicate: true, status: 'sent' }); assert.equal(a.telnyx, undefined); assert.equal(a.finish.body.p_outcome, 'sms_sent'); });
-test('task in-flight duplicate is suppressed', () => { const a = tAfterLog(200, { id: 'm1', duplicate: true, status: 'queued' }); assert.equal(a.telnyx, undefined); assert.equal(a.finish.body.p_reason, 'duplicate_suppressed'); });
+test('a follow-up text an earlier try logged but never reported is held (ARC-4); any other duplicate is suppressed', () => { const a = tAfterLog(200, { id: 'm1', duplicate: true, status: 'queued' }); assert.equal(a.telnyx, undefined); assert.equal(a.finish.rpc, 'zella_hold_followup_task'); assert.equal(tAfterLog(200, { id: 'm1', duplicate: true, status: 'blocked' }).finish.body.p_reason, 'duplicate_suppressed'); });
 test('task log failure sends nothing', () => { const a = tAfterLog(500, {}); assert.equal(a.telnyx, undefined); assert.equal(a.finish.body.p_outcome, 'failed'); });
 
 const tAfterSend = (statusCode, body) => runCode('sms-task-after-send.js', { json: { statusCode, body }, nodes: { 'After log': { task_id: T.task_id, message_id: 'm1' } } }).json;
 test('task Telnyx success records the id and completes as sms_sent', () => { const a = tAfterSend(200, { data: { id: 'tx-1' } }); assert.deepEqual(a.update, { p_id: 'm1', p_status: 'sent', p_external_id: 'tx-1', p_error: null }); assert.equal(a.finish.body.p_outcome, 'sms_sent'); });
 test('task Telnyx rejection fails the message and the task retries', () => { const a = tAfterSend(422, { errors: [{ code: '40310', detail: 'PRIVATE' }] }); assert.equal(a.update.p_status, 'failed'); assert.equal(a.finish.body.p_outcome, 'failed'); assert.equal(a.finish.body.p_retry_in_minutes, 15); assert.equal(JSON.stringify(a).includes('PRIVATE'), false); });
-test('task Telnyx 200 without an id is not trusted', () => assert.equal(tAfterSend(200, {}).finish.body.p_outcome, 'failed'));
 
 // ---------------- follow-up workflow shape
 const fuFile = JSON.parse(readFileSync(new URL('./workflows/zella-followup-texts.json', import.meta.url), 'utf8'));
@@ -1797,7 +1813,7 @@ test('rate limits: a 429 from the text or email provider is retried later, not t
   for (const [f, nodes] of [['sms-task-after-send.js', { 'After log': { task_id: 't', message_id: 'm' } }], ['email-task-after-send.js', { 'After log': { task_id: 't', message_id: 'm' } }]]) {
     const r = runCode(f, { json: { statusCode: 429, body: {} }, nodes }).json;
     assert.equal(r.finish.body.p_retry_in_minutes, 30); assert.ok(/Rate limited/.test(r.update.p_error));
-    assert.equal(runCode(f, { json: { statusCode: 500, body: {} }, nodes }).json.finish.body.p_retry_in_minutes, 15);
+    assert.equal(runCode(f, { json: { statusCode: 500, body: { errors: [{ code: '10007' }] } }, nodes }).json.finish.body.p_retry_in_minutes, 15);
   }
 });
 
@@ -2857,7 +2873,7 @@ test('a follow-up row without an envelope gets an empty one, so the database ref
   const w = wfJson('zella-followup-texts.json');
   test('follow-up texts: claims with the enveloped claim', () => assert.ok(w.nodes.find((x) => x.name === 'Claim follow-ups').parameters.url.endsWith('/rpc/zella_claim_followup_texts_enveloped')));
   test('follow-up texts: every finish adds the Plan envelope to its body', () => {
-    assert.equal(w.nodes.find((x) => x.name === 'Finish follow-up').parameters.jsonBody, "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_followup_task\",\"zella_skip_followup_task\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}");
+    assert.equal(w.nodes.find((x) => x.name === 'Finish follow-up').parameters.jsonBody, "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_followup_task\",\"zella_skip_followup_task\",\"zella_hold_followup_task\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}");
     assert.equal(w.settings.saveDataErrorExecution, 'none'); assert.equal(w.settings.saveManualExecutions, false);
   });
   test('follow-up texts: the finish answers are checked last', () => {
@@ -2977,9 +2993,64 @@ test('SMS Sender: a Telnyx request that fails (timeout) reaches After send, and 
   assert.match(JSON.stringify(fin.parameters), /zella_hold_reminder/, 'the hold takes the claim envelope like every reminder finish');
   const em = emFile.nodes.find((x) => x.name === 'Send via Resend');
   assert.equal(em.onError, undefined, 'the Email Sender is unchanged here');
-  const fu = fuFile.nodes.find((x) => x.name === 'Send via Telnyx');
-  assert.equal(fu.onError, undefined, 'follow-up texts are unchanged here');
-  assert.ok(!fuFile.nodes.some((x) => x.name === 'Provider answered'));
+});
+test('Follow-up Texts and Staff Texts: a Telnyx request that fails reaches After send, and a held text never reaches the message update', () => {
+  const to = (w, name) => w.connections[name].main.map((o) => o.map((l) => l.node));
+  const st = wfJson('zella-staff-texts.json');
+  for (const [w, hold] of [[fuFile, 'Finish follow-up'], [st, 'Hold text']]) {
+    assert.equal(w.nodes.find((x) => x.name === 'Send via Telnyx').onError, 'continueErrorOutput');
+    assert.deepEqual(to(w, 'Send via Telnyx'), [['After send'], ['After send']]);
+    assert.deepEqual(to(w, 'After send'), [['Provider answered']]);
+    assert.deepEqual(to(w, 'Provider answered'), [['Update message'], [hold]]);
+  }
+  assert.ok(st.nodes.find((x) => x.name === 'Hold text').parameters.url.endsWith('/rpc/zella_hold_staff_text'));
+});
+// ARC-4: every node that causes something outside our system says what a missing answer means. A send whose effect can't
+// be repeated safely has both its outputs wired to the step that reads the answer. The rest are listed with the reason.
+const MISSING_ANSWER_LISTED = {
+  'zella-ai-text-replies.json | Ask AI': 'reads only: an AI answer is asked for again, nothing leaves our system',
+  'zella-ai-text-replies.json | Ask AI again': 'reads only: an AI answer is asked for again, nothing leaves our system',
+  'zella-call-intelligence.json | Ask AI': 'reads only: an AI answer is asked for again, nothing leaves our system',
+  'zella-knowledge.json | Ask AI': 'reads only: an AI answer is asked for again, nothing leaves our system',
+  'zella-review-replies.json | Ask AI': 'reads only: an AI answer is asked for again, nothing leaves our system',
+  'zella-spam-response.json | Ask AI': 'reads only: an AI answer is asked for again, nothing leaves our system',
+  'zella-calendar-sync.json | Get Google token': 'a new access token: asking again is harmless',
+  'zella-calendar-sync.json | Get Microsoft token': 'a new access token: asking again is harmless',
+  'zella-calendar-sync.json | Get pull token': 'a new access token: asking again is harmless',
+  'zella-calendar-sync.json | Get Microsoft pull token': 'a new access token: asking again is harmless',
+  'zella-email-sender.json | Get Google mail token': 'a new access token: asking again is harmless',
+  'zella-email-sender.json | Get Microsoft mail token': 'a new access token: asking again is harmless',
+  'zella-followup-emails.json | Get Google mail token': 'a new access token: asking again is harmless',
+  'zella-followup-emails.json | Get Microsoft mail token': 'a new access token: asking again is harmless',
+  'zella-calendar-sync.json | Reconciled update': 'put right on the next try: the event is looked up by our own id before anything is written again',
+  'zella-calendar-sync.json | Reconciled call': 'put right on the next try: the event is looked up by our own id before anything is written again',
+  'zella-calendar-sync.json | Google call': 'put right on the next try: the event is looked up by our own id before anything is written again',
+  'zella-calendar-sync.json | Google delete': 'put right on the next try: the event is looked up by our own id before anything is written again',
+  'zella-admin-alerts.json | Send via Resend': 'NEEDS ITS OWN WORK: the same key on every retry (audit R1)',
+  'zella-email-sender.json | Send via Resend': 'NEEDS ITS OWN WORK: the same key on every retry (audit R1)',
+  'zella-followup-emails.json | Send via Resend': 'NEEDS ITS OWN WORK: the same key on every retry (audit R1)',
+  'zella-owner-emails.json | Send via Resend': 'NEEDS ITS OWN WORK: the same key on every retry (audit R1)',
+  'zella-email-sender.json | Send via mailbox': 'NEEDS ITS OWN WORK: hold and look in the sent mail (audit N1)',
+  'zella-followup-emails.json | Send via mailbox': 'NEEDS ITS OWN WORK: hold and look in the sent mail (audit N1)',
+  'zella-meta-sender.json | Send reply': 'NEEDS ITS OWN WORK: hold (audit N1)',
+  'zella-outbound-calls.json | Start Vapi call': 'NEEDS ITS OWN WORK: hold and look the call up (audit N1)',
+  'zella-review-replies.json | Post reply on Google': 'harmless to repeat: the reply is replaced, not added (audit N1 adds the normal retry)',
+};
+test('every node that sends through a provider handles a missing answer', () => {
+  const unhandled = [], listed = new Set();
+  for (const file of readdirSync(new URL('./workflows/', import.meta.url)).filter((f) => f.endsWith('.json'))) {
+    const w = wfJson(file);
+    for (const x of w.nodes.filter((y) => y.type === 'n8n-nodes-base.httpRequest')) {
+      const url = String(x.parameters.url ?? '');
+      if (url.includes('.supabase.co/') || (x.parameters.method ?? 'GET') === 'GET') continue;   // our own database; reading changes nothing
+      const key = file + ' | ' + x.name, outs = w.connections[x.name]?.main ?? [];
+      if (x.onError === 'continueErrorOutput' && outs.length === 2 && outs.every((o) => o.length)) { assert.ok(!(key in MISSING_ANSWER_LISTED), key + ' is handled: take it off the list'); continue; }
+      if (key in MISSING_ANSWER_LISTED) { listed.add(key); continue; }
+      unhandled.push(key + ' (' + url + ')');
+    }
+  }
+  assert.deepEqual(unhandled, []);
+  assert.deepEqual(Object.keys(MISSING_ANSWER_LISTED).filter((k) => !listed.has(k)), [], 'a listed node that no longer exists');
 });
 
 test('CodeAnt on #824: Call Results (the fallback webhook) records the call cost too, after the call record it needs', () => {

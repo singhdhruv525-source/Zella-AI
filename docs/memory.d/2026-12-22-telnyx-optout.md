@@ -13,3 +13,9 @@ sent, and no provider was called.
   OPT OUT. Now one function has the list and the tests compare it with the one given to Telnyx. Telnyx's 40300 (the person
   opted out) is kept as blocked and recorded as an opt out, never retried. `sql/zella_sms_stop_words.sql`, built, not
   applied; apply it before publishing the three texting workflows, which send the new status.
+- **T3, a text with no answer.** Follow-up texts were put back after 30 minutes and then dropped without a word; staff texts
+  stayed queued for ever. Both are now held as unknown with one alert (`sql/zella_text_unknown.sql`, built, not applied;
+  apply before publishing the workflows). **Open:** no admin screen records "it was sent" or "it was not": the functions
+  exist (`zella_reminder_reconcile`, `zella_followup_reconcile`, `zella_staff_text_reconcile`), the screen needs an approved
+  mock-up. **Lesson:** a stopped run is a missing answer too; what the sweep does with the leftover decides whether a
+  message is lost or doubled.

@@ -126,12 +126,13 @@
       "position": [
         960,
         100
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Staff Texts: turn Telnyx's answer into the message update. Only the status and an error code are kept.\n// Zella Voice - what Telnyx's answer to one text means, read once for reminders, follow-ups and staff texts (inlined into\n// their After send steps, ARC-7). Only its status and its error code are kept, never its text.\n// blocked: Telnyx error 40300, \"Blocked due to STOP message\": the person opted out. The message is kept as blocked, never\n// failed, so nothing tries it again, and the database records the opt out (zella_update_outbound_sms,\n// sql/zella_sms_stop_words.sql; NN-8). https://developers.telnyx.com/docs/messaging/messages/advanced-opt-in-out\nfunction telnyxResult(answer) {\n  const status = Number(answer.statusCode);\n  const b = answer.body && typeof answer.body === 'object' ? answer.body : {};\n  const codes = (Array.isArray(b.errors) ? b.errors : []).map((e) => (e && e.code ? String(e.code).slice(0, 20) : '')).filter(Boolean);\n  const externalId = b.data && b.data.id ? String(b.data.id) : null;\n  const ok = status >= 200 && status < 300 && !!externalId;\n  const blocked = !ok && codes.includes('40300');\n  const error = ok ? null : blocked ? 'Not sent: this person opted out of texts (Telnyx code 40300).'\n    : status === 429 ? 'Rate limited (429); trying again later.' : 'Telnyx returned ' + status + (codes[0] ? ' (code ' + codes[0] + ')' : '') + '.';\n  return { status, ok, blocked, error, update: { p_status: ok ? 'sent' : blocked ? 'blocked' : 'failed', p_external_id: externalId, p_error: error } };\n}\nconst plan = $('Plan').item.json;\nreturn { json: { update: { p_id: plan.message_id, ...telnyxResult($json).update } } };\n"
+        "jsCode": "// Zella Voice - Staff Texts: turn Telnyx's answer into the message update. Only the status and an error code are kept.\n// Zella Voice - what Telnyx's answer to one text means, read once for reminders, follow-ups and staff texts (inlined into\n// their After send steps, ARC-7). Only its status and its error code are kept, never its text.\n// hold: no clear answer, so the text may have gone out (ARC-4): no HTTP status at all (missing, null, '' or 0: a timeout or a\n// network failure; Send via Telnyx hands its error here), accepted but with no message id, or a 5xx that carries no Telnyx\n// error code (a gateway in between answered, not Telnyx). It is held in the database with one alert, never marked failed\n// and never sent again by itself. Its message gets no update: it stays as logged.\n// blocked: Telnyx error 40300, \"Blocked due to STOP message\": the person opted out. The message is kept as blocked, never\n// failed, so nothing tries it again, and the database records the opt out (zella_update_outbound_sms,\n// sql/zella_sms_stop_words.sql; NN-8). https://developers.telnyx.com/docs/messaging/messages/advanced-opt-in-out\nfunction telnyxResult(answer) {\n  const status = Number(answer.statusCode);\n  const b = answer.body && typeof answer.body === 'object' ? answer.body : {};\n  const codes = (Array.isArray(b.errors) ? b.errors : []).map((e) => (e && e.code ? String(e.code).slice(0, 20) : '')).filter(Boolean);\n  const externalId = b.data && b.data.id ? String(b.data.id) : null;\n  const ok = status >= 200 && status < 300 && !!externalId;\n  const answered = Number.isFinite(status) && status >= 100;\n  const hold = !answered ? 'No answer from the provider (timed out); the text may have been sent.'\n    : !ok && !codes.length && ((status >= 200 && status < 300) || status >= 500) ? 'No clear answer from the provider (' + status + '); the text may have been sent.' : null;\n  const blocked = !ok && codes.includes('40300');\n  const error = ok ? null : blocked ? 'Not sent: this person opted out of texts (Telnyx code 40300).'\n    : status === 429 ? 'Rate limited (429); trying again later.' : 'Telnyx returned ' + status + (codes[0] ? ' (code ' + codes[0] + ')' : '') + '.';\n  return { status, ok, hold, blocked, error, update: { p_status: ok ? 'sent' : blocked ? 'blocked' : 'failed', p_external_id: externalId, p_error: error } };\n}\nconst plan = $('Plan').item.json;\nconst t = telnyxResult($json);\n// no clear answer: marked unknown with one alert (zella_hold_staff_text, sql/zella_text_unknown.sql), never failed (ARC-4)\nif (t.hold) return { json: { hold: { p_message_id: plan.message_id, p_reason: t.hold } } };\nreturn { json: { update: { p_id: plan.message_id, ...t.update } } };\n"
       },
       "id": "b7016995-6b2a-4faf-8e0b-8124952d1931",
       "name": "After send",
@@ -141,6 +142,74 @@
         1200,
         100
       ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "200a0294-427d-4e35-8b5f-cf40f4e78681",
+              "leftValue": "={{ !$json.hold }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "393892e9-7c67-4eea-8272-2241b63fadfd",
+      "name": "Provider answered",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_hold_staff_text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.hold) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "70b07a10-f40b-4af5-8f52-8a0fb1816573",
+      "name": "Hold text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        300
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
     },
     {
       "parameters": {
@@ -232,6 +301,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -239,7 +315,25 @@
       "main": [
         [
           {
+            "node": "Provider answered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Provider answered": {
+      "main": [
+        [
+          {
             "node": "Update message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hold text",
             "type": "main",
             "index": 0
           }

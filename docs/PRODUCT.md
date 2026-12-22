@@ -1001,6 +1001,7 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 | Text ↔ email switching when one channel can't reach the person | Built |
 | "You might also need": after a service is completed, suggest a related service some days later (rules per business in Settings; marketing, so only to customers who opted in; one per appointment, the same rule at most once per customer every 90 days; `sql/zella_cross_sell.sql`). Chosen by the owner on 28 Oct 2026 | Built, off |
 | Owner emails: daily summary, weekly review, warnings and urgent alerts, every kind on by default (there is no notification preferences page, owner, 28 Oct 2026) | Built, off |
+| A text whose provider gave no answer | Held as "may have been sent", never sent twice or called failed, with one alert to Zella Voice. Reminder texts: built. Follow up and staff texts: built, not applied (`sql/zella_text_unknown.sql`, 22 Dec 2026). Not built: an admin screen to record whether it was sent |
 | STOP / START / HELP keywords | Built. All 11 opt out words Telnyx reserves, and a text Telnyx blocks because the person opted out, count as an opt out: built, not applied (`sql/zella_sms_stop_words.sql`, 22 Dec 2026) |
 | Opt-out wins, instantly and for that business (`NN-8`) | Built |
 | Contact hours: calls in business hours, replies immediately, reminders 07:00–21:00, other service messages and marketing 09:00–19:00, in the recipient's time zone when known (D-03) | Built |

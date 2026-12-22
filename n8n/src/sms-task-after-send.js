@@ -3,6 +3,10 @@
 __TELNYX_RESULT__
 const prev = $('After log').item.json;
 const t = telnyxResult($json);
+// held as unknown through the envelope finish (sql/zella_text_unknown.sql), with no message update (ARC-4)
+if (t.hold) {
+  return { json: { task_id: prev.task_id, hold: true, finish: { rpc: 'zella_hold_followup_task', body: { p_task_id: prev.task_id, p_reason: t.hold } } } };
+}
 
 return {
   json: {

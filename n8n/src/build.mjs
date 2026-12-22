@@ -223,7 +223,7 @@ const mailboxConnections = (send) => ({
 // Code files differ (which id, which template, how the result is reported back).
 function smsFlow(name, { claim, claimName, finishName, files, runName, email = false, envelope = null, holdOnNoAnswer = false }) {
   const C = claimName;
-  // holdOnNoAnswer (reminder texts, ARC-4): a Telnyx request that fails goes to After send, which holds the reminder
+  // holdOnNoAnswer (reminder and follow-up texts, ARC-4): a Telnyx request that fails goes to After send, which holds the item
   const hold = !email && holdOnNoAnswer;
   // Text and email use the same pipeline; only the database functions and the final send box differ.
   const k = email
@@ -240,7 +240,7 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
         sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.telnyx) }}',
         options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
       }),
-        // a request that fails (a timeout: no answer at all) goes to After send too, which holds the reminder (ARC-4)
+        // a request that fails (a timeout: no answer at all) goes to After send too, which holds the item (ARC-4)
         ...(hold ? { onError: 'continueErrorOutput' } : {}) };
   return wf(name, [
     runTrigger(runName),
@@ -255,7 +255,7 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     ifBool('Send for real', [2160, 0], '={{ !$json.finish }}'),
     sendNode,
     code('After send', [2640, -100], files.afterSend),
-    // text only: no answer from Telnyx holds the reminder as 'unknown' through the envelope finish (zella_hold_reminder),
+    // text only: no answer from Telnyx holds the item as 'unknown' through the envelope finish (zella_hold_reminder, zella_hold_followup_task),
     // with no message update (ARC-4); the database raises the alert
     ...(!hold ? [] : [ifBool('Provider answered', [2760, -100], '={{ !$json.hold }}')]),
     rpcNode('Update message', [2880, -100], k.updFn, '={{ JSON.stringify($json.update) }}', { full: true }),
@@ -359,7 +359,8 @@ const followupEmails = smsFlow('Zella Voice - Follow-up Emails', {
 // Follow-up texts: no-show, post-visit, quote and reactivation. Text tasks only, so call tasks are
 // never picked up here. (Waitlist offers need reply handling and are not included yet.)
 const followupSender = smsFlow('Zella Voice - Follow-up Texts', {
-  runName: 'followup-texts', claimName: 'Claim follow-ups', finishName: 'Finish follow-up', envelope: ['zella_complete_followup_task', 'zella_skip_followup_task'],
+  // a text whose provider gave no answer is held (zella_hold_followup_task, sql/zella_text_unknown.sql)
+  runName: 'followup-texts', holdOnNoAnswer: true, claimName: 'Claim follow-ups', finishName: 'Finish follow-up', envelope: ['zella_complete_followup_task', 'zella_skip_followup_task', 'zella_hold_followup_task'],
   claim: (n, pos) => rpcNode(n, pos, 'zella_claim_followup_texts_enveloped', `={{ JSON.stringify({ p_limit: 20, p_kinds: ${JSON.stringify(FOLLOWUP_KINDS)} }) }}`),
   files: { plan: 'sms-task-plan.js', decide: 'sms-task-decide.js', afterLog: 'sms-task-after-log.js', afterSend: 'sms-task-after-send.js' },
 });
@@ -1085,20 +1086,24 @@ const staffTexts = wf('Zella Voice - Staff Texts', [
   rpcNode('Claim staff texts', [240, 200], 'zella_claim_staff_sms', '={{ JSON.stringify({ p_limit: 10 }) }}'),
   code('Plan', [480, 200], 'staff-sms-plan.js'),
   ifBool('Is a text', [720, 200], '={{ !$json.skip }}'),
-  node('Send via Telnyx', 'n8n-nodes-base.httpRequest', 4.2, [960, 100], {
+  // no answer goes to After send too, which marks the text unknown, never failed (ARC-4)
+  { ...node('Send via Telnyx', 'n8n-nodes-base.httpRequest', 4.2, [960, 100], {
     method: 'POST', url: 'https://api.telnyx.com/v2/messages', authentication: 'none',
     sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.telnyx) }}',
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-  }),
+  }), onError: 'continueErrorOutput' },
   code('After send', [1200, 100], 'staff-sms-after.js'),
+  ifBool('Provider answered', [1320, 100], '={{ !$json.hold }}'),
+  rpcNode('Hold text', [1440, 300], 'zella_hold_staff_text', '={{ JSON.stringify($json.hold) }}', { full: true }),
   rpcNode('Update message', [1440, 100], 'zella_update_outbound_sms', '={{ JSON.stringify($json.update) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim staff texts')]] },
   'Claim staff texts': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Is a text')]] },
   'Is a text': { main: [[link('Send via Telnyx')], []] },
-  'Send via Telnyx': { main: [[link('After send')]] },
-  'After send': { main: [[link('Update message')]] },
+  'Send via Telnyx': { main: [[link('After send')], [link('After send')]] },
+  'After send': { main: [[link('Provider answered')]] },
+  'Provider answered': { main: [[link('Update message')], [link('Hold text')]] },
 });
 
 // Spam Response: follow-up for spam incidents the database already detected, scored, saved and (for calls) screened.

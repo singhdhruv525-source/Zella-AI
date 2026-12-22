@@ -9,18 +9,10 @@
 // update: it stays as logged, since it may have been sent.
 __TELNYX_RESULT__
 const prev = $('After log').item.json;
-const status = Number($json.statusCode);
-// no HTTP status (missing, null, '' or 0: a network failure, as website-parse.js marks it) is no answer (CodeAnt on #677)
-if (!(Number.isFinite(status) && status >= 100)) {
-  return {
-    json: {
-      reminder_id: prev.reminder_id,
-      hold: true,
-      finish: { rpc: 'zella_hold_reminder', body: { p_reminder_id: prev.reminder_id, p_reason: 'No answer from the provider (timed out); the text may have been sent.' } },
-    },
-  };
-}
 const t = telnyxResult($json);
+if (t.hold) {
+  return { json: { reminder_id: prev.reminder_id, hold: true, finish: { rpc: 'zella_hold_reminder', body: { p_reminder_id: prev.reminder_id, p_reason: t.hold } } } };
+}
 
 return {
   json: {

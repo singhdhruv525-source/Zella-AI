@@ -3907,9 +3907,17 @@ flowchart TD
   Resend. The From address is the mailbox's own account (from the ID token). Secrets: `GOOGLE_MAIL_CLIENT_ID`,
   `GOOGLE_MAIL_CLIENT_SECRET`, `MICROSOFT_MAIL_CLIENT_ID`, `MICROSOFT_MAIL_CLIENT_SECRET`, optional
   `MAILBOX_REDIRECT_URL`.
+- **A text with no clear answer** (audit T3, 22 Dec 2026; `sql/zella_text_unknown.sql`, built, not applied): no HTTP answer,
+  accepted with no message id, a 5xx without a Telnyx error code, or an earlier try whose result was never recorded.
+  Follow-up texts are held like reminder texts (`zella_hold_followup_task`, envelope checked): the task is `unknown`, no
+  sweep, claim or new task of its kind touches it, and one urgent alert names it; an admin records what the provider shows
+  (`zella_followup_reconcile`: sent, or not sent and it goes once more at the next allowed time). A staff text is marked
+  unknown with one alert (`zella_hold_staff_text`, `zella_staff_text_reconcile`) and never sent again. No admin screen
+  offers the two answers yet; the messaging overview's answer counts them (`followups_unknown`, `staff_texts_unknown`),
+  which no screen shows yet either. A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
 - **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender and Follow up Texts, D-129): a 429 is recorded as a rate limit and waits 30
   minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
-  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer is recorded as a timeout, except a reminder text:
+  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer is recorded as a timeout, except a text:
   the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through
   `zella_hold_reminder` (`sql/zella_reminder_unknown.sql`, envelope checked; no message update): the claim and the
   stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and no replan (a moved booking, a
