@@ -5805,7 +5805,7 @@ flowchart LR
 | Definer functions | pinned search path; role check first; an automated test fails on any definer function without a role check that is not on the public allow-list |
 | Service contexts | a null user is trusted only for the server role; anonymous API requests never pass a role check |
 | Service credentials | edge secrets and the worker credential store only; worker accounts protected by MFA, with a minimal number of people; consider scoped database roles for workers |
-| Webhooks | signatures over raw bytes, timestamp windows, replay tables |
+| Webhooks | signatures over raw bytes, timestamp windows, replay tables; **a missing secret refuses the event, always, never opens the door** (checked for every inbound webhook, 22 Dec 2026: `docs/memory.d/2026-12-22-webhook-captcha-fixes.md`); a missing Resend signing secret also raises one platform alert (`webhook_secret_missing`; `sql/zella_webhook_secret_missing.sql`, built, not applied) |
 | Caller identity | REQ-ID-01 |
 | Contact policy | REQ-MSG-01 before every contact |
 | Link tokens | 256-bit random, hashed at rest, single purpose, expiry, revoked when the underlying item changes, never logged |
