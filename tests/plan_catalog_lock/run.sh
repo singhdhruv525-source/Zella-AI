@@ -6,14 +6,14 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_pobe}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+DB=${ZT_DB:-zpobe_$$}
+. "$REPO/tests/lib/own_state.sh" zella_plan_catalog_lock   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
+CV=$(q "select version from public.pricing_catalog_versions where is_current" | tail -1)   # the current price list: v11 when the file was applied, production's own today
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-for f in zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_plan_discount_rule; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
-done
 F="$REPO/sql/zella_plan_catalog_lock.sql"; RB="$REPO/sql/rollback/zella_plan_catalog_lock_rollback.sql"
 snap() { q "select md5(string_agg(x, '|' order by x)) from (
     select p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), '') as x
@@ -49,6 +49,7 @@ LACK='{"costs_not_configured": "Fake: not set yet", "loss": "Fake: test only", "
 LEG0=$(as 3 "select public.zella_admin_plan_save('$BR', '$LEG', '$LACK', 'lock-legacy-r1') ->> 'result'")
 
 BEFORE=$(snap)
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 AFTER=$(snap)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again with no change (DB-2)" || bad "second apply"
@@ -71,7 +72,7 @@ BZ=$(mk 'Test Lock Zulu'); LO=$(mktemp)
 ( PGAPPNAME=zt_pcl_dl "${P[@]}" -c "begin; select count(*) from public.custom_plan_requests; $(hold zt_fg_dl)
     insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats,
       phone_numbers, locations, languages, idempotency_key, values_hash, created_by, catalog_version)
-    values ('$BZ', 1, 'core', 'monthly', 23900, 19900, 200, 400, 1000, 2, 1, 1, array['en'], 'lock-race-z1', 'h', '${U}1', 'v11'); commit;" > "$LO" 2>&1 ) & BG=$!
+    values ('$BZ', 1, 'core', 'monthly', 23900, 19900, 200, 400, 1000, 2, 1, 1, array['en'], 'lock-race-z1', 'h', '${U}1', '$CV'); commit;" > "$LO" 2>&1 ) & BG=$!
 if bgwait zt_pcl_dl; then RB_OUT=$(PGAPPNAME=zt_fg_dl "${P[@]}" -f "$RB" 2>&1); else bad "deadlock race setup: the background save never started"; RB_OUT=""; fi
 wait $BG
 DL=$(cat "$LO" <(echo "$RB_OUT") | grep -c deadlock); SEEN=$(grep -c fg_seen:true "$LO"); rm -f "$LO"
@@ -92,6 +93,7 @@ do $$ begin execute replace(pg_get_functiondef('public.zella_plan_evaluate_inter
 SQL
 "${P[@]}" -f "$DRIFT" > /dev/null 2>&1; rm -f "$DRIFT"
 [ "$(snap)" = "$AFTER" ] && ok "(the drifted evaluator put back)" || bad "drift restore"
+fi
 
 # fake unit costs and a fake target so margins exist (SEC-4: obviously fake)
 q "insert into public.voice_pricing (provider, unit_cost, effective_from) values ('other', 0.05, now() - interval '1 day')" > /dev/null
@@ -102,9 +104,9 @@ save() { as "$1" "select public.zella_admin_plan_save('$2', '{\"tier\": \"$3\", 
 row() { q "select tier || ':' || price_cents || ':' || setup_fee_cents || ':' || minutes || ':' || texts || ':' || emails || ':' || team_seats || ':' || phone_numbers || ':' || locations || ':' || coalesce(overage_cents_per_minute::text, '-') || ':' || coalesce(catalog_version, '-') from public.business_plans where business_id = '$1' order by version desc limit 1"; }
 
 # ---- O4: Core, Nova, Apex from the price list
-[ "$(save 3 "$BA" core "" a1)" = saved ] && [ "$(row "$BA")" = "core:23900:19900:200:400:1000:2:1:1:40:v11" ] \
-  && ok "Core is filled from the price list (23900, 200 minutes, 2 users, 40 cents a minute) and records v11" || bad "core: $(row "$BA")"
-[ "$(save 3 "$BB" apex "" b1)" = saved ] && [ "$(row "$BB")" = "apex:109900:79900:1750:1750:5000:1000:3:3:40:v11" ] \
+[ "$(save 3 "$BA" core "" a1)" = saved ] && [ "$(row "$BA")" = "core:23900:19900:200:400:1000:2:1:1:40:$CV" ] \
+  && ok "Core is filled from the price list (23900, 200 minutes, 2 users, 40 cents a minute) and records $CV" || bad "core: $(row "$BA")"
+[ "$(save 3 "$BB" apex "" b1)" = saved ] && [ "$(row "$BB")" = "apex:109900:79900:1750:1750:5000:1000:3:3:40:$CV" ] \
   && ok "Apex: 1,750 minutes (P5), unlimited users saved as the column's maximum" || bad "apex: $(row "$BB")"
 [ "$(as 3 "select public.zella_admin_plan_save('$BC', '{\"tier\": \"nova\", \"billing_interval\": \"yearly\", \"languages\": [\"en\"], \"trial_enabled\": false}', '{}', 'lock-key-c1') ->> 'result'")" = saved ] \
   && [ "$(row "$BC" | cut -d: -f2)" = 499000 ] && ok "Nova yearly takes the yearly list price" || bad "nova yearly: $(row "$BC")"
@@ -115,22 +117,32 @@ row() { q "select tier || ':' || price_cents || ':' || setup_fee_cents || ':' ||
 [ "$(save 3 "$BA" base ', "price_cents": 9900, "setup_fee_cents": 0, "minutes": 1, "texts": 1, "emails": 1, "team_seats": 1, "phone_numbers": 1, "locations": 1' a6)" = TIER_RETIRED ] \
   && [ "$(save 3 "$BA" pro ', "price_cents": 9900' a7)" = TIER_RETIRED ] && ok "base and pro can no longer be chosen (TIER_RETIRED)" || bad "retired tiers"
 [ "$(as 3 "select public.zella_plan_evaluate('{\"tier\": \"base\", $base}') -> 'errors' ? 'tier'")" = t ] && ok "evaluate says the old tier isn't allowed" || bad "evaluate base"
+if ! zown_now; then
 [ "$LEG0" = saved ] && [ "$(as 3 "select public.zella_admin_plan_save('$BR', '$LEG', '$LACK', 'lock-legacy-r1') ->> 'result'")" = duplicate ] \
   && ok "a base save made before this file and retried after it answers duplicate, not TIER_RETIRED (BE-4)" || bad "legacy retry: $LEG0 $(as 3 "select public.zella_admin_plan_save('$BR', '$LEG', '$LACK', 'lock-legacy-r1')")"
 [ "$(as 3 "select public.zella_admin_plan_save('$BR', '$(echo "$LEG" | sed 's/9900/9800/')', '$LACK', 'lock-legacy-r1')")" = IDEMPOTENCY_CONFLICT ] \
   && ok "the same old key with different values still conflicts" || bad "legacy conflict"
+else   # the same save made for the first time today
+[ "$LEG0" = TIER_RETIRED ] && ok "a base plan can no longer be saved, with every warning acknowledged (TIER_RETIRED)" || bad "legacy save: $LEG0"
+fi
 [ "$(as 3 "select public.zella_admin_plan_get('$BOLD') #>> '{plan,tier}'")" = base ] && ok "an old base plan still reads (history kept)" || bad "old plan read"
 
 # ---- O4: Custom, by the owner, never below its from prices
-cust() { save "$1" "$2" custom ", \"price_cents\": $3, \"setup_fee_cents\": $4, \"minutes\": 4000, \"texts\": 3500, \"emails\": 10000, \"team_seats\": 20, \"phone_numbers\": 5, \"locations\": 5" "$5" '{"minutes_high": "Fake reason five"}'; }
+# today a Custom request also says the business's size and why (sql/zella_plan_step_guard.sql)
+SIZE=""; zown_now && SIZE=', "business_users": 20, "business_locations": 5, "business_minutes_per_month": 4000, "custom_reason": "Fake: five clinics"'
+cust() { save "$1" "$2" custom ", \"price_cents\": $3, \"setup_fee_cents\": $4, \"minutes\": 4000, \"texts\": 3500, \"emails\": 10000, \"team_seats\": 20, \"phone_numbers\": 5, \"locations\": 5$SIZE" "$5" '{"minutes_high": "Fake reason five"}'; }
 [ "$(cust 3 "$BC" 300000 199900 c2)" = pending_approval ] && [ "$(row "$BC" | cut -d: -f1)" = nova ] && ok "R1: a billing admin's Custom price is a request; the plan in force is unchanged" || bad "custom by billing"
+if ! zown_now; then
 [ "$(cust 1 "$BC" 249899 199900 c3)" = BELOW_FROM_PRICE ] && ok "Custom below its from price is refused (BELOW_FROM_PRICE)" || bad "below from"
 [ "$(cust 1 "$BC" 249900 199899 c4)" = BELOW_FROM_PRICE ] && ok "and below its from setup fee" || bad "setup below from"
+else   # D-318 (sql/zella_custom_no_minimum.sql): a Custom price has no minimum; it still waits for a second person
+[ "$(cust 1 "$(mk 'Test Lock Floor')" 100000 0 c3)" = pending_approval ] && ok "Custom below the old from prices is a request like any other (D-318)" || bad "no minimum"
+fi
 REQ=$(q "select id from public.custom_plan_requests where business_id = '$BC' and status = 'pending'")
 [ "$(as 3 "select public.zella_admin_custom_plan_decide('$REQ', 'approve', null)")" = APPROVER_ONLY ] && ok "R1: a plain admin can't approve a Custom price" || bad "plain approve"
 [ "$(as 5 "select public.zella_admin_approvals_page('{}') #>> '{rows,0,kind}'")" = custom_plan ] && [ "$(as 5 "select public.zella_admin_approvals_page('{}') #>> '{rows,0,detail,estimate}'")" = "" ] \
   && ok "the approvals queue lists it, with no cost for a non-owner" || bad "queue"
-[ "$(as 1 "select public.zella_admin_custom_plan_decide('$REQ', 'approve', 'Fake: agreed') ->> 'status'")" = approved ] && [ "$(row "$BC" | cut -d: -f1,2,11)" = custom:300000:v11 ] \
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$REQ', 'approve', 'Fake: agreed') ->> 'status'")" = approved ] && [ "$(row "$BC" | cut -d: -f1,2,11)" = custom:300000:$CV ] \
   && [ "$(q "select created_by from public.business_plans where business_id = '$BC' order by version desc limit 1")" = "${U}3" ] \
   && ok "R1: the owner approves the billing admin's Custom price; the plan is saved, made by the requester" || bad "custom approve: $(row "$BC")"
 [ "$(q "select count(*) from public.audit_logs where action = 'billing.custom_plan_decided' and entity_id = '$REQ' and user_id = '${U}1'")" = 1 ] \
@@ -145,7 +157,7 @@ PGR=$(as 3 "select (public.zella_admin_plan_get('$BC') -> 'pending_request')::te
   && [ "$(echo "$PGR" | jq -r 'has("estimate")' 2>/dev/null)" = false ] && ok "the plan step's read shows the Custom price waiting: who asked, the price, no cost" || bad "pending request read: $PGR"
 [ "$(cust 3 "$BC" 265000 199900 c6b)" = PENDING_REQUEST_EXISTS ] && [ "$(q "select status from public.custom_plan_requests where id = '$REQ2'")" = pending ] \
   && ok "a new Custom price while one waits is refused unless the admin confirms replacing it (PENDING_REQUEST_EXISTS); nothing is withdrawn" || bad "silent replace"
-custr() { save "$1" "$2" custom ", \"price_cents\": $3, \"setup_fee_cents\": $4, \"minutes\": 4000, \"texts\": 3500, \"emails\": 10000, \"team_seats\": 20, \"phone_numbers\": 5, \"locations\": 5" "$5" "{\"minutes_high\": \"Fake reason five\", \"replace_pending_request\": \"$6\"}"; }
+custr() { save "$1" "$2" custom ", \"price_cents\": $3, \"setup_fee_cents\": $4, \"minutes\": 4000, \"texts\": 3500, \"emails\": 10000, \"team_seats\": 20, \"phone_numbers\": 5, \"locations\": 5$SIZE" "$5" "{\"minutes_high\": \"Fake reason five\", \"replace_pending_request\": \"$6\"}"; }
 [ "$(custr 3 "$BC" 265000 199900 c6c 00000000-0000-0000-0000-000000000000)" = PENDING_REQUEST_EXISTS ] && ok "confirming a different request doesn't replace the one waiting" || bad "wrong confirm"
 # lock order: a decision waits for the business's plan lock before it locks the request, as a save does, so a save that
 # withdraws the request meanwhile never deadlocks with it
@@ -165,7 +177,12 @@ DL=$(grep -c deadlock "$LO"); SEEN=$(grep -c fg_seen:true "$LO"); rm -f "$LO"
 # a standard tier saved while a Custom price waits withdraws that request (audited), so it can never replace the newer plan
 BW=$(mk 'Test Lock Whiskey')
 [ "$(cust 3 "$BW" 300000 199900 w1)" = pending_approval ] && RW=$(q "select id from public.custom_plan_requests where business_id = '$BW' and status = 'pending'")
-[ -n "$RW" ] && [ "$(save 3 "$BW" core "" w2 "" withdrawn_request_id)" = "$RW" ] && [ "$(q "select status from public.custom_plan_requests where id = '$RW'")" = withdrawn ] \
+ACK=""   # today only once the admin confirms replacing that very request (sql/zella_plan_step_guard.sql)
+if zown_now; then
+  [ "$(save 3 "$BW" core "" w2)" = PENDING_REQUEST_EXISTS ] && ok "Core while a Custom price waits is refused until the admin confirms replacing it (PENDING_REQUEST_EXISTS)" || bad "silent standard replace"
+  ACK="{\"replace_pending_request\": \"$RW\"}"
+fi
+[ -n "$RW" ] && [ "$(save 3 "$BW" core "" w2 "$ACK" withdrawn_request_id)" = "$RW" ] && [ "$(q "select status from public.custom_plan_requests where id = '$RW'")" = withdrawn ] \
   && [ "$(q "select count(*) from public.audit_logs where action = 'billing.custom_plan_withdrawn' and entity_id = '$RW' and new_data ->> 'why' = 'standard_plan_saved'")" = 1 ] \
   && [ "$(as 1 "select public.zella_admin_custom_plan_decide('$RW', 'approve', null)")" = NOT_PENDING ] \
   && ok "saving Core while a Custom price waits withdraws it (audited); it can't be approved afterwards" || bad "standard save withdraw: $RW"
@@ -199,6 +216,9 @@ EXPV=$(q "select round($VOICE * 200)")
   && ok "unit costs: missing, text or negative ones are left out (no error, no null total) and listed as not configured" || bad "unit costs: $(echo "$UC" | jq -c '[.estimate, .warnings]')"
 q "update public.platform_settings set value = jsonb_set(value, '{unit_costs}', '{\"sms_part\": 1, \"email\": 0, \"phone_number_month\": 100, \"texting_registration_month\": 100}') where key = 'billing_rules'" > /dev/null
 as 3 "select public.zella_admin_plan_discount_set('$BA', 1000, 'lock-disc-a1')" > /dev/null
+if zown_now; then   # a discount takes effect once the owner or partner approves it (sql/zella_plan_discount_rule.sql)
+  [ "$(as 1 "select public.zella_admin_discount_decide('$(q "select id from public.discount_approvals where business_id = '$BA' and status = 'pending'")', 'approve', 'Fake: agreed') ->> 'status'")" = approved ] || bad "discount approval"
+fi
 [ "$(as 1 "select public.zella_admin_plan_get('$BA') #>> '{plan,margin_after_discount,monthly_revenue_cents}'")" = 21510 ] \
   && ok "the owner's margin uses the fee after the discount in force" || bad "margin after discount: $(as 1 "select public.zella_admin_plan_get('$BA') -> 'plan'")"
 [ "$(as 3 "select public.zella_admin_plan_save('$BB', '{\"tier\": \"nova\", $base}', '{}', 'lock-key-b2') ? 'estimate'")" = t ] \
@@ -213,25 +233,29 @@ as 3 "select public.zella_admin_plan_discount_set('$BA', 1000, 'lock-disc-a1')" 
 
 # ---- a retry after a new price list is current: the same request answers duplicate, a different one still conflicts (BE-4)
 V12=$(mktemp); cat > "$V12" <<'SQL'
-begin;
-insert into public.pricing_catalog_versions select (jsonb_populate_record(null::public.pricing_catalog_versions, to_jsonb(v) || '{"version": "v99", "is_current": false}')).*
-  from public.pricing_catalog_versions v where version = 'v11';
+begin;$PAST
+insert into public.pricing_catalog_versions select (jsonb_populate_record(null::public.pricing_catalog_versions, to_jsonb(v) || '{"version": "v99", "is_current": false, "status": "superseded"}')).*
+  from public.pricing_catalog_versions v where version = '$CV';
 do $$ declare t text; begin
   insert into public.pricing_plans select (jsonb_populate_record(null::public.pricing_plans, to_jsonb(x) || jsonb_build_object('catalog_version', 'v99')
       || case when x.tier = 'core' then jsonb_build_object('monthly_price_cents', x.monthly_price_cents + 2000) else '{}'::jsonb end)).*
-    from public.pricing_plans x where catalog_version = 'v11';
+    from public.pricing_plans x where catalog_version = '$CV';
   foreach t in array array['pricing_plan_limits', 'pricing_overage', 'pricing_addons', 'pricing_addon_plans', 'pricing_automation_packs',
                            'pricing_automation_pack_plans', 'pricing_automations'] loop
     if to_regclass('public.' || t) is not null then
       execute format('insert into public.%1$I select (jsonb_populate_record(null::public.%1$I, to_jsonb(x) || %2$L::jsonb)).* from public.%1$I x where catalog_version = %3$L',
-                     t, '{"catalog_version": "v99"}', 'v11');
+                     t, '{"catalog_version": "v99"}', '$CV');
     end if;
   end loop;
 end $$;
-update public.pricing_catalog_versions set is_current = false where version = 'v11';
-update public.pricing_catalog_versions set is_current = true where version = 'v99';
+update public.pricing_catalog_versions set is_current = false$OLD where version = '$CV';
+update public.pricing_catalog_versions set is_current = true$CUR where version = 'v99';
 commit;
 SQL
+# the quoted text above takes no shell values; a price list also has a status today (sql/zella_pricing_versions.sql)
+# and only the publish changes it (tests/pricing_versions), so this test list goes in past that trigger
+OLD=""; CUR=""; PAST=""; zown_now && PAST="set local session_replication_role = replica;" && OLD=", status = 'superseded'" && CUR=", status = 'published'"
+sed -i -e "s/\$CV/$CV/g" -e "s/\$PAST/$PAST/" -e "s/\$OLD/$OLD/" -e "s/\$CUR/$CUR/" "$V12"
 "${P[@]}" -f "$V12" > /dev/null 2>&1 || bad "a test price list v99 could not be made current: $("${P[@]}" -f "$V12" 2>&1 | grep -m1 ERROR)"
 rm -f "$V12"
 [ "$(save 3 "$BA" core "" a1)" = duplicate ] && ok "a Core retry with the same request after a new price list: duplicate, not a conflict" || bad "retry a1: $(save 3 "$BA" core "" a1)"
@@ -239,11 +263,13 @@ rm -f "$V12"
 [ "$(q "select monthly_price_cents from public.pricing_plans p join public.pricing_catalog_versions v on v.version = p.catalog_version and v.is_current where tier = 'core'")" = 25900 ] \
   && [ "$(save 3 "$BA" core ', "minutes": 200' a1)" = IDEMPOTENCY_CONFLICT ] && ok "the same key with a different request still conflicts" || bad "retry conflict"
 [ "$(cust 3 "$BC" 300000 199900 c2)" = duplicate ] && ok "a Custom retry after a new price list: duplicate" || bad "custom retry: $(cust 3 "$BC" 300000 199900 c2)"
-q "begin; update public.pricing_catalog_versions set is_current = false where version = 'v99';
-   update public.pricing_catalog_versions set is_current = true where version = 'v11'; commit;" > /dev/null 2>&1 || bad "v11 could not be made current again"
+q "begin; $PAST update public.pricing_catalog_versions set is_current = false$OLD where version = 'v99';
+   update public.pricing_catalog_versions set is_current = true$CUR where version = '$CV'; commit;" > /dev/null 2>&1 || bad "$CV could not be made current again"
 
-out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(row "$BA" | cut -d: -f11)" = v11 ] \
+if ! zown_now; then
+out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(row "$BA" | cut -d: -f11)" = $CV ] \
   && ok "the rollback refuses while plan versions record their price list version" || bad "rollback with data: $out"
+fi
 
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

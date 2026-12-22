@@ -8,15 +8,17 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_addbe}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+DB=${ZT_DB:-zaddbe_$$}
+. "$REPO/tests/lib/own_state.sh" zella_business_addons   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
+# the enforced seat check below needs the plan limits closed (applied after this file in production)
+if ! zown_now; then "${P[@]}" -f "$REPO/sql/zella_plan_limits_closed.sql" > /dev/null 2>&1 || { echo "FAIL sql/zella_plan_limits_closed.sql (needed first)"; exit 1; }; fi
+CV=$(q "select version from public.pricing_catalog_versions where is_current" | tail -1)   # the current price list: v11 when the file was applied, production's own today
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_business_addons.sql"; RB="$REPO/sql/rollback/zella_business_addons_rollback.sql"
-for f in zella_admin_plans_page zella_pricing_v11 zella_plan_limits_closed; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
-done
 
 FP=$(grep -v '^--' "$REPO/sql/live/fingerprint.sql" | tr -d ';')
 snapshot() { local out; out=$(q "select md5(string_agg(x, '|' order by x)) from (
@@ -40,6 +42,7 @@ tables() { q "select count(*) from pg_tables where schemaname = 'public' and tab
 
 # ---- apply, again, roll back, again, apply again; the rollback restores everything exactly (DB-2, DB-4)
 BEFORE=$(snapshot) || { bad "snapshot before apply"; echo "$fails failed"; exit 1; }
+if ! zown_now; then
 [ "$(tables)" = 0 ] || bad "a clean database to start with"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(tables)" = 2 ] && ok "applies (two tables)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 AFTER=$(snapshot) || { bad "snapshot after apply"; echo "$fails failed"; exit 1; }
@@ -49,14 +52,17 @@ AFTER=$(snapshot) || { bad "snapshot after apply"; echo "$fails failed"; exit 1;
 "${P[@]}" -f "$F" > /dev/null 2>&1 && same "$AFTER" && ok "applies again after the rollback, to the same state" || bad "re-apply"
 [[ "$AFTER" =~ ^[0-9a-f]{32}$ ]] && [[ "$BEFORE" =~ ^[0-9a-f]{32}$ ]] \
   && ok "every fingerprint is a real md5, so the exact-restoration checks compare real state" || bad "snapshot: $BEFORE / $AFTER"
+fi
 # an add-on saved in another session while the rollback runs waits for it, and then blocks it: never dropped
 RBZ=$(q "insert into public.businesses (name, onboarding_status) values ('Test Rollback Race', 'business_info') returning id" | head -1)
-( "${P[@]}" -c "begin; insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values ('$RBZ', 'v11', 'extra_user', 1, 'chosen');
+if ! zown_now; then
+( "${P[@]}" -c "begin; insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values ('$RBZ', '$CV', 'extra_user', 1, 'chosen');
   select pg_sleep(3); commit;" > /dev/null 2>&1 ) & BG=$!
 q "select pg_sleep(1)" > /dev/null
 RACE=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_BLOCKED); wait $BG
 [ "$RACE" = 1 ] && [ "$(tables)" = 2 ] && [ "$(q "select count(*) from public.business_addons where business_id = '$RBZ'")" = 1 ] \
   && ok "an add-on committed while the rollback runs blocks it (table lock); the add-on is kept (DB-4)" || bad "rollback race: blocked=$RACE tables=$(tables)"
+fi
 q "delete from public.business_addons where business_id = '$RBZ'; delete from public.businesses where id = '$RBZ'" > /dev/null
 
 SD=$(q "select string_agg(p.proname || ':' || p.prosecdef || ':' || coalesce(array_to_string(p.proconfig, ','), '-'), ';' order by p.proname) from pg_proc p
@@ -132,7 +138,7 @@ for who in 4 3 2; do [ "$(as $who "select public.zella_admin_addons_quote('$BA')
   && ok "a business's own owner, and another business's owner, can't save add-ons through the admin calls" || bad "member save"
 [ "$(as 4 "select public.zella_business_addons_lines('$BA')")" = permission ] && [ "$(as 4 "select public.zella_addons_quote_build('$BA', '[]', 'saved')")" = permission ] \
   && ok "the internal helpers can't be called by a signed in user" || bad "helper callable"
-[ "$(as 3 "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values ('$BA', 'v11', 'extra_user', 1, 'chosen')")" = permission ] \
+[ "$(as 3 "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values ('$BA', '$CV', 'extra_user', 1, 'chosen')")" = permission ] \
   && ok "nobody writes add-on rows directly: only through the audited functions" || bad "direct insert"
 [ "$(as 6 "select public.zella_admin_addons_quote('c8000000-0000-0000-0000-0000000000ff')")" = NOT_FOUND ] && ok "an unknown business is NOT_FOUND" || bad "unknown business"
 [ "$(quote "$BN")" = PLAN_REQUIRED ] && [ "$(setup "$BN" addons-noplan-01 extra_user=1)" = PLAN_REQUIRED ] && ok "no saved plan: PLAN_REQUIRED (the Add ons step comes after the plan step)" || bad "no plan"
@@ -170,11 +176,18 @@ USR=""; for t in "$BA:3" "$BB:10"; do b=${t%%:*}; m=${t##*:}
   && [ "$(draft "$BA" follow_up_plus_pack=1 win_back_recall_pack=1 single_automation=1)" = AUTOMATION_LIMIT ] \
   && ok "AD1: Core's automation allowance is shared: 2 packs, or 1 pack and 2 singles, or 4 singles; a pack uses half (AUTOMATION_LIMIT past it)" || bad "core automations"
 [ "$(draft "$BB" single_automation=12 extra_industry_pack=3 | jq -r '.monthly_addons | length')" = 2 ] && ok "Nova has no automation cap" || bad "nova automations"
+if ! zown_now; then
 [ "$(draft "$BA" minutes_100=2 | jq -r '.one_off_packs[0].quantity')" = 2 ] && [ "$(draft "$BA" minutes_100=3)" = PACK_LIMIT ] && [ "$(draft "$BA" minutes_500=1 minutes_100=1)" = PACK_LIMIT ] \
   && [ "$(draft "$BB" minutes_1000=1 minutes_500=1 | jq -r '.one_off_packs | length')" = 2 ] && [ "$(draft "$BB" minutes_1000=1 minutes_500=1 minutes_100=1)" = PACK_LIMIT ] \
   && [ "$(draft "$BX" minutes_1000=3 | jq -r '.one_off_packs[0].quantity')" = 3 ] && [ "$(draft "$BX" minutes_1000=3 minutes_100=1)" = PACK_LIMIT ] \
   && [ "$(draft "$BA" texts_5000=3 | jq -r '.one_off_packs[0].quantity')" = 3 ] \
   && ok "minute packs a month: Core 2 packs and 500 minutes, Nova 1,500, Apex 3,000 (PACK_LIMIT); texts packs not capped" || bad "minute packs"
+else   # price list v12
+[ "$(draft "$BA" minutes_100=2 | jq -r '.one_off_packs[0].quantity')" = 2 ] && [ "$(draft "$BA" minutes_100=3)" = PACK_LIMIT ] && [ "$(draft "$BA" minutes_500=1 minutes_100=1)" = PACK_LIMIT ] \
+  && [ "$(draft "$BB" minutes_1000=1 minutes_500=1 minutes_100=1 | jq -r '.one_off_packs | length')" = 3 ] && [ "$(draft "$BX" minutes_1000=3 minutes_100=1 | jq -r '.one_off_packs | length')" = 2 ] \
+  && [ "$(draft "$BA" texts_5000=3 | jq -r '.one_off_packs[0].quantity')" = 3 ] \
+  && ok "minute packs a month: Core 2 packs and 500 minutes (PACK_LIMIT); Nova and Apex have no limit (D-277); texts packs not capped" || bad "minute packs"
+fi
 
 # ---- the quote math (integer cents; the discount is on the plan fee only)
 DQ=$(draft "$BA" extra_phone_number=2 extra_user=3 follow_up_plus_pack=1 minutes_100=1)
@@ -195,9 +208,9 @@ disc "$BA" 1000
 DQ=$(draft "$BA" extra_phone_number=2 extra_user=3 follow_up_plus_pack=1 minutes_100=1)
 [ "$(echo "$DQ" | jq -c '[.discount.percent_bp, .discount.status, .discount.applies_to, .plan_fee.discount_minor, .totals.monthly.before_discount_minor, .totals.monthly.discount_minor, .totals.monthly.after_discount_minor, .totals.first_month.discount_minor, .totals.first_month.after_discount_minor]')" = '[1000,"applies","plan_fee",2390,33300,2390,30910,2390,53810]' ] \
   && ok "10% applies at once and comes off the plan fee only (23.90), never the add-ons, packs or setup fee (O1 to O3)" || bad "10%: $(echo "$DQ" | jq -c '[.discount, .totals]')"
-disc "$BA" 1500
-[ "$(draft "$BA" extra_user=1 | jq -c '[.discount.status, .plan_fee.amount_minor, .totals.monthly.after_discount_minor]')" = '["waiting_for_approval",20315,21815]' ] \
-  && ok "above 10% shows as waiting for approval (O2); before and after are both given" || bad "15%"
+as 6 "select public.zella_admin_plan_discount_set('$BA', 1500, 'addons-draft-15')" > /dev/null
+[ "$(draft "$BA" extra_user=1 | jq -c '[.discount.percent_bp, .discount.status, .pending_discount.percent_bp, .pending_discount.status, .plan_fee.amount_minor]')" = '[1000,"applies",1500,"waiting_for_approval",21510]' ] \
+  && ok "above 10% shows as waiting for approval (O2) and isn't taken off: the 10% still is" || bad "15%: $(draft "$BA" extra_user=1 | jq -c '[.discount, .pending_discount, .plan_fee]')"
 disc "$BA" 3333
 [ "$(draft "$BA" extra_user=1 | jq -c '[.plan_fee.discount_minor, .plan_fee.amount_minor]')" = '[7966,15934]' ] && ok "one rounding rule: 33.33% of 239.00 is 79.66 (half up), in whole cents" || bad "rounding"
 disc "$BA" 0
@@ -396,9 +409,9 @@ setr "$BK" addons-auto-0005 single_automation=0 > /dev/null
   && ok "AD1: a pack that starts now while two singles run to the period end: refused" || bad "auto pack now: $(rows "$BK")"
 BK2=$(mk 'Test Automation Restore' active); plan "$BK2" core 23900 19900
 q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at, stop_at, quantity_after_stop, stop_reason) values
-   ('$BK2', 'v11', 'follow_up_plus_pack', 1, 'active', now(), null, null, null),
-   ('$BK2', 'v11', 'win_back_recall_pack', 1, 'active', now(), now() + interval '10 days', 0, 'removed'),
-   ('$BK2', 'v11', 'single_automation', 2, 'active', now(), now() + interval '10 days', 0, 'removed')" > /dev/null
+   ('$BK2', '$CV', 'follow_up_plus_pack', 1, 'active', now(), null, null, null),
+   ('$BK2', '$CV', 'win_back_recall_pack', 1, 'active', now(), now() + interval '10 days', 0, 'removed'),
+   ('$BK2', '$CV', 'single_automation', 2, 'active', now(), now() + interval '10 days', 0, 'removed')" > /dev/null
 [ "$(setr "$BK2" addons-auto-0007 win_back_recall_pack=1 single_automation=2)" = AUTOMATION_LIMIT ] && [ "$(rows "$BK2")" = "follow_up_plus_pack:1:active,single_automation:2:active:0,win_back_recall_pack:1:active:0" ] \
   && ok "AD1: restoring scheduled stops counts as an increase at the period end (1 pack + restored pack + 2 restored singles: refused)" || bad "auto restore: $(rows "$BK2")"
 [ "$(setr "$BK2" addons-auto-0008 win_back_recall_pack=1 | jq -r .result)" = saved ] && [ "$(setr "$BK2" addons-auto-0009 follow_up_plus_pack=0 | jq -r .result)" = saved ] \
@@ -448,7 +461,7 @@ plan "$BE" core 23900 19900
 # before a downgrade); a new or increased add-on is still checked
 BR=$(mk 'Test Reduce Setup'); plan "$BR" core 23900 19900
 q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values
-   ('$BR', 'v11', 'follow_up_plus_pack', 1, 'chosen'), ('$BR', 'v11', 'win_back_recall_pack', 1, 'chosen'), ('$BR', 'v11', 'single_automation', 4, 'chosen')" > /dev/null
+   ('$BR', '$CV', 'follow_up_plus_pack', 1, 'chosen'), ('$BR', '$CV', 'win_back_recall_pack', 1, 'chosen'), ('$BR', '$CV', 'single_automation', 4, 'chosen')" > /dev/null
 [ "$(setup "$BR" addons-reduce-01 follow_up_plus_pack=1 win_back_recall_pack=1 single_automation=2 | jq -r .result 2>/dev/null)" = saved ] \
   && [ "$(rows "$BR")" = "follow_up_plus_pack:1:chosen,single_automation:2:chosen,win_back_recall_pack:1:chosen" ] \
   && ok "setup: reducing 4 singles to 2 while still over Core's allowance is saved (a decrease is never refused)" || bad "setup reduce: $(rows "$BR")"
@@ -462,10 +475,6 @@ own() { as $1 "select coalesce(string_agg(distinct business_id::text, ','), '-')
 [ "$(as 3 "select count(*) from public.business_addon_requests")" = permission ] && ok "saved requests are server only" || bad "requests readable"
 [ "$(quote "$BB" | jq -c '.monthly_addons')" = '[]' ] && ok "another business's quote holds none of Salon's add-ons" || bad "cross quote"
 
-# ---- the quote's discount follows the approval rule once sql/zella_plan_discount_rule.sql is applied
-for f in zella_offers_owner_only zella_plan_discount_rule; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || bad "$f.sql (needed for the approval checks)"
-done
 BG2=$(mk 'Test Approved Discount'); plan "$BG2" core 23900 19900
 as 6 "select public.zella_admin_plan_discount_set('$BG2', 1500, 'addons-appr-0001')" > /dev/null
 [ "$(quote "$BG2" | jq -c '[.discount.percent_bp, .discount.status]')" = '[1500,"waiting_for_approval"]' ] && ok "15% waiting for an approver shows as waiting" || bad "pending: $(quote "$BG2" | jq -c .discount)"
@@ -500,9 +509,11 @@ as 6 "select public.zella_admin_plan_discount_set('$BWQ', 2000, 'addons-wait-000
 
 # ---- the rollback refuses while customer data exists, and changes nothing; drift is refused
 NOW=$(snapshot) || bad "snapshot before the blocked rollback"
+if ! zown_now; then
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_BLOCKED)" = 1 ] && same "$NOW" && ok "rollback refuses (ROLLBACK_BLOCKED) while businesses have add-ons; nothing changed" || bad "rollback with data"
 q "create or replace function public.zella_business_addons_lines(p_business_id uuid) returns jsonb language sql as \$\$ select '[]'::jsonb \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
+fi
 
 echo "$passes passed, $fails failed"; [ $fails -eq 0 ]

@@ -6,14 +6,14 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_pobe}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+DB=${ZT_DB:-zpobe_$$}
+. "$REPO/tests/lib/own_state.sh" zella_plans_offers_reads   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
+CV=$(q "select version from public.pricing_catalog_versions where is_current" | tail -1)   # the current price list: v11 when the file was applied, production's own today
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-for f in zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_offer_payment_confirm zella_plan_discount_rule zella_plan_catalog_lock; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
-done
 F="$REPO/sql/zella_plans_offers_reads.sql"; RB="$REPO/sql/rollback/zella_plans_offers_reads_rollback.sql"
 snap() { q "select md5(string_agg(x, '|' order by x)) from (
     select p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), '') as x
@@ -21,8 +21,11 @@ snap() { q "select md5(string_agg(x, '|' order by x)) from (
     union all select 'archive:' || migration || signature from public.zella_function_archive) s" || echo "snapshot-failed-$RANDOM$RANDOM"; }
 digest() { [[ "$1" =~ ^[0-9a-f]{32}$ ]]; }
 BEFORE=$(snap)
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+fi
 AFTER=$(snap)
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again with no change (DB-2)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback restores both page reads exactly and drops the new reads (DB-4)" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
@@ -37,6 +40,7 @@ for fn in 'zella_business_pricing_summary(uuid)' 'zella_plan_catalog_differences
     && ok "a changed $fn: the re-run and the rollback both refuse, and it is kept" || bad "drift $fn: apply=$DR_APPLY rollback=$DR_RB"
   q "do \$\$ begin execute replace(pg_get_functiondef('public.$fn'::regprocedure), E'-- changed after the migration\\n', ''); end \$\$" > /dev/null 2>&1
 done
+fi
 [ "$(snap)" = "$AFTER" ] && ok "(the drifted reads put back)" || bad "drift restore"
 
 U=c9300000-0000-0000-0000-00000000000
@@ -64,6 +68,15 @@ OF=$(q "insert into public.offers (name, status, discount_kind, percent_off_bp, 
 OD=$(q "insert into public.offers (name, status, discount_kind, percent_off_bp, channels) values ('Fake draft', 'draft', 'percent', 500, array['dashboard']) returning id" | head -1)
 as 4 "select public.zella_offer_claim('$BF', '$OF', null, 'read-claim-f1')" > /dev/null
 
+# today every discount waits for the owner's or partner's answer (approval_above_bp 0, sql/zella_plan_step_guard.sql):
+# approve <business> answers the ones waiting, as the owner
+approve() { local id; for id in $(q "select id from public.discount_approvals where business_id = '$1' and status = 'pending'"); do
+  [ "$(as 1 "select public.zella_admin_discount_decide('$id', 'approve', 'Fake approval') ->> 'status'")" = approved ] || bad "approving $id"; done; }
+waiting() { q "select count(*) from public.discount_approvals where business_id = '$1' and status = 'pending'"; }
+if zown_now; then
+  [ "$(waiting "$BD")/$(waiting "$BE")/$(waiting "$BF")" = 1/1/1 ] && ok "today both setup discounts and the offer claim wait for approval first" || bad "not waiting: $(waiting "$BD")/$(waiting "$BE")/$(waiting "$BF")"
+  approve "$BD"; approve "$BF"
+fi
 page() { as "$1" "select public.zella_admin_business_pricing_page('$2'::jsonb) $3"; }
 S='"search": "test read"'
 [ "$(page 5 "{$S}" "-> 'totals' = '{\"no_plan\": 1, \"offers\": 1, \"differs\": 2, \"discounted\": 2, \"with_plan\": 6, \"businesses\": 7, \"setup_discounts\": 1, \"pending_approval\": 1}'::jsonb")" = t ] \
@@ -73,7 +86,7 @@ S='"search": "test read"'
 [ "$(page 5 "{$S, \"show\": \"differs\"}" "-> 'rows' -> 0 -> 'differences'")" = '["no_catalog_version", "price", "overage"]' ] \
   && [ "$(page 5 "{$S, \"show\": \"differs\"}" "-> 'rows' -> 1 -> 'differences'")" = '["retired_tier"]' ] && ok "differs: a hand-typed Nova price and an old base plan, with reasons" || bad "differs rows"
 ROWD=$(page 5 "{\"search\": \"test read d\"}" "-> 'rows' -> 0")
-echo "$ROWD" | jq -e '.tier == "core" and .catalog_version == "v11" and .list_price.amount_minor == 23900 and .saved_price.amount_minor == 23900
+echo "$ROWD" | jq -e '.tier == "core" and .catalog_version == "'"$CV"'" and .list_price.amount_minor == 23900 and .saved_price.amount_minor == 23900
   and .setup_discount.percent_bp == 1000 and .setup_discount.entered_by.email == "billing@reads.test"
   and .discount_minor == 2390 and .amount_minor == 21510 and .applied == "setup" and .differs_from_price_list == false and .charged_by_stripe == false' > /dev/null 2>&1 && ok "a row: tier, catalog version, list price, discount, entered by, fee after the discount (21510), not charged" || bad "row D: $ROWD"
 [ "$(page 5 "{\"search\": \"test read e\"}" "#>> '{rows,0,pending_setup_discount,percent_bp}'")" = 1500 ] && [ "$(page 5 "{\"search\": \"test read e\"}" "#>> '{rows,0,amount_minor}'")" = 23900 ] \
@@ -90,13 +103,13 @@ echo "$ROWD" | jq -e '.tier == "core" and .catalog_version == "v11" and .list_pr
 
 # a price list minute rate that isn't whole cents is saved as no rate (the evaluator's rule), so that plan doesn't differ
 OVD=$("${P[@]}" -c "begin; alter table public.pricing_overage disable trigger zella_pricing_immutable;
-  update public.pricing_overage set unit_price_millicents = 40500 where catalog_version = 'v11' and plan_code = 'plan_core' and resource = 'minutes';
+  update public.pricing_overage set unit_price_millicents = 40500 where catalog_version = '$CV' and plan_code = 'plan_core' and resource = 'minutes';
   select array_to_string(public.zella_plan_catalog_differences(jsonb_populate_record(b, '{\"overage_cents_per_minute\": null}')), ',') || '|'
     from public.business_plans b where b.business_id = '$BA' order by b.version desc limit 1; rollback;" 2>&1 | grep '|')
 [ "$OVD" = "|" ] && ok "a 40.5 cent minute rate: a Core plan saved with no rate doesn't differ on overage" || bad "overage whole cents: '$OVD'"
 # the current price list has no minute rate: a Core plan saved at 40 cents differs on overage; one saved with none doesn't
 OVM=$("${P[@]}" -c "begin; alter table public.pricing_overage disable trigger zella_pricing_immutable;
-  delete from public.pricing_overage where catalog_version = 'v11' and plan_code = 'plan_core' and resource = 'minutes';
+  delete from public.pricing_overage where catalog_version = '$CV' and plan_code = 'plan_core' and resource = 'minutes';
   select array_to_string(public.zella_plan_catalog_differences(b), ',') || '|'
          || array_to_string(public.zella_plan_catalog_differences(jsonb_populate_record(b, '{\"overage_cents_per_minute\": null}')), ',')
     from public.business_plans b where b.business_id = '$BA' order by b.version desc limit 1; rollback;" 2>&1 | grep '|')

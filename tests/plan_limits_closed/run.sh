@@ -9,7 +9,9 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zella_plansbe}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+. "$REPO/tests/lib/own_state.sh" zella_plan_limits_closed   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 e() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
@@ -20,6 +22,7 @@ fp() { q "select md5(string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' or
 ORIG=$(fp)
 
 # apply, again, roll back (exactly what was there), again, apply again
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" != "$ORIG" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 NEW=$(fp)
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again (no change)" || bad "second apply"
@@ -27,6 +30,7 @@ NEW=$(fp)
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_plan_limits_closed'")" = 0 ] && ok "rollback clears its archive rows" || bad "archive left"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again after the rollback" || bad "re-apply"
+fi
 
 # businesses (fake): A plan of its own (2 seats, 1 number, Spanish only), NO subscription; B no plan, no subscription;
 # C plan of its own (5 seats, 2 numbers, English and Spanish), no subscription; D a shared plan subscription (2 languages)
@@ -98,6 +102,8 @@ SB=$(st "${U}7" "$BB")
 
 # ---- drift
 q "create or replace function public.zella_phone_capacity_trg() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
+if ! zown_now; then
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
+fi
 echo "$fails failed"; [ $fails -eq 0 ]

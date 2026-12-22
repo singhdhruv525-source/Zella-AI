@@ -8,14 +8,14 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_pobe}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+DB=${ZT_DB:-zpobe_$$}
+. "$REPO/tests/lib/own_state.sh" zella_plan_discount_rule   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
+CV=$(q "select version from public.pricing_catalog_versions where is_current" | tail -1)   # the current price list: v11 when the file was applied, production's own today
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-for f in zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
-done
 F="$REPO/sql/zella_plan_discount_rule.sql"; RB="$REPO/sql/rollback/zella_plan_discount_rule_rollback.sql"
 snap() { q "select md5(string_agg(x, '|' order by x)) from (
     select p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), '') as x
@@ -29,6 +29,7 @@ bgwait() { local i; for i in $(seq 1 100); do
   [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and wait_event = 'PgSleep'")" = 1 ] && return 0; sleep 0.1; done; return 1; }
 
 BEFORE=$(snap)
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 AFTER=$(snap)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again with no change (DB-2)" || bad "second apply"
@@ -59,6 +60,7 @@ bgwait zt_pdr_rb || bad "rollback race setup: the background save never started"
 RACE=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_WOULD_LOSE_DATA); wait $BG
 [ "$RACE" = 1 ] && [ "$(q "select count(*) from public.platform_admin_grants where user_id = 'c9100000-0000-0000-0000-000000000009'")" = 1 ] \
   && ok "a grant committed while the rollback runs blocks it (table lock); the grant is kept" || bad "rollback race: blocked=$RACE"
+fi
 q "delete from public.platform_admins where user_id = 'c9100000-0000-0000-0000-000000000009'" > /dev/null
 
 # people: 1 Zella Voice owner, 3 billing admin (view + manage), 4 owner of business A, 5 read only admin (billing.view),
@@ -82,9 +84,16 @@ set_disc() { as "$1" "select public.zella_admin_plan_discount_set('$2', $3, 'dis
 eff() { q "select public.zella_plan_effective_price('$1') #>> '{$2}'"; }
 appr() { q "select id from public.discount_approvals where business_id = '$1' and status = 'pending' order by requested_at desc limit 1"; }
 
+# today a discount of any size waits for the owner or partner first (approval_above_bp 0, sql/zella_plan_step_guard.sql): on production now
+# first_waits <business> <price now> says so and approves it, as the owner; before that file there is nothing waiting
+first_waits() { zown_now || return 0
+  [ -n "$(appr "$1")" ] && [ "$(eff "$1" amount_minor)" = "$2" ] && ok "production now: ${3:-10%} waits for approval too, the price stays $2" || bad "production now: ${3:-10%} didn't wait: $(eff "$1" amount_minor)"
+  [ "$(as 1 "select public.zella_admin_discount_decide('$(appr "$1")', 'approve', null) ->> 'status'")" = approved ] || bad "approving ${3:-10%}"; }
+
 # ---- rounding and the setup discount up to 10% applies at once (P3, O2)
-[ "$(set_disc 3 "$BA" 1000 a1)" = saved ] && [ "$(eff "$BA" amount_minor)" = 44910 ] && [ "$(eff "$BA" discount_minor)" = 4990 ] \
-  && ok "10% entered by a billing admin applies at once: 49900 -> 44910" || bad "10%: $(eff "$BA" amount_minor)"
+S1=$(set_disc 3 "$BA" 1000 a1); first_waits "$BA" 49900
+[ "$S1" = saved ] && [ "$(eff "$BA" amount_minor)" = 44910 ] && [ "$(eff "$BA" discount_minor)" = 4990 ] \
+  && ok "10% entered by a billing admin applies$(zown_now && echo " once approved" || echo " at once"): 49900 -> 44910" || bad "10%: $(eff "$BA" amount_minor)"
 [ "$(eff "$BA" applied)" = setup ] && [ "$(eff "$BA" applies_to)" = plan_fee ] && [ "$(eff "$BA" setup_fee,amount_minor)" = 34900 ] \
   && [ "$(eff "$BA" charged_by_stripe)" = false ] && ok "plan fee only: the setup fee is never discounted, and nothing reaches Stripe" || bad "breakdown"
 [ "$(q "select public.zella_plan_fee_after_discount(49900, 3333)")" = 33268 ] && ok "one rounding rule: 33.33% of 49900 leaves 33268 (half up, whole cents)" || bad "rounding"
@@ -135,8 +144,8 @@ BAR=$(mk 'Test Disc Revoked'); plan "$BAR"; set_disc 3 "$BAR" 1500 ar1 > /dev/nu
   && [ "$(q "select count(*) from public.audit_logs where action = 'admins.approver_revoked' and entity_id = '${U}7'")" = 1 ] && ok "R1: once revoked (audited), the admin can't approve" || bad "revoke"
 [ "$(APS | tr ',' '\n' | grep "^${U}7=")" = "${U}7=false:-" ] && ok "R1: after the revoke the status says not an approver" || bad "status after revoke: $(APS)"
 # a newer entry withdraws a waiting one
-set_disc 3 "$BE" 3000 e1 > /dev/null; set_disc 3 "$BE" 500 e2 > /dev/null
-[ "$(q "select string_agg(status, ',') from public.discount_approvals where business_id = '$BE'")" = withdrawn ] && [ "$(eff "$BE" amount_minor)" = 47405 ] \
+set_disc 3 "$BE" 3000 e1 > /dev/null; set_disc 3 "$BE" 500 e2 > /dev/null; first_waits "$BE" 49900 5%
+[ "$(q "select string_agg(status, ',' order by requested_at) from public.discount_approvals where business_id = '$BE'")" = "withdrawn$(zown_now && echo ,approved)" ] && [ "$(eff "$BE" amount_minor)" = 47405 ] \
   && ok "a newer setup discount withdraws the one waiting, and applies (5%)" || bad "withdraw: $(eff "$BE" amount_minor)"
 
 # a decision waits for the business lock a save holds before it locks the request, so a save that withdraws the request
@@ -181,8 +190,9 @@ q "update public.offers set duration_months = 3 where id = '$O20'" > /dev/null
 claim() { as 4 "select public.zella_offer_claim('$1', '$2', null, 'claim-key-$3') ->> '${4:-reason}'"; }
 [ "$(claim "$BA" "$O5" a1)" = has_setup_discount ] && ok "O1: a business with a setup discount can't claim an offer" || bad "claim with setup: $(claim "$BA" "$O5" a1b)"
 [ "$(as 1 "select public.zella_offer_apply_admin('$O5', '$BC', 'Fake note', 'apply-key-c1') ->> 'reason'")" = has_setup_discount ] && ok "O1: nor can the owner apply one to it" || bad "apply with setup"
-[ "$(claim "$BD" "$O5" d1 ok)" = true ] && [ "$(eff "$BD" amount_minor)" = 47405 ] && [ "$(eff "$BD" applied)" = offer ] \
-  && ok "an offer of 5% applies at once to a business without a setup discount: 49900 -> 47405" || bad "offer 5%: $(eff "$BD" amount_minor)"
+C1=$(claim "$BD" "$O5" d1 ok); first_waits "$BD" 49900 "a 5% offer"
+[ "$C1" = true ] && [ "$(eff "$BD" amount_minor)" = 47405 ] && [ "$(eff "$BD" applied)" = offer ] \
+  && ok "an offer of 5% applies$(zown_now && echo " once approved" || echo " at once") to a business without a setup discount: 49900 -> 47405" || bad "offer 5%: $(eff "$BD" amount_minor)"
 [ "$(as 3 "select public.zella_admin_plan_discount_set('$BD', 1000, 'disc-key-d1')")" = OFFER_HELD ] && ok "O1: a setup discount is refused while the business holds an offer (OFFER_HELD)" || bad "offer held"
 q "update public.offer_redemptions set status = 'confirmed', confirmed_at = now() where business_id = '$BD'" > /dev/null
 [ "$(as 3 "select public.zella_admin_plan_discount_set('$BD', 1000, 'disc-key-d2')")" = ONE_PER_YEAR ] && ok "O1: and after a used offer this year (ONE_PER_YEAR)" || bad "one per year"
@@ -211,7 +221,8 @@ as 1 "select public.zella_admin_discount_decide('$AP4', 'decline', 'Fake note')"
   && ok "the owner changes a rule, audited before and after" || bad "policy save"
 [ "$(claim "$BA" "$O5" a3)" = one_per_year ] && ok "with both allowed, the setup discount still counts toward one a year" || bad "setup counts"
 as 1 "select public.zella_admin_discount_policy_save('{\"setup_counts_one_per_year\": false}')" > /dev/null
-[ "$(claim "$BA" "$O5" a4 ok)" = true ] && [ "$(eff "$BA" amount_minor)" = 44910 ] && [ "$(eff "$BA" steps,1,reason)" = setup_discount_wins ] \
+C4=$(claim "$BA" "$O5" a4 ok); first_waits "$BA" 44910 "a 5% offer beside a setup discount"
+[ "$C4" = true ] && [ "$(eff "$BA" amount_minor)" = 44910 ] && [ "$(eff "$BA" steps,1,reason)" = setup_discount_wins ] \
   && ok "with both held, the setup discount wins: the offer is listed, not applied" || bad "setup wins: $(eff "$BA" amount_minor)"
 as 1 "select public.zella_admin_discount_policy_save('{\"offer_with_setup_discount\": false, \"setup_counts_one_per_year\": true}')" > /dev/null
 [ "$(as 1 "select public.zella_admin_discount_policy_save('{\"setup_counts_one_per_year\": true}') ->> 'result'")" = unchanged ] && ok "saving the same rules changes nothing" || bad "unchanged"
@@ -305,8 +316,10 @@ BW=$(mk 'Test Disc Waiting'); plan "$BW"; set_disc 3 "$BW" 1500 w1 > /dev/null
 [ "$(q "select count(*) from public.audit_logs where action = 'billing.discount_policy_saved' and new_data ? 'yearly_offer_rule'")" -ge 1 ] && ok "every rule change is audited with all values" || bad "policy audit"
 
 # ---- the rollback never loses an approval record
+if ! zown_now; then
 out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && [ "$(q "select count(*) from public.discount_approvals")" -ge 1 ] \
   && ok "the rollback refuses while approval records exist, and changes nothing" || bad "rollback with data: $out"
+fi
 
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

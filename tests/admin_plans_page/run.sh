@@ -9,7 +9,9 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zella_plansbe}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+. "$REPO/tests/lib/own_state.sh" zella_admin_plans_page   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -18,12 +20,16 @@ fns() { q "select count(*) from pg_proc where proname in ('zella_admin_plans_pag
 state() { fns; }
 
 # apply, again, roll back, again, apply again
+if ! zown_now; then
 [ "$(state)" = 0 ] || bad "a clean database to start with: $(state)"
+fi
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 2 ] && ok "applies (two functions)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 2 ] && ok "applies again" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0 ] && ok "rollback removes all of it" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 2 ] && ok "applies again after the rollback" || bad "re-apply"
+fi
 SD=$(q "select string_agg(p.proname || ':' || p.prosecdef || ':' || coalesce(array_to_string(p.proconfig, ','), '-'), ';' order by p.proname) from pg_proc p where proname in ('zella_admin_plans_page','zella_admin_offers_page')")
 [ "$SD" = "zella_admin_offers_page:true:search_path=public;zella_admin_plans_page:true:search_path=public" ] && ok "both are security definer with a pinned search_path (SEC-5)" || bad "definer/search_path: $SD"
 
@@ -173,7 +179,9 @@ q "insert into public.businesses (name, onboarding_status) select 'Many ' || lpa
 
 # ---- drift
 q "create or replace function public.zella_admin_plans_page(p jsonb default '{}'::jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
+if ! zown_now; then
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(state)" = 2 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT) and changes nothing" || bad "rollback drift: $(state)"
 q "drop function public.zella_admin_plans_page(jsonb)" > /dev/null; "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 2 ] && ok "applies again once the real one is back" || bad "re-apply after drift"
+fi
 echo "$fails failed"; [ $fails -eq 0 ]
