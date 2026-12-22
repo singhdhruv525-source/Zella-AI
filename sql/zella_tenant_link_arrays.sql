@@ -12,8 +12,7 @@
 --      An unchanged link is not checked again.
 --   3. The second key (business_id, column), named <table>_<column>_fkey_same_biz as the others, for nine links made since.
 --      It is NO ACTION: the existing key keeps deciding deletes.
--- LEFT FOR LATER, no mixed row possible through them: dropping the 141 older single keys (the contract step, DB-6). Links with
---   no key and no guard that only the server writes are listed in docs/archive/TENANT_ISOLATION_AUDIT.md, F-10.
+-- THE REST: sql/zella_tenant_server_links.sql, next, gives a key to every other link that can have one, these six included.
 -- VERSION GUARD (DB-3): every trigger, key and function is production's or this file's. REVIEW_NEEDED, nothing changed, when a
 --   row already links two businesses (DB-5). Read committed, zella_schema_change lock, safe to run twice (DB-2).
 -- NEEDS, applied first: sql/zella_tenant_writer_links.sql (the guard's link kinds).
