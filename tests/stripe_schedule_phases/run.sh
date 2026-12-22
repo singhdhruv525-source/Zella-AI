@@ -233,6 +233,20 @@ eq "$(zf_apply evt_r1big invoice.paid "$(inv in_r1big R1 subscription_update $((
 eq "$(zf_apply evt_r1ok invoice.paid "$(inv in_r1ok R1 subscription_update $((CORE + 3500)) "$(iline price_AR1 2000),$(iline price_XR1 1500),$(iline price_RC1 "$CORE")" 0)" | tail -1)" applied "the renewal invoice with its add-on and the extra still kept: accepted (one was released, so it is less than was paid)"
 eq "$(q "select count(*) from public.renewal_change_invoices where checkout_id = '$k' and period_id is not null")|$(count "$g" schedule_done)" "1|1" "the paid period is opened with its allowances, and the finished schedule is released"
 
+# the same add-on in both lists: billed by Stripe since sign-up, and recorded in our own add-ons (a person may add it so the
+# service works). It is one purchase: never charged again, and never stopped because the page didn't send it. Our own extra
+# number beside the two bought through Stripe is a third number: charged, once
+gb=$(rbiz "Renew Both" R9)
+q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status, starts_at) select '$gb', version, c, 1, 'active', now() - interval '20 days' from public.pricing_catalog_versions, unnest(array['$ADDON', 'extra_phone_number']) c where is_current" > /dev/null || bad "fixture both lists"
+NUM=$(q "select coalesce(ap.price_cents, ad.price_cents) from public.pricing_addons ad join public.pricing_addon_plans ap on ap.catalog_version = ad.catalog_version and ap.addon_code = ad.addon_code and ap.plan_code = 'plan_nova' join public.pricing_catalog_versions v on v.version = ad.catalog_version and v.is_current where ad.addon_code = 'extra_phone_number'")
+PB=$(page "$gb")
+eq "$(jq -c '[[.running_addons[].code], [.other_items[] | [.code, .source]]]' <<< "$PB")" "[[\"extra_phone_number\"],[[\"$ADDON\",\"signup\"],[\"extra_phone_number\",\"extra\"]]]" "both lists: the sign-up add-on is only what Stripe bills; our own extra number still runs"
+eq "$(as_user_e "$(owner_of "$gb")" aal2 "select public.zella_owner_renewal_checkout_start('$gb', 'nova', 'monthly', '[{\"code\":\"$ADDON\"},{\"code\":\"extra_phone_number\"}]'::jsonb, 'key-ssp-both-1', '$(hash $((NOVA + OTHER + NUM + 2000)))')")" ADDON_ACTIVE "both lists: the server can't be made to charge the sign-up add-on a second time"
+kb=$(as_user "$(owner_of "$gb")" aal2 "select public.zella_owner_renewal_checkout_start('$gb', 'nova', 'monthly', '[{\"code\":\"extra_phone_number\"}]'::jsonb, 'key-ssp-both-2', '$(hash $((NOVA + OTHER + NUM)))') ->> 'checkout_id'" 2>&1 | tail -1)
+eq "$(rc "$kb" "amount_minor || '|' || other_minor || '|' || addon_stops::text")" "$((NOVA + OTHER + NUM))|$OTHER|[]" "both lists: plan, what Stripe bills once, and our own number; the sign-up add-on isn't marked to stop"
+rpay "$gb" R9 "$kb" $((NOVA + OTHER + NUM)) > /dev/null
+eq "$(q "select string_agg(addon_code || ':' || status || ':' || (stop_at is null), ',' order by addon_code) from public.business_addons where business_id = '$gb'")|$(q "select body ->> 'amount' from public.billing_outbox where business_id = '$gb' and kind = 'renewal_credit'")" "$(q "select string_agg(c || ':active:true', ',' order by c) from unnest(array['$ADDON', 'extra_phone_number']) c")|-$((NOVA + OTHER))" "both lists, paid: both records run on, and the credit is what Stripe will bill"
+
 # a renewal on the same plan: nothing moves at Stripe, the credit still covers everything
 gs=$(rbiz "Renew Same" R2); ks=$(rstart "$gs" nova monthly key-ssp-00002 $((NOVA + OTHER))); rpay "$gs" R2 "$ks" $((NOVA + OTHER)) > /dev/null
 eq "$(q "select body ->> 'amount' from public.billing_outbox where business_id = '$gs' and kind = 'renewal_credit'")|$(rc "$ks" change_status)" "-$((NOVA + OTHER))|none" "renewing the same plan: the credit covers the add-on and extras too"

@@ -115,14 +115,17 @@ export function readCheckout(raw) {
     .map((o) => ({ code: o.code, activeUntil: o.active_until ?? null }));
   // D-331 (owner, 21 Dec 2026): the add-ons that keep running, and what each plan does with them: renewing at a price
   // (charged in the renewal, switched on by default), included, or ending
-  const running = (Array.isArray(raw.running_addons) ? raw.running_addons : []).filter((a) => a && typeof a.code === "string" && /^[a-z0-9_]{3,60}$/.test(a.code))
+  // one Stripe bills since sign-up (other_items) is the same purchase: never a second row, charge or stop. An extra bought
+  // one by one (source "extra") is another unit than our own record, so both stay
+  const sold = new Set((Array.isArray(raw.other_items) ? raw.other_items : []).filter((i) => i && i.source !== "extra").map((i) => i.code));
+  const running = (Array.isArray(raw.running_addons) ? raw.running_addons : []).filter((a) => a && typeof a.code === "string" && /^[a-z0-9_]{3,60}$/.test(a.code) && !sold.has(a.code))
     .map((a) => ({ code: a.code, name: plainName(a.name), stopsAt: a.stops_at ?? null, plans: Object.fromEntries(Object.entries(a.plans && typeof a.plans === "object" ? a.plans : {})
       .map(([tier, v]) => [tier, { status: ["renewing", "included", "ending"].includes(v?.status) ? v.status : "ending",
         monthly: isCents(v?.monthly_minor) ? v.monthly_minor : null, quantity: Number.isInteger(v?.quantity) && v.quantity > 0 ? v.quantity : 1 }])) }));
   // the add-ons and extras billed with the plan (sql/zella_stripe_schedule_phases.sql): already in each choice's total,
   // so they are only listed, never added again
   const otherItems = (Array.isArray(raw.other_items) ? raw.other_items : []).filter((i) => i && typeof i.code === "string" && isCents(i.amount_minor))
-    .map((i) => { const n = Number.isInteger(i.quantity) && i.quantity > 1 ? i.quantity : 1, name = plainName(i.name) || "Add on"; return { code: i.code, name: n > 1 ? `${name} (${n})` : name, minor: i.amount_minor, plainName: name, quantity: n, icon: ADDON_WORDS[i.code]?.icon ?? "add_circle" }; });
+    .map((i) => { const n = Number.isInteger(i.quantity) && i.quantity > 1 ? i.quantity : 1, name = plainName(i.name) || "Add on"; return { code: i.code, name: n > 1 ? `${name} (${n})` : name, minor: i.amount_minor, quantity: n, icon: ADDON_WORDS[i.code]?.icon ?? "add_circle" }; });
   return { ...base, kind: raw.kind === "resume" ? "resume" : "renew", since: raw.since ?? null, custom, owned, running, otherItems,
     plans: custom ? plans.filter((p) => p.tier === "custom") : plans.filter((p) => p.tier !== "custom"), addons, current };
 }

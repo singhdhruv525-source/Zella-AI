@@ -53,7 +53,7 @@ const PACKS = [
 const OPEN = { open: true, kind: "renew_early", renews_at: RENEWAL, period_start: RENEWAL, current: { tier: "nova", interval: "monthly" },
   plans: PLANS, addons: ADDONS, owned_addons: [], unused_credit: CREDIT, addons_for_sale: true, payments_live: true };
 
-const OTHERS = [{ code: "ai_texting", name: "Two way AI texting", quantity: 1, amount_minor: 2000 }, { code: "extra_phone_number", name: "Extra phone number", quantity: 2, amount_minor: 3000 }];
+const OTHERS = [{ code: "ai_texting", source: "signup", name: "Two way AI texting", quantity: 1, amount_minor: 2000 }, { code: "extra_phone_number", source: "extra", name: "Extra phone number", quantity: 2, amount_minor: 3000 }];
 function withOthers() {
   const more = 5000, back = 667;   // $50 a month, and its 4 unused days
   const only = (p) => { const m = p.choices.monthly, credit = m.unused_credit_minor ? m.unused_credit_minor + back : 0;
@@ -126,7 +126,7 @@ export function createRenewFake(scenario = "renew", { outcome = "paid", quote = 
       const ch = p?.choices?.[interval];
       if (!ch || !ch.unused_credit_minor) return null;
       const credit = ch.unused_credit_minor - 47;
-      return { status: "quoted", tier, interval, plan_minor: p.monthly_minor, total_minor: ch.total_minor + 47, unused_credit_minor: credit,
+      return { status: "quoted", tier, interval, plan_minor: interval === "yearly" ? p.yearly_minor : p.monthly_minor, total_minor: ch.total_minor + 47, unused_credit_minor: credit,
         quoted_at: TODAY, valid_until: new Date(Date.now() + 10 * 60 * 1000).toISOString() };
     },
     renewalStatus: async () => {

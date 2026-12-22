@@ -33,8 +33,8 @@ declare s text; v_live text; a record; v_busy boolean; m constant text := 'zella
     "public.zella_extra_line_begin(uuid)": ["3fbf1b0438b2f4b34453d211c676b8b8", "671dd9551536b2cfa60a37e1776df723"],
     "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": ["9bd772d2e29d395e956b450bbfdfacd0", "247413b9ef1d34d9a8b261e0f2ec0644"],
     "public.zella_plan_change_begin(uuid,text,text,text,uuid)": ["21a11af44806c6f33327e7ed3cf9293a", "8af93a8b3195e5c4e5a018bd1e39d294"],
-    "public.zella_owner_renewal_checkout(uuid)": ["7962d19e8a88d9dc568043b984cec771", "ef857884b9ee45c0347e54363d50ab29"],
-    "public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text)": ["b04f0fa1a4f03ef51e8fd1ecbfc233f7", "5cc099053c04f59e7883064f5e0c4d30"],
+    "public.zella_owner_renewal_checkout(uuid)": ["7962d19e8a88d9dc568043b984cec771", "2fa09eb04e064ce603d39322674ef47b"],
+    "public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text)": ["b04f0fa1a4f03ef51e8fd1ecbfc233f7", "ec3be66657f9d7381fd353409ef283f9"],
     "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": ["144c8f1a5e86d8ad2c50575ca62a527d", "6fc892e4238e92710977b16e5684b42e"],
     "public.zella_renewal_upgrade_need(uuid,text,text)": ["4e6cdade2481cf408449f443a9ff53ac", "7e159244f6343c805bc516cf88022468"],
     "public.zella_renewal_quote_record(uuid,text,text,bigint,boolean)": ["6c3bdaf2d5d8f7242c99e59cf3676cac", "28293a45ab0ea5e175a90bf3e04ca2ae"],
@@ -43,7 +43,7 @@ declare s text; v_live text; a record; v_busy boolean; m constant text := 'zella
     "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["1adcdd5ce49c09f26854121a5561c71f", "e85fc90ac99b0466468f90908edf0015"]
   }';
   owned constant jsonb := '{
-    "public.zella_renewal_stripe_items(uuid)": "1ea765eee75314640bbabd46796fdc72",
+    "public.zella_renewal_stripe_items(uuid)": "c795c205e006fb53c7e627d8b9493e45",
     "public.zella_renewal_other_minor(uuid)": "c1f1f148edc71328faab301a473082c1",
     "public.zella_renewal_schedule_waiting(uuid)": "1ddad5ebcda133ac33a5eb83eb1cb1fc",
     "public.zella_stripe_refused(billing_outbox)": "c6b1be0804b00e2c2828a12ae553e11f",

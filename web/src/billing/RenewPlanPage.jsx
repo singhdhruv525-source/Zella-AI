@@ -635,34 +635,32 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
                 <h2 id="renew-addons" className="tw:text-lg tw:font-semibold">Add-ons</h2>
                 <p className="tw:text-sm tw:text-muted-foreground">Extras on top of {summary.plan.name}, charged with each renewal.{paidAddons.length > 0 && " Use the switches to choose what renews."}</p>
               </div>
-              <Card className="tw:gap-0 tw:overflow-hidden tw:py-0">
-                {c.otherItems.map((a, i) => (
+              <Card className="tw:gap-0 tw:divide-y tw:divide-border tw:overflow-hidden tw:py-0">
+                {c.otherItems.map((a) => (
                   <div key={`billed:${a.code}`}>
-                    {i > 0 && <Separator />}
                     <BilledRow item={a} interval={interval} />
                   </div>
                 ))}
-                {paidAddons.map((a, i) => (
+                {paidAddons.map((a) => (
                   <div key={a.code}>
-                    {(i > 0 || c.otherItems.length > 0) && <Separator />}
                     <AddonRow addon={a} interval={interval} on={choice.addons.includes(a.code)}
                       onToggle={(v) => setChoice((x) => ({ ...x, addons: v ? [...new Set([...x.addons, a.code])] : x.addons.filter((code) => code !== a.code) }))} />
                   </div>
                 ))}
                 {included.length > 0 && (
-                  <div className={`tw:flex tw:items-start tw:gap-2 ${paidAddons.length ? "tw:border-t" : ""} tw:bg-[var(--zella-subtle)] tw:px-4 tw:py-3 tw:text-sm tw:text-muted-foreground`}>
+                  <div className="tw:flex tw:items-start tw:gap-2 tw:bg-[var(--zella-subtle)] tw:px-4 tw:py-3 tw:text-sm tw:text-muted-foreground">
                     <Icon name="check_circle" size="sm" className="tw:mt-0.5 tw:shrink-0" />
                     <span>Included in {summary.plan.name}: {included.map((a) => a.name).join(", ")}</span>
                   </div>
                 )}
                 {summary.nowIncluded.length > 0 && (
-                  <div className={`tw:flex tw:items-start tw:gap-2 tw:border-t tw:bg-[var(--zella-success-bg)] tw:px-4 tw:py-3 tw:text-sm tw:text-[var(--zella-success)]`}>
+                  <div className="tw:flex tw:items-start tw:gap-2 tw:bg-[var(--zella-success-bg)] tw:px-4 tw:py-3 tw:text-sm tw:text-[var(--zella-success)]">
                     <Icon name="check_circle" size="sm" className="tw:mt-0.5 tw:shrink-0" />
                     <span>Now included in {summary.plan.name}: {summary.nowIncluded.map((a) => a.name).join(", ")}. You aren&apos;t charged for {summary.nowIncluded.length === 1 ? "it" : "them"} separately.</span>
                   </div>
                 )}
                 {summary.ending.map((a) => (
-                  <div key={a.code} className="tw:flex tw:items-start tw:gap-2 tw:border-t tw:px-4 tw:py-3 tw:text-sm tw:text-muted-foreground">
+                  <div key={a.code} className="tw:flex tw:items-start tw:gap-2 tw:px-4 tw:py-3 tw:text-sm tw:text-muted-foreground">
                     <Icon name="info" size="sm" className="tw:mt-0.5 tw:shrink-0" />
                     <span>{a.name} isn&apos;t part of {summary.plan.name}, so it stops on {day(a.stopsAt)}.</span>
                   </div>

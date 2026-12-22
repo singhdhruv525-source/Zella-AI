@@ -598,13 +598,17 @@ subscription too. So:
 - **One builder** (`zella_schedule_phases`, ARC-7) for a downgrade, a renewal and an extra released while either waits. The
   current phase is the one Stripe answered when the schedule was made (`stripe_phase`): every item with its quantity,
   discounts and tax rates, the dates, and the phase's own settings. The next phase is the same with only the plan's Price
-  swapped, found by its Price; `duration` of one period; `proration_behavior: none` on the update and both phases. A
+  swapped, found by its Price. **The one thing not taken from Stripe is how many extras there are:** in both phases an extra
+  location or number has the quantity still sold (its active `billing_extra_lines`), and one with none left is dropped, so
+  an extra just released can't come back. `duration` of one period; `proration_behavior: none` on the update and both phases. A
   renewal's next phase has `billing_cycle_anchor: phase_start`; a downgrade keeps the billing day.
 - **Refused, nothing sent** when the plan's Price is missing, there twice or has another quantity, an item is not one we
   know, one we sold is missing, a setting can't be carried over, or the interval changes while anything is billed beside
   the plan.
-- **A refusal, ours or Stripe's, at either step:** the schedule already made is released, the change is `failed` (a new one
-  can start), one urgent alert, and the owner is told the plan didn't change and nothing was charged. A **renewal is already
+- **A refusal, ours or Stripe's, at either step:** the schedule already made is released and one urgent alert is raised. A
+  change still `preparing` is `failed` at once: a new one can start, and the owner is told the plan didn't change and
+  nothing was charged. One already `scheduled` (Stripe refused taking a released extra out) stays `scheduled` until Stripe
+  confirms the release; only then is it `failed`, today's plan put back in our records, and the owner told. A **renewal is already
   paid**: it is never reset, `change_status = failed`, and the owner is told it is paid and being fixed. **An unknown
   outcome** (no answer, a 5xx, a reused key) is held for a person and never treated as failed.
 - **When the next phase has started** the schedule is released (`schedule_done`): while one is attached Stripe refuses
@@ -613,7 +617,10 @@ subscription too. So:
   while a paid renewal's schedule waits, and a renewal checkout (`PLAN_CHANGE_OPEN`) while a plan change is under way.
 - **What Stripe bills beside the plan** (`zella_renewal_stripe_items`: the paid sign-up's add-ons, the active extra
   locations and numbers) is in the renewal checkout's list, total, credit, quote and checks (`other_items`, `other_minor`).
-  Another interval is then refused (`EXTRAS_KEEP_INTERVAL`).
+  Another interval is then refused (`EXTRAS_KEEP_INTERVAL`). Each has its `source`. `signup`: one purchase, so a record of
+  ours (`business_addons`) with the same code is the same add-on: never listed as running, charged or stopped here
+  (`ADDON_ACTIVE` if asked for). `extra`: bought one by one, so a running record of ours beside it is another unit and is
+  charged for itself; a new one isn't sold here.
 
 **To check in Stripe's test mode before go-live:**
 1. A `send_invoice` renewal invoice is created at the renewal moment, is settled in full from the customer balance

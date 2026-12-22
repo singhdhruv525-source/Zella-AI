@@ -58,8 +58,8 @@ declare s text; d text; a_txt text; a_md5 text; v_have boolean; m constant text 
     "public.zella_extra_line_begin(uuid)": ["3fbf1b0438b2f4b34453d211c676b8b8", "671dd9551536b2cfa60a37e1776df723"],
     "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": ["9bd772d2e29d395e956b450bbfdfacd0", "247413b9ef1d34d9a8b261e0f2ec0644"],
     "public.zella_plan_change_begin(uuid,text,text,text,uuid)": ["21a11af44806c6f33327e7ed3cf9293a", "8af93a8b3195e5c4e5a018bd1e39d294"],
-    "public.zella_owner_renewal_checkout(uuid)": ["7962d19e8a88d9dc568043b984cec771", "ef857884b9ee45c0347e54363d50ab29"],
-    "public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text)": ["b04f0fa1a4f03ef51e8fd1ecbfc233f7", "5cc099053c04f59e7883064f5e0c4d30"],
+    "public.zella_owner_renewal_checkout(uuid)": ["7962d19e8a88d9dc568043b984cec771", "2fa09eb04e064ce603d39322674ef47b"],
+    "public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text)": ["b04f0fa1a4f03ef51e8fd1ecbfc233f7", "ec3be66657f9d7381fd353409ef283f9"],
     "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": ["144c8f1a5e86d8ad2c50575ca62a527d", "6fc892e4238e92710977b16e5684b42e"],
     "public.zella_renewal_upgrade_need(uuid,text,text)": ["4e6cdade2481cf408449f443a9ff53ac", "7e159244f6343c805bc516cf88022468"],
     "public.zella_renewal_quote_record(uuid,text,text,bigint,boolean)": ["6c3bdaf2d5d8f7242c99e59cf3676cac", "28293a45ab0ea5e175a90bf3e04ca2ae"],
@@ -68,7 +68,7 @@ declare s text; d text; a_txt text; a_md5 text; v_have boolean; m constant text 
     "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["1adcdd5ce49c09f26854121a5561c71f", "e85fc90ac99b0466468f90908edf0015"]
   }';
   owned constant jsonb := '{
-    "public.zella_renewal_stripe_items(uuid)": "1ea765eee75314640bbabd46796fdc72",
+    "public.zella_renewal_stripe_items(uuid)": "c795c205e006fb53c7e627d8b9493e45",
     "public.zella_renewal_other_minor(uuid)": "c1f1f148edc71328faab301a473082c1",
     "public.zella_renewal_schedule_waiting(uuid)": "1ddad5ebcda133ac33a5eb83eb1cb1fc",
     "public.zella_stripe_refused(billing_outbox)": "c6b1be0804b00e2c2828a12ae553e11f",
@@ -133,19 +133,21 @@ end $$;
 
 -- What Stripe bills on this business's subscription beside the plan, each at its Price's own amount (cents): the monthly
 -- add-ons of the paid sign-up checkout, and the active extra locations and numbers. business_addons are not here: they are
--- ours and never on a Stripe subscription. Server only.
+-- ours and never on a Stripe subscription. source: 'signup' is the one purchase Stripe bills, so a record of ours with the
+-- same code is the same add-on, never charged again; 'extra' is a location or number bought one by one, so a record of ours
+-- beside it is another one. Server only.
 create or replace function public.zella_renewal_stripe_items(p_business_id uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(jsonb_build_object('price', t.price, 'code', t.code, 'name', t.name, 'quantity', t.q, 'amount_minor', t.unit * t.q) order by t.ord, t.price), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object('price', t.price, 'code', t.code, 'source', t.source, 'name', t.name, 'quantity', t.q, 'amount_minor', t.unit * t.q) order by t.ord, t.price), '[]'::jsonb)
     from (
-      select 0 as ord, k.stripe_id as price, a.addon_code as code, coalesce(ad.name, a.addon_code) as name, a.quantity::bigint as q, k.expected_amount_minor as unit
+      select 0 as ord, 'signup' as source, k.stripe_id as price, a.addon_code as code, coalesce(ad.name, a.addon_code) as name, a.quantity::bigint as q, k.expected_amount_minor as unit
         from public.billing_checkout_plan_addons a
         join public.billing_stripe_links k on k.kind = 'price' and k.local_kind = 'plan_addon_price' and k.local_id = a.id and k.business_id = a.business_id
         left join public.pricing_addons ad on ad.catalog_version = a.catalog_version and ad.addon_code = a.addon_code
        where a.business_id = p_business_id
          and a.checkout_id = (select c.id from public.billing_checkouts c where c.business_id = p_business_id and c.status = 'paid' order by c.created_at desc limit 1)
       union all
-      select 1, x.stripe_price, x.kind, case x.kind when 'extra_location' then 'Extra location' else 'Extra phone number' end, count(*), max(k.expected_amount_minor)
+      select 1, 'extra', x.stripe_price, x.kind, case x.kind when 'extra_location' then 'Extra location' else 'Extra phone number' end, count(*), max(k.expected_amount_minor)
         from public.billing_extra_lines x
         join public.billing_stripe_links k on k.stripe_id = x.stripe_price and k.kind = 'price' and k.business_id = x.business_id
        where x.business_id = p_business_id and x.status = 'active'
@@ -651,6 +653,9 @@ $b$,
   $a$filter (where a.addon_code is not null)$a$, $b$filter (where a.addon_code is not null and not v_items @> jsonb_build_array(jsonb_build_object('code', a.addon_code)))$b$,
   $a$(select coalesce(jsonb_object_agg(i.iv, public.zella_renewal_choice(w, cur, u, p ->> 'tier', i.iv, (p ->> (i.iv || '_minor'))::bigint)), '{}'::jsonb)$a$,
   $b$(select coalesce(jsonb_strip_nulls(jsonb_object_agg(i.iv, public.zella_renewal_choice_with(w, cur, u, p ->> 'tier', i.iv, (p ->> (i.iv || '_minor'))::bigint, v_other))), '{}'::jsonb)$b$,
+  $a$      join public.pricing_addons ad on ad.catalog_version = ba.catalog_version and ad.addon_code = ba.addon_code;$a$,
+  $b$      join public.pricing_addons ad on ad.catalog_version = ba.catalog_version and ad.addon_code = ba.addon_code
+     where not v_items @> jsonb_build_array(jsonb_build_object('code', ba.addon_code, 'source', 'signup'));   -- Stripe bills it: not a second row$b$,
   $a$'addons_for_sale', true$a$, $b$'other_items', (select coalesce(jsonb_agg(i - 'price'), '[]'::jsonb) from jsonb_array_elements(v_items) i), 'addons_for_sale', true$b$);
 
 -- the unused days' value: the plan's and theirs (Stripe credits both when a new period starts at once)
@@ -712,7 +717,17 @@ $a$, $b$and q.plan_minor = v_plan and q.other_minor = v_other
 $b$,
   $a$or x.n > 1 then raise exception 'INVALID_INPUT'; end if;
 $a$, $b$or x.n > 1 then raise exception 'INVALID_INPUT'; end if;
-    if v_items @> jsonb_build_array(jsonb_build_object('code', x.code)) then raise exception 'ADDON_ACTIVE'; end if;   -- Stripe bills it already
+    -- Stripe bills it already: never sold again; a running record of ours beside extras bought one by one is another one
+    if v_items @> jsonb_build_array(jsonb_build_object('code', x.code, 'source', 'signup'))
+       or (v_items @> jsonb_build_array(jsonb_build_object('code', x.code))
+           and not exists (select 1 from public.zella_renewal_running_addons(p_business_id, v_ref) z where z.addon_code = x.code)) then
+      raise exception 'ADDON_ACTIVE';
+    end if;
+$b$,
+  $a$a where a ->> 'code' = z.addon_code);
+$a$, $b$a where a ->> 'code' = z.addon_code)
+     -- not one Stripe bills since sign-up: it isn't on the page's list, so leaving it out never means stop it
+     and not v_items @> jsonb_build_array(jsonb_build_object('code', z.addon_code, 'source', 'signup'));
 $b$,
   $a$  v_amount := v_plan - v_unused + v_addons;$a$, $b$  v_amount := v_plan + v_other - v_unused + v_addons;$b$,
   $a$and r.prorate_minor = v_unused
@@ -764,15 +779,15 @@ declare s text;
     "public.zella_extra_line_begin(uuid)": "671dd9551536b2cfa60a37e1776df723",
     "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": "247413b9ef1d34d9a8b261e0f2ec0644",
     "public.zella_plan_change_begin(uuid,text,text,text,uuid)": "8af93a8b3195e5c4e5a018bd1e39d294",
-    "public.zella_owner_renewal_checkout(uuid)": "ef857884b9ee45c0347e54363d50ab29",
-    "public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text)": "5cc099053c04f59e7883064f5e0c4d30",
+    "public.zella_owner_renewal_checkout(uuid)": "2fa09eb04e064ce603d39322674ef47b",
+    "public.zella_owner_renewal_checkout_start(uuid,text,text,jsonb,text,text)": "ec3be66657f9d7381fd353409ef283f9",
     "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": "6fc892e4238e92710977b16e5684b42e",
     "public.zella_renewal_upgrade_need(uuid,text,text)": "7e159244f6343c805bc516cf88022468",
     "public.zella_renewal_quote_record(uuid,text,text,bigint,boolean)": "28293a45ab0ea5e175a90bf3e04ca2ae",
     "public.zella_stripe_after_renewal_switch(billing_outbox)": "36fbc4ad4cc883799662dabb6053bf92",
     "public.zella_renewal_unused(uuid)": "fc682f2e620df683cf2dc85e7208d77e",
     "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "e85fc90ac99b0466468f90908edf0015",
-    "public.zella_renewal_stripe_items(uuid)": "1ea765eee75314640bbabd46796fdc72",
+    "public.zella_renewal_stripe_items(uuid)": "c795c205e006fb53c7e627d8b9493e45",
     "public.zella_renewal_other_minor(uuid)": "c1f1f148edc71328faab301a473082c1",
     "public.zella_renewal_schedule_waiting(uuid)": "1ddad5ebcda133ac33a5eb83eb1cb1fc",
     "public.zella_stripe_refused(billing_outbox)": "c6b1be0804b00e2c2828a12ae553e11f",

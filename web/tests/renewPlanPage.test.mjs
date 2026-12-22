@@ -82,6 +82,48 @@ test("the add-ons and extras billed with the plan are listed and in the total on
   assert.notEqual(choiceSignature(c, pick), choiceSignature(before, pick), "a new total is a new payment");
 });
 
+// review of the schedule fixes: the same add-on in both lists (billed by Stripe since sign-up, and a running record of ours)
+test("an add-on Stripe already bills is never a second row, a second charge or a code sent, on any plan", () => {
+  const runs = (code, name, monthly) => ({ code, name, quantity: 1, active_until: null, stops_at: "2026-12-27T17:00:00Z",
+    plans: Object.fromEntries(["core", "nova", "apex"].map((t) => [t, { status: "renewing", monthly_minor: monthly, quantity: 1 }])) });
+  const billed = (code, name, amount) => ({ code, name, source: "signup", quantity: 1, amount_minor: amount });
+  const A = [["ai_texting", "Two way AI texting", 2000], ["extra_user", "Extra user", 1500], ["custom_brand_voice", "Custom brand voice", 3900]];
+  for (const codes of [A.slice(0, 1), A]) {
+    const more = codes.reduce((n, x) => n + x[2], 0);
+    const raw = structuredClone(RENEW_SCENARIOS.renew);
+    raw.other_items = codes.map((x) => billed(...x));
+    raw.running_addons = [...codes.map((x) => runs(...x)), runs("facebook_instagram_leads", "Facebook and Instagram leads", 3900)];
+    for (const p of raw.plans) { p.choices.monthly.total_minor += more; delete p.choices.yearly; }
+    const c = readCheckout(raw);
+    for (const tier of ["core", "nova", "apex"]) {
+      const first = { ...firstChoice(c), tier }, s = summaryOf(c, first), names = codes.map((x) => x[1]);
+      const server = raw.plans.find((p) => p.tier === tier).choices.monthly.total_minor;
+      assert.equal(s.totalMinor, server + 3900, `${tier}, ${codes.length}: the server's total plus only the add-on that is ours`);
+      for (const n of names) assert.equal(s.lines.filter((l) => l.name === n).length, 1, `${tier}: ${n} once in the summary`);
+      assert.deepEqual(addonRows(c, tier).paid.filter((a) => codes.some((x) => x[0] === a.code)), [], `${tier}: no switch for them`);
+      assert.deepEqual(addonCodes(c, { ...first, addons: [...first.addons, ...codes.map((x) => x[0])] }), ["facebook_instagram_leads"], `${tier}: only ours is sent`);
+      assert.deepEqual([s.stops, s.ending, s.nowIncluded].flat().filter((a) => codes.some((x) => x[0] === a.code)), [], `${tier}: and never said to stop or end`);
+    }
+  }
+});
+
+test("extra numbers bought after sign-up and one of our own records are different numbers: both are charged, once each", () => {
+  const raw = structuredClone(RENEW_SCENARIOS.renew);
+  raw.other_items = [{ code: "extra_phone_number", source: "extra", name: "Extra phone number", quantity: 2, amount_minor: 3000 }];
+  raw.running_addons = [{ code: "extra_phone_number", name: "Extra phone number", quantity: 1, active_until: null, stops_at: "2026-12-27T17:00:00Z", plans: { nova: { status: "renewing", monthly_minor: 1500, quantity: 1 } } }];
+  for (const p of raw.plans) { p.choices.monthly.total_minor += 3000; delete p.choices.yearly; }
+  const c = readCheckout(raw), first = firstChoice(c), s = summaryOf(c, first);
+  assert.deepEqual(first.addons, ["extra_phone_number"]);
+  assert.equal(s.totalMinor, 49900 + 3000 + 1500);
+  assert.deepEqual(addonCodes(c, first), ["extra_phone_number"]);
+});
+
+test("one divider between the rows of the add-ons card, from the card itself", () => {
+  const card = PAGE.slice(PAGE.indexOf('aria-labelledby="renew-addons"'), PAGE.indexOf('aria-labelledby="renew-packs"'));
+  assert.match(card, /<Card className="[^"]*tw:divide-y/);
+  assert.doesNotMatch(card, /<Separator|tw:border-t/);
+});
+
 test("the add-ons: a switch for what can be added, one line for what the plan includes", () => {
   const c = readCheckout(RENEW_SCENARIOS.renew);
   const { paid, included } = addonRows(c, "nova");
