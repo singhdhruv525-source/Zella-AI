@@ -1,0 +1,4 @@
+# The renewal checkout read rule reads the person once per query (audit SB2, 22 Dec 2026). It changes only that rule,
+# made by zella_renewal_checkout (applied 21 Dec 2026); nothing else depends on it.
+sql: sql/zella_renewal_checkouts_policy_initplan.sql
+after: zella_renewal_checkout
