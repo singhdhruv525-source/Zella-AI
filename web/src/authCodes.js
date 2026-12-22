@@ -6,7 +6,7 @@ const MEANINGS = {
   wrongMfaCode: { codes: ["mfa_verification_failed", "mfa_challenge_expired"], words: /invalid|expired/i },
   mfaOff: { codes: ["mfa_totp_enroll_not_enabled", "mfa_totp_verify_not_enabled"], words: /disabled|not enabled/i },
   needsMfaCode: { codes: ["insufficient_aal"], words: /aal2/i },
-  signInAgain: { codes: ["reauthentication_needed", "reauth_nonce_missing"], words: /reauthenticat|recent/i },
+  signInAgain: { codes: ["reauthentication_needed", "reauthentication_not_valid", "reauth_nonce_missing"], words: /reauthenticat|recent/i },
   providerOff: { codes: ["provider_disabled", "oauth_provider_not_supported", "sso_provider_not_found", "saml_provider_disabled"],
     words: /not enabled|unsupported provider|provider is not|no sso provider/i },
   sessionEnded: { codes: ["session_not_found", "session_expired", "refresh_token_not_found", "refresh_token_already_used", "bad_jwt", "no_authorization"],

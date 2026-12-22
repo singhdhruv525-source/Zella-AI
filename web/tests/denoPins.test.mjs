@@ -48,3 +48,30 @@ test("every function that uses such an import commits a deno.lock that holds tha
   assert.ok(checked >= 7, "the functions that import supabase-js were found");
   assert.deepEqual(wrong, []);
 });
+
+// Deno compares the lock with deno.json by the text of the import, so a lock that holds the right version under an older
+// text ("...@2") is out of date: --frozen refuses it and a plain run rewrites it.
+test("every deno.lock names exactly what its function's deno.json asks for", () => {
+  const wrong = [];
+  let checked = 0;
+  const nameOf = (spec) => spec.replace(/^(npm|jsr):\/?/, "").match(/^(@[^/@]+\/)?[^/@]+/)[0];
+  for (const f of functions) {
+    const asked = importsOf(f).map(([, v]) => v).sort();
+    const lockFile = new URL(`${f}/deno.lock`, FUNCTIONS);
+    if (!existsSync(lockFile)) { if (asked.length) wrong.push(`${f}: no deno.lock`); continue; }
+    checked++;
+    const lock = JSON.parse(readFileSync(lockFile, "utf8"));
+    const listed = [...(lock.workspace?.dependencies ?? [])].sort();
+    if (listed.join() !== asked.join()) wrong.push(`${f}: workspace.dependencies [${listed}], deno.json [${asked}]`);
+    for (const [key, spec] of importsOf(f)) {
+      const same = Object.entries(lock.specifiers ?? {}).filter(([k]) => k.startsWith(spec.slice(0, 4)) && nameOf(k) === nameOf(spec));
+      // an import no code uses is never resolved, so the lock has no specifier for it (billing-api)
+      if (!same.length && !uses(f, key)) continue;
+      if (same.length !== 1 || same[0][0] !== spec || !(same[0][1] === spec.match(EXACT)?.[3] || same[0][1].startsWith(`${spec.match(EXACT)?.[3]}_`))) {
+        wrong.push(`${f}: specifiers ${JSON.stringify(Object.fromEntries(same))}, deno.json ${spec}`);
+      }
+    }
+  }
+  assert.ok(checked >= 19, "the locks were found");
+  assert.deepEqual(wrong, []);
+});

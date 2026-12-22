@@ -2,9 +2,9 @@
 
 - **SB1:** every function's `deno.json` asks for supabase-js 2.118.0 exactly (the version the locks held; nothing
   upgraded) and document-link has a `deno.lock`. `web/tests/denoPins.test.mjs` refuses a range or a missing lock.
-  owner-provision-business: only its `deno.json` changed, so its lock still names the old range (it holds 2.118.0, and
-  a plain run is fine; `--frozen` would refuse). Its two `@supabase/supabase-js@2` lines need `@2.118.0` with the next
-  change to that function. billing-api names supabase-js in `deno.json` but no code there uses it.
+  The test also refuses a lock whose import text differs from `deno.json` (`--frozen` would refuse it too). billing-api,
+  owner-onboarding and signup-check still fail `--frozen`, as on main: their locks hold functions-js 2.120.1 without the
+  openai types package it now lists; completing them adds packages, so it is a change of its own.
 - **SB2:** the audit read `sql/baseline`; in production those 17 rules already have `(select auth.uid())`. The only bare
   one of 544 was `renewal_checkouts_owner_read`: `sql/zella_renewal_checkouts_policy_initplan.sql`, built, **not
   applied**. Its suite also refuses a bare auth call in any rule.

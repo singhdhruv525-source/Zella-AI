@@ -39,8 +39,15 @@ const words = async (promise) => { try { await promise; return "no error"; } cat
 
 test("the installed library exposes every Auth code this app reads", () => {
   const known = read("../node_modules/@supabase/auth-js/dist/module/lib/error-codes.d.ts");
-  const used = [...read("../src/authCodes.js").matchAll(/codes: \[([^\]]+)\]/g)].flatMap((m) => [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]));
-  assert.ok(used.length > 15);
+  const source = read("../src/authCodes.js").replace(/\/\/.*$/gm, "");
+  const quoted = (text) => [...text.matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  // every place a code is written: the meanings' lists, the general codes, and a comparison on its own (weak_password)
+  const lists = [...source.matchAll(/codes: \[([^\]]+)\]/g)].flatMap((m) => quoted(m[1]));
+  const general = quoted(source.match(/SAYS_NOTHING = new Set\(\[([^\]]+)\]\)/)[1]);
+  const alone = [...source.matchAll(/(?<!typeof )code [!=]== "([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(lists.length > 15);
+  assert.deepEqual(general.includes("unexpected_failure") && alone.includes("weak_password"), true, "the general codes and the lone one were found");
+  const used = [...lists, ...general, ...alone];
   assert.deepEqual(used.filter((c) => !known.includes(`'${c}'`)), []);
 });
 
@@ -131,6 +138,7 @@ test("sign in screens: every error by its code, then by its words", async () => 
 
 test("password change, other providers and the CRM's own errors read the code first", () => {
   assert.equal(codes.authErrorIs(err("reauthentication_needed", "Something new"), "signInAgain"), true);
+  assert.equal(codes.authErrorIs(err("reauthentication_not_valid", "Something new"), "signInAgain"), true);
   assert.equal(codes.authErrorIs({ message: "Password update requires reauthentication" }, "signInAgain"), true);
   assert.equal(codes.authErrorIs(err("same_password", "Not a recent password"), "signInAgain"), false);
   assert.equal(codes.authErrorIs(err("provider_disabled", "Something new"), "providerOff"), true);
