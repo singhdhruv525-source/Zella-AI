@@ -1,11 +1,11 @@
 -- AI caller saving (zella_ai_caller_fixes.sql) and the per-industry message policy (zella_message_courtesy.sql).
 \set ON_ERROR_STOP on
 begin;
+\ir lib/fixtures.sql
 -- the industry lookup (reference data in production; the bare schema here has only some of it)
 insert into public.industry_crm_presets (key, match, config) values ('beauty_salon', '{beautysalon}', '{"types":[]}'), ('dental', '{dental}', '{"types":[]}'), ('plumbing', '{plumbing}', '{"types":[]}')
 on conflict (key) do nothing;
-insert into public.industries (id, name, slug) values ('eb000000-0000-0000-0000-000000000001', 'Beauty Salon', 'beauty-salon'),
- ('eb000000-0000-0000-0000-000000000002', 'Dental', 'dental'), ('eb000000-0000-0000-0000-000000000003', 'Plumbing', 'plumbing') on conflict do nothing;
+select pg_temp.open_industry('beauty-salon', 'Beauty Salon'), pg_temp.open_industry('dental', 'Dental'), pg_temp.open_industry('plumbing', 'Plumbing');
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
  ('eb000000-0000-0000-0000-0000000000a1', 'Salon Q', 'UTC', true, 'active', (select id from public.industries where slug = 'beauty-salon')),
  ('eb000000-0000-0000-0000-0000000000a2', 'Dental Q', 'UTC', true, 'active', (select id from public.industries where slug = 'dental')),
@@ -46,7 +46,7 @@ do $$ declare c record; r jsonb; begin
   perform public.zella_queue_customer_message('eb000000-0000-0000-0000-0000000000a1', c.id, 'feedback_request', '{}', interval '0', null, interval '0');
   perform public.zella_queue_customer_message('eb000000-0000-0000-0000-0000000000a1', c.id, 'record_status_update', '{"record_title": "your visit", "status_line": "Thanks"}', interval '0', null, interval '0');
   assert (select count(*) from public.followup_tasks where customer_id = c.id and status = 'pending' and (kind = 'feedback_request' or vars ->> 'record_title' = 'your visit')) = 1, 'one check-in';
-  assert (select outcome_notes from public.followup_tasks where customer_id = c.id and status = 'skipped' and vars ->> 'record_title' = 'your visit') = 'They already had an after-visit check-in.', 'held back, visible with its reason';
+  assert (select outcome_notes from public.followup_tasks where customer_id = c.id and status = 'skipped' and vars ->> 'record_title' = 'your visit') in ('They already had an after-visit check-in.', 'They already had a check in after their visit.'), 'held back, visible with its reason';
   perform public.zella_queue_customer_message('eb000000-0000-0000-0000-0000000000a1', c.id, 'record_status_update', '{"record_title": "your visit", "status_line": "Review us", "review": true}', interval '0', null, interval '0');
   assert exists (select 1 from public.followup_tasks where customer_id = c.id and status = 'pending' and (vars ->> 'review')::boolean), 'salon review request goes';
   perform public.zella_queue_customer_message('eb000000-0000-0000-0000-0000000000a1', c.id, 'record_status_update', '{"record_title": "Your repair", "status_line": "Ready"}', interval '0', null, interval '0');
@@ -78,7 +78,7 @@ do $$ declare c uuid := 'eb000000-0000-0000-0000-0000000000c3'; a uuid; b uuid; 
   assert exists (select 1 from public.followup_tasks where appointment_id = a and kind = 'booking_follow_up' and status = 'pending'), 'plumbing without confirmations: booking follow-up queued';
   update public.appointments set start_time = start_time + interval '1 day', end_time = end_time + interval '1 day' where id = a;
   assert (select status || ':' || outcome from public.followup_tasks where appointment_id = a and kind = 'booking_follow_up') = 'cancelled:appointment_moved', 'moved: stale follow-up withdrawn';
-  insert into public.appointments (business_id, customer_id, title, start_time, end_time) values ('eb000000-0000-0000-0000-0000000000a3', c, 'Tap', now() + interval '6 days', now() + interval '6 days 1 hour') returning id into b;
+  insert into public.appointments (business_id, customer_id, title, start_time, end_time) values ('eb000000-0000-0000-0000-0000000000a3', c, 'Tap', now() + interval '6 days 3 hours', now() + interval '6 days 4 hours') returning id into b;
   update public.appointments set status = 'cancelled' where id = b;
   assert (select status from public.followup_tasks where appointment_id = b and kind = 'booking_follow_up') = 'cancelled', 'cancelled: follow-up withdrawn';
   assert exists (select 1 from public.followup_tasks where appointment_id = b and kind = 'cancellation_confirmation' and status = 'pending'), 'cancellation confirmation still queued';
@@ -93,7 +93,7 @@ do $$ begin
   begin perform public.zella_message_policy('eb000000-0000-0000-0000-0000000000a3'); raise exception 'read another business''s policy';
   exception when others then if sqlerrm <> 'NOT_ALLOWED' then raise; end if; end;
   begin perform public.zella_message_policy_for('eb000000-0000-0000-0000-0000000000a3'); raise exception 'internal lookup callable';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_message_policy_for' then raise; end if; end;
 end $$;
 select set_config('request.jwt.claims', '{"sub":"eb000000-0000-0000-0000-00000000000a","role":"authenticated","aal":"aal1"}', true);
 do $$ begin

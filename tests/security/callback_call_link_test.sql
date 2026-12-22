@@ -107,7 +107,7 @@ begin
     insert into public.callbacks (business_id, call_id, reason, priority, status, contact_number)
     values ('cf000000-0000-0000-0000-00000000000b', 'cf000000-0000-0000-0000-0000000000a2', 'other', 'normal', 'scheduled', '+15555550131');
     raise exception 'Expected the foreign key to refuse B''s callback with A''s call';
-  exception when foreign_key_violation then null;
+  exception when foreign_key_violation then if sqlerrm not like '%"callbacks_business_call_fkey"%' then raise; end if;
   end;
   -- the ON CONFLICT DO UPDATE branch itself: with no BEFORE INSERT check in the way, B's upsert with A's call reaches
   -- the update of B's open callback (call_id from the proposed row) and the foreign key refuses it
@@ -115,7 +115,7 @@ begin
     perform public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550121', 'requested', 'normal',
       'upsert with A''s call, guard off', null, null, 'cf000000-0000-0000-0000-0000000000a2', null, 'staff', null);
     raise exception 'Expected the foreign key to refuse the upsert of B''s callback with A''s call';
-  exception when foreign_key_violation then null;
+  exception when foreign_key_violation then if sqlerrm not like '%"callbacks_business_call_fkey"%' then raise; end if;
     -- or the writer's own check refuses it first (23514, sql/zella_emergency_callback_late_failure.sql): refused either way
     when check_violation then if sqlerrm <> 'TENANT_MISMATCH: the call is not one of this business''s' then raise; end if;
   end;
@@ -129,7 +129,7 @@ begin
     on conflict (id) do update set call_id = excluded.call_id;
     if not found then raise exception 'B''s open callback for +15555550121 is missing, so the update branch was not reached'; end if;
     raise exception 'Expected the foreign key to refuse the update branch of B''s upsert with A''s call';
-  exception when foreign_key_violation then null;
+  exception when foreign_key_violation then if sqlerrm not like '%"callbacks_business_call_fkey"%' then raise; end if;
   end;
 end $$;
 alter table public.callbacks enable trigger zz_tenant_call_link;
