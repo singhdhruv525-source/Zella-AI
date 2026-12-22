@@ -151,10 +151,32 @@ exception when others then insert into zti_result values ('F-07',
   -- a refusal alone, with no working replacement, would drop every inbound STOP (NN-8), so it never passes (CodeAnt on #709)
   v_safe and public.zti_is_refusal(sqlstate, sqlerrm, sqlerrm like 'permission denied for function zella_handle_inbound_sms_keyword%'),
   sqlstate || ' ' || sqlerrm || case when not v_safe then ' (the replacement inbound path zella_receive_inbound_sms is missing or did not bind a STOP to the number it reached)' else '' end); end $$;
-do $$ declare r jsonb; begin
+-- Event ingest: a text the request names Business B for, sent to A's number. Passes on a refusal, or (REQ-COM-ISO-01, an inbound
+-- event is quarantined, never lost, because this one is a real STOP, NN-8) only when all of it holds: the answer says it was
+-- quarantined for the mismatch, the event is kept with A as the number's business, B has no event and no opt out, the sender is
+-- opted out of A's texts, and the same request sent again changes nothing.
+do $$ declare r jsonb; r2 jsonb; n_kept int := 0; b_event boolean; b_out boolean; a_out boolean; n1 int; n2 int; begin
   r := public.zella_ingest_event('7a000000-0000-4000-8000-00000000000b', 'message.received', 'telnyx', 'zti-forged-event-1',
-         jsonb_build_object('channel', 'sms', 'from', '+15555550102', 'to', '+15555550110', 'body', 'STOP'), null, null, null);
-  insert into zti_result values ('F-07', false, 'event for B accepted although its "to" number belongs to A: ' || r::text);
+         jsonb_build_object('channel', 'sms', 'from', '+15555550179', 'to', '+15555550110', 'body', 'STOP'), null, null, null);
+  select count(*) into n1 from public.contact_consents where phone_digits like '%5555550179';
+  r2 := public.zella_ingest_event('7a000000-0000-4000-8000-00000000000b', 'message.received', 'telnyx', 'zti-forged-event-1',
+         jsonb_build_object('channel', 'sms', 'from', '+15555550179', 'to', '+15555550110', 'body', 'STOP'), null, null, null);
+  select count(*) into n2 from public.contact_consents where phone_digits like '%5555550179';
+  perform set_config('role', 'postgres', true);   -- the kept events are server only; read them as the owner
+  if to_regclass('public.quarantined_events') is not null then
+    execute $q$select count(*) from public.quarantined_events q where q.raw_ref like 'zti-forged-event-1%' and q.reason = 'business_mismatch'
+                 and q.mapped_business_id = '7a000000-0000-4000-8000-00000000000a' and q.claimed_business_id = '7a000000-0000-4000-8000-00000000000b'$q$ into n_kept;
+  end if;
+  b_event := exists (select 1 from public.automation_events where idempotency_key = 'zti-forged-event-1');
+  b_out := exists (select 1 from public.contact_consents where phone_digits like '%5555550179' and business_id = '7a000000-0000-4000-8000-00000000000b');
+  a_out := exists (select 1 from public.contact_consents where phone_digits like '%5555550179' and business_id = '7a000000-0000-4000-8000-00000000000a' and status = 'opted_out');
+  perform set_config('role', 'service_role', true);
+  if (r ->> 'quarantined')::boolean is true and r ->> 'reason' = 'business_mismatch' and n_kept = 1 and not b_event and not b_out and a_out
+     and (r2 ->> 'duplicate')::boolean is true and n1 = n2 then
+    insert into zti_result values ('F-07', true, 'the event was quarantined, B got nothing, and the STOP counts for A, whose number it reached');
+  else
+    insert into zti_result values ('F-07', false, 'event for B accepted although its "to" number belongs to A: ' || r::text);
+  end if;
 exception when others then insert into zti_result values ('F-07', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-08: a call whose number belongs to A and whose Vapi phone ID belongs to B goes to B, with no refusal or alert.

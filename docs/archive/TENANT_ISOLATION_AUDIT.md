@@ -263,7 +263,7 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-04, F-09, F-15, F-16 | fix being built | G3 | |
 | F-05 | fix being built | G5 | |
 | F-06 | open: queue 1, appointment reminders, merged (#713); queue 2, follow-up texts, in review (#716; until the contract step a text that holds no claim can still be finished by ID alone, because the old completions serve emails and calls); other queues follow (owner option B, one queue at a time) | G4 | #713 (`claude/tenant-g4-reminders`), #716 (`claude/tenant-g4-followup-texts`) |
-| F-07 | fix being built; the shared platform number keeps today's handling (owner, option a) and stays open until `sql/zella_texting_inbound.sql` is applied | G6 | |
+| F-07 | (see 22 Dec below) fix being built; the shared platform number keeps today's handling (owner, option a) and stays open until `sql/zella_texting_inbound.sql` is applied | G6 | |
 | F-08 | built fix ready for the owner's apply decision (`sql/zella_call_routing_conflict.sql`; its test passed again on 5 Dec 2026, 33 checks) | none | |
 | F-10 | waits for G1 and G3 to settle the pattern | G7 | |
 | F-13 | fix in review | G6 (REC) | #712 (`claude/tenant-g6-rec`) |
@@ -276,6 +276,34 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-21 | open: the prepare row must be fixed in PR #275 (it replaces that function); complete, decide and cancel after the current security batch | NUM | #275 (prepare row) |
 | F-22 | open: after the current security batch | NUM | |
 | F-23 | open: on hold until the open pull requests close (owner's hold on new work); the Zella Voice admin path is closed in #705 | ROLE | #705 (admin path only) |
+
+### Status on 22 Dec 2026 (replaces the rows above where they differ)
+
+Checked against production's own state (isolated rebuild; the changed functions' md5 read on production and equal).
+
+| ID | Verdict on production | Now |
+|---|---|---|
+| F-01, F-02, F-03, F-05, F-06, F-08 | closed and applied | the proof passes |
+| F-04, F-09, F-15, F-16 | real. F-09 can no longer mix rows (a key added 13 Dec refuses the timeline row, and the whole call with it), but its refusal was a bare key error | built: `sql/zella_tenant_writer_links.sql` (from `claude/tenant-g3-writer-links`, never merged, rebuilt) |
+| F-07 | real, not used yet: no provider webhook sends texts to the gateway, and production has 0 such events | built: `sql/zella_inbound_text_binding.sql` |
+| F-10 | mostly closed: `sql/zella_same_business_links.sql` (applied) gave 132 links a key with the business in it. Open to a mixed row: 3 lists of ids, 9 newer links, links with no key | the lists, those 9 and 6 of the links with no key are built: `sql/zella_tenant_link_arrays.sql`. **Stays open**, see below |
+| F-11 | real | built: `sql/zella_quarantined_events.sql` |
+| F-18 | real, and wider: each monthly partition was exported next to its table. Production has made no export yet | built: `sql/zella_export_list.sql` |
+| F-19 | half closed: the sender's address is masked on production. The missing audit record was real | built: `sql/zella_admin_reads_audited.sql` |
+| F-20 | real for the server's key only; its one caller checks first | built: `sql/zella_store_lookup_log_business.sql` |
+| F-23 | real; production has no such invitation waiting | built: `sql/zella_invitation_keeps_role.sql` |
+
+**What F-10 still needs.** (1) The contract step (`DB-6`): drop the 141 single keys that now have a second key beside them,
+moving their delete rule to it. No row can mix through them; it is a heavy change to live tables and earns its own pull
+request. (2) Links with no key and no guard, written only by the server: `automation_dead_letters.source_id`,
+`billing_events.subscription_id`, `billing_payment_consents.payment_id`, `book_anyway_uses.staff_id`,
+`business_assistants.in_flight_version_id`, `business_deletion_requests.run_id`, `concurrent_call_limit_reasons.audit_log_id`,
+`email_events.email_message_id`, `google_lead_events.submission_id`, `industry_automation_runs` (2), `lead_submissions` (3),
+`number_orders.assigned_number_id`, `on_call_reminders_sent.shift_id`, `price_change_notices.plan_id`,
+`provisioning_steps.attempt_id`, `renewal_change_invoices.period_id`, `store_lookup_guards.reservation_id`,
+`time_off_requests.blocked_time_id`, `usage_threshold_events.notification_id`. (3) The proof also counts columns that
+point at many kinds of row (`entity_id`, `source_id`, `local_id`) and every monthly partition, which can never have such a key:
+the case can't pass until the target names them as exceptions, which is the owner's or the auditor's call, not this fix's.
 
 The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #711); each group adds its own
 `suite/<group>_test.sql`.
