@@ -146,6 +146,15 @@ slow=$(mktemp --suffix=.sql); sed 's/^commit;$/select pg_sleep(2);\ncommit;/' "$
 has "a try that comes during the rollback is refused" "$(q "$(beg)")" NOT_AVAILABLE; wait; rm -f "$slow"
 is "and leaves no key behind" "$(q "select metadata ? 'send' from public.email_messages where id = '$E9'")" f
 q "delete from public.email_messages where id = '$E9'" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1; is "applied once more" "$(fp)" "$after"
+# ---- the two step sign in policy every table has (tests/mfa_policy_gap/guard.sh checks the final state) ----
+pol() { q "select count(*) from pg_policies p join pg_policies k on k.tablename = 'platform_alerts' and k.policyname = p.policyname where p.tablename = 'admin_alert_email_sends' and p.policyname = 'zella_mfa_required'
+  and (p.permissive, p.cmd, p.roles, p.qual, p.with_check) is not distinct from (k.permissive, k.cmd, k.roles, k.qual, k.with_check)"; }
+is "admin_alert_email_sends has the two step policy, in the form every other table has" "$(pol)" 1
+q "drop policy zella_mfa_required on public.admin_alert_email_sends; create policy zella_mfa_required on public.admin_alert_email_sends for all to authenticated using (true)" > /dev/null
+has "apply refuses another policy of that name" "$("${P[@]}" -f "$F" 2>&1)" "VERSION_MISMATCH: zella_mfa_required"
+has "rollback refuses it too" "$(rb)" "ROLLBACK_DRIFT: zella_mfa_required"
+q "drop policy zella_mfa_required on public.admin_alert_email_sends" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1; is "a missing one is put back" "$(pol)" 1
+
 def=$(q "select pg_get_functiondef('public.zella_finish_admin_alert_email(uuid[],boolean,text)'::regprocedure)")
 q "create or replace function public.zella_finish_admin_alert_email(p_ids uuid[], p_ok boolean, p_error text default null) returns jsonb language sql security definer set search_path = public as 'select null::jsonb'" > /dev/null
 has "apply refuses a changed function" "$("${P[@]}" -f "$F" 2>&1)" VERSION_MISMATCH
@@ -155,6 +164,7 @@ has "rollback refuses without the archived originals" "$(rb)" ROLLBACK_ARCHIVE
 q "insert into public.zella_function_archive select * from public.keep_zz; drop table public.keep_zz" > /dev/null; is "and changes nothing then either" "$(fp)" "$after"
 q "create table public.keep_zz as select * from public.admin_alert_email_sends" > /dev/null
 rb > /dev/null; is "rollback keeps the record of what was sent" "$(q "select count(*) from public.admin_alert_email_sends")" 2
+is "with its two step policy" "$(pol)" 1
 q "drop table public.keep_zz; delete from public.admin_alert_email_sends" > /dev/null
 rb > /dev/null; is "with no record left, everything is back exactly" "$(fp)" "$before"
 is "it applies again" "$("${P[@]}" -f "$F" 2>&1 | grep -v NOTICE)$(fp)" "$after"
