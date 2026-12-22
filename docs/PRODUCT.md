@@ -332,7 +332,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 | **Calls** | Every call with outcome and summary. Transcripts only for managers and above, staff only if the owner allows, never in sensitive industries. | Built |
 | **Callbacks** | Calls the business owes, with attempts, owner and status. | Built |
 | **Suggested messages** | Drafts waiting for staff approval (used instead of automatic messages in regulated industries). | Built |
-| **Sending failed** | Messages that could not go, with retry. | Built |
+| **Sending failed** | Messages that could not go, each with its reason in plain words, with retry. A provider's own code is never shown there (`web/src/copy/sendReasons.js`); it stays in the database and the Zella Voice team's alert. | Built |
 | **Spam protection** | Detected spam calls, texts and form posts; block and allow lists; review queue. | Built |
 
 ### 8.4 AI and automation
