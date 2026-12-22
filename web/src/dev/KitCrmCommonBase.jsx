@@ -13,7 +13,10 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { SidebarTrigger } from "@/components/ui/sidebar";
+import {
+  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu,
+  SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger,
+} from "@/components/ui/sidebar";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -25,13 +28,13 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { AppShell } from "@/components/zv/AppShell.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { SidebarBrand } from "@/navigation/SidebarBrand";
 import {
   Activity, BIZ, DetailPage, FinishSlot, ListPage, TodayTable,
 } from "./KitCrmBase.jsx";
+import { MockTheme, ModeButton, ThemeCustomizer } from "./KitThemePanel.jsx";
 
 const b = BIZ.salon;
 const LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = ["owner", "admin", "manager", "staff"];
@@ -111,7 +114,7 @@ function BusinessSwitcher({ open }) {
 }
 
 function Notifications({ open }) {
-  const items = [["call", "Ben Example asked for a person", "Ava took a message about a refund", "12 min ago", true], ["phone_callback", "Callback due at 2:30 PM", "New client asked about prices", "25 min", true], ["event_available", "Ava booked Ana Example", "Thursday at 10:00 AM with Maya", "1 hr ago", false], ["star", "New 5 star review", "Google Business Profile (reviews)", "Yesterday", false]];
+  const items = [["call", "Ben Example asked for a person", "Ava took a message about a refund", "12 min ago", true], ["phone_callback", "Callback overdue", "New client asked about prices, due at 1:30 PM", "35 min ago", true], ["event_available", "Ava booked Ana Example", "Thursday at 10:00 AM with Maya", "1 hr ago", false], ["star", "New 5 star review", "Google Business Profile (reviews)", "Yesterday", false]];
   return (
     <Popover defaultOpen={open} modal={false}>
       <PopoverTrigger asChild><IconButton label="Notifications, 2 new" icon="notifications" dot /></PopoverTrigger>
@@ -127,27 +130,6 @@ function Notifications({ open }) {
           ))}
         </div>
         <div className="tw:border-t tw:border-border tw:p-2"><Button variant="ghost" className="tw:min-h-11 tw:w-full">View all notifications</Button></div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function ThemeCustomizer({ open }) {
-  const swatches = ["var(--primary)", "#2563eb", "#16a34a", "#9333ea", "#ea580c"];
-  return (
-    <Popover defaultOpen={open} modal={false}>
-      <PopoverTrigger asChild><IconButton label="Customize the look" icon="palette" /></PopoverTrigger>
-      <PopoverContent align="end" className="tw:flex tw:w-80 tw:flex-col tw:gap-4">
-        <div><p className="tw:font-semibold">Customize the look</p><p className="tw:text-sm tw:text-muted-foreground">Only changes how the CRM looks for you</p></div>
-        <div className="tw:flex tw:flex-col tw:gap-2"><span className="tw:text-sm tw:font-medium">Mode</span>
-          <div className="tw:grid tw:grid-cols-3 tw:gap-2">{[["light_mode", "Light", true], ["dark_mode", "Dark"], ["computer", "System"]].map(([i, l, on]) => <Button key={l} variant={on ? "default" : "outline"} className="tw:min-h-11"><Icon name={i} size="sm" />{l}</Button>)}</div></div>
-        <div className="tw:flex tw:flex-col tw:gap-2"><span className="tw:text-sm tw:font-medium">Accent color</span>
-          <div className="tw:flex tw:gap-2">{swatches.map((c, i) => <button key={c} type="button" aria-label={`Accent color ${i + 1}`} aria-pressed={i === 0} className={`tw:size-11 tw:rounded-full tw:border-2 ${i === 0 ? "tw:border-foreground" : "tw:border-transparent"}`} style={{ background: c }} />)}</div></div>
-        <div className="tw:flex tw:flex-col tw:gap-2"><span className="tw:text-sm tw:font-medium">Corners</span>
-          <div className="tw:grid tw:grid-cols-3 tw:gap-2">{["Square", "Rounded", "Round"].map((l, i) => <Button key={l} variant={i === 1 ? "default" : "outline"} className="tw:min-h-11">{l}</Button>)}</div></div>
-        <div className="tw:flex tw:flex-col tw:gap-2"><span className="tw:text-sm tw:font-medium">Menu</span>
-          <div className="tw:grid tw:grid-cols-2 tw:gap-2">{["Full", "Icons only"].map((l, i) => <Button key={l} variant={i === 0 ? "default" : "outline"} className="tw:min-h-11">{l}</Button>)}</div></div>
-        <Button variant="outline" className="tw:min-h-11">Reset to Zella Voice look</Button>
       </PopoverContent>
     </Popover>
   );
@@ -185,7 +167,7 @@ function CrmHeader({ open }) {
       <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
         <Button variant="link" className="tw:hidden tw:min-h-11 tw:px-2.5 tw:font-medium tw:sm:inline-flex">Get the app</Button>
         <Notifications open={open === "notifications"} />
-        <IconButton label="Switch to dark mode" icon="dark_mode" />
+        <ModeButton />
         <ThemeCustomizer open={open === "theme"} />
         <UserMenu open={open === "user"} />
       </div>
@@ -265,18 +247,60 @@ const CRM_CSS = `
 [data-sidebar="menu"] { gap: 0; }
 [data-sidebar="menu-badge"] { top: 50%; transform: translateY(-50%); right: 8px; }
 [data-sidebar="footer"] { padding-top: 0; }
+[data-collapsible="icon"] .zv-brand { padding-left: 0; padding-right: 0; }
+[data-collapsible="icon"] .zv-brand-full { opacity: 0; }
+[data-collapsible="icon"] [data-sidebar="menu-button"] { margin-inline: auto; }
+[data-collapsible="icon"] .zv-brand-mark { left: calc(50% - var(--zv-mark-w) / 2); }
 `;
+
+// The shared AppShell's frame with the theme panel's sidebar choices (variant, collapse) passed in. The real build gives
+// AppShell these two props instead of a copy.
+function Frame({ theme, nav: groups, current, brand, header, children }) {
+  return (
+    <SidebarProvider>
+      <Sidebar collapsible={theme.collapsible} variant={theme.variant}>
+        <SidebarHeader>{brand}</SidebarHeader>
+        <SidebarContent>
+          {groups.map((g, gi) => (
+            <SidebarGroup key={g.label ?? gi}>
+              {g.label ? <SidebarGroupLabel>{g.label}</SidebarGroupLabel> : null}
+              <SidebarGroupContent><SidebarMenu>
+                {g.items.map((item) => (
+                  <SidebarMenuItem key={item.id}>
+                    <SidebarMenuButton asChild isActive={item.id === current} tooltip={item.label} aria-current={item.id === current ? "page" : undefined}><a href={item.href}><Icon name={item.icon} size="sm" /><span>{item.label}</span></a></SidebarMenuButton>
+                    {item.badge ? <SidebarMenuBadge>{item.badge}</SidebarMenuBadge> : null}
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu></SidebarGroupContent>
+            </SidebarGroup>
+          ))}
+        </SidebarContent>
+      </Sidebar>
+      <SidebarInset>
+        <header className="tw:sticky tw:top-0 tw:z-10 tw:flex tw:min-h-16 tw:items-center tw:gap-3 tw:border-b tw:border-border tw:bg-background/90 tw:px-4 tw:backdrop-blur tw:lg:px-8">
+          <SidebarTrigger className="tw:lg:hidden" />
+          <div className="tw:min-w-0 tw:flex-1">{header}</div>
+        </header>
+        <main id="zv-main" tabIndex={-1} className="tw:min-w-0 tw:flex-1 tw:px-4 tw:py-8 tw:outline-none tw:lg:px-10">{children}</main>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
 
 function Shell({ current, role = "owner", open, children }) {
   return (
-    <div className="owner-app crm-base">
-      <style>{CRM_CSS}</style>
-      <AppShell nav={nav(role)} current={current} brand={<CrmBrand />} header={<CrmHeader open={open} />}>
-        <div className="zv tw:mx-auto tw:flex tw:max-w-[1240px] tw:flex-col tw:gap-6">{children}</div>
-        <div aria-hidden="true" className="tw:h-16 tw:lg:hidden" />
-      </AppShell>
-      <BottomTabs current={current} />
-    </div>
+    <MockTheme>
+      {(theme) => (
+        <div className="owner-app crm-base">
+          <style>{CRM_CSS}</style>
+          <Frame theme={theme} nav={nav(role)} current={current} brand={<CrmBrand />} header={<CrmHeader open={open} />}>
+            <div className={`zv tw:flex tw:flex-col tw:gap-6 ${theme.layout === "centered" ? "tw:mx-auto tw:max-w-[1240px]" : ""}`}>{children}</div>
+            <div aria-hidden="true" className="tw:h-16 tw:lg:hidden" />
+          </Frame>
+          <BottomTabs current={current} />
+        </div>
+      )}
+    </MockTheme>
   );
 }
 
@@ -315,7 +339,7 @@ const WEEK = [
   { d: "Mon", answered: 18, missed: 2 }, { d: "Tue", answered: 22, missed: 1 }, { d: "Wed", answered: 19, missed: 3 },
   { d: "Thu", answered: 27, missed: 1 }, { d: "Fri", answered: 31, missed: 2 }, { d: "Sat", answered: 24, missed: 0 }, { d: "Sun", answered: 9, missed: 1 },
 ];
-const CHART = { answered: { label: "Answered by Ava", color: "var(--primary)" }, missed: { label: "Missed", color: "var(--zella-border-strong)" } };
+const CHART = { answered: { label: "Answered by Ava", color: "var(--chart-1)" }, missed: { label: "Missed", color: "var(--chart-3)" } };
 
 // The calls chart fills its card, so a row's cards end at the same line.
 function CallsCard() {
@@ -344,7 +368,7 @@ function CallsCard() {
 
 // Ava's card as a clean label and value list. The AI model is not shown here: only the Zella Voice team sees it (owner).
 function AvaCard() {
-  const rows = [["Voice", "Katie"], ["Answered without help", "91%"], ["Questions to review", "2"], ["Hours", "Open until 7:00 PM"]];
+  const rows = [["Voice", "Katie"], ["Hours", "Open until 7:00 PM"], ["Answered without help", "91%"], ["Passed to your team today", "2"], ["Questions to review", "2"]];
   return (
     <Card className="tw:h-full">
       <CardHeader>
@@ -357,8 +381,8 @@ function AvaCard() {
           <div className="tw:mb-2 tw:flex tw:justify-between tw:text-sm"><span>Minutes this month</span><span className="tw:tabular-nums">312 of 500</span></div>
           <Progress value={62} aria-label="312 of 500 minutes used" />
         </div>
-        <dl className="tw:flex tw:flex-col tw:divide-y tw:divide-border tw:text-sm">
-          {rows.map(([k, v]) => <div key={k} className="tw:flex tw:justify-between tw:gap-3 tw:py-2"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:font-medium tw:text-right">{v}</dd></div>)}
+        <dl className="tw:flex tw:flex-1 tw:flex-col tw:divide-y tw:divide-border tw:text-sm">
+          {rows.map(([k, v]) => <div key={k} className="tw:flex tw:flex-1 tw:items-center tw:justify-between tw:gap-3 tw:py-2"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:font-medium tw:text-right">{v}</dd></div>)}
         </dl>
         <Button variant="outline" className="tw:mt-auto tw:w-full">Teach Ava</Button>
       </CardContent>
@@ -370,7 +394,7 @@ function AvaCard() {
 function NeedsAttention() {
   const rows = [
     ["call", "Caller asked for a person", "Client wants to talk about a refund. Ava took a message.", "danger", "Urgent", "12 min ago"],
-    ["phone_callback", "Callback due at 2:30 PM", "New client asked about prices.", "warning", "Due soon", "in 25 min"],
+    ["phone_callback", "Callback overdue", "New client asked about prices. It was due at 1:30 PM.", "danger", "Urgent", "35 min late"],
     ["sms", "Text waiting", "\"Can I move my time to Friday?\"", "info", "Reply", "1 hr ago"],
     ["mail", "Email waiting", "Gift card question from Leo Example", "info", "Reply", "2 hr ago"],
     ["phone_missed", "Missed call", "Ava was busy on another call; no message left.", "warning", "Call back", "3 hr ago"],
@@ -386,7 +410,7 @@ function NeedsAttention() {
         {rows.map(([icon, t, n, tone, w, when]) => (
           <button key={t} type="button" className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-start tw:gap-3 tw:py-3 tw:text-left">
             <span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-secondary"><Icon name={icon} size="sm" /></span>
-            <span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:font-medium">{t}</span><span className="tw:block tw:truncate tw:text-sm tw:text-muted-foreground">{n}</span></span>
+            <span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:font-medium">{t}</span><span className="tw:line-clamp-2 tw:text-sm tw:text-muted-foreground">{n}</span></span>
             <span className="tw:flex tw:shrink-0 tw:flex-col tw:items-end tw:gap-1"><StatusBadge tone={tone}>{w}</StatusBadge><span className="tw:text-xs tw:text-muted-foreground">{when}</span></span>
           </button>
         ))}
@@ -405,7 +429,7 @@ function Home({ rangeOpen }) {
         <Stat label="Missed calls" value="2" change="+1" up={false} icon="phone_missed" />
         <Stat label="Appointments booked" value="9" change="+12%" icon="event_available" />
         <Stat label="Messages waiting" value="3" icon="sms" />
-        <Stat label="Tasks due today" value="5" icon="task_alt" />
+        <Stat label="Tasks due today" value="3" icon="task_alt" />
       </div>
       <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-6 tw:xl:grid-cols-12">
         <div className="tw:min-w-0 tw:xl:col-span-8"><NeedsAttention /></div>
@@ -602,7 +626,8 @@ function MessagesPage({ state }) {
 // 6. Tasks (kit Tasks app): one list, follow through merged in (D-352).
 function TasksPage() {
   const rows = [
-    ["Call Ben Example about his refund", "From a call · Needs a person", "Today, 2:30 PM", "danger", "Due soon", "Maya"],
+    ["Call back a new client about prices", "From a call", "Today, 1:30 PM", "danger", "Overdue", "Maya"],
+    ["Call Ben Example about a refund", "From a call · Asked for a person", "Today, 2:30 PM", "danger", "Urgent", "Maya"],
     ["Confirm Cara's highlights", "From Ava", "Today, 5:00 PM", "warning", "Due today", "Theo"],
     ["Order more color stock", "Added by Maya", "Tomorrow", "neutral", "Open", "Maya"],
     ["Ask Dan for a review", "Automation", "Dec 26", "neutral", "Open", "Ava"],
@@ -611,7 +636,7 @@ function TasksPage() {
     <>
       <PageHead title="Tasks" sub="Callbacks, follow ups and to dos"><Button><Icon name="add" size="sm" />Add task</Button></PageHead>
       <Card className="tw:gap-0 tw:py-0">
-        <div className="tw:border-b tw:border-border tw:p-4"><TabRow tabs={[["mine", "Mine", "2"], ["today", "Due today", "2"], ["all", "All", "4"], ["done", "Done"]]} /></div>
+        <div className="tw:border-b tw:border-border tw:p-4"><TabRow tabs={[["mine", "Mine", "3"], ["today", "Due today", "3"], ["all", "All", "5"], ["done", "Done"]]} /></div>
         <div className="tw:flex tw:flex-col tw:divide-y tw:divide-border">
           {rows.map(([t, from, due, tone, s, who]) => (
             <label key={t} className="tw:flex tw:min-h-16 tw:items-center tw:gap-3 tw:px-4 tw:py-3">
