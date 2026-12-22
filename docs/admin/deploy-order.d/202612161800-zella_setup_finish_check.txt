@@ -1,3 +1,0 @@
-# Owner, 16 Dec 2026 (Review, layout A): what still blocks finishing Create Business, in one database function the
-# Review step shows and owner-provision-business checks before Finish. New read only functions; no dependency.
-sql: sql/zella_setup_finish_check.sql

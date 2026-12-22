@@ -1,5 +1,0 @@
-# No minimum price for a Custom plan (owner, 20 Dec 2026, D-318). Needs the applied files (zella_plan_catalog_lock,
-# zella_plan_step_guard, zella_plans_offers_reads) and zella_ai_texting, which changes zella_plan_evaluate_internal first
-# (this file guards the version it leaves; deploy rehearsal, 21 Dec 2026). Independent of the payment stop and the renewal checkout.
-after: zella_ai_texting
-sql: sql/zella_custom_no_minimum.sql

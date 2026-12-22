@@ -1,4 +1,0 @@
-# Automatic payment changes only with the owner's consent pop up (owner, 20 Dec 2026, D-329). Needs only applied files
-# (zella_stripe_owner_pay: zella_owner_autopay_set, zella_billing_consent_check). Deploy billing-api with it: its
-# autopay_set calls the consent version once the old switch is no longer open to signed in people.
-sql: sql/zella_autopay_consent.sql
