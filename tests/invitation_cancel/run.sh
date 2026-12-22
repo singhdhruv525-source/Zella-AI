@@ -8,13 +8,14 @@
 #      the new seat.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zle_invitation_cancel}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zle_invitation_cancel_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # this suite drops and recreates DB: only a database named for this suite, and never the template
-[[ "$DB" =~ ^z[a-z0-9_]*invitation_cancel$ ]] && [[ "$TEMPLATE" =~ ^[a-z_][a-z0-9_]*$ ]] && [ "$DB" != "$TEMPLATE" ] \
-  || { echo "REFUSED: DB must be this suite's own database (z..._invitation_cancel) and TEMPLATE a lowercase name, not '$DB' / '$TEMPLATE'" >&2; exit 1; }
+[[ "$DB" =~ ^z[a-z0-9_]*invitation_cancel_[0-9]+$ ]] \
+  || { echo "REFUSED: DB must be this suite's own database (z..._invitation_cancel), not '$DB'" >&2; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB"  > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # on any exit this suite's database goes; a failed drop fails an otherwise passing run
 cleanup() { local rc=$?; "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1 || { echo "FAIL dropping $DB"; [ $rc -eq 0 ] && rc=1; }; exit $rc; }
@@ -26,7 +27,7 @@ q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'ola
    insert into auth.identities (user_id, provider, email, identity_data) values ('$OWNER', 'email', 'ola@cancel.test', '{\"email\": \"ola@cancel.test\", \"email_verified\": true}');
    insert into auth.sessions (id, user_id) values ('$OWNER', '$OWNER');
    insert into public.businesses (id, name, industry_id, timezone, onboarding_status, is_active)
-     select '$BIZ', 'Cancel Test', id, 'America/New_York', 'testing', true from public.industries order by name limit 1;
+     select '$BIZ', 'Cancel Test', id, 'America/New_York', 'testing', true from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1;
    insert into public.business_invitations (business_id, email, owner_name, invited_by, status, auth_user_id, invited_at, expires_at, role)
      values ('$BIZ', 'ola@cancel.test', 'Ola', '$ADMIN', 'revoked', '$OWNER', now(), now() + interval '7 days', 'owner');
    insert into public.business_members (business_id, user_id, role, status) values ('$BIZ', '$OWNER', 'owner', 'invited');" > /dev/null \

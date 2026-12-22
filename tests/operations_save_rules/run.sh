@@ -13,13 +13,13 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-ztosr_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_operations_save_rules   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztosr_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # the waiting files before this one (zella_hours_ranges is among them), in the deploy order
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_operations_save_rules > /dev/null 2>&1 || { echo "FAIL the pending files before this one"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_operations_save_rules.sql"; RB="$REPO/sql/rollback/zella_operations_save_rules_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
@@ -101,6 +101,7 @@ keeps() {   # must PASS before and after
 }
 
 before=$(save_def)
+if ! zown_now; then
 chk "the save is the version the file was written against" "$before" "e45c1bba3ccbbe1776b94e8d72c39a92"
 echo "-- before the file (each of these must FAIL)"
 out=$(refusals before); echo "$out" | sed 's/^/   /'
@@ -109,6 +110,7 @@ if [ "$nb" = "0" ]; then ok "every refusal check fails before the file"; else ba
 keeps before
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+fi
 echo "-- after the file"
 refusals after
 keeps after
@@ -117,6 +119,7 @@ chk "the rule's function isn't callable by signed in users or the public" \
 chk "the save is still server only" "$(q "select has_function_privilege('authenticated', 'public.zella_setup_save_operations(uuid, uuid, jsonb, jsonb)', 'execute')::text")" "false"
 # a half installed rule (the rule function missing while the save is this file's) is drift: the rollback refuses
 q "alter function public.zella_service_problem(jsonb) rename to zz_osr_away" > /dev/null
+if ! zown_now; then
 chk "the rollback refuses a half installed rule (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
 chk "the refused rollback changed nothing" "$(save_def)" "8190a660a6b95b4ec9f16a13afd08384"
 q "alter function public.zz_osr_away(jsonb) rename to zella_service_problem" > /dev/null
@@ -124,6 +127,7 @@ q "alter function public.zz_osr_away(jsonb) rename to zella_service_problem" > /
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before"
 chk "rollback drops the rule" "$(q "select count(*) from pg_proc where proname = 'zella_service_problem'")" "0"
+fi
 echo "operations_save_rules: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1
 exit $ZCLAIM_STATUS
