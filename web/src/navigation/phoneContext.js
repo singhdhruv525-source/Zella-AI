@@ -5,3 +5,7 @@ import { createContext, useContext } from "react";
 // their usual layout.
 export const PhoneUi = createContext({ phone: false, toast: () => {} });
 export const usePhoneUi = () => useContext(PhoneUi);
+
+// The search box and main action of the list page that is open (customers, leads, records). The workspace holds the words,
+// so they stay when the page is left and come back; the page's own heading (BusinessShared PageHead) draws them under it.
+export const ListTools = createContext(null);

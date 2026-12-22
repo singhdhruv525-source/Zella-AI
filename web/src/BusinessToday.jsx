@@ -3,7 +3,7 @@ import { usePendingViews } from "./navigation/PhoneNav";
 import { createPendingStore, deferChange, pendingToastText, undoAll } from "./navigation/phoneHelpers";
 import { keepaliveReady, sendKeepalive } from "./navigation/keepalive";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import UsageLive, { UsageBanners, useUsage } from "./UsageLive";
+import { UsageBanners, useUsage } from "./UsageLive";
 import { supabase } from "./supabase";
 import { Icon, Pill, personName } from "./BusinessUI";
 import { makeTerm, receptionistState } from "./businessWorkspace";
@@ -23,8 +23,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { useMatchMedia } from "./navigation/usePhoneLayout";
-import { addDays, dayBounds, messagesWaiting, trend } from "./home/homeReads";
-import { ActivityCard, AvaCard, CallsCard, CountStat, DateRangePicker, HomeCard, NeedsAttentionCard, StatCard, StatRow } from "./home/HomeCards";
+import { addDays, comparison, dayBounds, messagesWaiting, trend } from "./home/homeReads";
+import { ActivityCard, AvaCard, CallsCard, CountStat, DateRangePicker, FactRow, HomeCard, NeedsAttentionCard, StatCard, StatRow } from "./home/HomeCards";
 
 // Home (the renamed Today, D-352; its layout approved 22 Dec 2026): the figures, what needs attention, the receptionist,
 // calls and activity (home/HomeCards.jsx, each reading for itself), then the day's bookings and the cards Today always
@@ -54,7 +54,7 @@ function stage(a, now) {
 // Spam: suspected spam incidents for the selected day, how many still need a look, and the same day last week.
 // Real counts from zella_spam_overview (owners, admins and managers only); the whole card opens Spam protection.
 const SPAM_ROLES = ["owner", "admin", "manager"];
-function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
+function SpamRow({ workspace, day, tz, refresh, onOpen }) {
   const [state, setState] = useState({ loading: true });
   const allowed = SPAM_ROLES.includes(workspace.role);
   // the answer names the query it belongs to, so a new day, business or refresh shows the loader from its first draw
@@ -64,7 +64,7 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
     let live = true;
     setState({ key: queryKey, loading: true });   // a new day, refresh or business: never the last query's count shown as current
     const cur = dayBounds(day, tz);
-    const prev = dayBounds(addDays(day, -7), tz);
+    const prev = comparison({ from: day, to: day }, tz, { toNow: true });
     const ask = (b) => supabase.rpc("zella_spam_overview", { p_business_id: workspace.id, p_from: b.start.toISOString(), p_to: b.end.toISOString() });
     Promise.all([ask(cur), ask(prev)]).then(([a, b]) => {
       if (!live) return;
@@ -73,7 +73,7 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
         const missing = a.error.code === "PGRST202" || a.error.code === "42P01" || /could not find the function/i.test(a.error.message ?? "");
         setState({ key: queryKey, loading: false, missing, failed: !missing });
       } else {
-        setState({ key: queryKey, loading: false, data: a.data, prev: b.error ? null : b.data });
+        setState({ key: queryKey, loading: false, data: a.data, prev: b.error ? null : b.data, words: prev });
       }
     });
     return () => { live = false; };
@@ -83,8 +83,8 @@ function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
   if (!allowed) return null;
   const current = state.key === queryKey ? state : { loading: true };
   const d = current.data;
-  const change = d && current.prev && trend(d.total, current.prev.total, false);
-  return <StatCard label="Spam" icon="gpp_maybe" onOpen={onOpen} value={d?.total} status={current.loading ? "loading" : d ? "ready" : "failed"}
+  const change = d && current.prev && trend(d.total, current.prev.total, false, current.words);
+  return <FactRow label="Spam" onOpen={onOpen} value={d?.total} status={current.loading ? "loading" : d ? "ready" : "failed"}
     failedText={current.missing ? "Not set up yet" : "Couldn't load"}
     note={d && (d.unreviewed > 0 ? `${d.unreviewed} to review` : change?.text)} tone={d?.unreviewed > 0 ? "down" : change?.tone}
     openLabel={d ? `Spam: ${d.total} suspected, ${d.unreviewed} to review. Open Spam protection`
@@ -126,36 +126,29 @@ function TableLayoutCard({ workspace, tz, refresh, onGo }) {
 const PAIR = "tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-6 tw:xl:grid-cols-12", WIDE = "tw:min-w-0 tw:xl:col-span-8", SIDE = "tw:min-w-0 tw:xl:col-span-4";
 const FOLD = "tw:hidden tw:md:table-cell";   // a column a phone folds under the time
 const article = (word) => (/^[aeiou]/i.test(word) ? "an" : "a");
+const shortDate = (date) => formatLongDate(`${date}T12:00:00Z`, "UTC").replace(/^\w+, /, "");
 const noteOf = (change) => ({ note: change?.text, tone: change?.tone });
 
 // The cards Today always had, in the kit's card.
-function Card({ title, action, children, className = "", tabs }) {
-  return <HomeCard title={title} action={action} className={className}>{tabs}{children}</HomeCard>;
+function Card({ title, description, action, children, className = "", tabs }) {
+  return <HomeCard natural title={title} description={description} action={action} className={className}>{tabs}{children}</HomeCard>;
 }
 
-// Open work across this business's own record types: open, overdue and due today, each opening its list.
-function WorkCard({ work, operations, loading, failed, wide, onGo }) {
-  const rows = work ?? [];
+const workWords = (w) => [`${w.open} open`, w.due_today && `${w.due_today} due today`, w.overdue && `${w.overdue} overdue`, w.unassigned && `${w.unassigned} unassigned`].filter(Boolean).join(", ");
+// Open work of the record types that don't have a card of their own here (the first two have theirs, with the same counts).
+function WorkCard({ work, onGo }) {
+  if (!work.length) return null;
   return (
-    <Card title="Open work" className={wide ? "tw:xl:col-span-2" : ""}>
-      {rows.length ? (
-        <ul className="td-list">
-          {rows.map((w) => (
-            <li key={w.key}>
-              <span className="ba-kpi-icon"><Icon name={w.icon || "folder"} size="sm" /></span>
-              <div>
-                <button type="button" className="ba-namebtn" onClick={() => onGo(`rec:${w.key}`)}>{w.plural}</button>
-                <small>{w.open} open{w.due_today ? `, ${w.due_today} due today` : ""}{w.unassigned ? `, ${w.unassigned} unassigned` : ""}</small>
-              </div>
-              {w.overdue > 0 && <Pill tone="danger">{w.overdue} overdue</Pill>}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Empty icon={failed ? "error" : "assignment"} title={loading ? LOADING : failed ? "Couldn't load open work" : work === null ? "Open work isn't available yet" : operations.some((t) => t.enabled) ? "Nothing open" : "No records set up yet"}>
-          {!loading && !failed && work !== null && !operations.some((t) => t.enabled) && "Your record types appear here once your industry setup is done."}
-        </Empty>
-      )}
+    <Card title="Other open work">
+      <ul className="td-list">
+        {work.map((w) => (
+          <li key={w.key}>
+            <span className="ba-kpi-icon"><Icon name={w.icon || "folder"} size="sm" /></span>
+            <div><button type="button" className="ba-namebtn" onClick={() => onGo(`rec:${w.key}`)}>{w.plural}</button><small>{workWords(w)}</small></div>
+            {w.overdue > 0 && <Pill tone="danger">{w.overdue} overdue</Pill>}
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }
@@ -268,6 +261,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
     const id = workspace.id;
     const cur = dayBounds(day, tz);
     const prev = dayBounds(addDays(day, -7), tz);
+    const before = comparison({ from: day, to: day }, tz, { toNow: true });   // new leads: up to the same time of day
     const next7 = { start: cur.end, end: dayBounds(addDays(day, 8), tz).start };
     const since90 = new Date(Date.now() - 90 * 864e5).toISOString();
     const iso = (d) => d.toISOString();
@@ -276,7 +270,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         appts: supabase.from("appointments").select("*").eq("business_id", id).gte("start_time", iso(cur.start)).lt("start_time", iso(cur.end)).order("start_time"),
         prevAppts: supabase.from("appointments").select("id, party_size").eq("business_id", id).not("status", "in", "(cancelled,no_show)").gte("start_time", iso(prev.start)).lt("start_time", iso(prev.end)).limit(1000),
         leads: supabase.from("customers").select("id", { count: "exact", head: true }).eq("business_id", id).gte("created_at", iso(cur.start)).lt("created_at", iso(cur.end)),
-        prevLeads: supabase.from("customers").select("id", { count: "exact", head: true }).eq("business_id", id).gte("created_at", iso(prev.start)).lt("created_at", iso(prev.end)),
+        prevLeads: supabase.from("customers").select("id", { count: "exact", head: true }).eq("business_id", id).gte("created_at", iso(before.start)).lt("created_at", iso(before.end)),
         tasks: supabase.from("crm_tasks").select("id, title, body, priority, due_at, customer_id").eq("business_id", id).eq("status", "open")
           .order("due_at", { ascending: true, nullsFirst: false }).limit(6),
         visits: supabase.from("appointments").select("customer_id, status").eq("business_id", id).eq("status", "completed").gte("start_time", since90).not("customer_id", "is", null).limit(3000),
@@ -328,6 +322,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         appts: appts.map((a) => ({ ...withPerson(a), forTitle: forTitle[a.record_id] })),
         failed,
         prevGuests: failed.prevAppts ? null : prevAppts.reduce((n, a) => n + (a.party_size ?? 0), 0),
+        before,
         leads: result.leads.count ?? 0,
         prevLeads: failed.prevLeads ? null : result.prevLeads.count ?? 0,
         tasks: tasks.map(withPerson),
@@ -418,6 +413,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const dayLabel = isToday ? "today" : formatLongDate(dayBounds(day, tz).start, tz);
   const bookingWord = term("appointments");
   const oneBooking = term("appointment");
+  const connect = cfg.connect.filter((key) => !(key === "tables" && tablesOn));   // the live layout replaces the placeholder
   const opsTypes = operations.filter((t) => opsKeys.includes(t.key));
 
   return (
@@ -447,9 +443,9 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       <div data-home-setup-slot hidden />
 
       <StatRow label="Key figures">
-        <CountStat id="answered" workspace={workspace} label={`Calls answered by ${name}`} icon="call" range={range} refresh={round}
+        <CountStat id="answered" workspace={workspace} label={`Calls answered by ${name}`} icon="call" range={range} toNow refresh={round}
           count={(b) => supabase.from("calls_view").select("id", { count: "exact", head: true }).eq("business_id", workspace.id).eq("ai_handled", true).gte("created_at", b.start.toISOString()).lt("created_at", b.end.toISOString())} />
-        <CountStat id="missed" workspace={workspace} label="Missed calls" icon="phone_missed" range={range} upIsGood={false} refresh={round}
+        <CountStat id="missed" workspace={workspace} label="Missed calls" icon="phone_missed" range={range} toNow upIsGood={false} refresh={round}
           count={(b) => supabase.from("calls_view").select("id", { count: "exact", head: true }).eq("business_id", workspace.id).eq("status", "missed").gte("created_at", b.start.toISOString()).lt("created_at", b.end.toISOString())} />
         {scheduling && <CountStat id="booked" workspace={workspace} label={`${bookingWord} booked`} icon="event_available" range={range} refresh={round}
           count={(b) => supabase.from("appointments").select("id", { count: "exact", head: true }).eq("business_id", workspace.id).not("status", "in", "(cancelled,no_show)").gte("start_time", b.start.toISOString()).lt("start_time", b.end.toISOString())} />}
@@ -462,7 +458,15 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
 
       <div className={PAIR}>
         <div className={WIDE}><NeedsAttentionCard workspace={workspace} signals={signals} urgent={urgent} receptionist={name} refresh={round} can={can} onGo={onGo} /></div>
-        <div className={SIDE}><AvaCard workspace={workspace} agent={agent} name={name} phone={phone} minutes={usage.data?.usage?.minutes} stopped={Boolean(paymentStop?.paused)} refresh={round} can={can} onGo={onGo} onTest={onTestVoice} /></div>
+        <div className={`${SIDE} tw:flex tw:flex-col tw:gap-6`}><AvaCard workspace={workspace} agent={agent} name={name} phone={phone} usage={usage} stopped={Boolean(paymentStop?.paused)} refresh={round} can={can} onGo={onGo} onTest={onTestVoice} />
+          <HomeCard natural title={isToday ? "Also today" : `Also on ${shortDate(day)}`}>
+            <ul className="tw:flex tw:flex-col tw:divide-y tw:divide-border">
+              <FactRow label="New leads" value={data?.leads ?? 0} status={partStatus("leads")} retry={reloadAll} {...noteOf(data && trend(data.leads, data.prevLeads, true, data.before))} />
+              {scheduling && showGuests && <FactRow label={`Total ${term("customers").toLowerCase()}`} value={guests} status={partStatus("appts")} retry={reloadAll} {...noteOf(data && trend(guests, data.prevGuests))} />}
+              <SpamRow workspace={workspace} day={day} tz={tz} refresh={round} onOpen={() => onGo("spam")} />
+            </ul>
+          </HomeCard>
+        </div>
       </div>
       <div className={PAIR}>
         <div className={WIDE}><CallsCard workspace={workspace} to={day} refresh={round} receptionist={name} onOpen={can("calls") ? () => onGo("calls") : null} /></div>
@@ -541,24 +545,18 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         </Card>
       </PartFailed.Provider>}
 
-      <StatRow label="More figures">
-        <StatCard icon="person_add" label="New leads" value={data?.leads ?? 0} status={partStatus("leads")} retry={reloadAll} {...noteOf(data && trend(data.leads, data.prevLeads))} />
-        {scheduling && showGuests && <StatCard icon="groups" label={`Total ${term("customers").toLowerCase()}`} value={guests} status={partStatus("appts")} retry={reloadAll} {...noteOf(data && trend(guests, data.prevGuests))} />}
-        <SpamKpi workspace={workspace} day={day} tz={tz} refresh={round} onOpen={() => onGo("spam")} />
-      </StatRow>
-      <UsageLive usage={usage} />
-
-      <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-6 tw:md:grid-cols-2 tw:xl:grid-cols-3">
-        {!scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} failed={!loading && (!data || data.workFailed)} wide onGo={onGo} />}
+      {/* as many beside each other as fit, and the last row fills the width: never a hole */}
+      <div className="tw:flex tw:flex-wrap tw:gap-6 tw:*:min-w-0 tw:*:basis-72 tw:*:grow">
         {tablesOn && <TableLayoutCard workspace={workspace} tz={tz} refresh={round} onGo={onGo} />}
 
-        {scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} failed={!loading && (!data || data.workFailed)} onGo={onGo} />}
+        <WorkCard work={(data?.work ?? []).filter((w) => !opsKeys.includes(w.key))} onGo={onGo} />
         {scheduling && <NeedsRecordCard workspace={workspace} tz={tz} canEdit={canEdit} onGo={onGo} onNotice={onNotice} />}
 
         <PartFailed.Provider value={partFailed("records")}>{opsTypes.map((t) => {
           const recs = (data?.records ?? []).filter((r) => r.type_key === t.key).slice(0, 5);
+          const count = data?.work?.find((w) => w.key === t.key);
           return (
-            <Card key={t.key} title={t.plural} action={<Button variant="outline" onClick={() => onGo(`rec:${t.key}`)}>View all</Button>}>
+            <Card key={t.key} title={t.plural} description={count ? workWords(count) : data?.workFailed ? "Couldn't load how many are open" : null} action={<Button variant="outline" onClick={() => onGo(`rec:${t.key}`)}>View all</Button>}>
               {recs.length ? (
                 <ul className="td-list">
                   {recs.map((r) => (
@@ -613,28 +611,30 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               {data.upcoming.map((a) => (
                 <li key={a.id}>
                   <span className="ba-kpi-icon"><Icon name="event" size="sm" /></span>
-                  <div><strong>{personName(a.customer) ?? a.title}</strong><small>{formatLongDate(a.start_time, tz)}, {formatTimeYours(a.start_time, tz)}{a.party_size ? `, ${a.party_size} ${term("customers").toLowerCase()}` : ""}</small></div>
+                  <div><strong>{personName(a.customer) ?? a.title}</strong><small className="tw:whitespace-normal!">{formatLongDate(a.start_time, tz)}, {formatTimeYours(a.start_time, tz)}{a.party_size ? `, ${a.party_size} ${term("customers").toLowerCase()}` : ""}</small></div>
                 </li>
               ))}
             </ul>
           ) : <Empty icon="event_upcoming" title={loading && !data ? LOADING : "Nothing in the next 7 days"} />}
         </Card></PartFailed.Provider>}
 
-        {cfg.connect.filter((key) => !(key === "tables" && tablesOn)).map((key) => {   // the live layout replaces the placeholder
-          const c = CONNECT[key];
-          return (
-            <Card key={key} title={c.title} className="td-connect">
-              <div className="td-connect-body">
-                <span className="ba-kpi-icon"><Icon name={c.icon} size="sm" /></span>
-                <p>{c.text}</p>
-                {key === "reviews" && <Button variant="outline" onClick={() => onGo("settings/messages/reviews")}>Review link</Button>}
-                {key === "tables" && operations.some((t) => t.key === "tables" && t.enabled) && <Button variant="outline" onClick={() => onGo("rec:tables")}>Open tables</Button>}
-                {key !== "reviews" && key !== "tables" && <Button variant="outline" onClick={() => onGo("integrations")}>Integrations</Button>}
-              </div>
-            </Card>
-          );
-        })}
       </div>
+
+      {connect.length > 0 && (
+        <ul aria-label="Not connected yet" className="zv tw:grid tw:gap-x-6 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:px-6 tw:py-2 tw:md:grid-cols-2">
+          {connect.map((key) => {
+            const c = CONNECT[key];
+            const [label, to] = key === "reviews" ? ["Review link", "settings/messages/reviews"] : key === "tables" ? (operations.some((t) => t.key === "tables" && t.enabled) ? ["Open tables", "rec:tables"] : []) : ["Integrations", "integrations"];
+            return (
+              <li key={key} className="tw:flex tw:items-center tw:gap-3 tw:py-3">
+                <Icon name={c.icon} size="sm" className="tw:shrink-0 tw:text-muted-foreground" />
+                <p className="tw:min-w-0 tw:flex-1 tw:text-xs tw:text-muted-foreground"><span className="tw:block tw:text-sm tw:font-medium tw:text-foreground">{c.title}</span>{c.text}</p>
+                {to && <Button variant="outline" onClick={() => onGo(to)}>{label}</Button>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       {moving && (
         <RescheduleModal workspace={workspace} term={term} appt={moving} person={moving.customer}

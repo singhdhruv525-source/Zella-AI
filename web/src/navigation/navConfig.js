@@ -115,6 +115,8 @@ export const NAV_ITEMS = [
     { id: "integrations", label: "Integrations", icon: "extension", page: "integrations" },
     { id: "notifications", label: "Notifications", icon: "notifications", settings: "notifications/history" },
     { id: "spam", label: "Spam protection", icon: "gpp_maybe", page: "spam", roles: LEAD_ROLES },
+    // only with industry records to customize (buildNavigation)
+    { id: "record-settings", label: "Customize records", icon: "tune", page: "record-settings", roles: LEAD_ROLES },
     { id: "security", label: "Security log", icon: "history", page: "security", roles: MANAGE_ROLES },
   ] },
 ];
@@ -136,19 +138,16 @@ export function buildNavigation(access, term) {
     && (!item.capabilityRequired || Boolean(access.capabilities?.[item.capability]));
   const word = (label) => (typeof label === "function" ? label(term, receptionist) : label);
 
+  // The industry's own work: this business's own industry records (crm_record_types), never another industry's.
+  const records = (access.recordTypes ?? []).filter((t) => t.enabled && capabilityOn(access.capabilities, t.capability))
+    .map((t) => ({ id: `rec:${t.key}`, group: "operations", label: t.plural, icon: t.icon || "folder", page: `rec:${t.key}` }));
   const items = NAV_ITEMS.map((item) => {
-    const pages = item.pages.filter(allowed).map((p) => ({ ...p, label: word(p.label) }));
+    const pages = item.pages.filter((p) => allowed(p) && (p.id !== "record-settings" || records.length || access.configured)).map((p) => ({ ...p, label: word(p.label) }));
     if (!pages.length) return null;
     const own = pages[0].id === item.pages[0].id;
     return { ...item, label: own ? word(item.label) : pages[0].label, icon: own ? item.icon : pages[0].icon, page: pages[0].page, settings: pages[0].settings, pages };
   }).filter(Boolean);
 
-  // The industry's own work: this business's own industry records (crm_record_types), never another industry's.
-  const records = (access.recordTypes ?? []).filter((t) => t.enabled && capabilityOn(access.capabilities, t.capability))
-    .map((t) => ({ id: `rec:${t.key}`, group: "operations", label: t.plural, icon: t.icon || "folder", page: `rec:${t.key}` }));
-  if (LEAD_ROLES.includes(access.role) && (records.length || access.configured)) {
-    records.push({ id: "record-settings", group: "operations", label: "Customize records", icon: "tune", page: "record-settings" });
-  }
   const all = [...items, ...records.map((r) => ({ ...r, pages: [r] }))];
 
   return NAV_GROUPS.map((g) => ({

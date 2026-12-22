@@ -42,7 +42,7 @@ test("every page keeps exactly the gates it had, for every role, plan and kind o
 test("each page is in the menu once, and leads back to its item", () => {
   const pages = NAV_ITEMS.flatMap((i) => i.pages.map(key));
   assert.equal(new Set(pages).size, pages.length);
-  assert.deepEqual([...pages].sort(), Object.keys(BEFORE).sort());
+  assert.deepEqual(pages.filter((p) => p !== "record-settings").sort(), Object.keys(BEFORE).sort());
   const groups = build();
   assert.equal(itemOf(groups, flatten(groups).find((p) => p.page === "callbacks")).id, "calls");
   assert.equal(itemOf(groups, null), null);
@@ -56,7 +56,7 @@ test("the six groups, in order, with the business's own words", () => {
     [null, ["Home"]],
     ["Customers", ["Calls", "Messages", "Clients", "Tasks"]],
     ["Schedule", ["Calendar"]],
-    ["Salon", ["Client cards", "Customize records"]],
+    ["Salon", ["Client cards"]],
     ["Ava and growth", ["Ava", "Automations", "Reports"]],
     ["Business", ["Money", "Team", "Settings"]],
   ]);
@@ -71,10 +71,19 @@ test("an item whose own page is off opens, and is named after, the next page thi
   assert.equal(build({ capabilities: off }).some((g) => g.id === "schedule"), false, "no bookings, no Schedule group");
 });
 
-test("a business whose industry isn't set up says so, and staff don't get Customize records", () => {
+test("Customize records is a page of Settings with the gate it had: leads, and a business with something to customize", () => {
+  const has = (over) => flatten(build(over)).some((p) => p.page === "record-settings");
+  const types = [{ key: "cards", plural: "Client cards", enabled: true }];
+  for (const role of ROLES) assert.equal(has({ role }), LEAD.includes(role), role);
+  assert.equal(has({ configured: false }), false);
+  assert.equal(has({ configured: false, recordTypes: types }), true);
+  const groups = build();
+  assert.equal(itemOf(groups, flatten(groups).find((p) => p.page === "record-settings")).id, "settings", "not a daily item of its own");
+});
+
+test("a business whose industry isn't set up says so", () => {
   const ops = build({ configured: false, capabilities: { tables: { enabled: false } } }).find((g) => g.id === "operations");
   assert.match(ops.notice, /aren't set up yet/);
-  assert.equal(flatten(build({ role: "staff" })).some((p) => p.page === "record-settings"), false);
 });
 
 test("old addresses still work: every page key the app knew is still known and drawn", () => {

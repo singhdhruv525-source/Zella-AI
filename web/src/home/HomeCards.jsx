@@ -21,7 +21,7 @@ import { timeAgo, timeAgoLabel, todayInput } from "../businessTime";
 import { deviceZone } from "../lib/time";
 import { needsNowRows } from "../navigation/phoneHelpers";
 import { supabase } from "../supabase";
-import { RANGES, addDays, attentionRows, callbacksOverdue, callsByDay, dayBounds, messagesWaiting, nameOr, openNow, presetRange, previousRange, rangeBounds, sumCalls, trend, withoutHelp } from "./homeReads";
+import { RANGES, addDays, attentionRows, callbacksOverdue, callsByDay, comparison, dayBounds, messagesWaiting, nameOr, openNow, presetRange, rangeBounds, sumCalls, trend, withoutHelp } from "./homeReads";
 import { allRows, countOf, rowsOf, useCard } from "./useCard";
 
 const iso = (d) => d.toISOString();
@@ -90,23 +90,37 @@ export function StatCard({ label, icon, value, status = "ready", failedText = "C
 export const StatRow = ({ children, label }) => <section aria-label={label} className="tw:grid tw:grid-cols-2 tw:gap-4 tw:max-sm:[&>:last-child:nth-child(odd)]:col-span-2 tw:sm:grid-cols-3 tw:sm:gap-6 tw:xl:grid-cols-[repeat(auto-fit,minmax(0,1fr))] tw:xl:grid-flow-col tw:xl:auto-cols-fr">{children}</section>;
 
 // A figure counted by the server. With range: that many in those days, against the days before. Without: right now.
-//   count: (bounds) => a query with an exact count and no rows
-export function CountStat({ id, workspace, label, icon, range, upIsGood = true, count, refresh, onOpen }) {
+//   count: (bounds) => a query with an exact count and no rows; toNow: it counts things as they happen (comparison)
+export function CountStat({ id, workspace, label, icon, range, toNow, upIsGood = true, count, refresh, onOpen }) {
   const tz = workspace.timezone;
   const { data, status, retry } = useCard(async () => {
     if (!range) return { now: await countOf(count()) };
     // the days before are only for the comparison: if they can't be read, the figure still shows, without it
-    const [cur, prev] = await Promise.all([countOf(count(rangeBounds(range, tz))), countOf(count(rangeBounds(previousRange(range), tz))).catch(() => null)]);
-    return { now: cur, prev };
+    const before = comparison(range, tz, { toNow });
+    const [cur, prev] = await Promise.all([countOf(count(rangeBounds(range, tz))), countOf(count(before)).catch(() => null)]);
+    return { now: cur, prev, words: before };
   }, `${id}|${workspace.id}|${range ? `${range.from}|${range.to}` : ""}`, refresh);
-  const change = data && range ? trend(data.now, data.prev, upIsGood, previousRange(range).words) : null;
+  const change = data && range ? trend(data.now, data.prev, upIsGood, data.words) : null;
   return <StatCard label={label} icon={icon} value={data?.now} status={status} retry={retry} note={range ? change?.text : "Right now"} tone={change?.tone} onOpen={onOpen} openLabel={onOpen ? `${label}: open` : undefined} />;
 }
 
-// ---------- Cards ----------
-function HomeCard({ title, description, action, children, className = "", ...rest }) {
+// A smaller figure as one line of a card: its name, the number, and a word or two beside it.
+export function FactRow({ label, value, status = "ready", failedText = "Couldn't load", retry, note, tone = "", onOpen, openLabel }) {
   return (
-    <Card className={`zv tw:h-full tw:min-w-0 ${className}`} {...rest}>
+    <li className="tw:relative tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:py-1 tw:text-sm">
+      {onOpen ? <button type="button" onClick={onOpen} aria-label={openLabel} className="tw:flex-1 tw:text-left tw:text-muted-foreground tw:outline-none tw:after:absolute tw:after:inset-0 tw:after:rounded-[var(--zella-radius-control)] tw:focus-visible:after:ring-[3px] tw:focus-visible:after:ring-ring">{label}</button> : <span className="tw:flex-1 tw:text-muted-foreground">{label}</span>}
+      {status === "loading" ? <><Skeleton className="tw:h-5 tw:w-10" /><span className="tw:sr-only">Loading</span></>
+        : status === "failed" ? <><span role="alert" className="tw:font-medium tw:text-destructive">{failedText}</span>{retry ? <Button variant="link" className="tw:relative tw:px-1" onClick={retry}>Try again</Button> : null}</>
+          : <>{note ? <span className={`tw:text-right tw:text-xs ${TREND[tone] || "tw:text-muted-foreground"}`}>{note}</span> : null}<span className="tw:text-base tw:font-semibold tw:tabular-nums">{value}</span></>}
+    </li>
+  );
+}
+
+// ---------- Cards ----------
+// natural: as tall as what it holds, instead of its row
+function HomeCard({ title, description, action, children, className = "", natural = false, ...rest }) {
+  return (
+    <Card className={`zv tw:min-w-0 ${natural ? "" : "tw:h-full"} ${className}`} {...rest}>
       <CardHeader><CardTitle role="heading" aria-level={2}>{title}</CardTitle>{description ? <CardDescription className="tw:line-clamp-2">{description}</CardDescription> : null}{action ? <CardAction>{action}</CardAction> : null}</CardHeader>
       <CardContent className="tw:flex tw:flex-1 tw:flex-col">{children}</CardContent>
     </Card>
@@ -141,7 +155,7 @@ export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, r
       {partial && (rows.length || status !== "failed") ? <p role="status" className="tw:mb-2 tw:text-sm tw:text-muted-foreground">Some of this couldn't be checked just now. <button type="button" className="tw:font-medium tw:text-primary tw:underline" onClick={() => { retry(); signals.refresh?.(); }}>Try again</button></p> : null}
       {rows.length ? (
         <ul className="tw:flex tw:flex-col tw:divide-y tw:divide-border">
-          {rows.slice(0, SHOWN).map((r) => (
+          {rows.slice(0, SHOWN + 1).map((r) => (
             <li key={r.key}>
               <button type="button" onClick={() => onGo(r.page)} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:w-full tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:py-3 tw:text-left tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring">
                 <span aria-hidden="true" className={DISC}><Icon name={r.icon} size="sm" /></span>
@@ -154,13 +168,13 @@ export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, r
       ) : status === "failed" ? <StateView state="error" title="Couldn't load what needs attention" onRetry={() => { retry(); signals.refresh?.(); }} />
         : waitingFor ? <StateView state="loading" />
           : partial ? null : <StateView state="empty" title="Nothing needs you right now" detail={`Callers who ask for a person and messages ${receptionist} hands over show up here.`} />}
-      {rows.length ? <Button variant="outline" className="tw:mt-auto tw:w-full" onClick={() => onGo("attention")}>Open Needs attention</Button> : null}
+      {rows.length ? <Button variant="outline" className="tw:mt-4 tw:w-full" onClick={() => onGo("attention")}>Open Needs attention</Button> : null}
     </HomeCard>
   );
 }
 
-// The receptionist: is she answering, the minutes used (owners only, from billing), and how the last week went.
-export function AvaCard({ workspace, agent, name, phone, minutes, stopped, refresh, can, onGo, onTest }) {
+// The receptionist: is she answering, what was used this period (owners only, from billing: usage), and how the last week went.
+export function AvaCard({ workspace, agent, name, phone, usage, stopped, refresh, can, onGo, onTest }) {
   const id = workspace.id, tz = workspace.timezone;
   const { data, status, retry } = useCard(async () => {
     const week = iso(new Date(Date.now() - 7 * 864e5));
@@ -179,23 +193,27 @@ export function AvaCard({ workspace, agent, name, phone, minutes, stopped, refre
   }, `ava|${id}`, refresh);
   const [help, passed, questions, hours] = data ?? [];
   const lines = [["Hours", hours], ["Answered without help, last 7 days", help], ["Passed to your team today", passed], ...(questions === null ? [] : [["Questions to review", questions]])];
-  const used = minutes?.configured ? Math.round(Number(minutes.percent_used) || 0) : null;
   const fmt = (n) => Number(n ?? 0).toLocaleString("en-US");
+  const { minutes, texts, emails } = usage.data?.usage ?? {};
+  const used = minutes?.configured ? Math.round(Number(minutes.percent_used) || 0) : null;
+  const anyUsage = [minutes, texts, emails].some((u) => u?.configured);
+  const usedOf = (u) => (u?.configured ? `${fmt(u.used)} of ${fmt(u.included)}` : "Starts with your first billing period");
+  const row = ([k, v]) => <div key={k} className="tw:flex tw:min-h-10 tw:items-center tw:justify-between tw:gap-3 tw:py-2"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:text-right tw:font-medium tw:tabular-nums">{v ?? "–"}</dd></div>;
   return (
-    <HomeCard title={`${name}, your receptionist`} description={agent.note || (phone ? `${agent.live ? "Answering on" : "Your number is"} ${phone}` : "No Zella Voice number connected yet")} action={<StatusBadge tone={agent.tone || "neutral"}>{agent.label}</StatusBadge>}>
+    <HomeCard natural title={`${name}, your receptionist`} description={agent.note || (phone ? `${agent.live ? "Answering on" : "Your number is"} ${phone}` : "No Zella Voice number connected yet")} action={<StatusBadge tone={agent.tone || "neutral"}>{agent.label}</StatusBadge>}>
       {used !== null ? (
-        <div className="tw:mb-4">
+        <div className="tw:mb-2">
           <div className="tw:mb-2 tw:flex tw:justify-between tw:text-sm"><span>Minutes this period</span><span className="tw:tabular-nums">{fmt(minutes.used)} of {fmt(minutes.included)}</span></div>
           <Progress value={Math.min(100, used)} aria-label={`${fmt(minutes.used)} of ${fmt(minutes.included)} minutes used`} />
         </div>
       ) : null}
+      {anyUsage ? <dl className="tw:flex tw:flex-col tw:divide-y tw:divide-border tw:border-b tw:border-border tw:text-sm">{[...(used === null ? [["Minutes this period", usedOf(minutes)]] : []), ["Texts this period", usedOf(texts)], ["Emails this period", usedOf(emails)]].map(row)}</dl> : null}
+      {usage.state === "failed" ? <p role="status" className="tw:py-2 tw:text-xs tw:text-muted-foreground">{usage.data ? "Couldn't refresh usage just now; showing the last numbers." : "Usage isn't available right now. It will try again in a minute."}</p> : null}
       <Stale show={status === "stale"} retry={retry} />
       {status === "loading" ? <StateView state="loading" rows={4} /> : status === "failed" ? <StateView state="error" title={`Couldn't load how ${name} is doing`} onRetry={retry} /> : (
-        <dl className="tw:mb-4 tw:flex tw:flex-1 tw:flex-col tw:divide-y tw:divide-border tw:text-sm">
-          {lines.map(([k, v]) => <div key={k} className="tw:flex tw:flex-1 tw:items-center tw:justify-between tw:gap-3 tw:py-2"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:text-right tw:font-medium">{v ?? "–"}</dd></div>)}
-        </dl>
+        <dl className="tw:flex tw:flex-col tw:divide-y tw:divide-border tw:text-sm">{lines.map(row)}</dl>
       )}
-      <div className="tw:mt-auto tw:flex tw:flex-wrap tw:gap-2">
+      <div className="tw:mt-4 tw:flex tw:flex-wrap tw:gap-2">
         {can("knowledge") ? <Button variant="outline" className="tw:flex-1" onClick={() => onGo("knowledge")}>Teach {name}</Button> : null}
         {!stopped && <Button variant="outline" className="tw:flex-1" onClick={onTest}><Icon name="call" size="sm" />Test call</Button>}
       </div>

@@ -2364,21 +2364,6 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
 
 /* Live usage on Today (UsageLive.jsx): rings that fill to the percentage, and 80% / 100% banners */
 .ul-wrap { display: grid; gap: 12px; margin-bottom: 16px; }
-.ul-card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; padding: 12px 20px; border: 1px solid var(--ba-border); border-radius: var(--zella-radius-lg, 14px); background: var(--ba-surface); }
-.ul-item { display: flex; align-items: center; gap: 10px; }
-.ul-item-text { display: grid; gap: 1px; }
-.ul-item-text strong { font-size: 14px; font-weight: 500; }
-.ul-item-text small, .ul-updated { color: var(--ba-muted); font-size: 12px; }
-.ul-updated { margin-left: auto; }
-.ul-ring-box { position: relative; width: 44px; height: 44px; display: grid; place-items: center; }
-.ul-ring-box span { position: absolute; font-size: 12px; font-weight: 500; color: var(--ba-text); font-variant-numeric: tabular-nums; }
-.ul-ring { width: 44px; height: 44px; }
-.ul-ring circle { fill: none; stroke-width: 3.5; }
-.ul-ring-track { stroke: var(--ba-subtle); }
-.ul-ring-fill { stroke-linecap: round; transition: stroke-dasharray 0.8s ease; }
-.ul-ring.good .ul-ring-fill { stroke: var(--ba-success); }
-.ul-ring.heads .ul-ring-fill { stroke: var(--ba-warning); }
-.ul-ring.urgent .ul-ring-fill { stroke: var(--ba-danger); }
 .ul-banner { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 12px 14px; border: 1px solid var(--ba-border); border-radius: var(--zella-radius-lg, 14px); background: var(--ba-surface); }
 .ul-banner.tone-heads { background: linear-gradient(135deg, var(--ba-warning-bg), var(--ba-surface) 70%); box-shadow: inset 4px 0 0 var(--ba-warning); }
 .ul-banner.tone-urgent { background: linear-gradient(135deg, var(--ba-danger-bg), var(--ba-surface) 70%); box-shadow: inset 4px 0 0 var(--ba-danger); }
@@ -2393,7 +2378,6 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
 .ul-banner-text p { margin: 0; color: var(--ba-text-2, var(--ba-muted)); font-size: 13px; line-height: 1.45; }
 .ul-banner-actions { display: flex; gap: 6px; align-items: center; }
 @media (max-width: 600px) { .ul-banner { grid-template-columns: auto 1fr; } .ul-banner-actions { grid-column: 1 / -1; } .ul-updated { margin-left: 0; } }
-@media (prefers-reduced-motion: reduce) { .ul-ring-fill { transition: none; } }
 .ba-auth-legal { margin: 18px 0 0; text-align: center; font-size: 12.5px; color: var(--ba-muted); }
 .ba-auth-legal a { color: inherit; }
 /* Today's table layout while a refresh reads it again: the last plan, dimmed, marked busy (never shown as current) */

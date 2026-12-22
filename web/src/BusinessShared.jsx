@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { ListTools } from "./navigation/phoneContext";
 import { supabase } from "./supabase";
 import { EmptyState } from "./ui/EmptyState";
 import { ZellaLoader } from "./ui/ZellaLoader";
@@ -24,15 +25,19 @@ export const clock = (seconds) =>
   seconds || seconds === 0 ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : "None";
 
 export function PageHead({ crumb, title, sub, children }) {
+  const tools = useContext(ListTools);
   return (
-    <div className="ba-page-head">
-      <div>
-        <div className="ba-crumb">{crumb}</div>
-        <h1>{title}</h1>
-        {sub && <p>{sub}</p>}
+    <>
+      <div className="ba-page-head">
+        <div>
+          <div className="ba-crumb">{crumb}</div>
+          <h1>{title}</h1>
+          {sub && <p>{sub}</p>}
+        </div>
+        {children && <div className="ba-page-actions">{children}</div>}
       </div>
-      {children && <div className="ba-page-actions">{children}</div>}
-    </div>
+      {tools}
+    </>
   );
 }
 

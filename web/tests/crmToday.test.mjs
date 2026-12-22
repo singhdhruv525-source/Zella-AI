@@ -94,7 +94,7 @@ test("the Spam card shows a count only for the day, business and refresh it was 
   const src = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
   assert.match(src, /const queryKey = `\$\{workspace\.id\}\|\$\{day\}\|\$\{tz\}\|\$\{refresh\}`;/);
   assert.match(src, /const current = state\.key === queryKey \? state : \{ loading: true \};/);
-  assert.match(src, /setState\(\{ key: queryKey, loading: false, data: a\.data, prev: b\.error \? null : b\.data \}\);/);
+  assert.match(src, /setState\(\{ key: queryKey, loading: false, data: a\.data, prev: b\.error \? null : b\.data, words: prev \}\);/);
 });
 
 test("Table layout shows the loader, not the old error, while it tries again after a failed load", () => {
@@ -131,7 +131,7 @@ test("one part that fails marks only its own card, with Try again; only nothing 
 
 test("Open work never shows 0 when its count isn't available, and says Not set up yet when it isn't deployed", () => {
   assert.match(src, /label="Open work"[^\n]*data\?\.work \? "ready" : "failed"\} failedText=\{data\?\.workMissing \? "Not set up yet" : "Couldn't load"\}/);
-  assert.match(src, /failed \? "Couldn't load open work" : work === null \? "Open work isn't available yet"/);
+  assert.match(src, /data\?\.workFailed \? "Couldn't load how many are open" : null/);
   assert.match(src, /const workFailed = !!ops\.error && !workMissing;/);
   assert.match(src, /a\.error\.code === "42P01"/, "a missing spam table is not a failed load");
   // a table id that no longer exists reads the plain word "Table" (no claim about why it is missing)
@@ -141,4 +141,18 @@ test("Open work never shows 0 when its count isn't available, and says Not set u
 test("the table layout reads for itself, and again on every refresh of the page, even when the main read failed", () => {
   assert.match(src, /const round = `\$\{refresh\}:\$\{tableRound\}`;/);
   assert.match(src, /\{tablesOn && <TableLayoutCard workspace=\{workspace\} tz=\{tz\} refresh=\{round\} onGo=\{onGo\} \/>\}/);
+});
+
+test("the first two record types' cards say the counts Open work had; the rest keep a card, and nothing is said twice", () => {
+  assert.match(src, /<WorkCard work=\{\(data\?\.work \?\? \[\]\)\.filter\(\(w\) => !opsKeys\.includes\(w\.key\)\)\}/);
+  assert.match(src, /const count = data\?\.work\?\.find\(\(w\) => w\.key === t\.key\);/);
+  for (const word of ["open", "due today", "overdue", "unassigned"]) assert.ok(src.slice(src.indexOf("const workWords"), src.indexOf("function WorkCard")).includes(`} ${word}\``), word);
+});
+
+test("a list page's search box sits under its own title, as the page reads, and only on the open page", () => {
+  const shared = readFileSync(new URL("../src/BusinessShared.jsx", import.meta.url), "utf8");
+  const head = shared.slice(shared.indexOf("export function PageHead"), shared.indexOf("export function Segment"));
+  assert.ok(head.indexOf("{tools}") > head.indexOf("<h1>"));
+  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
+  assert.match(app, /<ListTools\.Provider value=\{key === current\.key \? listTools : null\}>/);
 });

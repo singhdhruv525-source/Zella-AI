@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  attentionRows, callbacksOverdue, callsByDay, messagesWaiting, nameOr, openNow, presetRange, previousRange, rangeBounds, sumCalls, trend, withoutHelp,
+  attentionRows, callbacksOverdue, callsByDay, comparison, messagesWaiting, nameOr, openNow, presetRange, previousRange, rangeBounds, sumCalls, trend, withoutHelp,
 } from "../src/home/homeReads.js";
 
 const NY = "America/New_York", LA = "America/Los_Angeles";
@@ -23,18 +23,34 @@ test("ranges are the business's own calendar days", () => {
 });
 
 test("one day is compared with the same day last week, more days with as many just before", () => {
-  assert.deepEqual(previousRange({ from: "2026-12-22", to: "2026-12-22" }), { from: "2026-12-15", to: "2026-12-15", words: "last week" });
-  assert.deepEqual(previousRange({ from: "2026-12-16", to: "2026-12-22" }), { from: "2026-12-09", to: "2026-12-15", words: "the 7 days before" });
+  assert.deepEqual(previousRange({ from: "2026-12-22", to: "2026-12-22" }), { from: "2026-12-15", to: "2026-12-15", against: "last week", none: "None last week" });
+  assert.deepEqual(previousRange({ from: "2026-12-16", to: "2026-12-22" }), { from: "2026-12-09", to: "2026-12-15", against: "the 7 days before", none: "None in the 7 days before" });
 });
 
 test("the change says which way in words, and nothing when there is nothing to compare", () => {
   assert.equal(trend(0, 0), null);
   assert.equal(trend(4, null), null, "the earlier count couldn't be read");
   assert.equal(trend(4, 4).text, "Same as last week");
-  assert.equal(trend(3, 0).text, "New vs last week");
+  assert.equal(trend(3, 0).text, "None last week");
   assert.deepEqual(trend(6, 4), { text: "Up 50% vs last week", tone: "up" });
   assert.deepEqual(trend(6, 4, false), { text: "Up 50% vs last week", tone: "down" }, "more missed calls is worse");
-  assert.equal(trend(2, 4, true, "the 7 days before").text, "Down 50% vs the 7 days before");
+  assert.equal(trend(2, 4, true, { against: "the 7 days before" }).text, "Down 50% vs the 7 days before");
+});
+
+test("a day that isn't over is held against the same hours last week, never against a whole day", () => {
+  const now = new Date("2026-12-22T19:05:00Z");   // 2:05 PM in New York
+  const today = { from: "2026-12-22", to: "2026-12-22" };
+  const c = comparison(today, NY, { toNow: true, now });
+  assert.deepEqual([c.start.toISOString(), c.end.toISOString(), c.against, c.none], ["2026-12-15T05:00:00.000Z", "2026-12-15T19:05:00.000Z", "this time last week", "None by this time last week"]);
+  // bookings are on the calendar for the whole day already, and a day that is over compares whole days
+  assert.equal(comparison(today, NY, { now }).end.toISOString(), "2026-12-16T05:00:00.000Z");
+  const over = comparison({ from: "2026-12-21", to: "2026-12-21" }, NY, { toNow: true, now });
+  assert.deepEqual([over.end.toISOString(), over.against], ["2026-12-15T05:00:00.000Z", "last week"]);
+  // seven days ending now: the seven before also stop at the same time of day
+  assert.equal(comparison({ from: "2026-12-16", to: "2026-12-22" }, NY, { toNow: true, now }).end.toISOString(), "2026-12-15T19:05:00.000Z");
+  const page = read("BusinessToday.jsx");
+  for (const id of ["answered", "missed"]) assert.match(page, new RegExp(`<CountStat id="${id}"[^\\n]*toNow`), `${id} counts things as they happen`);
+  assert.doesNotMatch(page, /<CountStat id="booked"[^\n]*toNow/);
 });
 
 const CALLS = [
@@ -114,6 +130,8 @@ test("Home: one card's failure never hides another, each with words and Try agai
   }
   assert.doesNotMatch(cards, /from_number/, "no phone number is even read for these lists");
   const home = read("BusinessToday.jsx");
+  assert.match(home, /<SpamRow /);
+  assert.match(cards, /\["Texts this period", usedOf\(texts\)\], \["Emails this period", usedOf\(emails\)\]/, "texts and emails stay, beside the minutes");
   assert.doesNotMatch(home, /from_number/);
   assert.match(home, /data-home-setup-slot/, "the Finish setting up place is kept, with nothing in it yet");
 });

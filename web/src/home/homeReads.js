@@ -26,15 +26,28 @@ export function presetRange(key, today) {
 // One day is compared with the same day last week (a Monday with a Monday); more days with as many days just before.
 export function previousRange({ from, to }) {
   const n = daysBetween(from, to);
-  return n === 1 ? { from: addDays(from, -7), to: addDays(to, -7), words: "last week" } : { from: addDays(from, -n), to: addDays(from, -1), words: `the ${n} days before` };
+  return n === 1 ? { from: addDays(from, -7), to: addDays(to, -7), against: "last week", none: "None last week" }
+    : { from: addDays(from, -n), to: addDays(from, -1), against: `the ${n} days before`, none: `None in the ${n} days before` };
 }
 export const rangeBounds = ({ from, to }, tz) => ({ start: dayBounds(from, tz).start, end: dayBounds(to, tz).end });
 
+// What to compare a range with. toNow: it counts things as they happen (calls, new leads), so while the last day is still
+// running the days before stop at the same time of day: a morning is never held against a whole day. Bookings are on the
+// calendar for the whole day already, so they compare whole days.
+export function comparison(range, tz, { toNow = false, now = new Date() } = {}) {
+  const { against, none, ...before } = previousRange(range);
+  const current = rangeBounds(range, tz), { start, end } = rangeBounds(before, tz);
+  const running = toNow && now >= current.start && now < current.end;
+  if (!running) return { start, end, against, none };
+  const sameTime = new Date(Math.min(end.getTime(), start.getTime() + (now - current.start)));
+  return range.from === range.to ? { start, end: sameTime, against: "this time last week", none: "None by this time last week" } : { start, end: sameTime, against, none };
+}
+
 // The change against the days before, in words. upIsGood decides the color; the words always say which way it went.
-export function trend(cur, prev, upIsGood = true, against = "last week") {
+export function trend(cur, prev, upIsGood = true, { against, none } = { against: "last week", none: "None last week" }) {
   if (cur === null || cur === undefined || prev === null || prev === undefined) return null;
   if (prev === 0 && cur === 0) return null;   // nothing either time: "same as" under a 0 says nothing
-  if (prev === 0) return { text: `New vs ${against}`, tone: upIsGood ? "up" : "down" };
+  if (prev === 0) return { text: none, tone: upIsGood ? "up" : "down" };
   const pct = Math.round(((cur - prev) / prev) * 100);
   if (pct === 0) return { text: `Same as ${against}`, tone: "" };
   return { text: `${pct > 0 ? "Up" : "Down"} ${Math.abs(pct)}% vs ${against}`, tone: (pct > 0) === upIsGood ? "up" : "down" };

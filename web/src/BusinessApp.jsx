@@ -64,7 +64,7 @@ import { createTabMemory, crmStrip } from "./navigation/phoneHelpers";
 import { useKeyboardOpen, usePhoneLayout, usePhoneRoot, usePullToRefresh, useRootFlag } from "./navigation/usePhoneLayout";
 import { BottomBar, LiveStrip, PhoneBottom, PullIndicator, Skeleton, TabStack, Toast, scrollToTop, sendWaitingChanges, usePendingStore, useTabScroll, useToast } from "./navigation/PhoneNav";
 import { useSheetEnhancer } from "./navigation/BottomSheet";
-import { PhoneUi } from "./navigation/phoneContext";
+import { ListTools, PhoneUi } from "./navigation/phoneContext";
 import { useCrmSignals } from "./navigation/useCrmSignals";
 import { NewTaskModal } from "./BusinessWork";
 import { todayConfig } from "./todayConfig";
@@ -487,6 +487,18 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     </>
   );
 
+  const listTools = searchable ? (
+    <div className="crm-list-tools">
+      <label className="ba-search">
+        <Icon name="search" size="sm" />
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} enterKeyHint="search" placeholder={`Search ${searchLabel}`} aria-label={`Search ${searchLabel}`} />
+      </label>
+      {!phone && canLead && current.key === "leads" && <button type="button" className="ba-btn primary" onClick={() => setModal("lead")}><Icon name="person_add" /><span>Add lead</span></button>}
+    </div>
+  ) : null;
+  // only the open page draws them: on a phone the other tabs stay drawn, hidden
+  const drawPage = (key) => <ListTools.Provider value={key === current.key ? listTools : null}>{pageView(key)}</ListTools.Provider>;
+
   return (
     <PaymentStopped.Provider value={stopped}>
     <PhoneUi.Provider value={phoneUi}>
@@ -591,21 +603,12 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
             </section>
           )}
           {found && !route.pay && !route.renew && <PageFamily item={menuItem} isActive={(p) => p === here} hrefOf={hrefOf} onOpen={openLink} />}
-          {searchable && (
-            <div className="crm-list-tools">
-              <label className="ba-search">
-                <Icon name="search" size="sm" />
-                <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} enterKeyHint="search" placeholder={`Search ${searchLabel}`} aria-label={`Search ${searchLabel}`} />
-              </label>
-              {!phone && canLead && current.key === "leads" && <button type="button" className="ba-btn primary" onClick={() => setModal("lead")}><Icon name="person_add" /><span>Add lead</span></button>}
-            </div>
-          )}
           {phone
             ? <>
-              <TabStack tabs={tabs} active={onTab ? current.key : null} render={pageView} />
-              {!onTab && pageView(current.key)}
+              <TabStack tabs={tabs} active={onTab ? current.key : null} render={drawPage} />
+              {!onTab && drawPage(current.key)}
             </>
-            : pageView(current.key)}
+            : drawPage(current.key)}
           </ErrorBoundary>
       </AppShell>
 
