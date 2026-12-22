@@ -412,3 +412,6 @@ seed/zella_help_articles_seed            # 21 Dec 2026, migration log 2026122120
 zella_signup_drafts                      # 22 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #935)
 zella_admin_businesses_signups           # 22 Dec 2026, migration log 20261222100008 (owner approved, #935)
 zella_webhook_secret_missing             # 22 Dec 2026, migration log 20261222133634 (owner approved, #941)
+zella_renewal_checkouts_policy_initplan  # 22 Dec 2026, migration log 20261222141954 (owner approved, #943)
+zella_business_request_category          # 22 Dec 2026, migration log 20261222150814 (owner approved, #946)
+zella_mfa_policy_gap_2                   # 22 Dec 2026, migration log 20261222150925 (owner approved, #945)

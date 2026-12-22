@@ -19,7 +19,7 @@ import { Skeleton, SwipeRow, usePendingViews } from "./navigation/PhoneNav";
 import { BottomSheet } from "./navigation/BottomSheet";
 import { createKeyedQueue, createPendingStore, deferChange, panelReplacesPending, pendingToastText, undoAll } from "./navigation/phoneHelpers";
 import { keepaliveReady, sendKeepalive } from "./navigation/keepalive";
-import { CATEGORIES, PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, categoryText, label } from "./supportLabels";
+import { CATEGORIES, PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, label, ticketTopic } from "./supportLabels";
 import { REPLY_UNDO_MS, TAP, replyKey, supportHoursText, ticketMatches } from "./admin/supportKit/supportWords.js";
 import { ErrorNote, TicketView } from "./admin/supportKit/TicketView.jsx";
 import { NewTicket } from "./admin/supportKit/NewTicket.jsx";
@@ -231,7 +231,7 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
     setCreating(true);
     setSelectedId(null);
   }, [startTicket?.key]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const ageLine = (t) => [t.business_name, t.category ? categoryText(t.category) : "", timeAgo(t.created_at)].filter(Boolean).join(". ");
+  const ageLine = (t) => [t.business_name, ticketTopic(t), timeAgo(t.created_at)].filter(Boolean).join(". ");
   const emptyText = overdueUnknown ? "Waiting too long starts once reply times are recorded." : statusFilter === "active" && !category ? "No open tickets." : "No tickets here.";
 
   const listFailed = !creating && !selected && !tickets.length && !loading && !emptyIsCurrent && !overdueUnknown;
