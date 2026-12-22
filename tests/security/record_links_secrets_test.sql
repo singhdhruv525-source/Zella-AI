@@ -40,7 +40,7 @@ insert into ids select 'prop', (public.zella_save_record('e4000000-0000-0000-000
 do $$ begin
   assert not exists (select 1 from public.crm_records where data::text like '%4321%'), 'access code kept out of record data';
   begin perform * from public.crm_record_secrets; raise exception 'signed-in user read the secrets table';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'permission denied for table crm_record_secrets' then raise; end if; end;
   assert (public.zella_record_secrets((select id from ids where k = 'prop')) #>> '{values,access}') = 'Gate 4321', 'manager reads the code';
 end $$;
 
