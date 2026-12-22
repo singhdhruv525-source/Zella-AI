@@ -13,7 +13,9 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/create-automations  Create a business, the Automations step
 //   /dev/mockups/sec-* and audit-*  Security and abuse, and Audit logs, in the UI Kit (KitSecurityAudit.jsx)
 //   /dev/mockups/sec-built and audit-built  the built pages, for screenshots with faked server answers
-//   /dev/mockups/signups-built[?id=<id>]  the built New signups queue and review, for screenshots with faked answers
+//   /dev/mockups/signups-built[?id=<id>&tab=<tab>|?show=<status>]  the built Signups list and one signup (D-348 layout), faked answers
+//   /dev/mockups/businesses-built[?approved=<id>]  the built All businesses list with Came from (faked rows)
+//   /dev/mockups/drafts-customer-built  the business's real "Filled in by Zella Voice" banner on the real step frame, faked answers
 //   /dev/mockups/livechat-built[?id=<id>] the built Help assistant page on its Live chat tab (D-341, D-349), for screenshots with faked answers
 //   /dev/mockups/supportpage-built           the built Support page, tickets only (D-349)
 //   /dev/mockups/assistant-built[?tab=<tab>&article=<id|new>] the built Help assistant page (D-346), for screenshots with faked answers
@@ -22,6 +24,7 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/app-ios-*, app-android-*  the app's sign-up, modern iOS and Android (D-324); notes at sua-notes
 //   /dev/mockups/sua-1-account, sua-3-business, sua-5-plan, sua-7-payment  the website's sign-up at desktop width
 //   /dev/mockups/admin-signup*   the admin's New signups list, the approval review and Ask for changes
+//   /dev/mockups/signups2-*      Signups as part of Businesses (owner, 21 Dec 2026): list, one signup with the business page look, after approval
 //   /dev/mockups/support-built   the built Support page, for screenshots beside the mock-up
 //   /dev/mockups/ops-built[-golive|-automations|-failed|-integrations]  the built Operations page, for screenshots
 import { useState } from "react";
@@ -52,6 +55,7 @@ import { KitTeamStep } from "./KitTeamStep.jsx";
 import { SuAlmostReady, SuTwoStep, SuAccount, SuBusiness, SuChanges, SuChecklist, SuConsent, SuDeclined, SuDemo, SuNotes, SuNotifications, SuPayment, SuPhone, SuPlan, SuReceptionist, SuReview, SuTeach, SuWaiting, SuWelcome } from "./KitSelfSignup.jsx";
 import { AdminSignupReview, AdminSignups } from "./KitSignupAdmin.jsx";
 import { DraftAdminContinue, DraftAdminList, DraftCustomerFilled } from "./KitSignupDrafts.jsx";
+import { BusinessesAfterApproval, SignupOpen, SignupsApproved, SignupsList, menuSignups } from "./KitSignupsUnderBusiness.jsx";
 import { ChatAdminList, ChatAdminOpen, ChatCustomer } from "./KitSupportChat.jsx";
 import HelpAssistantPage from "../admin/helpAssistant/HelpAssistantPage.jsx";
 import SupportPage from "../admin/supportChat/SupportPage";
@@ -85,12 +89,15 @@ import { KitAutomationsStep } from "./KitAutomationsStep.jsx";
 import { KitMsgOverview, KitMsgDelivery, KitMsgTemplates, KitMsgBusinessEmails, KitMsgConsent, KitMsgSender } from "./KitMessaging.jsx";
 import { KitAiToday, KitAiNumbers, KitAiReceptionists, KitAiCalls, KitAiQuality, KitAiSwitches } from "./KitAiPhone.jsx";
 import IndustriesPage from "../admin/industries/IndustriesPage.jsx";
+import BusinessesPage from "../BusinessesPage.jsx";
 import SignupsPage from "../admin/signups/SignupsPage.jsx";
 import ModulesKit from "../admin/industries/ModulesKit.jsx";
 import { KitIndustriesList, KitIndustryAi, KitIndustryHealthcare, KitIndustryLaunch, KitIndustryModules, KitIndustryPlumbing, KitIndustryWords, KitModulesPage } from "./KitIndustriesV2.jsx";
 import ProvidersPage from "../admin/ProvidersPage.jsx";
 import MessagingPage from "../admin/MessagingPage.jsx";
 import AiPhonePage from "../admin/aiphone/AiPhonePage.jsx";
+import { TeamMarksProvider } from "../signup/TeamFilled.jsx";
+import { SignupFrame } from "../signup/SignupFrame.jsx";
 // the built AI and phone page for screenshots next to the mock-up: ?v=<view> opens one view
 const AiPhoneBuilt = () => <AiPhonePage me={{ permissions: ["businesses.view", "telephony.manage"] }} sub={new URLSearchParams(window.location.search).get("v")} onOpenBusiness={() => {}} />;
 
@@ -400,13 +407,28 @@ function Settings() {
 // The built Industries pages in the admin shell, for screenshots next to the mock-up: ?i=<slug>&t=<tab>
 const IndustriesBuilt = () => { const q = new URLSearchParams(window.location.search); return <IndustriesPage sub={q.get("i")} itemId={q.get("t")} onOpenIndustryBusinesses={() => {}} />; };
 
-// The built New signups pages in the admin shell, for screenshots with faked server answers: ?id=<id> opens a review
+// The built Signups pages (Businesses, Signups) in the admin shell, for screenshots with faked server answers: ?id=<id>
+// opens one signup, &tab=<tab> its tab
 const AssistantBuilt = () => { const q = new URLSearchParams(window.location.search); const a = q.get("article");
   return <HelpAssistantPage initialTab={q.get("tab") || "knowledge"} initialArticle={a === "new" ? null : a || undefined} />; };
 // Live chat is a tab of the Help assistant page, its own item below Support (D-349); Support is tickets only
 const LiveChatBuilt = () => { const id = new URLSearchParams(window.location.search).get("id"); return <><HelpAssistantPage initialTab="chat" openChat={id ? { id, key: 1 } : { id: null, key: 0 }} onOpenBusiness={() => {}} onOpenSignup={() => {}} />{new URLSearchParams(window.location.search).get("toast") ? <ChatWaitingToast onJoin={() => {}} /> : null}</>; };
 const SupportPageBuilt = () => <SupportPage onOpenBusiness={() => {}} myEmail="owner@example.com" />;
-const SignupsBuilt = () => <SignupsPage itemId={new URLSearchParams(window.location.search).get("id")} onOpenBusiness={() => {}} />;
+const SignupsBuilt = () => { const q = new URLSearchParams(window.location.search); return <SignupsPage itemId={q.get("id")} tab={q.get("tab")} onOpenBusiness={() => {}} />; };
+// the built All businesses list with faked rows, to show Came from and the banner after an approval
+const BUILT_BIZ = [
+  ["b1", "Example Pipe Pros", "Plumbing", "self_signup", "draft", "2026-12-21T14:40:00Z"], ["b2", "Example Law Office", "Legal", "self_signup", "draft", "2026-12-20T21:12:00Z"],
+  ["b3", "Example Smile Dental", "Dental", "team", "live", "2026-12-12T15:00:00Z"], ["b4", "Example Pet Care", "Pet care", "self_signup", "live", "2026-12-19T15:05:00Z"],
+  ["b5", "Example Salon", "Beauty & Salon", "team", "live", "2026-12-10T15:00:00Z"],
+].map(([id, name, industry, from, stage, at]) => ({ id: `0000000${id.slice(1)}-0000-4000-8000-00000000000${id.slice(1)}`, name, industry_name: industry, cameFrom: from, stage,
+  onboarding_status: stage === "live" ? "active" : "started", is_active: stage === "live", created_at: at, owner: { name: "Owner Example", email: `owner@${name.split(" ")[1].toLowerCase()}.example.com`, status: "accepted" },
+  plan: { tier: "nova", version: 12, billing_interval: "monthly" }, problems: { count: 0, items: [] }, lastCallAt: stage === "live" ? "2026-12-21T12:00:00Z" : null }));
+const BusinessesBuilt = () => {
+  const approved = new URLSearchParams(window.location.search).get("approved") ? BUILT_BIZ[0].id : null;
+  const state = { list: { rows: BUILT_BIZ, total: BUILT_BIZ.length, page: 0, filtered: false, stats: { totalBusinesses: 5, live: 3, drafts: 2 }, industries: [] },
+    loading: false, error: "", loadedAt: new Date("2026-12-21T15:00:00Z"), filters: {}, setFilters: () => {}, clearFilters: () => {}, setPage: () => {}, pageable: true, reload: () => {} };
+  return <BusinessesPage state={state} search="" onSearch={() => {}} canManage onCreate={() => {}} onOpen={() => {}} onSetup={() => {}} approvedId={approved} onOpenSignups={() => {}} />;
+};
 
 // self sign-up: the customer's screens are full pages (no admin shell)
 // the website's sign-up at desktop width (the owner's UI Kit, D-325); the app's screens are app-ios-* and app-android-*
@@ -436,6 +458,14 @@ const SIGNUP = {
   "chat-bubble": () => <ChatCustomer />,
   ...Object.fromEntries(["open", "answer", "plans", "ask", "critical", "handoff", "card", "closed"].map((k) => [`chat-${k}`, () => <ChatCustomer state={k} />])),
   "chat-customer-filled": DraftCustomerFilled,
+  // the built banner on the real step frame (D-348), with faked answers for zella_signup_draft_marks
+  "drafts-customer-built": () => (
+    <TeamMarksProvider enabled go={() => {}}>
+      <SignupFrame step="setup" title="Almost there" lead="A few quick things before we go live. Your answers save as you go." next="Submit" hint="Check the steps Zella Voice filled in first." onNext={() => {}}>
+        <p className="tw:m-0 tw:text-muted-foreground">Your checklist shows here.</p>
+      </SignupFrame>
+    </TeamMarksProvider>
+  ),
   "su-25b-almost-ready": SuAlmostReady, "su-25c-two-step": SuTwoStep,
   "su-notes": SuNotes,
   // the earlier keys, kept so old links still open
@@ -541,13 +571,23 @@ const PAGES = {
   "chat-admin-joined": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen joined />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "chat-admin-context-signup": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="signup" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
   "chat-admin-context-live": { crumbs: ["Platform", "Support", "Live chat"], body: () => <ChatAdminOpen kind="live" />, nav: menuToday, current: "Support", footer: <StatusFooter /> },
+  // Sign-ups as part of Businesses (owner, 21 Dec 2026; replaces the Drafts mock-ups): KitSignupsUnderBusiness.jsx
+  "signups2-list": { crumbs: ["Platform", "Businesses", "Signups"], body: SignupsList, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-list-approved": { crumbs: ["Platform", "Businesses", "Signups"], body: SignupsApproved, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open": { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <SignupOpen />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open-progress": { crumbs: ["Platform", "Businesses", "Signups", "Example HVAC Pros"], body: () => <SignupOpen waiting={false} />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open-overview": { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <SignupOpen tab="Overview" />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open-billing": { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <SignupOpen tab="Billing" />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-open-chat": { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <SignupOpen tab="Chat" />, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "signups2-businesses": { crumbs: ["Platform", "Businesses", "All businesses"], body: BusinessesAfterApproval, nav: menuSignups, current: "Businesses:All businesses", footer: <StatusFooter /> },
   "chat-drafts-list": { crumbs: ["Platform", "Businesses", "Signups"], body: DraftAdminList, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
   ...Object.fromEntries([["", undefined], ["-delete", "delete"], ["-sent", "sent"]].map(([k, v]) => [`chat-drafts-continue${k}`,
     { crumbs: ["Platform", "Businesses", "Signups", "Example Pipe Pros"], body: () => <DraftAdminContinue variant={v} />, nav: menuToday, current: "Businesses", footer: <StatusFooter /> }])),
   "assistant-built": { crumbs: ["Platform", "Help assistant"], body: AssistantBuilt, nav: menuToday, current: "Help assistant", footer: <StatusFooter /> },
   "livechat-built": { crumbs: ["Platform", "Help assistant", "Live chat"], body: LiveChatBuilt, nav: menuToday, current: "Help assistant", footer: <StatusFooter /> },
   "supportpage-built": { crumbs: ["Platform", "Support"], body: SupportPageBuilt, nav: menuToday, current: "Support", footer: <StatusFooter /> },
-  "signups-built": { crumbs: ["Platform", "New signups"], body: SignupsBuilt, nav: menuToday, current: "Businesses", footer: <StatusFooter /> },
+  "signups-built": { crumbs: ["Platform", "Businesses", "Signups"], body: SignupsBuilt, nav: menuSignups, current: "Businesses:Signups", footer: <StatusFooter /> },
+  "businesses-built": { crumbs: ["Platform", "Businesses", "All businesses"], body: BusinessesBuilt, nav: menuSignups, current: "Businesses:All businesses", footer: <StatusFooter /> },
   "industries-built": { crumbs: ["Platform", "Industries"], body: IndustriesBuilt, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "modules-built": { crumbs: ["Platform", "Industries", "Modules & features"], body: ModulesKit, nav: menuToday, current: "Industries", footer: <StatusFooter /> },
   "modules-v2": { crumbs: ["Platform", "Industries", "Modules & features"], body: KitModulesPage, nav: menuToday, current: "Industries", footer: <StatusFooter /> },

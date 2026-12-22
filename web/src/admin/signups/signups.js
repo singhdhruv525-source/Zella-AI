@@ -183,7 +183,7 @@ export const decidedElsewhere = (e) => ["ALREADY_DECIDED", "NOT_FOUND"].includes
 export function signupRefusal(e) {
   const c = codeOf(e);
   if (REFUSAL[c]) return REFUSAL[c];
-  if (/could not find the function|PGRST202/i.test(String(e?.message ?? ""))) return "New signups needs the latest Zella Voice update.";
+  if (/could not find the function|PGRST202/i.test(String(e?.message ?? ""))) return "Signups needs the latest Zella Voice update.";
   // no answer at all: the decision may or may not have been saved (NN-11)
   if (!c && !(typeof e?.status === "number" && e.status < 500)) return "We couldn't confirm the decision. It may or may not have been saved. Check the signup's status before deciding again.";
   return "That didn't work. Nothing was changed. Try again.";

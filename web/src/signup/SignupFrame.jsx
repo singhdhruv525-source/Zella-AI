@@ -12,6 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Icon } from "@/Icon";
 import { usePlatformInfo } from "../platformInfo";
 import { STEPS, minutesLeft, stepNumber } from "./signupModel";
+import { TeamFilledNote } from "./TeamFilled";
 
 export const TAP = "tw:min-h-[var(--zella-tap-min)]";
 
@@ -138,6 +139,7 @@ export function SignupFrame({ step, title, lead, children, onBack, next = "Conti
       <TopBar step={step} />
       {wide ? (
         <main key={step} className="zv-step-in tw:mx-auto tw:max-w-[1152px] tw:px-4 tw:pb-36 tw:pt-8 tw:lg:px-6 tw:lg:pb-12 tw:lg:pt-10">
+          <TeamFilledNote page={step} />
           <div className="tw:mb-6 tw:max-w-[720px]">{above}<StepHeader step={step} title={title} lead={lead} saved={saved} onRetry={onRetry} /></div>
           {aside ? (
             <div className="tw:grid tw:items-start tw:gap-8 tw:lg:grid-cols-[minmax(0,1fr)_24rem] tw:lg:gap-10">
@@ -149,6 +151,7 @@ export function SignupFrame({ step, title, lead, children, onBack, next = "Conti
         </main>
       ) : (
         <main key={step} className="zv-step-in tw:mx-auto tw:max-w-[768px] tw:px-4 tw:pb-36 tw:pt-8 tw:lg:pb-12 tw:lg:pt-12">
+          <TeamFilledNote page={step} />
           <Card className="tw:shadow-none">
             <CardHeader><StepHeader step={step} title={title} lead={lead} saved={saved} onRetry={onRetry} /></CardHeader>
             <CardContent>{children}</CardContent>

@@ -337,6 +337,7 @@ Not found (no record anywhere).
 | [D-345](#d-345) | 21 Dec 2026 | Decided (built, not applied) | Abusive messages get a polite, firm answer and are flagged; 3 in a chat pause the assistant and mark the chat "Abusive language" for the team; a threat of harm is always urgent | ARCHITECTURE §10.22.3; `zella_support_chat_abuse`, `zella_support_chat_abuse_handle` |
 | [D-346](#d-346) | 21 Dec 2026 | Decided (built, not applied: the database, the Test mode and the Help assistant page) | The admin dashboard controls the assistant's knowledge (articles: drafts, publish by a Zella Voice owner, versions, restore) and behavior (greeting, chips, wait text, critical toggles, limits, model from the platform list); the protected rules are not settings | ARCHITECTURE §10.22.12; `help_articles`, `zella_admin_help_*`, `zella_admin_assistant_settings*`; mock-ups `web/src/dev/KitHelpAssistant.jsx` |
 | [D-347](#d-347) | 21 Dec 2026 | Decided (built, not applied) | The help chat hides only real card numbers: a run that passes the Luhn check, including a card glued to more digits; order numbers that fail the check stay visible | ARCHITECTURE §10.22.3; `zella_support_mask_cards`, `support-assistant/logic.ts` |
+| [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change; layout amended the same day) | Every business that starts signing up shows under Businesses, Signups (a sub item of Businesses; one list with status tabs; a signup opens with the business page's look; a signup is in All businesses only once approved, with Came from); owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
 
@@ -2608,6 +2609,30 @@ inside it starting with 3, 4, 5 or 6 does (a card glued to a few more digits); a
 a 13 to 19 digit stretch inside it starting with 3, 4, 5 or 6 passes. A card is hidden whole ("[card number hidden]",
 nothing of it kept) before it is stored or sent to the assistant, and calls the team (`critical_security`). Anything
 else stays visible: order numbers that fail the check, phone numbers, shorter numbers.
+
+### D-348
+
+**Signup drafts: the team continues a signup (owner, 21 Dec 2026: "every business which starts signing up should show
+on admin dashboard business draft so we can continue doing it from our side"; the mock-ups approved with the Help chat
+the same day).** Every open signup not yet sent for review shows in New signups, Drafts, open chats first, with no phone
+number and the email masked. Defaults given to the owner, changeable: Zella Voice owners and support staff
+(`support.manage`) may view and continue any draft, not only one that asked for help; revealing the contact details is
+logged; an unpaid draft keeps its day 1 and day 3 reminders and its removal after 30 days, but any change by the
+business or the team starts the 30 days again; a draft is deleted only with a reason (spam, duplicate, the business
+asked), a card hold released first; Terms and consent, the ID photo, the card authorization and the test call are the
+business's only. The team's saves run the business's own step functions; the business confirms each step marked
+"Filled in by Zella Voice" before Submit.
+
+**Layout, amended the same day (owner, 21 Dec 2026, rejecting the Drafts tab design: "there be a new Signups option that
+should be part of Business; whoever tries to signup comes there, then it will automatically show in business list"; the
+mock-ups `signups2-*` approved).** Signups is a sub item of Businesses in the sidebar (All businesses, Signups with how
+many wait for review, Verification), replacing the New signups page and its Drafts tab. It is one list of everyone who
+started signing up, with status tabs (In progress, Waiting for review, Changes asked, Approved, Declined, Removed, All).
+A signup opens with the business page's header and tabs (Overview, Signup, Business details, Ava and Teach, Phone,
+Billing, Activity, Chat); Approve, Ask for changes and Decline are in its header while it waits, Send finish link while
+the business is still signing up. A signup appears in All businesses only once approved (then Setting up, later Live),
+with a "Came from" column (Self signup or Created by Zella Voice). Built in `sql/zella_signup_drafts.sql` and
+`sql/zella_admin_businesses_signups.sql` (both built, not applied); ARCHITECTURE §10.21.16.
 
 ### D-349
 

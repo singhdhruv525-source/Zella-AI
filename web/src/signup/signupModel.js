@@ -116,6 +116,9 @@ const WORDS = {
   // the setup checklist (sql/zella_signup_checklist.sql)
   ALREADY_SUBMITTED: "We're reviewing your business. You've sent it for review already.",
   CHECKLIST_INCOMPLETE: "Finish your ID, phone and notifications first.",
+  // steps Zella Voice filled in (D-348, sql/zella_signup_drafts.sql)
+  CONFIRM_ZELLA_VOICE_STEPS: "Zella Voice filled in some steps for you. Check them at the top of this page, then press Submit again.",
+  NOT_MARKED: "That step is already checked. Refresh the page.",
   BAD_AREA_CODE: "Enter a 3 digit US area code, like 512.",
   BAD_PHONE: "Enter a 10 digit US phone number.",
   BAD_CARRIER: "Choose your phone company.",
@@ -504,3 +507,39 @@ export function refundStatusWords(refund) {
   if (refund.state === "failed") return `Your refund of ${amount} is taking longer than usual. Zella Voice is on it and will email you.`;
   return `Your full refund of ${amount} has started, the setup fee included. It usually shows on your card in 5 to 10 business days.`;
 }
+
+// D-348: the steps the Zella Voice team filled in for the business ("Filled in by Zella Voice"), in the business's
+// words, with the page each one opens on, in the order of the signup. The business checks each one before Submit.
+const MARK_ORDER = ["business", "teach.top_questions", "voice", "plan", "teach.services", "teach.hours", "teach.service_area",
+  "teach.questions", "teach.emergencies", "teach.transfers", "teach.never_say", "phone", "notifications"];
+const MARK_PAGE = { business: "business", "teach.top_questions": "teach", voice: "voice", plan: "plan" };
+export function markRows(marks) {
+  const keys = Object.keys(marks && typeof marks === "object" ? marks : {});
+  const rank = (k) => (MARK_ORDER.includes(k) ? MARK_ORDER.indexOf(k) : MARK_ORDER.length);
+  const title = (k) => TEACH.find((t) => t.key === k)?.title ?? "a card";
+  return keys.sort((a, b) => rank(a) - rank(b)).map((key) => ({
+    key,
+    page: MARK_PAGE[key] ?? "setup",
+    label: key === "business" ? "Your business details"
+      : key === "teach.top_questions" ? "Teach Ava: the top questions"
+      : key.startsWith("teach.") ? `Teach Ava: ${title(key.slice(6))}`
+      : key === "voice" ? "Your receptionist" : key === "plan" ? "Your plan" : key === "phone" ? "Your phone number"
+      : key === "notifications" ? "Your notifications" : "A step",
+  }));
+}
+
+// What the "Filled in by Zella Voice" banner shows (CodeAnt on PR 935, 5006592365): the steps, nothing, or, when they
+// couldn't be loaded, why, with Try again. A failed load is never hidden, because Submit is refused until each step
+// is checked.
+export function marksNote({ rows = [], loadError = false } = {}) {
+  if (loadError) {
+    return {
+      kind: "error",
+      title: "We couldn't load the steps Zella Voice filled in for you",
+      text: "Submit opens once you've checked them. Press Try again, or check your connection.",
+    };
+  }
+  return rows.length ? { kind: "marks" } : { kind: "none" };
+}
+// a Submit refused because team-filled steps aren't checked yet loads them again, so the banner shows
+export const marksNeedReload = (error) => (error ? errorCode(error) === "CONFIRM_ZELLA_VOICE_STEPS" : false);

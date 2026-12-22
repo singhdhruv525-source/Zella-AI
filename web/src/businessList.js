@@ -205,6 +205,9 @@ export function stageCell(b, resume = null) {
   const state = businessState(b);
   if (state.key === "cancelled" || state.key === "suspended") return { label: state.label, tone: state.tone, note: "" };
   const draft = state.key === "draft";
+  // an approved self signup is being set up by Zella Voice, not a draft waiting for the team (D-348); a cancel already
+  // set still says when (CodeAnt on PR 935, 5006253054)
+  if (draft && b.cameFrom === "self_signup") return { label: "Setting up", tone: "warning", note: state.cancelling ? `Cancels ${formatDate(b.cancel_at)}` : "" };
   const label = draft ? "Draft" : stageLabel(b.onboarding_status);
   const tone = draft ? "warning" : state.tone;
   if (state.cancelling) return { label, tone: "warning", note: `Cancels ${formatDate(b.cancel_at)}` };
@@ -328,4 +331,12 @@ export function stageChipsNote(stats) {
 export function resumeFor(read, idsKey, id) {
   if (!read || read.key !== idsKey) return "loading";
   return read.byId?.[id] ?? "failed";
+}
+
+// Where a business came from (D-348, sql/zella_admin_businesses_signups.sql): its own signup, approved, or created by
+// the Zella Voice team. null when the server doesn't say (an older list): the column is then left out.
+export function cameFromWords(b) {
+  if (b?.cameFrom === "self_signup") return "Self signup";
+  if (b?.cameFrom === "team") return "Created by Zella Voice";
+  return null;
 }

@@ -49,7 +49,9 @@ test("sections running across (the top tabs, at every width) leave up and down t
   assert.match(src("BusinessDetails.jsx"), /<BusinessHeader /);
   const header = src("business/BusinessHeader.jsx");
   assert.match(header, /tabKeyTarget\(event\.key, i, tabs\.length, "horizontal"\)/);
-  assert.match(header, /role="tablist" aria-label="Business sections" aria-orientation="horizontal"/);
+  // the row's name is a prop: "Business sections" on a business, "Signup sections" on a signup (D-348 layout)
+  assert.match(header, /role="tablist" aria-label=\{ariaLabel\} aria-orientation="horizontal"/);
+  assert.match(header, /ariaLabel = "Business sections"/);
 });
 
 test("the page: a header card and one row of the sections in their order, the Overview's summary only on Overview", () => {

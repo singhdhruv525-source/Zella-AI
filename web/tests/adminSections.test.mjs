@@ -29,8 +29,9 @@ test("the links at the top of a page list only pages the admin may open, and onl
   assert.deepEqual(sectionLinks("Automations", all), []);
   assert.deepEqual(sectionLinks("Platform operations", all), []);
   assert.deepEqual(sectionLinks("Messaging", all), []);
-  assert.deepEqual(sectionLinks("Businesses", (p) => !["Verification", "New signups"].includes(p)), []);
-  assert.deepEqual(sectionLinks("Businesses", (p) => p !== "Verification"), ["Businesses", "New signups"]);
+  // Businesses' pages are sub items in the sidebar (D-348 layout, owner 21 Dec 2026), so no row of links on top
+  assert.deepEqual(sectionLinks("Businesses", all), []);
+  assert.deepEqual(sectionLinks("Signups", (p) => p !== "Verification"), []);
   assert.deepEqual(sectionLinks("Users & access", (p) => p !== "Security & abuse"), ["Users & access", "Audit logs"]);
   assert.deepEqual(sectionLinks("Nope", all), []);
   // the Help assistant is its own item below Support (owner, 21 Dec 2026; D-349): no row of links between them

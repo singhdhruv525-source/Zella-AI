@@ -1,11 +1,12 @@
-// One signup's review (/signups/<id>), from the owner approved mock-up (21 Dec 2026, KitSignupAdmin) and the shadcn UI
-// Kit's detail patterns: section cards on the left, a sticky decision card on the right, side panels (sheet1) to ask for
-// changes or decline, and a dialog with the authenticator code to approve (dashboard-modal26: a six digit code; the kit
-// has no code slot component here, so one numeric field). Every decision needs a code from the authenticator app
+// One signup's review, from the owner approved mock-up (21 Dec 2026, KitSignupAdmin) and the shadcn UI Kit's detail
+// patterns, in pieces the signup's page (SignupPage.jsx, the business page's look, D-348 layout) puts on its tabs: the
+// review's section cards (ReviewMain), the side cards and the decision state, read only (ReviewSide), the header's decision buttons,
+// the only ones (DecisionButtons), and the side panels (sheet1) to ask for changes or decline and the dialog with the authenticator
+// code to approve (DecisionPanels; dashboard-modal26: a six digit code; the kit has no code slot component here, so one
+// numeric field). useDecision keeps one decision's state for all of them. Every decision needs a code from the authenticator app
 // entered just now: the server refuses one older than 5 minutes (FRESH_CODE_REQUIRED). Approving needs the AI model for
 // this business (D-337) from the server's approved list. Reading needs businesses.view; deciding a Zella Voice owner.
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,10 +16,8 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
@@ -26,11 +25,10 @@ import { viewerZone } from "../../lib/time";
 import { EMPTY } from "../../lib/format";
 import { usTime } from "../../signup/signupModel";
 import {
-  APPROVE_CHECKS, NOTE_MAX, changeOptions, chosenModelOf, changesProblem, checksDone, codeOf, declineOptions, declineProblem, decidedElsewhere, jobRows, modelLabel,
-  modelOptions, money, needsFreshCode, planWords, refundWords, signupRefusal, statusBadge, stepBadge, validCode, waitBadge,
-  AUTO_BADGE, ID_CHECK_BADGE, holdBadge, holdLine,
+  APPROVE_CHECKS, NOTE_MAX, changeOptions, chosenModelOf, changesProblem, checksDone, declineOptions, declineProblem, decidedElsewhere, jobRows, modelLabel,
+  modelOptions, money, needsFreshCode, planWords, refundWords, signupRefusal, stepBadge, validCode, holdBadge, holdLine,
 } from "./signups.js";
-import { decideSignup, getSignup } from "./signupsApi.js";
+import { decideSignup } from "./signupsApi.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const dash = (v) => (v === null || v === undefined || v === "" ? EMPTY : v);
@@ -153,11 +151,8 @@ function Decided({ d, refund, models, job, hold }) {
   );
 }
 
-export function SignupReview({ id, onBack, onOpenBusiness }) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [tick, setTick] = useState(0);
+// One decision's state, shared by the header's buttons, the decision card and the panels. reload: read the signup again.
+export function useDecision({ id, data, reload }) {
   const [notice, setNotice] = useState("");
   const [checks, setChecks] = useState({});
   const [model, setModel] = useState("");
@@ -168,16 +163,13 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const request = useRef(0);
-
-  useEffect(() => {
-    const mine = ++request.current;   // loading starts true and reload() sets it again (one review per id: keyed by the page)
-    getSignup(id).then((d) => { if (mine === request.current) { setData(d); setError(null); setLoading(false); } })
-      .catch((e) => { if (mine === request.current) { setError(e); setLoading(false); } });
-  }, [id, tick]);
-  const reload = useCallback(() => { setLoading(true); setTick((n) => n + 1); }, []);
+  const [approvedNow, setApprovedNow] = useState(false);
   const openPanel = (p) => { setPanel(p); setCode(""); setProblem(""); if (p !== "approve") { setText(""); setPicked([]); setDeclineCode(""); } };
   const close = () => { if (!busy) { setPanel(null); setCode(""); setProblem(""); } };
+  const r = data?.row ?? {};
+  const chosenModel = data ? chosenModelOf(data.models, model) : null;
+  const canDecide = Boolean(data?.can_decide) && ["submitted", "changes_requested"].includes(r.status);
+  const approveBlock = !checksDone(checks) ? "Tick the three checks first." : !chosenModel ? "Choose the AI model for this business." : null;
 
   async function decide(decision, extra) {
     if (busy) return;
@@ -187,6 +179,7 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
       setPanel(null); setCode("");
       setNotice(a?.changed === false ? "This signup already had that decision. Nothing was changed."
         : decision === "approve" ? "Approved. The setup job is waiting to start." : decision === "decline" ? "Declined. The full refund has started." : "Changes asked. The business was told.");
+      if (decision === "approve" && a?.changed !== false) setApprovedNow(true);
       reload();
     } catch (e) {
       if (needsFreshCode(e)) { setCode(""); setProblem("For this decision, enter a new code from your authenticator app."); }
@@ -195,56 +188,18 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
       else setProblem(signupRefusal(e));
     } finally { setBusy(false); }
   }
+  return { notice, setNotice, checks, setChecks, model, setModel, panel, openPanel, close, picked, setPicked, declineCode, setDeclineCode,
+    text, setText, code, setCode, busy, problem, decide, chosenModel, canDecide, approveBlock, approvedNow };
+}
 
-  const back = (
-    <Button variant="ghost" className={`tw:-ml-3 ${TAP}`} onClick={onBack}><Icon name="arrow_back" size="sm" />New signups</Button>
-  );
-  if (!data) {
-    const denied = codeOf(error) === "NOT_ALLOWED", missing = codeOf(error) === "NOT_FOUND";
-    return (
-      <section className="zv">
-        {back}
-        {loading && !error ? (
-          <div role="status" aria-label="Loading the signup" className="tw:mt-4 tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_360px]"><Skeleton className="tw:h-64" /><Skeleton className="tw:h-64" /></div>
-        ) : (
-          <Card className="tw:mt-4"><CardContent>
-            {denied ? <StateView state="denied" title="You can't see new signups" detail="Your role doesn't include businesses. Ask a Zella Voice owner if you need it." />
-              : missing ? <StateView state="empty" title="This signup isn't here" detail="It may not be sent for review yet, or the link is wrong." />
-                : <StateView state="error" title="We couldn't load this signup" detail={signupRefusal(error)} onRetry={reload} retrying={loading} />}
-          </CardContent></Card>
-        )}
-      </section>
-    );
-  }
-
+// the review's section cards (the signup's Overview tab)
+export function ReviewMain({ data, onOpenBusiness }) {
   const r = data.row ?? {};
-  const st = statusBadge(r.status);
-  const wait = waitBadge(r.waiting_minutes);
   const zone = viewerZone();
-  const options = modelOptions(data.models);
-  const chosenModel = chosenModelOf(data.models, model);
-  const canDecide = Boolean(data.can_decide) && ["submitted", "changes_requested"].includes(r.status);
-  const waitingForChanges = r.status === "changes_requested";
   const p = data.plan ?? {}, pay = data.payment ?? {}, rc = data.receptionist ?? {}, ph = data.phone ?? {};
   const teach = Object.entries(data.teach ?? {});
-  const approveBlock = !checksDone(checks) ? "Tick the three checks first." : !chosenModel ? "Choose the AI model for this business." : null;
-
   return (
-    <section className="zv">
-      <div className="tw:mb-6 tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
-        <div>
-          {back}
-          <h1 className="tw:mt-1 tw:text-[length:var(--zella-text-page)] tw:font-semibold">{r.business_name}</h1>
-          <p className="tw:mt-1 tw:mb-0 tw:text-muted-foreground">Submitted {usTime(r.submitted_at, zone) ?? EMPTY}.{r.industry ? ` ${r.industry}.` : ""}</p>
-        </div>
-        <span className="tw:flex tw:flex-wrap tw:gap-2">{wait ? <StatusBadge tone={wait.tone}>{wait.label}</StatusBadge> : null}
-          {r.automatic ? <StatusBadge tone={AUTO_BADGE.tone}>{AUTO_BADGE.label}</StatusBadge> : null}{r.id_to_check ? <StatusBadge tone={ID_CHECK_BADGE.tone}>{ID_CHECK_BADGE.label}</StatusBadge> : null}
-          <StatusBadge tone={st.tone}>{st.label}</StatusBadge></span>
-      </div>
-      {notice ? <Alert className="tw:mb-4" role="status"><Icon name="info" size="sm" /><AlertTitle>{notice}</AlertTitle></Alert> : null}
-      {error ? <div className="tw:mb-4"><StateView state="stale" detail={signupRefusal(error)} onRetry={reload} retrying={loading} /></div> : null}
-      <div className="tw:grid tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="tw:grid tw:gap-4">
+    <div className="tw:grid tw:min-w-0 tw:gap-4">
           {data.job ? <ProvisionPanel name={r.business_name} job={data.job} decision={data.decision} models={data.models} /> : null}
           <Section title="Business" rows={[["Name", r.business_name], ["Industry", r.industry], ["Address", data.business?.address], ["Time zone", data.business?.timezone],
             ["Website", data.business?.website], ["Locations", data.business?.locations === "several" ? "Several" : data.business?.locations ? "One" : null], ["Business phone", r.phone_masked]]}>
@@ -264,8 +219,19 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
           <Section title="Phone" rows={[["Choice", PHONE_WORDS[ph.choice]], ["Area code", ph.area_code], ["Their number", ph.number_masked], ["Phone company", CARRIER[ph.carrier]],
             ["Zella Voice number", "Bought only after approval"]]} />
           <Section title="Test call" rows={[["Made", data.test_call?.state === "requested" ? `Asked for${data.test_call.at ? `, ${usTime(data.test_call.at, zone)}` : ""}` : "No"], ["Recommended", "Not required"]]} />
-        </div>
-        <div className="tw:grid tw:h-fit tw:gap-4 tw:lg:sticky tw:lg:top-24">
+    </div>
+  );
+}
+
+// the side: risk flags, the card hold, why it waits for a person, the decision made, and the decision state (read only)
+export function ReviewSide({ data, cardRef }) {
+  const r = data.row ?? {};
+  const zone = viewerZone();
+  const pay = data.payment ?? {};
+  const canDecide = Boolean(data.can_decide) && ["submitted", "changes_requested"].includes(r.status);
+  const waitingForChanges = r.status === "changes_requested";
+  return (
+    <div ref={cardRef} className="tw:grid tw:h-fit tw:min-w-0 tw:gap-4 tw:lg:sticky tw:lg:top-24">
           <Card className="tw:gap-3">
             <CardHeader><CardTitle>Risk flags</CardTitle></CardHeader>
             <CardContent className="tw:text-sm">
@@ -292,62 +258,82 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
           {data.auto_check?.free_email ? <p className="tw:m-0 tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="mail" size="sm" />Free email address. A note only; it doesn't block approval.</p> : null}
           {data.decision && r.status !== "submitted" ? <Decided d={data.decision} refund={data.refund} models={data.models} job={data.job} hold={pay.hold} /> : null}
           {canDecide ? (
-            <Card>
+            <Card className="tw:gap-3">
               <CardHeader><CardTitle>Decision</CardTitle>
-                <CardDescription>{waitingForChanges ? "Waiting for the business to make the changes asked. You can still decline." : "Approving charges the card hold, then starts the setup: the number, Ava, the go live checks. Nothing is bought before you approve. Declining releases the hold."}</CardDescription></CardHeader>
+                <CardDescription>{waitingForChanges ? "Waiting for the business to make the changes asked. You can still decline at the top." : "Waiting for your decision. Approve, Ask for changes and Decline are at the top of the page."}</CardDescription></CardHeader>
               {waitingForChanges ? null : (
-                <>
-                  <CardContent className="tw:grid tw:gap-2 tw:text-sm">
-                    {APPROVE_CHECKS.map((c) => (
-                      <label key={c.key} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3">
-                        <Checkbox checked={checks[c.key] === true} onCheckedChange={(v) => setChecks((was) => ({ ...was, [c.key]: v === true }))} />{c.label}
-                      </label>
-                    ))}
-                  </CardContent>
-                  <CardContent className="tw:border-t tw:pt-4">
-                    <Field>
-                      <FieldLabel htmlFor="ai-model">AI model for this business</FieldLabel>
-                      <Select value={model} onValueChange={setModel}>
-                        <SelectTrigger id="ai-model" className="tw:h-11 tw:w-full" aria-required="true"><SelectValue placeholder="Choose a model" /></SelectTrigger>
-                        <SelectContent position="popper">
-                          {options.map((o) => (
-                            <SelectItem key={o.value} value={o.value} disabled={!o.selectable} className="tw:min-h-[var(--zella-tap-min)]">
-                              <span className="tw:grid"><span>{o.label}</span><span className="tw:text-xs tw:text-muted-foreground">{o.badge}</span></span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FieldDescription>Ava uses this model to understand callers and decide what to do. Required.</FieldDescription>
-                    </Field>
-                  </CardContent>
-                </>
+                <CardContent className="tw:grid tw:gap-1 tw:text-sm">
+                  <p className="tw:m-0 tw:text-muted-foreground">Approve asks you to confirm:</p>
+                  <ul className="tw:m-0 tw:list-disc tw:pl-5">{APPROVE_CHECKS.map((c) => <li key={c.key}>{c.label}</li>)}<li>The AI model for this business</li></ul>
+                  <p className="tw:m-0 tw:text-muted-foreground">Approving charges the card hold, then starts the setup: the number, Ava, the go live checks. Declining releases the hold.</p>
+                </CardContent>
               )}
-              <CardFooter className="tw:grid tw:gap-2">
-                {waitingForChanges ? null : <>
-                  <Button className={TAP} onClick={() => openPanel("approve")} disabled={Boolean(approveBlock)}><Icon name="check_circle" size="sm" />Approve</Button>
-                  {approveBlock ? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{approveBlock}</p> : null}
-                  <Button variant="outline" className={TAP} onClick={() => openPanel("changes")}><Icon name="edit_note" size="sm" />Ask for changes</Button>
-                </>}
-                <Button variant="ghost" className={`tw:text-[var(--zella-danger)] ${TAP}`} onClick={() => openPanel("decline")}><Icon name="block" size="sm" />Decline</Button>
-              </CardFooter>
             </Card>
           ) : !data.decision || r.status === "submitted" ? (
             <Card className="tw:gap-3"><CardHeader><CardTitle>Decision</CardTitle><CardDescription>Only a Zella Voice owner can approve, ask for changes or decline. You can read this signup.</CardDescription></CardHeader></Card>
           ) : null}
-        </div>
-      </div>
+    </div>
+  );
+}
 
+// the header's buttons while it waits, the only place they appear (owner, 21 Dec 2026): Approve opens the approve dialog
+// with the three checks and the AI model, Ask for changes and Decline open their panels
+export function DecisionButtons({ data, d }) {
+  const r = data?.row ?? {};
+  if (!d.canDecide) return null;
+  const waitingForChanges = r.status === "changes_requested";
+  return (
+    <>
+      {waitingForChanges ? null : <Button className={TAP} onClick={() => d.openPanel("approve")}><Icon name="check" size="sm" />Approve</Button>}
+      {waitingForChanges ? null : <Button variant="outline" className={TAP} onClick={() => d.openPanel("changes")}><Icon name="edit_note" size="sm" />Ask for changes</Button>}
+      <Button variant="outline" className={`${TAP} tw:text-[var(--zella-danger)]`} onClick={() => d.openPanel("decline")}><Icon name="block" size="sm" />Decline</Button>
+    </>
+  );
+}
+
+// the approve dialog and the two side panels
+export function DecisionPanels({ data, d }) {
+  const r = data.row ?? {};
+  const pay = data.payment ?? {};
+  const { panel, close, picked, setPicked, declineCode, setDeclineCode, text, setText, code, setCode, busy, problem, decide, model, setModel,
+    checks, setChecks, approveBlock } = d;
+  const options = modelOptions(data.models);
+  return (
+    <>
       <Dialog open={panel === "approve"} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent className="tw:sm:max-w-[440px]">
+        <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto tw:sm:max-w-[480px]">
           <DialogHeader>
             <DialogTitle>Approve {r.business_name}?</DialogTitle>
-            <DialogDescription>Ava will use {chosenModel?.label ?? "the model you chose"}. Approving starts the setup: the number, Ava and the go live checks. Enter the 6 digit code from your authenticator app.</DialogDescription>
+            <DialogDescription>Approving charges the card hold, then starts the setup: the number, Ava and the go live checks. Nothing is bought before you approve.</DialogDescription>
           </DialogHeader>
+          <fieldset className="tw:m-0 tw:grid tw:gap-1 tw:border-0 tw:p-0 tw:text-sm">
+            <legend className="tw:mb-1 tw:font-semibold">Confirm</legend>
+            {APPROVE_CHECKS.map((c) => (
+              <label key={c.key} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3">
+                <Checkbox checked={checks[c.key] === true} onCheckedChange={(v) => setChecks((was) => ({ ...was, [c.key]: v === true }))} disabled={busy} />{c.label}
+              </label>
+            ))}
+          </fieldset>
+          <Field>
+            <FieldLabel htmlFor="ai-model">AI model for this business</FieldLabel>
+            <Select value={model} onValueChange={setModel} disabled={busy}>
+              <SelectTrigger id="ai-model" className="tw:h-11 tw:w-full" aria-required="true"><SelectValue placeholder="Choose a model" /></SelectTrigger>
+              <SelectContent position="popper">
+                {options.map((o) => (
+                  <SelectItem key={o.value} value={o.value} disabled={!o.selectable} className="tw:min-h-[var(--zella-tap-min)]">
+                    <span className="tw:grid"><span>{o.label}</span><span className="tw:text-xs tw:text-muted-foreground">{o.badge}</span></span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription>Ava uses this model to understand callers and decide what to do. Required.</FieldDescription>
+          </Field>
           <CodeField id="approve-code" value={code} onChange={setCode} disabled={busy} />
+          {approveBlock ? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{approveBlock}</p> : null}
           {problem ? <p role="alert" className="tw:m-0 tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p> : null}
           <DialogFooter className="tw:grid tw:grid-cols-2 tw:gap-2">
             <Button variant="outline" className={TAP} onClick={close} disabled={busy}>Cancel</Button>
-            <Button className={TAP} disabled={busy || !validCode(code)} onClick={() => decide("approve", { model, reason: null })}>{busy ? <Spinner /> : null}Approve</Button>
+            <Button className={TAP} disabled={busy || Boolean(approveBlock) || !validCode(code)} onClick={() => decide("approve", { model, reason: null })}>{busy ? <Spinner /> : null}Approve</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -405,6 +391,6 @@ export function SignupReview({ id, onBack, onOpenBusiness }) {
           </SheetFooter>
         </SheetContent>
       </Sheet>
-    </section>
+    </>
   );
 }

@@ -26,6 +26,7 @@ import { useSettled } from "./crm/paging";
 import {
   EMPTY_FILTERS, PAGE_SIZE, filterIndustries, planDetail, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
   legacyIgnores, legacyList, listRequest, listSummary, ownerCell, planCell, problemSummary, readList, rowActions, stageCell, unavailableNote, withResume, markResume,
+  cameFromWords,
 } from "./businessList";
 import { formatDate, setupDone } from "./ownerFormat.js";
 // The page is styled with the kit's classes; this stylesheet keeps only the pager rule other admin pages still use.
@@ -175,7 +176,8 @@ function SortHead({ label, sort, asc, desc, onSort, className }) {
   );
 }
 
-export default function BusinessesPage({ state, search, onSearch, canManage, onCreate, onOpen, onSetup, after = null }) {
+// approvedId: a signup just approved (Businesses, Signups: /businesses?approved=<id>); a banner says it is a business now
+export default function BusinessesPage({ state, search, onSearch, canManage, onCreate, onOpen, onSetup, after = null, approvedId = null, onOpenSignups = null }) {
   // a business with 2 or more locations (only the Locations pilot can have them, LO14) says so on its row
   const pilotLocs = usePilotLocations();
   const locsOf = (id) => (pilotLocs.pilot?.business_id === id ? pilotLocs : null);
@@ -197,6 +199,9 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const refresh = () => { reload({ fresh: true }); pilotLocs.reload(); };
   const clearAll = () => { clearFilters(); onSearch(""); };
   const summary = listSummary(stats);
+  // "Came from" (D-348): shown when the server says it (sql/zella_admin_businesses_signups.sql); an older list has none
+  const showFrom = Boolean(list?.rows?.some((b) => cameFromWords(b)));
+  const approvedRow = approvedId ? list?.rows?.find((b) => b.id === approvedId) : null;
   // how many filters are on, said on the Filters button
   const on = [filters.stage, filters.industryId, filters.plan, filters.problem, filters.sort && filters.sort !== "newest"].filter(Boolean).length;
   // every industry with businesses and the chosen one always; all of them when the older list sends no counts
@@ -216,11 +221,21 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   return (
     <section className="owner-page zv tw:flex tw:flex-col">
       <PageHeader title="Businesses" summary="Find a business, see how it's doing and open it." action={canManage ? { label: "Create business", icon: "add", onClick: onCreate, phoneBar: true } : null} />
+      {approvedId ? (
+        <div role="status" className="tw:mb-4 tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-[var(--zella-success-border)] tw:bg-[var(--zella-success-bg)] tw:px-4 tw:py-3">
+          <Icon name="check_circle" size="sm" className="tw:text-[var(--zella-success)]" />
+          <span className="tw:flex-[1_1_240px]">{approvedRow ? `${approvedRow.name} was approved and is now a business.` : "The signup was approved and is now a business."} Its number, Ava and go live checks are being set up.</span>
+          <Button type="button" variant="outline" className="tw:min-h-[var(--zella-tap-min)]" onClick={() => onOpen(approvedId)}>{approvedRow ? `Open ${approvedRow.name}` : "Open the business"}</Button>
+        </div>
+      ) : null}
 
       <Card className="zv tw:gap-0 tw:overflow-clip tw:py-0 tw:shadow-[var(--zella-shadow-md)]">
         <CardHeader className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:px-5 tw:py-4">
           <div className="tw:flex tw:min-w-0 tw:flex-[1_1_200px] tw:flex-col tw:gap-1">
             <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">All businesses</h2></CardTitle>
+            {showFrom ? (
+              <span className="tw:text-sm tw:text-muted-foreground">Approved and created businesses only.{onOpenSignups ? <> People still signing up are under <Button type="button" variant="link" className="tw:h-auto tw:p-0 tw:align-baseline" onClick={onOpenSignups}>Signups</Button>.</> : " People still signing up are under Signups."}</span>
+            ) : null}
             <CardDescription className="tw:min-h-5 tw:tabular-nums">
               <span aria-live="polite">{summary}</span>
               {loadedAt && <span data-load-updated>{summary ? " " : ""}{stale ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
@@ -305,13 +320,14 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
                   <TableHead className="tw:hidden tw:w-[140px] tw:md:table-cell">Industry</TableHead>
                   <TableHead className="tw:hidden tw:w-[110px] tw:md:table-cell">Plan</TableHead>
                   <TableHead className="tw:w-[92px] tw:md:w-[180px]">Stage</TableHead>
+                  {showFrom && <TableHead className="tw:hidden tw:w-[160px] tw:lg:table-cell">Came from</TableHead>}
                   <TableHead className="tw:hidden tw:w-[130px] tw:xl:table-cell">Last call</TableHead>
                   <SortHead label="Added" sort={filters.sort} asc="oldest" desc="newest" onSort={(s) => setFilters({ sort: s })} className="tw:hidden tw:w-[140px] tw:xl:table-cell" />
                   <TableHead className="tw:w-12 tw:pe-1 tw:md:w-16 tw:md:pe-3"><span className="tw:sr-only">Actions</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody ref={listBox} onKeyDown={move} inert={pageable ? undefined : true} aria-busy={!pageable} className={pageable ? undefined : "tw:opacity-60"}>
-                {list.rows.map((b) => <BusinessRow key={b.id} b={b} loc={deskLocs(b.id)} canManage={canManage} onOpen={onOpen} onSetup={onSetup} />)}
+                {list.rows.map((b) => <BusinessRow key={b.id} b={b} loc={deskLocs(b.id)} canManage={canManage} onOpen={onOpen} onSetup={onSetup} showFrom={showFrom} fresh={b.id === approvedId} />)}
               </TableBody>
             </Table>
           ) : (
@@ -368,7 +384,7 @@ function footerText({ list, loading, loadedAt, filtered, stats, stale }) {
 // One business: its badge, name and owner's email (with its top problem), industry, plan, stage (with the next step
 // for a draft), last call, when it was added, and its actions. Clicking the row opens the business; the name button
 // is the row's focus stop (data-id, for Up and Down). On a phone the hidden columns are said under the name.
-function BusinessRow({ b, loc, canManage, onOpen, onSetup }) {
+function BusinessRow({ b, loc, canManage, onOpen, onSetup, showFrom = false, fresh = false }) {
   const stage = stageCell(b, b.resume);
   const problems = problemSummary(b.problems);
   const top = problems.count ? (b.problems?.items?.[0]?.title ?? problems.label) : null;
@@ -379,8 +395,9 @@ function BusinessRow({ b, loc, canManage, onOpen, onSetup }) {
   const industry = b.industry_name ?? "No industry";
   const actions = rowActions(b, canManage);
   const open = (e) => { e.stopPropagation(); onOpen(b.id); };
+  const from = cameFromWords(b);
   return (
-    <TableRow onClick={() => onOpen(b.id)} className="tw:cursor-pointer">
+    <TableRow onClick={() => onOpen(b.id)} className={`tw:cursor-pointer${fresh ? " tw:bg-[var(--zella-success-bg)]" : ""}`}>
       <TableCell className="tw:py-3 tw:ps-5 tw:whitespace-normal">
         <button type="button" data-id={b.id} onClick={open}
           className="tw:flex tw:w-full tw:min-w-0 tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-control)] tw:py-1 tw:text-left tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:[&>.sp-badge]:size-9 tw:[&>.sp-badge]:shrink-0 tw:[&>.sp-badge]:text-xs">
@@ -391,6 +408,7 @@ function BusinessRow({ b, loc, canManage, onOpen, onSetup }) {
             <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:md:hidden">{industry}, {planText}</small>
             <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:xl:hidden">{call}, added {formatDate(b.created_at)}</small>
             {stage.note && <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:md:hidden">{stage.note}</small>}
+            {showFrom && from && <small className="tw:truncate tw:text-sm tw:text-muted-foreground tw:lg:hidden">{from}</small>}
             {loc && <small className="tw:truncate tw:text-sm tw:text-muted-foreground">{loc.countText}</small>}
             {top && <small className="tw:truncate tw:text-sm tw:text-[var(--zella-danger)]">{top}</small>}
           </span>
@@ -406,6 +424,7 @@ function BusinessRow({ b, loc, canManage, onOpen, onSetup }) {
           : b.stage === "live" && !b.cancelling ? <LiveLight live label={stage.label} /> : <StatusBadge tone={stage.tone} className="tw:max-w-full tw:whitespace-normal">{humanize(stage.label)}</StatusBadge>}
         {stage.note && <small className="tw:mt-1 tw:hidden tw:text-sm tw:text-muted-foreground tw:md:block">{stage.note}</small>}
       </TableCell>
+      {showFrom && <TableCell className="tw:hidden tw:text-sm tw:whitespace-normal tw:lg:table-cell">{from ?? "Not available"}</TableCell>}
       <TableCell className="tw:hidden tw:text-muted-foreground tw:xl:table-cell">{call}</TableCell>
       <TableCell className="tw:hidden tw:xl:table-cell">{formatDate(b.created_at)}</TableCell>
       <TableCell className="tw:ps-0 tw:pe-1 tw:text-end tw:md:ps-2 tw:md:pe-3" onClick={(e) => e.stopPropagation()}>
