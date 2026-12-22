@@ -3943,7 +3943,8 @@ flowchart TD
   about the first try nobody answered for, so it is the same email again too. The digest of
   alerts to the Zella Voice admins works the same way (`admin_alert_email_sends`). Emails to businesses
   (`platform-emails`) already had the key, five tries within about an hour, then held with an alert and a screen.
-- **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender and Follow up Texts, D-129): a 429 is recorded as a rate limit and waits 30
+- **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender, Follow up Texts and, since `sql/zella_text_unknown.sql`
+  (built, not applied), Staff Texts, at most twice in all like a reminder; D-129): a 429 is recorded as a rate limit and waits 30
   minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
   `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer from a connected mailbox is recorded as a timeout; for a text:
   the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through

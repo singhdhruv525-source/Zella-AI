@@ -336,6 +336,7 @@ const ownerEmails = wf('Zella Voice - Owner Emails', [
   // retired (its claim hands out nothing), kept safe: the logged message's own id is the key, and it is never sent again
   resendNode([1680, 0], "={{ 'owner-email:' + $json.message_id }}"),
   code('After send', [1920, 0], 'owner-after-send.js'),
+  ifBool('Provider answered', [2040, 0], '={{ !$json.hold }}'),
   rpcNode('Update message', [2160, 0], 'zella_update_outbound_email', '={{ JSON.stringify($json.update) }}', { full: true }),
   code('Restore result', [2400, 0], 'sms-restore.js'),
   finishNode('Finish notification', [2640, 200]),
@@ -348,7 +349,8 @@ const ownerEmails = wf('Zella Voice - Owner Emails', [
   'After log': { main: [[link('Send for real')]] },
   'Send for real': { main: [[link('Send via Resend')], [link('Finish notification')]] },
   'Send via Resend': { main: [[link('After send')], [link('After send')]] },
-  'After send': { main: [[link('Update message')]] },
+  'After send': { main: [[link('Provider answered')]] },
+  'Provider answered': { main: [[link('Update message')], [link('Finish notification')]] },
   'Update message': { main: [[link('Restore result')]] },
   'Restore result': { main: [[link('Finish notification')]] },
 });
@@ -1107,7 +1109,9 @@ const staffTexts = wf('Zella Voice - Staff Texts', [
   code('After send', [1200, 100], 'staff-sms-after.js'),
   ifBool('Provider answered', [1320, 100], '={{ !$json.hold }}'),
   rpcNode('Hold text', [1440, 300], 'zella_hold_staff_text', '={{ JSON.stringify($json.hold) }}', { full: true }),
-  rpcNode('Update message', [1440, 100], 'zella_update_outbound_sms', '={{ JSON.stringify($json.update) }}', { full: true }),
+  ifBool('Rate limited', [1440, 100], '={{ !!$json.retry }}'),
+  rpcNode('Send later', [1680, 0], 'zella_staff_text_rate_limited', '={{ JSON.stringify($json.retry) }}', { full: true }),
+  rpcNode('Update message', [1680, 160], 'zella_update_outbound_sms', '={{ JSON.stringify($json.update) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim staff texts')]] },
   'Claim staff texts': { main: [[link('Plan')]] },
@@ -1115,7 +1119,8 @@ const staffTexts = wf('Zella Voice - Staff Texts', [
   'Is a text': { main: [[link('Send via Telnyx')], []] },
   'Send via Telnyx': { main: [[link('After send')], [link('After send')]] },
   'After send': { main: [[link('Provider answered')]] },
-  'Provider answered': { main: [[link('Update message')], [link('Hold text')]] },
+  'Provider answered': { main: [[link('Rate limited')], [link('Hold text')]] },
+  'Rate limited': { main: [[link('Send later')], [link('Update message')]] },
 });
 
 // Spam Response: follow-up for spam incidents the database already detected, scored, saved and (for calls) screened.

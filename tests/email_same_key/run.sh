@@ -131,6 +131,21 @@ is "after 20 hours it is given up as unknown, with one alert" "$(one "select sta
 is "server only: functions and table" "$(one "select bool_or(has_function_privilege(r, p.oid, 'execute')) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_email_send_begin', 'zella_email_unsure', 'zella_admin_alert_email_begin', 'zella_admin_alert_email_resume', 'zella_admin_alert_email_unsure'); select bool_or(has_table_privilege(r, 'public.admin_alert_email_sends', 'select')) or not (select relrowsecurity from pg_class where oid = 'public.admin_alert_email_sends'::regclass) from unnest(array['anon','authenticated']) r")" "f f"
 has "rollback refuses while an email is between tries" "$(rb)" EMAIL_UNSURE; is "and changes nothing" "$(fp)" "$after"
 q "update public.email_messages set status = 'failed' where status = 'queued'" > /dev/null
+# two sessions: no email starts a try between the rollback's check and its end (CodeAnt on PR 950)
+q "update public.email_messages set status = 'failed' where status = 'queued'" > /dev/null
+E9=f8400000-0000-4000-8000-0000000000e9; BZ=$(q "select business_id from public.email_messages limit 1")
+q "alter table public.email_messages disable trigger user; insert into public.email_messages (id, business_id, direction, status, to_email, subject, metadata) values ('$E9', '$BZ', 'outbound', 'queued', 'race@example.test', 'x', '{}'); alter table public.email_messages enable trigger user" > /dev/null
+beg() { echo "select public.zella_email_send_begin('$E9', '{\"from\": \"a@example.test\", \"to\": [\"race@example.test\"], \"subject\": \"x\"}')"; }
+( "${P[@]}" -c "begin; $(beg); select pg_sleep(2); commit" > /dev/null 2>&1 ) & sleep 0.7
+has "a first try not yet saved: the rollback waits for it, then refuses" "$(rb)" EMAIL_UNSURE; wait; is "and changes nothing" "$(fp)" "$after"
+q "update public.email_messages set metadata = '{}' where id = '$E9'" > /dev/null
+( "${P[@]}" -c "begin; select public.zella_admin_alert_email_begin('$ids', '{\"subject\": \"Race\"}'); select pg_sleep(2); commit" > /dev/null 2>&1 ) & sleep 0.7
+has "nor a digest" "$(rb)" EMAIL_UNSURE; wait; q "delete from public.admin_alert_email_sends where status = 'sending'" > /dev/null
+slow=$(mktemp --suffix=.sql); sed 's/^commit;$/select pg_sleep(2);\ncommit;/' "$R" > "$slow"
+( "${P[@]}" -f "$slow" > /dev/null 2>&1 ) & sleep 0.7
+has "a try that comes during the rollback is refused" "$(q "$(beg)")" NOT_AVAILABLE; wait; rm -f "$slow"
+is "and leaves no key behind" "$(q "select metadata ? 'send' from public.email_messages where id = '$E9'")" f
+q "delete from public.email_messages where id = '$E9'" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1; is "applied once more" "$(fp)" "$after"
 def=$(q "select pg_get_functiondef('public.zella_finish_admin_alert_email(uuid[],boolean,text)'::regprocedure)")
 q "create or replace function public.zella_finish_admin_alert_email(p_ids uuid[], p_ok boolean, p_error text default null) returns jsonb language sql security definer set search_path = public as 'select null::jsonb'" > /dev/null
 has "apply refuses a changed function" "$("${P[@]}" -f "$F" 2>&1)" VERSION_MISMATCH

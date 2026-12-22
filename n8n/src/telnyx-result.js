@@ -18,6 +18,6 @@ function telnyxResult(answer) {
     : !ok && !codes.length && ((status >= 200 && status < 300) || status >= 500) ? 'No clear answer from the provider (' + status + '); the text may have been sent.' : null;
   const blocked = !ok && codes.includes('40300');
   const error = ok ? null : blocked ? 'Not sent: this person opted out of texts (Telnyx code 40300).'
-    : status === 429 ? 'Rate limited (429); trying again later.' : 'Telnyx returned ' + status + (codes[0] ? ' (code ' + codes[0] + ')' : '') + '.';
+    : status === 429 ? 'Rate limited (429).' : 'Telnyx returned ' + status + (codes[0] ? ' (code ' + codes[0] + ')' : '') + '.';
   return { status, ok, hold, blocked, error, update: { p_status: ok ? 'sent' : blocked ? 'blocked' : 'failed', p_external_id: externalId, p_error: error } };
 }

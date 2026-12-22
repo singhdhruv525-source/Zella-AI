@@ -355,7 +355,7 @@ GROUPS = [
         "staff_notifications": "Notifications for staff who don't sign in (by text or email).",
         "admin_alert_prefs": "Platform admin alert preferences.",
         "platform_alerts": "Platform alerts for Zella Voice staff (grouped, with resolution).",
-        "admin_alert_email_sends": "Each alert digest emailed to the Zella Voice admins, frozen with its key until the provider answers; its addresses and text are erased then. Server only.",
+        "admin_alert_email_sends": "Each alert digest emailed to the Zella Voice admins, frozen with its key until the provider answers or, with no clear answer for 20 hours, it is given up as unknown; its addresses and text are erased at either. Server only.",
         "platform_alert_rules": "One rule per alert kind: on or off, severity, who is emailed, repeat interval and quiet window (server only; urgent alerts are never switched off, lowered or held back).",
         "platform_incidents": "Incidents shown on the public status page.",
         "platform_incident_updates": "Progress notes on an incident (internal; owners are told only when the admin asks).",
