@@ -10,10 +10,11 @@
 # brand is "Zella Voice" in full and the sentence the receptionist says has no dashes or hyphens; the Vapi assistant
 # config carries it; an unknown business still fails as before; the rollback (twice, through sql/rollback/run.sh)
 # restores the function and every business's instructions exactly; it refuses a changed function; applies again.
-#   tests/no_card_details/run.sh      (env ZPG_HOST ZPG_PORT DB TEMPLATE; TEMPLATE defaults to zprod3, else zbase)
+#   tests/no_card_details/run.sh      (env ZPG_HOST ZPG_PORT DB)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_no_card_details}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_no_card_details_$$}
+. "$REPO/tests/lib/own_state.sh" zella_no_card_details   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "${DB}_x" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
@@ -21,15 +22,17 @@ MIG="$REPO/sql/zella_no_card_details.sql"; RB="$REPO/sql/rollback/zella_no_card_
 SIG="public.zella_brain_prompt(uuid)"; PROD_MD5=87466ed3ae42a7f4767fbcae7de238c0; NEW_MD5=291dd344249d98c486c88edde1327297
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
-. "$REPO/tests/lib/pick_template.sh"; zella_pick_template
-mkdb() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" -c "create database $1 template $TEMPLATE" > /dev/null || exit 1; }
+trap 'for d in "$DB" "${DB}_x"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
+mkdb() { "$REPO/tests/lib/build_live.sh" "$1" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build $1"; exit 1; }; }
 mkdb "$DB"
 q() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "${1:-$DB}" -q 2>&1; }
 fp() { q "select md5(pg_get_functiondef('$SIG'::regprocedure))" "${1:-$DB}"; }
 grants() { q "select has_function_privilege('anon', '$SIG', 'execute')::text || has_function_privilege('authenticated', '$SIG', 'execute')::text || has_function_privilege('service_role', '$SIG', 'execute')::text || has_function_privilege('public', '$SIG', 'execute')::text"; }
+if ! zown_now; then
 [ "$(fp)" = "$PROD_MD5" ] && ok "the copy has production's zella_brain_prompt ($PROD_MD5)" || { bad "the copy's function is not production's: $(fp)"; exit 1; }
+fi
 
 # test data only: a plain business, one whose owner instructions ask for card numbers, one with a live notice
 B1=c8000000-0000-0000-0000-000000000001; B2=c8000000-0000-0000-0000-000000000002; B3=c8000000-0000-0000-0000-000000000003
@@ -44,24 +47,31 @@ q "insert into public.businesses (id, name, onboarding_status) values ('$B1', 'C
  || { bad "test data"; exit 1; }
 q "insert into public.live_notices (business_id, kind, message, ends_at) values ('$B3', 'closed', 'We are closed this afternoon for a staff event.', now() + interval '1 day')" > /dev/null || { bad "notice"; exit 1; }
 prompt() { q "select public.zella_brain_prompt('$1')"; }
-WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
-for b in $B1 $B2 $B3; do prompt $b > "$WORK/before_$b"; done
+WORK=$(mktemp -d); trap 'for d in "$DB" "${DB}_x"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; rm -rf "$WORK"' EXIT
+# (production now has the section: what stands before it is what an instruction was without it)
+for b in $B1 $B2 $B3; do if zown_now; then prompt $b | python3 -I -c "import sys; print(sys.stdin.read().split('\n\nPAYMENT DETAILS (')[0])"; else prompt $b; fi > "$WORK/before_$b"; done
+if ! zown_now; then
 n=0; for b in $B1 $B2 $B3; do grep -qiE 'PAYMENT DETAILS|bank details|secure payment link' "$WORK/before_$b" && n=$((n + 1)); done
 [ $n = 0 ] && ok "before: no receptionist instructions say anything about card or bank details (the gap)" || bad "before: $n already have it"
+fi
 grep -q "card number and security code" "$WORK/before_$B2" && ok "before: the owner's own instructions can ask for card numbers (the risk)" || bad "owner instruction fixture"
 unknown_before=$(q "select public.zella_brain_prompt('00000000-0000-0000-0000-0000000000ff')" 2>&1 | grep -o 'ERROR: *[A-Z_]*')
 
+if ! zown_now; then
 # a changed function stops the file, and nothing changes
 mkdb "${DB}_x"
 q "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language plpgsql security definer set search_path = public, pg_temp as \$f\$ begin return public.zella_brain_prompt_base(p_business_id); end \$f\$" "${DB}_x" > /dev/null
 d=$(fp "${DB}_x"); out=$(apply "$MIG" "${DB}_x")
 [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(fp "${DB}_x")" = "$d" ] && ok "a changed function stops the file (VERSION_MISMATCH) and nothing changes" || bad "drift: $out"
 "${P[@]}" -d postgres -c "drop database if exists ${DB}_x" > /dev/null
+fi
 
 g_before=$(grants)
+if ! zown_now; then
 out=$(apply "$MIG") && ok "applies" || { bad "applies: $out"; exit 1; }
 out=$(apply "$MIG") && ok "applies again" || bad "second apply: $out"
 [ "$(fp)" = "$NEW_MD5" ] && ok "the new fingerprint is the recorded one ($NEW_MD5)" || bad "fingerprint $(fp)"
+fi
 [ "$(grants)" = "falsefalsetruefalse" ] && [ "$(grants)" = "$g_before" ] && ok "server only, as before" || bad "grants $(grants) (before $g_before)"
 
 for b in $B1 $B2 $B3; do prompt $b > "$WORK/after_$b"; done
@@ -96,6 +106,7 @@ cfg=$(q "select (public.zella_assistant_config('$B1') -> 'assistant')::text like
 unknown_after=$(q "select public.zella_brain_prompt('00000000-0000-0000-0000-0000000000ff')" 2>&1 | grep -o 'ERROR: *[A-Z_]*')
 [ -n "$unknown_before" ] && [ "$unknown_after" = "$unknown_before" ] && ok "an unknown business still fails the same way ($unknown_after)" || bad "unknown: '$unknown_before' / '$unknown_after'"
 
+if ! zown_now; then
 out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && ok "rollback restores the function exactly" || bad "rollback: $out $(fp)"
 out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && ok "rollback runs twice" || bad "rollback twice: $out"
 [ "$(grants)" = "falsefalsetruefalse" ] && ok "rollback keeps the grants" || bad "grants after rollback $(grants)"
@@ -104,6 +115,6 @@ n=0; for b in $B1 $B2 $B3; do prompt $b | cmp -s - "$WORK/before_$b" || n=$((n +
 out=$(apply "$MIG") && [ "$(fp)" = "$NEW_MD5" ] && ok "applies again after the rollback" || bad "reapply: $out"
 q "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language plpgsql security definer set search_path = public, pg_temp as \$f\$ begin return 'changed'; end \$f\$" > /dev/null
 d=$(fp); out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$d" ] && ok "the rollback refuses a changed function (ROLLBACK_DRIFT) and changes nothing" || bad "rollback drift: $out"
+fi
 
-[ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
