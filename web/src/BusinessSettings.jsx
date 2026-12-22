@@ -577,16 +577,19 @@ function Cancellation({ w }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState("");
   const [failed, setFailed] = useState(false);
-  const [pending, setPending] = useState(null);   // a request whose answer was lost, by its reference: checked before another is sent
+  // the last one that failed, by its reference (supportRequest.js), and whether it may have arrived: checked before another
+  // is sent, and sent again with the same reference
+  const [last, setLast] = useState(null);
+  const [unsure, setUnsure] = useState(false);
   const send = async (reason) => {
     const io = requestIo(w, { kept: "Your reason is still here." });
     try {
-      const { arrived } = pending ? await checkRequest(io, pending)
-        : await sendRequest(io, { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason });
-      setPending(null); setFailed(false);
+      const { arrived } = unsure ? await checkRequest(io, last)
+        : await sendRequest(io, { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason }, last);
+      setLast(null); setUnsure(false); setFailed(false);
       setDone(`${arrived ? "The connection dropped, but your request arrived." : "Request sent."} The Zella Voice team confirms the end date with you; nothing stops until then.`);
     } catch (err) {
-      setPending(err.unsure ? err.ref : null); setFailed(!err.unsure);
+      setLast(err.last); setUnsure(err.unsure); setFailed(!err.unsure);
       throw err;
     }
   };
@@ -603,8 +606,8 @@ function Cancellation({ w }) {
           : <p className="zs-muted">Only the owner can request cancellation.</p>}
       </Card>
       {open && <Confirm title="Request cancellation?" danger reason
-        confirmLabel={pending ? "Check again" : failed ? "Try again" : "Send request"} onClose={() => { setOpen(false); setFailed(false); }} onConfirm={send}>
-        The Zella Voice team will confirm the end date with you before anything stops.{pending ? " Your last request may already have been sent, so we check that first." : ""}</Confirm>}
+        confirmLabel={unsure ? "Check again" : failed ? "Try again" : "Send request"} onClose={() => { setOpen(false); setFailed(false); }} onConfirm={send}>
+        The Zella Voice team will confirm the end date with you before anything stops.{unsure ? " Your last request may already have been sent, so we check that first." : ""}</Confirm>}
     </>
   );
 }
@@ -863,18 +866,20 @@ function SupportTickets({ w, kind = "support" }) {
   const form = useForm({ kind, subject: "", description: "", urgent: false });
   const v = form.values;
   const [open, setOpen] = useState(null);   // the request whose conversation is shown (OPS-25)
-  // a request whose answer was lost, by its reference: until it is known whether it arrived, the form only checks again
-  const [pending, setPending] = useState(null);
-  const unsure = Boolean(pending && (form.status.error || form.busy));
+  // the last one that failed, by its reference (supportRequest.js): Try again sends it with the same one. While it may
+  // have arrived (lost), the form only checks again
+  const [last, setLast] = useState(null);
+  const [lost, setLost] = useState(false);
+  const unsure = Boolean(lost && (form.status.error || form.busy));
   const sent = useRef("");   // how the last one went, for the words shown once it is saved
   const send = async (x) => {
     try {
-      const { arrived } = unsure ? await checkRequest(requestIo(w), pending)
-        : await sendRequest(requestIo(w), { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } });
+      const { arrived } = unsure ? await checkRequest(requestIo(w), last)
+        : await sendRequest(requestIo(w), { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } }, last);
       sent.current = arrived ? "The connection dropped, but your request arrived." : "Sent.";
-      setPending(null);
+      setLast(null); setLost(false);
     } catch (err) {
-      setPending(err.unsure ? err.ref : null);
+      setLast(err.last); setLost(err.unsure);
       throw err;
     }
     state.reload();

@@ -61,6 +61,8 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1";
     // the row says what was asked, on a phone too
     const row = width < 700 ? p.locator("button.pn-item", { hasText: subject }) : p.locator("tr", { hasText: subject });
     k.check(`${tag}: the ticket's row says what was asked`, (await row.innerText()).includes("Something isn't working"));
+    if (width < 700) k.check(`${tag}: its summary shows whole: what was asked, the assignee and the time`,
+      await row.locator("small").evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1 && /Not assigned\. .*(ago|now)/i.test(el.textContent)));
     await p.waitForTimeout(400); await p.screenshot({ path: path.join(SHOTS, `admin-list-${tag}.png`) });
     if (width < 700) await row.click(); else await p.getByRole("button", { name: `Open ${subject}` }).click();
     // the ticket just opened says it has no reply yet

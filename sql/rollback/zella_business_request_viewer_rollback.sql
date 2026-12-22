@@ -19,7 +19,7 @@ set local client_min_messages = warning;
 do $$
 declare fn oid := to_regprocedure('public.zella_business_request(uuid,text,text,text,jsonb)'); arch record;
   old_md5 constant text := 'ce376822f4c6e37db38e0df02f3f62de';
-  new_md5 constant text := 'f228dcf9a85d108b6cfd1af0116fec40';
+  new_md5 constant text := 'd0d536e074398c1f061244ceb38c4ac5';
 begin
   if fn is null then raise exception 'ROLLBACK_DRIFT: zella_business_request is missing'; end if;
   -- the grants are part of the version: signed in people and the server, nobody else

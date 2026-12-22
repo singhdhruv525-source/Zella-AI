@@ -283,7 +283,7 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
                     <SwipeRow key={t.id} actions={actions}>
                       <div className="pn-row">
                         <button type="button" className="pn-item" onClick={() => { selectTicket(t.id); setCreating(false); }}>
-                          <span className="pn-main"><strong>{t.subject}</strong><small>{[t.business_name, ticketTopic(t), t.assignee ?? "Not assigned", timeAgo(t.created_at)].filter(Boolean).join(". ")}</small></span>
+                          <span className="pn-main"><strong>{t.subject}</strong><small className="wrap">{[t.business_name, ticketTopic(t), t.assignee ?? "Not assigned", timeAgo(t.created_at)].filter(Boolean).join(". ")}</small></span>
                           <span className={`pn-meta ${!waiting && timesKnown && t.overdue === true ? "late" : ""}`}>{waiting ? "Saving" : timesKnown && t.overdue === true ? "No reply yet" : label(STATUSES, t.status)}</span>
                         </button>
                         <button type="button" className="pn-more" aria-label={`More for ${t.subject}`} aria-haspopup="dialog" onClick={() => setRowMenu(t)}><Icon name="more_horiz" /></button>

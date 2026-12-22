@@ -1,5 +1,5 @@
 // A request to Zella Voice whose answer is lost (22 Dec 2026): the CRM looks it up by its reference before it offers
-// anything, so it is never sent twice; the cancellation dialog does the same and keeps the reason; a viewer is refused.
+// anything, so it is never sent twice, a late arrival included; the cancellation dialog does the same and keeps the reason; a viewer is refused.
 // Real browser against the local stand in over an ISOLATED test database with sql/zella_business_request_category.sql
 // and sql/zella_business_request_viewer.sql applied. Desktop and phone. Nothing is sent.
 // Usage: ZDB=<test db> APP_URL=... BACKEND_URL=... SHOTS=<folder> node tests/browser/support-request-lost.cjs
@@ -15,12 +15,13 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
   for (const [width, tag] of [[1440, "desktop"], [390, "phone"]]) {
     const ctx = await k.context(browser, width); const p = await k.page(ctx);
     // what happens to the next send, and whether the look up can be read; the rest goes to the real backend
-    let send = "ok", list = "ok", lookups = 0;
+    let send = "ok", list = "ok", lookups = 0, held = null;
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
     await p.route("**/rest/v1/rpc/zella_business_request*", async (route) => {
       if (route.request().method() !== "POST" || send === "ok") return route.fallback();
       if (send === "refused") { send = "ok"; return route.fulfill({ status: 400, headers: cors, contentType: "application/json", body: JSON.stringify({ code: "23514", message: 'new row for relation "support_tickets" violates check constraint "x"' }) }); }
       if (send === "stored") await fetch(k.BACKEND + "/rest/v1/rpc/zella_business_request", { method: "POST", headers: route.request().headers(), body: route.request().postData() });
+      if (send === "late") held = { method: "POST", headers: route.request().headers(), body: route.request().postData() };
       send = "ok"; return route.abort();
     });
     await p.route("**/rest/v1/support_tickets?*", (route) => { if (/ref=eq|%3E%3Eref=eq/.test(route.request().url())) { lookups++; if (list === "down") return route.abort(); } return route.fallback(); });
@@ -42,6 +43,13 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     k.check(`${tag}: it didn't arrive: Try again, the text kept, no ticket`, (await main.innerText()) === "Try again" && (await details.inputValue()) === "Words I typed" && count(`Lost ${id}`) === 0);
     await main.click(); await p.waitForSelector("text=Sent. Zella Voice support replies here, under Your requests.");
     k.check(`${tag}: Try again sends it once`, count(`Lost ${id}`) === 1);
+
+    // the first one arrives only after both looks: Try again carries its reference, so it is answered, not stored twice
+    await fill(`Late ${id}`); send = "late"; await main.click();
+    await p.waitForSelector("text=The connection dropped and your request didn't arrive."); const none = count(`Late ${id}`);
+    await fetch(k.BACKEND + "/rest/v1/rpc/zella_business_request", held);
+    await main.click(); await p.waitForSelector("text=Sent. Zella Voice support replies here, under Your requests.");
+    k.check(`${tag}: a late arrival and Try again are one request`, none === 0 && count(`Late ${id}`) === 1);
 
     await fill(`Unsure ${id}`); send = "stored"; list = "down"; await main.click();
     await p.waitForSelector("text=/so we can't tell if your request was sent/");

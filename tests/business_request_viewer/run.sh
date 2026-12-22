@@ -5,7 +5,8 @@
 # nothing.
 # Checks: today a viewer who calls the function directly is accepted for the four help kinds; after, refused, and nobody
 # else's answer changes (each role, invited and suspended members, another business's owner, a viewer elsewhere who is an
-# owner here, a platform admin, anonymous, nobody signed in); what is stored is the same; a business stopped for a failed
+# owner here, a platform admin, anonymous, nobody signed in); what is stored is the same; one reference is one request (a
+# repeat, two and six at once, another person, another business, no reference); a business stopped for a failed
 # payment can still ask (D-132); apply, twice, rollback exact, twice, apply again; the earlier file's rollback is refused
 # while this one is applied; drift refused both ways.
 set -uo pipefail
@@ -98,6 +99,34 @@ want_row plan_change '{}' billing normal support_plan_change_request
 want_row cancellation '{}' billing high support_cancellation_request
 [ "$(q "select count(*) from public.support_tickets where category is not null and category not in ($LISTED)")" = 0 ] && ok "every stored category is on the list" || bad "an unlisted category is stored"
 
+# one reference, one request: the same person for the same business gets the request they already made
+R1=5b300000-1111-4000-8000-00000000000a; R2=5b300000-1111-4000-8000-00000000000b
+q "delete from public.platform_alerts where business_id in ('$A','$B'); delete from public.support_tickets where business_id in ('$A','$B'); delete from public.audit_logs where business_id in ('$A','$B'); update public.business_members set role = 'admin' where business_id = '$B' and user_id = '${U}01'" > /dev/null
+rid() { "${P[@]}" -c "set client_min_messages = warning" -c begin -c "select set_config('request.jwt.claims', '$(jwt $1)', true)" -c "set local role authenticated" -c "$2" -c commit 2>&1 | tail -1; }   # the id it answers
+made() { q "select (select count(*) from public.support_tickets where business_id in ('$A','$B')) || ' ' || (select count(*) from public.audit_logs where business_id in ('$A','$B') and entity_type = 'support_ticket') || ' ' || (select count(*) from public.platform_alerts where business_id in ('$A','$B'))"; }
+urgent() { echo "{\"urgent\": true, \"ref\": \"$1\"}"; }
+I1=$(rid 01 "$(req $A issue "$(urgent $R1)")"); I2=$(rid 01 "$(req $A issue "$(urgent $R1)")")
+[[ "$I1" =~ ^[0-9a-f-]{36}$ ]] && [ "$I1" = "$I2" ] && [ "$(made)" = "1 1 1" ] && ok "a repeat answers the first request: one ticket, one audit entry, one alert" || bad "repeat: $I1 $I2, made $(made)"
+[ "$(q "select metadata -> 'details' ->> 'ref' from public.support_tickets where id = '$I1'")" = "$R1" ] && ok "the reference is stored with it" || bad "reference not stored"
+I3=$(rid 03 "$(req $A issue "$(urgent $R1)")"); I4=$(rid 01 "$(req $B issue "$(urgent $R1)")"); I5=$(rid 01 "$(req $A issue "$(urgent $R2)")")
+[ "$(printf '%s\n' "$I1" "$I3" "$I4" "$I5" | grep -E '^[0-9a-f-]{36}$' | sort -u | wc -l)" = 4 ] && [ "$(made)" = "4 4 4" ] && ok "the same reference from another person or for another business, or another reference, is a request of its own" || bad "others: $I3 $I4 $I5, made $(made)"
+[ "$(q "select business_id || ' ' || created_by from public.support_tickets where id = '$I4'")" = "$B ${U}01" ] && [ "$(q "select created_by from public.support_tickets where id = '$I3'")" = "${U}03" ] && ok "each belongs to its own business and person" || bad "ownership"
+[ "$(call authenticated "$(jwt 09)" "$(req $A issue "$(urgent $R1)")")|$(call authenticated "$(jwt 05)" "$(req $A issue "$(urgent $R1)")")" = "NOT_ALLOWED|NOT_ALLOWED" ] && ok "someone who may not send learns nothing from a reference" || bad "a refused person got an answer"
+for d in '{}' '{"ref": "abc"}' '{"ref": null}' '{"ref": {"x": 1}}'; do a=$(rid 01 "$(req $A support "$d")"); b=$(rid 01 "$(req $A support "$d")"); [[ "$a" =~ ^[0-9a-f-]{36}$ && "$b" =~ ^[0-9a-f-]{36}$ && "$a" != "$b" ]] || bad "without a reference $d: $a $b"; done
+[ "$(made)" = "12 12 4" ] && ok "requests without a uuid reference are each stored, as before" || bad "no reference: made $(made)"
+# two at once: the first is held open after its insert, the second must wait for it and answer the same request
+R3=5b300000-1111-4000-8000-00000000000c; T=$(mktemp -d)
+"${P[@]}" -c "set client_min_messages = warning" -c begin -c "select set_config('request.jwt.claims', '$(jwt 01)', true)" -c "set local role authenticated" -c "$(req $A support "$(urgent $R3)")" -c "select pg_sleep(3)" -c commit > "$T/1" 2>&1 &
+W1P=$!; for _ in $(seq 100); do [ "$(q "select count(*) from pg_locks where locktype = 'advisory' and granted and database = (select oid from pg_database where datname = current_database())")" != 0 ] && break; sleep 0.05; done
+rid 01 "$(req $A support "$(urgent $R3)")" > "$T/2" & W2P=$!
+waited=no; for _ in $(seq 50); do [ "$(q "select count(*) from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())")" = 1 ] && { waited=yes; break; }; sleep 0.05; done
+wait $W1P $W2P; X1=$(grep -oE '^[0-9a-f]{8}-[0-9a-f-]{27}$' "$T/1" | head -1); X2=$(cat "$T/2")
+[ $waited = yes ] && [ -n "$X1" ] && [ "$X1" = "$X2" ] && [ "$(q "select count(*) from public.support_tickets where metadata -> 'details' ->> 'ref' = '$R3'")" = 1 ] && ok "two at once: the second waits and answers the first one's request" || bad "two at once: waited $waited, $X1 $X2"
+R4=5b300000-1111-4000-8000-00000000000d; for i in 1 2 3 4 5 6; do rid 01 "$(req $A support "$(urgent $R4)")" > "$T/r$i" & done; wait
+[ "$(cat "$T"/r? | sort -u | wc -l)" = 1 ] && [ "$(q "select count(*) from public.support_tickets where metadata -> 'details' ->> 'ref' = '$R4'")" = 1 ] && ok "six at once: one request, the same answer" || bad "six at once: $(cat "$T"/r? | sort -u | head -3)"
+rm -rf "$T"
+q "delete from public.platform_alerts where business_id in ('$A','$B'); delete from public.support_tickets where business_id in ('$A','$B'); delete from public.audit_logs where business_id in ('$A','$B'); update public.business_members set role = 'viewer' where business_id = '$B' and user_id = '${U}01'" > /dev/null
+
 # D-132: a business stopped for a failed payment can still ask for help
 q "update public.platform_settings set value = 'true'::jsonb where key = 'payment_stop_live'; insert into public.platform_settings (key, value) select 'payment_stop_live', 'true'::jsonb where not exists (select 1 from public.platform_settings where key = 'payment_stop_live')" > /dev/null
 q "set session_replication_role = replica; insert into public.subscriptions (business_id, status, provider, past_due_since) values ('$A', 'past_due', 'stripe', now() - interval '2 days')" > /dev/null 2>&1 || bad "paused fixture: $(q "set session_replication_role = replica; insert into public.subscriptions (business_id, status, provider, past_due_since) values ('$A', 'past_due', 'stripe', now())" 2>&1 | grep -m1 ERROR)"
@@ -110,6 +139,8 @@ r=$("${P[@]}" -f "$REPO/sql/rollback/zella_business_request_category_rollback.sq
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 [ "$(q "$SNAP")" = "$BEFORE_SNAP" ] && ok "the rollback is exact (functions, grants, checks, archive)" || bad "rollback not exact"
 [ "$(who)" = "$W0" ] && ok "everyone's answers are as before the file" || bad "answers after the rollback"
+I1=$(rid 01 "$(req $A support "$(urgent $R1)")"); I2=$(rid 01 "$(req $A support "$(urgent $R1)")"); [ -n "$I1" ] && [ "$I1" != "$I2" ] && ok "after the rollback a repeat is stored again, as before the file" || bad "repeat after the rollback: $I1 $I2"
+q "delete from public.support_tickets where business_id = '$A'; delete from public.audit_logs where business_id = '$A'" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back twice" || bad "second rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 
 DEF=$(q "select pg_get_functiondef('$FN'::regprocedure)")
