@@ -6,6 +6,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DOCUMENT_BUCKET, REQUIRED_DOCUMENTS, missingDocuments, missingTable } from "./onboarding.ts";
+import { PURGE_BUCKETS } from "./retention.ts";
 import { renderEmail } from "../_shared/businessEmails.js";
 
 type Json = Record<string, unknown>;
@@ -53,6 +54,7 @@ const NOT_A_DRAFT_WORDS: Record<string, string> = {
   owner_accepted: "the owner accepted the invitation", members: "it has active team members", calls: "it has calls",
   phone_numbers: "it has phone numbers", subscriptions: "it has a subscription", payments: "it has payments",
   assistant_deliveries: "its receptionist was delivered", offers: "it has offer history",
+  legal_hold: "it is on a legal hold", billing: "it has billing records",
 };
 
 // The industry launch gate's refusals (sql/zella_industry_launch_gate.sql, BIZ-8), in words; null for any other error.
@@ -338,6 +340,7 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
         const why = (m.split("NOT_A_DRAFT:")[1] ?? "").trim().split(",").map((k) => NOT_A_DRAFT_WORDS[k.trim()]).filter(Boolean);
         throw new InputError(`This business can't be deleted: ${why.join(", ") || "it is no longer a draft"}.`, 409);
       }
+      if (m.includes("PURGE_LIST_INCOMPLETE")) throw new InputError("Zella Voice stores a new kind of data that deleting a business doesn't cover yet, so nothing was deleted. Tell the Zella Voice developer.", 409);
       if (m.includes("NAME_MISMATCH")) throw new InputError("The name you typed doesn't match the business.");
       if (m.includes("BUSY")) throw new InputError("Someone is accepting an invitation for this business right now. Try again in a moment.", 409);
       if (m.includes("REASON_REQUIRED")) throw new InputError("Give a short reason (it goes in the audit log).");
@@ -346,15 +349,20 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
       throw error;
     }
     const result = obj(data);
-    const paths = (Array.isArray(result.paths) ? result.paths : []).map(String).filter((p) => p.startsWith(`${businessId}/`));
+    const own = (list: unknown, folder: string) => (Array.isArray(list) ? list : []).map(String).filter((p) => p.startsWith(folder)).map((p) => p.slice(folder.length - `${businessId}/`.length));
+    // its documents, then its files in the other buckets a purge may use (sql/zella_business_purge_complete.sql: its logo)
+    const files: [string, string[]][] = [[DOCUMENT_BUCKET, own(result.paths, `${businessId}/`)],
+      ...PURGE_BUCKETS.filter((b) => b !== DOCUMENT_BUCKET).map((b): [string, string[]] => [b, own(result.other_files, `${b}/${businessId}/`)])];
     let removed = 0;
-    for (let i = 0; i < paths.length; i += 100) {
-      const chunk = paths.slice(i, i + 100);
-      const { error: removeError } = await admin.storage.from(DOCUMENT_BUCKET).remove(chunk);
-      if (removeError) { console.error("Draft delete: some document files were not removed", removeError); break; }
-      removed += chunk.length;
+    for (const [bucket, paths] of files) {
+      for (let i = 0; i < paths.length; i += 100) {
+        const chunk = paths.slice(i, i + 100);
+        const { error: removeError } = await admin.storage.from(bucket).remove(chunk);
+        if (removeError) { console.error("Draft delete: some files were not removed", removeError); break; }
+        removed += chunk.length;
+      }
     }
-    return { businessId, name: text(result.name, 200), deleted: true, filesRemoved: removed, filesLeft: paths.length - removed };
+    return { businessId, name: text(result.name, 200), deleted: true, filesRemoved: removed, filesLeft: files.reduce((n, [, paths]) => n + paths.length, 0) - removed };
   };
 
   // UI-11: businesses (not cancelled) that still miss a required verification document, including ones already live

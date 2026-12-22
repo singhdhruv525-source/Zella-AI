@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Deleting a business removes all of its data, or says why not (sql/zella_business_purge_complete.sql, 22 Dec 2026), on an
+# ISOLATED copy of production's schema (tests/lib/build_live.sh plus every pending file before this one, in deploy order),
+# never production (QA-1). Made up data only (SEC-4). BEFORE=1 runs the same checks with a file that changes nothing.
+# Two businesses get one row in EVERY table that can hold a business's data, written from the catalog (fill.sql), so a
+# table added tomorrow is covered without anyone remembering it. Checks: after each of the three ways a business is
+# deleted (the owner's request, the approved purge, a draft) nothing of it is left but what the rules keep, and the other
+# business is untouched, row for row; saved sign ins, provider copies, files; every billing table, offers and numbers stop
+# it with a word, never a database error; a legal hold stops all three, also one placed at the same moment; one business
+# that can't be deleted doesn't stop the others. The guard: a new table that holds a business's data and is neither linked
+# nor listed is found, and stops a purge; every other table is in platform_tables.txt; new buckets and new columns naming
+# a saved secret are found. Apply, twice, rollback exact, twice, blocked while the switch is on; drift both ways.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${DB:-zbpurge_run_$$}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zbpurge_live_tpl}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+NOOP=""; ADMIN=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres)
+trap '"${ADMIN[@]}" -c "drop database if exists \"$DB\" with (force)" -c "drop database if exists \"${DB}_f\" with (force)" > /dev/null 2>&1; [ -z "$NOOP" ] || rm -f "$NOOP"' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_business_purge_complete > /dev/null || { echo "FAIL build"; exit 1; }
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB"); PF=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "${DB}_f")
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }; f() { "${PF[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1; }
+code() { sed -nE 's/^(psql:[^:]*:[0-9]+: )?ERROR: +([A-Z_]+).*/\2/p' | head -1; }
+F="$REPO/sql/zella_business_purge_complete.sql"; RB="$REPO/sql/rollback/zella_business_purge_complete_rollback.sql"
+if [ "${BEFORE:-0}" = 1 ]; then NOOP=$(mktemp); printf 'begin;\ncommit;\n' > "$NOOP"; F=$NOOP; fi
+for x in $(cd "$REPO" && node scripts/deploy_order.mjs 2>/dev/null | grep -v ' skip:' | sed -n '/^zella_business_purge_complete$/q;p'); do
+  "${P[@]}" -f "$REPO/sql/$x.sql" > /dev/null 2>&1 || { echo "FAIL prerequisite $x: $("${P[@]}" -f "$REPO/sql/$x.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
+done
+SNAP="select md5(string_agg(x, E'\n' order by x)) from (
+ select 'f ' || p.oid::regprocedure || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '') x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')
+ union all select 't ' || c.relname || coalesce(c.relacl::text, '') from pg_class c where c.relnamespace = 'public'::regnamespace
+ union all select 'a ' || migration || signature || definition_md5 from public.zella_function_archive) t"
+S0=$(q "$SNAP")
+
+A=5b500000-0000-4000-8000-0000000000a1; B=5b500000-0000-4000-8000-0000000000b1; X=5b500000-0000-4000-8000-0000000000c1; ADM=5b500000-0000-4000-8000-000000000001; ADM2=5b500000-0000-4000-8000-000000000002
+# a copy with the fill, two businesses past their period, and the purge on (its own copy only)
+filled() { "${ADMIN[@]}" -c "drop database if exists \"${DB}_f\" with (force)" -c "create database \"${DB}_f\" template \"$DB\"" > /dev/null 2>&1 || { echo "FAIL filled copy"; exit 1; }
+"${PF[@]}" -f "$HERE/fill.sql" > /dev/null || { echo "FAIL fill.sql"; exit 1; }
+f "set session_replication_role = replica;
+ insert into auth.users (id, email, invited_at) values ('$ADM', 'owner@purge.test', now()), ('$ADM2', 'second@purge.test', now());
+ insert into public.profiles (id) values ('$ADM'), ('$ADM2') on conflict do nothing;
+ insert into public.platform_admins (user_id, role, is_active) values ('$ADM', 'zella_owner', true), ('$ADM2', 'super_admin', true);
+ insert into public.businesses (id, name, is_active, cancelled_at, retention_until) values ('$A', 'Maple Test Salon', false, now() - interval '90 days', now() - interval '50 days'),
+   ('$B', 'Birch Test Salon', false, now() - interval '90 days', now() - interval '50 days');
+ update public.platform_settings set value = 'true'::jsonb where key = 'retention_purge_enabled';
+ update public.data_retention_policies set legal_status = 'approved' where data_class = 'cancelled_business'" > /dev/null
+}
+
+# --- the fault, on the state before the file
+filled
+STOPS="'payments','customer_charge_payments','usage_charges','billing_periods','billing_events','billing_checkouts','billing_checkout_addons','billing_disputes','billing_email_intents','billing_extra_lines','billing_invoices','billing_outbox','billing_payment_consents','billing_plan_changes','billing_quarantine','billing_refunds','billing_stripe_links','ledger_operation_keys','money_ledger','plan_change_verifications','renewal_checkouts','renewal_change_invoices','offer_redemptions','business_phone_numbers'"
+f "insert into zpf.over values ('business_deletion_requests', 'status', '$A', 'confirmed'), ('business_deletion_requests', 'purge_after', '$A', (now() - interval '1 day')::text), ('business_deletion_requests', 'confirmed_by', '$A', '$ADM'), ('business_deletion_requests', 'requested_by', '$A', '$ADM')" > /dev/null
+f "select zpf.fill('$A', array[$STOPS,'signup_provision_jobs','signup_staff_notes','location_close_moves','location_extra_periods','location_go_live_checks','location_test_calls','location_number_choices','legal_holds'])" > /dev/null
+r=$(f "begin; select public.zella_business_deletion_purge_due(); select 'LEFT ' || string_agg(tbl, ' ' order by tbl) from zpf.after('$A') where now_is <> 'gone'; rollback" | sed -n 's/^LEFT //p')
+[[ " $r " == *" lead_submissions "* && " $r " == *" email_events "* && " $r " == *" business_export_rows "* ]] && ok "the fault: today a deleted business leaves its leads and more: $r" || bad "the fault is not there: $r"
+f "select zpf.fill_one('location_go_live_checks', '$A')" > /dev/null
+r=$(f "select public.zella_business_deletion_purge_due()" | grep -m1 ERROR); [[ "$r" == *"violates foreign key"* ]] && ok "the fault: today one row of a location's go-live steps fails the whole daily job with a database error" || bad "the location fault is not there: $r"
+
+# --- the file
+[ "$(PGOPTIONS="-c default_transaction_isolation=repeatable\\ read" "${P[@]}" -f "$F" 2>&1 | code)" = ISOLATION_REQUIRED ] && ok "refuses repeatable read" || bad "repeatable read not refused"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies twice" || bad "second apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+r=$(q "select string_agg(p.proname, ',') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^zella_(business_purge|business_deletion_purge|delete_draft)' and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))")
+[ -z "$r" ] && ok "nobody signed in can call any of it" || bad "callable by members: $r"
+[ "$(q "select count(*) from pg_proc p where p.proname in ('zella_business_purge_rows', 'zella_business_purge_files') and not has_function_privilege('service_role', p.oid, 'execute')")" = 2 ] && ok "the removal itself is only for the three functions that delete a business" || bad "the removal can be called on its own"
+
+# --- the filled copy
+filled
+BLOCKS=$STOPS
+f "insert into zpf.over values ('calendar_connections', 'vault_secret_name', '$A', 'cal_a'), ('calendar_connections', 'vault_secret_name', '$B', 'cal_b'),
+   ('meta_connections', 'token_secret', '$A', 'shared'), ('meta_connections', 'token_secret', '$B', 'shared'), ('business_email_senders', 'mailbox_secret_name', '$A', 'mail_a'),
+   ('business_email_senders', 'mailbox_secret_name', '$B', 'mail_b'), ('calls', 'external_call_id', '$A', 'vapi_a'), ('calls', 'external_call_id', '$B', 'vapi_b'),
+   ('business_deletion_requests', 'status', '$A', 'confirmed'), ('business_deletion_requests', 'status', '$B', 'requested'), ('business_deletion_requests', 'business_name', '$A', 'Maple Test Salon'),
+   ('business_deletion_requests', 'purge_after', '$A', (now() - interval '1 day')::text), ('business_deletion_requests', 'requested_by', '$A', '$ADM'), ('business_deletion_requests', 'confirmed_by', '$A', '$ADM'),
+   ('business_export_jobs', 'status', null, 'ready'), ('retention_purge_runs', 'status', null, 'done'), ('retention_purge_runs', 'data_class', null, 'cancelled_business'), ('business_members', 'role', null, 'staff'), ('business_members', 'status', null, 'active');
+  insert into vault.secrets (name, secret) select n, 'test' from unnest(array['cal_a', 'mail_a', 'cal_b', 'mail_b', 'shared']) n;
+  set session_replication_role = replica;
+  insert into storage.objects (bucket_id, name) values ('business-documents', '$A/id.pdf'), ('record-files', '$A/r.pdf'), ('brand-assets', '$A/logo.png'), ('brand-assets', '$B/logo.png')" > /dev/null
+NA=$(f "select zpf.fill('$A', array[$BLOCKS])" | tail -1); NB=$(f "select zpf.fill('$B', '{}')" | tail -1); NT=$(f "select count(*) from zpf.tables")
+[[ "$NA" =~ ^[0-9]+$ && "$NB" = "$NT" ]] && ok "one row in every table that can hold a business's data: $NB for the other business, $NA for this one (without what stops a purge)" || bad "fill: A $NA, B $NB of $NT"
+
+# one try, always undone: what it answered, then what is left. sql runs as the server
+KEPT=$(f "select string_agg(tbl, ' ' order by tbl) from public.zella_business_purge_rules() where rule in ('keep', 'owner') and to_regclass('public.' || tbl) is not null" | tail -1)
+try() { "${PF[@]}" -c "set client_min_messages = warning" -c begin -c "set local role service_role" -c "$1" -c "reset role" \
+  -c "select 'LEFT ' || coalesce(string_agg(tbl, ' ' order by tbl), '') from zpf.after('$A') where now_is <> 'gone'" \
+  -c "select 'OTHER ' || count(*) || ' ' || coalesce(string_agg(tbl, ' '), '') from zpf.after('$B') where now_is <> 'same'" \
+  -c "select 'BIZ ' || count(*) filter (where id = '$A') || ' ' || count(*) filter (where id = '$B') from public.businesses" \
+  -c "select 'VAULT ' || coalesce(string_agg(name, ' ' order by name), '') from vault.secrets where name in ('cal_a', 'mail_a', 'cal_b', 'mail_b', 'shared')" \
+  -c "select 'PROVIDER ' || coalesce(string_agg(external_id || ':' || status, ' ' order by external_id), '') from public.provider_deletions where external_id like 'vapi_%'" \
+  -c "select 'EXPORT ' || status || ' ' || (business_id is null) from public.business_export_jobs where id = zpf.val('public.business_export_jobs'::regclass, 'id', '$A')::uuid" \
+  -c "select 'REQUEST ' || status || ' ' || coalesce(last_error, '') from public.business_deletion_requests where business_id = '$A'" \
+  -c "select 'FILES ' || coalesce(array_to_string(file_paths, ' '), '') || ' ' || status from public.retention_purge_runs where business_id = '$A' and status <> 'done'" -c "${2:-select 1}" -c rollback 2>&1; }
+line() { sed -n "s/^$1 //p" <<< "$2" | head -1 | sed 's/ *$//'; }
+gone_ok() { # name, output: nothing left but what the rules keep, the other business as it was
+  local left; left=$(line LEFT "$2"); [ "$(line BIZ "$2")" = "0 1" ] || { bad "$1: not deleted: $(grep -m1 ERROR <<< "$2")"; return; }
+  local extra; extra=$(comm -23 <(tr ' ' '\n' <<< "$left" | sort) <(tr ' ' '\n' <<< "$KEPT business_deletion_requests" | sort -u) | tr '\n' ' ' | sed 's/ *$//')
+  [ -z "$extra" ] && ok "$1: nothing of the business is left but what the rules keep ($(wc -w <<< "$left") of $NA rows)" || bad "$1: left behind: $extra"
+  [ "$(line OTHER "$2")" = 0 ] && ok "$1: the other business's $NB rows are untouched" || bad "$1: other business changed: $(line OTHER "$2")"
+  [ "$(line VAULT "$2")" = "cal_b mail_b shared" ] && ok "$1: its saved sign ins are gone from the vault; the other's, and one both name, stay" || bad "$1: vault $(line VAULT "$2")"
+  [ "$(line PROVIDER "$2")" = "vapi_a:queued" ] && ok "$1: its calls are queued for deletion at the voice provider" || bad "$1: provider $(line PROVIDER "$2")"
+  [ "$(line EXPORT "$2")" = "expired true" ] && ok "$1: its open export has ended and is kept without the business, so its files can go (D-229)" || bad "$1: export $(line EXPORT "$2")"; }
+stopped() { [ "$(line BIZ "$2")" = "1 1" ] && [ "$(line OTHER "$2")" = 0 ] && [ "$(line VAULT "$2")" = "cal_a cal_b mail_a mail_b shared" ] && [ "$(wc -w <<< "$(line LEFT "$2")")" = "$NA" ]; }
+
+# 1. the owner's request, in the daily job
+DUE="select public.zella_business_deletion_purge_due()"
+r=$(try "$DUE"); gone_ok "the owner's request" "$r"
+[ "$(line REQUEST "$r")" = purged ] && ok "the request is recorded as purged" || bad "request: $(line REQUEST "$r")"
+[ "$(line FILES "$r" | tr ' ' '\n' | sort | paste -sd' ' -)" = "$(printf '%s\n' "brand-assets/$A/logo.png business-documents/$A/id.pdf $(f "select 'business-documents/' || zpf.val('public.business_verification_documents'::regclass, 'file_path', '$A')" | tail -1) $(f "select 'record-files/' || zpf.val('public.crm_record_files'::regclass, 'path', '$A')" | tail -1) record-files/$A/r.pdf files_pending" | tr ' ' '\n' | sort | paste -sd' ' -)" ] \
+  && ok "its files, all three buckets, are listed for removal, none of the other's" || bad "files: $(line FILES "$r")"
+r=$(try "$DUE" "select 'ALERT ' || count(*) from public.platform_alerts where dedupe_key like 'files:%'"); [ "$(line ALERT "$r")" = 1 ] && ok "an alert says files are waiting" || bad "files alert: $(line ALERT "$r")"
+r=$(try "$DUE" "select 'AUDIT ' || (old_data ->> 'name') || ' ' || (new_data -> 'rows_removed_apart' ->> 'lead_submissions') from public.audit_logs where action = 'business.purged'"); [ "$(line AUDIT "$r")" = "Maple Test Salon 1" ] && ok "audited with the counts, no content" || bad "audit: $(line AUDIT "$r")"
+
+# 2. the approved purge of a cancelled business
+RUN=5b500000-0000-4000-8000-00000000ee01
+MKRUN="insert into public.retention_purge_runs (id, data_class, business_id, status, requested_by, request_reason, cutoff, items, item_count, export_offered_at, export_offer_note, owner_approved_by, owner_approved_at) values ('$RUN', 'cancelled_business', '$A', 'approved', '$ADM2', 'test', now(), '[]', 1, now() - interval '20 days', 'by email', '$ADM', now())"
+EXEC="$MKRUN; select public.zella_business_purge_execute('$ADM', '$RUN', 'Maple Test Salon')"
+gone_ok "the approved purge" "$(try "$EXEC")"
+
+# 3. a draft (never live, no calls or members)
+DRAFT="update public.businesses set cancelled_at = null, onboarding_status = 'draft', is_active = false where id = '$A'; delete from public.calls where business_id = '$A'; delete from public.business_members where business_id = '$A'; delete from public.assistant_deliveries where business_id = '$A'; delete from public.subscriptions where business_id = '$A'; delete from public.offer_events where business_id = '$A'; delete from public.business_invitations where business_id = '$A'"
+DELD="select 'ANSWER ' || (d -> 'other_files')::text from public.zella_delete_draft_business('$A', '$ADM', 'Maple Test Salon', 'made by mistake') d"
+r=$(try "$(printf '%s; %s' "reset role; set local session_replication_role = replica; $DRAFT; set local session_replication_role = origin" "$DELD")")
+left=$(comm -23 <(line LEFT "$r" | tr ' ' '\n' | sort) <(tr ' ' '\n' <<< "$KEPT business_deletion_requests" | sort -u) | tr '\n' ' ' | sed 's/ *$//')
+[ "$(line BIZ "$r")" = "0 1" ] && [ -z "$left" ] && [ "$(line OTHER "$r")" = 0 ] && ok "a draft: nothing left but what the rules keep, the other business untouched" || bad "draft: left $left, other $(line OTHER "$r"), $(grep -m1 ERROR <<< "$r")"
+grep -q "brand-assets/$A/logo.png" <<< "$(line ANSWER "$r")" && ! grep -q "$B" <<< "$(line ANSWER "$r")" && ok "a draft: its logo in the public bucket is handed over for removal too" || bad "draft files: $(line ANSWER "$r")"
+
+# 4. a legal hold stops all three, and nothing changes
+HOLD="insert into public.legal_holds (business_id, reason, placed_by) values ('$A', 'test hold', '$ADM')"
+r=$(try "$HOLD; $DUE"); r1=$(line REQUEST "$r"); [ "$r1" = "blocked LEGAL_HOLD" ] && [ "$(line BIZ "$r")" = "1 1" ] && [ "$(line VAULT "$r")" = "cal_a cal_b mail_a mail_b shared" ] && ok "a legal hold stops the owner's request, nothing removed" || bad "hold, request: $r1"
+f "$HOLD" > /dev/null
+[ "$(f "begin; $EXEC; rollback" | code)" = NOT_PAST_RETENTION ] && ok "a legal hold stops the approved purge" || bad "hold, approved: $(f "begin; $EXEC; rollback" | code)"
+r=$(f "begin; set local session_replication_role = replica; $DRAFT; set local session_replication_role = origin; $DELD; rollback" | grep -m1 ERROR); [[ "$r" == *"NOT_A_DRAFT: legal_hold"* ]] && ok "a legal hold stops deleting a draft, in words" || bad "hold, draft: $r"
+[ "$(f "select public.zella_business_purge_rows('$A')" | code)" = LEGAL_HOLD ] && ok "the removal itself refuses a business on hold" || bad "hold, rows"
+f "delete from public.legal_holds where reason = 'test hold'" > /dev/null
+# a hold placed at the same moment: whichever comes second waits. The hold first: the purge then sees it
+T=$(mktemp -d)
+"${PF[@]}" -c begin -c "select public.zella_legal_hold_place('$ADM', '$A', 'race hold')" -c "select pg_sleep(2)" -c commit > "$T/1" 2>&1 & W=$!
+for _ in $(seq 100); do [ "$(f "select count(*) from pg_locks where locktype = 'advisory' and granted and database = (select oid from pg_database where datname = current_database())" | tail -1)" != 0 ] && break; sleep 0.05; done
+r=$(try "$DUE"); wait $W
+[ "$(line REQUEST "$r")" = "blocked LEGAL_HOLD" ] && [ "$(line BIZ "$r")" = "1 1" ] && ok "a hold being placed when the purge starts: the purge waits, then stops" || bad "race, hold first: $(line REQUEST "$r") $(line BIZ "$r") $(cat "$T/1" | tail -1)"
+f "delete from public.legal_holds where reason = 'race hold'" > /dev/null; rm -rf "$T"
+
+# 5. what stops a purge, each table alone: its word, never a database error
+n=0; miss=""; f "delete from zpf.over where tbl = 'legal_holds'" > /dev/null
+for t in ${BLOCKS//[\',]/ }; do case $t in offer_redemptions) w=OFFER_HISTORY_KEPT;; business_phone_numbers) w=NUMBERS_STILL_ASSIGNED;; *) w=BILLING_RECORDS_KEPT;; esac
+  r=$(try "reset role; select zpf.fill_one('$t', '$A'); set local role service_role; $DUE"); [ "$(line REQUEST "$r")" = "blocked $w" ] && [ "$(line BIZ "$r")" = "1 1" ] && n=$((n + 1)) || miss+=" $t:$(line REQUEST "$r")"; done
+[ -z "$miss" ] && ok "each of the $n tables that stop a purge does, with its word" || bad "stops:$miss"
+[ "$(f "select string_agg(quote_literal(tbl), ',' order by tbl) from public.zella_business_purge_rules() where rule = 'blocks'" | tail -1)" = "$(tr ',' '\n' <<< "$BLOCKS" | sort | paste -sd, -)" ] && ok "this list is the rules' own" || bad "the test's list of blocking tables differs from the rules"
+r=$(try "reset role; update public.business_assistants set lifecycle = 'active' where business_id = '$A'; set local role service_role; $DUE"); [ "$(line REQUEST "$r")" = "blocked ASSISTANT_ACTIVE" ] && ok "a business whose assistant still answers waits" || bad "assistant: $(line REQUEST "$r")"
+
+# 6. one that can't be deleted doesn't stop the others
+OTHERREQ="insert into public.businesses (id, name) values ('$X', 'Cedar Test Salon'); insert into public.business_deletion_requests (business_id, business_name, status, reason, requested_by, confirmed_by, confirmed_at, purge_after) values ('$X', 'Cedar Test Salon', 'confirmed', 'test', '$ADM', '$ADM', now(), now() - interval '9 days');
+  create function public.zt_refuse() returns trigger language plpgsql as \$x\$ begin if old.id = '$X' then raise exception 'SOMETHING_NEW'; end if; return old; end \$x\$; create trigger zt_refuse before delete on public.businesses for each row execute function public.zt_refuse()"
+r=$(try "reset role; set local session_replication_role = replica; $OTHERREQ; set local session_replication_role = origin; set local role service_role; $DUE" "select 'STUCK ' || status || ' ' || last_error from public.business_deletion_requests where business_id = '$X'")
+[ "$(line STUCK "$r")" = "blocked SOMETHING_NEW" ] && [ "$(line REQUEST "$r")" = purged ] && ok "a business that can't be deleted waits with its reason; the next one is still deleted" || bad "one fails: $(line STUCK "$r") / $(line REQUEST "$r") $(grep -m1 ERROR <<< "$r")"
+
+# 7. the guard: nothing can be forgotten
+[ -z "$(f "select string_agg(u, ' ') from public.zella_business_purge_unlisted() u" | tail -1)" ] && ok "every table that holds a business's data goes with it or is in the rules" || bad "unlisted: $(f "select string_agg(u, ' ') from public.zella_business_purge_unlisted() u" | tail -1)"
+found() { f "begin; $1; select 'U ' || coalesce(string_agg(u, ' '), '') from public.zella_business_purge_unlisted() u; select 'S ' || coalesce(public.zella_business_purge_stop('$A'), 'none'); rollback" | tr '\n' ' ' | sed 's/  */ /g; s/ *$//'; }
+[ "$(found "create table public.zt_new (id uuid, business_id uuid, note text)")" = "U zt_new S PURGE_LIST_INCOMPLETE: zt_new" ] && ok "a new table with a business_id and no link is found, and a purge refuses" || bad "guard 1: $(found "create table public.zt_new (id uuid, business_id uuid, note text)")"
+[ "$(found "create table public.zt_new (id uuid, customer_id uuid references public.customers(id) on delete set null, note text)")" = "U zt_new S PURGE_LIST_INCOMPLETE: zt_new" ] && ok "so is one that only hangs from a customer and would stay" || bad "guard 2"
+[ "$(found "create table public.zt_new (id uuid, client uuid references public.businesses(id), note text)")" = "U zt_new S PURGE_LIST_INCOMPLETE: zt_new" ] && ok "and one that names the business in another way" || bad "guard 3"
+[ "$(found "create table public.zt_new (id uuid, business_id uuid references public.businesses(id) on delete cascade, seen_by_business_id uuid)")" = "U zt_new S PURGE_LIST_INCOMPLETE: zt_new" ] && ok "and one that names a second business beside its own" || bad "guard 4"
+[ "$(found "create table public.zt_new (id uuid, business_id uuid not null references public.businesses(id) on delete cascade)")" = "U S none" ] && ok "one linked to its business needs nothing" || bad "guard 5: $(found "create table public.zt_new (id uuid, business_id uuid not null references public.businesses(id) on delete cascade)")"
+r=$(comm -3 <(f "select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and c.relname <> 'businesses' and c.relname::text not in (select tbl from zpf.tables)" | sort) <(sed -e 's/#.*//' -e 's/|.*//' -e 's/[[:space:]]//g' "$HERE/platform_tables.txt" | grep -v '^$' | sort) | tr -d '\t' | tr '\n' ' ')
+[ -z "$r" ] && ok "every other table is named, with a reason, in platform_tables.txt" || bad "say in platform_tables.txt why these hold no business's data, or remove them there: $r"
+r=$(sed -e 's/#.*//' "$HERE/platform_tables.txt" | grep -v '^ *$' | awk -F'|' 'NF < 2 || length($2) < 12 {print $1}'); [ -z "$r" ] && ok "each with a reason" || bad "no reason: $r"
+[ "$(f "select string_agg(id, ' ' order by id) from storage.buckets" | tail -1)" = "brand-assets business-documents business-exports record-files voice-samples" ] && ok "every storage bucket is known: three are cleared, export files go with their export (D-229), voice samples are the platform's" || bad "a new bucket: decide what a purge does with it: $(f "select string_agg(id, ' ' order by id) from storage.buckets" | tail -1)"
+[ "$(f "select string_agg(c.relname || '.' || a.attname, ' ' order by c.relname::text collate \"C\") from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not a.attisdropped and a.attname ~ '(vault|secret_name|token_secret|secret_id)'" | tail -1)" = "business_email_senders.mailbox_secret_name calendar_connections.vault_secret_name meta_connections.token_secret" ] && ok "every column that names a saved secret is known" || bad "a new column names a vault secret: $(f "select string_agg(c.relname || '.' || a.attname, ' ' order by c.relname::text collate \"C\") from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not a.attisdropped and a.attname ~ '(vault|secret_name|token_secret|secret_id)'" | tail -1)"
+r=$(f "select string_agg(tbl, ' ') from public.zella_business_purge_rules() where length(reason) < 15 or rule not in ('delete', 'keep', 'owner', 'blocks') or (rule in ('delete', 'blocks') and match is null) or (rule = 'blocks' and code is null)" | tail -1); [ -z "$r" ] && ok "every rule is complete" || bad "rules: $r"
+
+# --- rollback and drift, on the copy without rows
+q "update public.data_retention_policies set legal_status = legal_status; set session_replication_role = replica; update public.platform_settings set value = 'true'::jsonb where key = 'retention_purge_enabled'" > /dev/null
+[ "$("${P[@]}" -f "$RB" 2>&1 | code)" = ROLLBACK_BLOCKED ] && ok "the rollback waits while the purge switch is on" || bad "rollback with the switch on"
+q "set session_replication_role = replica; update public.platform_settings set value = 'false'::jsonb where key = 'retention_purge_enabled'" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+[ "$(q "$SNAP")" = "$S0" ] && ok "the rollback is exact (functions, grants, tables, archive)" || bad "rollback not exact"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rolls back twice" || bad "second rollback"
+D1=$(q "select pg_get_functiondef('public.zella_business_deletion_purge_due()'::regprocedure)")
+STUB="create or replace function public.zella_business_deletion_purge_due() returns jsonb language plpgsql security definer set search_path to 'public' as \$x\$ begin return '{}'; end \$x\$"
+q "$STUB" > /dev/null; [ "$("${P[@]}" -f "$F" 2>&1 | code)" = VERSION_MISMATCH ] && ok "another version is refused: VERSION_MISMATCH" || bad "drift apply"; q "$D1" > /dev/null
+[ "$(q "$SNAP")" = "$S0" ] && ok "a refused apply changes nothing" || bad "refused apply changed something"
+q "create table public.zt_new (id uuid, business_id uuid)" > /dev/null; [ "$("${P[@]}" -f "$F" 2>&1 | code)" = PURGE_LIST_INCOMPLETE ] && ok "the file itself refuses a database with an unlisted table" || bad "apply with an unlisted table"; q "drop table public.zt_new" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "re-apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+D2=$(q "select pg_get_functiondef('public.zella_business_deletion_purge_due()'::regprocedure)"); q "$STUB" > /dev/null
+[ "$("${P[@]}" -f "$RB" 2>&1 | code)" = ROLLBACK_DRIFT ] && ok "the rollback refuses a changed function: ROLLBACK_DRIFT" || bad "drift rollback"; q "$D2" > /dev/null
+q "create table zarch as select * from public.zella_function_archive where migration = 'zella_business_purge_complete'; delete from public.zella_function_archive where migration = 'zella_business_purge_complete'" > /dev/null
+[ "$("${P[@]}" -f "$RB" 2>&1 | code)" = ROLLBACK_ARCHIVE ] && ok "and a missing archive: ROLLBACK_ARCHIVE" || bad "archive rollback"
+q "insert into public.zella_function_archive select * from zarch; drop table zarch" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(q "$SNAP")" = "$S0" ] && ok "rolls back exactly after all that" || bad "last rollback"
+echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

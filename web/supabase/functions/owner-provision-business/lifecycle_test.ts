@@ -106,9 +106,21 @@ Deno.test("business_delete_draft passes the actor, removes only that business's 
   assertEquals((r as Record<string, unknown>).filesLeft, 2);
 });
 
+Deno.test("business_delete_draft removes its files in the other buckets too, only its own and only in known buckets", async () => {
+  const calls: Call[] = []; const removed: Removed = [];
+  const data = { ...okDelete.data, other_files: [`brand-assets/${BIZ}/logo.png`, `record-files/${BIZ}/r/1.pdf`, "brand-assets/other-business/logo.png", `voice-samples/${BIZ}/x.mp3`] };
+  const r = await lifecycleHandlers(deleteAdmin({ data, error: null }, calls, removed), deleteFields, kit, "actor", "zella_owner").handlers.business_delete_draft();
+  assertEquals(removed, [["business-documents", `${BIZ}/owner_identity/a.pdf`, `${BIZ}/x/b.png`], ["record-files", `${BIZ}/r/1.pdf`], ["brand-assets", `${BIZ}/logo.png`]]);
+  assertEquals(r, { businessId: BIZ, name: "Glow", deleted: true, filesRemoved: 4, filesLeft: 0 });
+  // storage refuses: everything left is counted
+  const left = await lifecycleHandlers(deleteAdmin({ data, error: null }, [], [], new Error("down")), deleteFields, kit, "actor", "zella_owner").handlers.business_delete_draft();
+  assertEquals((left as Record<string, unknown>).filesLeft, 4);
+});
+
 Deno.test("business_delete_draft explains why a business is not a draft, and keeps database errors", async () => {
   const cases: [string, number, string][] = [
     ["NOT_A_DRAFT: calls,phone_numbers", 409, "it has calls, it has phone numbers"],
+    ["NOT_A_DRAFT: legal_hold,billing", 409, "it is on a legal hold, it has billing records"], ["PURGE_LIST_INCOMPLETE: new_table", 409, "nothing was deleted"],
     ["NAME_MISMATCH", 400, "doesn't match"], ["NOT_FOUND", 404, "not found"], ["NOT_ALLOWED", 403, "super admin"],
     ["BUSY: an invitation for this business is being accepted right now", 409, "Try again"],
   ];
