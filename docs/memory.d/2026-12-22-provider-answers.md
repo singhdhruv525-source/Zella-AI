@@ -9,3 +9,7 @@ Audit fixes, built and tested locally only: nothing was applied, deployed, publi
   places are now written and read. **Open:** no real Vapi call has proved that `name` comes back in the list; no admin
   screen resolves held texts, emails and follow up calls (the functions exist). **Lesson:** "not found" is only proof when
   the provider says how soon a new record is listed.
+- **MS1, Outlook connections would have stopped after about 90 days.** Microsoft's new refresh token was thrown away on every
+  use. It is now kept, swapped in only over the one we sent (`sql/zella_oauth_token_rotation.sql`, built, not applied).
+  Microsoft's rules were read through a search of learn.microsoft.com, not the page itself (this environment can't open
+  it). **Open:** no real Microsoft account has proved the round trip. **Lesson:** a token answer has two tokens in it.

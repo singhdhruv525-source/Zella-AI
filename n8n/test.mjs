@@ -1336,7 +1336,7 @@ test('outlook: the workflow sends Microsoft items to Microsoft\'s token box and 
   const names = w.nodes.map((n) => n.name);
   for (const n of ['Is Outlook', 'Get Microsoft token', 'Pull is Outlook', 'Get Microsoft pull token']) assert.ok(names.includes(n), n);
   assert.deepEqual(w.connections['Is Outlook'].main.map((b) => b[0].node), ['Get Microsoft token', 'Get Google token']);
-  assert.equal(w.connections['Get Microsoft token'].main[0][0].node, 'Token ok');
+  assert.equal(w.connections['Get Microsoft token'].main[0][1].node, 'Token ok');
   const ms = w.nodes.find((n) => n.name === 'Get Microsoft token');
   assert.equal(ms.parameters.url, 'https://login.microsoftonline.com/common/oauth2/v2.0/token');
   assert.equal(JSON.stringify(w).includes('PASTE_MICROSOFT_CLIENT_SECRET'), false);
@@ -3084,6 +3084,40 @@ const MISSING_ANSWER_LISTED = {
   'zella-calendar-sync.json | Google call': 'put right on the next try: the event is looked up by our own id before anything is written again',
   'zella-calendar-sync.json | Google delete': 'put right on the next try: the event is looked up by our own id before anything is written again',
 };
+// audit MS1: Microsoft hands out a new refresh token on every use, and the first one ends after 90 days
+test("a provider's new sign in is kept from every token box, before the run goes on, and never written anywhere else", () => {
+  const boxes = [];
+  for (const file of readdirSync(new URL('./workflows/', import.meta.url)).filter((f) => f.endsWith('.json'))) {
+    const w = wfJson(file), pos = (n) => w.nodes.find((x) => x.name === n).position;
+    for (const x of w.nodes.filter((y) => /oauth2\/v2\.0\/token$|oauth2\.googleapis\.com\/token$/.test(String(y.parameters.url ?? '')))) {
+      const first = w.connections[x.name].main[0].map((l) => l.node), keep = first.find((n) => /^New (mail|sync|pull) token$/.test(n));
+      assert.ok(keep, file + ' ' + x.name + ' keeps a new token'); boxes.push(file + ' ' + x.name);
+      for (const other of first.filter((n) => n !== keep)) assert.ok(pos(keep)[1] < pos(other)[1], 'the upper branch runs first: ' + x.name);
+      const word = keep.split(' ')[1], save = w.nodes.find((y) => y.name === 'Save ' + word + ' token');
+      assert.equal(save.onError, 'continueRegularOutput'); assert.equal(save.retryOnFail, true);
+      assert.equal(w.settings.saveDataSuccessExecution, 'none', file); assert.equal(w.settings.saveDataErrorExecution, 'none', file); assert.equal(w.settings.saveManualExecutions, false, file);
+    }
+  }
+  assert.equal(boxes.length, 8, boxes.join(', '));
+  // the edge functions only exchange a first sign in code; none refreshes a token
+  for (const f of ['calendar-connect/index.ts', 'calendar-connect/logic.ts', 'business-email/index.ts', 'business-email/oauth.ts']) assert.doesNotMatch(readFileSync(new URL('../web/supabase/functions/' + f, import.meta.url), 'utf8'), /grant_type["']?\s*[:,=]\s*["']refresh_token/, f);
+});
+test("a provider's new sign in: saved against the one we sent; none, the same one or a refusal saves nothing; a failed save is said without a token", () => {
+  const vars = { sync: { PLAN: 'Plan sync', ID_NODE: 'Plan sync', ID_FIELD: 'queue_id', KIND: 'calendar_queue' }, mail: { PLAN: 'Plan mailbox', ID_NODE: 'After log', ID_FIELD: 'message_id', KIND: 'mail' } };
+  const sync = (json) => runCode('token-new.js', { json, vars: vars.sync, nodes: { 'Plan sync': { queue_id: 'q1', token_form: { refresh_token: 'old-secret' } } } }).json.save;
+  const mail = (json) => runCode('token-new.js', { json, vars: vars.mail, nodes: { 'Plan mailbox': { token_form: { refresh_token: 'old-secret' } }, 'After log': { message_id: 'm1' } } }).json.save;
+  const ok = (x) => ({ statusCode: 200, body: { access_token: 'at', ...x } });
+  assert.deepEqual(sync(ok({ refresh_token: 'new-secret' })), { rpc: 'zella_oauth_token_rotated', body: { p_kind: 'calendar_queue', p_id: 'q1', p_sent: 'old-secret', p_new: 'new-secret' } });
+  assert.deepEqual(mail(ok({ refresh_token: 'new-secret' })).body, { p_kind: 'mail', p_id: 'm1', p_sent: 'old-secret', p_new: 'new-secret' });
+  for (const json of [ok({}), ok({ refresh_token: 'old-secret' }), { statusCode: 500, body: { access_token: 'at', refresh_token: 'x' } }, { statusCode: 200, body: { refresh_token: 'x' } }, { error: { message: 'timeout' } }]) assert.equal(sync(json), null);
+  assert.deepEqual(sync({ statusCode: 400, body: { error: 'invalid_grant' } }), { rpc: 'zella_oauth_sign_in_refused', body: { p_kind: 'calendar_queue', p_id: 'q1', p_sent: 'old-secret' } });
+  assert.equal(mail({ statusCode: 400, body: { error: 'invalid_grant' } }), null, 'the mailbox has its own path (zella_business_email_mailbox_refused)');
+  const saved = (json) => runCode('token-saved.js', { json, vars: { KIND: 'mail', WHAT: 'A business mailbox' } }).json.alert;
+  for (const a of ['saved', 'already_saved', 'superseded', 'no_connection', 'needs_reconnecting']) assert.equal(saved({ statusCode: 200, body: a }), null, a);
+  for (const json of [{ statusCode: 500, body: { message: 'new-secret' } }, { error: { message: 'new-secret' } }, { statusCode: 200, body: 'bad_token' }]) {
+    const a = saved(json); assert.equal(a.p_kind, 'oauth_token_not_saved'); assert.ok(!JSON.stringify(a).includes('secret'));
+  }
+});
 // audit R1: every email through Resend carries a key of ours, the same on every try, and reads a missing answer
 test('every Resend node sends our own Idempotency-Key and has its missing answer read', () => {
   const found = [];

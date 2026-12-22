@@ -249,6 +249,171 @@
     },
     {
       "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - did the mail or calendar provider hand out a new sign in (refresh token)? Microsoft does on every use, and\n// each lives 90 days, so the new one is kept (zella_oauth_token_rotated, sql/zella_oauth_token_rotation.sql): the database\n// swaps it in only while it still holds the one we sent. Google normally sends none; if it does, it is kept too. A copy of\n// a booking refused for its sign in marks the calendar as needing to be connected again. The tokens pass through this run\n// only; these workflows keep no execution data.\nconst plan = $('Plan sync').item.json;\nconst sent = plan.token_form && typeof plan.token_form.refresh_token === 'string' ? plan.token_form.refresh_token : null;\nconst id = $('Plan sync').item.json.queue_id;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nlet save = null;\nif (sent && id && status >= 200 && status < 300 && typeof b.access_token === 'string' && typeof b.refresh_token === 'string' && b.refresh_token && b.refresh_token !== sent) {\n  save = { rpc: 'zella_oauth_token_rotated', body: { p_kind: 'calendar_queue', p_id: id, p_sent: sent, p_new: b.refresh_token } };\n} else if ('calendar_queue' === 'calendar_queue' && sent && id && b.error === 'invalid_grant') {\n  save = { rpc: 'zella_oauth_sign_in_refused', body: { p_kind: 'calendar_queue', p_id: id, p_sent: sent } };\n}\nreturn { json: { save } };\n"
+      },
+      "id": "be348f93-cf71-4c14-88df-7b278c048885",
+      "name": "New sync token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -640
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "eef51423-83fa-4175-878c-bd99a62c3ec6",
+              "leftValue": "={{ !!$json.save }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5b93da35-defb-4162-88a0-1eeb848dffd0",
+      "name": "Keep sync token",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        -640
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/' + $json.save.rpc }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.save.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "d2a61f6f-cc44-4edc-8dda-5bab47eff888",
+      "name": "Save sync token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        -640
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - was the new sign in kept? If not, the earlier one still works for now and the next run brings another, so\n// the connection goes on; an alert says so, with no token and no provider text (SEC-14).\nconst status = Number($json.statusCode);\nconst answer = typeof $json.body === 'string' ? $json.body : '';\nif (status >= 200 && status < 300 && /^[a-z_]{1,30}$/.test(answer) && answer !== 'bad_token') return { json: { alert: null } };\nreturn { json: { alert: {\n  p_kind: 'oauth_token_not_saved', p_severity: 'urgent', p_title: \"A connection's renewed sign in couldn't be saved\",\n  p_detail: 'A business calendar: the provider renewed the sign in, but saving it failed (' + (answer === 'bad_token' ? 'not readable' : Number.isFinite(status) && status >= 100 ? status : 'no answer') + '). The connection still works for now. If this keeps happening it will stop within 90 days.',\n  p_dedupe_key: 'oauth_token_not_saved:calendar_queue',\n} } };\n"
+      },
+      "id": "9ae9ae74-00fb-4c58-8718-e272eebec452",
+      "name": "Check sync token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        -640
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1e3ef3c-f298-42cf-8029-f0cd90221ed0",
+              "leftValue": "={{ !!$json.alert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2ef20cc-b6cc-4f53-8eb0-d071817c865d",
+      "name": "sync token not kept",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        -640
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_platform_alert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.alert) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "4233b7f1-95e6-4718-80e2-520423b898a6",
+      "name": "Raise sync token alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        -640
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -1006,6 +1171,171 @@
     },
     {
       "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - did the mail or calendar provider hand out a new sign in (refresh token)? Microsoft does on every use, and\n// each lives 90 days, so the new one is kept (zella_oauth_token_rotated, sql/zella_oauth_token_rotation.sql): the database\n// swaps it in only while it still holds the one we sent. Google normally sends none; if it does, it is kept too. A copy of\n// a booking refused for its sign in marks the calendar as needing to be connected again. The tokens pass through this run\n// only; these workflows keep no execution data.\nconst plan = $('Plan pull').item.json;\nconst sent = plan.token_form && typeof plan.token_form.refresh_token === 'string' ? plan.token_form.refresh_token : null;\nconst id = $('Plan pull').item.json.connection_id;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nlet save = null;\nif (sent && id && status >= 200 && status < 300 && typeof b.access_token === 'string' && typeof b.refresh_token === 'string' && b.refresh_token && b.refresh_token !== sent) {\n  save = { rpc: 'zella_oauth_token_rotated', body: { p_kind: 'calendar', p_id: id, p_sent: sent, p_new: b.refresh_token } };\n} else if ('calendar' === 'calendar_queue' && sent && id && b.error === 'invalid_grant') {\n  save = { rpc: 'zella_oauth_sign_in_refused', body: { p_kind: 'calendar', p_id: id, p_sent: sent } };\n}\nreturn { json: { save } };\n"
+      },
+      "id": "f0b29ce8-d90d-457e-84f7-da2394dc1443",
+      "name": "New pull token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "04f7355a-620d-4743-855a-094b09568f95",
+              "leftValue": "={{ !!$json.save }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3c3ccad2-0d54-4811-82ac-ed374f3f3ee7",
+      "name": "Keep pull token",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/' + $json.save.rpc }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.save.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "1afb26d3-ccb5-45ff-8bfe-3f2fac763fdf",
+      "name": "Save pull token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        240
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - was the new sign in kept? If not, the earlier one still works for now and the next run brings another, so\n// the connection goes on; an alert says so, with no token and no provider text (SEC-14).\nconst status = Number($json.statusCode);\nconst answer = typeof $json.body === 'string' ? $json.body : '';\nif (status >= 200 && status < 300 && /^[a-z_]{1,30}$/.test(answer) && answer !== 'bad_token') return { json: { alert: null } };\nreturn { json: { alert: {\n  p_kind: 'oauth_token_not_saved', p_severity: 'urgent', p_title: \"A connection's renewed sign in couldn't be saved\",\n  p_detail: 'A business calendar: the provider renewed the sign in, but saving it failed (' + (answer === 'bad_token' ? 'not readable' : Number.isFinite(status) && status >= 100 ? status : 'no answer') + '). The connection still works for now. If this keeps happening it will stop within 90 days.',\n  p_dedupe_key: 'oauth_token_not_saved:calendar',\n} } };\n"
+      },
+      "id": "bf78187d-ed06-4321-8d79-fddc9f7c0be3",
+      "name": "Check pull token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "29946198-09f6-48e1-8a98-73a61095cfbb",
+              "leftValue": "={{ !!$json.alert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ef20b301-4271-4f2a-8cec-1f975088b32c",
+      "name": "pull token not kept",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_platform_alert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.alert) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "baef8262-3d77-4bbc-8875-a36179a51eb3",
+      "name": "Raise pull token alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1960,
+        240
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -1352,6 +1682,11 @@
       "main": [
         [
           {
+            "node": "New sync token",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Token ok",
             "type": "main",
             "index": 0
@@ -1363,11 +1698,73 @@
       "main": [
         [
           {
+            "node": "New sync token",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Token ok",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "New sync token": {
+      "main": [
+        [
+          {
+            "node": "Keep sync token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep sync token": {
+      "main": [
+        [
+          {
+            "node": "Save sync token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Save sync token": {
+      "main": [
+        [
+          {
+            "node": "Check sync token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check sync token": {
+      "main": [
+        [
+          {
+            "node": "sync token not kept",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "sync token not kept": {
+      "main": [
+        [
+          {
+            "node": "Raise sync token alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     },
     "Token ok": {
@@ -1651,6 +2048,11 @@
       "main": [
         [
           {
+            "node": "New pull token",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Pull token ok",
             "type": "main",
             "index": 0
@@ -1662,11 +2064,73 @@
       "main": [
         [
           {
+            "node": "New pull token",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Pull token ok",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "New pull token": {
+      "main": [
+        [
+          {
+            "node": "Keep pull token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep pull token": {
+      "main": [
+        [
+          {
+            "node": "Save pull token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Save pull token": {
+      "main": [
+        [
+          {
+            "node": "Check pull token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check pull token": {
+      "main": [
+        [
+          {
+            "node": "pull token not kept",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "pull token not kept": {
+      "main": [
+        [
+          {
+            "node": "Raise pull token alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     },
     "Pull token ok": {

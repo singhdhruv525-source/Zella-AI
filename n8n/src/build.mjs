@@ -177,6 +177,31 @@ const envelopeFinishNode = (name, pos, completions) => rpcNode(name, pos, '',
 // send box itself ships with NO credential (the access token goes in its header). Because a token passes through
 // these runs, the email workflows keep no execution data (NO_SAVED_RUNS).
 // A token request that fails means nothing was sent: it goes on as token_failed and is tried again as before.
+// The branch after every token box (MS1): keep the provider's new sign in, if it sent one, and say so when that fails. It
+// sits above the token box, and n8n runs the upper branch first, so the token is kept before the send or sync goes on; no
+// failure in it stops the run. p: a word for its step names, unique in the workflow.
+const TOKEN_KEEP = {
+  mail: { p: 'mail', vars: { PLAN: 'Plan mailbox', ID_NODE: 'After log', ID_FIELD: 'message_id', KIND: 'mail' }, what: 'A business mailbox' },
+  sync: { p: 'sync', vars: { PLAN: 'Plan sync', ID_NODE: 'Plan sync', ID_FIELD: 'queue_id', KIND: 'calendar_queue' }, what: 'A business calendar' },
+  pull: { p: 'pull', vars: { PLAN: 'Plan pull', ID_NODE: 'Plan pull', ID_FIELD: 'connection_id', KIND: 'calendar' }, what: 'A business calendar' },
+};
+const tokenKeepNodes = ({ p, vars, what }, [x, y]) => [
+  code('New ' + p + ' token', [x, y], 'token-new.js', vars),
+  ifBool('Keep ' + p + ' token', [x + 200, y], '={{ !!$json.save }}'),
+  { ...rpcNode('Save ' + p + ' token', [x + 400, y], '', '={{ JSON.stringify($json.save.body) }}', { full: true, urlExpr: `={{ '${SUPABASE}/rest/v1/rpc/' + $json.save.rpc }}` }),
+    retryOnFail: true, maxTries: 3, waitBetweenTries: 2000, onError: 'continueRegularOutput' },
+  code('Check ' + p + ' token', [x + 600, y], 'token-saved.js', { KIND: vars.KIND, WHAT: what }),
+  ifBool(p + ' token not kept', [x + 800, y], '={{ !!$json.alert }}'),
+  { ...rpcNode('Raise ' + p + ' token alert', [x + 1000, y], 'zella_platform_alert', '={{ JSON.stringify($json.alert) }}'),
+    retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' },
+];
+const tokenKeepConnections = ({ p }) => ({
+  ['New ' + p + ' token']: { main: [[link('Keep ' + p + ' token')]] },
+  ['Keep ' + p + ' token']: { main: [[link('Save ' + p + ' token')], []] },
+  ['Save ' + p + ' token']: { main: [[link('Check ' + p + ' token')]] },
+  ['Check ' + p + ' token']: { main: [[link(p + ' token not kept')]] },
+  [p + ' token not kept']: { main: [[link('Raise ' + p + ' token alert')], []] },
+});
 const mailToken = (name, pos, provider) => ({ ...node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
   method: 'POST', url: provider === 'outlook' ? 'https://login.microsoftonline.com/common/oauth2/v2.0/token' : 'https://oauth2.googleapis.com/token',
   authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
@@ -201,6 +226,7 @@ const mailboxNodes = (skip) => [
   ifBool('Mailbox is Outlook', [2760, -400], "={{ $json.provider === 'outlook' }}"),
   mailToken('Get Google mail token', [2880, -340], 'gmail'),
   mailToken('Get Microsoft mail token', [2880, -460], 'outlook'),
+  ...tokenKeepNodes(TOKEN_KEEP.mail, [2880, -700]),
   code('Build mailbox send', [3000, -400], 'mailbox-build.js'),
   ifBool('Can send', [3120, -400], '={{ !$json.mailbox_fail }}'),
   // a mailbox has no retry key and we may not read its sent mail: no answer or a server error is held (ARC-4)
@@ -221,8 +247,9 @@ const mailboxConnections = (send) => ({
   'Plan mailbox': { main: [[link('Mailbox key ok')]] },
   'Mailbox key ok': { main: [[link('Mailbox is Outlook')], [link('After send')]] },
   'Mailbox is Outlook': { main: [[link('Get Microsoft mail token')], [link('Get Google mail token')]] },
-  'Get Google mail token': { main: [[link('Build mailbox send')], [link('Build mailbox send')]] },
-  'Get Microsoft mail token': { main: [[link('Build mailbox send')], [link('Build mailbox send')]] },
+  'Get Google mail token': { main: [[link('New mail token'), link('Build mailbox send')], [link('Build mailbox send')]] },
+  'Get Microsoft mail token': { main: [[link('New mail token'), link('Build mailbox send')], [link('Build mailbox send')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.mail),
   'Build mailbox send': { main: [[link('Can send')]] },
   'Can send': { main: [[link('Send via mailbox')], [link('After send')]] },
   'Send via mailbox': { main: [[link('After send')], [link('After send')]] },
@@ -696,6 +723,7 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   ifBool('Is Outlook', [840, 0], "={{ $('Plan sync').item.json.provider === 'outlook' }}"),
   googleToken('Get Google token', [960, 0], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
   microsoftToken('Get Microsoft token', [960, -120], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
+  ...tokenKeepNodes(TOKEN_KEEP.sync, [1200, -640]),
   ifBool('Token ok', [1200, 0], '={{ !!$json.body && !!$json.body.access_token }}'),
   // D-120: a stored event is read back from the connected calendar and verified before it is changed or deleted
   ifBool('Needs verify', [1320, -60], "={{ !!$('Plan sync').item.json.verify_url }}"),
@@ -748,6 +776,7 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   ifBool('Pull is Outlook', [600, 500], "={{ $json.provider === 'outlook' }}"),
   googleToken('Get pull token', [720, 500], "={{ $('Plan pull').item.json.token_form ? $('Plan pull').item.json.token_form.refresh_token : '' }}"),
   microsoftToken('Get Microsoft pull token', [720, 380], "={{ $('Plan pull').item.json.token_form ? $('Plan pull').item.json.token_form.refresh_token : '' }}"),
+  ...tokenKeepNodes(TOKEN_KEEP.pull, [960, 240]),
   ifBool('Pull token ok', [960, 500], '={{ !!$json.body && !!$json.body.access_token }}'),
   node('Pull page', 'n8n-nodes-base.code', 2, [1080, 400], { mode: 'runOnceForEachItem', jsCode: `if ($json.next_url) return { json: { ...$json, url: $json.next_url } };
 return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.access_token, pages: [], seen: [] } };` }),
@@ -769,8 +798,9 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Plan sync': { main: [[link('Needs Google')]] },
   'Needs Google': { main: [[link('Is Outlook')], [link('Read result')]] },
   'Is Outlook': { main: [[link('Get Microsoft token')], [link('Get Google token')]] },
-  'Get Google token': { main: [[link('Token ok')]] },
-  'Get Microsoft token': { main: [[link('Token ok')]] },
+  'Get Google token': { main: [[link('New sync token'), link('Token ok')]] },
+  'Get Microsoft token': { main: [[link('New sync token'), link('Token ok')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.sync),
   'Token ok': { main: [[link('Needs verify')], [link('Read result')]] },
   'Needs verify': { main: [[link('Get stored event')], [link('Is delete')]] },
   'Get stored event': { main: [[link('Verify event')]] },
@@ -791,8 +821,9 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Claim refreshes': { main: [[link('Plan pull')]] },
   'Plan pull': { main: [[link('Pull is Outlook')]] },
   'Pull is Outlook': { main: [[link('Get Microsoft pull token')], [link('Get pull token')]] },
-  'Get pull token': { main: [[link('Pull token ok')]] },
-  'Get Microsoft pull token': { main: [[link('Pull token ok')]] },
+  'Get pull token': { main: [[link('New pull token'), link('Pull token ok')]] },
+  'Get Microsoft pull token': { main: [[link('New pull token'), link('Pull token ok')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.pull),
   'Pull token ok': { main: [[link('Pull page')], [link('Map busy')]] },
   'Pull page': { main: [[link('List events')]] },
   'List events': { main: [[link('Map busy')]] },

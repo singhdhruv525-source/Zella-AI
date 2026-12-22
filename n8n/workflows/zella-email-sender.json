@@ -861,6 +861,171 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - did the mail or calendar provider hand out a new sign in (refresh token)? Microsoft does on every use, and\n// each lives 90 days, so the new one is kept (zella_oauth_token_rotated, sql/zella_oauth_token_rotation.sql): the database\n// swaps it in only while it still holds the one we sent. Google normally sends none; if it does, it is kept too. A copy of\n// a booking refused for its sign in marks the calendar as needing to be connected again. The tokens pass through this run\n// only; these workflows keep no execution data.\nconst plan = $('Plan mailbox').item.json;\nconst sent = plan.token_form && typeof plan.token_form.refresh_token === 'string' ? plan.token_form.refresh_token : null;\nconst id = $('After log').item.json.message_id;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nlet save = null;\nif (sent && id && status >= 200 && status < 300 && typeof b.access_token === 'string' && typeof b.refresh_token === 'string' && b.refresh_token && b.refresh_token !== sent) {\n  save = { rpc: 'zella_oauth_token_rotated', body: { p_kind: 'mail', p_id: id, p_sent: sent, p_new: b.refresh_token } };\n} else if ('mail' === 'calendar_queue' && sent && id && b.error === 'invalid_grant') {\n  save = { rpc: 'zella_oauth_sign_in_refused', body: { p_kind: 'mail', p_id: id, p_sent: sent } };\n}\nreturn { json: { save } };\n"
+      },
+      "id": "7577a951-1eba-492d-8944-fe63e33e406d",
+      "name": "New mail token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        -700
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "eb3ed352-2c2b-4692-8213-dc899819a82f",
+              "leftValue": "={{ !!$json.save }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5c2283e6-aed3-4166-8b54-1e38a4c0bb2a",
+      "name": "Keep mail token",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        -700
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/' + $json.save.rpc }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.save.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "05b6ebd8-f1b1-4410-8871-5dfc764b8655",
+      "name": "Save mail token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3280,
+        -700
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - was the new sign in kept? If not, the earlier one still works for now and the next run brings another, so\n// the connection goes on; an alert says so, with no token and no provider text (SEC-14).\nconst status = Number($json.statusCode);\nconst answer = typeof $json.body === 'string' ? $json.body : '';\nif (status >= 200 && status < 300 && /^[a-z_]{1,30}$/.test(answer) && answer !== 'bad_token') return { json: { alert: null } };\nreturn { json: { alert: {\n  p_kind: 'oauth_token_not_saved', p_severity: 'urgent', p_title: \"A connection's renewed sign in couldn't be saved\",\n  p_detail: 'A business mailbox: the provider renewed the sign in, but saving it failed (' + (answer === 'bad_token' ? 'not readable' : Number.isFinite(status) && status >= 100 ? status : 'no answer') + '). The connection still works for now. If this keeps happening it will stop within 90 days.',\n  p_dedupe_key: 'oauth_token_not_saved:mail',\n} } };\n"
+      },
+      "id": "2bb59e7d-ed67-4033-81f8-cf2697df6c8c",
+      "name": "Check mail token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3480,
+        -700
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "261a6246-aeea-4135-8801-3cee1bd9d314",
+              "leftValue": "={{ !!$json.alert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "16267f68-6955-4c6b-869c-c65ff680e271",
+      "name": "mail token not kept",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3680,
+        -700
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_platform_alert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.alert) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f4b6d8b5-db86-4400-88be-6745f8fbe44b",
+      "name": "Raise mail token alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3880,
+        -700
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
         "jsCode": "// Zella Voice - the business's own mailbox: with the access token, build the one send request. Gmail takes the whole\n// email (RFC 5322, base64url, users.messages.send); Microsoft Graph takes a message (sendMail; it sends from the signed\n// in account). Header values are made safe: no line breaks, a name that isn't plain ASCII is encoded.\nconst prev = $('After log').item.json;\nconst plan = $('Plan mailbox').item.json;\nconst status = Number($json.statusCode);\nconst t = $json.body && typeof $json.body === 'object' ? $json.body : {};\nif (!(status >= 200 && status < 300) || typeof t.access_token !== 'string' || !t.access_token) {\n  return { json: { mailbox_fail: t.error === 'invalid_grant' ? 'sign_in' : 'token_failed' } };\n}\nconst m = prev.mail || {};\nconst one = (s) => String(s == null ? '' : s).replace(/[\\r\\n]+/g, ' ').trim();\nconst addr = (s) => { const a = one(s).toLowerCase(); return /^[^@\\s,;<>\"]+@[^@\\s,;<>\"]+\\.[^@\\s,;<>\"]+$/.test(a) ? a : null; };\nconst to = addr(m.to), from = addr(m.from), replyTo = addr(m.reply_to);\nif (!to || !from) return { json: { mailbox_fail: 'token_failed' } };\n\nif (plan.provider === 'outlook') {\n  const message = { subject: one(m.subject).slice(0, 300), body: { contentType: 'HTML', content: String(m.html || '') }, toRecipients: [{ emailAddress: { address: to } }] };\n  if (replyTo) message.replyTo = [{ emailAddress: { address: replyTo } }];\n  return { json: { mailbox_fail: null, access_token: t.access_token, request: { url: 'https://graph.microsoft.com/v1.0/me/sendMail', body: { message, saveToSentItems: true } } } };\n}\n\nconst b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64');\nconst word = (s) => (/^[\\x20-\\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + b64(s) + '?=');\nconst wrap = (s) => s.replace(/.{1,76}/g, '$&\\r\\n');\nconst name = one(m.from_name).replace(/[\"<>\\\\]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 80);\nconst boundary = 'zella_voice_' + String(prev.message_id || 'x').replace(/[^0-9a-z]/gi, '').slice(0, 40);\nconst headers = [\n  'From: ' + (name ? (/^[\\x20-\\x7e]*$/.test(name) ? '\"' + name + '\"' : word(name)) + ' <' + from + '>' : from),\n  'To: ' + to,\n  ...(replyTo ? ['Reply-To: ' + replyTo] : []),\n  'Subject: ' + word(one(m.subject).slice(0, 300)),\n  ...(typeof m.unsubscribe_url === 'string' && /^https:\\/\\/[^\\s<>]+$/.test(m.unsubscribe_url) ? ['List-Unsubscribe: <' + m.unsubscribe_url + '>'] : []),\n  'MIME-Version: 1.0',\n  'Content-Type: multipart/alternative; boundary=\"' + boundary + '\"',\n];\nconst mime = headers.join('\\r\\n') + '\\r\\n\\r\\n'\n  + '--' + boundary + '\\r\\nContent-Type: text/plain; charset=\"UTF-8\"\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n' + wrap(b64(m.text || ''))\n  + '--' + boundary + '\\r\\nContent-Type: text/html; charset=\"UTF-8\"\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n' + wrap(b64(m.html || ''))\n  + '--' + boundary + '--\\r\\n';\nconst raw = b64(mime).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\nreturn { json: { mailbox_fail: null, access_token: t.access_token, request: { url: 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send', body: { raw } } } };\n"
       },
       "id": "b48f3ec0-9e01-4612-8e7d-6cc9c647d647",
@@ -1299,6 +1464,11 @@
       "main": [
         [
           {
+            "node": "New mail token",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Build mailbox send",
             "type": "main",
             "index": 0
@@ -1317,6 +1487,11 @@
       "main": [
         [
           {
+            "node": "New mail token",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "Build mailbox send",
             "type": "main",
             "index": 0
@@ -1329,6 +1504,63 @@
             "index": 0
           }
         ]
+      ]
+    },
+    "New mail token": {
+      "main": [
+        [
+          {
+            "node": "Keep mail token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep mail token": {
+      "main": [
+        [
+          {
+            "node": "Save mail token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Save mail token": {
+      "main": [
+        [
+          {
+            "node": "Check mail token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check mail token": {
+      "main": [
+        [
+          {
+            "node": "mail token not kept",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "mail token not kept": {
+      "main": [
+        [
+          {
+            "node": "Raise mail token alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     },
     "Build mailbox send": {

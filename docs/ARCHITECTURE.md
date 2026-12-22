@@ -3915,6 +3915,14 @@ flowchart TD
   unknown with one alert (`zella_hold_staff_text`, `zella_staff_text_reconcile`) and never sent again. No admin screen
   offers the two answers yet; the messaging overview's answer counts them (`followups_unknown`, `staff_texts_unknown`),
   which no screen shows yet either. A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
+- **A provider's new sign in is kept** (audit MS1, 22 Dec 2026; `sql/zella_oauth_token_rotation.sql`, built, not applied).
+  Microsoft gives a new refresh token on every use and each lives 90 days, so keeping the first one ended every Outlook
+  mailbox and calendar after about 90 days. After every token box in the Email Sender, Follow-up Emails and Calendar Sync
+  (Google's too, which normally sends none) a new token is saved before the run goes on (`zella_oauth_token_rotated`,
+  server only): only while the kept one is still the one sent, so two runs, or a reconnect in between, can't undo each
+  other. A failed save raises an alert without the token; the old one still works meanwhile. `invalid_grant` means the
+  connection needs reconnecting, with one notice to the owner (now also while a booking is copied to a calendar). The
+  edge functions only exchange the first sign in code. A connection not used for 90 days still ends.
 - **An email with no clear answer** (audit R1, 22 Dec 2026; `sql/zella_email_same_key.sql`, built, not applied): every
   email through Resend carries an `Idempotency-Key` of ours, which Resend keeps 24 hours. The first try freezes the email
   and a random key in the database (`zella_email_send_begin`); no answer, a 5xx, a 408 or a 409 "still running" means the
