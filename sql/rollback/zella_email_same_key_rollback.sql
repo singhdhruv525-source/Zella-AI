@@ -1,4 +1,4 @@
--- Exact rollback of sql/zella_email_same_key.sql: drops the five functions it made, brings the four it replaced back from
+-- Rollback of sql/zella_email_same_key.sql, exact except for one table that stays when it was used: drops the five functions it made, brings the four it replaced back from
 -- zella_function_archive, and drops admin_alert_email_sends when it is empty (its rows are the record of what was sent, so
 -- a used table stays, server only: DB-4). Refuses, changing nothing: EMAIL_UNSURE while an email or an alert digest is
 -- between tries (its key would be lost and it could go out twice); ROLLBACK_DRIFT when a function is neither that file's

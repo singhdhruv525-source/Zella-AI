@@ -1,4 +1,4 @@
--- Exact rollback of sql/zella_send_unknown.sql: drops the seven functions it made, brings the five it replaced back from
+-- Rollback of sql/zella_send_unknown.sql, exact except for one table that stays when it was used: drops the seven functions it made, brings the five it replaced back from
 -- zella_function_archive, restores meta_outbox_status_check, and drops outbound_call_attempts when it is empty (its rows
 -- are the record of calls asked for, so a used table stays, server only: DB-4). Refuses, changing nothing: SEND_UNKNOWN
 -- while a call attempt is open or a reply is unknown (a call could be dialled twice); ROLLBACK_DRIFT when a function or
@@ -26,12 +26,13 @@ begin
   if exists (select 1 from public.meta_outbox where status = 'unknown') then
     raise exception 'SEND_UNKNOWN: a social reply may or may not have been sent; someone says which on Sending failed first';
   end if;
-  if to_regclass('public.outbound_call_attempts') is not null then
+  if to_regclass('public.outbound_call_attempts') is not null then   -- locked too: no call starts between the check and the end
+    execute 'lock table public.outbound_call_attempts in share row exclusive mode';
     execute $q$select exists (select 1 from public.outbound_call_attempts where status in ('placing', 'placed', 'unknown'))$q$ into v_open;
     if v_open then raise exception 'SEND_UNKNOWN: a call attempt is open; wait until it is settled'; end if;
   end if;
   for e in select * from (values
-      ('public.zella_call_attempt_begin(text,uuid,text,text)', '4068737b18ef00bdc529f4506b892020'),
+      ('public.zella_call_attempt_begin(text,uuid,text,text)', '2c63fe4aa7e96bf16ef2b46f59919f24'),
       ('public.zella_call_attempt_result(uuid,text,text,text)', '261b66041a1ab4b8f7be211de6472f79'),
       ('public.zella_call_attempts_to_check(integer)', '4b288de2330413bf6e5cc192341bff04'),
       ('public.zella_call_attempt_checked(uuid,integer,boolean,boolean,text,text,text)', 'de3f3c4d895c9ff7705274e624b30b5a'),

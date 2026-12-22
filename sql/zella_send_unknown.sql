@@ -55,7 +55,7 @@ begin
     raise exception 'VERSION_MISMATCH: meta_outbox_status_check is not production''s or this file''s (%)', v_con;
   end if;
   for f in select * from (values
-      ('public.zella_call_attempt_begin(text,uuid,text,text)', '4068737b18ef00bdc529f4506b892020'), ('public.zella_call_attempt_result(uuid,text,text,text)', '261b66041a1ab4b8f7be211de6472f79'),
+      ('public.zella_call_attempt_begin(text,uuid,text,text)', '2c63fe4aa7e96bf16ef2b46f59919f24'), ('public.zella_call_attempt_result(uuid,text,text,text)', '261b66041a1ab4b8f7be211de6472f79'),
       ('public.zella_call_attempts_to_check(integer)', '4b288de2330413bf6e5cc192341bff04'), ('public.zella_call_attempt_checked(uuid,integer,boolean,boolean,text,text,text)', 'de3f3c4d895c9ff7705274e624b30b5a'),
       ('public.zella_call_checks_due()', '69c13eb5c3a4f92b6ee21d736817a1db'), ('public.zella_meta_send_unknown(uuid,text)', '1c52fefd9e842046416276d749510d57'),
       ('public.zella_social_mark_sent(uuid,uuid)', '3f52f05fff00410fd2ab95cb3d0a26b7')) v(sig, want) loop
@@ -119,6 +119,8 @@ begin
    where source = p_source and source_id = p_id and status in ('placing', 'placed', 'unknown');
   insert into public.outbound_call_attempts (business_id, source, source_id, assistant_id, phone_number_id)
   values (v_biz, p_source, p_id, left(p_assistant_id, 100), left(p_phone_number_id, 100)) returning id into v_id;
+  /* undone while this waited for the rollback's lock: refused, nothing recorded without its way out */
+  if to_regprocedure('public.zella_call_attempt_result(uuid,text,text,text)') is null then raise exception 'NOT_AVAILABLE: zella_send_unknown was rolled back'; end if;
   -- parked: in progress, and no sweep puts it back (they go by these times)
   if p_source = 'task' then update public.followup_tasks set claimed_at = null, updated_at = now() where id = p_id;
   else update public.callbacks set locked_at = null, updated_at = now() where id = p_id; end if;
@@ -292,7 +294,7 @@ $n$),
     execute replace(d, e.o, e.n);
   end loop;
   for e in select * from (values
-    ('public.zella_call_attempt_begin(text,uuid,text,text)', '4068737b18ef00bdc529f4506b892020'), ('public.zella_call_attempt_result(uuid,text,text,text)', '261b66041a1ab4b8f7be211de6472f79'),
+    ('public.zella_call_attempt_begin(text,uuid,text,text)', '2c63fe4aa7e96bf16ef2b46f59919f24'), ('public.zella_call_attempt_result(uuid,text,text,text)', '261b66041a1ab4b8f7be211de6472f79'),
     ('public.zella_call_attempts_to_check(integer)', '4b288de2330413bf6e5cc192341bff04'), ('public.zella_call_attempt_checked(uuid,integer,boolean,boolean,text,text,text)', 'de3f3c4d895c9ff7705274e624b30b5a'),
     ('public.zella_call_checks_due()', '69c13eb5c3a4f92b6ee21d736817a1db'), ('public.zella_meta_send_unknown(uuid,text)', '1c52fefd9e842046416276d749510d57'),
     ('public.zella_social_mark_sent(uuid,uuid)', '3f52f05fff00410fd2ab95cb3d0a26b7'), ('public.zella_followup_reconcile(uuid,boolean,text)', '32d26876e524ecee6be864e24aaf5941'),

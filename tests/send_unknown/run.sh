@@ -127,6 +127,18 @@ is "both audited" "$(q "select count(*) from public.audit_logs where business_id
 is "server only: functions and table" "$(q "select bool_or(has_function_privilege(r, p.oid, 'execute')) from pg_proc p, unnest(array['anon','authenticated']) r where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_call_attempt_begin', 'zella_call_attempt_result', 'zella_call_attempt_checked', 'zella_call_attempts_to_check', 'zella_call_checks_due', 'zella_meta_send_unknown')") $(q "select bool_or(has_table_privilege(r, 'public.outbound_call_attempts', 'select')) or not (select relrowsecurity from pg_class where oid = 'public.outbound_call_attempts'::regclass) from unnest(array['anon','authenticated']) r") $(q "select has_function_privilege('anon', 'public.zella_social_mark_sent(uuid,uuid)', 'execute')")" "f f f"
 has "rollback refuses while a call is open" "$(rb)" SEND_UNKNOWN; is "and changes nothing" "$(fp)" "$after"
 q "update public.outbound_call_attempts set status = 'finished' where status in ('placing', 'placed', 'unknown')" > /dev/null
+# two sessions: no call starts and no reply becomes unknown between the rollback's check and its end (CodeAnt on PR 950)
+task 9 > /dev/null; ( "${P[@]}" -c "begin; select public.zella_call_attempt_begin('task', '$(T 9)', 'asst', 'phone'); select pg_sleep(2); commit" > /dev/null 2>&1 ) & sleep 0.7
+has "a call not yet saved: the rollback waits for it, then refuses" "$(rb)" SEND_UNKNOWN; wait; is "and changes nothing" "$(fp)" "$after"
+q "update public.outbound_call_attempts set status = 'finished'; update public.followup_tasks set status = 'done' where id = '$(T 9)'" > /dev/null
+task 10 > /dev/null; O3=${O%1}3; reply "$O3" '1 minute' > /dev/null
+slow=$(mktemp --suffix=.sql); sed 's/^commit;$/select pg_sleep(3);\ncommit;/' "$R" > "$slow"; r1=$(mktemp)
+( "${P[@]}" -f "$slow" > /dev/null 2>&1 ) & sleep 0.7
+( q "select public.zella_meta_send_unknown('$O3', 'no_clear_answer_timeout')" > "$r1" ) &
+has "a call that comes during the rollback is refused" "$(begin_ task 10)" NOT_AVAILABLE; wait
+has "and so is a reply's hold" "$(cat "$r1")" meta_outbox_status_check
+is "nothing is left open or unknown" "$(q "select count(*) from public.outbound_call_attempts where status <> 'finished'")$(q "select status from public.meta_outbox where id = '$O3'")" "0sending"
+rm -f "$slow" "$r1"; q "update public.meta_outbox set status = 'failed' where id = '$O3'" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1; is "applied once more" "$(fp)" "$after"
 def=$(q "select pg_get_functiondef('public.zella_failed_work(uuid)'::regprocedure)")
 q "create or replace function public.zella_failed_work(p_business_id uuid) returns jsonb language sql stable security definer set search_path = public as 'select null::jsonb'" > /dev/null
 has "apply refuses a changed function" "$("${P[@]}" -f "$F" 2>&1)" VERSION_MISMATCH
