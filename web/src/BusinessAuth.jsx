@@ -3,6 +3,7 @@ import "./BusinessApp.css";
 import { supabase } from "./supabase";
 import { ConfirmPasswordField, EmailField, PasswordField } from "./formFields";
 import { checkEmail, passwordProblems } from "./formValidation";
+import { authErrorIs } from "./authCodes";
 import { EMAIL_LINK_TYPES, friendlyAuthError, readEmailLink } from "./authErrors";
 import { verifyMfaCode } from "./mfa";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
@@ -128,7 +129,7 @@ function SocialSignIn({ email, setError, disabled }) {
     } catch (err) {
       const name = option.label.split(" (")[0];
       setError(
-        /not enabled|unsupported provider|provider is not|no sso provider/i.test(err.message)
+        authErrorIs(err, "providerOff")
           ? `${name} sign in isn't switched on for this workspace yet. Use your email and password, or ask the Zella Voice team.`
           : err.message
       );

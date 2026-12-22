@@ -1,5 +1,6 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 22 Dec 2026 after zella_webhook_secret_missing: 256 groups, 8,311 items
+# the first 8 characters of its hash. Captured 22 Dec 2026 after zella_webhook_secret_missing, read again unchanged after
+# zella_renewal_checkouts_policy_initplan (it changes a rule's condition, which the fingerprint doesn't cover): 256 groups, 8,311 items
 # (monthly partitions left out); md5 of the lines below (each followed by a newline) f00138af5cd02cd6d0d3f434b1f8fda8,
 # the same read only on production and on an isolated build with the same files applied (ZPG_COLLATION=icu:und).
 # It covers functions, columns, triggers, policies and indexes, not grants.
