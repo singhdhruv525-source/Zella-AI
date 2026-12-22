@@ -1,7 +1,0 @@
-# Sign-up drafts in the admin dashboard (D-348, ARCHITECTURE §10.21.16): the Drafts tab, "Continue this signup" (the
-# team fills steps through the business's own step functions), the "Filled in by Zella Voice" marks the business
-# confirms before Submit, the finish link, removing a draft, and the draft timer (reminders on day 1 and day 3, removal
-# after 30 days without a change). Needs the hold's columns and the Help chat's table, so it goes after the Help chat.
-# Applying it changes nothing a business sees while self_signup_live is off.
-sql: sql/zella_signup_drafts.sql
-after: zella_support_chat
