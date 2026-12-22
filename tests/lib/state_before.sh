@@ -17,7 +17,7 @@ DB=${1:?database}; NAME=${2:?name}
 ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec}; ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 [[ "$NAME" =~ ^[A-Za-z0-9_]+$ ]] && [ -f "$REPO/sql/$NAME.sql" ] || { echo "state_before: sql/$NAME.sql does not exist" >&2; exit 1; }
-if sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qxF -- "$NAME"; then
+if grep -qxF -- "$NAME" <<< "$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST")"; then   # no pipe: see build_live.sh
   exec "$REPO/tests/lib/build_live.sh" "$DB" --until "$NAME"
 fi
 exec "$REPO/tests/lib/pending_until.sh" "$DB" "$NAME"

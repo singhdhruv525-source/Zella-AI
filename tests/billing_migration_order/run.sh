@@ -23,7 +23,9 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$REPO/tests/stripe_pipeline/lib.sh"            # q, as_user, zf_* helpers, the isolated guard
 . "$REPO/tests/billing_migration_order/flows.sh"
-BASE=${ZT_DB:-zbmo_$$}; TPL=${ZPG_TEMPLATE:-zlive}
+# the template holds a past state, so by default it is this run's own, dropped at the end: under the shared name (zlive) it
+# replaced the template other suites copy, and another suite's rebuild could replace this one before it was copied
+BASE=${ZT_DB:-zbmo_$$}; TPL=${ZPG_TEMPLATE:-zbmo_tpl_$$}
 NAMES=("$BASE" "${BASE}_w" "${BASE}_r" "${BASE}_d" "${BASE}_d2" "${BASE}_op" "${BASE}_x" "${BASE}_u")
 CREATED=(); declare -A OIDS=()
 passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }
@@ -47,7 +49,7 @@ dropdb_() { owned "$1" || return 0; local o; o=$(dboid "$1")
     "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1
   fi
   local c k=(); for c in "${CREATED[@]}"; do [ "$c" = "$1" ] || k+=("$c"); done; CREATED=("${k[@]}"); unset 'OIDS[$1]'; }
-finish() { local d; for d in "${CREATED[@]}"; do dropdb_ "$d"; done; }
+finish() { local d; for d in "${CREATED[@]}"; do dropdb_ "$d"; done; [ -n "${ZPG_TEMPLATE:-}" ] || "${P[@]}" -d postgres -c "drop database if exists \"$TPL\"" > /dev/null 2>&1; }
 trap finish EXIT
 clone() { [ -z "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$1'")" ] || owned "$1" || { echo "REFUSED: $1 exists and is not this run's" >&2; exit 1; }
   dropdb_ "$1"; "${P[@]}" -d postgres -c "create database \"$1\" template \"$2\"" > /dev/null || { echo "FAIL copy $2 to $1"; exit 1; }; made "$1"; }
@@ -117,7 +119,7 @@ DB=$BASE
 # this run's database under the template's lock, as build_live.sh copies it
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
 # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" "$TPL" --until zella_message_caller_match || { bad "build production's state"; exit 1; }
+ZPG_TEMPLATE=zbmo_none_$$ "$REPO/tests/lib/build_live.sh" "$TPL" --until zella_message_caller_match || { bad "build production's state"; exit 1; }
 exec {tfd}> "$RLOCKS/$TPL.lock" && flock "$tfd" || { bad "lock the template"; exit 1; }
 "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
 "${P[@]}" -d postgres -c "create database \"$BASE\" template \"$TPL\"" > /dev/null || { bad "copy the template"; exit 1; }
@@ -209,7 +211,21 @@ q "delete from public.billing_email_intents where business_id = '$UB'; delete fr
 run "$EM_RB" > /dev/null && [ "$(fp)" = "$S_EF" ] && ok "with none queued, email_must's rollback brings back the state before it exactly" || bad "email_must rollback: $(run "$EM_RB" | grep -m1 ERROR)"
 run "$EF_RB" > /dev/null && [ "$(md5f "$INV")" = $INV_PROD ] && [ "$(fp)" = "$S_PRE" ] && ok "email_fixes' rollback restores production's invoice trigger and the state before it exactly" || bad "email_fixes rollback: $(run "$EF_RB" | grep -m1 ERROR)"
 rbfail=""
-for ((i = ${#PRE[@]} - 1; i >= 0; i--)); do run "$R/${PRE[$i]}_rollback.sql" > /dev/null || { rbfail="${PRE[$i]}: $(run "$R/${PRE[$i]}_rollback.sql" | grep -m1 ERROR)"; break; }; done
+# undoing zella_platform_approvers needs a Zella Voice owner's approval (owner decision D-119): without one it is refused
+# and nothing changes; with one it runs. The approval's own file goes again at the end, so the comparison stays exact
+approved_rollback() {
+  local W; W=$(fp)
+  [ "$(errof "$R/zella_platform_approvers_rollback.sql")" = ROLLBACK_NOT_APPROVED ] && [ "$(fp)" = "$W" ] && ok "zella_platform_approvers' rollback without an owner's approval is refused (ROLLBACK_NOT_APPROVED); nothing changed" || bad "approvers rollback without approval"
+  run "$S/zella_rollback_approvals.sql" > /dev/null || return 1
+  zf_person c1190000-0000-0000-0000-0000000000f1 bmo-owner@example.test
+  q "insert into public.platform_admins (user_id, role) values ('c1190000-0000-0000-0000-0000000000f1', 'zella_owner')" > /dev/null || return 1
+  q "select public.zella_rollback_approve('c1190000-0000-0000-0000-0000000000f1', 'zella_platform_approvers', 'Test rollback')" > /dev/null || return 1
+  run "$R/zella_platform_approvers_rollback.sql" > /dev/null || return 1
+  q "delete from public.rollback_approvals" > /dev/null   # the test's own approval: with rows the table is kept
+  run "$R/zella_rollback_approvals_rollback.sql" > /dev/null; }
+for ((i = ${#PRE[@]} - 1; i >= 0; i--)); do
+  if [ "${PRE[$i]}" = zella_platform_approvers ]; then approved_rollback || { rbfail="zella_platform_approvers with an approval: $(run "$R/zella_platform_approvers_rollback.sql" | grep -m1 ERROR) $(run "$R/zella_rollback_approvals_rollback.sql" | grep -m1 ERROR)"; break; }; continue; fi
+  run "$R/${PRE[$i]}_rollback.sql" > /dev/null || { rbfail="${PRE[$i]}: $(run "$R/${PRE[$i]}_rollback.sql" | grep -m1 ERROR)"; break; }; done
 [ -z "$rbfail" ] && [ "$(fp_kept)" = "$PROD_K" ] && [ "$(kept_tables)" = "live_switch_approvals,live_switch_requests,live_switch_stop_asks,platform_access_requests,platform_partner" ] \
   && ok "the prerequisites' rollbacks, newest first, bring back production's state exactly (every function, column, trigger, policy, index, constraint and archive row), apart from the five request tables those rollbacks keep by design" || bad "prerequisite rollbacks: ${rbfail:-state differs from production}"
 dropdb_ "${BASE}_r"
