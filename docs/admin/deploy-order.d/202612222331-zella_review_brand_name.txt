@@ -1,0 +1,3 @@
+# The two Google review notices say "Zella Voice" (NN-12). Independent of every other pending file.
+sql: sql/zella_review_brand_name.sql
+after: zella_brand_name_full
