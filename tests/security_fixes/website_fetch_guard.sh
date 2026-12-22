@@ -2,7 +2,7 @@
 # M9 (database part): sql/zella_website_fetch_guard.sql. Checks: before, a nip.io address passes the add time check
 # (the gap); after, wildcard DNS names are refused and ordinary sites still pass; applies twice; rollback twice
 # restores the function exactly; drift stops the file and the rollback.
-. "$(dirname "$0")/lib.sh"; fresh_db website_fetch_guard
+. "$(dirname "$0")/lib.sh"; fresh_db website_fetch_guard zella_website_fetch_guard
 S='public.zella_website_url_ok(text)'; fp() { q "select md5(pg_get_functiondef('$S'::regprocedure))"; }; before=$(fp)
 okurl() { q "select public.zella_website_url_ok('$1')"; }
 [ "$(okurl 'https://127.0.0.1.nip.io/')" = t ] && ok "before: a nip.io name passes (the gap)" || bad "before"

@@ -7,7 +7,7 @@
 # but reports would_close; owners are reminded at most once every 6 hours; unknown raises a platform alert; the call
 # limit refuses the next call at the cap, counts only calls not ended, and a business override wins; applies twice;
 # rollback twice restores both functions exactly; drift stops the file and the rollback.
-. "$(dirname "$0")/lib.sh"; fresh_db call_limits
+. "$(dirname "$0")/lib.sh"; fresh_db call_limits zella_call_limits
 SIGS="'public.zella_call_gate(uuid)','public.zella_assistant_for_call(text,text,text)'"
 fp() { q "select string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s) from unnest(array[$SIGS]) s"; }; before=$(fp)
 BIZ=$(q "insert into public.businesses (name, industry_id, is_active) select 'Limits Test', id, true from public.industries limit 1 returning id" | head -1)

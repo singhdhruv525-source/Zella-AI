@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# sql/zella_usage_enforcement.sql on an ISOLATED copy of the production schema (never production), after the billing
-# migrations it needs: applied twice; server only; with both switches OFF nothing changes (calls answered, messages
+# sql/zella_usage_enforcement.sql on an ISOLATED copy of the production schema (never production),
+# production just before it (tests/lib/build_live.sh --until; the billing files it needs are in that state): applied twice; server only; with both switches OFF nothing changes (calls answered, messages
 # prepared) but the gate reports what it would do; with a switch ON, a call at 100% is forwarded to the business's own
 # number (pay as you go keeps answering; no valid number keeps answering), routine messages stop at 100% while
 # appointment messages use the reserve; the rollback (run twice) restores the three functions exactly.
@@ -8,14 +8,12 @@
 # in tests/billing.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zusageenforce
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zusageenforce_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template zdocs" > /dev/null || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_usage_enforcement > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
-NEEDS=(zella_fk_indexes zella_model_defaults zella_unsubscribe_limit zella_tenant_business_id zella_billing_allowances)
-for f in "${NEEDS[@]}"; do "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "prerequisite $f"; exit 1; }; done
 before_call=$(q "select md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure))")
 before_sms=$(q "select md5(pg_get_functiondef('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'::regprocedure))")
 before_email=$(q "select md5(pg_get_functiondef('public.zella_prepare_email(uuid,uuid,text,jsonb,text)'::regprocedure))")

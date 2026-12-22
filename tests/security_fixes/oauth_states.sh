@@ -2,7 +2,7 @@
 # M8: sql/zella_oauth_states.sql. Checks: a stored sign in is used up once, only by the same person, business and
 # provider, only before it expires; expiry is clamped to 1..10 minutes; signed in people and anon can't call either
 # function or read the table; applies twice; rollback twice removes everything; a different existing version stops it.
-. "$(dirname "$0")/lib.sh"; fresh_db oauth_states
+. "$(dirname "$0")/lib.sh"; fresh_db oauth_states zella_oauth_states
 out=$(apply "$REPO/sql/zella_oauth_states.sql") && ok "applies" || { bad "applies: $out"; finish; }
 out=$(apply "$REPO/sql/zella_oauth_states.sql") && ok "applies again" || bad "second apply: $out"
 U=f6000000-0000-0000-0000-000000000001; O=f6000000-0000-0000-0000-000000000002

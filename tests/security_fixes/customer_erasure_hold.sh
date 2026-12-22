@@ -2,12 +2,14 @@
 # Run on the isolated database reconstructed from the checked-in production manifest.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-DB=zsec_fix_customer_erasure_hold
+DB=zsec_fix_customer_erasure_hold_$$
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
 M="$REPO/sql/zella_customer_erasure_hold.sql"
 R="$REPO/sql/rollback/zella_customer_erasure_hold_rollback.sql"
-"$REPO/tests/lib/build_live.sh" "$DB"
+# the state before sql/zella_erase_customer_resolution_note.sql, which was applied just before this file (sql/MANIFEST):
+# the checks run on the version from before that note first, then on top of it (at the end)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_erase_customer_resolution_note
 
 expect() {
   if [[ "$1" != "$2" ]]; then echo "FAIL $3: expected $2, got $1" >&2; exit 1; fi
@@ -48,14 +50,15 @@ C=06000000-0000-0000-0000-000000000005
 REQUEST=06000000-0000-0000-0000-000000000006
 q "insert into auth.users (id, email, email_confirmed_at) values
      ('$OWNER', 'owner@hold.test', now()), ('$ADMIN', 'admin@hold.test', now()), ('$PLATFORM', 'platform@hold.test', now());
-   update auth.users set invited_at = now() where id = '$PLATFORM';
-   insert into public.platform_admins (user_id, role) values ('$PLATFORM', 'zella_owner');
+   update auth.users set invited_at = now() where id = '$PLATFORM';"
+verified 'platform@hold.test'
+q "insert into public.platform_admins (user_id, role) values ('$PLATFORM', 'zella_owner');
    insert into public.businesses (id, name) values ('$BIZ', 'Hold test');
    insert into public.business_members (business_id, user_id, role, status) values
      ('$BIZ', '$OWNER', 'owner', 'active'), ('$BIZ', '$ADMIN', 'admin', 'active');
-   insert into public.customers (id, business_id, first_name) values ('$C', '$BIZ', 'Pat');
-   insert into public.sms_messages (business_id, customer_id, direction, message_body) values ('$BIZ', '$C', 'outbound', 'SMS');
-   insert into public.email_messages (business_id, customer_id, direction, body_text) values ('$BIZ', '$C', 'outbound', 'Email');
+   insert into public.customers (id, business_id, first_name, phone, email) values ('$C', '$BIZ', 'Pat', '+15125550144', 'pat@hold.test');
+   insert into public.sms_messages (business_id, customer_id, direction, to_number, message_body) values ('$BIZ', '$C', 'outbound', '+15125550144', 'SMS');
+   insert into public.email_messages (business_id, customer_id, direction, to_email, body_text) values ('$BIZ', '$C', 'outbound', 'pat@hold.test', 'Email');
    insert into public.calls (business_id, customer_id, direction, status, external_call_id, recording_url, transcript)
      values ('$BIZ', '$C', 'inbound', 'completed', 'vapi-held-test', 'https://recording.test/call', 'Transcript');
    insert into public.data_rights_requests (id, business_id, customer_id, kind) values ('$REQUEST', '$BIZ', '$C', 'erase');

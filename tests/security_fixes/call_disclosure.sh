@@ -4,7 +4,7 @@
 # disclosure gets it added (English and other languages), an English one is refused when saved; the recording line and
 # artifactPlan.recordingEnabled follow zella_recording_effective (stubbed here to switch it); applies twice; rollback
 # twice restores the three functions exactly; drift stops the file and the rollback.
-. "$(dirname "$0")/lib.sh"; fresh_db call_disclosure
+. "$(dirname "$0")/lib.sh"; fresh_db call_disclosure zella_call_disclosure
 SIGS="'public.zella_language_catalog()','public.zella_business_language_save(uuid,text,text[],text)','public.zella_assistant_config(uuid)'"
 fp() { q "select string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s) from unnest(array[$SIGS]) s"; }; before=$(fp)
 BIZ=$(q "insert into public.businesses (name, industry_id, is_active) select 'Sunny Salon', id, true from public.industries limit 1 returning id" | head -1)
@@ -22,7 +22,8 @@ out=$(apply "$REPO/sql/zella_call_disclosure.sql") && ok "applies again" || bad 
 # with lane G's own setters (each under the zella_recording_policy lock): legal approval with its wording, then the
 # business's policy on, gives the recording line and Vapi recording; switching approval off turns both off again
 ZO=f8000000-0000-0000-0000-000000000009
-q "insert into auth.users (id, email, email_confirmed_at) values ('$ZO', 'zo@disc.test', now()); insert into public.platform_admins (user_id, role, is_active) values ('$ZO', 'zella_owner', true)" > /dev/null
+q "insert into auth.users (id, email, email_confirmed_at) values ('$ZO', 'zo@disc.test', now())" > /dev/null; verified 'zo@disc.test'
+q "insert into public.platform_admins (user_id, role, is_active) values ('$ZO', 'zella_owner', true)" > /dev/null
 q "select public.zella_recording_legal_set('$ZO', true, 'This call is recorded for quality and training.', 'counsel approved the wording')" > /dev/null && \
 q "select public.zella_recording_policy_set('$ZO', '$BIZ', true, 'owner asked for recording')" > /dev/null
 [ "$(rec)" = true ] && [[ "$(first)" == *"This call is recorded for quality and training." ]] && ok "lane G's setters turn recording on: the greeting says so and Vapi records" || bad "setters on: $(rec) $(first)"

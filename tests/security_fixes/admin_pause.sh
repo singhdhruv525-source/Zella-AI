@@ -4,13 +4,14 @@
 # active, the mark can't be cleared outside the admin functions, an admin resume clears it, archive keeps it off;
 # applies twice; rollback twice restores both functions exactly and drops the column; drift stops the file and the
 # rollback.
-. "$(dirname "$0")/lib.sh"; fresh_db admin_pause
+. "$(dirname "$0")/lib.sh"; fresh_db admin_pause zella_admin_pause_sticky
 PAUSE='public.zella_admin_business_automations_pause(uuid,text)'; SETS='public.zella_admin_automation_set_status(uuid,text,text)'
 RES='public.zella_admin_business_automations_resume(uuid,text)'
 fp() { q "select md5(pg_get_functiondef('$PAUSE'::regprocedure)) || md5(pg_get_functiondef('$SETS'::regprocedure)) || md5(pg_get_functiondef('$RES'::regprocedure))"; }
 before=$(fp)
 ADM=f4000000-0000-0000-0000-000000000001
 q "insert into auth.users (id, email, email_confirmed_at) values ('$ADM', 'ap1@ap.test', now())" > /dev/null
+verified 'ap1@ap.test'
 q "insert into public.platform_admins (user_id, role, is_active) values ('$ADM', 'zella_owner', true)" > /dev/null
 BIZ=$(q "insert into public.businesses (name, industry_id, is_active) select 'Pause Test', id, true from public.industries limit 1 returning id" | head -1)
 mk() { q "insert into public.automations (business_id, name, trigger_type, status) values ('$BIZ', '$1', 'missed_call', '$2') returning id" | head -1; }

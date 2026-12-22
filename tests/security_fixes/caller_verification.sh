@@ -4,7 +4,7 @@
 # the booking and the date, cancelling and moving need the confirmation code, three failed checks lock the call, an
 # email or phone for a known caller waits for the team; codes are unique, 6 characters without lookalikes, and in the
 # confirmation text; applies twice; the rollback restores all seven functions exactly; drift stops the file.
-. "$(dirname "$0")/lib.sh"; fresh_db caller_verification
+. "$(dirname "$0")/lib.sh"; fresh_db caller_verification zella_caller_verification
 SIGS="'public.zella_ai_tool(text,uuid,text,jsonb,text)','public.zella_ai_manage_booking(text,uuid,text,jsonb)','public.zella_brain_tool_defs()','public.zella_brain_prompt_base(uuid)','public.zella_claim_reminders(integer,text)','public.zella_prepare_sms(uuid,uuid,text,jsonb,text)','public.zella_prepare_email(uuid,uuid,text,jsonb,text)'"
 fp() { q "select string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s) from unnest(array[$SIGS]) s"; }
 before=$(fp)
@@ -113,7 +113,7 @@ out=$(apply "$REPO/sql/zella_caller_verification.sql"); [[ "$out" == *VERSION_MI
 # production's later zella_claim_reminders (with sql/zella_review_sql_fixes.sql's cannot_contact check, 24 Nov 2026):
 # the file accepts it, keeps the check in its own version, and the rollback restores it exactly
 [ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
-fresh_db caller_verification_prod
+fresh_db caller_verification_prod zella_caller_verification
 apply "$REPO/tests/security_fixes/prod_claim_reminders.sql" > /dev/null
 cr=$(q "select md5(pg_get_functiondef('public.zella_claim_reminders(integer,text)'::regprocedure))")
 [ "$cr" = 50d4d7b4d66a4653bbbbc3a094a15e3a ] && ok "the fixture is production's reminder function" || bad "fixture md5 $cr"

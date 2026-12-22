@@ -2,7 +2,7 @@
 # M6: sql/zella_create_business_revoke.sql. Checks: before, a signed in person can create a business; after, they
 # can't (and anon can't), the server key still can, the body is unchanged, applies twice, rollback twice restores
 # the grants exactly, a different version stops the file, and a missing function is a no op.
-. "$(dirname "$0")/lib.sh"; fresh_db create_business
+. "$(dirname "$0")/lib.sh"; fresh_db create_business zella_create_business_revoke
 S='public.create_business(text,uuid,text,text,text,text,text,text)'
 acl() { q "select string_agg(a::text, ',' order by a::text) from pg_proc, unnest(proacl) a where oid = '$S'::regprocedure"; }
 fp() { q "select md5(pg_get_functiondef('$S'::regprocedure))"; }

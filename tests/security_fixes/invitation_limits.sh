@@ -3,7 +3,7 @@
 # after, the 21st invitation in an hour is refused (TOO_MANY_INVITES), a resend within 10 minutes is refused
 # (RESEND_TOO_SOON) only after its email went out, resends count against the same cap, another business is unaffected;
 # applies twice; rollback twice restores both functions exactly; drift stops the file and the rollback.
-. "$(dirname "$0")/lib.sh"; fresh_db invitation_limits
+. "$(dirname "$0")/lib.sh"; fresh_db invitation_limits zella_invitation_limits
 SIGS="'public.zella_invite_staff(uuid,text,text,text)','public.zella_resend_invitation(uuid)'"
 fp() { q "select string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s) from unnest(array[$SIGS]) s"; }; before=$(fp)
 O=f7000000-0000-0000-0000-000000000001; O2=f7000000-0000-0000-0000-000000000002

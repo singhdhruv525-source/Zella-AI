@@ -6,8 +6,7 @@
 # past 90 days (not newer calls, not a business on hold), queues the Vapi copies, audits; it is in the daily group and
 # allowed by the job runner; erasing a customer queues their calls at Vapi; the queue is sent only while
 # vapi_deletion_live is on; applies twice; rollback twice restores the three functions exactly; drift stops both.
-. "$(dirname "$0")/lib.sh"; fresh_db privacy_retention
-apply "$REPO/tests/security_fixes/prod_erase_customer.sql" > /dev/null || { bad "fixture"; finish; }
+. "$(dirname "$0")/lib.sh"; fresh_db privacy_retention zella_privacy_retention
 SIGS="'public.zella_erase_customer(uuid,uuid)','public.zella_run_scheduled_job(text)','public.zella_run_schedule_group(text)'"
 fp() { q "select string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s) from unnest(array[$SIGS]) s"; }; before=$(fp)
 # an owner set the recording period to 60 days before this file: the rollback must put back 60, not lane G's 30
