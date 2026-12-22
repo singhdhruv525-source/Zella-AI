@@ -12,7 +12,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { formatDateTime } from "../../ownerFormat";
 import { businessHoursText } from "../../adminAccess";
-import { CATEGORIES, PRIORITIES, STATUSES, categoryText } from "../../supportLabels";
+import { CATEGORIES, PRIORITIES, STATUSES, categoryText, ticketTopic } from "../../supportLabels";
 import { TAP, assigneeText, replyCountdownText, secondsLeft } from "./supportWords.js";
 import { SupportAccess } from "./SupportAccess.jsx";
 
@@ -58,7 +58,7 @@ export function TicketView({ ticket: t, data, busy, onBack, onOpenBusiness, onUp
             <CardHeader>
               <CardTitle><h2 tabIndex={-1} data-view-heading className="tw:m-0 tw:text-base tw:font-semibold tw:outline-none">{t.subject}</h2></CardTitle>
               <CardDescription>
-                {[t.business_name, t.category ? categoryText(t.category) : "", `Opened ${formatDateTime(t.created_at)}${t.creator ? ` by ${t.creator}` : ""}`].filter(Boolean).join(". ")}.
+                {[t.business_name, ticketTopic(t), `Opened ${formatDateTime(t.created_at)}${t.creator ? ` by ${t.creator}` : ""}`].filter(Boolean).join(". ")}.
               </CardDescription>
               {line.tone && <CardAction><StatusBadge tone="danger">No reply yet</StatusBadge></CardAction>}
             </CardHeader>

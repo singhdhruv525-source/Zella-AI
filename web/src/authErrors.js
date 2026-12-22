@@ -1,27 +1,32 @@
 import { LANDING_URL } from "./supabase";
+import { authCode, authErrorIs, isBreachedPassword } from "./authCodes";
 
-// Plain-language versions of the errors Supabase sign-in returns.
+// Plain-language versions of the errors Supabase sign-in returns, told apart by error.code first (authCodes.js).
 export function friendlyAuthError(error) {
   const message = String(error?.message ?? error ?? "");
-  if (/invalid login|invalid credentials/i.test(message)) {
+  if (authErrorIs(error, "wrongPassword")) {
     return "That email or password doesn't match. Try again, or reset your password.";
   }
-  if (/email not confirmed/i.test(message)) {
+  if (authErrorIs(error, "emailNotConfirmed")) {
     return "This email hasn't been confirmed yet. Open the link in your invitation email first, or use Forgot your password to get a new link.";
   }
-  if (/rate limit|too many|only request this after|security purposes/i.test(message)) {
+  if (authErrorIs(error, "tooMany")) {
     return "Too many emails were sent to this address in a short time. Wait a minute and try again.";
   }
-  if (/same password|different from the old/i.test(message)) {
+  if (authErrorIs(error, "samePassword")) {
     return "Choose a password you haven't used here before.";
   }
-  if (/weak|pwned|leaked|known to be/i.test(message)) {
+  if (isBreachedPassword(error)) {
     return "That password has appeared in a data breach. Choose a different one.";
   }
-  if (/expired|invalid.*(token|otp|link)|token.*(not found|expired)/i.test(message)) {
+  // (only by its code: without one, "refresh token" and "expired" below keep the link words, as before)
+  if (authCode(error) && authErrorIs(error, "sessionEnded")) {
+    return "Your session ended. Please sign in again.";
+  }
+  if (authErrorIs(error, "linkExpired")) {
     return "This link has expired or was already used. Ask for a new one, or use Forgot your password.";
   }
-  if (/fetch|network|failed to load/i.test(message)) {
+  if (error?.name === "AuthRetryableFetchError" || (!authCode(error) && /fetch|network|failed to load/i.test(message))) {
     return "Couldn't reach Zella Voice. Check your internet connection and try again.";
   }
   return message || "That didn't work. Check your connection and try again.";
