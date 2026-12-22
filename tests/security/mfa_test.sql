@@ -73,9 +73,14 @@ do $$ declare n_tables int; n_pol int; v text; begin
   -- its policies, so the parent's policy covers them; that only holds while no partition can be reached directly
   select count(*) into n_tables from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relispartition and c.relrowsecurity;
   select string_agg(c.relname, ', ' order by c.relname) into v from pg_class c where c.relnamespace = 'public'::regnamespace and c.relispartition
-     and (has_any_column_privilege('authenticated', c.oid, 'select, insert, update') or has_table_privilege('authenticated', c.oid, 'delete')
-          or has_any_column_privilege('anon', c.oid, 'select, insert, update') or has_table_privilege('anon', c.oid, 'delete'));
+     -- any grant at all, on the table or on one column, to either role or to everyone (the same test as tests/mfa_policy_gap/guard.sh)
+     and exists (select 1 from unnest(array['anon', 'authenticated']) r
+                  where has_any_column_privilege(r, c.oid, 'select, insert, update, references') or has_table_privilege(r, c.oid, 'delete, truncate, trigger'));
   assert v is null, 'partitions people can reach past their parent''s policy: ' || v;
+  -- a policy does nothing while row security is off, and such a table is in neither count below: named here instead
+  select string_agg(distinct c.relname, ', ') into v from pg_policy p join pg_class c on c.oid = p.polrelid
+   where c.relnamespace = 'public'::regnamespace and p.polname = 'zella_mfa_required' and not c.relrowsecurity;
+  assert v is null, 'the two step sign in policy is there but row security is off: ' || v;
   select count(*) into n_pol from pg_policies p join pg_class c on c.relname = p.tablename and c.relnamespace = 'public'::regnamespace and not c.relispartition and c.relrowsecurity
    where p.schemaname = 'public' and p.policyname = 'zella_mfa_required' and p.permissive = 'RESTRICTIVE';
   assert n_tables = n_pol, format('restrictive policy on %s of %s tables', n_pol, n_tables);

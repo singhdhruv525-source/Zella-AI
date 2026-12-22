@@ -3,7 +3,7 @@
 - `tests/security/run.sh` had 10 tests that stopped in their fixtures on production's state, before the check they were
   written for, and 1 (`staff_add_lead`) that did so on the baseline. Fixed in the fixtures only: every guard stays on.
 - **The claim that all 10 were only outdated fixtures was wrong for one.** Once `mfa` ran it found tables without the two
-  step sign in policy: `sql/zella_mfa_policy_gap_2.sql` (built, not applied, its own branch). `mfa` stays red on
+  step sign in policy: `sql/zella_mfa_policy_gap_2.sql` (built, not applied). `mfa` stays red on
   production's state until that file is applied. Don't change the test.
 - What stopped the others, each a rule that is meant to be there: the double booking guard (`SLOT_TAKEN`), the industry
   launch gate, a verified email for admins, a real session for accepting an invitation, one discount a year, an admin's

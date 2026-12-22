@@ -46,7 +46,7 @@ do $$ declare c record; r jsonb; begin
   perform public.zella_queue_customer_message('eb000000-0000-0000-0000-0000000000a1', c.id, 'feedback_request', '{}', interval '0', null, interval '0');
   perform public.zella_queue_customer_message('eb000000-0000-0000-0000-0000000000a1', c.id, 'record_status_update', '{"record_title": "your visit", "status_line": "Thanks"}', interval '0', null, interval '0');
   assert (select count(*) from public.followup_tasks where customer_id = c.id and status = 'pending' and (kind = 'feedback_request' or vars ->> 'record_title' = 'your visit')) = 1, 'one check-in';
-  assert (select outcome_notes from public.followup_tasks where customer_id = c.id and status = 'skipped' and vars ->> 'record_title' = 'your visit') in ('They already had an after-visit check-in.', 'They already had a check in after their visit.'), 'held back, visible with its reason';
+  assert (select outcome_notes from public.followup_tasks where customer_id = c.id and status = 'skipped' and vars ->> 'record_title' = 'your visit') = 'They already had a check in after their visit.', 'held back, visible with its reason';
   perform public.zella_queue_customer_message('eb000000-0000-0000-0000-0000000000a1', c.id, 'record_status_update', '{"record_title": "your visit", "status_line": "Review us", "review": true}', interval '0', null, interval '0');
   assert exists (select 1 from public.followup_tasks where customer_id = c.id and status = 'pending' and (vars ->> 'review')::boolean), 'salon review request goes';
   perform public.zella_queue_customer_message('eb000000-0000-0000-0000-0000000000a1', c.id, 'record_status_update', '{"record_title": "Your repair", "status_line": "Ready"}', interval '0', null, interval '0');
