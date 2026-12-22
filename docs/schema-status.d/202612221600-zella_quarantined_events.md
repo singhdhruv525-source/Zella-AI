@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_quarantined_events.sql` | **Built, not applied.** Provider events that map to no business, or to two, are kept and alerted (audit F-11; TEN-12, REQ-COM-ISO-01): new table `quarantined_events` and one writer, `zella_quarantine_event`; an email to an unknown or closed address, a call to an unknown number or one two businesses have, and a text `zella_receive_inbound_sms` can't place now leave a row. No message text; the sender is masked except for a STOP. Every answer to the caller is unchanged. Version guarded, exact rollback, originals in `zella_function_archive` where a function changes. Tests `tests/tenant_isolation_fixes/run.sh` (isolated only). | New table `quarantined_events` (server only) |
