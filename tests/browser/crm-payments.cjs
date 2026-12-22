@@ -76,6 +76,7 @@ async function open(browser, look, viewport, url, { video = null, role = "owner"
       if (u.pathname.startsWith("/auth/v1/user")) return route.fulfill({ json: { id: USER.id, email: USER.email, aud: "authenticated", role: "authenticated", user_metadata: {}, factors: [] } });
       if (u.pathname.startsWith("/auth/v1/")) return route.fulfill({ json: { currentLevel: "aal2", nextLevel: "aal2", all: [], totp: [] } });
       const fn = u.pathname.includes("/rpc/") ? u.pathname.split("/rpc/")[1] : null;
+      if (fn === "zella_web_crm") return route.fulfill({ json: { web_crm: true } });   // the plan has the web CRM (D-307)
       if (fn === "zella_my_workspaces") return route.fulfill({ json: [workspace(role)] });
       if (fn === "zella_workspace_navigation") return route.fulfill({ json: NAV(role) });
       return route.fulfill({ json: fn ? null : [], headers: { "content-range": "*/0" } });
@@ -137,7 +138,7 @@ async function shot(page, look, width, state, axeSource) {
       await a.page.waitForSelector(".zgc", { timeout: 10000 }).catch(() => {});
       await a.page.waitForSelector("#zpay-route-title:has-text('Pay for your plan')", { timeout: 5000 }).catch(() => {});
       check(`${tag}: Pay now opens its own page in the CRM: the address, the shell kept, a way back, the title`,
-        new URL(a.page.url()).pathname === `/app/settings/billing/pay/${OPEN}` && await a.page.isVisible(".ba-content") && (await a.page.locator(".ba-topbar, header, #ba-sidebar").count()) > 0
+        new URL(a.page.url()).pathname === `/app/settings/billing/pay/${OPEN}` && await a.page.isVisible(".ba-content") && (await a.page.locator('[data-slot="sidebar"]:visible, [data-slot="sidebar-inset"] > header:visible').count()) > 0
         && await a.page.isVisible(".zpay-route-crumbs a:has-text('Billing and subscription')") && (await a.page.locator("#zpay-route-title").innerText()) === "Pay for your plan");
       await a.page.waitForSelector(".zgc-summary:has-text('Your Pro plan')", { timeout: 5000 }).catch(() => {});
       check(`${tag}: no invoice number is shown on the pay page (it stays in the PDF); the summary says the plan and what it covers`,
@@ -368,6 +369,7 @@ async function shot(page, look, width, state, axeSource) {
     await d.ctx.close();
     const e = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/pay/invoice/${OPEN}?scenario=`);
     await e.page.waitForSelector("#zpay-route-title:has-text('Pay for your plan')", { timeout: 15000 }).catch(() => {});
+    await e.page.waitForSelector(".zgc", { state: "visible", timeout: 10000 }).catch(() => {});   // the card box renders just after the title
     check("emailed link: /pay/invoice/<id> lands on the invoice's page in the CRM", new URL(e.page.url()).pathname === `/app/settings/billing/pay/${OPEN}` && await e.page.isVisible(".zgc"));
     await e.ctx.close();
     const s = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/pay/${OPEN}?scenario=`, { role: "staff" });

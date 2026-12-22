@@ -130,8 +130,9 @@ const shortDate = (date) => formatLongDate(`${date}T12:00:00Z`, "UTC").replace(/
 const noteOf = (change) => ({ note: change?.text, tone: change?.tone });
 
 // The cards Today always had, in the kit's card.
-function Card({ title, description, action, children, className = "", tabs }) {
-  return <HomeCard natural title={title} description={description} action={action} className={className}>{tabs}{children}</HomeCard>;
+const BOOKINGS_PANEL = "home-bookings-panel";   // what the status tabs show
+function Card({ title, description, action, children, className = "", tabs, panel }) {
+  return <HomeCard natural title={title} description={description} action={action} className={className}>{tabs}{panel ? <div role="tabpanel" {...panel}>{children}</div> : children}</HomeCard>;
 }
 
 const workWords = (w) => [`${w.open} open`, w.due_today && `${w.due_today} due today`, w.overdue && `${w.overdue} overdue`, w.unassigned && `${w.unassigned} unassigned`].filter(Boolean).join(", ");
@@ -476,10 +477,11 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       {scheduling && <PartFailed.Provider value={partFailed("appts")}>
         <Card title={isToday ? `Today's ${bookingWord.toLowerCase()}` : `${bookingWord}, ${dayLabel}`}
           action={<Button variant="outline" onClick={() => onGo("calendar")}>Open calendar</Button>}
+          panel={{ id: BOOKINGS_PANEL, "aria-label": bookingWord }}
           tabs={
             <Tabs value={tab} onValueChange={setTab} className="tw:mb-2 tw:max-w-full tw:overflow-x-auto">
               <TabsList aria-label={`${bookingWord} by status`} className="tw:pointer-coarse:h-auto">
-                {TABS.map(([key, label, n]) => <TabsTrigger key={key} value={key} className="tw:px-3 tw:pointer-coarse:min-h-[var(--zella-tap-min)]">{label} <span className="tw:text-xs tw:text-muted-foreground tw:tabular-nums">{n}</span></TabsTrigger>)}
+                {TABS.map(([key, label, n]) => <TabsTrigger key={key} value={key} aria-controls={BOOKINGS_PANEL} className="tw:px-3 tw:pointer-coarse:min-h-[var(--zella-tap-min)]">{label} <span className="tw:text-xs tw:text-muted-foreground tw:tabular-nums">{n}</span></TabsTrigger>)}
               </TabsList>
             </Tabs>
           }>

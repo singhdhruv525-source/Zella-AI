@@ -135,3 +135,9 @@ test("Home: one card's failure never hides another, each with words and Try agai
   assert.doesNotMatch(home, /from_number/);
   assert.match(home, /data-home-setup-slot/, "the Finish setting up place is kept, with nothing in it yet");
 });
+
+test("Home never reads the hours or closures tables, which the browser may not: it asks the function every member may use", () => {
+  const CARDS = read("home/HomeCards.jsx");
+  assert.doesNotMatch(CARDS, /from\("business_(hours|closures)"\)/);
+  assert.match(CARDS, /rpc\("zella_business_settings", \{ p_business_id: id \}\)/);
+});

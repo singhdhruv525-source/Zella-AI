@@ -118,7 +118,7 @@ async function inspect(page, vw) {
       crashed: /Something went wrong/i.test(text),
       notFound: /Page not found/i.test(text),
       notAvailable: /isn't available|not available to your role|don't have access|Platform admin access required|no permission/i.test(text),
-      signIn: Boolean(document.querySelector('input[type="password"]') && document.querySelector('input[type="email"]') && !document.querySelector('nav, .ba-sidebar, .owner-sidebar')),
+      signIn: Boolean(document.querySelector('input[type="password"]') && document.querySelector('input[type="email"]') && !document.querySelector('nav, [data-slot="sidebar"], .owner-sidebar')),
       overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       wide, clipped, brokenImg, scrollers,
       rawValues: [...new Set(raw)],
@@ -154,9 +154,8 @@ async function seeds(isAdmin, email) {
   };
   if (isAdmin) return [...ADMIN_PAGES, ...(process.env.ZDB ? q("select '/businesses/' || id from businesses where name like 'B3 Alpha' union all select '/businesses/' || id || '/setup' from businesses where name like 'B3 Alpha'") : [])];
   const nav = await import(path.join(__dirname, "../../web/src/navigation/navConfig.js"));
-  const flat = (items) => items.flatMap((i) => (i.children ? [i, ...flat(i.children)] : [i]));
-  const pages = flat(nav.NAV_ITEMS).filter((i) => i.page && i.page !== "today").map((i) => `/app/${i.page}`);
-  pages.push("/app/record-settings");
+  // each menu item holds its pages (navConfig.js); a page's own gates are on the page
+  const pages = nav.NAV_ITEMS.flatMap((i) => i.pages).filter((i) => i.page && i.page !== "today").map((i) => `/app/${i.page}`);
   if (process.env.ZDB) for (const k of q("select distinct t.key from crm_record_types t join business_members m on m.business_id = t.business_id join auth.users u on u.id = m.user_id where lower(u.email) = lower(:'email')", { email })) pages.push(`/app/records/${encodeURIComponent(k)}`);
   return pages;
 }

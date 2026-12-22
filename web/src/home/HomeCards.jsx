@@ -118,11 +118,12 @@ export function FactRow({ label, value, status = "ready", failedText = "Couldn't
 
 // ---------- Cards ----------
 // natural: as tall as what it holds, instead of its row
-function HomeCard({ title, description, action, children, className = "", natural = false, ...rest }) {
+const CALLS_PANEL = "home-calls-panel";   // what the Week and Month tabs show
+function HomeCard({ title, description, action, children, className = "", natural = false, panel, ...rest }) {
   return (
     <Card className={`zv tw:min-w-0 ${natural ? "" : "tw:h-full"} ${className}`} {...rest}>
       <CardHeader><CardTitle role="heading" aria-level={2}>{title}</CardTitle>{description ? <CardDescription className="tw:line-clamp-2">{description}</CardDescription> : null}{action ? <CardAction>{action}</CardAction> : null}</CardHeader>
-      <CardContent className="tw:flex tw:flex-1 tw:flex-col">{children}</CardContent>
+      <CardContent className="tw:flex tw:flex-1 tw:flex-col" {...(panel ? { role: "tabpanel", ...panel } : {})}>{children}</CardContent>
     </Card>
   );
 }
@@ -185,8 +186,11 @@ export function AvaCard({ workspace, agent, name, phone, usage, stopped, refresh
       Promise.all([countOf(answered()), countOf(answered().not("escalated_at", "is", null))]).then(([all, passed]) => withoutHelp(all, passed) ?? "No calls yet"),
       countOf(supabase.from("calls_view").select("id", { count: "exact", head: true }).eq("business_id", id).gte("escalated_at", iso(start))),
       can("knowledge") ? countOf(supabase.from("knowledge_gaps").select("id", { count: "exact", head: true }).eq("business_id", id).eq("status", "open")) : Promise.resolve(null),
-      Promise.all([rowsOf(supabase.from("business_hours").select("weekday, opens, closes").eq("business_id", id)), rowsOf(supabase.from("business_closures").select("starts_on, ends_on, opens, closes").eq("business_id", id).gte("ends_on", todayInput(tz)))])
-        .then(([hours, closures]) => openNow(hours, closures, tz) ?? "Not set"),
+      // the tables of hours and closures aren't readable from the browser; every member may read them through this function
+      supabase.rpc("zella_business_settings", { p_business_id: id }).then(({ data: b, error }) => {
+        if (error) throw error;
+        return openNow(b?.hours ?? [], b?.closures ?? [], tz) ?? "Not set";
+      }),
     ]);
     if (parts.every((p) => p.status === "rejected")) throw parts[0].reason;
     return parts.map((p) => (p.status === "fulfilled" ? p.value : "Couldn't load"));
@@ -237,14 +241,14 @@ export function CallsCard({ workspace, to, refresh, receptionist, onOpen }) {
   const sum = data && sumCalls(data);
   const label = (date) => (span === "week" ? weekday(date) : shortDay(date));
   return (
-    <HomeCard title={span === "week" ? "Calls this week" : "Calls this month"} description={`Answered by ${receptionist} and missed, by day`}
-      action={<Tabs value={span} onValueChange={setSpan}><TabsList className="tw:pointer-coarse:h-auto"><TabsTrigger className="tw:pointer-coarse:min-h-[var(--zella-tap-min)]" value="week">Week</TabsTrigger><TabsTrigger className="tw:pointer-coarse:min-h-[var(--zella-tap-min)]" value="month">Month</TabsTrigger></TabsList></Tabs>}>
+    <HomeCard title={span === "week" ? "Calls this week" : "Calls this month"} description={`Answered by ${receptionist} and missed, by day`} panel={{ id: CALLS_PANEL, "aria-label": span === "week" ? "Calls this week" : "Calls this month" }}
+      action={<Tabs value={span} onValueChange={setSpan}><TabsList className="tw:pointer-coarse:h-auto"><TabsTrigger className="tw:pointer-coarse:min-h-[var(--zella-tap-min)]" value="week" aria-controls={CALLS_PANEL}>Week</TabsTrigger><TabsTrigger className="tw:pointer-coarse:min-h-[var(--zella-tap-min)]" value="month" aria-controls={CALLS_PANEL}>Month</TabsTrigger></TabsList></Tabs>}>
       <Stale show={status === "stale"} retry={retry} />
       {status === "loading" ? <StateView state="loading" rows={4} /> : status === "failed" ? <StateView state="error" title="Couldn't load calls" onRetry={retry} />
         : !sum.total ? <StateView state="empty" title={`No calls in the last ${span === "week" ? 7 : 30} days`} detail="Each day's calls appear here." /> : (
           <>
             <ChartContainer config={CHART} className="tw:aspect-auto tw:min-h-56 tw:w-full tw:flex-1" aria-hidden="true">
-              <AreaChart data={data} margin={{ left: 12, right: 12, top: 8 }}>
+              <AreaChart accessibilityLayer={false} data={data} margin={{ left: 12, right: 12, top: 8 }}>
                 <CartesianGrid vertical={false} strokeDasharray="3 3" />
                 <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} tickFormatter={label} interval="preserveStartEnd" minTickGap={24} />
                 <ChartTooltip cursor={false} content={<ChartTooltipContent labelFormatter={(_, p) => (p?.[0] ? shortDay(p[0].payload.date) : "")} />} />

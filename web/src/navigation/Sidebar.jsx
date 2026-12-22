@@ -7,7 +7,7 @@ import { Icon, Modal } from "../BusinessUI";
 export function SidebarState({ status, error, onRetry }) {
   if (status === "loading") {
     return (
-      <div className="ba-nav-skeleton" aria-busy="true" aria-label="Loading menu">
+      <div className="ba-nav-skeleton" role="status" aria-busy="true" aria-label="Loading menu">
         {Array.from({ length: 8 }, (_, n) => <span key={n} style={{ width: `${55 + ((n * 17) % 35)}%` }} />)}
       </div>
     );

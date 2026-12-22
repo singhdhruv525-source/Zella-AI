@@ -36,7 +36,7 @@ export function AppShell({ nav = [], current, brand, header, footer, menu, colla
         </a>
         <Sidebar collapsible={collapsible} variant={variant}>
           {brand ? <SidebarHeader>{brand}</SidebarHeader> : null}
-          <SidebarContent>
+          <SidebarContent role="navigation" aria-label="Main navigation">
             {menu ?? nav.map((group, gi) => (
               <SidebarGroup key={group.label ?? gi}>
                 {group.label ? <SidebarGroupLabel>{group.label}</SidebarGroupLabel> : null}
