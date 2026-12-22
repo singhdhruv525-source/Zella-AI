@@ -3,31 +3,37 @@
 -- other businesses' calls stay invisible.
 \set ON_ERROR_STOP on
 begin;
-insert into public.industries (id, name, slug) values ('e2000000-0000-0000-0000-000000000001', 'Salon T', 'beauty-salon-t'), ('e2000000-0000-0000-0000-000000000002', 'Dental T', 'dental') on conflict do nothing;
+\ir lib/fixtures.sql
+select pg_temp.open_industry('beauty-salon', 'Beauty & Salon') as salon, pg_temp.open_industry('dental', 'Dental') as dental \gset
 insert into auth.users (id, email, email_confirmed_at) values
  ('e2000000-0000-0000-0000-00000000000a', 'mgr@c.test', now()), ('e2000000-0000-0000-0000-00000000000b', 'stf@c.test', now()), ('e2000000-0000-0000-0000-00000000000c', 'own@c.test', now());
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
- ('e2000000-0000-0000-0000-0000000000b1', 'Call Co', 'UTC', true, 'active', 'e2000000-0000-0000-0000-000000000001'),
- ('e2000000-0000-0000-0000-0000000000b2', 'Other Co', 'UTC', true, 'active', 'e2000000-0000-0000-0000-000000000001');
+ ('e2000000-0000-0000-0000-0000000000b1', 'Call Co', 'UTC', true, 'active', :'salon'),
+ ('e2000000-0000-0000-0000-0000000000b2', 'Other Co', 'UTC', true, 'active', :'salon');
 insert into public.business_members (business_id, user_id, role, status) values
  ('e2000000-0000-0000-0000-0000000000b1', 'e2000000-0000-0000-0000-00000000000a', 'manager', 'active'),
  ('e2000000-0000-0000-0000-0000000000b1', 'e2000000-0000-0000-0000-00000000000b', 'staff', 'active'),
  ('e2000000-0000-0000-0000-0000000000b1', 'e2000000-0000-0000-0000-00000000000c', 'owner', 'active');
-insert into public.industry_modules (id, industry_id, name, slug) values
- ('e2000000-0000-0000-0000-0000000000d1', 'e2000000-0000-0000-0000-000000000001', 'Calls', 'calls'),
- ('e2000000-0000-0000-0000-0000000000d2', 'e2000000-0000-0000-0000-000000000002', 'Calls', 'calls') on conflict do nothing;
-insert into public.business_modules (business_id, module_id, enabled) values
- ('e2000000-0000-0000-0000-0000000000b1', 'e2000000-0000-0000-0000-0000000000d1', true),
- ('e2000000-0000-0000-0000-0000000000b2', 'e2000000-0000-0000-0000-0000000000d1', true);
+-- the calls module on, whichever way this database names the industry's own module
+insert into public.industry_modules (industry_id, name, slug)
+select i, 'Calls', 'calls' from unnest(array[:'salon', :'dental']::uuid[]) i
+ where not exists (select 1 from public.industry_modules m where m.industry_id = i and m.slug = 'calls');
+insert into public.business_modules (business_id, module_id, enabled)
+select b.id, m.id, true from public.businesses b join public.industry_modules m on m.industry_id = b.industry_id and m.slug = 'calls'
+ where b.id in ('e2000000-0000-0000-0000-0000000000b1', 'e2000000-0000-0000-0000-0000000000b2')
+on conflict (business_id, module_id) do update set enabled = true;
+select pg_temp.keeps_transcripts(b) from unnest(array['e2000000-0000-0000-0000-0000000000b1', 'e2000000-0000-0000-0000-0000000000b2']::uuid[]) b;
 insert into public.calls (business_id, direction, status, transcript, recording_url) values
  ('e2000000-0000-0000-0000-0000000000b1', 'inbound', 'completed', 'private words', 'https://rec/1'),
  ('e2000000-0000-0000-0000-0000000000b2', 'inbound', 'completed', 'other business', 'https://rec/2');
+-- the words are really stored, so "staff can't read them" below is a refusal and not an empty row
+do $$ begin assert (select count(*) from public.calls where transcript in ('private words', 'other business') and recording_url is not null) = 2, 'both transcripts and recordings are stored'; end $$;
 set local role authenticated;
 
 select set_config('request.jwt.claims', '{"sub":"e2000000-0000-0000-0000-00000000000b","role":"authenticated","aal":"aal1"}', true);
 do $$ begin
   begin perform transcript from public.calls limit 1; raise exception 'staff read transcript from the table';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'permission denied for table calls' then raise; end if; end;
   assert (select count(*) from public.calls) = 1, 'staff still reads ordinary call columns (own business only)';
   assert (select count(*) from public.calls_view where transcript is not null or recording_url is not null) = 0, 'staff: no content in the view';
   assert (select count(*) from public.calls_view) = 1, 'staff sees own business calls only';
@@ -48,8 +54,10 @@ do $$ begin assert (select transcript from public.calls_view) = 'private words',
 
 -- a sensitive industry can't open it
 reset role;
-update public.businesses set industry_id = 'e2000000-0000-0000-0000-000000000002' where id = 'e2000000-0000-0000-0000-0000000000b1';
-insert into public.business_modules (business_id, module_id, enabled) values ('e2000000-0000-0000-0000-0000000000b1', 'e2000000-0000-0000-0000-0000000000d2', true);
+update public.businesses set industry_id = :'dental' where id = 'e2000000-0000-0000-0000-0000000000b1';
+insert into public.business_modules (business_id, module_id, enabled)
+select 'e2000000-0000-0000-0000-0000000000b1', id, true from public.industry_modules where industry_id = :'dental' and slug = 'calls'
+on conflict (business_id, module_id) do update set enabled = true;
 set local role authenticated;
 do $$ begin assert (select transcript from public.calls_view) is null, 'dental: staff never reads transcripts, whatever the setting'; end $$;
 select set_config('request.jwt.claims', '{"sub":"e2000000-0000-0000-0000-00000000000c","role":"authenticated","aal":"aal1"}', true);

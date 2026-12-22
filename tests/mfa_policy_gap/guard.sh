@@ -35,7 +35,7 @@ out=$("${P[@]}" -v allow="$(cut -d'|' -f1 <<< "$allowed" | paste -sd,)" 2>&1 <<'
 with t as (
   select c.oid, c.relname, c.relrowsecurity rls, c.relispartition part,
          exists (select 1 from unnest(array['anon', 'authenticated']) r
-                  where has_any_column_privilege(r, c.oid, 'select, insert, update') or has_table_privilege(r, c.oid, 'delete, truncate')) reach,
+                  where has_any_column_privilege(r, c.oid, 'select, insert, update, references') or has_table_privilege(r, c.oid, 'delete, truncate, trigger')) reach,
          exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and p.policyname <> 'zella_mfa_required') ruled,
          c.relname = any (string_to_array(:'allow', ',')) excused,
          exists (select 1 from pg_policies p where p.schemaname = 'public' and p.policyname = 'zella_mfa_required'
