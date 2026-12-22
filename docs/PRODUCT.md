@@ -606,6 +606,37 @@ with a fake AI provider only; no real AI provider has been called (architecture 
   (`ANTHROPIC_API_KEY`), the model setting (`support_chat_ai_model`), deploying `support-assistant`, then the switch.
   The CRM for live businesses gets the same icon later.
 
+### 8.12 The CRM by industry (proposed 22 Dec 2026; not built)
+
+**Status: proposed, for the owner's decision; nothing here is built yet** (architecture §18.4a). Today's CRM
+(§8.1 to §8.7) is built in the older style and stays as it is until the owner approves this, then mock-ups, then the
+build in the shadcn UI Kit.
+
+**One menu for every business, in plain words** (proposed): Home; Customers (one Inbox for calls, texts, emails and
+callbacks; the customer list with Leads; Tasks); Schedule; the business's own work, named for it ("Jobs",
+"Listings", "Stays"); Ava and growth (Ava, Automations, Reports); Business (Money, Team, Settings). Who sees what
+stays exactly as today: the industry, what the business has switched on, and the person's role.
+
+**Each kind of business uses a ready-made UI Kit design made for its kind of work.** The kit has no menu per design,
+so each business's menu is built from its design's pages inside the menu above.
+
+| Kind of business | Kit design | What the owner sees and does | Status |
+|---|---|---|---|
+| Plumbers, electricians, HVAC, home services, pest control, landscapers, cleaners | Logistics | Home with today's jobs and alerts; jobs from bookings; Dispatch to send a technician; a jobs board; properties and service plans; invoices | Dispatch, jobs, properties, plans and invoices built (older style); jobs board and quotes proposed |
+| Auto repair | Logistics | Cars in today, cars waiting approval and ready for pickup; vehicles, repair orders, loaner cars; bays | Records built; estimate approval proposed |
+| Real estate agents | Real Estate | Home with listings and offers; listings with filters and a detail page with photos; buyer needs; offers and deals; showings calendar; open houses | Records built; the kit pages proposed |
+| Property managers | Real Estate | Maintenance requests, units, leases, vendors, rental applications; dispatch for repairs | Records built; the kit pages proposed |
+| Hotels, inns, travel | Hotel | Arrivals and departures; stays or trips; guest requests; group enquiries; traveler documents | Records built; the kit pages proposed |
+| Restaurants | POS (tables only) | Tables tonight, with reservations and a waitlist; events and catering; special requests. No point of sale | Tables, waitlist and records built; the kit table view proposed |
+| Salons, spas, photographers, other | CRM Dashboard | Bookings today, open slots, no shows; memberships and packages; client cards; galleries for photographers | Records built; deposits and quotes proposed |
+| Clinics, dentists, vets | Hospital Management | Appointments today, recalls and vaccines due, pets, referrals, forms. No medical charts | Records built; dentists and clinics wait for legal review |
+| Schools, gyms, childcare | Academy/School | Classes and sessions, memberships, trials, enrolments | Records built; a Classes page proposed; childcare waits for legal review |
+| Lawyers, financial advisers, insurance, consultants | Sales and Project Management | Inquiries, consultations, matters or policies or projects, deadlines and renewals | Records built; lawyers, financial services and insurance wait for legal review |
+| Online shops | E-commerce | Orders, returns and support cases | Records built; an Orders page proposed |
+
+**Waiting for the owner's decision:** the six-group menu; one Inbox; a Classes page; an Orders page; a jobs board;
+quotes and estimates; no show deposits; which kinds of business come first after the common base.
+
 ## 9. Platform admin (Zella Voice staff)
 
 Each page needs a named permission, the same one the server checks for its data. An admin with a restricted role sees
