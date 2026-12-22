@@ -4,8 +4,8 @@
 --   refused with no trace; a text to an unknown number raised an alert, but the sender of a STOP was not kept anywhere.
 -- WHAT IT ADDS: public.quarantined_events (server only: row security, no grants, the two step sign in policy) and
 --   zella_quarantine_event(), the one writer: one row per provider event (a repeat is counted), one grouped alert
---   'event_quarantined'; a STOP has its own urgent alert each time. Never the message text (PRV-7). The sender is masked,
---   except for a STOP, whose number is needed to honour it. More than 500 events an hour from one provider are counted by
+--   'event_quarantined' that never holds a number; a STOP nobody could record has its own urgent alert. Never the message text
+--   (PRV-7). The sender is masked, except for such a STOP, whose number is needed to honour it. More than 500 events an hour from one provider are counted by
 --   the alert and not stored; a STOP always is.
 -- WHAT IT CHANGES (one block each, nothing else in them):
 --   zella_receive_inbound_email   the no_business answer first keeps the event (unknown_address, or business_inactive for a
@@ -13,7 +13,11 @@
 --   zella_record_inbound_call     the unknown_business answer first keeps it (unknown_number, two_businesses); a paused
 --                                 number or a suspended or closed business is refused as before
 --   zella_receive_inbound_sms     its two quarantined answers also keep a row
+--   zella_erase_customer          also clears the person's number from kept events that name the business (PRV-5), after
+--                                 recording a waiting STOP as an opt out there (zella_quarantine_erase, new)
 --   Every answer to the caller is the same as before.
+-- HOW LONG: zella_quarantine_sweep (new, pg_cron, daily at 4:29) deletes a kept event 90 days after it last came in, unless its
+--   business is on a legal hold. The table is in no export: it has no business_id and nobody but the database reads it.
 -- VERSION GUARD (DB-3): each function is production's or this file's, the new ones absent or this file's. Originals in
 --   zella_function_archive. Read committed, zella_schema_change lock, safe to run twice (DB-2).
 -- TESTS: tests/tenant_isolation_fixes/run.sh, tests/tenant_isolation/run.sh (F-11). Isolated Postgres only.
@@ -39,7 +43,9 @@ do $do$
 declare e record;
 begin
   for e in select * from (values
-      ('public.zella_quarantine_event(text,text,text,text,text,text,text,uuid,uuid,boolean)', 'acf1fc18ec249dde422f66014519701f')) v(sig, want) loop
+      ('public.zella_quarantine_event(text,text,text,text,text,text,text,uuid,uuid,boolean)', '2b91b899a6a073d4a27f3cbd95dbd1e2'),
+      ('public.zella_quarantine_erase(uuid,uuid)', '7f494405ddebaae4fb5568073263b013'),
+      ('public.zella_quarantine_sweep()', 'be78289fbbe6a1b1e7f0d526efb29707')) v(sig, want) loop
     if to_regprocedure(e.sig) is not null and md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', e.sig;
     end if;
@@ -89,15 +95,15 @@ begin
   if v_id is null and (v_stop is not null or public.zella_rate_limit('quarantine:' || p_provider, 500, 3600)) then
     insert into public.quarantined_events (provider, event_type, raw_ref, reason, claimed_business_id, mapped_business_id, recipient, sender, stop_keyword)
     values (p_provider, p_event_type, v_ref, p_reason, p_claimed, p_mapped, left(nullif(trim(coalesce(p_recipient, '')), ''), 320),
-            case when v_stop is not null then v_sender else public.zella_admin_mask(v_sender) end, v_stop)
+            -- the whole number only while a person still has to act on a STOP with it
+            case when v_stop is not null and p_alert then v_sender else public.zella_admin_mask(v_sender) end, v_stop)
     on conflict on constraint quarantined_events_once do update set occurrences = quarantined_events.occurrences + 1, last_seen_at = now()
     returning id, occurrences = 1 into v_id, v_new;
   end if;
   if p_alert then
     perform public.zella_platform_alert('event_quarantined',
       case when v_stop is not null then 'A STOP could not be tied to a business' else 'A message or call could not be tied to a business' end,
-      case when v_stop is not null then 'Someone asked to stop texts' || coalesce(' (' || public.zella_admin_mask(v_sender) || ')', '')
-                  || ' and no opt out was recorded for a business from it. Find who texted them and record it.'
+      case when v_stop is not null then 'Someone asked to stop texts and no opt out was recorded for a business from it. Find who texted them and record it.'
            else 'It is kept and was not given to any business. Check the number or address it was sent to.' end,
       case when v_stop is not null then 'urgent' when p_reason = 'business_inactive' then 'info' else 'warning' end, null,
       case when v_stop is not null then 'stop:' || coalesce(v_id::text, v_ref) else p_provider || ':' || p_reason end,
@@ -105,7 +111,40 @@ begin
   end if;
   return jsonb_build_object('id', v_id, 'new', v_new);
 end $function$;
-revoke all on function public.zella_quarantine_event(text,text,text,text,text,text,text,uuid,uuid,boolean) from public, anon, authenticated, service_role;
+create or replace function public.zella_quarantine_erase(p_business_id uuid, p_customer_id uuid) returns integer
+language plpgsql security definer set search_path to 'public' as $function$
+declare v_phone text; v_email text; q record; n integer := 0;
+begin
+  -- PRV-5: called by zella_erase_customer before it clears the customer: this person's number in a kept event that names
+  -- this business. A STOP still waiting is first recorded as an opt out here, so erasing never undoes it (NN-8)
+  select public.zella_digits(c.phone), lower(nullif(trim(c.email), '')) into v_phone, v_email from public.customers c where c.id = p_customer_id and c.business_id = p_business_id;
+  for q in select * from public.quarantined_events e where p_business_id in (e.claimed_business_id, e.mapped_business_id)
+              and ((length(v_phone) >= 10 and public.zella_digits(e.sender) = v_phone)
+                   or e.sender in (public.zella_admin_mask(v_phone), public.zella_admin_mask(v_email))) for update loop
+    if q.stop_keyword is not null and q.status = 'open' and public.zella_digits(q.sender) = v_phone then
+      -- written here, not through zella_record_consent: that refuses a signed in person a customer's own keyword
+      insert into public.contact_consents (business_id, customer_id, phone_digits, channel, purpose, status, source, keyword, evidence)
+      select p_business_id, p_customer_id, v_phone, 'sms', u, 'opted_out', 'inbound_sms_keyword', q.stop_keyword, jsonb_build_object('quarantine_id', q.id)
+        from unnest(array['marketing', 'transactional']) u;
+    end if;
+    update public.quarantined_events set sender = null where id = q.id;
+    n := n + 1;
+  end loop;
+  return n;
+end $function$;
+create or replace function public.zella_quarantine_sweep() returns integer
+language plpgsql security definer set search_path to 'public' as $function$
+declare n integer;
+begin
+  -- a kept event is deleted 90 days after it last came in (PRV-4), the window in which a STOP reaches everyone who texted
+  -- the person; not while its business is on a legal hold
+  delete from public.quarantined_events e where e.last_seen_at < now() - interval '90 days'
+     and not (e.mapped_business_id is not null and coalesce(public.zella_retention_on_hold(e.mapped_business_id), false))
+     and not (e.claimed_business_id is not null and coalesce(public.zella_retention_on_hold(e.claimed_business_id), false));
+  get diagnostics n = row_count;
+  return n;
+end $function$;
+revoke all on function public.zella_quarantine_event(text,text,text,text,text,text,text,uuid,uuid,boolean), public.zella_quarantine_erase(uuid,uuid), public.zella_quarantine_sweep() from public, anon, authenticated, service_role;
 do $do$
 declare e record; d text; v_live text; v_skip boolean := false;
 begin
@@ -142,7 +181,13 @@ begin
      $o$    perform public.zella_platform_alert('inbound_text_unmapped',$o$,
      $n$    -- zella_quarantined_events: kept too, and a STOP raises its own urgent alert with the sender kept (NN-8)
     perform public.zella_quarantine_event('telnyx', 'message.received', p_provider_message_id, 'unknown_number', v_e164, coalesce(v_from, p_from), k, null, null, k is not null);
-    perform public.zella_platform_alert('inbound_text_unmapped',$n$)) v(n, sig, base, want, first, last, o, w) order by n loop
+    perform public.zella_platform_alert('inbound_text_unmapped',$n$),
+    (5, 'public.zella_erase_customer(uuid,uuid)', '972a3f6cad165091985dcca399d6e217', '25fc9e8fe9a4ccd6db286d193dc1769d', true, true,
+     $o$  perform public.zella_erase_customer_records(p_business_id, p_customer_id);
+$o$,
+     $n$  perform public.zella_erase_customer_records(p_business_id, p_customer_id);
+  perform public.zella_quarantine_erase(p_business_id, p_customer_id);   -- zella_quarantined_events: a kept text or call of theirs
+$n$)) v(n, sig, base, want, first, last, o, w) order by n loop
     if e.first then
       if to_regprocedure(e.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', e.sig; end if;
       d := pg_get_functiondef(e.sig::regprocedure);
@@ -162,5 +207,13 @@ begin
       if md5(pg_get_functiondef(e.sig::regprocedure)) <> e.want then raise exception 'PATCH_FAILED: %', e.sig; end if;
     end if;
   end loop;
+end $do$;
+do $do$ begin
+  if to_regnamespace('cron') is null then return; end if;
+  if not exists (select 1 from cron.job where jobname = 'zella_quarantine_sweep') then
+    perform cron.schedule('zella_quarantine_sweep', '29 4 * * *', 'select public.zella_quarantine_sweep()');
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_quarantined_events', 'created: cron zella_quarantine_sweep', 'created by this migration', md5('created')) on conflict (migration, signature) do nothing;
+  end if;
 end $do$;
 commit;

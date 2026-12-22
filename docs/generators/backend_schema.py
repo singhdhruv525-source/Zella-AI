@@ -40,7 +40,7 @@ GROUPS = [
         "audit_logs": "Append-only record of every privileged action. Only the server can write it.",
         "rollback_approvals": "A Zella Voice owner's approval to undo one guarded security rule: the migration, who approved and why, a 24-hour expiry, used once (server only, no policies, no grants).",
         "tenant_mismatches": "Refused cross-business requests, for investigation: the trusted and the other business, scope, function, reason and record IDs only (append only, server only; no business_id column, so no business export includes it).",
-        "quarantined_events": "Provider events (texts, emails, calls) that map to no business, or to two: provider, its reference, the reason, the business named and the one the number belongs to, and the sender (masked, except for a STOP), kept for a person and never assigned by guesswork; no message text (server only).",
+        "quarantined_events": "Provider events (texts, emails, calls) that map to no business, or to two: provider, its reference, the reason, the business named and the one the number belongs to, and the sender (masked, except for a STOP nobody could record), kept 90 days for a person and never assigned by guesswork; no message text (server only).",
         "zella_function_archive": "Original function definitions a migration replaced, kept for its exact rollback (server only, no tenant data).",
         "zella_migration_values": "Values a migration replaced (for example retention periods), kept so its rollback puts back exactly what it found (server only, no tenant data).",
         "platform_report_runs": "One weekly platform summary per week for Zella Voice admins (counts only; server only, read through zella_admin_weekly_reports with reports.view).",
