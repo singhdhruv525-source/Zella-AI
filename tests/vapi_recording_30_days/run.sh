@@ -138,7 +138,7 @@ checks "after rollback"; [ "$round_fails" = "$before_fails" ] && ok "after the r
 
 # ---- a changed definition is refused, not overwritten
 q "create or replace function public.zella_get_call_recording(p_call_id uuid) returns jsonb language sql security definer set search_path = public as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
-out=$(apply "$MIG") && bad "a changed zella_get_call_recording was overwritten" || { echo "$out" | grep -q VERSION_MISMATCH && ok "a changed function is refused (VERSION_MISMATCH)" || bad "changed: $out"; }
+out=$(apply "$MIG") && bad "a changed zella_get_call_recording was overwritten" || { grep -q VERSION_MISMATCH <<< "$out" && ok "a changed function is refused (VERSION_MISMATCH)" || bad "changed: $out"; }
 fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -114,7 +114,7 @@ SQL
 
 if ! zown_now; then
 if out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_platform_emails_rollback.sql" 2>&1); then bad "rollback ran with emails in the outbox"
-elif echo "$out" | grep -q HAS_ROWS; then ok "the rollback refuses while the outbox holds any email (nothing deleted)"
+elif grep -q HAS_ROWS <<< "$out"; then ok "the rollback refuses while the outbox holds any email (nothing deleted)"
 else bad "rollback failed for another reason: $(echo "$out" | grep -m1 ERROR)"; fi
 q "delete from platform_emails" > /dev/null
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_platform_emails_rollback.sql" 2>&1) || bad "rollback (run $i): $(echo "$out" | grep -m2 ERROR)"; done

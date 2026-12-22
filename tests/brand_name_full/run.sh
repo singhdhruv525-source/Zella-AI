@@ -47,7 +47,7 @@ before=$(fp); other=$(q "$OTHER"); grants=$(q "$GRANTS")
 
 # a changed function stops the file and changes nothing
 out=$("${A[@]}" -d "$DB" -c "begin" -c "create or replace function public.zella_check_milestones() returns integer language sql as \$\$ select 1 \$\$" -f "$F" 2>&1)
-echo "$out" | grep -q VERSION_MISMATCH && [ "$(fp)" = "$before" ] && ok "a changed function stops the file (VERSION_MISMATCH), nothing changes" || bad "guard: $(echo "$out" | grep -m1 ERROR)"
+grep -q VERSION_MISMATCH <<< "$out" && [ "$(fp)" = "$before" ] && ok "a changed function stops the file (VERSION_MISMATCH), nothing changes" || bad "guard: $(echo "$out" | grep -m1 ERROR)"
 
 "${A[@]}" -d "$DB" -f "$F" > /dev/null && "${A[@]}" -d "$DB" -f "$F" > /dev/null && ok "applies twice" || bad "apply: $("${A[@]}" -d "$DB" -f "$F" 2>&1 | grep -m1 ERROR)"
 want=$(grep -oE "\('public\.[^']+', '[0-9a-f]{32}', '[0-9a-f]{32}'\)" "$F" | head -100 | python3 -c "
@@ -65,7 +65,7 @@ got=$(q "select string_agg(replace(oid::regprocedure::text, 'public.', '') || '=
 edit() { q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_check_milestones()'::regprocedure), '$1', '$2'); end \$\$" > /dev/null; }
 edit "Zella Voice is on the line for you." "Zella Voice is here for you."
 changed=$(fp); out=$(rollback)
-echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(fp)" = "$changed" ] && ok "the rollback refuses a changed function and changes nothing" || bad "rollback drift: $out"
+grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(fp)" = "$changed" ] && ok "the rollback refuses a changed function and changes nothing" || bad "rollback drift: $out"
 edit "Zella Voice is here for you." "Zella Voice is on the line for you."
 
 rollback > /dev/null && rollback > /dev/null

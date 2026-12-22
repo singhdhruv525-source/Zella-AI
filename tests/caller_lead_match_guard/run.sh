@@ -53,7 +53,7 @@ p95() {
 before=$(fp); before_acl=$(acl)
 if ! zown_now; then
 [ "$before" = "292cb59edd14074f69b90a74572ac16b" ] && ok "the copy runs production's version" || bad "unexpected starting version $before"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "before: an unrecognized caller changes and links an existing customer (the finding)" || bad "before: behavior test did not fail as expected"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "before: an unrecognized caller changes and links an existing customer (the finding)" || bad "before: behavior test did not fail as expected"
 fi
 t_before=$(p95)
 
@@ -88,7 +88,7 @@ rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "the rollback restores production's definition exactly" || bad "fingerprint after rollback: $(fp)"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner unchanged after the rollback" || bad "grants after rollback: $(acl)"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_caller_lead_match_guard'")" = "0" ] && ok "the rollback leaves no archive rows" || bad "archive rows left"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
 # on top of PR #235 (sql/zella_tool_policy_shared.sql), which replaces the same function and is built, not applied

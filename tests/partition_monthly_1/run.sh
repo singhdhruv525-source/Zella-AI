@@ -34,7 +34,7 @@ dupid=$($P -d "$DB" -c "select gen_random_uuid()")
 sleep 0.5
 out=$($P -d "$DB" -c "insert into public.notifications (id, business_id, type, title, created_at) values ('$dupid', 'b3000000-0000-0000-0000-0000000000a1', 'race', 'B', now() - interval '200 days')" 2>&1)
 wait
-if echo "$out" | grep -q DUPLICATE_ID && [ "$($P -d "$DB" -c "select count(*) from public.notifications where id = '$dupid'")" = 1 ]; then
+if grep -q DUPLICATE_ID <<< "$out" && [ "$($P -d "$DB" -c "select count(*) from public.notifications where id = '$dupid'")" = 1 ]; then
   echo "PASS two sessions inserting one id at once: the second waits and is refused (DUPLICATE_ID)"
 else echo "FAIL concurrent duplicate id: $(echo "$out" | head -1)"; fails=$((fails + 1)); fi
 $P -d "$DB" -c "delete from public.notifications where type = 'race'" > /dev/null
@@ -62,7 +62,7 @@ after=$(fp plain)
 # an unexpected shape is refused
 $P -d "$DB" -c "create unique index zz_test_unique on public.notifications (business_id, title)" > /dev/null
 out=$($P -d "$DB" -f "$REPO/sql/zella_partition_monthly_1.sql" 2>&1)
-if echo "$out" | grep -q VERSION_MISMATCH; then echo "PASS an unexpected table shape is refused (VERSION_MISMATCH)";
+if grep -q VERSION_MISMATCH <<< "$out"; then echo "PASS an unexpected table shape is refused (VERSION_MISMATCH)";
 else echo "FAIL an unexpected shape was not refused: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

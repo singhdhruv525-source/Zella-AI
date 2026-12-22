@@ -60,8 +60,8 @@ out=$("${P[@]}" -d "$DB" -c "insert into customers (id, business_id, first_name,
 LINE=$("${P[@]}" -d "$DB" -c "select public.zella_reschedule_line('$AP')"); TOK=$(echo "$LINE" | grep -o '[0-9a-f]\{64\}')
 prep() { "${P[@]}" -d "$DB" -c "select public.zella_prepare_email('$A', '$C', 'appointment_reminder', jsonb_build_object('appointment', 'Cut', 'reschedule_line', \$q\$$LINE\$q\$, 'action_buttons', '$1'), 'transactional') ->> '$2'"; }
 html=$(prep true body_html); txt=$(prep true body_text)
-echo "$html" | grep -q "href=\"https://app.example.test/r/$TOK?do=confirm\"" && echo "$html" | grep -q '>Reschedule</a>' && echo "$html" | grep -q "?do=cancel\"" \
-  && echo "$txt" | grep -q "^Confirm: https://app.example.test/r/$TOK?do=confirm$" \
+grep -q "href=\"https://app.example.test/r/$TOK?do=confirm\"" <<< "$html" && grep -q '>Reschedule</a>' <<< "$html" && grep -q "?do=cancel\"" <<< "$html" \
+  && grep -q "^Confirm: https://app.example.test/r/$TOK?do=confirm$" <<< "$txt" \
   && ok "a reminder that asks for them gets Confirm, Reschedule and Cancel on its own link (HTML and text)" || bad "buttons: $html"
 [ "$(prep false body_html | grep -c 'do=confirm')" = 0 ] && ok "an email that doesn't ask gets no buttons" || bad "buttons without asking"
 [ "$(prep true sender_route)" = fallback ] && [ "$(prep true from_name)" = "B3 Alpha" ] \

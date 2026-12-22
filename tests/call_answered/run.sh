@@ -32,7 +32,7 @@ before=$(fp); case "$before" in FINGERPRINT_*) echo "FAIL the fingerprint query 
 if ! zown_now; then
 [ "$(md $SUM)" = 771fb8fa8101544c0bf7605a1ceef6a0 ] && ok "the copy has production's zella_admin_industry_summary (771fb8fa...)" || bad "the copy's summary is $(md $SUM)"
 if $P -f "$HERE/test.sql" > /dev/null 2>&1; then bad "the test passes before the migrations"; else ok "before the migrations the test fails"; fi
-out=$($P -f "$B" 2>&1); echo "$out" | grep -q "apply sql/zella_call_answered.sql first" && ok "part 2 refuses without part 1 (VERSION_MISMATCH)" || bad "part 2 alone: $(echo "$out" | grep -m1 ERROR)"
+out=$($P -f "$B" 2>&1); grep -q "apply sql/zella_call_answered.sql first" <<< "$out" && ok "part 2 refuses without part 1 (VERSION_MISMATCH)" || bad "part 2 alone: $(echo "$out" | grep -m1 ERROR)"
 
 for f in "$A" "$A" "$B" "$B"; do out=$($P -f "$f" 2>&1) || bad "apply $(basename "$f"): $(echo "$out" | grep -m1 ERROR)"; done
 [ $fails = 0 ] && ok "both parts apply, each twice"
@@ -51,7 +51,7 @@ fi
 # a call with the fact, kept across the rollback
 $P -c "with b as (insert into public.businesses (name) values ('Keep test') returning id) insert into public.calls (business_id, direction, status, caller_spoke) select id, 'inbound', 'completed', true from b" > /dev/null
 if ! zown_now; then
-out=$(rb "$RA"); echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(fp)" = "$applied" ] && ok "part 1's rollback refuses while part 2 is applied (ROLLBACK_DRIFT), nothing changed" || bad "part 1 rolled back first: $(echo "$out" | grep -m1 ERROR)"
+out=$(rb "$RA"); grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(fp)" = "$applied" ] && ok "part 1's rollback refuses while part 2 is applied (ROLLBACK_DRIFT), nothing changed" || bad "part 1 rolled back first: $(echo "$out" | grep -m1 ERROR)"
 for f in "$RB" "$RB" "$RA" "$RA"; do out=$(rb "$f") || bad "rollback $(basename "$f"): $(echo "$out" | grep -m1 -E 'ERROR|refused')"; done
 [ "$(fp)" = "$before" ] && ok "the rollbacks run twice each and restore everything exactly (whole public schema fingerprint, calls.caller_spoke aside)" || bad "the rollbacks left a difference"
 [ "$(md $SUM)" = 771fb8fa8101544c0bf7605a1ceef6a0 ] && [ "$(md 'public.zella_reconcile_call(text,integer,jsonb)')" = 3ce8361c504180cd05c1def66c7914a1 ] \
@@ -66,17 +66,17 @@ for f in "$A" "$B"; do out=$($P -f "$f" 2>&1) || bad "re-apply $(basename "$f"):
 $P -c "create function public.zz_uses_answered() returns boolean language sql as \$\$ select public.zella_call_answered('inbound','completed',now(),30,null,true,null,true,6) \$\$" > /dev/null
 rb "$RB" > /dev/null; out=$(rb "$RA"); state=$(fp)
 $P -c "drop function public.zz_uses_answered()" > /dev/null
-echo "$out" | grep -q ROLLBACK_DRIFT && ok "part 1's rollback refuses while another function calls the definition (ROLLBACK_DRIFT)" || bad "dependent function: $(echo "$out" | grep -m1 ERROR)"
+grep -q ROLLBACK_DRIFT <<< "$out" && ok "part 1's rollback refuses while another function calls the definition (ROLLBACK_DRIFT)" || bad "dependent function: $(echo "$out" | grep -m1 ERROR)"
 $P -f "$B" > /dev/null || bad "re-apply part 2"
 $P -c "create or replace function public.zella_check_milestones() returns integer language sql as \$\$ select 0 \$\$" > /dev/null
-out=$(rb "$RB"); echo "$out" | grep -q ROLLBACK_DRIFT && [ "$($P -c "select count(*) from public.zella_call_answered_readers_record")" -gt 0 ] && ok "part 2's rollback refuses a function changed after the apply (ROLLBACK_DRIFT), nothing changed" || bad "changed function on rollback: $(echo "$out" | grep -m1 ERROR)"
-out=$($P -f "$B" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && ok "part 2 refuses a function changed after it was applied (VERSION_MISMATCH)" || bad "re-apply over a changed function: $(echo "$out" | grep -m1 ERROR)"
+out=$(rb "$RB"); grep -q ROLLBACK_DRIFT <<< "$out" && [ "$($P -c "select count(*) from public.zella_call_answered_readers_record")" -gt 0 ] && ok "part 2's rollback refuses a function changed after the apply (ROLLBACK_DRIFT), nothing changed" || bad "changed function on rollback: $(echo "$out" | grep -m1 ERROR)"
+out=$($P -f "$B" 2>&1); grep -q VERSION_MISMATCH <<< "$out" && ok "part 2 refuses a function changed after it was applied (VERSION_MISMATCH)" || bad "re-apply over a changed function: $(echo "$out" | grep -m1 ERROR)"
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_call_answered > /dev/null || { echo "FAIL rebuild"; exit 1; }
 $P -c "create or replace function public.zella_admin_industry_summary() returns jsonb language sql security definer set search_path = public as \$\$ select '{}'::jsonb \$\$" > /dev/null
-out=$($P -f "$A" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && [ -z "$($P -c "select to_regclass('public.zella_call_answered_record')")" ] && ok "part 1 refuses a changed summary (VERSION_MISMATCH), nothing applied" || bad "changed summary: $(echo "$out" | grep -m1 ERROR)"
+out=$($P -f "$A" 2>&1); grep -q VERSION_MISMATCH <<< "$out" && [ -z "$($P -c "select to_regclass('public.zella_call_answered_record')")" ] && ok "part 1 refuses a changed summary (VERSION_MISMATCH), nothing applied" || bad "changed summary: $(echo "$out" | grep -m1 ERROR)"
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_call_answered > /dev/null || { echo "FAIL rebuild"; exit 1; }
 $P -c "create function public.zella_call_answered(p_status text) returns boolean language sql as \$\$ select true \$\$" > /dev/null
-out=$($P -f "$A" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && ok "another overload of zella_call_answered is refused (VERSION_MISMATCH)" || bad "an overload: $(echo "$out" | grep -m1 ERROR)"
+out=$($P -f "$A" 2>&1); grep -q VERSION_MISMATCH <<< "$out" && ok "another overload of zella_call_answered is refused (VERSION_MISMATCH)" || bad "an overload: $(echo "$out" | grep -m1 ERROR)"
 # sql/zella_business_clock.sql's zella_check_kpis (pending, earlier in the order) is accepted, and edited the same way
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_call_answered > /dev/null || { echo "FAIL rebuild"; exit 1; }
 awk '/^-- ---- replaced: public.zella_check_kpis\(\)$/ {on = 1; next} on {print} on && /^end \$function\$/ {exit}' "$REPO/sql/zella_business_clock.sql" > "/tmp/zella_bc_kpis_$$.sql"

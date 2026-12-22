@@ -158,7 +158,7 @@ RM=$(req "${U}2" full_service "'$A'" "'Bookings look fixed'")
   && [ "$(srv "select public.zella_message_only('$A')")" = "t" ] && ok "message only again cancels a waiting request to return to full service" || bad "mo cancels request"
 [ "$(srv "insert into public.business_message_only (business_id, reason, set_by) values ('$B', 'sneak', '${U}2')" | grep -c 'permission denied')" = "1" ] && ok "the server key can't write the list directly" || bad "mo direct"
 # back to full service: two people
-v=$("${P[@]}" -f "$RB" 2>&1); echo "$v" | grep -q 'ROLLBACK_DRIFT: a business is in message only' && [ "$(state)" = "7/true/5" ] && [ "$(srv "select public.zella_message_only('$A')")" = "t" ] \
+v=$("${P[@]}" -f "$RB" 2>&1); grep -q 'ROLLBACK_DRIFT: a business is in message only' <<< "$v" && [ "$(state)" = "7/true/5" ] && [ "$(srv "select public.zella_message_only('$A')")" = "t" ] \
   && ok "rollback refuses while a business is in message only (that reason), changing nothing" || bad "rollback with message only: $(echo "$v" | grep -m1 ERROR)"
 [ "$(req "${U}2" full_service "'$B'" "'Not in message only'")" = "ALREADY_ON" ] && ok "a business already at full service can't be asked for" || bad "full already"
 R5=$(req "${U}2" full_service "'$A'" "'Bookings fixed'")
@@ -270,7 +270,7 @@ done
 
 # rollback: refuses while a request waits; drift; then removes it and restores the functions
 R6=$(req "${U}2" calls_live null "'Waiting one'")
-v=$("${P[@]}" -f "$RB" 2>&1); echo "$v" | grep -q 'ROLLBACK_DRIFT: a request to turn a switch on is waiting' && [ "$(state)" = "7/true/5" ] \
+v=$("${P[@]}" -f "$RB" 2>&1); grep -q 'ROLLBACK_DRIFT: a request to turn a switch on is waiting' <<< "$v" && [ "$(state)" = "7/true/5" ] \
   && [ "$(q "select status from public.live_switch_requests where id = '$R6'")" = requested ] && ok "rollback refuses while a request is waiting (that reason), changing nothing" || bad "rollback with a request: $(echo "$v" | grep -m1 ERROR)"
 srv "select public.zella_live_switch_cancel('${U}2', '$R6')" > /dev/null
 # review 6182355085: a request being created while the rollback runs: the rollback waits for it, then refuses

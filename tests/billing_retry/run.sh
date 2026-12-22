@@ -33,7 +33,7 @@ q "create schema if not exists zt; create table zt.saved as select pg_get_functi
 q "do \$\$ begin execute replace((select d from zt.saved), 'least(coalesce(p_limit, 100), 500)', 'least(coalesce(p_limit, 100), 250)'); end \$\$" > /dev/null
 altered=$(q "select md5(pg_get_functiondef($FN))")
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) && bad "applied over an unknown version" \
-  || { echo "$out" | grep -q VERSION_MISMATCH && ok "refuses on a version it does not patch (changed outside the patched lines)" || bad "refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+  || { grep -q VERSION_MISMATCH <<< "$out" && ok "refuses on a version it does not patch (changed outside the patched lines)" || bad "refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$altered" ] && ok "the refused apply changed nothing" || bad "the refused apply changed the function"
 q "do \$\$ begin execute (select d from zt.saved); end \$\$" > /dev/null
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] && ok "test setup: the original function is back" || bad "could not restore the original"
@@ -46,7 +46,7 @@ attr_refused() {  # $1 = file, $2 = what
     q "alter function public.zella_billing_retry_charges(integer) $change" > /dev/null
     was=$(q "select md5(pg_get_functiondef($FN))")
     out=$("${P[@]}" -d $DB -f "$1" 2>&1) && bad "$2 ran over a function whose settings changed ($change)" \
-      || { echo "$out" | grep -q 'other settings' && ok "$2 refuses a function whose settings changed, body untouched ($change)" || bad "$2 refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+      || { grep -q 'other settings' <<< "$out" && ok "$2 refuses a function whose settings changed, body untouched ($change)" || bad "$2 refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
     [ "$(q "select md5(pg_get_functiondef($FN))")" = "$was" ] && ok "that refused $2 changed nothing" || bad "that refused $2 changed the function"
     q "do \$\$ begin execute (select d from zs.saved); end \$\$" > /dev/null
   done
@@ -60,7 +60,7 @@ q "create schema zo; create table zo.saved as select pg_get_functiondef($OI) d" 
 q "do \$\$ begin execute replace((select d from zo.saved), 'interval ''15 minutes''', 'interval ''16 minutes'''); end \$\$" > /dev/null
 altered=$(q "select md5(pg_get_functiondef($OI))")
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) && bad "applied over an unknown zella_usage_open_issue" \
-  || { echo "$out" | grep -q 'zella_usage_open_issue is not the version' && ok "refuses an unknown version of zella_usage_open_issue" || bad "refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+  || { grep -q 'zella_usage_open_issue is not the version' <<< "$out" && ok "refuses an unknown version of zella_usage_open_issue" || bad "refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
 [ "$(q "select md5(pg_get_functiondef($OI))")" = "$altered" ] && [ "$(q "select md5(pg_get_functiondef($FN))")" = "$before_fn" ] \
   && ok "that refused apply changed neither function" || bad "that refused apply changed a function"
 q "do \$\$ begin execute (select d from zo.saved); end \$\$; drop schema zo cascade" > /dev/null
@@ -89,7 +89,7 @@ q "drop table zt.saved; create table zt.saved as select pg_get_functiondef($FN) 
 q "do \$\$ begin execute replace((select d from zt.saved), 'least(coalesce(p_limit, 100), 500)', 'least(coalesce(p_limit, 100), 250)'); end \$\$" > /dev/null
 altered=$(q "select md5(pg_get_functiondef($FN))")
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" 2>&1) && bad "rollback ran over a function changed after the patch" \
-  || { echo "$out" | grep -q VERSION_MISMATCH && ok "rollback refuses a function changed after the patch" || bad "rollback refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+  || { grep -q VERSION_MISMATCH <<< "$out" && ok "rollback refuses a function changed after the patch" || bad "rollback refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
 [ "$(q "select md5(pg_get_functiondef($FN))")" = "$altered" ] && ok "the refused rollback changed nothing" || bad "the refused rollback changed the function"
 q "do \$\$ begin execute (select d from zt.saved); end \$\$; drop schema zt cascade" > /dev/null
 attr_refused "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" rollback
@@ -102,7 +102,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) &
 q "do \$\$ begin execute (select d from zh.orig_open_issue); end \$\$" > /dev/null
 was=$(q "$STATE")
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_retry_escalation_rollback.sql" 2>&1) && bad "rollback ran over a half applied patch" \
-  || { echo "$out" | grep -q 'only one of' && ok "rollback refuses a half applied patch" || bad "rollback refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+  || { grep -q 'only one of' <<< "$out" && ok "rollback refuses a half applied patch" || bad "rollback refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
 [ "$(q "$STATE")" = "$was" ] && ok "that refused rollback changed nothing" || bad "that refused rollback changed a function"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_retry_escalation.sql" 2>&1) \
   && [ "$(q "select position('zella_billing_retry_escalation' in pg_get_functiondef('public.zella_usage_open_issue(uuid,uuid,text,text,jsonb)'::regprocedure)) > 0")" = t ] \

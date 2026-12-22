@@ -22,7 +22,7 @@ else bad "version guard: $out"; fi
 # 2. applies twice
 for i in 1 2; do out=$("${P[@]}" -d "$DB" -f "$REPO/sql/zella_n8n_webhook_auth.sql" 2>&1) && ok "migration run $i" || { bad "migration run $i: $(echo "$out" | grep -m1 ERROR)"; exit 1; }; done
 # 3. behaviour, with throwaway test secrets in this isolated copy only
-out=$("${P[@]}" -d "$DB" -f "$HERE/test.sql" 2>&1); echo "$out" | grep -oE '(PASS|FAIL) .*'; echo "$out" | grep -q -E 'FAIL|ERROR' && { echo "$out" | grep -m3 ERROR; fails=$((fails+1)); }
+out=$("${P[@]}" -d "$DB" -f "$HERE/test.sql" 2>&1); echo "$out" | grep -oE '(PASS|FAIL) .*'; grep -q -E 'FAIL|ERROR' <<< "$out" && { echo "$out" | grep -m3 ERROR; fails=$((fails+1)); }
 # 4. the rollback restores both replaced functions and their grants exactly, then the migration applies again
 out=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_n8n_webhook_auth_rollback.sql" 2>&1) || bad "rollback: $(echo "$out" | grep -m1 ERROR)"
 [ "$("${P[@]}" -d "$DB" -c "$SNAP")" = "$before" ] && ok "rollback restores both functions and grants exactly" || bad "rollback differs"

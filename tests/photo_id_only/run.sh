@@ -87,7 +87,7 @@ echo "-- before the file (each of these must FAIL)"
 out=$(check_all before); echo "$out" | sed 's/^/   /'
 nb=$(echo "$out" | grep -c '^PASS' || true)
 if [ "$nb" = "0" ]; then ok "every check fails before the file"; else bad "$nb checks passed before the file"; fi
-if echo "$out" | grep -q '^FAIL SETUP'; then bad "a setup step failed before the file"; fi
+if grep -q '^FAIL SETUP' <<< "$out"; then bad "a setup step failed before the file"; fi
 
 # a photo ID rejected while the file runs (CodeAnt 4921741308): RACE's tries were used up by two rejected registrations;
 # session B rejects its photo ID (the trigger adds a try) and holds its transaction open while the file starts. The

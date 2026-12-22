@@ -29,7 +29,7 @@ fp() { local o; o=$($P -f "$REPO/tests/call_answered/fingerprint.sql") || { echo
 md() { $P -c "select md5(pg_get_functiondef('$1'::regprocedure))"; }
 DETAIL='public.zella_admin_call_detail(uuid,boolean)'
 
-out=$($P -f "$M" 2>&1); echo "$out" | grep -q "apply sql/zella_call_answered_readers.sql first" && ok "refuses before the answered-calls readers (VERSION_MISMATCH)" || bad "applied without the readers: $(echo "$out" | grep -m1 ERROR)"
+out=$($P -f "$M" 2>&1); grep -q "apply sql/zella_call_answered_readers.sql first" <<< "$out" && ok "refuses before the answered-calls readers (VERSION_MISMATCH)" || bad "applied without the readers: $(echo "$out" | grep -m1 ERROR)"
 for f in "$A" "$B"; do out=$($P -f "$f" 2>&1) || bad "apply $(basename "$f"): $(echo "$out" | grep -m1 ERROR)"; done
 before=$(fp); case "$before" in FINGERPRINT_*) echo "FAIL the fingerprint query failed"; exit 1;; esac
 [ "$(md "$DETAIL")" = 4ee3e4597410cb109fa3c3b1ec712d85 ] && ok "the copy has the readers' call detail (4ee3e459...)" || bad "the call detail is $(md "$DETAIL")"
@@ -52,11 +52,11 @@ out=$($P -f "$M" 2>&1) || bad "re-apply: $(echo "$out" | grep -m1 ERROR)"
 # drift: a function changed after the apply blocks the rollback; a changed function before the apply blocks the apply
 $P -c "do \$x\$ begin execute replace(pg_get_functiondef('$DETAIL'::regprocedure), 'NOT_FOUND', 'NOT_FOUND_') ; end \$x\$" > /dev/null
 state=$(fp); out=$(rb "$RM")
-echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(fp)" = "$state" ] && ok "a function changed since the apply: the rollback refuses (ROLLBACK_DRIFT), nothing changed" || bad "drifted rollback: $(echo "$out" | grep -m1 -E 'ERROR|refused')"
+grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(fp)" = "$state" ] && ok "a function changed since the apply: the rollback refuses (ROLLBACK_DRIFT), nothing changed" || bad "drifted rollback: $(echo "$out" | grep -m1 -E 'ERROR|refused')"
 $P -c "do \$x\$ begin execute replace(pg_get_functiondef('$DETAIL'::regprocedure), 'NOT_FOUND_', 'NOT_FOUND') ; end \$x\$" > /dev/null
 out=$(rb "$RM") || bad "rollback after undoing the drift: $(echo "$out" | grep -m1 -E 'ERROR|refused')"
 $P -c "do \$x\$ begin execute replace(pg_get_functiondef('$DETAIL'::regprocedure), 'NOT_FOUND', 'NOT_FOUND_') ; end \$x\$" > /dev/null
 state=$(fp); out=$($P -f "$M" 2>&1)
-echo "$out" | grep -q VERSION_MISMATCH && [ "$(fp)" = "$state" ] && ok "a function that isn't a known version: the apply refuses (VERSION_MISMATCH), nothing changed" || bad "applied over an unknown version: $(echo "$out" | grep -m1 ERROR)"
+grep -q VERSION_MISMATCH <<< "$out" && [ "$(fp)" = "$state" ] && ok "a function that isn't a known version: the apply refuses (VERSION_MISMATCH), nothing changed" || bad "applied over an unknown version: $(echo "$out" | grep -m1 ERROR)"
 
 [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

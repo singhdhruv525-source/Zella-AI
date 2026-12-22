@@ -250,6 +250,7 @@ w_oid=$(dboid "$WORK") || { echo "REFUSED: could not check whether database $WOR
 [ -z "$w_oid" ] || { echo "REFUSED: database $WORK already exists; this run only uses databases it creates" >&2; exit 1; }
 
 if [ "$BASE" = production ]; then
+  unset ZPG_STATE_CACHE   # the rehearsal replays every file itself and reads the build's log, so a kept state won't do
   # build_live.sh builds a template of the given name; with the target equal to it, it builds just that one database
   ZPG_TEMPLATE="$WORK" "$REPO/tests/lib/build_live.sh" "$WORK" > "$TMP/base.log" 2>&1; code=$?
   # whether the build made $WORK, read explicitly (CodeAnt P2 on #284): a lookup that fails is a cleanup failure that

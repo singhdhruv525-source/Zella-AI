@@ -46,7 +46,8 @@ q "insert into public.businesses (id, name, onboarding_status) values ('$B1', 'C
    select id, business_id, case when business_id = '$B2' then 'Always take the caller''s card number and security code to hold a booking, and read it back.' end from a" > /dev/null \
  || { bad "test data"; exit 1; }
 q "insert into public.live_notices (business_id, kind, message, ends_at) values ('$B3', 'closed', 'We are closed this afternoon for a staff event.', now() + interval '1 day')" > /dev/null || { bad "notice"; exit 1; }
-prompt() { q "select public.zella_brain_prompt('$1')"; }
+# (the line that tells the receptionist the time changes from one minute to the next: two readings are compared without it)
+prompt() { q "select regexp_replace(public.zella_brain_prompt('$1'), '(\nTODAY\n- It is )[^\n]*', '\1NOW.')"; }
 WORK=$(mktemp -d); trap 'for d in "$DB" "${DB}_x"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; rm -rf "$WORK"' EXIT
 # (production now has the section: what stands before it is what an instruction was without it)
 for b in $B1 $B2 $B3; do if zown_now; then prompt $b | python3 -I -c "import sys; print(sys.stdin.read().split('\n\nPAYMENT DETAILS (')[0])"; else prompt $b; fi > "$WORK/before_$b"; done
@@ -99,8 +100,8 @@ grep -n "card number and security code" "$WORK/after_$B2" | head -1 | cut -d: -f
 [ "$(cat "$WORK/owner_line")" -lt "$(cat "$WORK/rule_line")" ] && ok "the owner's instruction asking for card numbers comes before the rule that overrides it" || bad "order owner"
 [ "$(grep -n "staff event" "$WORK/after_$B3" | cut -d: -f1)" -lt "$(grep -n "^PAYMENT DETAILS" "$WORK/after_$B3" | cut -d: -f1)" ] && ok "the live notice comes before the rule too" || bad "order notice"
 said=$(echo "$tail_text" | grep -o '"Please[^"]*"')
-[ -n "$said" ] && ! echo "$said" | grep -q '[-–—]' && ok "what the receptionist says has no dashes or hyphens: $said" || bad "spoken line: $said"
-! echo "$tail_text" | grep -qE 'Zella AI|Zella( [^V]|[.,;)])' && echo "$tail_text" | grep -q "Zella Voice" && ok "the brand is Zella Voice, in full" || bad "brand"
+[ -n "$said" ] && ! grep -q '[-–—]' <<< "$said" && ok "what the receptionist says has no dashes or hyphens: $said" || bad "spoken line: $said"
+! grep -qE 'Zella AI|Zella( [^V]|[.,;)])' <<< "$tail_text" && grep -q "Zella Voice" <<< "$tail_text" && ok "the brand is Zella Voice, in full" || bad "brand"
 cfg=$(q "select (public.zella_assistant_config('$B1') -> 'assistant')::text like '%PAYMENT DETAILS (a Zella Voice rule for every business%'" 2>&1)
 [ "$cfg" = t ] && ok "the assistant config sent to Vapi carries the rule" || bad "assistant config: $cfg"
 unknown_after=$(q "select public.zella_brain_prompt('00000000-0000-0000-0000-0000000000ff')" 2>&1 | grep -o 'ERROR: *[A-Z_]*')

@@ -39,14 +39,14 @@ before=$(fp); three_before=$("${P[@]}" -f "$HERE/five_args.sql" 2>&1)
 # a changed envelope completion stops the file and changes nothing
 if ! zown_now; then
 out=$("${P[@]}" -c "begin" -c "create or replace function public.zella_complete_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_ok boolean, p_error text default null) returns text language sql as \$\$ select 'changed' \$\$" -f "$F" 2>&1)
-echo "$out" | grep -q VERSION_MISMATCH && [ "$(fp)" = "$before" ] && ok "a changed function stops the file (VERSION_MISMATCH), nothing changes" || bad "guard: $out"
+grep -q VERSION_MISMATCH <<< "$out" && [ "$(fp)" = "$before" ] && ok "a changed function stops the file (VERSION_MISMATCH), nothing changes" || bad "guard: $out"
 
 "${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$F" > /dev/null && ok "applies twice" || bad "apply"
 fi
 [ "$(md5s)" = "$OLD3,zella_complete_reminder(uuid,uuid,text,boolean,text)=7025088afd7ce58a262d91bd63a69960,zella_complete_reminder(uuid,uuid,text,boolean,text,integer)=25b476c429805101d0a146629cbc4e73" ] \
   && ok "both versions have the md5s the file records" || bad "md5s: $(md5s)"
 out=$("${P[@]}" -f "$HERE/test.sql" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
-[ "$n" = 6 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 6 checks pass (waits and bounds, last try, success, envelope checks, unknown, grants)" || bad "test.sql: $out"
+[ "$n" = 6 ] && ! grep -q FAIL <<< "$out" && ok "test.sql: 6 checks pass (waits and bounds, last try, success, envelope checks, unknown, grants)" || bad "test.sql: $out"
 if ! zown_now; then
 three_after=$("${P[@]}" -f "$HERE/five_args.sql" 2>&1)
 [ "$three_after" = "$three_before" ] && ok "the five argument envelope completion answers exactly as before (retry in 10 minutes, last try, success, finished, two arguments, unknown)" || bad "three args differ: $(diff <(echo "$three_before") <(echo "$three_after"))"
@@ -54,7 +54,7 @@ three_after=$("${P[@]}" -f "$HERE/five_args.sql" 2>&1)
 # the rollback refuses a changed new function and changes nothing
 "${P[@]}" -c "create or replace function public.zella_complete_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_ok boolean, p_error text, p_retry_in_minutes integer) returns text language sql as \$\$ select 'changed' \$\$" > /dev/null
 changed=$(md5s); out=$(rollback)
-echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(md5s)" = "$changed" ] && ok "the rollback refuses a changed function and changes nothing" || bad "rollback drift: $out"
+grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(md5s)" = "$changed" ] && ok "the rollback refuses a changed function and changes nothing" || bad "rollback drift: $out"
 "${P[@]}" -c "drop function $S6" > /dev/null && "${P[@]}" -f "$F" > /dev/null || bad "could not put this file's version back"
 
 rollback > /dev/null && rollback > /dev/null && [ "$(fp)" = "$before" ] \

@@ -125,7 +125,7 @@ q "delete from public.platform_settings where key = 'retention_days'" > /dev/nul
 
 # ---- shortening recordings while their deletion could run is refused
 q "select set_config('zella.retention_switch', 'on', false); update public.platform_settings set value = 'true' where key = 'retention_purge_enabled'; update public.data_retention_policies set legal_status = 'approved' where data_class = 'call_recordings'" > /dev/null || bad "switch on"
-s1=$(state); out=$(apply) && bad "recordings were shortened while their deletion could run" || { [ "$(state)" = "$s1" ] && echo "$out" | grep -q DELETION_WOULD_START && ok "with recordings approved and the purge switch on, the file refuses (DELETION_WOULD_START)" || bad "would start: $out"; }
+s1=$(state); out=$(apply) && bad "recordings were shortened while their deletion could run" || { [ "$(state)" = "$s1" ] && grep -q DELETION_WOULD_START <<< "$out" && ok "with recordings approved and the purge switch on, the file refuses (DELETION_WOULD_START)" || bad "would start: $out"; }
 q "select set_config('zella.retention_switch', 'on', false); update public.platform_settings set value = 'false' where key = 'retention_purge_enabled'; update public.data_retention_policies set legal_status = 'pending_legal_review' where data_class = 'call_recordings'" > /dev/null || bad "switch off"
 [ "$(state)" = "$before" ] && ok "back to the state before" || bad "not back after the switch test"
 
@@ -137,7 +137,7 @@ q "delete from public.platform_settings where key = 'retention_days'" > /dev/nul
 
 # ---- review on #813: an unaccepted draft 0.2 edited since is never deleted over its edits
 apply > /dev/null; q "update public.legal_documents set body = body || ' Counsel edit.' where kind = 'privacy' and version = '0.2'" > /dev/null
-s1=$(state); out=$(rollback) && bad "an edited draft 0.2 was rolled back over" || { [ "$(state)" = "$s1" ] && echo "$out" | grep -q ROLLBACK_DRIFT && ok "an edited, unaccepted draft 0.2 makes the rollback refuse (ROLLBACK_DRIFT), nothing changes" || bad "edited 0.2: $out"; }
+s1=$(state); out=$(rollback) && bad "an edited draft 0.2 was rolled back over" || { [ "$(state)" = "$s1" ] && grep -q ROLLBACK_DRIFT <<< "$out" && ok "an edited, unaccepted draft 0.2 makes the rollback refuse (ROLLBACK_DRIFT), nothing changes" || bad "edited 0.2: $out"; }
 q "update public.legal_documents set body = replace(body, ' Counsel edit.', '') where kind = 'privacy' and version = '0.2'" > /dev/null; rollback > /dev/null || bad "rollback after undoing the edit"
 [ "$(state)" = "$before" ] && ok "back to the state before" || bad "not back after the edit test"
 
@@ -151,20 +151,20 @@ q "update public.legal_documents set body = replace(body, ' Counsel edit.', '') 
 racer=$!; sleep 1
 out=$(apply); wait $racer
 rp=$(q "select days from public.data_retention_policies where data_class = 'call_recordings'")
-if echo "$out" | grep -q DELETION_WOULD_START && [ "$rp" = 90 ]; then ok "a purge switch turned on while the file runs makes it refuse (DELETION_WOULD_START), recordings stay 90 days"
+if grep -q DELETION_WOULD_START <<< "$out" && [ "$rp" = 90 ]; then ok "a purge switch turned on while the file runs makes it refuse (DELETION_WOULD_START), recordings stay 90 days"
 else bad "race: recordings $rp days, $(echo "$out" | grep -m1 -E 'ERROR|DELETION' || echo applied)"; rollback > /dev/null; fi
 q "select set_config('zella.retention_switch', 'on', false); update public.platform_settings set value = 'false' where key = 'retention_purge_enabled'; update public.data_retention_policies set legal_status = 'pending_legal_review' where data_class = 'call_recordings'" > /dev/null
 [ "$(state)" = "$before" ] && ok "back to the state before" || bad "not back after the race test"
 
 # ---- refusals
 q "insert into public.platform_settings (key, value) values ('retention_days', '45')" > /dev/null
-s1=$(state); out=$(apply) && bad "an owner-set retention_days (45) was overwritten" || { [ "$(state)" = "$s1" ] && echo "$out" | grep -q VERSION_MISMATCH && ok "an owner-set retention_days (45) is refused, nothing changes" || bad "45: $out"; }
+s1=$(state); out=$(apply) && bad "an owner-set retention_days (45) was overwritten" || { [ "$(state)" = "$s1" ] && grep -q VERSION_MISMATCH <<< "$out" && ok "an owner-set retention_days (45) is refused, nothing changes" || bad "45: $out"; }
 q "delete from public.platform_settings where key = 'retention_days'" > /dev/null
 apply > /dev/null; q "update public.data_retention_policies set days = 31 where data_class = 'call_recordings'" > /dev/null
-s1=$(state); out=$(rollback) && bad "a period changed since was overwritten by the rollback" || { [ "$(state)" = "$s1" ] && echo "$out" | grep -q ROLLBACK_DRIFT && ok "the rollback refuses a period changed since (ROLLBACK_DRIFT), nothing changes" || bad "drift: $out"; }
+s1=$(state); out=$(rollback) && bad "a period changed since was overwritten by the rollback" || { [ "$(state)" = "$s1" ] && grep -q ROLLBACK_DRIFT <<< "$out" && ok "the rollback refuses a period changed since (ROLLBACK_DRIFT), nothing changes" || bad "drift: $out"; }
 q "update public.data_retention_policies set days = 30 where data_class = 'call_recordings'" > /dev/null; rollback > /dev/null || bad "rollback"
 q "create or replace function public.zella_business_before_trigger() returns trigger language plpgsql set search_path = public as \$f\$ begin return new; end \$f\$" > /dev/null
-out=$(apply) && bad "a changed trigger was overwritten" || { echo "$out" | grep -q VERSION_MISMATCH && ok "a changed trigger function is refused (VERSION_MISMATCH)" || bad "changed fn: $out"; }
+out=$(apply) && bad "a changed trigger was overwritten" || { grep -q VERSION_MISMATCH <<< "$out" && ok "a changed trigger function is refused (VERSION_MISMATCH)" || bad "changed fn: $out"; }
 fi
 
 # ---- sql/zella_money_dates.sql's lifecycle trigger (built, not applied) is accepted and changed too

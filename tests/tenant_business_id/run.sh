@@ -50,7 +50,7 @@ schema_before=$(q "$SCHEMA"); policies_before=$(q "$POLICIES"); rows_before=$(q 
 "${P[@]}" -d $ORPH -c "insert into industry_automation_runs (automation_id, record_id, step) values (gen_random_uuid(), gen_random_uuid(), 'orphan')" > /dev/null
 o_before=$("${P[@]}" -d $ORPH -c "$SCHEMA")
 out=$("${P[@]}" -d $ORPH -f "$REPO/sql/zella_tenant_business_id.sql" 2>&1) && bad "an orphan did not stop the file" || {
-  echo "$out" | grep -q ORPHANS && [ "$("${P[@]}" -d $ORPH -c "$SCHEMA")" = "$o_before" ] && [ "$("${P[@]}" -d $ORPH -c "select count(*) from industry_automation_runs where step = 'orphan'")" = 1 ] \
+  grep -q ORPHANS <<< "$out" && [ "$("${P[@]}" -d $ORPH -c "$SCHEMA")" = "$o_before" ] && [ "$("${P[@]}" -d $ORPH -c "select count(*) from industry_automation_runs where step = 'orphan'")" = 1 ] \
     && ok "an orphan row stops the file (ORPHANS), nothing is changed and the row is kept" || bad "orphan run: $(echo "$out" | grep -m1 ERROR)"; }
 "${P[@]}" -d postgres -c "drop database if exists $ORPH" > /dev/null
 
@@ -105,7 +105,7 @@ q "insert into integrations (id, business_id, provider, integration_type) values
 T1=$!; sleep 1
 out=$("${P[@]}" -d $DB -c "set lock_timeout = '500ms'; update integrations set business_id = '$B' where id = 'e1000000-0000-4000-8000-000000000002'" 2>&1) \
   && bad "the parent moved while a new child of it was not yet committed" \
-  || { echo "$out" | grep -q "lock timeout" && ok "a parent move waits for an uncommitted new child (the child locks the parent row)" || bad "race: $(echo "$out" | grep -m1 ERROR)"; }
+  || { grep -q "lock timeout" <<< "$out" && ok "a parent move waits for an uncommitted new child (the child locks the parent row)" || bad "race: $(echo "$out" | grep -m1 ERROR)"; }
 wait $T1
 q "update integrations set business_id = '$B' where id = 'e1000000-0000-4000-8000-000000000002'" > /dev/null
 [ "$(q "select business_id from integration_secrets where integration_id = 'e1000000-0000-4000-8000-000000000002'")" = "$B" ] \
@@ -130,7 +130,7 @@ q "drop trigger zzz_test_pause on conversation_messages; drop function pg_temp_s
 "${P[@]}" -d postgres -c "drop database if exists $RBDB" -c "create database $RBDB template $DB" > /dev/null
 "${P[@]}" -d $RBDB -c "delete from automations where id = 'f1000000-0000-4000-8000-000000000001'" > /dev/null
 out=$("${P[@]}" -d $RBDB -f "$REPO/sql/rollback/zella_tenant_business_id_rollback.sql" 2>&1) && bad "the rollback dropped business_id from a row with no parent" || {
-  echo "$out" | grep -q ORPHANS && [ "$("${P[@]}" -d $RBDB -c "select count(*) from industry_automation_runs where business_id = '$A'")" = 1 ] \
+  grep -q ORPHANS <<< "$out" && [ "$("${P[@]}" -d $RBDB -c "select count(*) from industry_automation_runs where business_id = '$A'")" = 1 ] \
     && ok "the rollback stops on a row with no parent and keeps its business_id" || bad "rollback orphan: $(echo "$out" | grep -m1 ERROR)"; }
 "${P[@]}" -d postgres -c "drop database if exists $RBDB" > /dev/null
 

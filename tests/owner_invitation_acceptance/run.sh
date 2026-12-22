@@ -35,7 +35,7 @@ before=$(fp); before_acl=$(acl)
 # build_live gives the copy that exact text (sql/live/production_text.sql)
 [ "$before" = "13e7b4a7af6cadb5b897d7bb74ac297b" ] && ok "the copy runs production's version" || bad "unexpected starting version $before"
 
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "FAILED: former recipient activates nothing" \
+out=$(behavior); [ $? -ne 0 ] && grep -q "FAILED: former recipient activates nothing" <<< "$out" \
   && ok "before: the former recipient of a moved owner invitation becomes owner (the finding)" || bad "before: behavior test did not fail as expected"
 
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG"; } | "${P[@]}" -d "$DB" -f - 2>&1)
@@ -115,7 +115,7 @@ rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "the rollback restores production's definition exactly" || bad "fingerprint after rollback: $(fp)"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner unchanged after the rollback" || bad "grants after rollback: $(acl)"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_owner_invitation_acceptance'")" = "0" ] && ok "the rollback leaves no archive rows" || bad "archive rows left"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "FAILED: former recipient activates nothing" && ok "after the rollback the finding is back (behavior test fails)" || { bad "after rollback: behavior test did not fail"; echo "$out" | tail -3; }
+out=$(behavior); [ $? -ne 0 ] && grep -q "FAILED: former recipient activates nothing" <<< "$out" && ok "after the rollback the finding is back (behavior test fails)" || { bad "after rollback: behavior test did not fail"; echo "$out" | tail -3; }
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"

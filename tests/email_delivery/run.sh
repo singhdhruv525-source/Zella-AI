@@ -165,7 +165,7 @@ if ! zown_now; then
 # the rollback waits while notification emails are still in the outbox
 q "insert into platform_emails (business_id, code, dedupe_key, to_email, subject, html, text_body, mandatory) values ('b0000000-0000-4000-8000-0000000000d1', 'N1', 'email:N1:pending:1', 'o@example.com', 's', 'h', 't', false)" > /dev/null
 if out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_email_delivery_rollback.sql" 2>&1); then bad "rollback ran with emails waiting"
-elif echo "$out" | grep -q HAS_PENDING; then ok "the rollback refuses while notification emails are waiting"
+elif grep -q HAS_PENDING <<< "$out"; then ok "the rollback refuses while notification emails are waiting"
 else bad "rollback failed for another reason: $(echo "$out" | grep -m1 ERROR)"; fi
 q "delete from platform_emails where code = 'N1' and status in ('queued', 'sending')" > /dev/null
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_email_delivery_rollback.sql" 2>&1) || bad "rollback (run $i): $(echo "$out" | grep -m2 ERROR)"; done
@@ -181,7 +181,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_email_delivery.sql" 2>&1) && ok "appl
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_email_delivery_rollback.sql" > /dev/null 2>&1
 q "create or replace function public.zella_claim_owner_emails(p_limit integer default 20) returns jsonb language sql as \$f\$ select '[1]'::jsonb \$f\$" > /dev/null
 if out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_email_delivery.sql" 2>&1); then bad "replaced an unknown version"
-elif echo "$out" | grep -q VERSION_MISMATCH; then ok "an unknown version of the old function is never replaced"
+elif grep -q VERSION_MISMATCH <<< "$out"; then ok "an unknown version of the old function is never replaced"
 else bad "failed for another reason: $(echo "$out" | grep -m1 ERROR)"; fi
 fi
 

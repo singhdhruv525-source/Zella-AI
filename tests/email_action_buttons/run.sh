@@ -26,7 +26,7 @@ q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -f "$1" 2>&1; }
 md5of() { q "select md5(pg_get_functiondef('$1'::regprocedure))"; }
 for f in tests/business_email/prod_prepare_email.sql sql/zella_business_email.sql; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
-out=$(apply "$MIG"); echo "$out" | grep -q VERSION_MISMATCH && [ "$(q "select to_regprocedure('public.zella_reschedule_attend(text,text)') is null")" = t ] \
+out=$(apply "$MIG"); grep -q VERSION_MISMATCH <<< "$out" && [ "$(q "select to_regprocedure('public.zella_reschedule_attend(text,text)') is null")" = t ] \
   && ok "refused before sql/zella_business_email_send.sql (production's zella_prepare_email); nothing created" || bad "applied on the wrong version: $out"
 apply "$REPO/sql/zella_business_email_send.sql" > /dev/null || { bad "prerequisite send"; exit 1; }
 for i in 1 2; do out=$(apply "$MIG") || { bad "apply (run $i): $(echo "$out" | grep -m2 ERROR)"; exit 1; }; done
@@ -60,13 +60,13 @@ prep() { q "select public.zella_prepare_email('$1', '$2', 'appointment_reminder'
 
 html=$(prep $B $CB "$LB" true body_html)
 [ "$(echo "$html" | grep -o 'href="https://app.example.test/r/'"$TB"'?do=confirm"' | wc -l)$(echo "$html" | grep -o 'href="https://app.example.test/r/'"$TB"'"' | wc -l)$(echo "$html" | grep -o 'href="https://app.example.test/r/'"$TB"'?do=cancel"' | wc -l)" = 111 ] \
-  && echo "$html" | grep -q '>Confirm</a>' && echo "$html" | grep -q '>Reschedule</a>' && echo "$html" | grep -q '>Cancel</a>' \
+  && grep -q '>Confirm</a>' <<< "$html" && grep -q '>Reschedule</a>' <<< "$html" && grep -q '>Cancel</a>' <<< "$html" \
   && ok "HTML: Confirm, Reschedule and Cancel buttons on the email's own link" || bad "HTML buttons: $html"
 txt=$(prep $B $CB "$LB" true body_text)
-echo "$txt" | grep -q "^Confirm: https://app.example.test/r/$TB?do=confirm$" && echo "$txt" | grep -q "^Reschedule: https://app.example.test/r/$TB$" \
-  && echo "$txt" | grep -q "^Cancel: https://app.example.test/r/$TB?do=cancel$" && ok "text: the three addresses" || bad "text buttons: $txt"
+grep -q "^Confirm: https://app.example.test/r/$TB?do=confirm$" <<< "$txt" && grep -q "^Reschedule: https://app.example.test/r/$TB$" <<< "$txt" \
+  && grep -q "^Cancel: https://app.example.test/r/$TB?do=cancel$" <<< "$txt" && ok "text: the three addresses" || bad "text buttons: $txt"
 html=$(prep $A $CA "$L1" true body_html)
-echo "$html" | grep -q "Your confirmation code is K7Q2MP." && ! echo "$html" | grep -q "Need a new time" && echo "$html" | grep -q '>Confirm</a>' \
+grep -q "Your confirmation code is K7Q2MP." <<< "$html" && ! grep -q "Need a new time" <<< "$html" && grep -q '>Confirm</a>' <<< "$html" \
   && ok "a template with the reschedule sentence: the buttons replace it in the HTML, the confirmation code stays" || bad "sentence handling: $html"
 echo "$(prep $A $CA "$L1" true body_text)" | grep -q "Need a new time" && ok "the plain text keeps the sentence (it is the text link)" || bad "text lost the sentence"
 [ "$(prep $B $CB "$LB" false body_html | grep -c 'do=confirm')" = 0 ] && ok "no buttons unless the email asks for them (follow ups, owner emails)" || bad "buttons without asking"
@@ -108,7 +108,7 @@ for i in 1 2; do out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG
 [ "$(q "select string_agg(status, ',' order by start_time) from appointments where id in ('$AP', '$AP2')")" = "confirmed,cancelled" ] && ok "rollback keeps what customers did" || bad "rollback changed appointments"
 out=$(apply "$MIG") && [ "$(md5of "$PREP")" = 80a0d034234f64a6384a6dd729d9681e ] && ok "applies again after the rollback" || bad "re-apply: $out"
 out=$("$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_business_email_send_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
-echo "$out" | grep -q IN_USE && ok "the send file's rollback refuses while the buttons are applied" || bad "send rollback did not refuse: $out"
+grep -q IN_USE <<< "$out" && ok "the send file's rollback refuses while the buttons are applied" || bad "send rollback did not refuse: $out"
 
 # on caller verification's version of zella_prepare_email (sql/zella_caller_verification.sql) too
 DB2=${DB}_cv; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1

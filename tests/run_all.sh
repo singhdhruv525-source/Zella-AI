@@ -30,7 +30,7 @@ TPL=${RUN}_tpl
 cannot_run() {
   local f=$HERE/$1/run.sh
   [ -f "$f" ] || { echo "there is no tests/$1/run.sh"; return; }
-  if grep -q plpgsql_check "$f" && [ "$("${P[@]}" -c "select count(*) from pg_available_extensions where name = 'plpgsql_check'")" = 0 ]; then
+  if grep -rq plpgsql_check "$HERE/$1" && [ "$("${P[@]}" -c "select count(*) from pg_available_extensions where name = 'plpgsql_check'")" = 0 ]; then
     echo "the server has no plpgsql_check extension"; return; fi
   if grep -qE '(^|[^a-z_])deno |\$\{DENO:-deno\}|"\$DENO"' "$f" && ! command -v "${DENO:-deno}" > /dev/null; then echo "deno isn't installed"; return; fi
   if grep -qE '(^|[^a-z_.])node ' "$f" && ! command -v node > /dev/null; then echo "node isn't installed"; return; fi

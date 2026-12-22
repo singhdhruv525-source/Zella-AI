@@ -106,8 +106,8 @@ due $A; due $B
 c=$(claim); ea=$(env_of "$c" $A); eb=$(env_of "$c" $B)
 [ "$(fld "$ea" operation)" = create ] && [ "$(fld "$ea" generation)" = 1 ] && [ -n "$(fld "$eb" claim_token)" ] && ok "claim: A and B each get a create envelope (generation 1)" || bad "claim $c"
 pl=$(fld "$ea" payload)
-echo "$pl" | grep -q "\"zella_business_id\": \"$A\"" && echo "$pl" | grep -q "\"zella_create_key\": \"$(q "select create_key from public.business_assistants where business_id = '$A'")\"" \
-  && ! echo "$pl" | grep -q "$B" && ! echo "$pl" | grep -qiE 'sk_live|eyJ[a-zA-Z0-9]{10,}|test-secret|Customer A|\+15555550101' && ok "A's payload: built in the database, A's metadata and create key, nothing of B's, no secret, no customer" || bad "payload"
+grep -q "\"zella_business_id\": \"$A\"" <<< "$pl" && grep -q "\"zella_create_key\": \"$(q "select create_key from public.business_assistants where business_id = '$A'")\"" <<< "$pl" \
+  && ! grep -q "$B" <<< "$pl" && ! grep -qiE 'sk_live|eyJ[a-zA-Z0-9]{10,}|test-secret|Customer A|\+15555550101' <<< "$pl" && ok "A's payload: built in the database, A's metadata and create key, nothing of B's, no secret, no customer" || bad "payload"
 # today the hash covers only what doesn't change with the date (sql/zella_dedicated_receptionist_calls.sql)
 SENT="public.zella_assistant_config('$A') -> 'assistant'"; zown_now && SENT="public.zella_assistant_parts('$A') -> 'stable'"
 [ "$(q "select desired_hash = md5(($SENT)::text) from public.business_assistants where business_id = '$A'")" = t ] && ok "desired hash = md5 of the assistant (the eval runner's hash)" || bad "hash"

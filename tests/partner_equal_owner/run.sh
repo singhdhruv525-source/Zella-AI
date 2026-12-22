@@ -198,7 +198,7 @@ q "insert into public.platform_settings (key, value) values ('email_live', 'true
    insert into public.platform_alert_rules (kind, destination, email_permission, severity) values ('peo_test_kind', 'bell_and_email', 'admins.manage', 'urgent') on conflict (kind) do update set email_permission = excluded.email_permission;
    insert into public.platform_alerts (kind, severity, title) values ('peo_test_kind', 'urgent', 'Fake alert')" > /dev/null
 to=$(q "select public.zella_claim_admin_alert_email(5) -> 'to'")
-echo "$to" | grep -q 'partner@peo.test' && echo "$to" | grep -q 'owner@peo.test' && ! echo "$to" | grep -q 'billing@peo.test' && ! echo "$to" | grep -q 'super@peo.test' \
+grep -q 'partner@peo.test' <<< "$to" && grep -q 'owner@peo.test' <<< "$to" && ! grep -q 'billing@peo.test' <<< "$to" && ! grep -q 'super@peo.test' <<< "$to" \
   && ok "an admins.manage alert email goes to both owners, not to a billing or super admin" || bad "alert email: $to"
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 

@@ -51,12 +51,12 @@ $P -d "$DB" -c "revoke grant option for execute on function public.zella_valid_e
 # one of the six policies missing: refused, nothing half applied
 $P -d "$DB" -c "alter policy legal_acceptances_read on public.legal_acceptances rename to zz_renamed" > /dev/null
 out=$($P -d "$DB" -f "$REPO/sql/zella_db_small_fixes.sql" 2>&1)
-if echo "$out" | grep -q "VERSION_MISMATCH" && [ -z "$($P -d "$DB" -c "select to_regclass('public.zella_db_small_fixes_record')")" ]; then
+if grep -q "VERSION_MISMATCH" <<< "$out" && [ -z "$($P -d "$DB" -c "select to_regclass('public.zella_db_small_fixes_record')")" ]; then
   echo "PASS a missing policy is refused (VERSION_MISMATCH), nothing applied"
 else echo "FAIL a missing policy was not refused: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 $P -d "$DB" -c "alter policy zz_renamed on public.legal_acceptances rename to legal_acceptances_read" > /dev/null
 $P -d "$DB" -c "create or replace function public.zella_module_on(p_business_id uuid, p_slug text) returns boolean language sql security definer set search_path = public as \$f\$ select true \$f\$" > /dev/null
 out=$($P -d "$DB" -f "$REPO/sql/zella_db_small_fixes.sql" 2>&1)
-if echo "$out" | grep -q VERSION_MISMATCH; then echo "PASS an unexpected zella_module_on body is refused (VERSION_MISMATCH)";
+if grep -q VERSION_MISMATCH <<< "$out"; then echo "PASS an unexpected zella_module_on body is refused (VERSION_MISMATCH)";
 else echo "FAIL an unexpected body was not refused: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

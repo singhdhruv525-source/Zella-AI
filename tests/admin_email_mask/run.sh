@@ -24,15 +24,15 @@ fi
 check() { $P -f "$HERE/test.sql" 2>&1 | grep -oE '(PASS|FAIL) .*' ; }
 if ! zown_now; then
 if [ -n "${BEFORE:-}" ]; then
-  out=$(check); echo "$out"; echo "$out" | grep -q FAIL && echo "before the file the check fails, as it should" && exit 0; echo "FAIL the check passes without the file"; exit 1
+  out=$(check); echo "$out"; grep -q FAIL <<< "$out" && echo "before the file the check fails, as it should" && exit 0; echo "FAIL the check passes without the file"; exit 1
 fi
-out=$(check); echo "$out" | grep -q "^FAIL" && ok "before the file the check fails" || bad "the check passes before the file"
+out=$(check); grep -q "^FAIL" <<< "$out" && ok "before the file the check fails" || bad "the check passes before the file"
 for i in 1 2; do out=$($P -f "$M" 2>&1) || bad "apply $i: $(echo "$out" | grep -m1 ERROR)"; done
 fi
 [ "$(md "$MS") $(md "$DS")" = "635312e6c2838ac061b2db52b80e503a f137128d2c4311eb4955df23c86edbf0" ] && ok "$(zown_now || echo "applies twice; ")both reads are this file's" || bad "after apply: $(md "$MS") $(md "$DS")"
 [ "$($P -c "select count(*) from public.zella_function_archive where migration = 'zella_admin_email_mask'")" = 2 ] && ok "both replaced reads are archived" || bad "archive"
 [ "$($P -c "select has_function_privilege('authenticated', '$DS', 'execute') and not has_function_privilege('anon', '$DS', 'execute')")" = t ] && ok "grants unchanged" || bad "grants"
-out=$(check); echo "$out"; echo "$out" | grep -q "^FAIL" && bad "the check after the file"
+out=$(check); echo "$out"; grep -q "^FAIL" <<< "$out" && bad "the check after the file"
 if ! zown_now; then
 for i in 1 2; do out=$($P -f "$RM" 2>&1) || bad "rollback $i: $(echo "$out" | grep -m1 ERROR)"; done
 [ "$(md "$MS") $(md "$DS")" = "7c56b4760c327f354b240c6b6057dc6d 6ec257ac84400ea3af7626c1f5d66ced" ] && ok "the rollback runs twice and restores both reads exactly" || bad "after rollback: $(md "$MS") $(md "$DS")"
@@ -41,7 +41,7 @@ out=$($P -f "$M" 2>&1) || bad "re-apply: $(echo "$out" | grep -m1 ERROR)"
 [ "$(md "$DS")" = f137128d2c4311eb4955df23c86edbf0 ] && ok "applies again after the rollback" || bad "re-apply result"
 $P -c "do \$x\$ begin execute replace(pg_get_functiondef('$DS'::regprocedure), 'INVALID_CHANNEL', 'INVALID_CHANNEL_'); end \$x\$" > /dev/null 2>&1 \
   || $P -c "do \$x\$ begin execute replace(pg_get_functiondef('$DS'::regprocedure), 'NOT_FOUND', 'NOT_FOUND_'); end \$x\$" > /dev/null
-out=$($P -f "$RM" 2>&1); echo "$out" | grep -q ROLLBACK_DRIFT && ok "the rollback refuses a changed read (ROLLBACK_DRIFT)" || bad "rollback drift: $(echo "$out" | grep -m1 ERROR)"
-out=$($P -f "$M" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && ok "the file refuses a changed read (VERSION_MISMATCH)" || bad "apply drift: $(echo "$out" | grep -m1 ERROR)"
+out=$($P -f "$RM" 2>&1); grep -q ROLLBACK_DRIFT <<< "$out" && ok "the rollback refuses a changed read (ROLLBACK_DRIFT)" || bad "rollback drift: $(echo "$out" | grep -m1 ERROR)"
+out=$($P -f "$M" 2>&1); grep -q VERSION_MISMATCH <<< "$out" && ok "the file refuses a changed read (VERSION_MISMATCH)" || bad "apply drift: $(echo "$out" | grep -m1 ERROR)"
 fi
 [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

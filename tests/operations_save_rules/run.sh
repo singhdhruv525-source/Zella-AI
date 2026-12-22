@@ -44,7 +44,7 @@ ops() { local about="${3:-A family salon.}" book="${4:-$BOOK}"
   srv "select public.zella_setup_save_operations('${U}1', '$A', jsonb_build_object('hours', \$j\$$1\$j\$::jsonb, 'about', \$a\$$about\$a\$,
     'setup', '{}'::jsonb, 'knowledge', jsonb_build_object('services', \$j\$$2\$j\$::jsonb), 'booking', $book), $CTX) ->> 'services'"; }
 book() { [ "$1" = null ] && echo "null::jsonb" || echo "'$1'::jsonb"; }
-saved() { local out; out=$(ops "$1" "$2" "${3:-A family salon.}" "$(book "${4:-$BOOK}")"); if echo "$out" | grep -q '^ERROR'; then echo "$out" | code; else echo saved; fi; }
+saved() { local out; out=$(ops "$1" "$2" "${3:-A family salon.}" "$(book "${4:-$BOOK}")"); if grep -q '^ERROR' <<< "$out"; then echo "$out" | code; else echo saved; fi; }
 detail() { ops "$1" "$2" "A family salon." "$(book "$BOOK")" | sed -n 's/^DETAIL: *//p' | head -1; }
 services() { q "select coalesce(jsonb_array_length(knowledge_base -> 'services'), 0) from public.ai_agent_configs where business_id = '$A'"; }
 hours() { q "select count(*) from public.business_hours where business_id = '$A'"; }

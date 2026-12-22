@@ -42,7 +42,7 @@ DAYS='["sunday","monday","tuesday","wednesday","thursday","friday","saturday"]'
 # given); answers the save's code (or "saved"), and with "detail" the refusal's detail line
 team() { local k=""; [ -n "${2:-}" ] && k=", 'known', '$2'::jsonb"
   srv "select public.zella_setup_save_team('${U}1', '$A', jsonb_build_object('team', '$1'::jsonb, 'colors', '[\"#3c6e8a\"]'::jsonb, 'days', '$DAYS'::jsonb$k), $CTX) ->> 'team'"; }
-saved() { local out; out=$(team "$1" "${2:-}"); if echo "$out" | grep -q '^ERROR'; then echo "$out" | code; else echo saved; fi; }
+saved() { local out; out=$(team "$1" "${2:-}"); if grep -q '^ERROR' <<< "$out"; then echo "$out" | code; else echo saved; fi; }
 detail() { team "$1" "${2:-}" | sed -n 's/^DETAIL: *//p' | head -1; }
 is_on() { q "select is_active from public.staff_members where id = '$1'"; }
 active() { q "select count(*) from public.staff_members where business_id = '$A' and is_active"; }
