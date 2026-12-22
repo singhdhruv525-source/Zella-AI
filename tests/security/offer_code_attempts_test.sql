@@ -108,6 +108,9 @@ set local role authenticated;
 -- 7. the window rolls: an hour later the business can try again
 reset role;
 update public.offer_events set created_at = created_at - interval '61 minutes' where business_id = '0c000000-0000-0000-0000-0000000000a1';
+-- its claim without a code (3 above) is its one discount of the year (REQ-BIL-27): made over a year ago here, so only the
+-- code limit is tested
+update public.offer_redemptions set created_at = created_at - interval '13 months' where business_id = '0c000000-0000-0000-0000-0000000000a1';
 set local role authenticated;
 select pg_temp.as_user('0c000000-0000-0000-0000-000000000001');
 select pg_temp.check((public.zella_offer_claim('0c000000-0000-0000-0000-0000000000a1', null, 'OCA-SPRING', 'oca-key-right-2') ->> 'ok')::boolean,
