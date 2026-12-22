@@ -12,11 +12,12 @@
 #   since are refused; the version guard accepts sql/zella_money_dates.sql's lifecycle trigger.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zretention30}
-export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zlive_retention30}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zretention30_$$}
+. "$REPO/tests/lib/own_state.sh" zella_retention_30_days   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+trap 'for d in "$DB" "${DB}_md"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
 MIG="$REPO/sql/zella_retention_30_days.sql"; RB="$REPO/sql/rollback/zella_retention_30_days_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
@@ -50,16 +51,22 @@ hold_before=$(q "select md5(string_agg(to_jsonb(h)::text, '|')) from public.lega
 
 # ---- before: the checks that must fail now
 B0=$(mk "Canceled before"); cancel "$B0"
+if ! zown_now; then
 d=$(days "$B0"); [ "$d" = 90 ] && ok "before: a canceled business is kept 90 days (what changes)" || bad "before: $d days"
 [ "$(period call_recordings)" = 90 ] && ok "before: recordings are kept 90 days (what changes)" || bad "before: recordings $(period call_recordings)"
+fi
 q "update public.businesses set cancelled_at = null where id = '$HB'" > /dev/null; cancel "$HB"
 hb_until=$(q "select retention_until from public.businesses where id = '$HB'")
 b0_until=$(q "select retention_until from public.businesses where id = '$B0'")
 
 # ---- apply twice
+if ! zown_now; then
 out=$(apply) && ok "the file applies" || { bad "apply: $(echo "$out" | grep -m1 ERROR)"; exit 1; }
+fi
 after1=$(state)
+if ! zown_now; then
 out=$(apply) && ok "the file applies again" || bad "second apply: $(echo "$out" | grep -m1 ERROR)"
+fi
 [ "$(state)" = "$after1" ] && ok "the second run changes nothing" || bad "the second run changed something"
 
 # ---- after
@@ -87,6 +94,7 @@ doc=$(q "select (d ->> 'version') || ',' || (d ->> 'draft') || ',' || (position(
 [ "$doc" = "0.2,true,true,true,true,true" ] && ok "the current privacy draft is 0.2: recordings 30 days, transcripts 90, canceled business 30" || bad "privacy: $doc"
 [ "$(q "select md5(body) from public.legal_documents where kind = 'privacy' and version = '0.1'")" = 92241f234e02ac6f01bd205cbcbe2062 ] && ok "the 0.1 draft is unchanged" || bad "0.1 changed"
 
+if ! zown_now; then
 # ---- rollback twice: exact
 for i in 1 2; do out=$(rollback) || bad "rollback run $i: $out"; done
 [ "$(state)" = "$before" ] && ok "the rollback runs twice and restores functions, setting (no row), periods and drafts exactly" || bad "rollback state differs"
@@ -157,9 +165,11 @@ s1=$(state); out=$(rollback) && bad "a period changed since was overwritten by t
 q "update public.data_retention_policies set days = 30 where data_class = 'call_recordings'" > /dev/null; rollback > /dev/null || bad "rollback"
 q "create or replace function public.zella_business_before_trigger() returns trigger language plpgsql set search_path = public as \$f\$ begin return new; end \$f\$" > /dev/null
 out=$(apply) && bad "a changed trigger was overwritten" || { echo "$out" | grep -q VERSION_MISMATCH && ok "a changed trigger function is refused (VERSION_MISMATCH)" || bad "changed fn: $out"; }
+fi
 
 # ---- sql/zella_money_dates.sql's lifecycle trigger (built, not applied) is accepted and changed too
 DB2=${DB}_md; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
+if ! zown_now; then
 "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB2" -c "create database $DB2 template $ZPG_TEMPLATE" > /dev/null || exit 1
 { echo "set check_function_bodies = off;"; sed -n '/^CREATE OR REPLACE FUNCTION public.zella_business_lifecycle_trigger()/,/^end \$function\$;/p' "$REPO/sql/zella_money_dates.sql"; } | "${P[@]}" -d "$DB2" -f - > /dev/null || bad "money_dates trigger"
 m0=$("${P[@]}" -d "$DB2" -c "select md5(pg_get_functiondef('public.zella_business_lifecycle_trigger()'::regprocedure))")
@@ -168,6 +178,7 @@ m1=$("${P[@]}" -d "$DB2" -c "select md5(prosrc) from pg_proc where oid = 'public
 [ "$m1" = 128d6cc30d2786b057fc54f3da860bbc ] && ok "and gives it the 30 day fallback" || bad "money_dates after: $m1"
 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB2" -q > /dev/null 2>&1 || bad "money_dates rollback"
 [ "$("${P[@]}" -d "$DB2" -c "select md5(pg_get_functiondef('public.zella_business_lifecycle_trigger()'::regprocedure))")" = "$m0" ] && ok "and its rollback restores zella_money_dates's version exactly" || bad "money_dates rollback state"
+fi
 "${P[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -11,11 +11,12 @@
 # The purge switch and the legal approval are turned on in this copy only, so the daily job runs at all.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zvapirec30}
-export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zlive_retention30}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zvapirec30_$$}
+. "$REPO/tests/lib/own_state.sh" zella_vapi_recording_30_days   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
 MIG="$REPO/sql/zella_vapi_recording_30_days.sql"; RB="$REPO/sql/rollback/zella_vapi_recording_30_days_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
@@ -35,7 +36,6 @@ defs() { q "select md5(string_agg(x, '|' order by x)) from (
 
 # the pending files before it in the deploy order (zella_retention_30_days, zella_call_answered_readers, ...), as the
 # deploy meets them (tests/lib/pending_until.sh)
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_vapi_recording_30_days || { echo "FAIL the pending files before this one"; exit 1; }
 # fixture: the launch gate (sql/zella_industry_launch_gate.sql) lets a business be made only in a launched industry
 q "update public.industries set launch_state = 'launched' where launch_state is distinct from 'launched'" > /dev/null || exit 1
 "${P[@]}" -d "$DB" -c "select set_config('zella.retention_switch', 'on', false);
@@ -46,7 +46,9 @@ base_defs=$(defs)
 
 OWN_A=f5000000-0000-0000-0000-00000000000a; OWN_C=f5000000-0000-0000-0000-00000000000c
 SEC=f5000000-0000-0000-0000-0000000000ad
-q "insert into auth.users (id, email, email_confirmed_at) values ('$OWN_A', 'owner-a@example.com', now()), ('$OWN_C', 'owner-c@example.com', now()); insert into auth.users (id, email, invited_at) values ('$SEC', 'security@example.com', now());
+q "insert into auth.users (id, email, email_confirmed_at) values ('$OWN_A', 'owner-a@example.com', now()), ('$OWN_C', 'owner-c@example.com', now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id); insert into auth.users (id, email, invited_at) values ('$SEC', 'security@example.com', now());
    insert into public.platform_admins (user_id, role) values ('$SEC', 'zella_owner')" > /dev/null || exit 1
 biz() { # an industry with a calls module, switched on for the business
   local b; b=$(q "insert into public.businesses (name, industry_id) select '$1', im.industry_id from public.industry_modules im where im.slug = 'calls' and im.is_active order by im.industry_id limit 1 returning id" | head -1)
@@ -57,7 +59,8 @@ fixtures() { # fresh calls for every round: name, business, age in days
      delete from public.calls where external_call_id like 'test-%'" > /dev/null
   q "insert into public.legal_holds (business_id, reason, placed_by) values ('$B', 'Counsel asked', '$OWN_A')" > /dev/null || bad "hold"
   for c in "a31:$A:31" "a29:$A:29" "b31:$B:31" "c31:$C:31" "c29:$C:29" "n31:$N:31" "x31:$X:31" "x91:$X:91" "d91:$D:91"; do IFS=: read -r n b d <<< "$c"
-    q "insert into public.calls (business_id, direction, status, external_call_id, recording_url, transcript, summary, created_at, ended_at)
+    # calls kept with words and recording, whatever the plan (that rule, zella_recording_per_plan.sql, has its own suite)
+    q "set session_replication_role = replica; insert into public.calls (business_id, direction, status, external_call_id, recording_url, transcript, summary, created_at, ended_at)
        values ('$b', 'inbound', 'completed', 'test-$n', 'https://recordings.example.com/$n.wav', 'Caller asked about a haircut.', 'Asked about a haircut.',
                now() - interval '$d days', now() - interval '$d days' + interval '5 minutes')" > /dev/null || bad "call $n"
   done
@@ -116,6 +119,7 @@ checks() { # round name; returns the number of failed checks of this round, thro
 }
 
 # ---- before the file: the old timing (these must fail)
+if ! zown_now; then
 checks before; before_fails=$round_fails
 [ "$before_fails" -gt 0 ] && ok "before the file the checks fail ($before_fails failed): Vapi waits for both periods and the CRM still offers old recordings" || bad "the checks pass before the file"
 
@@ -123,9 +127,11 @@ checks before; before_fails=$round_fails
 out=$(apply "$MIG") && ok "the file applies" || { bad "apply: $(echo "$out" | grep -m1 ERROR)"; exit 1; }
 d1=$(defs); out=$(apply "$MIG") && ok "the file applies again" || bad "second apply: $(echo "$out" | grep -m1 ERROR)"
 [ "$(defs)" = "$d1" ] && ok "the second run changes nothing" || bad "the second run changed a definition"
+fi
 checks after; [ "$round_fails" = 0 ] || fails=$((fails + round_fails))
 
 # ---- rollback twice: the old timing exactly
+if ! zown_now; then
 for i in 1 2; do out=$(rollback) || bad "rollback run $i: $out"; done
 [ "$(defs)" = "$base_defs" ] && ok "the rollback runs twice and restores the daily job, zella_get_call_recording and calls_view exactly (and its grants)" || bad "rollback definitions differ"
 checks "after rollback"; [ "$round_fails" = "$before_fails" ] && ok "after the rollback the old timing is back (the same $round_fails checks fail as before the file)" || bad "after rollback $round_fails failed, before the file $before_fails"
@@ -133,5 +139,6 @@ checks "after rollback"; [ "$round_fails" = "$before_fails" ] && ok "after the r
 # ---- a changed definition is refused, not overwritten
 q "create or replace function public.zella_get_call_recording(p_call_id uuid) returns jsonb language sql security definer set search_path = public as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
 out=$(apply "$MIG") && bad "a changed zella_get_call_recording was overwritten" || { echo "$out" | grep -q VERSION_MISMATCH && ok "a changed function is refused (VERSION_MISMATCH)" || bad "changed: $out"; }
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
