@@ -8,7 +8,7 @@ const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const read = status >= 200 && status < 300;
 
 if (read && b.state === 'send' && typeof b.key === 'string' && b.key && b.request && typeof b.request === 'object') {
-  return { json: { ...ids, message_id: prev.message_id, finish: null, key: b.key, resend: b.request } };
+  return { json: { ...ids, message_id: prev.message_id, finish: null, again: b.again === true, key: b.key, resend: b.request } };
 }
 if (read && b.state === 'not_queued') {   // answered or resolved meanwhile
   return { json: { ...ids, finish: { rpc: '__SKIP_RPC__', body: { __SKIP_ID__: prev.reminder_id || prev.task_id, p_reason: 'duplicate_suppressed' } } } };

@@ -24,7 +24,7 @@ begin
     if v_open then raise exception 'EMAIL_UNSURE: an alert digest is between tries; wait for its answer first'; end if;
   end if;
   for e in select * from (values
-      ('public.zella_email_send_begin(uuid,jsonb)', '82b226916d24c4767eaadb97fe9d0a1d'),
+      ('public.zella_email_send_begin(uuid,jsonb)', '60c30bb82056f4c00f78f29f98e11dd2'),
       ('public.zella_email_unsure(text,uuid,uuid,boolean,text,integer,uuid,text)', '6d346a7c8646fa32860fd22430ed30f3'),
       ('public.zella_admin_alert_email_begin(uuid[],jsonb,uuid)', '8874295ba513534149298729aad75211'),
       ('public.zella_admin_alert_email_resume()', 'c43e02aa95c6702903dda1b7af0ad874'),

@@ -2322,8 +2322,12 @@ flowchart LR
   Z -->|approve| LIVE["Outside actions allowed:<br/>number, receptionist, messages"]
 ```
 
-- **Bot check:** Turnstile on the email code request (Supabase Auth's captcha) and in the sign-up edge function before
-  the email check; it runs invisibly.
+- **Bot check:** Turnstile on the email code request (Supabase Auth's captcha, not to be turned on yet: §10.21.10 step 2) and in the sign-up edge function before
+  the email check; it runs invisibly. The edge function accepts a token only when Cloudflare says it was solved, on one
+  of our own addresses (`TURNSTILE_HOSTNAMES`), for this action (`signup_email`). With no address set it answers "not
+  available" and spends no token, and the screen goes on to the email code (audit C1). A token works once, so the email
+  check and Supabase Auth's code request each take their own from the same widget. Auth checks its own token and doesn't
+  look at the action; the widget's allowed hostnames in Cloudflare are what limit it to our address.
 - **Rate limits:** Supabase Auth's limits on code requests per email and per IP, plus our own per user (30 sign-up
   actions a minute, 600 a day, 5 starts a day), per IP when the request carries one (300 a minute), and on the email
   check (10 a minute and 50 a day per IP, 20 a day per email). A size limit on every payload.
@@ -2437,7 +2441,18 @@ flowchart LR
 #### 10.21.10 What the owner must set up (outside the code)
 
 1. Turn on Google and Apple sign-in in Supabase Auth (Google Cloud and Apple Developer accounts, redirect URLs).
-2. Create a Cloudflare Turnstile site and put its keys in Supabase Auth's captcha settings.
+2. The bot check, once hosting gives the web app its address (it has none yet, so all of this waits; `app.example.com`
+   stands for it):
+   1. Cloudflare, Turnstile: create one widget; its allowed hostnames are exactly the web app's address, no `localhost`.
+   2. Supabase, Edge Functions, Secrets: `TURNSTILE_SECRET_KEY` (the widget's secret key) and `TURNSTILE_HOSTNAMES` (the
+      same address, hostname only: `app.example.com`; several are separated by commas, no `https://`, no `*`).
+   3. The web app's build setting `VITE_TURNSTILE_SITE_KEY` (the widget's site key, not a secret), then build and publish.
+   4. Deploy `signup-check` and try a sign-up on the real address before `self_signup_live` goes on.
+   5. **Not yet:** Supabase Auth's own captcha (Authentication, Bot and Abuse Protection; provider Turnstile, the same
+      secret key). It covers the whole project: sign in, password reset and emailed links as well as sign-up, and today
+      only the sign-up screens send a token. Turned on now, it would refuse the admin and business sign in, password
+      resets, and the invitation links that `staff-invite` and `owner-provision-business` send from the server. Those
+      must be changed first. Until then the sign-up code request is held only by Auth's own rate limits.
 3. Supabase Auth email: use Resend as SMTP and set the code email template in Zella Voice's words.
 4. Approve the Terms, Privacy Policy and call-handling consent texts with counsel.
 5. Turn on Stripe Radar rules.
@@ -2490,7 +2505,7 @@ flowchart LR
 2. **Sign-up screens 1 to 7 (built 21 Dec 2026, not deployed):** `web/src/signup/` (welcome, account, how Ava handles
    your calls, business, Teach Ava, voice, plan, review) on the kit, behind `self_signup_live`, against those functions;
    the route `/signup` (`publicRoute.js`); the edge function `signup-check` (is sign-up open; the existing-email check
-   after Cloudflare Turnstile, the bot check, with the secret `TURNSTILE_SECRET_KEY`; and the voices, the calls consent
+   after Cloudflare Turnstile, the bot check, with the secret `TURNSTILE_SECRET_KEY` and our own addresses in `TURNSTILE_HOSTNAMES`; and the voices, the calls consent
    text, the industries and the current price list for a signed in person); `voice-sample` lets someone with an open
    sign-up hear samples, and the voice cards offer a preview line menu (Answering calls, Customer service, Booking,
    Sales, Emergency, After hours, "Write your own", 5 custom previews a day). Not in this part: reading the website (only
@@ -3912,9 +3927,13 @@ flowchart TD
   Follow-up texts are held like reminder texts (`zella_hold_followup_task`, envelope checked): the task is `unknown`, no
   sweep, claim or new task of its kind touches it, and one urgent alert names it; an admin records what the provider shows
   (`zella_followup_reconcile`: sent, or not sent and it goes once more at the next allowed time). A staff text is marked
-  unknown with one alert (`zella_hold_staff_text`, `zella_staff_text_reconcile`) and never sent again. No admin screen
-  offers the two answers yet; the messaging overview's answer counts them (`followups_unknown`, `staff_texts_unknown`),
-  which no screen shows yet either. A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
+  unknown with one alert (`zella_hold_staff_text`, `zella_staff_text_reconcile`) and never sent again. **Open, not built:**
+  the admin screen for these held items. It must list them (reminders, follow ups by text, email or call, staff texts), say what to look for at the
+  provider, and offer "It was sent" and "It wasn't sent" with a note, through the three `_reconcile` functions
+  (`comms.manage`, two step sign in). Until then the alert is all an admin sees, and only those functions resolve one; the
+  messaging overview's answer already counts them (`reminders_unknown`, `followups_unknown`, `staff_texts_unknown`), which
+  no screen shows. It needs an approved mock-up (D-227) before texting, email or calls go live. (Held callbacks and social replies have
+  their screens: Callbacks, Needs review, and Sending failed.) A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
 - **A provider's new sign in is kept** (audit MS1, 22 Dec 2026; `sql/zella_oauth_token_rotation.sql`, built, not applied).
   Microsoft gives a new refresh token on every use and each lives 90 days, so keeping the first one ended every Outlook
   mailbox and calendar after about 90 days. After every token box in the Email Sender, Follow-up Emails and Calendar Sync
@@ -3931,8 +3950,10 @@ flowchart TD
   email through Resend carries an `Idempotency-Key` of ours, which Resend keeps 24 hours. The first try freezes the email
   and a random key in the database (`zella_email_send_begin`); no answer, a 5xx, a 408 or a 409 "still running" means the
   same email under the same key again (`zella_email_unsure`: due in 15 minutes, 5 for the 409, no try used up), so the
-  customer gets one. After 20 hours, or on a 409 "different email", it is held as unknown with one alert, like a text.
-  A clear refusal (any other 4xx) is failed as before, and its next try is a fresh email with a new key. The digest of
+  customer gets one; so does a 429 (30 minutes). After 20 hours, or at once on a 409 "different email", it is held as
+  unknown with one alert, like a text, and never sent under a new key by itself. Only a refusal of the very first try
+  (any other 4xx) is failed as before, and its next try is a fresh email with a new key: a refused repeat proves nothing
+  about the first try nobody answered for, so it is the same email again too. The digest of
   alerts to the Zella Voice admins works the same way (`admin_alert_email_sends`). Emails to businesses
   (`platform-emails`) already had the key, five tries within about an hour, then held with an alert and a screen.
 - **A call or a social reply with no clear answer** (audit N1, 22 Dec 2026; `sql/zella_send_unknown.sql`, built, not
@@ -5849,7 +5870,7 @@ flowchart LR
 | Definer functions | pinned search path; role check first; an automated test fails on any definer function without a role check that is not on the public allow-list |
 | Service contexts | a null user is trusted only for the server role; anonymous API requests never pass a role check |
 | Service credentials | edge secrets and the worker credential store only; worker accounts protected by MFA, with a minimal number of people; consider scoped database roles for workers |
-| Webhooks | signatures over raw bytes, timestamp windows, replay tables |
+| Webhooks | signatures over raw bytes, timestamp windows, replay tables; **a missing secret refuses the event, always, never opens the door** (checked for every inbound webhook, 22 Dec 2026: `docs/memory.d/2026-12-22-webhook-captcha-fixes.md`); a missing Resend signing secret also raises one platform alert (`webhook_secret_missing`; `sql/zella_webhook_secret_missing.sql`, built, not applied) |
 | Caller identity | REQ-ID-01 |
 | Contact policy | REQ-MSG-01 before every contact |
 | Link tokens | 256-bit random, hashed at rest, single purpose, expiry, revoked when the underlying item changes, never logged |
