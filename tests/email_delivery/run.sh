@@ -6,20 +6,21 @@
 # the rollback (run twice) restores both changed functions exactly. Test data only.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zemaildelivery
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zemaildelivery_$$}
+. "$REPO/tests/lib/own_state.sh" zella_email_delivery   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template zdocs" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
-for f in zella_fk_indexes zella_model_defaults zella_unsubscribe_limit zella_tenant_business_id zella_billing_allowances zella_platform_emails; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "prerequisite $f"; exit 1; }
-done
 before_owner=$(q "select md5(pg_get_functiondef('public.zella_claim_owner_emails(integer)'::regprocedure))")
 before_dispatch=$(q "select md5(pg_get_functiondef('public.zella_dispatch_n8n()'::regprocedure))")
 before_claim=$(q "select md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure))")
 # a setting that already exists before the migration must survive its rollback
+if ! zown_now; then
 q "insert into platform_settings (key, value) values ('platform_emails_url', '\"\"'::jsonb)" > /dev/null
+fi
 
 # production's pg_cron refuses a direct edit of cron.job: the file must switch its job off through cron.alter_job.
 # This copy has no alter_job, so a stand in records each call and does what the real one does.
@@ -28,6 +29,7 @@ q "create or replace function cron.alter_job(job_id bigint, schedule text defaul
 
 # Exercise the migration itself against supported and unsupported Vault signatures.
 q "drop function vault.create_secret(text,text,text)" > /dev/null
+if ! zown_now; then
 vault_types=''
 set_vault_signature() {
   [ -z "$vault_types" ] || q "drop function vault.create_secret($vault_types)" > /dev/null || exit 1
@@ -65,13 +67,14 @@ q "drop function vault.create_secret($vault_types)" > /dev/null
 q "create function vault.create_secret(new_secret text, new_name text default null, new_description text default '', new_key_id uuid default null) returns uuid language sql as \$f\$ insert into vault.secrets (name, secret, description) values (new_name, new_secret, new_description) returning id \$f\$" > /dev/null
 
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_email_delivery.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
+fi
 ok "applies twice"
 [ "$(q "select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon','authenticated']) r, unnest(array['public.zella_claim_notification_emails(integer)','public.zella_platform_emails_check(text)','public.zella_dispatch_platform_emails()']) f")" = f ] \
   && ok "server only" || bad "callable from the browser"
 [ "$(q "select count(*) from vault.secrets where name = 'zella_platform_emails_secret'")" = 1 ] && [ "$(q "select count(*) from cron.job where jobname = 'zella_platform_emails' and not active")" = 1 ] \
   && ok "one secret in Vault and one job, switched off, even after two runs" || bad "secret or job missing, doubled or switched on"
-[ "$(q "select count(*) from public._alter_job_calls c join cron.job j on j.jobid = c.job_id where j.jobname = 'zella_platform_emails' and c.active = false")" -ge 1 ] \
-  && ok "the job is switched off through cron.alter_job (production does not allow editing cron.job)" || bad "the job was not switched off through cron.alter_job"
+zown_now || { [ "$(q "select count(*) from public._alter_job_calls c join cron.job j on j.jobid = c.job_id where j.jobname = 'zella_platform_emails' and c.active = false")" -ge 1 ] \
+  && ok "the job is switched off through cron.alter_job (production does not allow editing cron.job)" || bad "the job was not switched off through cron.alter_job"; }   # what the file does while it runs
 [ "$(q "select count(*) filter (where tgenabled = 'D') || '/' || count(*) from pg_trigger where tgname = 'zella_kick_platform_emails'")" = 2/2 ] \
   && [ "$(q "select has_function_privilege('authenticated', 'public.zella_kick_platform_emails()', 'execute')")" = f ] \
   && ok "event triggers on both tables, one each after two runs, created switched off" || bad "event triggers missing, doubled or switched on"
@@ -158,6 +161,7 @@ q "alter table platform_emails disable trigger zella_kick_platform_emails" > /de
 q "update platform_settings set value = '\"\"'::jsonb where key = 'platform_emails_url'" > /dev/null
 q "delete from platform_emails where dedupe_key like 'email:N1:kick:%'" > /dev/null; q "delete from net.http_requests" > /dev/null
 
+if ! zown_now; then
 # the rollback waits while notification emails are still in the outbox
 q "insert into platform_emails (business_id, code, dedupe_key, to_email, subject, html, text_body, mandatory) values ('b0000000-0000-4000-8000-0000000000d1', 'N1', 'email:N1:pending:1', 'o@example.com', 's', 'h', 't', false)" > /dev/null
 if out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_email_delivery_rollback.sql" 2>&1); then bad "rollback ran with emails waiting"
@@ -179,6 +183,7 @@ q "create or replace function public.zella_claim_owner_emails(p_limit integer de
 if out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_email_delivery.sql" 2>&1); then bad "replaced an unknown version"
 elif echo "$out" | grep -q VERSION_MISMATCH; then ok "an unknown version of the old function is never replaced"
 else bad "failed for another reason: $(echo "$out" | grep -m1 ERROR)"; fi
+fi
 
 [ -n "${KEEP_DB:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
 [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
