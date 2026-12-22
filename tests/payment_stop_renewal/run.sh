@@ -648,5 +648,4 @@ FPD=$(fp)
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$FPD" ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rollback"
 # the database and template go in the name claim's cleanup, by OID
 finish; ZCLAIM_STATUS=$?
-zown_again || ZCLAIM_STATUS=1
 exit "$ZCLAIM_STATUS"

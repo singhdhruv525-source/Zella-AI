@@ -21,7 +21,9 @@ F="$REPO/sql/zella_autopay_consent.sql"; RB="$REPO/sql/rollback/zella_autopay_co
 if [ "${BEFORE:-0}" = 1 ]; then F=$(mktemp); printf 'begin;\ncommit;\n' > "$F"; fi
 code() { sed -nE 's/^(psql:[^:]*:[0-9]+: )?ERROR: +([A-Z_]+).*/\2/p' | head -1; }
 as() { q "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" | tail -n +2; }
-aserr() { "${P[@]}" -c "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" 2>&1 | grep -q 'permission denied' && echo DENIED || "${P[@]}" -c "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" 2>&1 | code; }
+aserr() { local o   # read whole, then searched: a pipe into grep -q can end psql early and lose the answer (pipefail)
+  o=$("${P[@]}" -c "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" 2>&1)
+  if grep -q 'permission denied' <<< "$o"; then echo DENIED; else code <<< "$o"; fi; }
 OFF_WORDS="I agree to turn automatic payment off. I will renew my plan myself before each renewal date, and if I don't, my service stops until I pay."
 ON_WORDS="I agree to the Terms and Privacy Policy and authorize Zella Voice to charge my saved card for my plan on each renewal date, until I turn automatic payment off or cancel."
 sha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
@@ -80,6 +82,4 @@ if zown_now; then finish; exit; fi   # production now: only what the file does i
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "second rollback"
 q "create or replace function public.zella_owner_autopay_set(p_business_id uuid, p_on boolean, p_idempotency_key text) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 [ "$("${P[@]}" -f "$REPO/sql/zella_autopay_consent.sql" 2>&1 | code)" = VERSION_MISMATCH ] && ok "a drifted switch: refused, nothing applied" || bad "drift"
-rc=0; finish || rc=1
-zown_again || rc=1
-exit $rc
+finish

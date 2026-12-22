@@ -11,6 +11,8 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 fresh_db() {   # fresh_db <name> <file without .sql>: sets DB and builds it as production was just before that file
   DB="zsec_fix_$1_$$"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
   grep -qxF -- "$2" <<< "$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST")" || { echo "FAIL sql/$2.sql is not in sql/MANIFEST: there is no state before it"; exit 1; }
+  SF_MADE="${SF_MADE:-} $DB"
+  trap '[ -n "${KEEP:-}" ] || for d in $SF_MADE; do "${P[@]}" -d postgres -c "drop database if exists $d with (force)" > /dev/null 2>&1; done' EXIT
   "$REPO/tests/lib/build_live.sh" "$DB" --until "$2" > /dev/null || { echo "FAIL build before $2"; exit 1; }
 }
 # the email addresses of test people, verified as the sign-in provider records it: an admin's must be
@@ -24,4 +26,4 @@ as_user() {
   q "do \$\$ begin perform set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', '$2')::text, true);
     set local role authenticated; begin $3 exception when others then raise notice 'R=ERR:%', sqlerrm; end; reset role; end \$\$" 2>&1 | sed -n 's/.*R=//p' | head -1
 }
-finish() { [ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null; echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }; }
+finish() { echo "NOTE production now: not run (this suite checks the state just before its file only)"; [ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null; echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }; }

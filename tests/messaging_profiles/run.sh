@@ -163,5 +163,4 @@ v=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && [ "
 fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
-zown_now || zown_again || fails=$((fails + 1))
 ZCLAIM_STATUS=$((fails > 0)); exit $((fails > 0))

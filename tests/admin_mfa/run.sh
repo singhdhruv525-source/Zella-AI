@@ -70,7 +70,5 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_admin_mfa.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "an unknown version stops the file (VERSION_MISMATCH)" || bad "drift not caught: $out"
 fi
 
-echo; rc=0
-[ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; rc=1; }
-zown_now || zown_again || rc=1
-exit $rc
+echo
+[ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

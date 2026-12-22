@@ -5,7 +5,8 @@
 # number and links); a void never undoes a paid invoice; a deleted event acts only on our draft; an invoice that isn't
 # ours is quarantined; admins with billing.view read every invoice, a business's owner only theirs, others nothing.
 HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
-zf_build zlf_t_invoices zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout zella_stripe_renewals zella_stripe_packs zella_stripe_refunds zella_stripe_cancel
+D=zlf_t_invoices_$$; trap '"${P[@]}" -d postgres -c "drop database if exists $D with (force)" -c "drop database if exists ${D}_drift with (force)" > /dev/null 2>&1' EXIT   # this run's own
+zf_build "$D" zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout zella_stripe_renewals zella_stripe_packs zella_stripe_refunds zella_stripe_cancel
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 b=$(zf_business "Invoice One"); u=$(owner_of "$b"); plan=$(zf_plan "$b" 29900 0); zf_active "$b" "$plan" 29900 I1
 b2=$(zf_business "Invoice Two"); u2=$(owner_of "$b2")

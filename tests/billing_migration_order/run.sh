@@ -23,9 +23,10 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$REPO/tests/stripe_pipeline/lib.sh"            # q, as_user, zf_* helpers, the isolated guard
 . "$REPO/tests/billing_migration_order/flows.sh"
-# the template holds a past state, so by default it is this run's own, dropped at the end: under the shared name (zlive) it
-# replaced the template other suites copy, and another suite's rebuild could replace this one before it was copied
-BASE=${ZT_DB:-zbmo_$$}; TPL=${ZPG_TEMPLATE:-zbmo_tpl_$$}
+# the template holds a past state, so it is always this run's own, dropped at the end. ZPG_TEMPLATE names a template of
+# production now that other suites share: this suite has no use for it and never builds, changes or drops it (under a
+# shared name it once replaced the one other suites copy). It only keeps clear of that name
+BASE=${ZT_DB:-zbmo_$$}; SHARED=${ZPG_TEMPLATE:-}; TPL=zbmo_tpl_$$
 NAMES=("$BASE" "${BASE}_w" "${BASE}_r" "${BASE}_d" "${BASE}_d2" "${BASE}_op" "${BASE}_x" "${BASE}_u")
 CREATED=(); declare -A OIDS=()
 passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }
@@ -35,7 +36,7 @@ passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }
 RLOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$RLOCKS" || exit 1
 for d in "${NAMES[@]}"; do
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1
-  [ "$d" != "$TPL" ] || { echo "REFUSED: $d is the template database ($TPL); choose another ZT_DB" >&2; exit 1; }
+  [ "$d" != "$TPL" ] && [ "$d" != "$SHARED" ] || { echo "REFUSED: $d is the template database (${SHARED:-$TPL}); choose another ZT_DB" >&2; exit 1; }
   exec {rfd}> "$RLOCKS/$d.lock" && flock -n "$rfd" || { echo "REFUSED: database name $d is reserved by another run" >&2; exit 1; }
   [ -z "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$d'")" ] || { echo "REFUSED: database $d already exists; this run only uses databases it creates" >&2; exit 1; }
 done
@@ -49,7 +50,7 @@ dropdb_() { owned "$1" || return 0; local o; o=$(dboid "$1")
     "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1
   fi
   local c k=(); for c in "${CREATED[@]}"; do [ "$c" = "$1" ] || k+=("$c"); done; CREATED=("${k[@]}"); unset 'OIDS[$1]'; }
-finish() { local d; for d in "${CREATED[@]}"; do dropdb_ "$d"; done; [ -n "${ZPG_TEMPLATE:-}" ] || "${P[@]}" -d postgres -c "drop database if exists \"$TPL\"" > /dev/null 2>&1; }
+finish() { local d; for d in "${CREATED[@]}"; do dropdb_ "$d"; done; "${P[@]}" -d postgres -c "drop database if exists \"$TPL\"" > /dev/null 2>&1; }
 trap finish EXIT
 clone() { [ -z "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$1'")" ] || owned "$1" || { echo "REFUSED: $1 exists and is not this run's" >&2; exit 1; }
   dropdb_ "$1"; "${P[@]}" -d postgres -c "create database \"$1\" template \"$2\"" > /dev/null || { echo "FAIL copy $2 to $1"; exit 1; }; made "$1"; }

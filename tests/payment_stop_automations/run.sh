@@ -208,5 +208,4 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_message_only(u
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(ARC)" = 3 ] && [ "$(ctl)" = "$CTL1" ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
 finish; ZCLAIM_STATUS=$?
-zown_again || ZCLAIM_STATUS=1
 exit "$ZCLAIM_STATUS"

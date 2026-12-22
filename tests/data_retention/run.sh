@@ -10,13 +10,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlg_data_retention_$$}
+ZOWN_ONLY_BEFORE="later files changed the periods, the purge and the dry run on purpose, each with its own suite (retention_purge, retention_30_days, security_fixes/privacy_retention)"
+. "$REPO/tests/lib/own_state.sh" zella_data_retention   # applied (sql/MANIFEST): the state just before it
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-# applied (sql/MANIFEST): the state just before it. Later files changed the periods, the purge and the dry run on
-# purpose (zella_privacy_retention, zella_retention_30_days, zella_retention_purge), each with its own suite, so there is
-# no second run on production now here
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_data_retention > /dev/null || { echo "FAIL build"; exit 1; }
 trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" --until "$zown_until" > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "set client_min_messages = warning" -c "$1"; }
 OWNER=e4000000-0000-0000-0000-000000000001; SEC=e4000000-0000-0000-0000-000000000002; RO=e4000000-0000-0000-0000-000000000003

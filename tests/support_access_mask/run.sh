@@ -73,6 +73,4 @@ if [ -z "${BEFORE:-}" ]; then
   [ "$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1 | grep -o ROLLBACK_DRIFT | head -1)" = ROLLBACK_DRIFT ] && ok "the rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "drift rollback"
 fi
 [ $fails = 0 ] && echo "all checks passed" || echo "$fails failed"
-rc=$((fails > 0))
-[ -n "${BEFORE:-}" ] || zown_again || rc=1
-ZCLAIM_STATUS=$rc; exit $rc
+exit $((fails > 0))
