@@ -7,6 +7,21 @@ export type LimitRow = { plan_code: string; limit_key: string; value: number | n
 export type AddonRow = { addon_code: string; kind: string; name: string; sort_order: number; price_cents: number; billing: string };
 export type AddonPlanRow = { addon_code: string; plan_code: string; availability: string; price_cents: number | null };
 
+// The bot check (Cloudflare Turnstile). A solved check proves only that somebody solved one for this widget, so the
+// answer must also name one of our own addresses and what the token was made for (audit C1). The widget sends the same
+// word: web/src/signup/SignupAccount.jsx.
+export const CAPTCHA_ACTION = "signup_email";
+
+// TURNSTILE_HOSTNAMES: the web app's exact hostnames, separated by commas. Anything else (a wildcard, a full address,
+// localhost) is left out, so a mistake closes the check, never opens it.
+export const allowedHostnames = (value: string | undefined): string[] =>
+  (value ?? "").toLowerCase().split(",").map((h) => h.trim()).filter((h) => /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(h));
+
+export function captchaPassed(verdict: unknown, hostnames: string[]): boolean {
+  const v = verdict as { success?: unknown; hostname?: unknown; action?: unknown } | null;
+  return !!v && v.success === true && typeof v.hostname === "string" && hostnames.includes(v.hostname.toLowerCase()) && v.action === CAPTCHA_ACTION;
+}
+
 // the limits the plan cards show (the rest stay on the price list page)
 export const SHOWN_LIMITS = ["minutes", "texts", "emails", "users", "phone_numbers_included", "locations_included",
   "concurrent_calls", "ai_voices", "crm_contacts", "recording_retention_days"] as const;
