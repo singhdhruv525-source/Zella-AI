@@ -14,7 +14,7 @@ PROD=e2ae7cfcd60ebf32a7d6bd2247e39ab3; MINE_PROD=7cb1c1ad81a872b2118d66db2eeba95
 LANG_BASE=89e090f31515920ac198874946e15780; MINE_LANG=36ba71051bc6382c08e782d0a9754e20
 SDK=$(ls -d /root/.cache/deno/npm/registry.npmjs.org/@vapi-ai/server-sdk/3.0.0/dist/cjs/api/types 2>/dev/null | head -1)
 DENO=${DENO:-$(command -v deno || true)}
-WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+WORK=$(mktemp -d); trap 'drop_dbs; rm -rf "$WORK"' EXIT
 # the admin languages migration (another pull request): from this tree once merged, else from its branch
 LANGS="$REPO/sql/zella_admin_languages.sql"
 if [ ! -f "$LANGS" ]; then
@@ -50,6 +50,7 @@ snapshot() { local b s=""; for b in $ALL; do s="$s$(rest "$b");"; done; echo "$s
 
 # ---------------------------------------------------------------- production's version first
 fresh_db prod_first; setup_businesses
+if ! zown_now; then
 [ "$(md5f)" = "$PROD" ] && ok "the copy has production's zella_assistant_config ($PROD)" || bad "base md5 $(md5f)"
 BEFORE=$(fp); CFG_BEFORE=$(snapshot)
 [ "$(q "select count(*) from public.businesses b where b.id in ('$BE','$BS','$BB','$BN') and public.zella_assistant_config(b.id) -> 'assistant' ? 'hooks'")" = 0 ] && ok "before: no silence hooks (Vapi's default applies)" || bad "hooks before"
@@ -66,9 +67,10 @@ q "do \$\$ begin execute (select d from public.zsil_keep); end \$\$; drop table 
 out=$(apply "$MIG") && [ "$(md5f)" = "$MINE_PROD" ] && ok "applies on production's version ($MINE_PROD)" || { bad "applies: $out $(md5f)"; finish; }
 AFTER=$(fp)
 out=$(apply "$MIG") && [ "$(fp)" = "$AFTER" ] && ok "applies again, changing nothing" || bad "second apply: $out"
+[ "$(snapshot)" = "$CFG_BEFORE" ] && ok "nothing else in the config changed (English, Spanish, two languages, no name)" || bad "config changed beyond hooks"
+fi
 [ "$(q "select count(*) from public.zella_migration_settings where migration = 'zella_silence_timeout' and key = 'voice_silence_timeout_seconds'")$(q "select value from public.platform_settings where key = 'voice_silence_timeout_seconds'")" = "160" ] \
   && ok "voice_silence_timeout_seconds = 60, recorded in zella_migration_settings" || bad "setting"
-[ "$(snapshot)" = "$CFG_BEFORE" ] && ok "nothing else in the config changed (English, Spanish, two languages, no name)" || bad "config changed beyond hooks"
 [ "$(q "select string_agg(k, ',' order by k) from jsonb_object_keys(public.zella_assistant_config('$BE') -> 'assistant') k where k = 'hooks'")" = hooks ] && ok "the assistant now carries hooks" || bad "no hooks key"
 
 # the hooks: shape and timing
@@ -151,6 +153,7 @@ else skip "deno not installed"; fi
 r=$(q "do \$\$ begin set local role authenticated; perform public.zella_silence_hooks('$BE'); exception when others then raise notice 'R=%', sqlerrm; end \$\$" 2>&1 | sed -n 's/.*R=//p')
 [[ "$r" == *permission* ]] && ok "signed in people can't call zella_silence_hooks" || bad "authenticated: $r"
 
+if ! zown_now; then   # the rollback, and the two orders with the languages file, on the state this file met
 # rollback: drift first, then exact, twice
 q "create table public.zsil_keep as select pg_get_functiondef($SIG) d" > /dev/null
 q "do \$\$ begin execute replace((select d from public.zsil_keep), 'temperature'', 0.3', 'temperature'', 0.4'); end \$\$" > /dev/null
@@ -193,4 +196,5 @@ q "select pg_get_functiondef($SIG)" > "$WORK/order2.sql"
 cmp -s "$WORK/order1.sql" "$WORK/order2.sql" && ok "both orders give the same zella_assistant_config, byte for byte" || bad "orders differ"
 out=$(apply "$RB") && [ "$(md5f)" = "$LANG_BASE" ] && [ "$(q "select count(*) from pg_proc where proname = 'zella_silence_hooks'")" = 0 ] && ok "the rollback then gives back the languages version (only this file's line goes)" || bad "rb after langs: $out $(md5f)"
 out=$(apply "$MIG") && [ "$(md5f)" = "$MINE_LANG" ] && ok "and this file applies again" || bad "reapply after langs: $out"
+fi
 finish
