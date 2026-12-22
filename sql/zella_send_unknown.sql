@@ -48,6 +48,9 @@ begin
   if to_regprocedure('public.zella_hold_followup_task(uuid,text)') is null or to_regprocedure('public.zella_followup_reconcile(uuid,boolean,text)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_text_unknown.sql first (zella_hold_followup_task)';
   end if;
+  if to_regprocedure('public.zella_mfa_satisfied()') is null then
+    raise exception 'VERSION_MISMATCH: zella_mfa_satisfied is missing (sql/zella_admin_mfa.sql)';
+  end if;
   v_con := (select pg_get_constraintdef(oid) from pg_constraint where conrelid = to_regclass('public.meta_outbox') and conname = 'meta_outbox_status_check');
   if v_con is null or v_con not in (
        'CHECK ((status = ANY (ARRAY[''queued''::text, ''sending''::text, ''sent''::text, ''failed''::text, ''cancelled''::text])))',
@@ -68,6 +71,12 @@ begin
       from information_schema.columns where table_schema = 'public' and table_name = 'outbound_call_attempts';
     if v_cols is distinct from 'id:uuid,business_id:uuid,source:text,source_id:uuid,assistant_id:text,phone_number_id:text,status:text,provider_call_id:text,checks:integer,started_at:timestamp with time zone,next_check_at:timestamp with time zone,finished_at:timestamp with time zone' then
       raise exception 'VERSION_MISMATCH: a different outbound_call_attempts table already exists';
+    end if;
+    if exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'outbound_call_attempts' and policyname = 'zella_mfa_required')
+       and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'outbound_call_attempts' and policyname = 'zella_mfa_required'
+         and permissive = 'RESTRICTIVE' and cmd = 'ALL' and roles = '{authenticated}' and with_check is not distinct from qual
+         and replace(qual, 'public.', '') = '( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)') then
+      raise exception 'VERSION_MISMATCH: zella_mfa_required on outbound_call_attempts is not the known pattern';
     end if;
   end if;
 end $$;
@@ -100,6 +109,13 @@ create index if not exists outbound_call_attempts_business_idx on public.outboun
 comment on table public.outbound_call_attempts is 'Each call asked of the voice provider, written before the request, so one with no answer is looked up and never dialled twice (sql/zella_send_unknown.sql): server only';
 alter table public.outbound_call_attempts enable row level security;
 revoke all on table public.outbound_call_attempts from public, anon, authenticated;
+-- the two step sign in rule every table has (sql/zella_mfa_enforcement.sql): nobody signed in reaches this one, but a later grant would
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'outbound_call_attempts' and policyname = 'zella_mfa_required') then
+    create policy zella_mfa_required on public.outbound_call_attempts as restrictive for all to authenticated
+      using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()));
+  end if;
+end $$;
 
 create or replace function public.zella_call_attempt_begin(p_source text, p_id uuid, p_assistant_id text, p_phone_number_id text)
 returns jsonb language plpgsql security definer set search_path = public as $function$

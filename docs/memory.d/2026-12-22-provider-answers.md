@@ -21,3 +21,8 @@ Audit fixes, built and tested locally only: nothing was applied, deployed, publi
   2026 Meta also dropped `ids=`, `date_format`, `pretty` and `debug` for every version; we use none. **Read through search
   results, not the changelog pages themselves** (this environment can't open developers.facebook.com, and nothing was
   found for v23.0): open versions 22.0 to 25.0 before publishing. Nothing was called at Meta.
+- **To do when `claude/tenant-isolation-fixes` is on main.** `outbound_call_attempts.source_id` can never have a tenant key.
+  This branch must then add to `zti_f10_never` in `tests/tenant_isolation/proof_test.sql`:
+  `('outbound_call_attempts', 'source_id', 'names a callback or a task, told by source')`. Not before: the proof fails on a
+  column that doesn't exist.
+- `outbound_call_attempts` carries `zella_mfa_required`, as every table must (`tests/mfa_policy_gap/guard.sh`).

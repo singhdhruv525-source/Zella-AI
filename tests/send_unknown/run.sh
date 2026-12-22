@@ -139,11 +139,21 @@ has "a call that comes during the rollback is refused" "$(begin_ task 10)" NOT_A
 has "and so is a reply's hold" "$(cat "$r1")" meta_outbox_status_check
 is "nothing is left open or unknown" "$(q "select count(*) from public.outbound_call_attempts where status <> 'finished'")$(q "select status from public.meta_outbox where id = '$O3'")" "0sending"
 rm -f "$slow" "$r1"; q "update public.meta_outbox set status = 'failed' where id = '$O3'" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1; is "applied once more" "$(fp)" "$after"
+# ---- the two step sign in policy every table has (tests/mfa_policy_gap/guard.sh checks the final state) ----
+pol() { q "select count(*) from pg_policies p join pg_policies k on k.tablename = 'platform_alerts' and k.policyname = p.policyname where p.tablename = 'outbound_call_attempts' and p.policyname = 'zella_mfa_required'
+  and (p.permissive, p.cmd, p.roles, p.qual, p.with_check) is not distinct from (k.permissive, k.cmd, k.roles, k.qual, k.with_check)"; }
+is "outbound_call_attempts has the two step policy, in the form every other table has" "$(pol)" 1
+q "drop policy zella_mfa_required on public.outbound_call_attempts; create policy zella_mfa_required on public.outbound_call_attempts for all to authenticated using (true)" > /dev/null
+has "apply refuses another policy of that name" "$("${P[@]}" -f "$F" 2>&1)" "VERSION_MISMATCH: zella_mfa_required"
+has "rollback refuses it too" "$(rb)" "ROLLBACK_DRIFT: zella_mfa_required"
+q "drop policy zella_mfa_required on public.outbound_call_attempts" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1; is "a missing one is put back" "$(pol)" 1
+
 def=$(q "select pg_get_functiondef('public.zella_failed_work(uuid)'::regprocedure)")
 q "create or replace function public.zella_failed_work(p_business_id uuid) returns jsonb language sql stable security definer set search_path = public as 'select null::jsonb'" > /dev/null
 has "apply refuses a changed function" "$("${P[@]}" -f "$F" 2>&1)" VERSION_MISMATCH
 has "rollback refuses it too" "$(rb)" ROLLBACK_DRIFT; q "$def" > /dev/null; is "and nothing changed" "$(fp)" "$after"
 rb > /dev/null; is "rollback keeps the record of calls asked for" "$(q "select count(*) > 0 from public.outbound_call_attempts")" t
+is "with its two step policy" "$(pol)" 1
 q "delete from public.outbound_call_attempts" > /dev/null; rb > /dev/null; is "with no record left, everything is back exactly" "$(fp)" "$before"
 is "it applies again" "$("${P[@]}" -f "$F" 2>&1 | grep -v NOTICE)$(fp)" "$after"
 echo "send_unknown: $((n - fails)) passed, $fails failed"; [ "$fails" = 0 ]

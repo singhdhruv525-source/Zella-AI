@@ -1,10 +1,12 @@
--- Rollback of sql/zella_send_unknown.sql, exact except for one table that stays when it was used: drops the seven functions it made, brings the five it replaced back from
--- zella_function_archive, restores meta_outbox_status_check, and drops outbound_call_attempts when it is empty (its rows
--- are the record of calls asked for, so a used table stays, server only: DB-4). Refuses, changing nothing: SEND_UNKNOWN
--- while a call attempt is open or a reply is unknown (a call could be dialled twice); ROLLBACK_DRIFT when a function or
--- the check is neither that file's version nor the one before; ROLLBACK_ARCHIVE when an archived original is missing or
--- altered. Roll the Outbound Calls and Meta Sender workflows back first. Before sql/rollback/zella_text_unknown_rollback.sql.
--- Read committed only, under the zella_schema_change lock. Safe to run twice.
+-- Rollback of sql/zella_send_unknown.sql, exact except for one table that stays when it was used: drops the seven
+-- functions it made, brings the five it replaced back from zella_function_archive, restores meta_outbox_status_check,
+-- and drops outbound_call_attempts when it is empty (its rows are the record of calls asked for, so a used table stays,
+-- server only and with its two step policy: DB-4). Refuses, changing nothing: SEND_UNKNOWN while a call attempt is open
+-- or a reply is unknown (a call could be dialled twice); ROLLBACK_DRIFT when a function or the check is neither that
+-- file's version nor the one before, or the table's policy changed; ROLLBACK_ARCHIVE when an archived original is
+-- missing or altered. Roll the Outbound Calls and Meta Sender workflows back first. Before
+-- sql/rollback/zella_text_unknown_rollback.sql. Read committed only, under the zella_schema_change lock. Safe to run
+-- twice.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -28,6 +30,11 @@ begin
   end if;
   if to_regclass('public.outbound_call_attempts') is not null then   -- locked too: no call starts between the check and the end
     execute 'lock table public.outbound_call_attempts in share row exclusive mode';
+    if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'outbound_call_attempts' and policyname = 'zella_mfa_required'
+         and permissive = 'RESTRICTIVE' and cmd = 'ALL' and roles = '{authenticated}' and with_check is not distinct from qual
+         and replace(qual, 'public.', '') = '( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)') then
+      raise exception 'ROLLBACK_DRIFT: zella_mfa_required on outbound_call_attempts changed since';
+    end if;
     execute $q$select exists (select 1 from public.outbound_call_attempts where status in ('placing', 'placed', 'unknown'))$q$ into v_open;
     if v_open then raise exception 'SEND_UNKNOWN: a call attempt is open; wait until it is settled'; end if;
   end if;
