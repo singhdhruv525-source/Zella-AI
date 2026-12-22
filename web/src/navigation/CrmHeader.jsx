@@ -123,14 +123,14 @@ export function CommandSearch({ open, onOpenChange, customers, onFind, pages, on
             <CommandItem forceMount className={row} value={`find ${words}`} onSelect={done(() => onFind(words.trim()))}><Icon name="search" size="sm" />Find {customers} matching "{words.trim()}"</CommandItem>
           </CommandGroup>
         ) : null}
+        <CommandGroup heading="Pages">
+          {pages.map((p) => <CommandItem key={p.id} className={row} value={`page ${p.label}`} onSelect={done(() => onPage(p))}><Icon name={p.icon} size="sm" />{p.label}</CommandItem>)}
+        </CommandGroup>
         {actions.length ? (
           <CommandGroup heading="Actions">
             {actions.map((a) => <CommandItem key={a.key} className={row} value={`action ${a.label}`} onSelect={done(a.onClick)}><Icon name={a.icon} size="sm" />{a.label}</CommandItem>)}
           </CommandGroup>
         ) : null}
-        <CommandGroup heading="Pages">
-          {pages.map((p) => <CommandItem key={p.id} className={row} value={`page ${p.label}`} onSelect={done(() => onPage(p))}><Icon name={p.icon} size="sm" />{p.label}</CommandItem>)}
-        </CommandGroup>
       </CommandList>
     </CommandDialog>
   );

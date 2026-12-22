@@ -594,7 +594,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 const overdue = t.due_at && new Date(t.due_at).getTime() < now;
                 return (
                   <li key={t.id}>
-                    <input type="checkbox" disabled={!canEdit || working === `task-${t.id}`} aria-label={`Mark "${t.title}" done`} onChange={() => completeTask(t)} />
+                    <label className="tw:-m-3.5 tw:grid tw:size-[var(--zella-tap-min)] tw:shrink-0 tw:cursor-pointer tw:place-items-center"><input type="checkbox" disabled={!canEdit || working === `task-${t.id}`} aria-label={`Mark "${t.title}" done`} onChange={() => completeTask(t)} /></label>
                     <div><strong>{t.title}</strong><small>{personName(t.customer) ?? t.body ?? ""}</small></div>
                     <div className="td-right">
                       {t.priority && t.priority !== "normal" && <Pill tone={PRIORITY_TONE[t.priority]}>{t.priority === "urgent" ? "Urgent" : "High"}</Pill>}

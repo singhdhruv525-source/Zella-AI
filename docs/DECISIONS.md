@@ -340,10 +340,14 @@ Not found (no record anywhere).
 | [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change; layout amended the same day) | Every business that starts signing up shows under Businesses, Signups (a sub item of Businesses; one list with status tabs; a signup opens with the business page's look; a signup is in All businesses only once approved, with Came from); owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
-| [D-352](#d-352) | 22 Dec 2026 | Decided (docs only, not built) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
-| [D-353](#d-353) | 22 Dec 2026 | Decided (docs only, not built) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
+| [D-352](#d-352) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
+| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
+| [D-357](#d-357) | 22 Dec 2026 | Decided (built, not deployed) | The CRM base design is approved, with the UI Kit's Customize panel: each person picks the CRM's theme color, chart colors, font, scale, corners and layout for themselves only; the default stays Zella Voice's own look | DESIGN_SYSTEM §12; ARCHITECTURE §18.4b; `web/src/crmLook.js` |
+| [D-358](#d-358) | 22 Dec 2026 | Decided (built, not deployed) | The theme palettes are exactly the kit's; the nine lighter colors (orange, amber, yellow, lime, green, emerald, teal, cyan, sky) get dark button text | DESIGN_SYSTEM §12; `web/tests/crmThemes.test.mjs` |
+| [D-359](#d-359) | 22 Dec 2026 | Decided (built, not deployed) | Today becomes Home, in the approved layout; the AI model is never shown there | PRODUCT §8.1; ARCHITECTURE §18.4b |
+| [D-360](#d-360) | 22 Dec 2026 | Decided (built, not deployed) | Phones keep a bottom bar as well as the menu: Home, Calls, Messages, Calendar for every industry; Home's count is only what is urgent (a caller asking for a person, a late callback) | PRODUCT §8.9; `web/src/navigation/phoneTabs.js` |
 
 ## Each decision
 
@@ -2691,6 +2695,34 @@ and estimates are **not in the kit and not planned now**; they can be raised lat
 **No show deposits are optional (owner, 22 Dec 2026).** Asked whether salons, spas and clinics can take a deposit when
 booking, the owner chose "Yes, optional". Off by default; each business can switch it on and set the amount; payment
 goes through the existing Stripe path. Design only for now; nothing is built. Architecture §18.4a.5.
+
+### D-357
+
+**The CRM base design and its Customize panel (owner, 22 Dec 2026).** The owner approved the common base every industry
+shares ("Approve CRM base"), with the UI Kit's own header and Customize panel ("Header will be like this and inside options
+as well"). Each choice is for the person who makes it, is kept on their sign in account and never touches the admin
+dashboard, sign in, sign up or customer pages. The default is Zella Voice's own look (D-283), unchanged. Dark mode is part
+of the panel but isn't offered until every CRM page is proved readable in it. DESIGN_SYSTEM §12, ARCHITECTURE §18.4b.
+(D-356 is used on another branch that isn't merged yet.)
+
+### D-358
+
+**The kit's exact colors, with dark button text on nine of them (owner, 22 Dec 2026).** "Only the theme colour pallet
+should be exact": the 17 palettes are the kit's values. White text fails the contrast rule (`UX-16`) on orange, amber,
+yellow, lime, green, emerald, teal, cyan and sky, so the owner chose dark button text on those. Where a theme color is
+used as text, a darker shade of the same color is used. DESIGN_SYSTEM §12.
+
+### D-359
+
+**Home replaces Today (owner, 22 Dec 2026).** The approved layout: figures, Needs attention beside the receptionist, calls
+beside recent activity, today's bookings; the cards Today already had follow. Real data only. The AI model's name is
+shown only to the Zella Voice team (`AI-19`). PRODUCT §8.1.
+
+### D-360
+
+**Phone tabs and Home's count (owner, 22 Dec 2026).** Asked whether phones should have a bottom tab bar as well as the
+menu, the owner said yes: Home, Calls, Messages, Calendar, the same for every industry. This replaces the CRM tabs per
+industry of 25 Nov 2026 (the admin's bar is unchanged). Home's count is only what is urgent.
 
 ## Needs a number or conflicts
 
