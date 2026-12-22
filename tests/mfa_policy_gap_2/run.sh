@@ -174,6 +174,9 @@ OKP="as restrictive for all to authenticated using ((select public.zella_mfa_sat
 plant "a new table signed in people can read" "$RLS grant select on public.zt_plant to authenticated" "drop table public.zt_plant" "zt_plant: $RD"
 plant "a new table visitors can read" "$RLS grant select on public.zt_plant to anon" "drop table public.zt_plant" "zt_plant: $RD"
 plant "a grant to everyone (PUBLIC)" "$RLS grant select on public.zt_plant to public" "drop table public.zt_plant" "zt_plant: $RD"
+for g in truncate references trigger "references (id)"; do
+  plant "a $g grant only" "$RLS grant $g on public.zt_plant to authenticated" "drop table public.zt_plant" "zt_plant: $RD"
+done
 plant "a grant on one column only" "$RLS grant select (id) on public.zt_plant to authenticated" "drop table public.zt_plant" "zt_plant: $RD"
 plant "a policy of that name that lets everyone through" "$RLS grant select on public.zt_plant to authenticated; create policy zella_mfa_required on public.zt_plant as restrictive for all to authenticated using (true) with check (true)" "drop table public.zt_plant" "zt_plant: $RD"
 plant "a policy of that name that is permissive" "$RLS grant select on public.zt_plant to authenticated; create policy zella_mfa_required on public.zt_plant using ((select public.zella_mfa_satisfied()))" "drop table public.zt_plant" "zt_plant: $RD"

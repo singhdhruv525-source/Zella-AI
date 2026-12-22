@@ -28,12 +28,16 @@ insert into public.crm_records (id, business_id, type_key, title, status, custom
  ('e9000000-0000-0000-0000-0000000000f4', 'e9000000-0000-0000-0000-0000000000a1', 'pets', 'Old', 'active', 'e9000000-0000-0000-0000-0000000000c2', now()),
  ('e9000000-0000-0000-0000-0000000000f5', 'e9000000-0000-0000-0000-0000000000a1', 'notes', 'A note', 'open', 'e9000000-0000-0000-0000-0000000000c2', null),
  ('e9000000-0000-0000-0000-0000000000f6', 'e9000000-0000-0000-0000-0000000000a1', 'pets', 'Rex', 'active', 'e9000000-0000-0000-0000-0000000000c4', null),
- ('e9000000-0000-0000-0000-0000000000f9', 'e9000000-0000-0000-0000-0000000000b1', 'pets', 'Elsewhere', 'active', 'e9000000-0000-0000-0000-0000000000c9', null);
+ ('e9000000-0000-0000-0000-0000000000f9', 'e9000000-0000-0000-0000-0000000000b1', 'pets', 'Elsewhere', 'active', 'e9000000-0000-0000-0000-0000000000c9', null),
+ ('e9000000-0000-0000-0000-0000000000f8', 'e9000000-0000-0000-0000-0000000000b1', 'pets', 'Elsewhere, nobody''s', 'active', null, null);
 create temp table ids (k text primary key, id uuid) on commit drop;
 grant all on ids to authenticated;
+-- every booking gets its own hour: two at the same time are refused (SLOT_TAKEN) before the record check is reached
+create temp sequence hour_of_day;
 create or replace function pg_temp.book(c uuid, r uuid, d int default 1) returns uuid language sql as $$
+  with t as (select now() + make_interval(days => d, hours => nextval('hour_of_day')::int) as at)
   insert into public.appointments (business_id, customer_id, record_id, title, start_time, end_time)
-  values ('e9000000-0000-0000-0000-0000000000a1', c, r, 'Checkup', now() + make_interval(days => d), now() + make_interval(days => d, mins => 30)) returning id $$;
+  select 'e9000000-0000-0000-0000-0000000000a1', c, r, 'Checkup', t.at, t.at + interval '30 minutes' from t returning id $$;
 do $$ declare a uuid; n jsonb; begin
   -- one pet on file: suggested, NOT linked (it may be a new pet)
   a := pg_temp.book('e9000000-0000-0000-0000-0000000000c1', null); insert into ids values ('one', a);
@@ -56,11 +60,39 @@ do $$ declare a uuid; n jsonb; begin
   exception when others then if sqlerrm <> 'RECORD_OTHER_CUSTOMER' then raise; end if; end;
   begin perform pg_temp.book(null, 'e9000000-0000-0000-0000-0000000000f9'); raise exception 'another business''s pet linked';
   exception when others then if sqlerrm <> 'BAD_RECORD' then raise; end if; end;
+  -- one with no customer on it: no customer check can refuse this one, only the pet's own business
+  begin perform pg_temp.book('e9000000-0000-0000-0000-0000000000c1', 'e9000000-0000-0000-0000-0000000000f8'); raise exception 'another business''s pet with no customer linked';
+  exception when others then if sqlerrm <> 'BAD_RECORD' then raise; end if; end;
   begin perform pg_temp.book(null, 'e9000000-0000-0000-0000-0000000000f4'); raise exception 'archived pet linked';
   exception when others then if sqlerrm <> 'BAD_RECORD' then raise; end if; end;
   begin perform pg_temp.book(null, 'e9000000-0000-0000-0000-0000000000f5'); raise exception 'a type that isn''t bookable linked';
   exception when others then if sqlerrm <> 'BAD_RECORD' then raise; end if; end;
 end $$;
+
+-- a pet, or a booking, never belongs to another business's customer: refused for the server's own writes too
+do $$ begin
+  begin insert into public.crm_records (business_id, type_key, title, status, customer_id) values ('e9000000-0000-0000-0000-0000000000a1', 'pets', 'Stray', 'active', 'e9000000-0000-0000-0000-0000000000c9'); raise exception 'a new pet linked to another business''s customer';
+  exception when others then if sqlerrm <> 'TENANT_MISMATCH: customer_id is not a customer of this business' then raise; end if; end;
+  begin update public.crm_records set customer_id = 'e9000000-0000-0000-0000-0000000000c9' where id = 'e9000000-0000-0000-0000-0000000000f1'; raise exception 'a pet moved to another business''s customer';
+  exception when others then if sqlerrm <> 'TENANT_MISMATCH: customer_id is not a customer of this business' then raise; end if; end;
+  begin perform pg_temp.book('e9000000-0000-0000-0000-0000000000c9', null); raise exception 'a booking for another business''s customer';
+  exception when others then if sqlerrm <> 'TENANT_MISMATCH: customer_id is not a customer of this business' then raise; end if; end;
+end $$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e9000000-0000-0000-0000-00000000000b","role":"authenticated","aal":"aal1"}', true);
+do $$ begin
+  begin perform public.zella_save_record('e9000000-0000-0000-0000-0000000000a1', 'pets', null, 'Stray', 'active', 'e9000000-0000-0000-0000-0000000000c9'); raise exception 'staff saved a pet for another business''s customer';
+  exception when others then if sqlerrm <> 'NOT_ALLOWED' then raise; end if; end;
+  -- the same call with this business's own customer works (undone at once), so only whose customer it is was refused
+  begin perform public.zella_save_record('e9000000-0000-0000-0000-0000000000a1', 'pets', null, 'Own', 'active', 'e9000000-0000-0000-0000-0000000000c2'); raise exception 'ZSEC_UNDO';
+  exception when raise_exception then if sqlerrm <> 'ZSEC_UNDO' then raise; end if; end;
+  -- choosing the pet on a booking: another business's, then another customer's
+  begin perform public.zella_set_appointment_record((select id from ids where k = 'two'), 'e9000000-0000-0000-0000-0000000000f9'); raise exception 'staff chose another business''s pet';
+  exception when others then if sqlerrm <> 'BAD_RECORD' then raise; end if; end;
+  begin perform public.zella_set_appointment_record((select id from ids where k = 'two'), 'e9000000-0000-0000-0000-0000000000f1'); raise exception 'staff chose another customer''s pet';
+  exception when others then if sqlerrm <> 'RECORD_OTHER_CUSTOMER' then raise; end if; end;
+end $$;
+reset role;
 
 -- staff confirm the suggestion / choose explicitly; viewer and another business can't
 set local role authenticated;
@@ -127,4 +159,5 @@ do $$ declare m jsonb; begin
 end $$;
 reset role;
 select 'PASS linked bookings: one pet suggested never linked, several never guessed, none never asked, explicit choice linked, list of bookings needing an answer, staff confirm/choose (viewer and others refused), reschedule and cancel keep the link, moving to another customer with the old pet refused, merge keeps bookings and pets together';
+select 'PASS a pet or a booking can''t be linked to another business''s customer, nor a booking to another business''s or another customer''s pet (server writes and staff)';
 rollback;
