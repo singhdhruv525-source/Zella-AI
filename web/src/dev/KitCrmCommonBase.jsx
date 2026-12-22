@@ -4,8 +4,16 @@
 // (Mail and Chat for Messages, Tasks, Event Calendar, Users, Settings). The menu keeps today's gates (industry module,
 // business switch, role, capability; REQ-CRM-IND-02): base-nav-staff shows the same menu for a staff member.
 // Static made-up data only (names "Example", numbers in the 555 range); nothing reads or writes the server.
+import { Area, AreaChart, CartesianGrid, XAxis } from "recharts";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -20,8 +28,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { AppShell } from "@/components/zv/AppShell.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
+import { SidebarBrand } from "@/navigation/SidebarBrand";
 import {
-  Activity, AvaCard, BIZ, Brand, CallsCard, DateRange, DetailPage, FinishSlot, Footer, ListPage, PageTitle, Stat, TodayTable, TopBar,
+  Activity, BIZ, DetailPage, FinishSlot, ListPage, TodayTable,
 } from "./KitCrmBase.jsx";
 
 const b = BIZ.salon;
@@ -29,7 +38,7 @@ const LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = 
 
 // The six groups (D-352). Each item keeps its gate: capability (the business's kinds of work), roles, module.
 const GROUPS = [
-  { label: null, items: [{ id: "home", label: "Home", icon: "home", badge: "5" }] },
+  { label: null, items: [{ id: "home", label: "Home", icon: "home", badge: "2" }] },
   { label: "Customers", items: [
     { id: "calls", label: "Calls", icon: "call", badge: "2", module: "calls" },
     { id: "messages", label: "Messages", icon: "chat", badge: "3" },
@@ -60,12 +69,213 @@ function nav(role) {
   return GROUPS.map((g) => ({ label: g.label, items: g.items.filter(ok).map((i) => ({ ...i, href: "#" })) })).filter((g) => g.items.length);
 }
 
-function Shell({ current, crumbs, role = "owner", children }) {
+// The top bar, as the UI Kit's Dashboard Shell header (owner, 22 Dec 2026: "Header will be like this and inside options
+// as well"): sidebar toggle, the business switcher (the kit's store switcher), then on the right a text link, the
+// notifications bell, the light and dark toggle, the theme customizer and the account menu. Search lives in the sidebar
+// and the command palette (⌘K), where the kit puts it. open: which menu is shown open in a mock-up.
+const BUSINESSES = [["Example Salon", "Nova plan", "tw:bg-primary"], ["Example Salon Downtown", "Apex plan", "tw:bg-[var(--zella-info)]"]];
+
+function IconButton({ label, icon, dot, ...props }) {
   return (
-    <div className="owner-app">
-      <AppShell nav={nav(role)} current={current} brand={<Brand b={b} />} footer={<Footer b={b} />} header={<TopBar b={b} crumbs={[b.name, ...crumbs]} />}>
+    <Button variant="ghost" size="icon" className="tw:relative tw:size-11" aria-label={label} {...props}>
+      <Icon name={icon} size="sm" />
+      {dot ? <span aria-hidden="true" className="tw:absolute tw:top-2.5 tw:right-2.5 tw:size-2 tw:rounded-full tw:bg-[var(--zella-danger)]" /> : null}
+    </Button>
+  );
+}
+
+function BusinessSwitcher({ open }) {
+  return (
+    <DropdownMenu defaultOpen={open} modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="tw:h-11 tw:gap-2 tw:px-2.5" aria-label={`${b.name}. Switch business`}>
+          <span aria-hidden="true" className={`tw:size-4 tw:shrink-0 tw:rounded-full ${BUSINESSES[0][2]}`} />
+          <span className="tw:hidden tw:font-medium tw:md:inline">{b.name}</span>
+          <Icon name="unfold_more" size="sm" className="tw:text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="tw:w-64">
+        <DropdownMenuLabel className="tw:text-xs tw:text-muted-foreground">Your businesses</DropdownMenuLabel>
+        {BUSINESSES.map(([n, plan, g], i) => (
+          <DropdownMenuItem key={n} className="tw:min-h-11 tw:gap-2">
+            <span aria-hidden="true" className={`tw:size-4 tw:shrink-0 tw:rounded-full ${g}`} />
+            <span className="tw:flex tw:flex-1 tw:flex-col tw:leading-tight"><span className="tw:font-medium">{n}</span><span className="tw:text-xs tw:text-muted-foreground">{plan}</span></span>
+            {i === 0 ? <Icon name="check" size="sm" /> : null}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="tw:min-h-11 tw:gap-2"><Icon name="add" size="sm" />Add business</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function Notifications({ open }) {
+  const items = [["call", "Ben Example asked for a person", "Ava took a message about a refund", "12 min ago", true], ["phone_callback", "Callback due at 2:30 PM", "New client asked about prices", "25 min", true], ["event_available", "Ava booked Ana Example", "Thursday at 10:00 AM with Maya", "1 hr ago", false], ["star", "New 5 star review", "Google Business Profile (reviews)", "Yesterday", false]];
+  return (
+    <Popover defaultOpen={open} modal={false}>
+      <PopoverTrigger asChild><IconButton label="Notifications, 2 new" icon="notifications" dot /></PopoverTrigger>
+      <PopoverContent align="end" className="tw:w-80 tw:p-0">
+        <div className="tw:flex tw:items-center tw:justify-between tw:border-b tw:border-border tw:px-4 tw:py-3"><span className="tw:font-semibold">Notifications</span><Button variant="ghost" className="tw:min-h-11 tw:px-2 tw:text-sm">Mark all as read</Button></div>
+        <div className="tw:flex tw:flex-col tw:divide-y tw:divide-border">
+          {items.map(([i, t, d, when, unread]) => (
+            <div key={t} className="tw:flex tw:gap-3 tw:px-4 tw:py-3">
+              <span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-secondary"><Icon name={i} size="sm" /></span>
+              <span className="tw:min-w-0 tw:flex-1"><span className={`tw:block tw:text-sm ${unread ? "tw:font-semibold" : ""}`}>{t}</span><span className="tw:block tw:text-xs tw:text-muted-foreground">{d}</span><span className="tw:block tw:text-xs tw:text-muted-foreground">{when}</span></span>
+              {unread ? <span aria-label="Unread" className="tw:mt-1.5 tw:size-2 tw:rounded-full tw:bg-primary" /> : null}
+            </div>
+          ))}
+        </div>
+        <div className="tw:border-t tw:border-border tw:p-2"><Button variant="ghost" className="tw:min-h-11 tw:w-full">View all notifications</Button></div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function ThemeCustomizer({ open }) {
+  const swatches = ["var(--primary)", "#2563eb", "#16a34a", "#9333ea", "#ea580c"];
+  return (
+    <Popover defaultOpen={open} modal={false}>
+      <PopoverTrigger asChild><IconButton label="Customize the look" icon="palette" /></PopoverTrigger>
+      <PopoverContent align="end" className="tw:flex tw:w-80 tw:flex-col tw:gap-4">
+        <div><p className="tw:font-semibold">Customize the look</p><p className="tw:text-sm tw:text-muted-foreground">Only changes how the CRM looks for you</p></div>
+        <div className="tw:flex tw:flex-col tw:gap-2"><span className="tw:text-sm tw:font-medium">Mode</span>
+          <div className="tw:grid tw:grid-cols-3 tw:gap-2">{[["light_mode", "Light", true], ["dark_mode", "Dark"], ["computer", "System"]].map(([i, l, on]) => <Button key={l} variant={on ? "default" : "outline"} className="tw:min-h-11"><Icon name={i} size="sm" />{l}</Button>)}</div></div>
+        <div className="tw:flex tw:flex-col tw:gap-2"><span className="tw:text-sm tw:font-medium">Accent color</span>
+          <div className="tw:flex tw:gap-2">{swatches.map((c, i) => <button key={c} type="button" aria-label={`Accent color ${i + 1}`} aria-pressed={i === 0} className={`tw:size-11 tw:rounded-full tw:border-2 ${i === 0 ? "tw:border-foreground" : "tw:border-transparent"}`} style={{ background: c }} />)}</div></div>
+        <div className="tw:flex tw:flex-col tw:gap-2"><span className="tw:text-sm tw:font-medium">Corners</span>
+          <div className="tw:grid tw:grid-cols-3 tw:gap-2">{["Square", "Rounded", "Round"].map((l, i) => <Button key={l} variant={i === 1 ? "default" : "outline"} className="tw:min-h-11">{l}</Button>)}</div></div>
+        <div className="tw:flex tw:flex-col tw:gap-2"><span className="tw:text-sm tw:font-medium">Menu</span>
+          <div className="tw:grid tw:grid-cols-2 tw:gap-2">{["Full", "Icons only"].map((l, i) => <Button key={l} variant={i === 0 ? "default" : "outline"} className="tw:min-h-11">{l}</Button>)}</div></div>
+        <Button variant="outline" className="tw:min-h-11">Reset to Zella Voice look</Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function UserMenu({ open }) {
+  return (
+    <DropdownMenu defaultOpen={open} modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="tw:size-11 tw:rounded-full" aria-label="Your account"><Avatar className="tw:size-8"><AvatarFallback className="tw:text-xs">ME</AvatarFallback></Avatar></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="tw:w-64">
+        <DropdownMenuLabel className="tw:flex tw:items-center tw:gap-3 tw:py-2">
+          <Avatar className="tw:size-9"><AvatarFallback className="tw:text-xs">ME</AvatarFallback></Avatar>
+          <span className="tw:flex tw:flex-col tw:leading-tight"><span className="tw:font-semibold">{b.owner}</span><span className="tw:text-xs tw:font-normal tw:text-muted-foreground">maya@example.com</span></span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          {[["person", "Profile"], ["manage_accounts", "Account and sign in"], ["credit_card", "Plan and billing"], ["notifications", "Notification settings"]].map(([i, l]) => <DropdownMenuItem key={l} className="tw:min-h-11 tw:gap-2"><Icon name={i} size="sm" />{l}</DropdownMenuItem>)}
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="tw:min-h-11 tw:gap-2"><Icon name="help" size="sm" />Help and support<DropdownMenuShortcut>?</DropdownMenuShortcut></DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="tw:min-h-11 tw:gap-2"><Icon name="logout" size="sm" />Sign out</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function CrmHeader({ open }) {
+  return (
+    <div className="zv tw:flex tw:w-full tw:items-center tw:gap-1.5">
+      <SidebarTrigger className="tw:hidden tw:size-11 tw:lg:inline-flex" aria-label="Collapse or expand the menu" />
+      <BusinessSwitcher open={open === "switcher"} />
+      <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
+        <Button variant="link" className="tw:hidden tw:min-h-11 tw:px-2.5 tw:font-medium tw:sm:inline-flex">Get the app</Button>
+        <Notifications open={open === "notifications"} />
+        <IconButton label="Switch to dark mode" icon="dark_mode" />
+        <ThemeCustomizer open={open === "theme"} />
+        <UserMenu open={open === "user"} />
+      </div>
+    </div>
+  );
+}
+
+// The kit's date range picker in the page title row (US dates, "to" between them).
+function DateRangePicker({ open }) {
+  return (
+    <Popover defaultOpen={open} modal={false}>
+      <PopoverTrigger asChild><Button variant="outline" className="tw:min-h-11"><Icon name="calendar_today" size="sm" />Nov 25 to Dec 22, 2026</Button></PopoverTrigger>
+      <PopoverContent align="end" className="tw:w-auto tw:p-0">
+        <div className="tw:flex tw:flex-col tw:sm:flex-row">
+          <div className="tw:flex tw:flex-row tw:flex-wrap tw:gap-1 tw:border-b tw:border-border tw:p-2 tw:sm:flex-col tw:sm:border-e tw:sm:border-b-0">
+            {["Today", "Last 7 days", "Last 28 days", "This month", "Last month"].map((l, i) => <Button key={l} variant={i === 2 ? "secondary" : "ghost"} className="tw:min-h-11 tw:justify-start">{l}</Button>)}
+          </div>
+          <Calendar mode="range" numberOfMonths={2} defaultMonth={new Date(2026, 10, 1)} selected={{ from: new Date(2026, 10, 25), to: new Date(2026, 11, 22) }} />
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// The page title row as the kit lays it out: title left; date range and the dark main button right.
+function PageHead({ title, sub, range, rangeOpen, children }) {
+  return (
+    <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
+      <div><h1 className="tw:text-2xl tw:font-semibold">{title}</h1>{sub ? <p className="tw:text-sm tw:text-muted-foreground">{sub}</p> : null}</div>
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">{range ? <DateRangePicker open={rangeOpen} /> : null}{children}</div>
+    </div>
+  );
+}
+
+// Search where the kit puts it: at the top of the sidebar, opening the command palette.
+function SidebarSearch() {
+  return (
+    <button type="button" className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:w-full tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:bg-card tw:px-2.5 tw:text-sm tw:text-muted-foreground tw:group-data-[collapsible=icon]:justify-center tw:group-data-[collapsible=icon]:border-0" aria-label="Search clients, calls and messages">
+      <Icon name="search" size="sm" />
+      <span className="tw:flex-1 tw:text-left tw:group-data-[collapsible=icon]:hidden">Search</span>
+      <kbd className="tw:rounded-md tw:border tw:border-border tw:px-1.5 tw:text-xs tw:group-data-[collapsible=icon]:hidden">⌘K</kbd>
+    </button>
+  );
+}
+
+// The CRM sidebar's own brand row: the logo and the business switcher, compact so every menu item fits at 900px tall.
+// In the collapsed dock only the bars and the business initial show (group-data collapsible=icon).
+function CrmBrand() {
+  return (
+    <div className="zv tw:flex tw:flex-col tw:gap-2 tw:px-1 tw:pt-2">
+      <SidebarBrand />
+      <SidebarSearch />
+    </div>
+  );
+}
+
+// Phones: the four most used places as a bottom tab bar, beside the drawer menu (owner, 22 Dec 2026).
+function BottomTabs({ current }) {
+  const tabs = [["home", "Home", "home", "2"], ["calls", "Calls", "call", "2"], ["messages", "Messages", "chat", "3"], ["calendar", "Calendar", "calendar_today"]];
+  return (
+    <nav aria-label="Main" className="zv tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-20 tw:grid tw:grid-cols-4 tw:border-t tw:border-border tw:bg-card tw:pb-[env(safe-area-inset-bottom)] tw:lg:hidden">
+      {tabs.map(([id, label, icon, n]) => (
+        <a key={id} href="#" aria-current={id === current ? "page" : undefined} className={`tw:relative tw:flex tw:min-h-14 tw:flex-col tw:items-center tw:justify-center tw:gap-0.5 tw:text-xs ${id === current ? "tw:font-semibold tw:text-primary" : "tw:text-muted-foreground"}`}>
+          <Icon name={icon} size="sm" />{label}
+          {n ? <span className="tw:absolute tw:top-1.5 tw:left-[calc(50%+6px)] tw:grid tw:h-4 tw:min-w-4 tw:place-items-center tw:rounded-full tw:bg-primary tw:px-1 tw:text-[10px] tw:text-primary-foreground" aria-label={`${n} waiting`}>{n}</span> : null}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+// Spacing pass (owner, 22 Dec 2026): the kit sidebar's tight rhythm with our 44px rows. The badge sits in the middle of
+// its 44px row (the kit's top offset assumes a 32px row; the real fix belongs in ui/sidebar.jsx when this is built).
+const CRM_CSS = `
+[data-sidebar="group"] { padding-block: 0; }
+[data-sidebar="group-label"] { height: 20px; margin-top: 2px; }
+[data-sidebar="menu"] { gap: 0; }
+[data-sidebar="menu-badge"] { top: 50%; transform: translateY(-50%); right: 8px; }
+[data-sidebar="footer"] { padding-top: 0; }
+`;
+
+function Shell({ current, role = "owner", open, children }) {
+  return (
+    <div className="owner-app crm-base">
+      <style>{CRM_CSS}</style>
+      <AppShell nav={nav(role)} current={current} brand={<CrmBrand />} header={<CrmHeader open={open} />}>
         <div className="zv tw:mx-auto tw:flex tw:max-w-[1240px] tw:flex-col tw:gap-6">{children}</div>
+        <div aria-hidden="true" className="tw:h-16 tw:lg:hidden" />
       </AppShell>
+      <BottomTabs current={current} />
     </div>
   );
 }
@@ -85,6 +295,77 @@ const Search = ({ label, placeholder }) => (
   </label>
 );
 
+// The kit stat card's proportions: small label, one figure, one comparison line (spacing pass, 22 Dec 2026).
+function Stat({ label, value, change, up = true, icon }) {
+  return (
+    <Card className="tw:gap-1 tw:py-4">
+      <CardHeader className="tw:gap-1 tw:px-4">
+        <CardDescription className="tw:text-sm">{label}</CardDescription>
+        <CardAction><Icon name={icon} size="sm" className="tw:text-muted-foreground" /></CardAction>
+        <CardTitle className="tw:text-2xl tw:font-semibold tw:tabular-nums">{value}</CardTitle>
+      </CardHeader>
+      <CardContent className="tw:px-4 tw:text-xs tw:text-muted-foreground">
+        {change ? <><span className={up ? "tw:text-[var(--zella-success)]" : "tw:text-[var(--zella-danger)]"}>{change}</span> vs last week</> : "Right now"}
+      </CardContent>
+    </Card>
+  );
+}
+
+const WEEK = [
+  { d: "Mon", answered: 18, missed: 2 }, { d: "Tue", answered: 22, missed: 1 }, { d: "Wed", answered: 19, missed: 3 },
+  { d: "Thu", answered: 27, missed: 1 }, { d: "Fri", answered: 31, missed: 2 }, { d: "Sat", answered: 24, missed: 0 }, { d: "Sun", answered: 9, missed: 1 },
+];
+const CHART = { answered: { label: "Answered by Ava", color: "var(--primary)" }, missed: { label: "Missed", color: "var(--zella-border-strong)" } };
+
+// The calls chart fills its card, so a row's cards end at the same line.
+function CallsCard() {
+  return (
+    <Card className="tw:h-full">
+      <CardHeader>
+        <CardTitle>Calls this week</CardTitle>
+        <CardDescription>Answered by Ava and missed, by day</CardDescription>
+        <CardAction><Tabs defaultValue="w"><TabsList><TabsTrigger value="w">Week</TabsTrigger><TabsTrigger value="m">Month</TabsTrigger></TabsList></Tabs></CardAction>
+      </CardHeader>
+      <CardContent className="tw:flex tw:min-h-56 tw:flex-1">
+        <ChartContainer config={CHART} className="tw:aspect-auto tw:min-h-56 tw:w-full tw:flex-1" aria-hidden="true">
+          <AreaChart data={WEEK} margin={{ left: 4, right: 4, top: 8 }}>
+            <CartesianGrid vertical={false} strokeDasharray="3 3" />
+            <XAxis dataKey="d" tickLine={false} axisLine={false} tickMargin={8} />
+            <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
+            <Area dataKey="answered" type="monotone" fill="var(--color-answered)" fillOpacity={0.15} stroke="var(--color-answered)" strokeWidth={2} isAnimationActive={false} />
+            <Area dataKey="missed" type="monotone" fill="var(--color-missed)" fillOpacity={0.1} stroke="var(--color-missed)" strokeWidth={2} isAnimationActive={false} />
+          </AreaChart>
+        </ChartContainer>
+        <p className="tw:sr-only">150 calls answered by Ava and 10 missed this week.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Ava's card as a clean label and value list. The AI model is not shown here: only the Zella Voice team sees it (owner).
+function AvaCard() {
+  const rows = [["Voice", "Katie"], ["Answered without help", "91%"], ["Questions to review", "2"], ["Hours", "Open until 7:00 PM"]];
+  return (
+    <Card className="tw:h-full">
+      <CardHeader>
+        <CardTitle>Ava, your receptionist</CardTitle>
+        <CardDescription>Answering on (555) 555 0142</CardDescription>
+        <CardAction><StatusBadge tone="success">Online</StatusBadge></CardAction>
+      </CardHeader>
+      <CardContent className="tw:flex tw:flex-1 tw:flex-col tw:gap-4">
+        <div>
+          <div className="tw:mb-2 tw:flex tw:justify-between tw:text-sm"><span>Minutes this month</span><span className="tw:tabular-nums">312 of 500</span></div>
+          <Progress value={62} aria-label="312 of 500 minutes used" />
+        </div>
+        <dl className="tw:flex tw:flex-col tw:divide-y tw:divide-border tw:text-sm">
+          {rows.map(([k, v]) => <div key={k} className="tw:flex tw:justify-between tw:gap-3 tw:py-2"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:font-medium tw:text-right">{v}</dd></div>)}
+        </dl>
+        <Button variant="outline" className="tw:mt-auto tw:w-full">Teach Ava</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 // 1. Home with Needs attention as one combined view of calls and messages waiting (D-353).
 function NeedsAttention() {
   const rows = [
@@ -99,7 +380,7 @@ function NeedsAttention() {
       <CardHeader>
         <CardTitle>Needs attention</CardTitle>
         <CardDescription>Calls and messages a person should handle</CardDescription>
-        <CardAction><StatusBadge tone="danger">5 open</StatusBadge></CardAction>
+        <CardAction><StatusBadge tone="danger">2 urgent</StatusBadge></CardAction>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:divide-y tw:divide-border">
         {rows.map(([icon, t, n, tone, w, when]) => (
@@ -114,30 +395,28 @@ function NeedsAttention() {
   );
 }
 
-function Home() {
+function Home({ rangeOpen }) {
   return (
     <>
-      <PageTitle title="Home" sub={`Monday, December 22 at ${b.name}`}><DateRange /><Button><Icon name="add" size="sm" />Book an appointment</Button></PageTitle>
+      <PageHead title="Home" sub={`Monday, December 22 at ${b.name}`} range rangeOpen={rangeOpen}><Button><Icon name="add" size="sm" />Book an appointment</Button></PageHead>
       <FinishSlot />
-      <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-5">
+      <div className="tw:grid tw:grid-cols-2 tw:gap-4 tw:sm:gap-6 tw:xl:grid-cols-5">
         <Stat label="Calls answered by Ava" value="24" change="+8%" icon="call" />
         <Stat label="Missed calls" value="2" change="+1" up={false} icon="phone_missed" />
         <Stat label="Appointments booked" value="9" change="+12%" icon="event_available" />
         <Stat label="Messages waiting" value="3" icon="sms" />
         <Stat label="Tasks due today" value="5" icon="task_alt" />
       </div>
-      <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-4 tw:xl:grid-cols-3">
-        <NeedsAttention />
-        <div className="tw:min-w-0 tw:xl:col-span-2"><CallsCard /></div>
+      <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-6 tw:xl:grid-cols-12">
+        <div className="tw:min-w-0 tw:xl:col-span-8"><NeedsAttention /></div>
+        <div className="tw:min-w-0 tw:xl:col-span-4"><AvaCard /></div>
       </div>
-      <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-4 tw:xl:grid-cols-3">
-        <AvaCard />
-        <div className="tw:min-w-0 tw:xl:col-span-2">
-          <TodayTable title="Today's appointments" desc="Booked by Ava and your stylists" head={["Time", "Client", "With", "Status"]}
-            rows={[["9:00 AM", "Ana Example, cut and color", "Maya", "Checked in", "success"], ["11:30 AM", "Ben Example, beard trim", "Theo", "Confirmed", "success"], ["2:00 PM", "Cara Example, highlights", "Maya", "Requested", "warning"], ["4:00 PM", "Dan Example, cut", "Theo", "Confirmed", "success"]]} />
-        </div>
+      <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-6 tw:xl:grid-cols-12">
+        <div className="tw:min-w-0 tw:xl:col-span-8"><CallsCard /></div>
+        <div className="tw:min-w-0 tw:xl:col-span-4"><Activity rows={[["call", "Ava booked Ana Example, Thursday 10:00 AM", "9 minutes ago"], ["sms", "Reminder texts sent to 6 clients", "40 minutes ago"], ["person_add", "New lead from your website: Leo Example", "1 hour ago"], ["task_alt", "Maya marked a callback done", "2 hours ago"]]} /></div>
       </div>
-      <Activity rows={[["call", "Ava booked an appointment for Ana Example, Thursday 10:00 AM", "9 minutes ago"], ["sms", "Reminder text sent to 6 clients for tomorrow", "40 minutes ago"], ["person_add", "New lead from your website form: Leo Example", "1 hour ago"], ["task_alt", "Maya marked a callback done", "2 hours ago"]]} />
+      <TodayTable title="Today's appointments" desc="Booked by Ava and your stylists" head={["Time", "Client", "With", "Status"]}
+        rows={[["9:00 AM", "Ana Example, cut and color", "Maya", "Checked in", "success"], ["11:30 AM", "Ben Example, beard trim", "Theo", "Confirmed", "success"], ["2:00 PM", "Cara Example, highlights", "Maya", "Requested", "warning"], ["4:00 PM", "Dan Example, cut", "Theo", "Confirmed", "success"]]} />
     </>
   );
 }
@@ -154,7 +433,7 @@ const CALLS = [
 function CallsPage({ state }) {
   return (
     <>
-      <PageTitle title="Calls" sub="Every call Ava and your team handled"><Button variant="outline"><Icon name="download" size="sm" />Export</Button></PageTitle>
+      <PageHead title="Calls" sub="Every call Ava and your team handled" range><Button><Icon name="download" size="sm" />Export</Button></PageHead>
       <Card className="tw:gap-0 tw:py-0">
         <div className="tw:flex tw:flex-col tw:gap-3 tw:border-b tw:border-border tw:p-4">
           <TabRow tabs={[["all", "All"], ["missed", "Missed", state ? null : "2"], ["callbacks", "Callbacks", state ? null : "1"], ["voicemails", "Voicemails"], ["transcripts", "Transcripts"]]} />
@@ -221,7 +500,7 @@ function CallDetail() {
           <Button><Icon name="event" size="sm" />Book</Button>
         </div>
       </div>
-      <div className="tw:grid tw:gap-4 tw:lg:grid-cols-3">
+      <div className="tw:grid tw:gap-6 tw:lg:grid-cols-3">
         <div className="tw:flex tw:flex-col tw:gap-4 tw:lg:col-span-2">
           <Card>
             <CardHeader><CardTitle>Recording</CardTitle><CardDescription>Kept for 90 days</CardDescription></CardHeader>
@@ -277,7 +556,7 @@ const THREADS = [
 function MessagesPage({ state }) {
   return (
     <>
-      <PageTitle title="Messages" sub="Texts and emails with your clients"><Button><Icon name="edit" size="sm" />New message</Button></PageTitle>
+      <PageHead title="Messages" sub="Texts and emails with your clients" range><Button><Icon name="edit" size="sm" />New message</Button></PageHead>
       <TabRow tabs={[["all", "All"], ["texts", "Texts", state ? null : "1"], ["emails", "Emails", state ? null : "1"], ["suggested", "Suggested by Ava", state ? null : "2"], ["failed", "Sending failed"]]} />
       {state === "loading" ? (
         <Card className="tw:p-6"><div role="status" aria-label="Loading messages" className="tw:flex tw:flex-col tw:gap-4">{[0, 1, 2, 3].map((i) => <div key={i} className="tw:flex tw:gap-3"><Skeleton className="tw:size-10 tw:rounded-full" /><div className="tw:flex tw:flex-1 tw:flex-col tw:gap-2"><Skeleton className="tw:h-4 tw:w-1/3" /><Skeleton className="tw:h-4 tw:w-2/3" /></div></div>)}</div></Card>
@@ -330,7 +609,7 @@ function TasksPage() {
   ];
   return (
     <>
-      <PageTitle title="Tasks" sub="Callbacks, follow ups and to dos"><Button><Icon name="add" size="sm" />Add task</Button></PageTitle>
+      <PageHead title="Tasks" sub="Callbacks, follow ups and to dos"><Button><Icon name="add" size="sm" />Add task</Button></PageHead>
       <Card className="tw:gap-0 tw:py-0">
         <div className="tw:border-b tw:border-border tw:p-4"><TabRow tabs={[["mine", "Mine", "2"], ["today", "Due today", "2"], ["all", "All", "4"], ["done", "Done"]]} /></div>
         <div className="tw:flex tw:flex-col tw:divide-y tw:divide-border">
@@ -354,12 +633,12 @@ function SchedulePage() {
   const ev = { "Maya-9 AM": ["Ana Example", "Cut and color", "success"], "Theo-11 AM": ["Ben Example", "Beard trim", "info"], "Maya-2 PM": ["Cara Example", "Highlights", "warning"], "Theo-4 PM": ["Dan Example", "Cut", "info"], "Priya-10 AM": ["Eve Example", "Blowout", "info"] };
   return (
     <>
-      <PageTitle title="Calendar" sub="Monday, December 22">
+      <PageHead title="Calendar" sub="Monday, December 22">
         <Button variant="outline" size="icon" className="tw:size-11" aria-label="Previous day"><Icon name="chevron_left" size="sm" /></Button>
         <Button variant="outline">Today</Button>
         <Button variant="outline" size="icon" className="tw:size-11" aria-label="Next day"><Icon name="chevron_right" size="sm" /></Button>
         <Button><Icon name="add" size="sm" />Book</Button>
-      </PageTitle>
+      </PageHead>
       <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
         <TabRow tabs={[["calendar", "Calendar"], ["checkins", "Check ins", "1"], ["waitlist", "Waitlist", "3"], ["resources", "Chairs and rooms"], ["recurring", "Recurring visits"]]} />
         <Tabs defaultValue="day"><TabsList><TabsTrigger value="day">Day</TabsTrigger><TabsTrigger value="week">Week</TabsTrigger><TabsTrigger value="month">Month</TabsTrigger></TabsList></Tabs>
@@ -391,9 +670,9 @@ function SchedulePage() {
 function AvaPage() {
   return (
     <>
-      <PageTitle title="Ava" sub="Your AI receptionist"><StatusBadge tone="success">Answering now</StatusBadge><Button variant="outline"><Icon name="call" size="sm" />Test call</Button></PageTitle>
+      <PageHead title="Ava" sub="Your AI receptionist"><StatusBadge tone="success">Answering now</StatusBadge><Button variant="outline"><Icon name="call" size="sm" />Test call</Button></PageHead>
       <TabRow tabs={[["voice", "Voice and setup"], ["knowledge", "Knowledge"], ["rules", "Call rules"], ["transcripts", "Transcripts"]]} />
-      <div className="tw:grid tw:gap-4 tw:lg:grid-cols-2">
+      <div className="tw:grid tw:gap-6 tw:lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>Voice</CardTitle><CardDescription>How Ava sounds on the phone</CardDescription></CardHeader>
           <CardContent className="tw:flex tw:flex-col tw:gap-3">
@@ -435,7 +714,7 @@ function AutomationsPage() {
   ];
   return (
     <>
-      <PageTitle title="Automations" sub="Messages and actions that run for you"><Button><Icon name="add" size="sm" />New automation</Button></PageTitle>
+      <PageHead title="Automations" sub="Messages and actions that run for you"><Button><Icon name="add" size="sm" />New automation</Button></PageHead>
       <Card className="tw:gap-0 tw:py-0">
         <div className="tw:flex tw:flex-col tw:divide-y tw:divide-border">
           {rows.map(([t, d, on, n]) => (
@@ -456,17 +735,17 @@ function AutomationsPage() {
 function ReportsPage() {
   return (
     <>
-      <PageTitle title="Reports" sub="How your business is doing"><DateRange /></PageTitle>
+      <PageHead title="Reports" sub="How your business is doing" range><Button><Icon name="download" size="sm" />Export</Button></PageHead>
       <TabRow tabs={[["overview", "Overview"], ["calls", "Calls"], ["bookings", "Bookings"], ["sources", "Lead sources"], ["reviews", "Reviews"]]} />
-      <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-4">
+      <div className="tw:grid tw:gap-6 tw:sm:grid-cols-2 tw:xl:grid-cols-4">
         <Stat label="Calls answered" value="412" change="+9%" icon="call" />
         <Stat label="Booked by Ava" value="138" change="+14%" icon="event_available" />
         <Stat label="New clients" value="47" change="+6%" icon="person_add" />
         <Stat label="Average rating" value="4.8" icon="star" />
       </div>
-      <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-4 tw:xl:grid-cols-3">
-        <div className="tw:min-w-0 tw:xl:col-span-2"><CallsCard /></div>
-        <Card>
+      <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-6 tw:xl:grid-cols-12">
+        <div className="tw:min-w-0 tw:xl:col-span-8"><CallsCard /></div>
+        <Card className="tw:xl:col-span-4">
           <CardHeader><CardTitle>Where new clients came from</CardTitle></CardHeader>
           <CardContent className="tw:flex tw:flex-col tw:gap-3 tw:text-sm">
             {[["Phone calls", 46], ["Google Business Profile (listing)", 24], ["Website form", 18], ["Instagram (social)", 12]].map(([s, p]) => (
@@ -484,8 +763,8 @@ function MoneyPage() {
   const rows = [["INV 1042", "Ana Example", "$185.00", "Paid", "success", "Dec 20"], ["INV 1043", "Ben Example", "$45.00", "Sent", "info", "Dec 21"], ["INV 1044", "Cara Example", "$240.00", "Overdue", "danger", "Dec 15"], ["INV 1045", "Dan Example", "$60.00", "Draft", "neutral", "Dec 22"]];
   return (
     <>
-      <PageTitle title="Money" sub="Invoices and payments"><Button><Icon name="add" size="sm" />New invoice</Button></PageTitle>
-      <div className="tw:grid tw:gap-4 tw:sm:grid-cols-3">
+      <PageHead title="Money" sub="Invoices and payments" range><Button><Icon name="add" size="sm" />New invoice</Button></PageHead>
+      <div className="tw:grid tw:gap-6 tw:sm:grid-cols-3">
         <Stat label="Paid this month" value="$8,420" change="+11%" icon="payments" />
         <Stat label="Waiting to be paid" value="$1,135" icon="schedule" />
         <Stat label="Overdue" value="$240" icon="warning" />
@@ -505,7 +784,7 @@ function TeamPage() {
   const rows = [["Maya Example", "Owner", "maya@example.com", "Active", "success"], ["Theo Example", "Staff", "theo@example.com", "Active", "success"], ["Priya Example", "Manager", "priya@example.com", "Active", "success"], ["Sam Example", "Staff", "sam@example.com", "Invited", "warning"]];
   return (
     <>
-      <PageTitle title="Team" sub="4 of 5 seats on the Nova plan"><Button><Icon name="person_add" size="sm" />Invite</Button></PageTitle>
+      <PageHead title="Team" sub="4 of 5 seats on the Nova plan"><Button><Icon name="person_add" size="sm" />Invite</Button></PageHead>
       <Card className="tw:gap-0 tw:py-0">
         <div className="tw:border-b tw:border-border tw:p-4"><TabRow tabs={[["people", "Stylists"], ["scorecards", "Scorecards"], ["access", "Team access"], ["approvals", "Approvals", "1"]]} /></div>
         <Table>
@@ -529,8 +808,8 @@ function SettingsPage() {
   ];
   return (
     <>
-      <PageTitle title="Settings" sub="Your business, account and safety" />
-      <div className="tw:grid tw:gap-4 tw:md:grid-cols-2">
+      <PageHead title="Settings" sub="Your business, account and safety" />
+      <div className="tw:grid tw:gap-6 tw:md:grid-cols-2">
         {sections.map(([i, t, d]) => (
           <button key={t} type="button" className="tw:flex tw:min-h-20 tw:items-center tw:gap-4 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:p-4 tw:text-left">
             <span aria-hidden="true" className="tw:grid tw:size-10 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-secondary"><Icon name={i} size="sm" /></span>
@@ -544,23 +823,28 @@ function SettingsPage() {
 }
 
 export const CRM_COMMON = {
-  "base-home": () => <Shell current="home" crumbs={["Home"]}><Home /></Shell>,
-  "base-nav-staff": () => <Shell current="home" crumbs={["Home"]} role="staff"><Home /></Shell>,
-  "base-calls": () => <Shell current="calls" crumbs={["Customers", "Calls"]}><CallsPage /></Shell>,
-  "base-call": () => <Shell current="calls" crumbs={["Customers", "Calls", "Ana Example"]}><CallDetail /></Shell>,
-  "base-calls-empty": () => <Shell current="calls" crumbs={["Customers", "Calls"]}><CallsPage state="empty" /></Shell>,
-  "base-calls-loading": () => <Shell current="calls" crumbs={["Customers", "Calls"]}><CallsPage state="loading" /></Shell>,
-  "base-messages": () => <Shell current="messages" crumbs={["Customers", "Messages"]}><MessagesPage /></Shell>,
-  "base-messages-empty": () => <Shell current="messages" crumbs={["Customers", "Messages"]}><MessagesPage state="empty" /></Shell>,
-  "base-messages-loading": () => <Shell current="messages" crumbs={["Customers", "Messages"]}><MessagesPage state="loading" /></Shell>,
-  "base-customers": () => <Shell current="customers" crumbs={["Customers", "Clients"]}><ListPage b={b} /></Shell>,
-  "base-customer": () => <Shell current="customers" crumbs={["Customers", "Clients", "Ana Example"]}><DetailPage b={b} /></Shell>,
-  "base-tasks": () => <Shell current="tasks" crumbs={["Customers", "Tasks"]}><TasksPage /></Shell>,
-  "base-schedule": () => <Shell current="calendar" crumbs={["Schedule", "Calendar"]}><SchedulePage /></Shell>,
-  "base-ava": () => <Shell current="ava" crumbs={["Ava and growth", "Ava"]}><AvaPage /></Shell>,
-  "base-automations": () => <Shell current="automations" crumbs={["Ava and growth", "Automations"]}><AutomationsPage /></Shell>,
-  "base-reports": () => <Shell current="reports" crumbs={["Ava and growth", "Reports"]}><ReportsPage /></Shell>,
-  "base-money": () => <Shell current="money" crumbs={["Business", "Money"]}><MoneyPage /></Shell>,
-  "base-team": () => <Shell current="team" crumbs={["Business", "Team"]}><TeamPage /></Shell>,
-  "base-settings": () => <Shell current="settings" crumbs={["Business", "Settings"]}><SettingsPage /></Shell>,
+  "base-home": () => <Shell current="home"><Home /></Shell>,
+  "base-header-switcher": () => <Shell current="home" open="switcher"><Home /></Shell>,
+  "base-header-notifications": () => <Shell current="home" open="notifications"><Home /></Shell>,
+  "base-header-user-menu": () => <Shell current="home" open="user"><Home /></Shell>,
+  "base-header-theme": () => <Shell current="home" open="theme"><Home /></Shell>,
+  "base-header-date-range": () => <Shell current="home"><Home rangeOpen /></Shell>,
+  "base-nav-staff": () => <Shell current="home" role="staff"><Home /></Shell>,
+  "base-calls": () => <Shell current="calls"><CallsPage /></Shell>,
+  "base-call": () => <Shell current="calls"><CallDetail /></Shell>,
+  "base-calls-empty": () => <Shell current="calls"><CallsPage state="empty" /></Shell>,
+  "base-calls-loading": () => <Shell current="calls"><CallsPage state="loading" /></Shell>,
+  "base-messages": () => <Shell current="messages"><MessagesPage /></Shell>,
+  "base-messages-empty": () => <Shell current="messages"><MessagesPage state="empty" /></Shell>,
+  "base-messages-loading": () => <Shell current="messages"><MessagesPage state="loading" /></Shell>,
+  "base-customers": () => <Shell current="customers"><ListPage b={b} /></Shell>,
+  "base-customer": () => <Shell current="customers"><DetailPage b={b} /></Shell>,
+  "base-tasks": () => <Shell current="tasks"><TasksPage /></Shell>,
+  "base-schedule": () => <Shell current="calendar"><SchedulePage /></Shell>,
+  "base-ava": () => <Shell current="ava"><AvaPage /></Shell>,
+  "base-automations": () => <Shell current="automations"><AutomationsPage /></Shell>,
+  "base-reports": () => <Shell current="reports"><ReportsPage /></Shell>,
+  "base-money": () => <Shell current="money"><MoneyPage /></Shell>,
+  "base-team": () => <Shell current="team"><TeamPage /></Shell>,
+  "base-settings": () => <Shell current="settings"><SettingsPage /></Shell>,
 };
