@@ -32,8 +32,11 @@ zf_template() {
 zf_build() {
   local db=$1; shift
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1
+  # one suite at a time checks, rebuilds and copies the template they share: a copy fails while another is being made
+  local lock; mkdir -p /tmp/zella-build-live-locks; exec {lock}> /tmp/zella-build-live-locks/zstripe_template.lock; flock "$lock"
   zf_template
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $db" -c "create database $db template $TEMPLATE" > /dev/null || exit 1
+  exec {lock}>&-
   local f; for f in "${ZF_MERGED[@]}" "$@"; do
     "${P[@]}" -d "$db" -f "$ZF_REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL building $db: $f"; "${P[@]}" -d "$db" -f "$ZF_REPO/sql/$f.sql" 2>&1 | grep -m3 ERROR; exit 1; }
   done

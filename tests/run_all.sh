@@ -13,8 +13,8 @@
 # Suites run at the same time on one server, so two of them can clash while a role or a shared catalog row is written
 # ("tuple concurrently updated"). Such a run is repeated, at most 3 times in all, and the repeat is reported.
 # Past states are kept for the whole run (ZPG_STATE_CACHE, tests/lib/build_live.sh) and dropped at the end.
-# Time, 22 Dec 2026, one 16 processor machine, 5 at a time, all of them on production's 400 files: see the end of
-# docs/memory.d/2026-12-22-suites-on-production-now.md (also what a CI job would need). No CI job runs this.
+# How long it takes, and what a CI job would need: the end of
+# docs/memory.d/2026-12-22-suites-on-production-now.md. No CI job runs this.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_COLLATION=${ZPG_COLLATION:-icu:und}

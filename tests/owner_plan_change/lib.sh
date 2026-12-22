@@ -19,9 +19,11 @@ opc_build() {
   if [ -n "${zown_until:-}" ]; then
     OPC_TEMPLATE=zopc_until_$$; OPC_MADE="$OPC_MADE $OPC_TEMPLATE"
     ZPG_TEMPLATE=zopc_none_$$ "$ZF_REPO/tests/lib/build_live.sh" "$OPC_TEMPLATE" --until "$zown_until" > /dev/null || { echo "FAIL building the state before $zown_until"; exit 1; }
-  else ZPG_TEMPLATE=$OPC_TEMPLATE "$ZF_REPO/tests/lib/build_live.sh" "$OPC_TEMPLATE" > /dev/null || { echo "FAIL building template $OPC_TEMPLATE"; exit 1; }; fi
+  else ZLIVE_PLANT="" ZPG_TEMPLATE=$OPC_TEMPLATE "$ZF_REPO/tests/lib/build_live.sh" "$OPC_TEMPLATE" > /dev/null || { echo "FAIL building template $OPC_TEMPLATE"; exit 1; }; fi
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $db" -c "create database $db template $OPC_TEMPLATE" > /dev/null || exit 1
   DB=$db
+  # a planted fault (tests/lib/plant.sh) goes into this run's own copy, never into the shared template
+  if [ -n "${ZLIVE_PLANT:-}" ] && [ -z "${zown_until:-}" ]; then "${P[@]}" -d "$db" -f "$ZLIVE_PLANT" > /dev/null || { echo "FAIL the planted fault did not apply"; exit 1; }; fi
   local f; for f in "$@"; do
     "${P[@]}" -d "$db" -f "$ZF_REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL building $db: $f"; "${P[@]}" -d "$db" -f "$ZF_REPO/sql/$f.sql" 2>&1 | grep -m3 ERROR; exit 1; }
   done

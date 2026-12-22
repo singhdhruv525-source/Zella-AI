@@ -6,8 +6,10 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_price_roll}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+DB=${ZT_DB:-zroll_$$}
+. "$REPO/tests/lib/own_state.sh" zella_rollover_minutes_cap   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -31,6 +33,7 @@ open_at() { q "select public.zella_billing_open_period('$1', '$T0'::timestamptz 
 roll() { q "select coalesce(string_agg(k.resource || '=' || k.granted::int, ',' order by k.resource), 'none') from public.allowance_buckets k join public.billing_periods p on p.id = k.period_id
             where p.business_id = '$1' and p.period_start = '$T0'::timestamptz + interval '$2 month' and k.kind = 'rollover' and k.pack_purchase_id is null"; }
 
+if ! zown_now; then
 # ---- what already holds before the change (P7 is mostly today's behavior), and the one gap: a downgrade
 DG=$(biz Downgrade nova yearly 600)
 use "$DG" minutes 100 "'$T0'::timestamptz"
@@ -48,6 +51,7 @@ AFTER=$(q "select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid:
   && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_rollover_minutes_cap'")" = 0 ] && ok "rollback restores every function exactly" || bad "rollback not exact"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "re-apply"
+fi
 
 # ---- monthly: up to 20% of unused minutes, more than the cap expires; texts and emails never roll over
 CM=$(biz MonthlyCore core monthly 200)
@@ -111,9 +115,11 @@ q "select public.zella_billing_open_period('$CX', '$T0'::timestamptz + interval 
 [ "$(q "select count(*) from public.allowance_buckets k join public.billing_periods p on p.id = k.period_id where p.business_id = '$CX' and k.kind = 'rollover'")" = 0 ] \
   && ok "subscribing again after a gap starts with no carried minutes" || bad "resubscribe carried"
 
+if ! zown_now; then
 # ---- drift
 q "create or replace function public.zella_billing_rollover_reconcile(p_period_id uuid) returns integer language sql as \$\$ select 0 \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function" || bad "rollback drift"
+fi
 
 echo "$passes passed, $fails failed"; [ $fails -eq 0 ]
