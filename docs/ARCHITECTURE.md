@@ -4005,6 +4005,19 @@ flowchart TD
 | REQ-BEM-25 | The daily job is created switched off; switching it on is a live switch for the owner. The screens show a removal date only while it is on. |
 | REQ-BEM-26 | Tests never call Resend, Google or Microsoft: the database suites run on the isolated test database, the edge function's tests mock every provider. |
 
+**A held Stripe command (audit S2, 22 Dec 2026): open, not built.** A command Stripe refused, or answered with nothing clear, stays
+`held` in `billing_outbox` with one alert (`docs/PAYMENTS_ARCHITECTURE.md` §8), and today only a corrected row settles it. It
+belongs on the admin screen planned for held texts, emails and calls, which needs an approved mock-up (D-227). It must:
+
+- list each held command with the business, what was asked in words, the amount, when it was first and last sent, how often, and
+  "Stripe refused it" or "No clear answer";
+- say what to look for in Stripe, with the object's link and no raw id as the label;
+- offer "Stripe did it" (with the Stripe object, checked against the business, the amount and the mode before anything is
+  granted) and "Stripe didn't do it" (the operation's refused step runs, so it can be asked for again as a new command), each with a note;
+- never offer a plain "Send again", because a new key could charge or refund twice;
+- need `billing.manage` and a two step sign in, write the audit record and close the alert. The server functions for the two answers
+  aren't built either.
+
 **Billing emails (owner, 16 Nov 2026): build now, held.** The billing emails in `docs/BILLING_EMAILS.md` (invoices,
 receipts, renewal notices and the rest) are to be built now, with their tests (not built yet), and stay held: nothing queues or sends them
 until Stripe is live (billing step 4) and `email_live` is on, each switched on with the owner's approval.

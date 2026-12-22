@@ -9,4 +9,5 @@
 - **Proof:** header names and meaning from Stripe's documentation and its own library, and seen in the sandbox (a replayed
   success). A replayed 500 can't be made in the sandbox, so that case is proven only with a stand-in server.
 - **Open:** no admin button settles a held command; a person checks Stripe and the row is corrected by hand.
+  What the screen must show: `docs/ARCHITECTURE.md`, "A held Stripe command".
 - **Lesson:** "not retried" and "refused" are different. Only a definite 4xx may run a step that says the money didn't move.
