@@ -6,7 +6,8 @@
 # state; a loss is posted once and stays suspended; funds withdrawn and reinstated post once each; admins with
 # billing.view read the list, others are refused.
 HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
-zf_build zlf_t_disputes zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout zella_stripe_renewals zella_stripe_packs zella_stripe_refunds zella_stripe_cancel zella_stripe_invoices
+D=zlf_t_disputes_$$; trap '"${P[@]}" -d postgres -c "drop database if exists $D with (force)" -c "drop database if exists ${D}_drift with (force)" > /dev/null 2>&1' EXIT   # this run's own
+zf_build "$D" zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout zella_stripe_renewals zella_stripe_packs zella_stripe_refunds zella_stripe_cancel zella_stripe_invoices
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 b=$(zf_business "Dispute One"); u=$(owner_of "$b"); plan=$(zf_plan "$b" 29900 0); zf_active "$b" "$plan" 29900 D1
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$b'" > /dev/null

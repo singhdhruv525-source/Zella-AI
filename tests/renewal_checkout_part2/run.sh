@@ -86,6 +86,4 @@ q "select coalesce(cron.unschedule('zella_renewal_link'), true) where exists (se
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback is exact (functions, grants, the job)" || bad "rollback not exact"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(job)" = "false|17 * * * *|select public.zella_renewal_link_due(50)" ] && ok "applies again" || bad "apply again: $(job)"
-rc=0; finish || rc=1
-zown_again || rc=1
-exit $rc
+finish

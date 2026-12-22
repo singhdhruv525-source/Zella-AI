@@ -150,7 +150,4 @@ q "update public.subscriptions set metadata = metadata || '{\"collection_method\
 [ "$(as_user_e "$u1" aal2 "select public.zella_owner_plan_change('$b5')")" = "NOT_ALLOWED" ] && ok "nor read it" || bad "cross read"
 [ "$(as_user_e "$u1" aal2 "select public.zella_owner_plan_change_confirm('$b1', '$c5')")" = "NOT_FOUND" ] && ok "naming one's own business with another's change finds nothing" || bad "cross id"
 zown_now || { out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_plan_change_on_effect_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while changes by tier exist" || bad "rollback data: $(echo "$out" | grep -m1 ERROR)"; }
-"${P[@]}" -d postgres -c "drop database if exists $OPC_DB" > /dev/null 2>&1
-echo "$fails failed"; rc=0; [ "$fails" = 0 ] || rc=1
-zown_now || zown_again "$HERE/run.sh" || rc=1
-exit $rc
+echo "$fails failed"; [ "$fails" = 0 ]

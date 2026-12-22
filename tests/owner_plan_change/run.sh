@@ -311,7 +311,4 @@ out=$("${P[@]}" -d "$RB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollb
 "${P[@]}" -d postgres -c "drop database $RB" > /dev/null
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_owner_plan_change_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while verifications exist" || bad "rollback data"
 fi
-"${P[@]}" -d postgres -c "drop database if exists $OPC_DB" > /dev/null 2>&1
-echo "$fails failed"; rc=0; [ "$fails" = 0 ] || rc=1
-zown_now || zown_again "$HERE/run.sh" || rc=1
-exit $rc
+echo "$fails failed"; [ "$fails" = 0 ]

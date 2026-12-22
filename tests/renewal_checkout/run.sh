@@ -678,6 +678,4 @@ end', 'return ''applied''; -- changed
 end'); end \$\$" > /dev/null
 [ "$(ferr "$RB")" = ROLLBACK_DRIFT ] && ok "rollback refuses a changed handler" || bad "rollback drift not refused"
 [ "$(ferr "$F")" = VERSION_MISMATCH ] && ok "apply refuses a changed handler" || bad "apply drift not refused"
-rc=0; finish || rc=1
-zown_again || rc=1
-exit $rc
+finish

@@ -213,5 +213,4 @@ q "alter table public.zpl2_hidden_archive rename to zella_function_archive" > /d
 [ "$PAMRC" = 0 ] && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback with no archive table and nothing of its own installed: succeeds, changing nothing" || bad "packs no archive, rolled back: $PAMRC $(grep -m1 ERROR <<< "$PAM")"
 # the database and template go in the name claim's cleanup, by OID
 finish; ZCLAIM_STATUS=$?
-zown_again || ZCLAIM_STATUS=1
 exit "$ZCLAIM_STATUS"

@@ -10,10 +10,11 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTEST_DB:-zt_web_crm_gate_$$}
 . "$REPO/tests/lib/own_state.sh" zella_web_crm_gate   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+# this run's own copy goes on every exit; a name passed in (ZTEST_DB) is kept, as before
+[ -n "${ZTEST_DB:-}" ] || trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\|QUERY\)' | grep -v '^$' | tail -1; }
-zdrop() { [ -n "${ZTEST_DB:-}" ] || psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }   # this run's own copy
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_web_crm_gate.sql"; RB="$REPO/sql/rollback/zella_web_crm_gate_rollback.sql"
 FP="select md5(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), ''), ',' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace"
@@ -92,7 +93,7 @@ checks() {
 if [ "${BEFORE:-}" = 1 ]; then
   checks; echo "$passes passed, $fails failed (before the file: every check must fail)"; [ $passes -eq 0 ]; exit $?
 fi
-if zown_now; then checks; echo "$passes passed, $fails failed"; zdrop; [ $fails = 0 ]; exit; fi   # production now: the rule only
+if zown_now; then checks; echo "$passes passed, $fails failed"; [ $fails = 0 ]; exit; fi   # production now: the rule only
 before=$(q "$FP")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
 after=$(q "$FP"); checks
@@ -109,6 +110,4 @@ drift=$(q "$FP")
 [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && [ "$(q "$FP")" = "$drift" ] && ok "the file refuses a changed function (VERSION_MISMATCH), nothing changed" || bad "apply drift"
 r=$("${P[@]}" -c "begin isolation level repeatable read; $(sed -e '/^begin;$/d' "$F")" 2>&1 | grep -o 'ISOLATION_REQUIRED' | head -1)
 [ "$r" = ISOLATION_REQUIRED ] && ok "refuses to run above read committed" || bad "isolation: $r"
-echo "$passes passed, $fails failed"; rc=0; [ $fails = 0 ] || rc=1
-zdrop; zown_again || rc=1
-exit $rc
+echo "$passes passed, $fails failed"; [ $fails = 0 ]

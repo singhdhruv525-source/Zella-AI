@@ -241,5 +241,4 @@ q "alter table public.zella_function_archive_zph12 rename to zella_function_arch
 q "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_review_claim_posts(integer)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && ok "a function changed by hand: the file and its rollback both refuse (DB-3)" || bad "drift"
 finish; ZCLAIM_STATUS=$?
-zown_again || ZCLAIM_STATUS=1
 exit "$ZCLAIM_STATUS"

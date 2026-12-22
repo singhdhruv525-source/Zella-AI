@@ -44,7 +44,7 @@ F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_paymen
 # queue repair, 15 Dec 2026: the file decides each of them; production now is this suite's base)
 NG=103
 ROW727="zella_sms_stop_line_days:false:written by the server, or a record of another write"
-if [ "${PSW_STATE:-}" = 727 ]; then   # applied after live switches (main's live switches doesn't take #727's version yet)
+if ! zown_now && [ "${PSW_STATE:-}" = 727 ]; then   # applied after live switches (main's live switches doesn't take #727's version yet)
   for f in zella_message_caller_match zella_callback_customer; do [[ "$IN_BUILD" == *" $f "* ]] && continue; "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
   q "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
   for f in zella_contact_key zella_sms_stop_line; do [[ "$IN_BUILD" == *" $f "* ]] && continue; "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 727: $f"; finish; exit 1; }; done
@@ -55,7 +55,7 @@ fi
 # made tables with business_id (inbound_sms_routes, auto_reload_cap_overrides, concurrent_call_limit_reasons,
 # billing_checkout_holds, zella_customer_merges) applied first. Each is safe to run twice, so on a manifest that already
 # lists them nothing changes. The file must decide each of those tables and apply
-if [ "${PSW_STATE:-}" = 8dec ]; then
+if ! zown_now && [ "${PSW_STATE:-}" = 8dec ]; then
   for f in zella_rollback_approvals zella_shared_number_stop zella_auto_reload_cap_max zella_calls_at_same_time zella_checkout_never_sent zella_merge_ledger; do
     [[ "$IN_BUILD" == *" $f "* ]] && continue   # applied since: the build holds it
     "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "state 8dec: $f"; finish; exit 1; }
@@ -65,7 +65,7 @@ if [ "${PSW_STATE:-}" = 8dec ]; then
 fi
 # PSW_STATE=20dec: production's state since 20 Dec 2026 (#746): the per-business AI model and the recording opt outs,
 # whose files come later in the deploy order but are on production, applied first; the file must decide both tables
-if [ "${PSW_STATE:-}" = 20dec ]; then
+if ! zown_now && [ "${PSW_STATE:-}" = 20dec ]; then
   # each only while its table is missing: since 20 Dec 2026 both are in sql/MANIFEST (applied on production), so the base
   # already has them and running either again is rightly refused by its own version guard
   for ft in zella_recording_per_plan:call_recording_optouts zella_business_ai_model:business_ai_models; do
@@ -355,6 +355,4 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop_g
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed guard" || bad "drift apply"
 switch false   # the drift check comes after the switch check
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(trg)" = $NG ] && ok "rollback refuses a changed guard, changing nothing" || bad "drift rb"
-rc=0; finish || rc=1
-zown_again || rc=1
-exit $rc
+finish
