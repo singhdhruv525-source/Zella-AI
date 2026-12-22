@@ -1,4 +1,4 @@
--- Exact rollback of sql/zella_admin_reads_audited.sql: the six functions back from zella_function_archive (ROLLBACK_DRIFT when one changed since), the helper
+-- Exact rollback of sql/zella_admin_reads_audited.sql: the seven functions back from zella_function_archive (ROLLBACK_DRIFT when one changed since), the helper
 -- dropped. Audit entries already written stay. Safe to run twice.
 begin;
 do $$ begin
@@ -17,7 +17,8 @@ begin
       ('public.zella_admin_runs(text,uuid,text,timestamp with time zone,timestamp with time zone,integer,integer)', '342c84f42d4e7df997abe5f5f3f0da97', 'f7aa984d820daf5435fa37eb3bdd31b1'),
       ('public.zella_admin_automations(text,text,text,uuid,uuid,integer,integer)', 'f02b02915d6f7ab29390fd83c45ca302', '12808f65cf64146e5e900ab1893454d4'),
       ('public.zella_admin_platform_emails(uuid,text,text,integer,integer)', '83be11c0f0e2935395839f0cb27239d8', 'b6c7961db069c6abad2f6b81a8425607'),
-      ('public.zella_admin_call_usage(uuid,timestamp with time zone,timestamp with time zone,integer,integer)', '748780f7bed91975918f533968009e11', 'fd0d8f36034c9dd2545087a85bfddb2c')) v(sig, base, want) loop
+      ('public.zella_admin_call_usage(uuid,timestamp with time zone,timestamp with time zone,integer,integer)', '748780f7bed91975918f533968009e11', 'fd0d8f36034c9dd2545087a85bfddb2c'),
+      ('public.zella_security_log(uuid,integer,timestamp with time zone)', 'ac7e2be9c71daec569586269d39a92d3', 'e4fcfaf76e290c84668320badd06680c')) v(sig, base, want) loop
     if to_regprocedure(e.sig) is null then raise exception 'ROLLBACK_DRIFT: % is missing', e.sig; end if;
     v_live := md5(pg_get_functiondef(e.sig::regprocedure));
     if v_live = e.base then continue; end if;   -- already production's
@@ -35,7 +36,7 @@ do $do$
 declare e record;
 begin
   for e in select * from (values
-      ('public.zella_admin_note_read(uuid,text,text)', '84ed02db721accd52f5639a12e589293')) v(sig, want) loop
+      ('public.zella_admin_note_read(uuid,text,text)', 'c5e7aa5a32c7f80de024b5c68630a738')) v(sig, want) loop
     continue when to_regprocedure(e.sig) is null;
     if md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then raise exception 'ROLLBACK_DRIFT: % changed since', e.sig; end if;
     execute format('drop function %s', e.sig);

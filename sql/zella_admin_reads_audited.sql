@@ -4,10 +4,12 @@
 -- WHAT IT CHANGES: zella_admin_calls, zella_admin_messages, zella_admin_runs, zella_admin_automations, zella_admin_platform_emails and
 --   zella_admin_call_usage call zella_admin_note_read() (new) after their permission check. It writes one audit entry,
 --   platform.business_data_viewed, when the read names one business, or searches calls or messages by a person's number or
---   email (then with no business unless one is named). At most one per person, business, list and search every 15 minutes.
+--   email (then with no business unless one is named). At most one per person, business, list and search a day (UTC), however often
+--   they open it.
 --   The number or email searched for is never written. The six become volatile, which PostgREST needs for a write; their
 --   answers, arguments and grants are the same.
---   The business sees the entries in its own audit log, as it sees support access today.
+--   zella_security_log, the business's own log for its owner and admins, shows them as Zella Voice's, without the staff member's email,
+--   with the list's name: the screen says "Zella Voice viewed your calls". Our own audit log names the person.
 -- VERSION GUARD (DB-3): production's versions or this file's; originals in zella_function_archive. Read committed,
 --   zella_schema_change lock, safe to run twice (DB-2).
 -- TESTS: tests/tenant_isolation_fixes/run.sh, tests/tenant_isolation/run.sh (F-19). Isolated Postgres only.
@@ -26,7 +28,7 @@ do $do$
 declare e record;
 begin
   for e in select * from (values
-      ('public.zella_admin_note_read(uuid,text,text)', '84ed02db721accd52f5639a12e589293')) v(sig, want) loop
+      ('public.zella_admin_note_read(uuid,text,text)', 'c5e7aa5a32c7f80de024b5c68630a738')) v(sig, want) loop
     if to_regprocedure(e.sig) is not null and md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', e.sig;
     end if;
@@ -36,10 +38,10 @@ create or replace function public.zella_admin_note_read(p_business uuid, p_view 
 language plpgsql security definer set search_path to 'public' as $function$
 declare v_kind text := case when p_search like '%@%' then 'email' when length(regexp_replace(coalesce(p_search, ''), '\D', '', 'g')) >= 4 then 'number' end;
 begin
-  -- one entry per person, business, list and search each 15 minutes: turning pages or refreshing adds nothing new. What was
+  -- one entry per person, business, list and search a day: pages, refreshes and the day's other visits add nothing new. What was
   -- searched for is never kept, only that it was a number or an email (PRV-7)
   if p_business is null and v_kind is null then return; end if;
-  if not public.zella_rate_limit(concat_ws(':', 'staff_read', auth.uid(), p_business, p_view, md5(case when v_kind is not null then lower(trim(p_search)) end)), 1, 900) then return; end if;
+  if not public.zella_rate_limit(concat_ws(':', 'staff_read', auth.uid(), p_business, p_view, md5(case when v_kind is not null then lower(trim(p_search)) end)), 1, 86400) then return; end if;
   perform public.zella_admin_audit('platform.business_data_viewed', 'business', p_business, p_business, null,
     jsonb_strip_nulls(jsonb_build_object('view', p_view, 'searched_by', v_kind)));
 end $function$;
@@ -126,7 +128,12 @@ $n$),
 $o$,
      $n$  if not public.zella_admin_can('billing.view') then raise exception 'NOT_ALLOWED'; end if;
   perform public.zella_admin_note_read(p_business_id, 'call_usage', null);   /* zella_admin_reads_audited: TEN-6 */
-$n$)) v(n, sig, base, want, first, last, o, w) order by n loop
+$n$),
+    (13, 'public.zella_security_log(uuid,integer,timestamp with time zone)', 'ac7e2be9c71daec569586269d39a92d3', 'e4fcfaf76e290c84668320badd06680c', true, true,
+     $o$coalesce((select u.email from auth.users u where u.id = a.user_id), 'Zella Voice'))$o$,
+     $n$case when a.action = 'platform.business_data_viewed' then 'Zella Voice'   /* zella_admin_reads_audited: the team, never a staff member's own email */
+               else coalesce((select u.email from auth.users u where u.id = a.user_id), 'Zella Voice') end,
+      'view', case when a.action = 'platform.business_data_viewed' then a.new_data ->> 'view' end)$n$)) v(n, sig, base, want, first, last, o, w) order by n loop
     if e.first then
       if to_regprocedure(e.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', e.sig; end if;
       d := pg_get_functiondef(e.sig::regprocedure);

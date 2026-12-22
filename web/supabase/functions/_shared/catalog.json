@@ -369,6 +369,7 @@
     "platform.ai_model_eval_recorded": "Recorded an AI model evaluation",
     "platform.alert_acknowledged": "Acknowledged platform alert",
     "platform.alert_resolved": "Resolved platform alert",
+    "platform.business_data_viewed": "Staff viewed a business's data",
     "platform.document_orphans_removed": "Removed unconfirmed verification uploads",
     "platform.incident_edited": "Edited an incident",
     "platform.incident_opened": "Opened incident",

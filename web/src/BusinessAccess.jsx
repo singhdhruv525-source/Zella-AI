@@ -373,6 +373,12 @@ export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
 }
 
 /* ---------- Security log ---------- */
+// Zella Voice staff opening this business's lists (sql/zella_admin_reads_audited.sql): one entry a day for each list
+const VIEWED = {
+  calls: "calls", messages: "texts and emails", automations: "automations", automation_runs: "automation activity",
+  platform_emails: "emails from Zella Voice", call_usage: "call usage",
+};
+const viewedByZella = (a) => a.action === "platform.business_data_viewed";
 export function SecurityLogPage({ workspace, refreshKey }) {
   const { data, error, loading, reload } = useLoad(async () => {
     const { data: d, error: e } = await supabase.rpc("zella_security_log", { p_business_id: workspace.id, p_limit: 100 });
@@ -382,7 +388,7 @@ export function SecurityLogPage({ workspace, refreshKey }) {
   }, [workspace.id, refreshKey]);
   return (
     <>
-      <PageHead crumb="Team and staff / Security log" title="Security log" sub="Who changed what in this workspace. The last 100 changes." />
+      <PageHead crumb="Team and staff / Security log" title="Security log" sub="Who changed what in this workspace, and when Zella Voice looked at its data. The last 100 entries." />
       <Notice error={error} onRetry={reload} />
       <section className="ba-panel">
         {loading || error || !data ? <p className="ba-muted">{loading ? "Loading…" : "Items unavailable"}</p> : !data.length ? (
@@ -392,8 +398,10 @@ export function SecurityLogPage({ workspace, refreshKey }) {
             {data.map((a) => (
               <li key={a.id}>
                 <span className="ba-thread-icon"><Icon name="history" size="sm" /></span>
-                <div><strong>{words(a.action)}</strong><small>{a.who}, {timeAgo(a.at)}</small></div>
-                <div className="ba-thread-meta">{a.entity_type && <Pill>{words(a.entity_type)}</Pill>}</div>
+                {viewedByZella(a)
+                  ? <div><strong>Zella Voice viewed your {VIEWED[a.view] ?? "data"}</strong><small>{timeAgo(a.at)}</small></div>
+                  : <div><strong>{words(a.action)}</strong><small>{a.who}, {timeAgo(a.at)}</small></div>}
+                <div className="ba-thread-meta">{a.entity_type && !viewedByZella(a) && <Pill>{words(a.entity_type)}</Pill>}</div>
               </li>
             ))}
           </ul>
