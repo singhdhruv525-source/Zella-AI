@@ -1,0 +1,93 @@
+// The CRM's six menu groups (D-352, D-353, REQ-CRM-IND-02): every page that was in the old seven group menu is still
+// reachable, with exactly the gates it had, for every role, plan and mix of kinds of work; old addresses still work.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { NAV_ITEMS, buildNavigation, flatten, itemOf } from "../src/navigation/navConfig.js";
+
+// The old menu's gates, written down from navConfig.js as it was on 22 Dec 2026, before the change:
+// page: [modules, capability, capability required, roles]
+const AI = "ai-receptionist", LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = ["owner", "admin", "manager", "staff"];
+const BEFORE = {
+  today: [], calendar: [[], "scheduling"], tables: [[], "tables"], dispatch: [[], "dispatch", true], resources: [[], "scheduling"], recurring: [[], "scheduling"],
+  checkins: [[], "checkins"], waitlist: [["calendar"], "waitlist"], tasks: [], follow: [], leads: [], customers: [], money: [[], "money", true, WORK],
+  attention: [], inbox: [], messages: [], calls: [["calls"]], callbacks: [], drafts: [[], null, false, WORK], failed: [[], null, false, LEAD], spam: [[], null, false, LEAD],
+  receptionist: [[AI]], transcripts: [[AI, "calls"]], "settings/receptionist/calls": [[AI]], knowledge: [[AI]], automations: [["automations"]],
+  "lead-sources": [], reviews: [[], null, false, LEAD], reports: [], team: [], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
+  security: [[], null, false, MANAGE], integrations: [], "settings/notifications/history": [], settings: [],
+};
+const ROLES = ["owner", "admin", "manager", "staff", "viewer"];
+const CAPS = ["scheduling", "tables", "dispatch", "checkins", "waitlist", "money"];
+const MODULES = [["ai-receptionist", "automations", "calendar", "calls", "sms", "email"], ["calendar", "calls"], ["ai-receptionist"], []];
+const CAP_SETS = [undefined, {}, ...[0b111111, 0b000001, 0b111110, 0b010101, 0b101010, 0].map((bits) => Object.fromEntries(CAPS.map((c, n) => [c, { enabled: Boolean(bits & (1 << n)) }])))];
+const term = (k) => ({ customers: "Clients", staff_plural: "Stylists" }[k] ?? k);
+const build = (over = {}) => buildNavigation({ role: "owner", modules: new Set(MODULES[0]), recordTypes: [], operationsLabel: "Salon", configured: true, capabilities: undefined, receptionist: "Ava", ...over }, term);
+const key = (p) => p.page ?? `settings/${p.settings}`;
+
+test("every page keeps exactly the gates it had, for every role, plan and kind of work", () => {
+  let checked = 0;
+  for (const role of ROLES) for (const modules of MODULES) for (const capabilities of CAP_SETS) {
+    const got = new Set(flatten(build({ role, modules: new Set(modules), capabilities })).map(key));
+    for (const [page, [mods = [], cap, required, roles]] of Object.entries(BEFORE)) {
+      const on = !cap || !capabilities?.[cap] || capabilities[cap].enabled;
+      const want = mods.every((m) => modules.includes(m)) && on && (!required || Boolean(capabilities?.[cap])) && (!roles || roles.includes(role));
+      assert.equal(got.has(page), want, `${page} for ${role}, modules ${modules}, ${JSON.stringify(capabilities)}`);
+      checked++;
+    }
+    assert.deepEqual([...got].filter((p) => !(p in BEFORE) && p !== "record-settings"), [], "no page the old menu didn't have");
+  }
+  assert.equal(checked, 5 * 4 * 8 * 37);
+});
+
+test("each page is in the menu once, and leads back to its item", () => {
+  const pages = NAV_ITEMS.flatMap((i) => i.pages.map(key));
+  assert.equal(new Set(pages).size, pages.length);
+  assert.deepEqual([...pages].sort(), Object.keys(BEFORE).sort());
+  const groups = build();
+  assert.equal(itemOf(groups, flatten(groups).find((p) => p.page === "callbacks")).id, "calls");
+  assert.equal(itemOf(groups, null), null);
+});
+
+test("the six groups, in order, with the business's own words", () => {
+  const types = [{ key: "cards", plural: "Client cards", icon: "palette", enabled: true }, { key: "old", plural: "Old", enabled: false }];
+  const caps = { money: { enabled: true }, tables: { enabled: false }, dispatch: { enabled: false }, scheduling: { enabled: true } };
+  const groups = build({ recordTypes: types, capabilities: caps });
+  assert.deepEqual(groups.map((g) => [g.label, g.items.map((i) => i.label)]), [
+    [null, ["Home"]],
+    ["Customers", ["Calls", "Messages", "Clients", "Tasks"]],
+    ["Schedule", ["Calendar"]],
+    ["Salon", ["Client cards", "Customize records"]],
+    ["Ava and growth", ["Ava", "Automations", "Reports"]],
+    ["Business", ["Money", "Team", "Settings"]],
+  ]);
+  assert.equal(build({ receptionist: "Sophie" }).find((g) => g.id === "ai").label, "Sophie and growth", "the receptionist's own name");
+  assert.equal(groups[0].items[0].page, "today", "Home is the renamed Today, at the same address");
+});
+
+test("an item whose own page is off opens, and is named after, the next page this person has", () => {
+  const calls = build({ modules: new Set() }).flatMap((g) => g.items).find((i) => i.id === "calls");
+  assert.deepEqual([calls.label, calls.page], ["Needs attention", "attention"]);
+  const off = { scheduling: { enabled: false }, checkins: { enabled: false }, waitlist: { enabled: false }, tables: { enabled: false }, dispatch: { enabled: false } };
+  assert.equal(build({ capabilities: off }).some((g) => g.id === "schedule"), false, "no bookings, no Schedule group");
+});
+
+test("a business whose industry isn't set up says so, and staff don't get Customize records", () => {
+  const ops = build({ configured: false, capabilities: { tables: { enabled: false } } }).find((g) => g.id === "operations");
+  assert.match(ops.notice, /aren't set up yet/);
+  assert.equal(flatten(build({ role: "staff" })).some((p) => p.page === "record-settings"), false);
+});
+
+test("old addresses still work: every page key the app knew is still known and drawn", () => {
+  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
+  const known = new Set([...app.match(/const KNOWN_PAGES = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  for (const page of Object.keys(BEFORE).filter((p) => !p.startsWith("settings/"))) {
+    assert.ok(known.has(page), `${page} is a known address`);
+    assert.match(app, new RegExp(`key === "${page}"`), `${page} is drawn`);
+  }
+  assert.match(app, /if \(!rest\.length\) return \{ key: "today"/, "/app opens Home");
+});
+
+test("the menu badges: Home counts only what is urgent, Calls who is waiting, Messages what waits for a reply", () => {
+  const badges = Object.fromEntries(NAV_ITEMS.filter((i) => i.badge).map((i) => [i.id, i.badge]));
+  assert.deepEqual(badges, { home: "urgent", calls: "attention", messages: "messages" });
+});

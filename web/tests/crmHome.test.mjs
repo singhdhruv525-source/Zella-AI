@@ -1,0 +1,119 @@
+// Home's figures (22 Dec 2026, D-359): the days a range covers in the business's own time zone, the comparison, the rows a
+// person should handle, the calls by day and the opening hours line. Pure functions; every number comes from its rows.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  attentionRows, callbacksOverdue, callsByDay, messagesWaiting, nameOr, openNow, presetRange, previousRange, rangeBounds, sumCalls, trend, withoutHelp,
+} from "../src/home/homeReads.js";
+
+const NY = "America/New_York", LA = "America/Los_Angeles";
+const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("ranges are the business's own calendar days", () => {
+  assert.deepEqual(presetRange("today", "2026-12-22"), { from: "2026-12-22", to: "2026-12-22" });
+  assert.deepEqual(presetRange("28", "2026-12-22"), { from: "2026-11-25", to: "2026-12-22" });
+  assert.deepEqual(presetRange("month", "2026-12-22"), { from: "2026-12-01", to: "2026-12-22" });
+  assert.deepEqual(presetRange("last-month", "2026-01-05"), { from: "2025-12-01", to: "2025-12-31" }, "over the new year");
+  const b = rangeBounds({ from: "2026-12-22", to: "2026-12-22" }, LA);
+  assert.deepEqual([b.start.toISOString(), b.end.toISOString()], ["2026-12-22T08:00:00.000Z", "2026-12-23T08:00:00.000Z"], "midnight in the business's zone, not the viewer's");
+  // the day the clocks go back is 25 hours long
+  const d = rangeBounds({ from: "2026-11-01", to: "2026-11-01" }, NY);
+  assert.equal((d.end - d.start) / 3600000, 25);
+});
+
+test("one day is compared with the same day last week, more days with as many just before", () => {
+  assert.deepEqual(previousRange({ from: "2026-12-22", to: "2026-12-22" }), { from: "2026-12-15", to: "2026-12-15", words: "last week" });
+  assert.deepEqual(previousRange({ from: "2026-12-16", to: "2026-12-22" }), { from: "2026-12-09", to: "2026-12-15", words: "the 7 days before" });
+});
+
+test("the change says which way in words, and nothing when there is nothing to compare", () => {
+  assert.equal(trend(0, 0), null);
+  assert.equal(trend(4, null), null, "the earlier count couldn't be read");
+  assert.equal(trend(4, 4).text, "Same as last week");
+  assert.equal(trend(3, 0).text, "New vs last week");
+  assert.deepEqual(trend(6, 4), { text: "Up 50% vs last week", tone: "up" });
+  assert.deepEqual(trend(6, 4, false), { text: "Up 50% vs last week", tone: "down" }, "more missed calls is worse");
+  assert.equal(trend(2, 4, true, "the 7 days before").text, "Down 50% vs the 7 days before");
+});
+
+const CALLS = [
+  { created_at: "2026-12-22T04:30:00Z", ai_handled: true, status: "completed" },   // 11:30 PM on the 21st in New York
+  { created_at: "2026-12-22T15:00:00Z", ai_handled: true, status: "completed" },
+  { created_at: "2026-12-22T16:00:00Z", ai_handled: false, status: "missed" },
+  { created_at: "2026-12-22T17:00:00Z", ai_handled: false, status: "completed" },
+  { created_at: "2026-12-10T17:00:00Z", ai_handled: true, status: "completed" },   // before the range
+];
+test("calls are counted on the business's own day, every day drawn, none invented", () => {
+  const days = callsByDay(CALLS, { from: "2026-12-20", to: "2026-12-22" }, NY);
+  assert.deepEqual(days, [
+    { date: "2026-12-20", answered: 0, missed: 0, total: 0 }, { date: "2026-12-21", answered: 1, missed: 0, total: 1 }, { date: "2026-12-22", answered: 1, missed: 1, total: 3 },
+  ]);
+  assert.deepEqual(sumCalls(days), { answered: 2, missed: 1, total: 4 });
+});
+
+test("Needs attention: urgent first, plain words, no phone number, and only pages this person can open", () => {
+  const input = {
+    waiting: [{ id: 1, name: "+1 (555) 555-0142", since: "2026-12-22T15:00:00Z", summary: "Wants a refund" }],
+    callbacks: [{ id: 2, customer_id: "c", reason: "missed_call", due_at: "2026-12-22T12:00:00Z" }],
+    messages: [{ id: 3, channel: "sms", customer_id: "c", handover_at: "2026-12-22T14:00:00Z" }, { id: 4, channel: "email", customer_id: null, subject: "Gift card" }],
+    missed: [{ id: 5, customer_id: null, created_at: "2026-12-22T13:00:00Z" }],
+    others: [{ key: "spam", icon: "gpp_maybe", title: "3 calls to review in Spam protection", sub: "x", page: "spam" }],
+    who: (id) => (id === "c" ? "Ana Example" : null), reasons: { missed_call: "Missed call" },
+  };
+  const rows = attentionRows(input);
+  assert.deepEqual(rows.map((r) => [r.title, r.word, r.page]), [
+    ["A caller asked for a person", "Urgent", "attention"], ["Callback overdue: Ana Example", "Urgent", "callbacks"], ["Text waiting: Ana Example", "Reply", "inbox"],
+    ["Email waiting: an unknown contact", "Reply", "inbox"], ["Missed call: unknown caller", "Call back", "calls"], ["3 calls to review in Spam protection", "Review", "spam"],
+  ]);
+  assert.doesNotMatch(JSON.stringify(rows), /555/);
+  const staff = attentionRows({ ...input, can: (p) => !["spam", "calls"].includes(p) });
+  assert.equal(staff.some((r) => r.page === "spam"), false);
+  assert.equal(staff.find((r) => r.key === "missed-5").page, "callbacks", "without the Calls page a missed call opens Callbacks");
+  assert.deepEqual(attentionRows({}), []);
+  assert.equal(nameOr("Ana", "x"), "Ana");
+  assert.equal(nameOr("555 0142", "x"), "x");
+});
+
+test("the menu's counts ask for this business only, with the Callbacks page's and the Inbox's own rules", () => {
+  const calls = [];
+  const q = new Proxy({}, { get: (_, fn) => (...a) => { calls.push([fn, ...a]); return q; } });
+  callbacksOverdue(q, "biz", ["completed", "cancelled"], Date.parse("2026-12-22T15:00:00Z"));
+  assert.deepEqual(calls, [["eq", "business_id", "biz"], ["not", "status", "in", "(completed,cancelled,needs_review,escalated)"], ["lt", "due_at", "2026-12-22T14:00:00.000Z"]]);
+  calls.length = 0;
+  messagesWaiting(q, "biz");
+  assert.deepEqual(calls, [["eq", "business_id", "biz"], ["eq", "ai_handled", false], ["not", "handover_at", "is", null], ["neq", "status", "closed"]]);
+  assert.match(read("BusinessCallbacks.jsx"), /return now - due > HOUR \? "overdue" : "now";/, "the page's own rule is still one hour");
+  assert.match(read("BusinessInbox.jsx"), /!item\.convo\.ai_handled && Boolean\(item\.convo\.handover_at\) && item\.convo\.status !== "closed"/);
+});
+
+test("answered without help is only said when there were calls", () => {
+  assert.equal(withoutHelp(0, 0), null);
+  assert.equal(withoutHelp(11, 1), "91%");
+});
+
+test("the opening hours line follows the weekly hours, late nights and closures, in the business's zone", () => {
+  const hours = [{ weekday: 2, opens: "09:00:00", closes: "19:00:00" }, { weekday: 1, opens: "18:00:00", closes: "02:00:00" }];   // Tuesday; Monday past midnight
+  const at = (iso, closures) => openNow(hours, closures, NY, new Date(iso)).replace(/\s?[EP][SD]?T$/, "");
+  assert.equal(at("2026-12-22T15:00:00Z"), "Open until 7:00 PM");
+  assert.equal(at("2026-12-22T06:00:00Z"), "Open until 2:00 AM", "Monday's late hours");
+  assert.equal(at("2026-12-22T12:00:00Z"), "Closed, opens at 9:00 AM");
+  assert.equal(at("2026-12-23T15:00:00Z"), "Closed now");
+  assert.equal(at("2026-12-22T15:00:00Z", [{ starts_on: "2026-12-22", ends_on: "2026-12-26" }]), "Closed now", "a holiday");
+  assert.equal(openNow([], [], NY), null, "no hours set: nothing is claimed");
+});
+
+test("Home: one card's failure never hides another, each with words and Try again", () => {
+  const cards = read("home/HomeCards.jsx");
+  const hook = read("home/useCard.js");
+  assert.match(hook, /if \(mine === latest\.current\)/, "an older answer never replaces a newer one");
+  for (const card of ["CountStat", "NeedsAttentionCard", "AvaCard", "CallsCard", "ActivityCard"]) {
+    const body = cards.slice(cards.indexOf(`export function ${card}(`), cards.indexOf("\n}\n", cards.indexOf(`export function ${card}(`)));
+    assert.match(body, /useCard\(/, `${card} reads for itself`);
+    assert.match(body, /retry/, `${card} offers Try again`);
+  }
+  assert.doesNotMatch(cards, /from_number/, "no phone number is even read for these lists");
+  const home = read("BusinessToday.jsx");
+  assert.doesNotMatch(home, /from_number/);
+  assert.match(home, /data-home-setup-slot/, "the Finish setting up place is kept, with nothing in it yet");
+});

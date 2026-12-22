@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 import { Icon } from "./BusinessUI";
 import { fmt as n, usageBanner } from "./usageBanner";
 
-// Live usage on the Today page (owners only; zella_billing_overview refuses everyone else, and then nothing shows).
+// Live usage on Home (owners only; zella_billing_overview refuses everyone else, and then nothing shows).
 // Refreshes every minute while the page is visible, when the window gets focus, and straight away when an 80% or 100%
 // notice arrives in the bell (BusinessWork dispatches "zella:usage"). Banners follow docs/DESIGN_SYSTEM.md,
 // Notifications: a ring that fills to the percentage, a short label, a warm headline, the facts, one action.
@@ -24,11 +24,12 @@ const seenKey = (w, res, level, from) => `zella:usage-banner:${w}:${res}:${level
 const wasDismissed = (k) => { try { return localStorage.getItem(k) === "1"; } catch { return false; } };
 const dismiss = (k) => { try { localStorage.setItem(k, "1"); } catch { /* private mode: it shows again next time */ } };
 
-export default function UsageLive({ workspace, onGo }) {
+// One read for the page: { data, state: "loading" | "ready" | "hidden" | "failed", at }. Home's receptionist card shows the
+// minutes from the same answer.
+export function useUsage(workspace, refresh) {
   const [data, setData] = useState(null);
   const [state, setState] = useState("loading");   // loading | ready | hidden | failed
   const [at, setAt] = useState(null);
-  const [, setTick] = useState(0);
   const latest = useRef(0);   // only the newest request may change what is shown
 
   const load = useCallback(async () => {
@@ -51,24 +52,24 @@ export default function UsageLive({ workspace, onGo }) {
     window.addEventListener("focus", now);
     window.addEventListener("zella:usage", now);
     return () => { latest.current += 1; clearInterval(timer); window.removeEventListener("focus", now); window.removeEventListener("zella:usage", now); };
-  }, [load]);
+  }, [load, refresh]);
+  return { data, state, at };
+}
 
-  if (state === "hidden" || state === "loading") return null;
-  if (state === "failed" && !data) {
-    return <section className="ul-wrap" aria-label="Usage this period"><div className="ul-card"><small className="ul-updated" role="status">Usage isn't available right now. It will try again in a minute.</small></div></section>;
-  }
-  const usage = data?.usage ?? {};
-  if (!RES.some(([k]) => usage[k]?.configured)) return null;
-  const days = data?.period?.days_left;
-  const from = data?.period?.from ?? "";
-  const banners = RES.map(([k]) => [k, usageBanner(k, usage[k], days)])
+const configured = (data) => RES.some(([k]) => data?.usage?.[k]?.configured);
+
+// The warnings at 80% and 100%, at the top of the page.
+export function UsageBanners({ workspace, usage: { data }, onGo }) {
+  const [, setTick] = useState(0);
+  if (!configured(data)) return null;
+  const from = data.period?.from ?? "";
+  const banners = RES.map(([k]) => [k, usageBanner(k, data.usage[k], data.period?.days_left)])
     .filter(([, b]) => b)
     .map(([k, b]) => ({ ...b, key: seenKey(workspace.id, k, b.tone === "urgent" || b.kicker === "Limit reached" ? 100 : 80, from) }))
     .filter((b) => b.tone === "urgent" || !wasDismissed(b.key));
-  const ago = at ? Math.round((Date.now() - at.getTime()) / 60000) : null;
-
+  if (!banners.length) return null;
   return (
-    <section className="ul-wrap" aria-label="Usage this period">
+    <section className="ul-wrap" aria-label="Usage warnings">
       {banners.map((b) => (
         <div key={b.key} className={`ul-banner tone-${b.tone}`} role={b.tone === "urgent" ? "alert" : "status"}>
           <span className="ul-banner-icon"><Icon name={b.tone === "urgent" ? "error" : "timer"} size="sm" /></span>
@@ -83,9 +84,23 @@ export default function UsageLive({ workspace, onGo }) {
           </div>
         </div>
       ))}
+    </section>
+  );
+}
+
+// The rings: minutes, texts and emails used this period.
+export default function UsageLive({ usage: { data, state, at } }) {
+  if (state === "hidden" || state === "loading") return null;
+  if (state === "failed" && !data) {
+    return <section className="ul-wrap" aria-label="Usage this period"><div className="ul-card"><small className="ul-updated" role="status">Usage isn't available right now. It will try again in a minute.</small></div></section>;
+  }
+  if (!configured(data)) return null;
+  const ago = at ? Math.round((Date.now() - at.getTime()) / 60000) : null;
+  return (
+    <section className="ul-wrap" aria-label="Usage this period">
       <div className="ul-card">
         {RES.map(([k, label, unit]) => {
-          const u = usage[k];
+          const u = data.usage[k];
           if (!u?.configured) return <div key={k} className="ul-item"><div className="ul-item-text"><strong>{label}</strong><small>Starts with your first billing period</small></div></div>;
           const pct = Number(u.percent_used ?? 0);
           const tone = u.exhausted || pct >= 100 ? "urgent" : pct >= 80 ? "heads" : "good";

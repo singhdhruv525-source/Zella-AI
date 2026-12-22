@@ -139,4 +139,218 @@
   --zella-lift: 0 24px 60px rgba(20, 23, 38, 0.22);
   --zella-text-hero: 40px;        /* the money in big type on plan and offer cards */
   --zella-text-display: 56px;     /* one offer's value at the top of its page */
+
+  /* CRM themes (Customize, owner approved 22 Dec 2026). The defaults: Zella Voice's own look. */
+  --zella-primary-text: var(--zella-primary);   /* the primary color used as text or an icon: a readable shade in every theme */
+  --zella-ink: #0B0F1A;             /* dark button text on the nine lighter theme colors */
+  --zella-paper: #FFFFFF;
+  --zella-chart-1: var(--zella-primary);
+  --zella-chart-2: var(--zella-text-secondary);
+  --zella-chart-3: var(--zella-border-strong);
+  --zella-chart-4: var(--zella-border);
+  --zella-chart-5: var(--zella-subtle);
+  --zella-spacing: 4px;             /* the kit's spacing unit; the Scale choice changes it */
+  /* The UI Kit's 17 theme colors, exactly as the kit has them (Tailwind shades 600 to 200), and a darker shade for text: 700,
+     or 800 for yellow, lime and green, whose 700 is under 4.5:1 on grey */
+  --zella-palette-red-700: oklch(50.5% 0.213 27.518);
+  --zella-palette-red-600: oklch(57.7% 0.245 27.325);
+  --zella-palette-red-500: oklch(63.7% 0.237 25.331);
+  --zella-palette-red-400: oklch(70.4% 0.191 22.216);
+  --zella-palette-red-300: oklch(80.8% 0.114 19.571);
+  --zella-palette-red-200: oklch(88.5% 0.062 18.334);
+  --zella-palette-orange-700: oklch(55.3% 0.195 38.402);
+  --zella-palette-orange-600: oklch(64.6% 0.222 41.116);
+  --zella-palette-orange-500: oklch(70.5% 0.213 47.604);
+  --zella-palette-orange-400: oklch(75% 0.183 55.934);
+  --zella-palette-orange-300: oklch(83.7% 0.128 66.29);
+  --zella-palette-orange-200: oklch(90.1% 0.076 70.697);
+  --zella-palette-amber-700: oklch(55.5% 0.163 48.998);
+  --zella-palette-amber-600: oklch(66.6% 0.179 58.318);
+  --zella-palette-amber-500: oklch(76.9% 0.188 70.08);
+  --zella-palette-amber-400: oklch(82.8% 0.189 84.429);
+  --zella-palette-amber-300: oklch(87.9% 0.169 91.605);
+  --zella-palette-amber-200: oklch(92.4% 0.12 95.746);
+  --zella-palette-yellow-800: oklch(47.6% 0.114 61.907);
+  --zella-palette-yellow-600: oklch(68.1% 0.162 75.834);
+  --zella-palette-yellow-500: oklch(79.5% 0.184 86.047);
+  --zella-palette-yellow-400: oklch(85.2% 0.199 91.936);
+  --zella-palette-yellow-300: oklch(90.5% 0.182 98.111);
+  --zella-palette-yellow-200: oklch(94.5% 0.129 101.54);
+  --zella-palette-lime-800: oklch(45.3% 0.124 130.933);
+  --zella-palette-lime-600: oklch(64.8% 0.2 131.684);
+  --zella-palette-lime-500: oklch(76.8% 0.233 130.85);
+  --zella-palette-lime-400: oklch(84.1% 0.238 128.85);
+  --zella-palette-lime-300: oklch(89.7% 0.196 126.665);
+  --zella-palette-lime-200: oklch(93.8% 0.127 124.321);
+  --zella-palette-green-800: oklch(44.8% 0.119 151.328);
+  --zella-palette-green-600: oklch(62.7% 0.194 149.214);
+  --zella-palette-green-500: oklch(72.3% 0.219 149.579);
+  --zella-palette-green-400: oklch(79.2% 0.209 151.711);
+  --zella-palette-green-300: oklch(87.1% 0.15 154.449);
+  --zella-palette-green-200: oklch(92.5% 0.084 155.995);
+  --zella-palette-emerald-700: oklch(50.8% 0.118 165.612);
+  --zella-palette-emerald-600: oklch(59.6% 0.145 163.225);
+  --zella-palette-emerald-500: oklch(69.6% 0.17 162.48);
+  --zella-palette-emerald-400: oklch(76.5% 0.177 163.223);
+  --zella-palette-emerald-300: oklch(84.5% 0.143 164.978);
+  --zella-palette-emerald-200: oklch(90.5% 0.093 164.15);
+  --zella-palette-teal-700: oklch(51.1% 0.096 186.391);
+  --zella-palette-teal-600: oklch(60% 0.118 184.704);
+  --zella-palette-teal-500: oklch(70.4% 0.14 182.503);
+  --zella-palette-teal-400: oklch(77.7% 0.152 181.912);
+  --zella-palette-teal-300: oklch(85.5% 0.138 181.071);
+  --zella-palette-teal-200: oklch(91% 0.096 180.426);
+  --zella-palette-cyan-700: oklch(52% 0.105 223.128);
+  --zella-palette-cyan-600: oklch(60.9% 0.126 221.723);
+  --zella-palette-cyan-500: oklch(71.5% 0.143 215.221);
+  --zella-palette-cyan-400: oklch(78.9% 0.154 211.53);
+  --zella-palette-cyan-300: oklch(86.5% 0.127 207.078);
+  --zella-palette-cyan-200: oklch(91.7% 0.08 205.041);
+  --zella-palette-sky-700: oklch(50% 0.134 242.749);
+  --zella-palette-sky-600: oklch(58.8% 0.158 241.966);
+  --zella-palette-sky-500: oklch(68.5% 0.169 237.323);
+  --zella-palette-sky-400: oklch(74.6% 0.16 232.661);
+  --zella-palette-sky-300: oklch(82.8% 0.111 230.318);
+  --zella-palette-sky-200: oklch(90.1% 0.058 230.902);
+  --zella-palette-blue-700: oklch(48.8% 0.243 264.376);
+  --zella-palette-blue-600: oklch(54.6% 0.245 262.881);
+  --zella-palette-blue-500: oklch(62.3% 0.214 259.815);
+  --zella-palette-blue-400: oklch(70.7% 0.165 254.624);
+  --zella-palette-blue-300: oklch(80.9% 0.105 251.813);
+  --zella-palette-blue-200: oklch(88.2% 0.059 254.128);
+  --zella-palette-indigo-700: oklch(45.7% 0.24 277.023);
+  --zella-palette-indigo-600: oklch(51.1% 0.262 276.966);
+  --zella-palette-indigo-500: oklch(58.5% 0.233 277.117);
+  --zella-palette-indigo-400: oklch(67.3% 0.182 276.935);
+  --zella-palette-indigo-300: oklch(78.5% 0.115 274.713);
+  --zella-palette-indigo-200: oklch(87% 0.065 274.039);
+  --zella-palette-violet-700: oklch(49.1% 0.27 292.581);
+  --zella-palette-violet-600: oklch(54.1% 0.281 293.009);
+  --zella-palette-violet-500: oklch(60.6% 0.25 292.717);
+  --zella-palette-violet-400: oklch(70.2% 0.183 293.541);
+  --zella-palette-violet-300: oklch(81.1% 0.111 293.571);
+  --zella-palette-violet-200: oklch(89.4% 0.057 293.283);
+  --zella-palette-purple-700: oklch(49.6% 0.265 301.924);
+  --zella-palette-purple-600: oklch(55.8% 0.288 302.321);
+  --zella-palette-purple-500: oklch(62.7% 0.265 303.9);
+  --zella-palette-purple-400: oklch(71.4% 0.203 305.504);
+  --zella-palette-purple-300: oklch(82.7% 0.119 306.383);
+  --zella-palette-purple-200: oklch(90.2% 0.063 306.703);
+  --zella-palette-fuchsia-700: oklch(51.8% 0.253 323.949);
+  --zella-palette-fuchsia-600: oklch(59.1% 0.293 322.896);
+  --zella-palette-fuchsia-500: oklch(66.7% 0.295 322.15);
+  --zella-palette-fuchsia-400: oklch(74% 0.238 322.16);
+  --zella-palette-fuchsia-300: oklch(83.3% 0.145 321.434);
+  --zella-palette-fuchsia-200: oklch(90.3% 0.076 319.62);
+  --zella-palette-pink-700: oklch(52.5% 0.223 3.958);
+  --zella-palette-pink-600: oklch(59.2% 0.249 0.584);
+  --zella-palette-pink-500: oklch(65.6% 0.241 354.308);
+  --zella-palette-pink-400: oklch(71.8% 0.202 349.761);
+  --zella-palette-pink-300: oklch(82.3% 0.12 346.018);
+  --zella-palette-pink-200: oklch(89.9% 0.061 343.231);
+  --zella-palette-rose-700: oklch(51.4% 0.222 16.935);
+  --zella-palette-rose-600: oklch(58.6% 0.253 17.585);
+  --zella-palette-rose-500: oklch(64.5% 0.246 16.439);
+  --zella-palette-rose-400: oklch(71.2% 0.194 13.428);
+  --zella-palette-rose-300: oklch(81% 0.117 11.638);
+  --zella-palette-rose-200: oklch(89.2% 0.058 10.001);
 }
+
+/* =========================================================
+   CRM themes: the Customize panel (docs/DESIGN_SYSTEM.md, Themes).
+   Each choice is an attribute on <html>, put there only while the
+   signed in CRM is on screen (crmLook.js), so the admin dashboard,
+   sign in, sign up and customer pages never change. No attribute is
+   Zella Voice's own look. Status colors never change with a theme.
+   Contrast is proved for every theme by web/tests/crmThemes.test.mjs.
+   ========================================================= */
+:root[data-crm-color="red"] { --crm-600: var(--zella-palette-red-600); --crm-text: var(--zella-palette-red-700); --crm-text-dark: var(--zella-palette-red-400); --zella-on-primary: var(--zella-paper); }
+:root[data-crm-color="orange"] { --crm-600: var(--zella-palette-orange-600); --crm-text: var(--zella-palette-orange-700); --crm-text-dark: var(--zella-palette-orange-400); --zella-on-primary: var(--zella-ink); }
+:root[data-crm-color="amber"] { --crm-600: var(--zella-palette-amber-600); --crm-text: var(--zella-palette-amber-700); --crm-text-dark: var(--zella-palette-amber-400); --zella-on-primary: var(--zella-ink); }
+:root[data-crm-color="yellow"] { --crm-600: var(--zella-palette-yellow-600); --crm-text: var(--zella-palette-yellow-800); --crm-text-dark: var(--zella-palette-yellow-400); --zella-on-primary: var(--zella-ink); }
+:root[data-crm-color="lime"] { --crm-600: var(--zella-palette-lime-600); --crm-text: var(--zella-palette-lime-800); --crm-text-dark: var(--zella-palette-lime-400); --zella-on-primary: var(--zella-ink); }
+:root[data-crm-color="green"] { --crm-600: var(--zella-palette-green-600); --crm-text: var(--zella-palette-green-800); --crm-text-dark: var(--zella-palette-green-400); --zella-on-primary: var(--zella-ink); }
+:root[data-crm-color="emerald"] { --crm-600: var(--zella-palette-emerald-600); --crm-text: var(--zella-palette-emerald-700); --crm-text-dark: var(--zella-palette-emerald-400); --zella-on-primary: var(--zella-ink); }
+:root[data-crm-color="teal"] { --crm-600: var(--zella-palette-teal-600); --crm-text: var(--zella-palette-teal-700); --crm-text-dark: var(--zella-palette-teal-400); --zella-on-primary: var(--zella-ink); }
+:root[data-crm-color="cyan"] { --crm-600: var(--zella-palette-cyan-600); --crm-text: var(--zella-palette-cyan-700); --crm-text-dark: var(--zella-palette-cyan-400); --zella-on-primary: var(--zella-ink); }
+:root[data-crm-color="sky"] { --crm-600: var(--zella-palette-sky-600); --crm-text: var(--zella-palette-sky-700); --crm-text-dark: var(--zella-palette-sky-400); --zella-on-primary: var(--zella-ink); }
+:root[data-crm-color="blue"] { --crm-600: var(--zella-palette-blue-600); --crm-text: var(--zella-palette-blue-700); --crm-text-dark: var(--zella-palette-blue-400); --zella-on-primary: var(--zella-paper); }
+:root[data-crm-color="indigo"] { --crm-600: var(--zella-palette-indigo-600); --crm-text: var(--zella-palette-indigo-700); --crm-text-dark: var(--zella-palette-indigo-400); --zella-on-primary: var(--zella-paper); }
+:root[data-crm-color="violet"] { --crm-600: var(--zella-palette-violet-600); --crm-text: var(--zella-palette-violet-700); --crm-text-dark: var(--zella-palette-violet-400); --zella-on-primary: var(--zella-paper); }
+:root[data-crm-color="purple"] { --crm-600: var(--zella-palette-purple-600); --crm-text: var(--zella-palette-purple-700); --crm-text-dark: var(--zella-palette-purple-400); --zella-on-primary: var(--zella-paper); }
+:root[data-crm-color="fuchsia"] { --crm-600: var(--zella-palette-fuchsia-600); --crm-text: var(--zella-palette-fuchsia-700); --crm-text-dark: var(--zella-palette-fuchsia-400); --zella-on-primary: var(--zella-paper); }
+:root[data-crm-color="pink"] { --crm-600: var(--zella-palette-pink-600); --crm-text: var(--zella-palette-pink-700); --crm-text-dark: var(--zella-palette-pink-400); --zella-on-primary: var(--zella-paper); }
+:root[data-crm-color="rose"] { --crm-600: var(--zella-palette-rose-600); --crm-text: var(--zella-palette-rose-700); --crm-text-dark: var(--zella-palette-rose-400); --zella-on-primary: var(--zella-paper); }
+:root[data-crm-color] {
+  --zella-primary: var(--crm-600);
+  --zella-primary-hover: color-mix(in oklab, var(--crm-600) 90%, black);
+  --zella-primary-text: var(--crm-text);
+  --zella-primary-ring: var(--crm-text);   /* the focus ring: 3:1 on every surface, which the light 600 shades are not */
+  --zella-nav-active: color-mix(in oklab, var(--crm-600) 15%, transparent);
+  --zella-nav-marker: var(--crm-600);
+}
+/* the nine colors with dark button text get lighter under the pointer, so the words stay readable */
+:root:is([data-crm-color="orange"], [data-crm-color="amber"], [data-crm-color="yellow"], [data-crm-color="lime"], [data-crm-color="green"], [data-crm-color="emerald"], [data-crm-color="teal"], [data-crm-color="cyan"], [data-crm-color="sky"]) { --zella-primary-hover: color-mix(in oklab, var(--crm-600) 90%, white); }
+:root[data-crm-chart="red"] { --zella-chart-1: var(--zella-palette-red-600); --zella-chart-2: var(--zella-palette-red-500); --zella-chart-3: var(--zella-palette-red-400); --zella-chart-4: var(--zella-palette-red-300); --zella-chart-5: var(--zella-palette-red-200); }
+:root[data-crm-chart="orange"] { --zella-chart-1: var(--zella-palette-orange-600); --zella-chart-2: var(--zella-palette-orange-500); --zella-chart-3: var(--zella-palette-orange-400); --zella-chart-4: var(--zella-palette-orange-300); --zella-chart-5: var(--zella-palette-orange-200); }
+:root[data-crm-chart="amber"] { --zella-chart-1: var(--zella-palette-amber-600); --zella-chart-2: var(--zella-palette-amber-500); --zella-chart-3: var(--zella-palette-amber-400); --zella-chart-4: var(--zella-palette-amber-300); --zella-chart-5: var(--zella-palette-amber-200); }
+:root[data-crm-chart="yellow"] { --zella-chart-1: var(--zella-palette-yellow-600); --zella-chart-2: var(--zella-palette-yellow-500); --zella-chart-3: var(--zella-palette-yellow-400); --zella-chart-4: var(--zella-palette-yellow-300); --zella-chart-5: var(--zella-palette-yellow-200); }
+:root[data-crm-chart="lime"] { --zella-chart-1: var(--zella-palette-lime-600); --zella-chart-2: var(--zella-palette-lime-500); --zella-chart-3: var(--zella-palette-lime-400); --zella-chart-4: var(--zella-palette-lime-300); --zella-chart-5: var(--zella-palette-lime-200); }
+:root[data-crm-chart="green"] { --zella-chart-1: var(--zella-palette-green-600); --zella-chart-2: var(--zella-palette-green-500); --zella-chart-3: var(--zella-palette-green-400); --zella-chart-4: var(--zella-palette-green-300); --zella-chart-5: var(--zella-palette-green-200); }
+:root[data-crm-chart="emerald"] { --zella-chart-1: var(--zella-palette-emerald-600); --zella-chart-2: var(--zella-palette-emerald-500); --zella-chart-3: var(--zella-palette-emerald-400); --zella-chart-4: var(--zella-palette-emerald-300); --zella-chart-5: var(--zella-palette-emerald-200); }
+:root[data-crm-chart="teal"] { --zella-chart-1: var(--zella-palette-teal-600); --zella-chart-2: var(--zella-palette-teal-500); --zella-chart-3: var(--zella-palette-teal-400); --zella-chart-4: var(--zella-palette-teal-300); --zella-chart-5: var(--zella-palette-teal-200); }
+:root[data-crm-chart="cyan"] { --zella-chart-1: var(--zella-palette-cyan-600); --zella-chart-2: var(--zella-palette-cyan-500); --zella-chart-3: var(--zella-palette-cyan-400); --zella-chart-4: var(--zella-palette-cyan-300); --zella-chart-5: var(--zella-palette-cyan-200); }
+:root[data-crm-chart="sky"] { --zella-chart-1: var(--zella-palette-sky-600); --zella-chart-2: var(--zella-palette-sky-500); --zella-chart-3: var(--zella-palette-sky-400); --zella-chart-4: var(--zella-palette-sky-300); --zella-chart-5: var(--zella-palette-sky-200); }
+:root[data-crm-chart="blue"] { --zella-chart-1: var(--zella-palette-blue-600); --zella-chart-2: var(--zella-palette-blue-500); --zella-chart-3: var(--zella-palette-blue-400); --zella-chart-4: var(--zella-palette-blue-300); --zella-chart-5: var(--zella-palette-blue-200); }
+:root[data-crm-chart="indigo"] { --zella-chart-1: var(--zella-palette-indigo-600); --zella-chart-2: var(--zella-palette-indigo-500); --zella-chart-3: var(--zella-palette-indigo-400); --zella-chart-4: var(--zella-palette-indigo-300); --zella-chart-5: var(--zella-palette-indigo-200); }
+:root[data-crm-chart="violet"] { --zella-chart-1: var(--zella-palette-violet-600); --zella-chart-2: var(--zella-palette-violet-500); --zella-chart-3: var(--zella-palette-violet-400); --zella-chart-4: var(--zella-palette-violet-300); --zella-chart-5: var(--zella-palette-violet-200); }
+:root[data-crm-chart="purple"] { --zella-chart-1: var(--zella-palette-purple-600); --zella-chart-2: var(--zella-palette-purple-500); --zella-chart-3: var(--zella-palette-purple-400); --zella-chart-4: var(--zella-palette-purple-300); --zella-chart-5: var(--zella-palette-purple-200); }
+:root[data-crm-chart="fuchsia"] { --zella-chart-1: var(--zella-palette-fuchsia-600); --zella-chart-2: var(--zella-palette-fuchsia-500); --zella-chart-3: var(--zella-palette-fuchsia-400); --zella-chart-4: var(--zella-palette-fuchsia-300); --zella-chart-5: var(--zella-palette-fuchsia-200); }
+:root[data-crm-chart="pink"] { --zella-chart-1: var(--zella-palette-pink-600); --zella-chart-2: var(--zella-palette-pink-500); --zella-chart-3: var(--zella-palette-pink-400); --zella-chart-4: var(--zella-palette-pink-300); --zella-chart-5: var(--zella-palette-pink-200); }
+:root[data-crm-chart="rose"] { --zella-chart-1: var(--zella-palette-rose-600); --zella-chart-2: var(--zella-palette-rose-500); --zella-chart-3: var(--zella-palette-rose-400); --zella-chart-4: var(--zella-palette-rose-300); --zella-chart-5: var(--zella-palette-rose-200); }
+/* fonts: loaded only when picked (crmLook.js); the display font follows the font until it has its own choice */
+:root[data-crm-font="inter"] { --zella-font: "Inter", system-ui, sans-serif; --zella-display: "Inter", system-ui, sans-serif; }
+:root[data-crm-font="roboto"] { --zella-font: "Roboto", system-ui, sans-serif; --zella-display: "Roboto", system-ui, sans-serif; }
+:root[data-crm-font="poppins"] { --zella-font: "Poppins", system-ui, sans-serif; --zella-display: "Poppins", system-ui, sans-serif; }
+:root[data-crm-font="montserrat"] { --zella-font: "Montserrat", system-ui, sans-serif; --zella-display: "Montserrat", system-ui, sans-serif; }
+:root[data-crm-font="pt-sans"] { --zella-font: "PT Sans", system-ui, sans-serif; --zella-display: "PT Sans", system-ui, sans-serif; }
+:root[data-crm-font="overpass-mono"] { --zella-font: "Overpass Mono", system-ui, sans-serif; --zella-display: "Overpass Mono", system-ui, sans-serif; }
+:root[data-crm-font="overpass-mono"] body { letter-spacing: -0.05em; }
+:root[data-crm-display="geist"] { --zella-display: "Geist", system-ui, sans-serif; }
+:root[data-crm-display="montserrat"] { --zella-display: "Montserrat", system-ui, sans-serif; }
+:root[data-crm-display="poppins"] { --zella-display: "Poppins", system-ui, sans-serif; }
+:root[data-crm-display="plus-jakarta-sans"] { --zella-display: "Plus Jakarta Sans", system-ui, sans-serif; }
+:root[data-crm-display="outfit"] { --zella-display: "Outfit", system-ui, sans-serif; }
+:root[data-crm-display="kumbh-sans"] { --zella-display: "Kumbh Sans", system-ui, sans-serif; }
+:root[data-crm-display="hedvig-letters-serif"] { --zella-display: "Hedvig Letters Serif", system-ui, sans-serif; }
+/* radius: the kit's 0, .3, .5, 1 and 1.5rem; cards, notes and nested items keep our proportions to a control */
+:root[data-crm-radius="none"] { --zella-radius-control: 0px; --zella-radius-sm: 0px; --zella-radius-md: 0px; --zella-radius-note: 0px; --zella-radius-nested: 0px; --zella-radius-lg: 0px; --zella-radius-panel: 0px; --zella-radius-card: 0px; }
+:root[data-crm-radius="sm"] { --zella-radius-control: 4.8px; --zella-radius-sm: 4.8px; --zella-radius-md: 4.8px; --zella-radius-note: 3.8px; --zella-radius-nested: 1.9px; --zella-radius-lg: 6.7px; --zella-radius-panel: 6.7px; --zella-radius-card: 6.7px; }
+:root[data-crm-radius="md"] { --zella-radius-control: 8px; --zella-radius-sm: 8px; --zella-radius-md: 8px; --zella-radius-note: 6.4px; --zella-radius-nested: 3.2px; --zella-radius-lg: 11.2px; --zella-radius-panel: 11.2px; --zella-radius-card: 11.2px; }
+:root[data-crm-radius="lg"] { --zella-radius-control: 16px; --zella-radius-sm: 16px; --zella-radius-md: 16px; --zella-radius-note: 12.8px; --zella-radius-nested: 6.4px; --zella-radius-lg: 22.4px; --zella-radius-panel: 22.4px; --zella-radius-card: 22.4px; }
+:root[data-crm-radius="xl"] { --zella-radius-control: 24px; --zella-radius-sm: 24px; --zella-radius-md: 24px; --zella-radius-note: 19.2px; --zella-radius-nested: 9.6px; --zella-radius-lg: 33.6px; --zella-radius-panel: 33.6px; --zella-radius-card: 33.6px; }
+/* scale: the kit's XS and LG steps on our type. XS never takes text under 12px, and it tightens the spacing only with a
+   mouse, so a finger always gets the full 44px target. */
+:root[data-crm-scale="sm"] { --zella-text-lg: 14.93px; --zella-text-md: 12.75px; --zella-text-base: 12px; --zella-text-sm: 12px; }
+@media (pointer: fine) { :root[data-crm-scale="sm"] { --zella-spacing: 3.56px; } }
+:root[data-crm-scale="lg"] { --zella-text-lg: 22.04px; --zella-text-md: 20.25px; --zella-text-base: 18.9px; --zella-text-sm: 14.86px; --zella-spacing: 4.2px; }
+/* Dark: the kit's neutral dark on our names. Built and tested, not offered yet (DARK_READY in crmLook.js). */
+:root[data-crm-mode="dark"] {
+  color-scheme: dark;
+  --zella-bg: oklch(0.145 0 0); --zella-sidebar: oklch(0.205 0 0); --zella-card: oklch(0.205 0 0); --zella-subtle: oklch(0.269 0 0); --zella-alt: oklch(0.235 0 0);
+  --zella-primary-soft: color-mix(in oklab, var(--zella-live) 22%, transparent);
+  --zella-text: oklch(0.985 0 0); --zella-text-2: oklch(0.92 0 0); --zella-text-secondary: oklch(0.708 0 0); --zella-text-faint: oklch(0.708 0 0);
+  --zella-border: oklch(1 0 0 / 12%); --zella-border-strong: oklch(0.556 0 0); --zella-nav-hover: oklch(1 0 0 / 8%);
+  --zella-focus: 0 0 0 2px var(--zella-bg), 0 0 0 4px var(--zella-text);
+  --zella-success: oklch(0.8 0.14 163); --zella-success-bg: color-mix(in oklab, oklch(0.8 0.14 163) 16%, transparent); --zella-success-border: color-mix(in oklab, oklch(0.8 0.14 163) 40%, transparent);
+  --zella-info: oklch(0.78 0.11 270); --zella-info-bg: color-mix(in oklab, oklch(0.78 0.11 270) 16%, transparent); --zella-info-border: color-mix(in oklab, oklch(0.78 0.11 270) 40%, transparent);
+  --zella-warning: oklch(0.83 0.14 80); --zella-warning-bg: color-mix(in oklab, oklch(0.83 0.14 80) 16%, transparent); --zella-warning-border: color-mix(in oklab, oklch(0.83 0.14 80) 40%, transparent);
+  --zella-danger: oklch(0.76 0.14 15); --zella-danger-bg: color-mix(in oklab, oklch(0.76 0.14 15) 16%, transparent); --zella-danger-border: color-mix(in oklab, oklch(0.76 0.14 15) 40%, transparent);
+  --zella-on-danger: var(--zella-ink); --zella-on-success: var(--zella-ink);
+}
+:root[data-crm-mode="dark"]:not([data-crm-color]) {
+  --zella-primary: oklch(0.922 0 0); --zella-on-primary: oklch(0.205 0 0); --zella-primary-hover: oklch(0.85 0 0); --zella-primary-ring: oklch(0.556 0 0);
+  --zella-nav-active: color-mix(in oklab, var(--zella-live) 22%, transparent);
+}
+:root[data-crm-mode="dark"][data-crm-color] { --zella-primary-text: var(--crm-text-dark); --zella-primary-ring: var(--crm-text-dark); }
+:root[data-crm-mode="dark"][data-crm-color]:not([data-crm-chart]) { --zella-chart-1: var(--crm-text-dark); }
