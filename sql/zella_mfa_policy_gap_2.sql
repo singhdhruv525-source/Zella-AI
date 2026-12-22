@@ -11,7 +11,7 @@
 -- The policy is exactly the one every other table has: RESTRICTIVE, for all, to authenticated, using and with check
 -- (select public.zella_mfa_satisfied()). It grants nothing. Two step sign in stays optional for businesses: a person with
 -- no authenticator is unaffected. Refused: a person who set one up and signed in without the code, and an active Zella
--- Voice admin without the code. The service role and the security definer functions every screen reads through are
+-- Voice admin without the code. The service role and the security definer functions the screens load through are
 -- unaffected.
 -- Left out on purpose: the monthly partitions of audit_logs, automation_runs and notifications. Their parents have the
 -- policy, a read through the parent uses the parent's policies, and no partition has a grant of its own, so none can be
