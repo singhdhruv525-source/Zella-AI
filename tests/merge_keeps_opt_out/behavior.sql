@@ -690,6 +690,39 @@ end $$;
 select set_config('request.jwt.claims', '', true);
 select pg_temp.check((select status = 'archived' from public.customers where id = '0e500000-0000-0000-0000-000000002602'),
                      'a member can''t unarchive a merged-away record: CUSTOMER_MERGED, it stays archived');
+-- 26b. the same when the merged-away record's metadata no longer holds the keys (CodeAnt on #728): the ledger alone
+--      decides. Tried with metadata empty, not an object and NULL, by a direct update and by update_customer; the reverse
+--      (such a record found live, then archived) is refused too. The keys are taken out around the key trigger
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-000000002651', '0e500000-0000-0000-0000-0000000000a1', 'K26b', '+15555550881'),
+  ('0e500000-0000-0000-0000-000000002652', '0e500000-0000-0000-0000-0000000000a1', 'D26b', '+15555550882');
+select pg_temp.merge('0e500000-0000-0000-0000-000000002651', '0e500000-0000-0000-0000-000000002652');
+select set_config('request.jwt.claims', '', true);
+do $$
+declare m jsonb; q text; s text; bad text := '';
+begin
+  foreach s in array array['archived', 'active'] loop
+    foreach m in array array['{}'::jsonb, '"text"'::jsonb, null] loop
+      alter table public.customers disable trigger zella_customer_merge_keys;
+      begin
+        update public.customers set metadata = m, status = s where id = '0e500000-0000-0000-0000-000000002652';
+      exception when not_null_violation then alter table public.customers enable trigger zella_customer_merge_keys; continue; end;
+      alter table public.customers enable trigger zella_customer_merge_keys;
+      foreach q in array array[
+        format($q$update public.customers set status = %L where id = '0e500000-0000-0000-0000-000000002652'$q$, case s when 'archived' then 'active' else 'archived' end),
+        format($q$select public.update_customer('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000002652', p_status => %L)$q$, case s when 'archived' then 'active' else 'archived' end)] loop
+        begin
+          perform pg_temp.member_write('0e500000-0000-0000-0000-0000000000e2', q);
+          bad := bad || format(' [%s from %s, metadata %s]', left(q, 6), s, coalesce(m::text, 'null'));
+        exception when raise_exception then if sqlerrm <> 'CUSTOMER_MERGED' then raise; end if; end;
+        perform set_config('request.jwt.claims', '', true);
+        if (select status from public.customers where id = '0e500000-0000-0000-0000-000000002652') <> s then exit; end if;
+      end loop;
+    end loop;
+  end loop;
+  if bad <> '' then raise exception 'FAILED: a merged-away record with no keys in its metadata was archived or unarchived:%', bad; end if;
+end $$;
+select pg_temp.check(true, 'a merged-away record with no merge keys left in its metadata still can''t be archived or unarchived (the merge ledger decides)');
 -- 27. an insert with planted keys has them stripped (other metadata kept)
 select pg_temp.member_write('0e500000-0000-0000-0000-0000000000e2',
   $q$insert into public.customers (id, business_id, first_name, metadata) values ('0e500000-0000-0000-0000-000000002701', '0e500000-0000-0000-0000-0000000000a1', 'C27',

@@ -340,7 +340,7 @@ do $$ begin
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
      or (to_regprocedure('public.zella_customer_merge_keys()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()'))) <> '5837095ac4d6533ee6109f57a0829762')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()'))) <> '14e317219e817d8ae3d39c98ce0c287d')
      or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_customer_merge_keys BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_customer_merge_keys()')
      -- the flag carry's triggers (one for a change, one per flag named and left true; ruling on #728)
@@ -961,17 +961,18 @@ begin
     if jsonb_typeof(new.metadata) = 'object' then new.metadata := new.metadata - array['merged_into', 'merged_at']; end if;
     return new;
   end if;
+  -- archived or not: refused only for a record the merge ledger holds as merged away (backend review on #728), whatever
+  -- its metadata holds now (CodeAnt on #728: one with empty keys passed); the metadata keys are informational, so a
+  -- record a member un-archived before the ledger can be archived again
+  if (old.status = 'archived') is distinct from (new.status = 'archived') and public.zella_customer_merged_away(old.business_id, old.id) then
+    raise exception 'CUSTOMER_MERGED';
+  end if;
   v_keys := case when jsonb_typeof(old.metadata) = 'object'
                  then jsonb_strip_nulls(jsonb_build_object('merged_into', old.metadata -> 'merged_into', 'merged_at', old.metadata -> 'merged_at')) else '{}'::jsonb end;
   if v_keys = '{}'::jsonb then
     if jsonb_typeof(new.metadata) = 'object' then new.metadata := new.metadata - array['merged_into', 'merged_at']; end if;
   else
     new.metadata := (case when jsonb_typeof(new.metadata) = 'object' then new.metadata else '{}'::jsonb end) - array['merged_into', 'merged_at'] || v_keys;
-    -- archived or not: refused only for a record the merge ledger holds as merged away (backend review on #728); the
-    -- metadata keys are informational, so a record a member un-archived before the ledger can be archived again
-    if (old.status = 'archived') is distinct from (new.status = 'archived') and public.zella_customer_merged_away(old.business_id, old.id) then
-      raise exception 'CUSTOMER_MERGED';
-    end if;
   end if;
   return new;
 end $f$;

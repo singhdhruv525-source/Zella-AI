@@ -77,7 +77,7 @@ begin
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '30babf8b810c8bf6a20b1f6e2860ff19'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = '71c7b7c715f08e84f3e4ca1097b9084b'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merged_away(uuid,uuid)')), '')) = 'cd2e1ae360c894ea05cfb028b933e76a'
-    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()')), '')) = '5837095ac4d6533ee6109f57a0829762'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_merge_keys()')), '')) = '14e317219e817d8ae3d39c98ce0c287d'
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_customer_merge_keys' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_customer_merge_keys BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_customer_merge_keys()')
     and exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard' and tgenabled = 'O'

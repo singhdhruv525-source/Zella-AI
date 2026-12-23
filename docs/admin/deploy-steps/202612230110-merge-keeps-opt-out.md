@@ -105,7 +105,7 @@ the definitions of every function it edits before (its archive keeps them too) a
    `zella_set_contact_preferences` 25a6580c1364d3b84a484e1f6490b464, `zella_handle_inbound_sms_keyword`
    c74d488c6228a44c39bf593851810f3f (production's 8edd6d1e only), `zella_receive_inbound_email`
    acfa29914d10ac61f4bda3bfb8cd5f21 (dbadd571114e05e76bb6dcb08c351f0f after `sql/zella_inbound_email_sender.sql`), `zella_customer_lock_final` 7290d8abec6de367aceed1b3822c957d,
-   `zella_consent_customer_guard` 30babf8b810c8bf6a20b1f6e2860ff19, `zella_customer_merge_keys` 5837095ac4d6533ee6109f57a0829762, `zella_customer_resolve_merged`
+   `zella_consent_customer_guard` 30babf8b810c8bf6a20b1f6e2860ff19, `zella_customer_merge_keys` 14e317219e817d8ae3d39c98ce0c287d, `zella_customer_resolve_merged`
    a07d55009ead53e616f250035b325167, `zella_merged_flag_carry` 71c7b7c715f08e84f3e4ca1097b9084b; the
    customer-structure lock's writers: `zella_record_email_event` abed357581539357eb13af1049829673,
    `zella_move_open_work` 33218b31fba451ff7befada5e176408a, `zella_offboard_member` 921a37106d55c769148c59a595ff0158,
