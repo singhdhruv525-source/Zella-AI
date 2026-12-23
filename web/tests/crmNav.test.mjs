@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NAV_ITEMS, buildNavigation, flatten, itemOf } from "../src/navigation/navConfig.js";
 
-// The old menu's gates, written down from navConfig.js as it was on 22 Dec 2026, before the change:
+// The old menu's gates, written down from navConfig.js as it was before the change (22 Dec 2026), with the role rules of
+// #969 that main has since 23 Dec 2026 (integrations and lead sources for an owner or Admin, reports for a manager up):
 // page: [modules, capability, capability required, roles]
 const AI = "ai-receptionist", LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = ["owner", "admin", "manager", "staff"];
 const BEFORE = {
@@ -13,8 +14,8 @@ const BEFORE = {
   checkins: [[], "checkins"], waitlist: [["calendar"], "waitlist"], tasks: [], follow: [], leads: [], customers: [], money: [[], "money", true, WORK],
   attention: [], inbox: [], messages: [], calls: [["calls"]], callbacks: [], drafts: [[], null, false, WORK], failed: [[], null, false, LEAD], spam: [[], null, false, LEAD],
   receptionist: [[AI]], transcripts: [[AI, "calls"]], "settings/receptionist/calls": [[AI]], knowledge: [[AI]], automations: [["automations"]],
-  "lead-sources": [], reviews: [[], null, false, LEAD], reports: [], team: [], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
-  security: [[], null, false, MANAGE], integrations: [], "settings/notifications/history": [], settings: [],
+  "lead-sources": [[], null, false, MANAGE], reviews: [[], null, false, LEAD], reports: [[], null, false, LEAD], team: [], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
+  security: [[], null, false, MANAGE], integrations: [[], null, false, MANAGE], "settings/notifications/history": [], settings: [],
 };
 const ROLES = ["owner", "admin", "manager", "staff", "viewer"];
 const CAPS = ["scheduling", "tables", "dispatch", "checkins", "waitlist", "money"];
