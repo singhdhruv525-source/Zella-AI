@@ -15,7 +15,9 @@ zown_sql() {
   local f out rc=0
   for f in "$@"; do
     if out=$(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1 -f "$f" 2>&1); then
-      grep -oE 'PASS .*' <<< "$out" || true; echo "PASS ${f##*/} passes on production now"
+      # a file that reported no PASS checked nothing we can see: never a pass (CodeAnt on #962)
+      if grep -oE 'PASS .*' <<< "$out"; then echo "PASS ${f##*/} passes on production now"
+      else echo "FAIL ${f##*/} on production now: it reported no PASS"; rc=1; fi
     else grep -oE 'PASS .*' <<< "$out" || true; echo "FAIL ${f##*/} on production now: $(grep -m3 -E 'ERROR|FAIL|CONTEXT' <<< "$out" | tr '\n' ' ')"; rc=1; fi
   done
   exit $rc; }

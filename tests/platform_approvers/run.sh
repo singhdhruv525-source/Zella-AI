@@ -16,6 +16,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$REPO/tests/lib/own_state.sh" zella_platform_approvers zella_message_caller_match   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zaip_approvers_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # never the shared template: build_live.sh would hand it back as it is, and this suite would change it
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
 # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)

@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zemailmask_$$}
 . "$REPO/tests/lib/own_state.sh" zella_admin_email_mask   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-[ "$DB" = "${ZPG_TEMPLATE:-}" ] && { echo "FAIL DB must not be the build template ($DB)"; exit 1; }
+zella_refuse_template "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 export PGOPTIONS='-c client_min_messages=notice'
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB"
 M="$REPO/sql/zella_admin_email_mask.sql"; RM="$REPO/sql/rollback/zella_admin_email_mask_rollback.sql"

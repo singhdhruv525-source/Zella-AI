@@ -106,7 +106,7 @@ zclaim_init() {   # database, template
   done
   [ "$ZCLAIM_DB" != "$ZCLAIM_TPL" ] || { echo "REFUSED: the database and the template must differ"; exit 1; }
   # the isolated test server only, before any connection of this run (CodeAnt on #740)
-  for n in "$ZCLAIM_DB" "$ZCLAIM_TPL"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || exit 1; done
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ZCLAIM_DB" && zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ZCLAIM_TPL" template || exit 1   # a template passed in is kept
   ZCLAIM_FAILS=$(mktemp); ZCLAIM_ERR=$(mktemp); ZCLAIM_OIDS=$(mktemp)
   trap zclaim_cleanup EXIT
   ZCLAIM_APP="zclaim_$$_${RANDOM}_${RANDOM}_$(date +%s%N)"   # run-unique: names the claim session with its process ID

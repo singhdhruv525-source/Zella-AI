@@ -13,9 +13,9 @@
 OPC_TEMPLATE=${OPC_TEMPLATE:-zopc_live}
 opc_build() {
   local db=$1; shift
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1   # before the clean up below is set: a refused name is never dropped
   OPC_MADE="$db ${db}_drift ${db}_arc ${db}_rb"   # what a run makes, dropped on every exit; a shared template is kept
   trap 'for d in $OPC_MADE; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
-  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1
   if [ -n "${zown_until:-}" ]; then
     OPC_TEMPLATE=zopc_until_$$; OPC_MADE="$OPC_MADE $OPC_TEMPLATE"
     ZPG_TEMPLATE=zopc_none_$$ "$ZF_REPO/tests/lib/build_live.sh" "$OPC_TEMPLATE" --until "$zown_until" > /dev/null || { echo "FAIL building the state before $zown_until"; exit 1; }

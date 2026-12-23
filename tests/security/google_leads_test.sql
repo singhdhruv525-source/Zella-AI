@@ -68,6 +68,21 @@ do $$ declare s jsonb := public.zella_google_lead_status('ec000000-0000-0000-000
   assert (s ->> 'has_key')::boolean and (s ->> 'leads_30d')::int = 2 and s ->> 'last_lead_at' is not null, s::text;
   assert not (s ? 'key'), 'the key is never shown again';
 end $$;
+reset role;
+-- a rush: the lead over the limit is refused without being marked as seen, so Google's next try (it gets a 503) stores it
+do $$ declare base jsonb := jsonb_build_object('google_key', (select v from k)); r jsonb; n int := 0; begin
+  loop
+    n := n + 1;
+    r := public.zella_capture_google_lead(base || jsonb_build_object('lead_id', 'RUSH' || n, 'user_column_data', '[{"column_id": "PHONE_NUMBER", "string_value": "+15125550799"}]'::jsonb));
+    exit when not (r ->> 'ok')::boolean or n > 200;
+  end loop;
+  assert r ->> 'error' = 'too_many_requests' and n between 100 and 121, format('refused over the limit (%s, %s)', n, r);
+  assert not exists (select 1 from public.google_lead_events where lead_id = 'RUSH' || n), 'a refused lead is not marked as seen';
+  delete from public.rate_limits where key like 'google_lead:%';   -- the minute is over
+  r := public.zella_capture_google_lead(base || jsonb_build_object('lead_id', 'RUSH' || n, 'user_column_data', '[{"column_id": "PHONE_NUMBER", "string_value": "+15125550799"}]'::jsonb));
+  assert (r ->> 'ok')::boolean and r ->> 'duplicate' is null and r ->> 'submission_id' is not null, 'the next try is stored: ' || r::text;
+end $$;
+set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ec000000-0000-0000-0000-00000000000a","role":"authenticated","aal":"aal1"}', true);
 select public.zella_google_lead_key_revoke('ec000000-0000-0000-0000-0000000000a1');
 reset role;
