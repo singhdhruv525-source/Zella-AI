@@ -578,7 +578,7 @@ function BillingNeeds({ title, have, children }) {
 function Cancellation({ w, userId }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState("");   // the words of the last one that wasn't sent
   // the last one that failed, by its reference (supportRequest.js), and whether it may have arrived: checked before another
   // is sent, and sent again with the same reference. Closing the dialog or leaving the page keeps it, and its reason
   const name = `${userId}:${w.id}:cancellation`;
@@ -591,10 +591,10 @@ function Cancellation({ w, userId }) {
     try {
       const { arrived } = await requestOnce(requestIo(w, { kept: "Your reason is still here." }), name, { typed: reason, last, unsure,
         args: { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason } });
-      setLast(null); setUnsure(false); setFailed(false); setTyped("");
+      setLast(null); setUnsure(false); setFailed(""); setTyped("");
       setDone(`${arrived ? "The connection dropped, but your request arrived." : "Request sent."} The Zella Voice team confirms the end date with you; nothing stops until then.`);
     } catch (err) {
-      setLast(err.last); setUnsure(err.unsure); setFailed(!err.unsure);
+      setLast(err.last); setUnsure(err.unsure); setFailed(err.unsure ? "" : err.message);
       throw err;
     }
   };
@@ -610,8 +610,8 @@ function Cancellation({ w, userId }) {
           ? <button type="button" className="zs-btn danger-outline" onClick={() => setOpen(true)}>Request cancellation</button>
           : <p className="zs-muted">Only the owner can request cancellation.</p>}
       </Card>
-      {open && <Confirm title="Request cancellation?" danger reason reasonText={typed} reasonLocked={unsure}
-        confirmLabel={unsure ? "Check again" : failed ? "Try again" : "Send request"} onClose={() => { setOpen(false); setFailed(false); }} onConfirm={send}>
+      {open && <Confirm title="Request cancellation?" danger reason reasonText={typed} reasonLocked={unsure} errorText={failed}
+        confirmLabel={unsure ? "Check again" : failed ? "Try again" : "Send request"} onClose={() => setOpen(false)} onConfirm={send}>
         The Zella Voice team will confirm the end date with you before anything stops.{unsure ? " Your last request may already have been sent, so we check that first." : ""}</Confirm>}
     </>
   );
@@ -900,8 +900,8 @@ function SupportTickets({ w, userId, kind = "support" }) {
           <div className="zs-grid">
             <Field label="Type"><select value={v.kind} onChange={form.set("kind")} disabled={locked}>
               {REQUEST_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
-            <Field label="Subject"><input value={v.subject} onChange={form.set("subject")} maxLength={200} disabled={locked} /></Field>
-            <Field label="Details" full><textarea rows={4} value={v.description} onChange={form.set("description")} maxLength={5000} disabled={locked} /></Field>
+            <Field label="Subject"><input value={v.subject} onChange={form.set("subject")} maxLength={200} readOnly={locked} /></Field>
+            <Field label="Details" full><textarea rows={4} value={v.description} onChange={form.set("description")} maxLength={5000} readOnly={locked} /></Field>
             {v.kind === "issue" && <label className="zs-check full"><input type="checkbox" checked={v.urgent} onChange={form.set("urgent")} disabled={locked} /><span>Urgent: calls or bookings aren't working</span></label>}
           </div>
           <SaveBar form={form} locked={unsure} label={unsure ? "Check again" : form.status.error ? "Try again" : "Send"} disabled={v.subject.trim().length < 3}

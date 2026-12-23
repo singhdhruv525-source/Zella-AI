@@ -174,7 +174,7 @@ test("the form: Send, then Try again only after a definite failure, Check again 
   assert.match(form, /label=\{unsure \? "Check again" : form\.status\.error \? "Try again" : "Send"\}/);
   // while it is sent, and while it isn't known, the typed text is shown but can't be changed or thrown away
   assert.match(form, /const locked = unsure \|\| form\.busy;/);
-  assert.equal(form.match(/disabled=\{locked\}/g).length, 4);
+  assert.equal(form.match(/(disabled|readOnly)=\{locked\}/g).length, 4);
   assert.match(form, /<SaveBar form=\{form\} locked=\{unsure\}/);
   assert.doesNotMatch(form, /unsure = [^;]*status\.error/, "Cancel clears the message, never what isn't known");
   // useForm changes the values only after the send worked, so a failure leaves them typed
@@ -277,6 +277,19 @@ test("every form that can send is told whose it is: a request is kept for one pe
   assert.equal(uses.length, 3);
   for (const [, arg, form, props] of uses) assert.match(props, /userId=\{c\.userId\}/, `${form} (${arg}) ${props}`);
   assert.equal(settings.match(/const name = `\$\{userId\}:\$\{w\.id\}:/g).length, 2);
+});
+
+// CodeAnt on #959: what was sent can be read and reached by keyboard while it can't be changed, and a failed cancellation
+// closed and opened again still says so
+test("locked words are read only, not disabled, and a failed cancellation keeps its words and Try again", () => {
+  const kit = readFileSync(new URL("../src/settings/SettingsKit.jsx", import.meta.url), "utf8");
+  assert.match(kit, /<textarea rows=\{2\} value=\{why\}[^>]*?>[^>]*? readOnly=\{busy \|\| reasonLocked\} autoFocus \/>/);
+  assert.match(kit, /const \[error, setError\] = useState\(errorText\);/);
+  assert.equal(settings.match(/maxLength=\{(200|5000)\} readOnly=\{locked\}/g)?.length, 2);
+  const cancel = settings.slice(settings.indexOf("function Cancellation("), settings.indexOf("/* ---------- 6."));
+  assert.match(cancel, /setFailed\(err\.unsure \? "" : err\.message\);/);
+  assert.match(cancel, /errorText=\{failed\}/);
+  assert.match(cancel, /onClose=\{\(\) => setOpen\(false\)\}/);
 });
 
 test("BusinessSettings.jsx imports every React hook it uses", () => {

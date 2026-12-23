@@ -10,7 +10,9 @@
   so closing the dialog or visiting another page brings back the same request with Check again. Reloading the page ends it.
 - **Two visits, one request (CodeAnt on #959, 23 Dec):** a late answer never lets go of a request another visit is still
   looking for, a look up that finds nothing while the send is still on its way never says it didn't arrive, and one known
-  to have arrived is never locked again. Feedback keeps its request per person too.
+  to have arrived is never locked again. Feedback keeps its request per person too. Locked words are read only, not
+  disabled, so a keyboard or screen reader still reads them, and a cancellation that failed still says why when its dialog
+  is opened again.
 - **Server:** `sql/zella_business_request_viewer.sql`, built, **not applied**: refuses a viewer, and answers a repeated
   reference (same person, same business) with the request already made. Until it is applied, a request that arrives after
   both looks can be stored a second time by Try again.

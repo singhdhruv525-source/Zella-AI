@@ -262,12 +262,13 @@ function AdminConfirm({ title, children, confirmLabel = "Confirm", danger, word,
   );
 }
 
-// reasonText: the reason it opens with; reasonLocked: it can't be changed now (it may already have been sent).
-function CrmConfirm({ title, children, confirmLabel = "Confirm", danger, word, reason, reasonText = "", reasonLocked = false, onConfirm, onClose, keepOpenOnFalse = false }) {
+// reasonText: the reason it opens with; reasonLocked: it can't be changed now (it may already have been sent), only read.
+// errorText: why the last try failed, said again when the dialog is opened again.
+function CrmConfirm({ title, children, confirmLabel = "Confirm", danger, word, reason, reasonText = "", reasonLocked = false, errorText = "", onConfirm, onClose, keepOpenOnFalse = false }) {
   const [typed, setTyped] = useState("");
   const [why, setWhy] = useState(reasonText);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(errorText);
   const ready = (!word || typed.trim() === word) && (!reason || why.trim().length >= 3);
   const dialogRef = useDialogFocus(onClose, busy);
   async function go() {
@@ -292,7 +293,7 @@ function CrmConfirm({ title, children, confirmLabel = "Confirm", danger, word, r
           <h3 id="zs-dialog-title">{title}</h3>
         </div>
         <div className="zs-dialog-body">{children}</div>
-        {reason && <Field label="Reason" hint="Kept in the audit log."><textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} disabled={busy || reasonLocked} autoFocus /></Field>}
+        {reason && <Field label="Reason" hint="Kept in the audit log."><textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} readOnly={busy || reasonLocked} autoFocus /></Field>}
         {word && <Field label={`Type ${word} to confirm`}><input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus={!reason} /></Field>}
         {error && <Banner tone="error">{error}</Banner>}
         <div className="zs-dialog-foot">

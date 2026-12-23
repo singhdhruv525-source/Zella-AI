@@ -34,6 +34,8 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     const count = (subject) => Number(k.sql(`select count(*) from public.support_tickets where business_id = '${BIZ}' and subject = '${subject}'`));
     const id = `${tag} ${Date.now().toString(36)}`;
     const subj = p.locator(".zs-field:has-text('Subject') input").first(), details = p.locator(".zs-field:has-text('Details') textarea").first();
+    // locked words can't be changed, but keyboard and screen reader users still reach and read them
+    const locked = async (el) => !(await el.isEditable()) && !(await el.isDisabled()) && await el.evaluate((x) => { x.focus(); return document.activeElement === x; });
     const main = p.locator(".zs-savebar button.primary").first(), bar = p.locator(".zs-savebar-state").first();
     await p.goto(k.APP + "/app/settings/help/tickets"); await subj.waitFor();
     const fill = async (s) => { await subj.fill(s); await details.fill("Words I typed"); };
@@ -58,7 +60,7 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
 
     await fill(`Unsure ${id}`); send = "stored"; list = "down"; await main.click();
     await p.waitForSelector("text=/so we can't tell if your request was sent/");
-    k.check(`${tag}: the list can't be read: Check again, not Try again, the text shown but locked`, (await main.innerText()) === "Check again" && (await subj.inputValue()) === `Unsure ${id}` && await subj.isDisabled());
+    k.check(`${tag}: the list can't be read: Check again, not Try again, the text shown but locked`, (await main.innerText()) === "Check again" && (await subj.inputValue()) === `Unsure ${id}` && await locked(subj));
     await p.screenshot({ path: path.join(SHOTS, `form-unsure-${tag}.png`) });
     await main.click(); await p.waitForTimeout(3500);
     k.check(`${tag}: still unknown: nothing more is sent`, (await bar.innerText()).includes("can't tell") && count(`Unsure ${id}`) === 1);
@@ -67,10 +69,10 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     const sent = sends;
     await visit("/app/settings/help/status"); const left = !(await subj.isVisible());
     await visit("/app/settings/help/tickets"); await subj.waitFor();
-    k.check(`${tag}: another page and back: the same request, still locked, Check again`, left && (await subj.inputValue()) === `Unsure ${id}` && (await details.inputValue()) === "Words I typed" && await subj.isDisabled() && await details.isDisabled() && (await main.innerText()) === "Check again" && (await bar.innerText()).includes("can't tell"), await bar.innerText());
+    k.check(`${tag}: another page and back: the same request, still locked, Check again`, left && (await subj.inputValue()) === `Unsure ${id}` && (await details.inputValue()) === "Words I typed" && await locked(subj) && await locked(details) && (await main.innerText()) === "Check again" && (await bar.innerText()).includes("can't tell"), await bar.innerText());
     list = "ok"; await main.click(); await p.waitForSelector("text=The connection dropped, but your request arrived.");
     k.check(`${tag}: and Check again sent nothing`, sends === sent, String(sends - sent));
-    k.check(`${tag}: once the list loads it is found, never sent twice`, count(`Unsure ${id}`) === 1 && (await subj.inputValue()) === "" && !(await subj.isDisabled()));
+    k.check(`${tag}: once the list loads it is found, never sent twice`, count(`Unsure ${id}`) === 1 && (await subj.inputValue()) === "" && await subj.isEditable());
 
     await fill(`Refused ${id}`); send = "refused"; const before = lookups; await main.click();
     await p.waitForSelector("text=Your request wasn't sent. What you typed is still here. Try again.");
@@ -80,9 +82,9 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     await p.goto(k.APP + "/app/settings/help/feedback"); await subj.waitFor();
     await fill(`Feedback ${id}`); send = "stored"; list = "down"; await main.click(); await p.waitForSelector("text=/so we can't tell if your request was sent/");
     await visit("/app/settings/help/tickets"); await subj.waitFor();
-    k.check(`${tag}: feedback that isn't known doesn't lock Support requests`, (await subj.inputValue()) === "" && !(await subj.isDisabled()));
+    k.check(`${tag}: feedback that isn't known doesn't lock Support requests`, (await subj.inputValue()) === "" && await subj.isEditable());
     await visit("/app/settings/help/feedback"); await subj.waitFor();
-    k.check(`${tag}: and is locked on Feedback after coming back`, (await subj.inputValue()) === `Feedback ${id}` && await subj.isDisabled() && (await main.innerText()) === "Check again");
+    k.check(`${tag}: and is locked on Feedback after coming back`, (await subj.inputValue()) === `Feedback ${id}` && await locked(subj) && (await main.innerText()) === "Check again");
     list = "ok"; await main.click(); await p.waitForSelector("text=The connection dropped, but your request arrived.");
     k.check(`${tag}: feedback is stored once`, count(`Feedback ${id}`) === 1);
 
@@ -92,11 +94,11 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     await fill(`Slow ${id}`); send = "slow"; await main.click(); await p.waitForTimeout(300); const slow = sends;
     await visit("/app/settings/help/status"); await visit("/app/settings/help/tickets"); await subj.waitFor();
     await main.click(); await p.waitForTimeout(3500);
-    k.check(`${tag}: a check while the send is on its way stays Check again, locked`, (await main.innerText()) === "Check again" && await subj.isDisabled() && (await bar.innerText()).includes("may already have been sent"), await bar.innerText());
+    k.check(`${tag}: a check while the send is on its way stays Check again, locked`, (await main.innerText()) === "Check again" && await locked(subj) && (await bar.innerText()).includes("may already have been sent"), await bar.innerText());
     list = "down"; await main.click(); await p.waitForTimeout(300); release(); await p.waitForSelector("text=The connection dropped, but your request arrived.");
-    k.check(`${tag}: the send's own answer settles a later check that can't read the list`, sends === slow && count(`Slow ${id}`) === 1 && !(await subj.isDisabled()));
+    k.check(`${tag}: the send's own answer settles a later check that can't read the list`, sends === slow && count(`Slow ${id}`) === 1 && await subj.isEditable());
     list = "ok"; await visit("/app/settings/help/status"); await visit("/app/settings/help/tickets"); await subj.waitFor();
-    k.check(`${tag}: and nothing is locked afterwards`, (await subj.inputValue()) === "" && !(await subj.isDisabled()));
+    k.check(`${tag}: and nothing is locked afterwards`, (await subj.inputValue()) === "" && await subj.isEditable());
 
     // the cancellation dialog
     const cancels = () => Number(k.sql(`select count(*) from public.support_tickets where business_id = '${BIZ}' and metadata ->> 'kind' = 'cancellation' and description = 'Moving away ${id}'`));
@@ -106,7 +108,7 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     await dialog.locator("text=/so we can't tell if your request was sent. Your reason is still here. Check again/").waitFor();
     k.check(`${tag}: cancellation: the dialog stays, the reason kept, Check again`, (await go.innerText()) === "Check again" && (await reason.inputValue()) === `Moving away ${id}`);
     await p.screenshot({ path: path.join(SHOTS, `cancel-unsure-${tag}.png`) });
-    const same = async () => (await go.innerText()) === "Check again" && (await reason.inputValue()) === `Moving away ${id}` && await reason.isDisabled() && await go.isEnabled();
+    const same = async () => (await go.innerText()) === "Check again" && (await reason.inputValue()) === `Moving away ${id}` && await locked(reason) && await go.isEnabled();
     k.check(`${tag}: cancellation: the reason can't be changed while it isn't known`, await same());
     await dialog.getByRole("button", { name: "Cancel" }).click(); await p.click('button:has-text("Request cancellation")'); await dialog.waitFor();
     k.check(`${tag}: cancellation: closed and opened again, the same reason, locked`, await same());
@@ -118,6 +120,8 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     await p.click('button:has-text("Request cancellation")'); await reason.fill(`Moving away ${id}`); send = "gone"; await go.click();
     await dialog.locator("text=The connection dropped and your request didn't arrive. Your reason is still here. Try again.").waitFor();
     k.check(`${tag}: cancellation that didn't arrive: Try again, the reason kept`, (await go.innerText()) === "Try again" && (await reason.inputValue()) === `Moving away ${id}` && cancels() === 1);
+    await dialog.getByRole("button", { name: "Cancel" }).click(); await p.click('button:has-text("Request cancellation")'); await dialog.waitFor();
+    k.check(`${tag}: cancellation: closed and opened again, it still says why, with the reason and Try again`, (await go.innerText()) === "Try again" && (await reason.inputValue()) === `Moving away ${id}` && await reason.isEditable() && /your request didn't arrive/.test(await dialog.innerText()), await dialog.innerText());
     k.check(`${tag}: no page errors`, p.errors.length === 0, p.errors.join(" | "));
     await ctx.close();
   }
