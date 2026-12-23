@@ -50,7 +50,7 @@ as "${U}01" "select public.zella_location_rename('$LM0', 'Test Acme Salons')" > 
 # ---- add within the plan (LO9)
 LMAIN=$(q "select id from public.locations where business_id = '$BA' and is_main")
 R=$(q "select public.zella_location_setting_set(id, 'greeting', '\"Thanks for calling\"') from public.locations where business_id = '$BA'" 2>&1)
-echo "$R" | grep -q 'ERROR: *NOT_ALLOWED' && [ "$(q "select count(*) from public.location_settings where location_id = '$LMAIN'")" = 0 ] \
+grep -q 'ERROR: *NOT_ALLOWED' <<< "$R" && [ "$(q "select count(*) from public.location_settings where location_id = '$LMAIN'")" = 0 ] \
   && ok "a signed out settings write is refused (NOT_ALLOWED) and writes nothing" || bad "signed out write: $R"
 q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LMAIN', 'greeting', '\"Thanks for calling Acme\"')" > /dev/null
 R=$(as "${U}01" "select public.zella_location_add('$BA', 'Uptown', 'America/Chicago', '{\"line1\":\"5 Oak Ave\",\"city\":\"Chicago\"}', '$LMAIN')")
@@ -76,7 +76,7 @@ LLK=$(as "${U}02" "select public.zella_location_add('$BA', 'Lakeside') ->> 'loca
 [ "$(as "${U}01" "select public.zella_location_add('$BA', 'Harbor')")" = REASON_REQUIRED ] && ok "asking for a paid extra needs a reason" || bad "reason"
 RQ=$(as "${U}01" "select public.zella_location_add('$BA', 'Harbor', null, null, null, 'Opening a third salon in March')")
 RID=$(echo "$RQ" | grep -oE '"request_id": "[0-9a-f-]+"' | grep -oE '[0-9a-f-]{36}')
-[ -n "$RID" ] && echo "$RQ" | grep -q '"price_cents": 3900' && [ "$(q "select count(*) from public.locations where name = 'Harbor'")" = 0 ] \
+[ -n "$RID" ] && grep -q '"price_cents": 3900' <<< "$RQ" && [ "$(q "select count(*) from public.locations where name = 'Harbor'")" = 0 ] \
   && ok "the business owner asks: a request at \$39 a month, no location yet" || bad "request: $RQ"
 RID2=$(as "${U}09" "select public.zella_location_add('$BA', 'Airport', null, null, null, 'Owner asked by phone') ->> 'request_id'" aal2)
 [ -n "$(echo "$RID2" | grep -E '^[0-9a-f-]{36}$')" ] && ok "a platform admin can submit one for approval (AA11)" || bad "platform request $RID2"

@@ -3,7 +3,9 @@
 # test, then rollback (nothing left behind, twice), then the migration again (twice). Never point this at production.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-HOST=/var/lib/postgresql/zella-sec; PORT=55433; DB=zpr_mfa_enrollment
+HOST=/var/lib/postgresql/zella-sec; PORT=55433; DB=zpr_mfa_enrollment_$$
+export ZPG_HOST=$HOST ZPG_PORT=$PORT
+. "$REPO/tests/lib/own_state.sh" zella_admin_mfa_enrollment   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"
 zella_require_isolated "$HOST" "$PORT" "$DB"
 P=(psql -h "$HOST" -p "$PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
@@ -12,14 +14,17 @@ P=(psql -h "$HOST" -p "$PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
     create role supabase_auth_admin nologin noinherit;
   end if;
 end \$\$;"
-"$REPO/tests/lib/build_live.sh" "$DB"
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"}
 trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+if zown_now; then   # production now: the guard only, nothing applied or rolled back
+  "${P[@]}" -d "$DB" -f "$HERE/guard_test.sql"; echo "PASS admin MFA enrollment guard on production now"; exit 0
+fi
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
 "${P[@]}" -d "$DB" -f "$HERE/guard_test.sql"
 # undoing this security rule needs a Zella Voice owner's approval (owner decision D-119, sql/zella_rollback_approvals.sql;
 # tested in tests/rollback_approvals/run.sh): an owner and one approval before each rollback that runs
-"${P[@]}" -d "$DB" -f "$REPO/sql/zella_rollback_approvals.sql" > /dev/null
+[ "$("${P[@]}" -d "$DB" -c "select to_regprocedure('public.zella_rollback_approve(uuid,text,text)') is not null")" = t ] || { echo "FAIL: sql/zella_rollback_approvals.sql is not in the state before this file" >&2; exit 1; }
 "${P[@]}" -d "$DB" -c "insert into auth.users (id, email, invited_at) values ('c1190000-0000-0000-0000-0000000000f1', 'mfa-owner@example.com', now());
   insert into public.platform_admins (user_id, role) values ('c1190000-0000-0000-0000-0000000000f1', 'zella_owner')" > /dev/null
 approve() { "${P[@]}" -d "$DB" -c "select public.zella_rollback_approve('c1190000-0000-0000-0000-0000000000f1', 'zella_admin_mfa_enrollment', 'Test rollback')" > /dev/null; }

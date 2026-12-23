@@ -95,7 +95,7 @@ r=$($PSQL -d zstg_used -c "select (select data ->> 'access' from public.crm_reco
 [ "$r" = "New code 9876|1|1|true|1|1|CHECK ((provider = 'google'::text))" ] && pass "rollback after use keeps what customers recorded: the new access code back in the record, invoice, capability choice and Outlook calendar connection (with its key) kept" || fail "rollback after use: $r"
 
 # rollback without backups is refused
-out=$($PSQL -d zstg_before -f "$REPO/sql/rollback/industry_2026_11_04_rollback.sql" 2>&1) && fail "rollback ran without backups" || { echo "$out" | grep -q ROLLBACK_NEEDS_BACKUPS && pass "rollback refuses to run without the pre-deploy backups" || fail "rollback without backups: $(echo "$out" | grep -m1 ERROR)"; }
+out=$($PSQL -d zstg_before -f "$REPO/sql/rollback/industry_2026_11_04_rollback.sql" 2>&1) && fail "rollback ran without backups" || { grep -q ROLLBACK_NEEDS_BACKUPS <<< "$out" && pass "rollback refuses to run without the pre-deploy backups" || fail "rollback without backups: $(echo "$out" | grep -m1 ERROR)"; }
 
 # 6. deploy again after the rollback
 $PSQL -d zstg_rb -c "create table public.backup_20261104_presets as select * from public.industry_crm_presets;

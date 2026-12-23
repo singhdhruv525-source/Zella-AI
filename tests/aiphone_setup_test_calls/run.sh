@@ -6,6 +6,7 @@
 # 24 hours; audited with the number masked; the list read; no direct writes; nothing is sent anywhere; grants; the
 # rollback refuses while the switch is on, then keeps every row.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_testcalls}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # zella_setup_test_calls is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_setup_test_calls}
 . "$REPO/tests/lib/aiphone_fixtures.sh"

@@ -80,7 +80,8 @@ for M in "${FILES[@]}"; do echo "-- $M"
   # (or, where a later file in production changed what it made, it refuses with VERSION_MISMATCH on that one function
   # and changes nothing: only these, each named, so a missing prerequisite or other drift still fails)
   if in_production $M; then S_M=$(snapshot); apply $M; rc=$?
-    case $M in zella_email_number_moves) superseded='public.zella_email_number_move_trg()';; *) superseded='';; esac
+    case $M in zella_email_number_moves) superseded='public.zella_email_number_move_trg()';;
+      zella_support_access) superseded='public.zella_support_access_read(uuid,text,integer,integer)';; *) superseded='';; esac   # sql/zella_support_access_mask.sql changed it
     { [ $rc = 0 ] || { [ -n "$superseded" ] && grep -qF "VERSION_MISMATCH: $superseded is not the version this file makes" <<< "$(apply_err $M)"; }; } \
       && [ "$(snapshot)" = "$S_M" ] && ok "in production: applying it again changes nothing" || bad "$M reapply: $(apply_err $M)"
   else apply_cycle $M; fi
@@ -95,7 +96,7 @@ AMDATE() { echo "[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4} at [0-9]{1,2}:[0-9]{2} (AM|P
 AMDAY='[A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4}'
 dated() { # code business fact pattern: the fact is a date in that pattern and the rendered email shows it
   local d t; d=$(fact "$1" "$3" "$2"); t=$(render "$1" "$2")
-  echo "$d" | grep -Eqx "$4" && grep -qF "$d" <<< "$t" && ! grep -q '^ERROR' <<< "$t" && ok "$1: renders strictly, with \"$d\" on the business's own clock" || bad "$1 $3 \"$d\" / $(head -c 200 <<< "$t")"
+  grep -Eqx "$4" <<< "$d" && grep -qF "$d" <<< "$t" && ! grep -q '^ERROR' <<< "$t" && ok "$1: renders strictly, with \"$d\" on the business's own clock" || bad "$1 $3 \"$d\" / $(head -c 200 <<< "$t")"
 }
 
 # ---- M6: an emergency call not acknowledged in 15 minutes (AP9), to the owners; never the caller
@@ -376,6 +377,8 @@ GA=$(op "${U}08" "$BA" "$TA")
 [ "$(n M13 "$BA")/$(people M13 "$BA")/$(n M13 "$BB")" = "1/${U}01/0" ] && ok "M13: opening queues one email to the owners at once; the other business none" || bad "M13 count"
 [ "$(q "select expires_at - opened_at from public.support_access_grants where id = '$GA'")" = "02:00:00" ] && ok "M13: access lasts exactly 2 hours" || bad "M13 2h"
 dated M13 "$BA" time "$(AMDATE Chicago)"; dated M13 "$BA" until "$(AMDATE Chicago)"
+# the words are kept only for a business that keeps transcripts; this call's are written as such a business's would be
+q "set session_replication_role = replica; update public.calls set transcript = 'Taylor Brooks says the boiler is leaking' where id = '$CA'" > /dev/null
 R=$(as "${U}08" "select (public.zella_support_access_read('$GA', 'transcripts', 20, 0) -> 'rows')::text" aal2)
 grep -q "boiler" <<< "$R" && [ "$(q "select count(*) from public.audit_logs where action = 'support.access_viewed' and entity_id = '$GA'")" = 1 ] && ! grep -q "$CB" <<< "$R" \
   && ok "M13: the opener reads this business's transcripts only, and the view is audited" || bad "M13 read $R"

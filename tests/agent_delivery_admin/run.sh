@@ -10,7 +10,8 @@
 # refuses a changed function; applies again; a changed function stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_agent_delivery_admin}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_agent_delivery_admin_$$}
+. "$REPO/tests/lib/own_state.sh" zella_agent_delivery_admin   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 . "$REPO/tests/lib/admin_copy.sh"; zella_admin_copy "$HERE/fixtures.sql"
@@ -21,10 +22,12 @@ B1=f1000000-0000-0000-0000-000000000001; B2=f1000000-0000-0000-0000-000000000002
 IDS="array['$B1','$B2','$B3']::uuid[]"
 fp() { q "select string_agg(p.oid::regprocedure::text, ',' order by 1) from pg_proc p where p.proname in ('zella_admin_agent_deliveries_summary', 'zella_admin_agent_deliveries')"; }
 
+if ! zown_now; then
 v=$(as "$OWNER" "select public.zella_assistant_delivery_status('$B1')"); [[ "$v" == *NOT_ALLOWED* ]] && ok "before: a Zella Voice owner can't read a business's deliveries (members only: the gap)" || bad "before: $v"
 [ -z "$(fp)" ] && ok "before: no admin delivery readers" || bad "before: $(fp)"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_agent_delivery_admin.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_agent_delivery_admin.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_agent_delivery_admin.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 row() { as service "select concat_ws('|', coalesce(last_outcome, '-'), served_7d, not_ready_7d, unknown_number_7d, forwarded_usage_7d, coalesce(last_problems ->> 0, '-'), coalesce(served_version::text, '-'), coalesce(published_version::text, '-'), coalesce(published_sync_status, '-'), coalesce(published_sync_error, '-')) from public.zella_admin_agent_deliveries_summary(array['$1'::uuid])"; }
 v=$(row $B1); [ "$v" = 'not_ready|1000|400|60|40|Test problem: opening hours missing|1|2|failed|Test sync error' ] \
@@ -57,6 +60,7 @@ v=$(as anon "select count(*) from public.zella_admin_agent_deliveries_summary($I
 v=$(as service "select count(*) from public.zella_admin_agent_deliveries_summary(array(select gen_random_uuid() from generate_series(1, 1001)))"); [[ "$v" == *TOO_MANY_BUSINESSES* ]] && ok "more than 1000 ids are refused" || bad "too many $v"
 v=$(as service "select count(*) from public.zella_admin_agent_deliveries_summary(null)"); [[ "$v" == *BUSINESS_IDS_REQUIRED* ]] && ok "no list is refused" || bad "null $v"
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_agent_delivery_admin_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_agent_delivery_admin_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ -z "$(fp)" ] && ok "rollback removes exactly the two functions" || bad "after rollback: $(fp)"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_agent_delivery_admin.sql" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
@@ -67,6 +71,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_agent_delivery_admin_rollbac
 [[ "$out" == *"ROLLBACK_DRIFT"* ]] && [ "$(defs | tr ',' '\n' | wc -l)" = 2 ] && [ "$(defs)" = "$before" ] && ok "the rollback refuses a changed function and changes nothing" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_agent_delivery_admin.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a changed function stops the file" || bad "drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

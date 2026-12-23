@@ -13,19 +13,23 @@
 # cascade exactly; applies again; a changed function stops the file (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_draft_delete}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_draft_delete_$$}
+. "$REPO/tests/lib/own_state.sh" zella_draft_delete   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_draft_delete.sql"; RB="$REPO/sql/rollback/zella_draft_delete_rollback.sql"
-fp() { q "select md5(pg_get_functiondef('public.zella_audit_privileged()'::regprocedure)) || (select confdeltype::text from pg_constraint where conname = 'audit_logs_business_id_fkey')"; }
+fp() { q "select md5(pg_get_functiondef('public.zella_audit_privileged()'::regprocedure)) || (select confdeltype::text from pg_constraint where conrelid = 'public.audit_logs'::regclass and conname = 'audit_logs_business_id_fkey')"; }
 before=$(fp)
 OWN=f1000000-0000-0000-0000-000000000001; SUP=f1000000-0000-0000-0000-000000000002; RO=f1000000-0000-0000-0000-000000000003; MEM=f1000000-0000-0000-0000-000000000004
 q "insert into auth.users (id, email) values ('$OWN', 'owner@zella.test'), ('$SUP', 'super@zella.test'), ('$RO', 'readonly@zella.test'), ('$MEM', 'member@glow.test');
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
    insert into public.platform_admins (user_id, role, is_active) values ('$OWN', 'zella_owner', true), ('$SUP', 'super_admin', true), ('$RO', 'read_only_admin', true)" > /dev/null || exit 1
-IND=$(q "select id from public.industries where is_active order by name limit 1")
+IND=$(q "select id from public.industries i where is_active order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1")
 draft() { # name -> id of a draft made the real way, with a pending owner invitation, a document and an audit row
   local b; b=$(q "select public.zella_create_business_draft('{\"name\": \"$1\", \"industry_id\": \"$IND\"}'::jsonb) ->> 'business_id'")
   q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role) values ('$b', lower(replace('$1', ' ', '')) || '@owner.test', 'Pat', '$OWN', 'pending', 'owner');
@@ -39,6 +43,7 @@ q "insert into storage.buckets (id, name) values ('business-documents', 'busines
 del() { q "select public.zella_delete_draft_business('$1', '$2', '$3', '$4')" 2>&1; }
 
 # before
+if ! zown_now; then
 B0=$(draft "Before Dental")
 out=$(q "delete from public.businesses where id = '$B0'" 2>&1)
 [[ "$out" == *audit_logs_business_id_fkey* ]] && ok "before: a draft with a receptionist can't be deleted at all (the bug)" || bad "before: $out"
@@ -52,6 +57,7 @@ out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH*audit_log
 q "alter table public.audit_logs drop constraint audit_logs_business_id_fkey; alter table public.audit_logs add constraint audit_logs_business_id_fkey foreign key (business_id) references public.businesses(id) on delete cascade" > /dev/null
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | grep -v NOTICE | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 B1=$(draft "Glow Draft Studio")
 early=$(q "select count(*) from public.audit_logs where business_id = '$B1'")
@@ -65,7 +71,7 @@ paths=$(q "select string_agg(p, ',' order by p) from jsonb_array_elements_text('
 [ "$paths" = "$B1/business_registration/a.pdf,$B1/other/orphan.png" ] && ok "a Zella Voice owner deletes it (name in any case) and gets the document paths, orphans too" || bad "delete: $r"
 s=$(q "select (select count(*) from public.businesses where id = '$B1') || ',' || (select count(*) from public.ai_agents where business_id = '$B1') || ',' || (select count(*) from public.business_modules where business_id = '$B1') || ',' || (select count(*) from public.business_invitations where business_id = '$B1')")
 [ "$s" = "0,0,0,0" ] && ok "the business, receptionist, modules and pending owner invitation are gone" || bad "left over: $s"
-[ "$(q "select confdeltype::text from pg_constraint where conname = 'audit_logs_business_id_fkey'")" = "n" ] && ok "the audit foreign key is SET NULL (ACC-10, the owner's decision)" || bad "fk not set null"
+[ "$(q "select confdeltype::text from pg_constraint where conrelid = 'public.audit_logs'::regclass and conname = 'audit_logs_business_id_fkey'")" = "n" ] && ok "the audit foreign key is SET NULL (ACC-10, the owner's decision)" || bad "fk not set null"
 [ "$(q "select count(*) from public.audit_logs where action = 'business.draft_created' and entity_id = '$B1' and business_id is null")" = "1" ] && ok "its earlier audit rows survive, with business_id empty" || bad "earlier rows"
 e=$(q "select (business_id is null) || '|' || (old_data ->> 'business_id') || '|' || (old_data ->> 'name') || '|' || (old_data ->> 'industry' is not null) || '|' || jsonb_array_length(old_data -> 'earlier_audit_ids') || '|' || (new_data ->> 'reason') || '|' || user_id from public.audit_logs where action = 'business.draft_deleted' and entity_id = '$B1'")
 [ "$e" = "true|$B1|Glow Draft Studio|true|$early|Duplicate made by mistake|$OWN" ] && ok "the deletion row survives with business_id empty and keeps the id, name, industry, earlier row ids and reason" || bad "entry: $e"
@@ -106,9 +112,11 @@ out=$(del "$B3" "$OWN" "Racing Draft" "Clean up test")
 # accepted invitation. invitee <draft> <role>: an auth user with an invitation (and, for the owner, the invited seat)
 invitee() { local u; u=$(q "select gen_random_uuid()"); local em="inv-$u@owner.test"
   q "insert into auth.users (id, email) values ('$u', '$em');
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
+     insert into auth.sessions (id, user_id) values ('$u', '$u');   -- signed in by an emailed code, which acceptance needs
      update public.business_invitations set auth_user_id = '$u', email = '$em', status = 'sent', role = '$2' where business_id = '$1';
      insert into public.business_members (business_id, user_id, role, status) select '$1', '$u', 'owner', 'invited' where '$2' = 'owner'" > /dev/null; echo "$u"; }
-accept_sql() { echo "set local role authenticated; select set_config('request.jwt.claims', '{\"sub\": \"$2\", \"role\": \"authenticated\", \"aal\": \"aal1\", \"amr\": [{\"method\": \"otp\"}]}', true); select public.$1()"; }
+accept_sql() { echo "set local role authenticated; select set_config('request.jwt.claims', '{\"sub\": \"$2\", \"session_id\": \"$2\", \"email\": \"inv-$2@owner.test\", \"role\": \"authenticated\", \"aal\": \"aal1\", \"amr\": [{\"method\": \"otp\"}]}', true); select public.$1()"; }
 for fnrole in "zella_accept_my_invitations owner" "zella_accept_staff_invitations_v2 staff"; do
   set -- $fnrole; fn=$1; role=$2
   # acceptance first: it holds its rows, the delete answers BUSY at once, and after the commit the delete refuses
@@ -127,12 +135,13 @@ for fnrole in "zella_accept_my_invitations owner" "zella_accept_staff_invitation
   [ "$acc_rc" = "0" ] && [[ "$acc" != *deadlock* && "$acc" != *ERROR* ]] && [ "$(q "select count(*) from public.businesses where id = '$b'")" = "0" ] \
     && [ "$(q "select count(*) from public.business_members where user_id = '$u' and status = 'active'")" = "0" ] && ok "delete first: $fn waits, then accepts nothing (no deadlock, no member left)" || bad "delete first $fn: $acc"
 done
-[ "$(q "select convalidated::text from pg_constraint where conname = 'audit_logs_business_id_fkey'")" = "true" ] && ok "the audit foreign key was added without a scan and validated after the commit" || bad "not validated"
+[ "$(q "select convalidated::text from pg_constraint where conrelid = 'public.audit_logs'::regclass and conname = 'audit_logs_business_id_fkey'")" = "true" ] && ok "the audit foreign key was added without a scan and validated after the commit" || bad "not validated"
 out=$(del "f9999999-0000-0000-0000-000000000000" "$OWN" "x" "Clean up test"); [[ "$out" == *NOT_FOUND* ]] && ok "an unknown business is not found" || bad "unknown: $out"
 g=$(q "select has_function_privilege('authenticated', 'public.zella_delete_draft_business(uuid,uuid,text,text)', 'execute')::text || has_function_privilege('anon', 'public.zella_delete_draft_business(uuid,uuid,text,text)', 'execute')::text")
 [ "$g" = "falsefalse" ] && ok "only the server may call it" || bad "grants: $g"
 
 deleted_before=$(q "select count(*) from public.audit_logs where action = 'business.draft_deleted'")
+if ! zown_now; then
 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $DB -q > /dev/null 2>&1 && "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $DB -q > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && [ -z "$(q "select to_regprocedure('public.zella_delete_draft_business(uuid,uuid,text,text)')")" ] && ok "rollback restores the trigger function and the CASCADE exactly, and drops the delete" || bad "after rollback: $(fp)"
 [ "$(q "select count(*) from public.audit_logs where action = 'business.draft_deleted'")" = "$deleted_before" ] && [ "$deleted_before" -ge 2 ] && [ "$(q "select count(*) from public.audit_logs where action = 'business.draft_created' and business_id is null")" -ge 1 ] && ok "deletion entries and the deleted drafts' earlier rows stay after the rollback" || bad "entries after rollback"
@@ -140,6 +149,7 @@ deleted_before=$(q "select count(*) from public.audit_logs where action = 'busin
 q "create or replace function public.zella_delete_draft_business(p_business_id uuid, p_actor uuid, p_confirm_name text, p_reason text) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift not caught: $out"
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $DB -q 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "and stops the rollback" || bad "rollback drift not caught: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -10,10 +10,12 @@
 # A run must name its event's own business; grants on the original that the rollback wouldn't restore stop the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zretryevent; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zretryevent_$$}
+. "$REPO/tests/lib/own_state.sh" zella_retry_event_safe   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 fp() { q "select md5(pg_get_functiondef('public.zella_retry_event(uuid)'::regprocedure)) || (select string_agg(grantee || privilege_type, ',' order by grantee) from information_schema.routine_privileges where routine_name = 'zella_retry_event') || md5(pg_get_functiondef('public.zella_start_execution(text,uuid,uuid,text,uuid)'::regprocedure))"; }
@@ -21,8 +23,10 @@ before=$(fp)
 OWNER=f5000000-0000-0000-0000-000000000001; OPS=f5000000-0000-0000-0000-000000000002; SUP=f5000000-0000-0000-0000-000000000003
 q "insert into public.platform_role_permissions (role, permission) values ('platform_operations','integrations.manage'),('support_admin','support.manage') on conflict do nothing;
    insert into auth.users (id, email, email_confirmed_at) values ('$OWNER','o@retry.test',now()),('$OPS','ops@retry.test',now()),('$SUP','sup@retry.test',now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
    insert into public.platform_admins (user_id, role) values ('$OWNER','zella_owner'),('$OPS','platform_operations'),('$SUP','support_admin')" > /dev/null || exit 1
-BIZ=$(q "insert into public.businesses (name, industry_id) select 'Retry Test', id from public.industries limit 1 returning id" | head -1)
+BIZ=$(q "insert into public.businesses (name, industry_id) select 'Retry Test', id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1 returning id" | head -1)
 ev() { q "insert into public.automation_events (business_id, event_type, source, idempotency_key, status, attempts) values ('$BIZ', 'test.$1', 'system', gen_random_uuid()::text, 'failed', 5) returning id" | head -1; }
 run() { q "insert into public.workflow_executions (workflow_key, event_id, business_id, status, steps, provider_refs) values ('wf', '$1', '$BIZ', '$2', '$3'::jsonb, '$4'::jsonb)" > /dev/null; }
 as() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
@@ -31,10 +35,12 @@ status() { q "select status || ':' || attempts from public.automation_events whe
 
 SENT=$(ev sent_before); run "$SENT" failed '[{"status":"sent"},{"status":"failed"}]' '{}'
 v=$(as $OWNER "select public.zella_retry_event('$SENT')")
+if ! zown_now; then
 [ "$v" = "queued" ] && [ "$(status "$SENT")" = "received:0" ] && ok "before: a retry resets an event whose earlier run already sent a message (the bug)" || bad "before: $v $(status "$SENT")"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_retry_event_safe.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_retry_event_safe.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_retry_event_safe.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 A=$(ev sent); run "$A" failed '[{"status":"sent"}]' '{}'
 B=$(ev provider); run "$B" failed '[]' '{"telnyx":"msg_1"}'
@@ -64,7 +70,7 @@ n=$(q "select count(*) from public.workflow_executions where event_id = '$E'"); 
 q "update public.automation_events set status = 'processing', claimed_at = now() where id = '$E'" > /dev/null
 v=$(q "select public.zella_start_execution('event_router', '$BIZ', '$E') is not null"); [ "$v" = "t" ] && ok "a claimed event starts as before" || bad "claimed start: $v"
 v=$(q "select public.zella_start_execution('other', '$BIZ') is not null"); [ "$v" = "t" ] && ok "a run with no event starts as before" || bad "no event start: $v"
-BIZ2=$(q "insert into public.businesses (name, industry_id) select 'Retry Test Other', id from public.industries limit 1 returning id" | head -1)
+BIZ2=$(q "insert into public.businesses (name, industry_id) select 'Retry Test Other', id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1 returning id" | head -1)
 for x in "another business:'$BIZ2'" "no business:null"; do
   b=${x#*:}; v=$(q "do \$\$ begin perform public.zella_start_execution('event_router', $b, '$E'); raise notice 'V=started'; exception when others then raise notice 'V=%', sqlerrm; end \$\$" 2>&1 | sed -n 's/.*V=//p')
   [ "$v" = "EVENT_BUSINESS_MISMATCH" ] && ok "a run of a claimed event naming ${x%%:*} is refused (EVENT_BUSINESS_MISMATCH)" || bad "mismatch ${x%%:*}: $v"
@@ -76,6 +82,7 @@ v=$(q "select id from public.automation_events where id = '$E' for update nowait
 [[ "$v" == *"could not obtain lock"* ]] && ok "a start in progress holds the event, so a retry waits for it and then sees its run" || bad "lock: $v"
 # reapplying over a changed new function stops the file
 q "create or replace function public.zella_retry_event(p_event_id uuid, p_reason text default null) returns text language sql as \$f\$ select 'x' \$f\$" > /dev/null
+if ! zown_now; then
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_retry_event_safe.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "reapplying over a changed new function stops the file" || bad "reapply drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_retry_event_safe_rollback.sql" 2>&1)
@@ -95,6 +102,7 @@ q "revoke execute on function public.zella_retry_event(uuid) from anon" > /dev/n
 q "create or replace function public.zella_retry_event(p_event_id uuid) returns text language sql as \$f\$ select 'x' \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_retry_event_safe.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a version that isn't production's stops the file" || bad "drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
