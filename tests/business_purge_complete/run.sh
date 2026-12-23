@@ -246,6 +246,8 @@ BUSY business_assistants "a receptionist being saved at the voice provider" $W "
 BUSY business_assistants "one just claimed, last saved long ago" $W "sync = 'claimed', claim_token = gen_random_uuid(), claimed_at = now(), sent_at = now() - interval '9 days'" "sync = 'in_sync', claim_token = null, claimed_at = null"
 BUSY business_messaging_profiles "a texting profile being made" $W "status = 'creating', claim_token = gen_random_uuid(), claimed_at = now()" "status = 'creating', claim_token = gen_random_uuid(), claimed_at = now() - interval '6 minutes'"
 BUSY business_email_domain_removals "an email domain being removed" EMAIL_DOMAIN_BEING_REMOVED "status = 'sending', next_attempt_at = now() + interval '9 minutes', created_at = now()" "status = 'done'"
+[ "$(f "select to_regclass('public.outbound_call_attempts') is not null" | tail -1)" = f ] || for s in placing placed unknown; do
+  BUSY outbound_call_attempts "a call $s, its answer still to come or being looked up" $W "status = '$s', provider_call_id = null, started_at = now() - interval '3 hours'" "status = '$s', provider_call_id = null, started_at = now() - interval '25 hours'"; done
 BUSY number_orders "a phone number being bought" NUMBER_BEING_BOUGHT "kind = 'purchase', status = 'placing', updated_at = now() - interval '2 hours'" "kind = 'purchase', status = 'needs_check'"
 r=$(try "reset role; set local session_replication_role = replica; update public.sms_messages set direction = 'outbound', status = 'queued', metadata = '{\"rate_limited\": \"true\"}', created_at = now(), updated_at = now() where business_id = '$A'; set local session_replication_role = origin; set local role service_role; $DUE")
 [ "$(line REQUEST "$r")" = purged ] && ok "a text waiting for a later try is not with the provider: it goes with the business" || bad "rate limited text: $(line REQUEST "$r") $(grep -m1 ERROR <<< "$r")"
@@ -341,6 +343,16 @@ chk "looked for once only" "$(LOST "sync = 'pending'"); $(EV lost '{"operation":
 r2=""; chk "never sent" "$(LOST "sync = 'pending', in_flight_operation = null, sent_at = null")" "$N"; chk "refused" "$(LOST "sync = 'failed'"); $(EV refused '{"code": "vapi_400"}')" "$N"
 chk "looked for twice, not there" "$(LOST "sync = 'pending'"); $(EV lost '{"operation": "create"}'); $(EV reconciled '{"found": false, "reads": 1}'); $(EV reconciled '{"found": false, "reads": 2}')" "$N"
 [ -z "$r2" ] && ok "one never sent, refused, or looked for and not there raises nothing" || bad "needless alert:$r2"
+
+# 5k. the same for a call asked of the voice provider that was never found there (sql/zella_send_unknown.sql)
+if [ "$(f "select to_regclass('public.outbound_call_attempts') is not null" | tail -1)" = t ]; then
+  HAVE outbound_call_attempts; AID=$(f "select id from public.outbound_call_attempts where business_id = '$A' limit 1" | tail -1)
+  called() { try "reset role; $(quiet "delete from public.platform_alerts where kind = 'call_copy_unconfirmed'; update public.outbound_call_attempts set started_at = now() - interval '2 days', $1 where business_id = '$A'"); set local role service_role; $DUE" "select 'COPY ' || count(*) || ' ' || coalesce(string_agg(coalesce(business_id::text, 'none') || ' ' || (detail like '%$AID%') || ' ' || ((title || detail || meta::text) ~* '(maple|$A)'), ','), '') from public.platform_alerts where kind = 'call_copy_unconfirmed'"; }
+  r2=""; for s in placing unknown held; do r=$(called "status = '$s', provider_call_id = null"); [ "$(line REQUEST "$r")" = purged ] && [ "$(line COPY "$r")" = "1 none true false" ] || r2="$r2 $s:$(line REQUEST "$r")/$(line COPY "$r")"; done
+  [ -z "$r2" ] && ok "a call that may be at the voice provider without our knowing its id: an alert that outlives the business names our reference" || bad "unanswered call:$r2"
+  r2=""; for c in "status = 'held', provider_call_id = 'vapi_a2'" "status = 'refused', provider_call_id = null" "status = 'finished', provider_call_id = null"; do r=$(called "$c"); [ "$(line REQUEST "$r")" = purged ] && [ "$(line COPY "$r")" = 0 ] || r2="$r2 $c:$(line REQUEST "$r")/$(line COPY "$r")"; done
+  [ -z "$r2" ] && ok "one with its id (queued for deletion as before), refused or finished raises nothing" || bad "needless call alert:$r2"
+fi
 
 # 6. one that can't be deleted doesn't stop the others
 OTHERREQ="insert into public.businesses (id, name) values ('$X', 'Cedar Test Salon'); insert into public.business_deletion_requests (business_id, business_name, status, reason, requested_by, confirmed_by, confirmed_at, purge_after) values ('$X', 'Cedar Test Salon', 'confirmed', 'test', '$ADM', '$ADM', now(), now() - interval '9 days');

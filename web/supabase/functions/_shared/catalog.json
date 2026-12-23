@@ -655,6 +655,7 @@
     "business_suspended": "Business suspended",
     "calendar_disconnected": "Calendar disconnected",
     "calendar_sync_failed": "Calendar sync failed",
+    "call_copy_unconfirmed": "A deleted business's call may still be at Vapi",
     "call_not_summarized": "Call not summarized",
     "call_routing_conflict": "Call routing conflict",
     "call_sample_wrong_fact": "A sampled call gave a wrong fact",

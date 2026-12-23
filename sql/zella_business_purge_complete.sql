@@ -30,7 +30,7 @@
 --   5. zella_business_purge_rows(business): removes everything that doesn't go with the row: provider copies queued, Vault
 --      secrets, listed rows, open exports ended. Under the legal hold lock; refuses with (3).
 --      It ends a number order never placed (cancelled, kept), and raises an alert of Zella Voice's own, ids only, for an email
---      domain Resend never confirmed removing and for a receptionist whose saving at Vapi never got an answer.
+--      domain Resend never confirmed removing and for a receptionist or a call that Vapi never answered about.
 --   5b. zella_number_order_deletion_guard: no number is asked for, approved, placed or sent again for a business that is being
 --      deleted (BUSINESS_BEING_DELETED) or is closed (BUSINESS_CLOSED): triggers on number_orders and number_order_attempts.
 --   6 to 8. The three places that delete a business use them: the approved purge, the daily purge of accounts their owner
@@ -62,12 +62,12 @@ declare f record;
     "public.zella_business_purge_email_codes()": "f0851aa6073a6b945c6e69a2e324be42",
     "public.zella_business_purge_rules()": "46677cda97297e483988ec6fc3979cca",
     "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
-    "public.zella_business_purge_sending()": "9eca4ded833ab65ea0e546f0a2df57f8",
+    "public.zella_business_purge_sending()": "c398c50d3ca899c5efb04e29d510faab",
     "public.zella_number_order_deletion_guard()": "48467f5d1ef958855ef4625a17a04a76",
     "public.zella_business_purge_stops(uuid)": "5534af7f929ff97a96494325185fa1e2",
     "public.zella_business_purge_stop(uuid)": "ec3e67ddc98fa6cd64170b67b9545c30",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "f0118509d2064ceb056d6fdbf92606c2"
+    "public.zella_business_purge_rows(uuid)": "0f61df5f018ed8a4e5f47b9f284c2a7b"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
@@ -247,6 +247,7 @@ language sql immutable set search_path = '' as $$
     ('sms_messages',                   'direction = ''outbound'' and status = ''queued'' and metadata ->> ''rate_limited'' is distinct from ''true'' and greatest(created_at, updated_at) > now() - interval ''30 minutes''', 'WORK_IN_PROGRESS', 'A text to a customer or the team: written here just before it is sent'),
     ('email_messages',                 'direction = ''outbound'' and status = ''queued'' and greatest(created_at, updated_at) > now() - interval ''30 minutes''', 'WORK_IN_PROGRESS', 'An email to a customer: written here just before it is sent'),
     ('callbacks',                      'status = ''in_progress'' and auto_call and locked_at > now() - interval ''45 minutes''', 'WORK_IN_PROGRESS', 'A call back being placed'),
+    ('outbound_call_attempts',         'status in (''placing'', ''placed'', ''unknown'') and started_at > now() - interval ''1 day''', 'WORK_IN_PROGRESS', 'A call asked of the voice provider, going on or being looked up there (about 4 hours at most): its id, which its deletion there needs, would be lost'),
     ('followup_tasks',                 'status = ''in_progress'' and channel = ''call'' and claimed_at > now() - interval ''45 minutes''', 'WORK_IN_PROGRESS', 'A follow-up call being placed; its texts and emails are in sms_messages and email_messages'),
     ('meta_outbox',                    'status = ''sending'' and claimed_at > now() - interval ''10 minutes''', 'WORK_IN_PROGRESS', 'A reply on Messenger, Instagram or WhatsApp'),
     ('reviews',                        'status = ''posting'' and post_claimed_at > now() - interval ''15 minutes''', 'WORK_IN_PROGRESS', 'A public reply to a Google review'),
@@ -344,6 +345,16 @@ begin
   delete from vault.secrets s where s.name = any (v_secrets);
   get diagnostics v_n = row_count;
   if v_n > 0 then v_out := v_out || jsonb_build_object('vault_secrets', v_n); end if;
+  -- (the alerts for a person are further down; this one is here because its table may not exist yet, as above)
+  if to_regclass('public.outbound_call_attempts') is not null then
+    for r in execute $q$select a.id, a.started_at from public.outbound_call_attempts a
+                         where a.business_id = $1 and a.provider_call_id is null and a.status in ('placing', 'unknown', 'held')$q$ using p_business loop
+      perform public.zella_platform_alert('call_copy_unconfirmed', 'A deleted business''s call may still be at Vapi',
+        'Vapi never answered whether it made this call, so Zella Voice has no id for it. In Vapi, look for the call named ' || r.id || ', asked for at '
+          || to_char(r.started_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC, and remove it by hand if it is there.',
+        'warning', null, 'call_copy_unconfirmed:' || r.id, jsonb_build_object('attempt_id', r.id, 'started_at', r.started_at));
+    end loop;
+  end if;
   -- a number asked for or approved but never placed: its order ends here and stays as a record, so nobody can buy it later
   for r in update public.number_orders set status = 'cancelled', error = 'The business was deleted before this number was bought.', updated_at = now()
             where business_id = p_business and kind = 'purchase' and status in ('requested', 'approved') returning id loop

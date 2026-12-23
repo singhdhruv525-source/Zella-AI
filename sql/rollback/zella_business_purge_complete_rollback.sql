@@ -22,12 +22,12 @@ declare f record; arch record; v_n int := 0;
     "public.zella_business_purge_email_codes()": "f0851aa6073a6b945c6e69a2e324be42",
     "public.zella_business_purge_rules()": "46677cda97297e483988ec6fc3979cca",
     "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
-    "public.zella_business_purge_sending()": "9eca4ded833ab65ea0e546f0a2df57f8",
+    "public.zella_business_purge_sending()": "c398c50d3ca899c5efb04e29d510faab",
     "public.zella_number_order_deletion_guard()": "48467f5d1ef958855ef4625a17a04a76",
     "public.zella_business_purge_stops(uuid)": "5534af7f929ff97a96494325185fa1e2",
     "public.zella_business_purge_stop(uuid)": "ec3e67ddc98fa6cd64170b67b9545c30",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "f0118509d2064ceb056d6fdbf92606c2"
+    "public.zella_business_purge_rows(uuid)": "0f61df5f018ed8a4e5f47b9f284c2a7b"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],

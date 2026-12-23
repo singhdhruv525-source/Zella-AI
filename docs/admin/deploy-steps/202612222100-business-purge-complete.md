@@ -17,7 +17,7 @@ the business; those about money (A to I, P2, M1, U1 to U4) still stop a purge, a
 billing records are kept after a deletion is still open. A new kind of email must be placed in `zella_business_purge_email_codes()`.
 A purge waits for its next run while a worker has something of the business at a provider: an account email (`EMAIL_BEING_SENT`), a
 text, customer email, call, social or review reply, calendar entry, receptionist or texting set up (`WORK_IN_PROGRESS`, at most 45
-minutes), a number being bought (`NUMBER_BEING_BOUGHT`, until it is settled),
+minutes; a call being looked up at Vapi, at most a day), a number being bought (`NUMBER_BEING_BOUGHT`, until it is settled),
 or an email domain still to be removed at Resend (`EMAIL_DOMAIN_BEING_REMOVED`, at most a week). A new queue must be placed in
 `zella_business_purge_sending()` or, with its reason, in `tests/business_purge_complete/claimed_tables.txt`.
 **A later file that adds a table with a business's data** must link it (on delete cascade) or add it to
@@ -27,6 +27,7 @@ or an email domain still to be removed at Resend (`EMAIL_DOMAIN_BEING_REMOVED`, 
 closed (`BUSINESS_CLOSED`). One still waiting when the business is deleted becomes `cancelled`, with the reason, and is kept.
 **Alerts a person must settle** (they stay after the business is gone, ids only, and nothing is deleted at a provider by itself):
 `business_email_domain_removal_failed` (remove the domain in Resend) and `assistant_copy_unconfirmed` (look for a receptionist whose
-saving at Vapi never got an answer, by the `zella_create_key` the alert gives, and remove it).
+saving at Vapi never got an answer, by the `zella_create_key` the alert gives, and remove it) and `call_copy_unconfirmed` (the same for a
+call, by its name, which is our id).
 
 Rollback: `sql/rollback/zella_business_purge_complete_rollback.sql` (exact; refused while the switch is on).

@@ -27,7 +27,8 @@
 - **Three more gaps closed (23 Dec 2026):** an order for a phone number approved earlier could still be placed after its business was deleted:
   refused now while the business is being deleted or closed, and cancelled (kept as a record) with it. An email domain still to be removed
   was lost with the business: the purge waits, at most a week, then an alert hands it to a person. A receptionist whose saving at the voice
-  provider never got an answer could stay there unnoticed: an alert with our reference tells a person what to look for. Both alerts name no
+  provider never got an answer could stay there unnoticed: an alert with our reference tells a person what to look for. The same
+  for a call Vapi never answered about (`sql/zella_send_unknown.sql`). These alerts name no
   business, so they outlive it; nothing is deleted at a provider by itself.
 - **Owner decisions open:** how long billing records are kept after a deletion (until then a business with any can't be
   deleted: every paying one); phone number orders, with each try to buy, and offer history (kept without the business
