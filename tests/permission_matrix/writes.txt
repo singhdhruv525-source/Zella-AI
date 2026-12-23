@@ -62,6 +62,7 @@ zella_staff_locations_set | settings | Hours, services, booking rules, locations
 zella_calendar_disconnect | settings | Lead sources, integrations
 zella_create_website_form | settings | Lead sources, integrations
 zella_google_lead_key_create | settings | Lead sources, integrations
+zella_google_lead_key_replace | settings | Lead sources, integrations | after zella_google_lead_key_replace
 zella_google_lead_key_revoke | settings | Lead sources, integrations
 zella_meta_set_flow | settings | Lead sources, integrations
 zella_meta_settings | settings | Lead sources, integrations
