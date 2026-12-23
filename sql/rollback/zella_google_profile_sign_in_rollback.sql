@@ -64,6 +64,9 @@ begin
       ('public.zella_review_ingest(uuid,integer,jsonb)',    'df98a4bf8ecb5bd80561cdf696978667', '68a20cbc260f8672091f7f826465579b'),
       ('public.zella_review_source_save(uuid,text,text,boolean)', '8f8344fd3be999bef6fc47bcb45424bd', '66f5340d37049e59141bd049b417f0c9'),
       ('public.zella_export_left_out()',                    'd9da95162b4eaafc473479e67ea216a1', '5ccd91c7ae5c29c98d1f3147a3a3729c'),
+      ('public.zella_export_left_out()',                    '2eafec2a063e8797985d36dfe751f32b', '54d8b9985e8ab4a8df3bd9e401f1c05b'),
+      ('public.zella_export_left_out()',                    '4e1474fad633b1a90b2790a0fc48496f', '99e1f67b5e74632b79600f036950ddb3'),
+      ('public.zella_export_left_out()',                    '6f736a8eca7d1ac2428de9605f6f6222', '1f396ffce4e6d2db9559f41c7259276c'),
       ('public.zella_run_scheduled_job(text)',              '11f98c25c79c4358e48068d89bb5c64a', 'd18b6abe08cff38711d23510e9597434'),
       ('public.zella_run_schedule_group(text)',             '4e1f925fbc5a1cc791a06dc276b558ed', 'd8d204d694f2626f2ad393affcff3ac7')) t(sig, mine, orig)
       group by sig loop

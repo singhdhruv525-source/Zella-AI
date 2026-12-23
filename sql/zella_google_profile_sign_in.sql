@@ -49,6 +49,8 @@
 --   sql/zella_review_brand_name.sql's 68a20cbc..., earlier in the order), zella_review_source_save, zella_run_scheduled_job and
 --   zella_run_schedule_group (the daily job zella_google_profile_expire_waiting added to both lists), and
 --   zella_export_left_out (sql/zella_export_list.sql, applied first): the two new tables stay out of a business's export.
+--     sql/zella_export_file_purge.sql (#700) and sql/zella_export_owner_delivery.sql (#269) add their own entries to that list:
+--     all three go in any order, each keeps the others' entries and rolls back to the list it met.
 -- Production md5s: from a copy built by tests/lib/build_live.sh on 23 Dec 2026 (the baseline plus sql/MANIFEST); confirm
 --   read only on production before applying.
 -- Safe to run twice. Runs only at read committed, under the schema change lock.
@@ -124,7 +126,8 @@ begin
       ('public.zella_review_decide(uuid,text,text)', array['3abc7388988bc67c6cec125d4bee4d86'], array['98977cad95f940dd14dac9499efbff34']),
       ('public.zella_review_ingest(uuid,integer,jsonb)', array['6a30e27a2bca2377eb3964298ae91109', '68a20cbc260f8672091f7f826465579b'], array['df98a4bf8ecb5bd80561cdf696978667', 'df98a4bf8ecb5bd80561cdf696978667']),
       ('public.zella_review_source_save(uuid,text,text,boolean)', array['66f5340d37049e59141bd049b417f0c9'], array['8f8344fd3be999bef6fc47bcb45424bd']),
-      ('public.zella_export_left_out()', array['5ccd91c7ae5c29c98d1f3147a3a3729c'], array['d9da95162b4eaafc473479e67ea216a1']),
+      ('public.zella_export_left_out()', array['5ccd91c7ae5c29c98d1f3147a3a3729c', '54d8b9985e8ab4a8df3bd9e401f1c05b', '99e1f67b5e74632b79600f036950ddb3', '1f396ffce4e6d2db9559f41c7259276c'],
+       array['d9da95162b4eaafc473479e67ea216a1', '2eafec2a063e8797985d36dfe751f32b', '4e1474fad633b1a90b2790a0fc48496f', '6f736a8eca7d1ac2428de9605f6f6222']),
       ('public.zella_run_scheduled_job(text)', array['d18b6abe08cff38711d23510e9597434'], array['11f98c25c79c4358e48068d89bb5c64a']),
       ('public.zella_run_schedule_group(text)', array['d8d204d694f2626f2ad393affcff3ac7'], array['4e1f925fbc5a1cc791a06dc276b558ed'])) t(sig, base, mine) loop
     perform pg_temp.zgp_archive(r.sig, r.base, r.mine, false);
@@ -1251,7 +1254,8 @@ do $$
 declare r record; d text; n integer; k integer;
 begin
   for r in select * from (values
-    ('public.zella_export_left_out()', array['5ccd91c7ae5c29c98d1f3147a3a3729c'], array['d9da95162b4eaafc473479e67ea216a1'],
+    ('public.zella_export_left_out()', array['5ccd91c7ae5c29c98d1f3147a3a3729c', '54d8b9985e8ab4a8df3bd9e401f1c05b', '99e1f67b5e74632b79600f036950ddb3', '1f396ffce4e6d2db9559f41c7259276c'],
+       array['d9da95162b4eaafc473479e67ea216a1', '2eafec2a063e8797985d36dfe751f32b', '4e1474fad633b1a90b2790a0fc48496f', '6f736a8eca7d1ac2428de9605f6f6222'],
      $a$'email_unsubscribe_tokens', 'google_lead_keys', $a$,
      $e$'email_unsubscribe_tokens', 'google_lead_keys', 'google_profile_candidates', 'google_profile_connections', $e$),
     ('public.zella_run_scheduled_job(text)', array['d18b6abe08cff38711d23510e9597434'], array['11f98c25c79c4358e48068d89bb5c64a'],
