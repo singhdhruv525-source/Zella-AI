@@ -121,6 +121,7 @@ FC="'public.zella_claim_callbacks(integer)'::regprocedure"
 
 # --- sql/zella_consent_tie_opt_out.sql on the messaging safety base (production's state first, where it refuses)
 blive "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+if [ "$ZBASE" = past ]; then
 # it needs sql/zella_merge_ledger.sql (shared with #726): before that, it refuses, naming it, and changes nothing
 l0=$(fp "$DB")
 [ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_merge_ledger.sql first" ] && [ "$(fp "$DB")" = "$l0" ] \
@@ -134,6 +135,7 @@ l1=$(fp "$DB")
   && ok "the callbacks file refuses on production's zella_claim_callbacks, naming the files to apply first, changing nothing" || bad "callbacks file on production: $(msg "$DB" "$MC")"
 [ "$(msg "$DB" "$M")" = "VERSION_MISMATCH: apply sql/zella_live_switches.sql (#730), then sql/zella_contact_window.sql (#731) first (zella_claim_callbacks is production's or live switches' version)" ] && [ "$(fp "$DB")" = "$l1" ] \
   && ok "this file refuses on production's zella_claim_callbacks, naming live switches and contact window, changing nothing" || bad "this file on production: $(msg "$DB" "$M")"
+fi
 zella_messaging_safety_base "$DB" || { echo "FAIL the messaging safety base"; exit 1; }
 before=$(fp "$DB"); before_acl=$(acl "$DB" "$F3")
 case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "the behavior fails on the messaging safety base as it is (a tie is left to chance)";; *) bad "the behavior didn't fail without the file";; esac

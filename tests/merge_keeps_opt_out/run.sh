@@ -274,6 +274,7 @@ TR="$REPO/sql/rollback/zella_consent_tie_opt_out_rollback.sql"; CR="$REPO/sql/ro
   && [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$z1" ] \
   && ok "after the documented rollback order, this rollback runs again, twice, and changes nothing" \
   || bad "rollback again after the documented order: $("${P[@]}" -d "$DB" -f "$R" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)"
+if [ "$ZBASE" = past ]; then   # files production already has: only on the state before them
 # with main's sql/zella_inbound_email_sender.sql (built, it edits zella_receive_inbound_email's From parse): applied
 # first, this file accepts its version and edits it; the rollback puts that version back exactly. The other way round,
 # that file refuses (VERSION_MISMATCH), changing nothing, so it goes first (docs/admin/DEPLOY_ORDER.md)
@@ -368,12 +369,24 @@ for f in zella_erase_customer_resolution_note zella_customer_erasure_hold zella_
   else bad "erase copy for $f"; fi
 done
 dropmade "$XD"
+fi   # ZBASE=past
+# with sql/zella_quarantined_events.sql (pending, earlier in the deploy order; it edits the inbound email and erase functions this
+# file edits): applied first, as the order has it, this file takes its versions and the rollback puts them back exactly
+if [ "$ZBASE" = now ]; then
+  QD="${DB}_snd"; dropmade "$QD"
+  if blive "$QD" > /dev/null && [ "$(err "$QD" "$REPO/sql/zella_quarantined_events.sql")" = "" ] && [ "$(err "$QD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+    k0=$(fp "$QD")
+    [ "$(err "$QD" "$M")" = "" ] && [ "$(err "$QD" "$M")" = "" ] && [ "$(behavior "$QD")" = "ALL PASSED" ] && [ "$(err "$QD" "$R")" = "" ] && [ "$(fp "$QD")" = "$k0" ] \
+      && ok "after sql/zella_quarantined_events.sql: applies (twice), the behavior passes, and the rollback puts its versions back exactly" || bad "with quarantined events first: $(err "$QD" "$M") $(behavior "$QD")"
+  else bad "quarantined events copy"; fi
+  dropmade "$QD"
+fi
 # an erase against a merge (owner ruling on #728): on a copy with the main erase chain's qualification and lost-reason
 # files (production's erase can't erase), then the tie file and this file
 ED="${DB}_er"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ED" || exit 1
 dropmade "$ED"
-if blive "$ED" > /dev/null && [ "$(err "$ED" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$ED" "$REPO/sql/zella_erase_customer_qualification.sql")" = "" ] \
-   && [ "$(err "$ED" "$REPO/sql/zella_erase_customer_lost_reason.sql")" = "" ] && [ "$(err "$ED" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$ED" "$M")" = "" ]; then
+if blive "$ED" > /dev/null && [ "$(err "$ED" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && { [ "$ZBASE" = now ] || { [ "$(err "$ED" "$REPO/sql/zella_erase_customer_qualification.sql")" = "" ] \
+   && [ "$(err "$ED" "$REPO/sql/zella_erase_customer_lost_reason.sql")" = "" ]; }; } && [ "$(err "$ED" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$ED" "$M")" = "" ]; then
   while IFS= read -r line; do case "$line" in PASS*) ok "${line#PASS }";; *) bad "${line#FAIL }";; esac; done < <("$HERE/erase.sh" "$ED")
 else bad "erase copy: $(err "$ED" "$M")"; fi
 dropmade "$ED"
