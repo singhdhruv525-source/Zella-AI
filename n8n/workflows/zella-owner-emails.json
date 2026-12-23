@@ -133,12 +133,13 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Owner Emails: after the email is logged, decide whether to really send.\n// A repeat of the same notification and address is never sent twice. In dry-run nothing is sent.\nconst d = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst done = (result, note) => ({ json: { notification_id: d.notification_id, finish: { rpc: 'zella_finish_owner_email', body: { p_id: d.notification_id, p_result: result, p_note: note } } } });\n\nif (!(status >= 200 && status < 300)) return done('failed', 'The database call zella_log_outbound_email returned ' + status + '.');\nif (b.duplicate === true) {\n  if (b.status === 'sent' || b.status === 'delivered') return done('sent', null);\n  return done('skipped', 'duplicate_suppressed');\n}\nif (d.live !== true) return done('skipped', 'dry_run: no email was sent');\n\nconst name = String(d.from_name || '').replace(/[\\r\\n\"<>]+/g, ' ').trim();\nconst resend = { from: name ? name + ' <' + d.from + '>' : d.from, to: [d.to], subject: d.subject, text: d.text, html: d.html };\nreturn { json: { notification_id: d.notification_id, message_id: b.id, finish: null, resend } };\n"
+        "jsCode": "// Zella Voice - Owner Emails: after the email is logged, decide whether to really send.\n// A repeat of the same notification and address is never sent twice. In dry-run nothing is sent.\nconst d = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst done = (result, note) => ({ json: { notification_id: d.notification_id, finish: { rpc: 'zella_finish_owner_email', body: { p_id: d.notification_id, p_result: result, p_note: note } } } });\n\nif (!(status >= 200 && status < 300)) return done('failed', 'The database call zella_log_outbound_email' + (status ? ' returned ' + status : ' gave no answer') + '.');\nif (b.duplicate === true) {\n  if (b.status === 'sent' || b.status === 'delivered') return done('sent', null);\n  return done('skipped', 'duplicate_suppressed');\n}\nif (d.live !== true) return done('skipped', 'dry_run: no email was sent');\n\nconst name = String(d.from_name || '').replace(/[\\r\\n\"<>]+/g, ' ').trim();\nconst resend = { from: name ? name + ' <' + d.from + '>' : d.from, to: [d.to], subject: d.subject, text: d.text, html: d.html };\nreturn { json: { notification_id: d.notification_id, message_id: b.id, finish: null, resend } };\n"
       },
       "id": "3389b79f-e885-4824-82a9-7506f5e23600",
       "name": "After log",
@@ -300,7 +301,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -349,7 +351,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {

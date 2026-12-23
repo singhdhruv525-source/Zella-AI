@@ -23,14 +23,15 @@ if (!route.plan) {
     if (r.body && typeof r.body === 'object' && r.body.action) steps[1].action = r.body.action;
   } else {
     const detail = JSON.stringify(r.body ?? '');
-    if (status === 429) category = 'rate_limited';
+    if (!(status >= 100)) category = 'temporary_network';   // no answer: tried again, like a stopped run's event
+    else if (status === 429) category = 'rate_limited';
     else if (status === 408 || status === 504) category = 'provider_timeout';
     else if (status >= 500) category = 'temporary_network';
     else if (status === 401 || status === 403) category = 'authentication_failure';
     else if (/TENANT_MISMATCH|INVALID_BUSINESS/.test(detail)) category = 'tenant_mismatch';
     else if (/NOT_ALLOWED/.test(detail)) category = 'permission_failure';
     else category = 'invalid_input';
-    error = 'The database call ' + route.plan.rpc + ' returned ' + status + '.';
+    error = 'The database call ' + route.plan.rpc + (status ? ' returned ' + status : ' gave no answer') + '.';
   }
 }
 
