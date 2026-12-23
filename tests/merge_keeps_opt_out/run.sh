@@ -284,7 +284,7 @@ dropmade "$SD"
 if blive "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
   [ "$(err "$SD" "$SND")" = "" ] || bad "apply sql/zella_inbound_email_sender.sql"
   s0=$(fp "$SD")
-  [ "$(err "$SD" "$M")" = "" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = dbadd571114e05e76bb6dcb08c351f0f ] && [ "$(err "$SD" "$M")" = "" ] \
+  [ "$(err "$SD" "$M")" = "" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = 505906fa318aae24495f2aecf0b0ad89 ] && [ "$(err "$SD" "$M")" = "" ] \
     && [ "$(err "$SD" "$R")" = "" ] && [ "$(fp "$SD")" = "$s0" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = 6a50df0218c690b415494d843fbacdcc ] \
     && ok "after sql/zella_inbound_email_sender.sql: applies (twice) on its version, and the rollback puts that version back exactly" || bad "with the sender file first"
   dropmade "$SD"

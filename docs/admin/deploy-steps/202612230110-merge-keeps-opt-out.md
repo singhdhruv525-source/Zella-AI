@@ -4,12 +4,14 @@
 
 The text below was written on 9 Dec 2026. Since then production has the merge ledger, the messaging safety order (live switches, contact
 window), the caller match, the inbound email sender, the whole erase chain and #726's form lead file, so every "if that file is going
-out" below is settled: they are there. Four files are left, in this order, each with its own approval (`NN-4`):
+out" below is settled: they are there. Five files are left, in this order, each with its own approval (`NN-4`):
 
 1. `sql/zella_consent_tie_opt_out.sql`
 2. `sql/zella_consent_tie_callbacks.sql` (changes nothing after file 1 on today's production, which already carries its edit)
 3. `sql/zella_merge_keeps_opt_out.sql`
 4. `sql/zella_merge_opt_out_backfill.sql`, after a backup of the consent rows it can change
+5. `sql/zella_form_lead_merged_into.sql`, any time after file 1: a customer whose stored merge link isn't an id no longer makes a
+   website or Meta lead form, or its review, fail. Roll it back before file 1
 
 Before file 3: `sql/zella_quarantined_events.sql` (it edits the inbound email and erase functions too) and `sql/zella_sms_stop_words.sql`
 (#950, it edits the STOP keyword function). Each refuses (`VERSION_MISMATCH`) once file 3 is applied. File 3 takes today's versions and

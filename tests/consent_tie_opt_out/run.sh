@@ -194,11 +194,13 @@ case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "after the rollback the fi
 
 # --- sql/zella_consent_tie_callbacks.sql after the messaging safety order (docs/admin/DEPLOY_ORDER.md steps 1 to 3)
 blive "$DB2" > /dev/null && [ "$(err "$DB2" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL build"; exit 1; }
+if [ "$ZBASE" = past ]; then   # production has these files now (sql/MANIFEST)
 for f in zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month; do
   [ "$(err "$DB2" "$REPO/sql/$f.sql")" = "" ] || bad "apply sql/$f.sql"
 done
 [ "$(msg "$DB2" "$MC")" = "VERSION_MISMATCH: apply sql/zella_contact_window.sql first" ] && ok "on live switches' zella_claim_callbacks it refuses, naming contact window" || bad "callbacks file before contact window: $(msg "$DB2" "$MC")"
 [ "$(err "$DB2" "$REPO/sql/zella_contact_window.sql")" = "" ] || bad "apply sql/zella_contact_window.sql"
+fi
 # calls claimed before the tie files (CodeAnt on #728): callbacks and follow-up calls in progress under the old lookups
 r=$(inflight "$DB2" seed); [ "$r" = "ALL PASSED" ] || bad "in-flight seed: $r"
 cbefore=$(fp "$DB2"); cacl=$(acl "$DB2" "$FC")
@@ -230,6 +232,8 @@ case "$(behavior "$DB2" callbacks.sql)" in *FAILED*) ok "after the callbacks rol
 # --- one rule (ARC-7): with all three D-247 files applied, every recorded_at ordering in a function that reads
 # contact_consents puts an opt-out first at the same moment
 for f in "$M" "$REPO/sql/zella_merge_keeps_opt_out.sql"; do [ "$(err "$DB2" "$f")" = "" ] || bad "apply $(basename "$f") on the messaging safety state"; done
+# production has #726's form lead functions, which read a merge link themselves until this small file
+[ "$ZBASE" = past ] || [ "$(err "$DB2" "$REPO/sql/zella_form_lead_merged_into.sql")" = "" ] || bad "apply zella_form_lead_merged_into.sql"
 locktimeout "$DB2" "$M" followup_tasks "the tie file"
 r=$(inflight "$DB2" opt_out); [ "$r" = "ALL PASSED" ] && ok "a customer's callback claimed before the tie file is cancelled by it once the STOP wins, and the customer's follow-up call goes back to the queue (attempt given back); opted-in calls in progress are untouched" || bad "in-flight after the tie file: $r"
 # the rollback never drops zella_consent_latest while any function still calls it, whatever its hash (CodeAnt on
@@ -387,6 +391,7 @@ for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PAS
 # production's and live switches' versions this file refuses, naming both, and changes nothing; so live switches and
 # contact window are never stopped by it. In the order base, this file, the callbacks file (and the other way round)
 # the function ends at 31f7d800, and the rollbacks in reverse order give contact window's version back exactly
+if [ "$ZBASE" = past ]; then   # both sections below are about files production has now
 CL="'public.zella_claim_callbacks(integer)'::regprocedure"; cl() { q "$1" "select md5(pg_get_functiondef($CL))"; }
 DB4="${DB}_ord"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB4" || exit 1
 fresh4() { dropmade "$DB4"; blive "$DB4" > /dev/null && [ "$(err "$DB4" "$REPO/sql/zella_merge_ledger.sql")" = "" ]; }
@@ -466,6 +471,7 @@ if blive "$KV" > /dev/null; then
     && ok "while a session holds customers (seen in pg_locks first), the ledger file stops after its 2 second lock timeout ($kt ms), changing nothing" || bad "key lock timeout: held $kheld, holder alive $kalive, [$ke] ${kt} ms"
 else bad "build of the key copy"; fi
 dropmade "$KV"
+fi
 
 # failures outside the checks (an unreadable fingerprint, a failed drop) are counted here too, as #292's finish() does
 [ -s "$ZCLAIM_FAILS" ] && bad "$(wc -l < "$ZCLAIM_FAILS") failure(s) outside the checks: $(head -3 "$ZCLAIM_FAILS" | tr '\n' ' ')"
