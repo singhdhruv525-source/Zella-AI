@@ -21,7 +21,11 @@ zella_require_isolated() {
   data=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select case when inet_server_addr() is null then current_setting('data_directory') end" 2>/dev/null) \
     || { echo "REFUSED: could not confirm the server at $host:$port is the isolated test server" >&2; return 1; }
   [ -n "$data" ] || { echo "REFUSED: the connection to $host:$port is not over a Unix socket" >&2; return 1; }
-  [ "$data" = "$want" ] && return 0
+  if [ "$data" = "$want" ]; then
+    # any database carrying a template's fingerprint, whatever its name (zbill_live, zloc_live ...), unless asked for as one
+    [ "${4:-}" = template ] || zella_refuse_template "$host" "$port" "$db" || return 1
+    return 0
+  fi
   echo "REFUSED: the server at $host:$port keeps its data in '$data', not in the isolated test cluster ($want)" >&2; return 1
 }
 # zella_refuse_template <host> <port> <db>: for a script that drops its database at the end. False when <db> is a template

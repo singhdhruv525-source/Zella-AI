@@ -1,6 +1,6 @@
 // Development only: the built Renew plan page (settings/billing/renew) in the CRM's own frame, answered by a stand in
 // for billing-api (renewFake.js), for screenshots.
-//   ?s=renew|owned|custom|paused|bill|autopay|notyet|replacing|stuck|error
+//   ?s=renew|owned|extras|refused|custom|paused|bill|autopay|notyet|replacing|stuck|error
 //   &role=owner|admin|staff
 //   &outcome=paid|failed (what the payment does)
 //   &quote=ok|fail|changed (whether Stripe's exact total comes back; changed: it moved at Pay)
