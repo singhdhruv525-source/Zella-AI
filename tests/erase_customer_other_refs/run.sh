@@ -43,6 +43,7 @@ WRITERS_AFTER="0ed39fc2dd516700e2ca24dd97ccf8d8 fd5428a3a409e6fc776f605428c58e13
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
   "production||a278daabcdd89449c3eacaff4f68accf 21e77c47176b2020938e375f9801005b"
+  "after #728|tests/erase_customer_call_metadata/after_728.sql|e41f3d8ba1385e7e376ba2392f088f36 21e77c47176b2020938e375f9801005b"
   "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|a278daabcdd89449c3eacaff4f68accf 21e77c47176b2020938e375f9801005b"
 )
 for c in "${cases[@]}"; do
