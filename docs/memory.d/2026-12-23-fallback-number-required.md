@@ -5,8 +5,8 @@
   everything is done ("A way for callers to reach a person" passes with any routing rule). The owner is told in words.
 - Self sign-up saves no fallback number (`zella_signup_setup_inputs` writes an empty one), so a business that signs up itself
   can't go live until someone adds one. Creating it is allowed.
-- Not covered: a location's own `transfers` setting (`zella_location_setting_check`) can still hold a Zella Voice number as its
-  fallback. D-273 says a fallback is never one, so this needs a follow-up file.
+- A location's own `transfers` setting is covered by its own file, `sql/zella_location_fallback_number.sql` (D-273): refused when saved, and a
+  live location's fallback can't become a Zella Voice number.
 - The admin words moved with the redesign: the "Asked for ..." message is in `web/src/admin/RolesAccess.jsx` now.
 - **When it is recorded as applied (moved to `sql/MANIFEST`):** about 200 test files insert businesses that are already live, which its guard
   refuses. `tests/lib/live_business_fixtures.sql` makes a test copy accept that insert, as production keeps the businesses that were
