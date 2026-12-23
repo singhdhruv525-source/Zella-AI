@@ -3,7 +3,9 @@
    prefer reduced motion (colour changes stay). */
 @media (prefers-reduced-motion: no-preference) {
   /* Each page eases in, its parts one after another. */
-  .ba-content > :not([role="dialog"]) { animation: ba-rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  /* backwards, never both: a transform animation that keeps its end state holds every fixed layer inside it, so a dialog's
+     backdrop and sheet stopped at the content's edges */
+  .ba-content > :not([role="dialog"]) { animation: ba-rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
   .ba-content > :nth-child(2) { animation-delay: 40ms; }
   .ba-content > :nth-child(3) { animation-delay: 80ms; }
   .ba-content > :nth-child(n + 4) { animation-delay: 120ms; }
