@@ -1,12 +1,16 @@
 -- Add lead from the CRM: goes through zella_capture_lead (stage, deadline, task, callback); viewers refused.
 \set ON_ERROR_STOP on
 begin;
+\ir lib/fixtures.sql
 insert into auth.users (id, email, email_confirmed_at) values ('d1000000-0000-0000-0000-00000000000a', 'v2@t.test', now()), ('d1000000-0000-0000-0000-00000000000b', 's2@t.test', now());
 insert into public.profiles (id) values ('d1000000-0000-0000-0000-00000000000a'), ('d1000000-0000-0000-0000-00000000000b') on conflict do nothing;
 insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('d1000000-0000-0000-0000-0000000000b1', 'Lead Test Co', 'UTC', true, 'active');
 insert into public.business_members (business_id, user_id, role, status) values
   ('d1000000-0000-0000-0000-0000000000b1', 'd1000000-0000-0000-0000-00000000000a', 'viewer', 'active'),
   ('d1000000-0000-0000-0000-0000000000b1', 'd1000000-0000-0000-0000-00000000000b', 'staff', 'active');
+-- an Apex plan: the new-lead callback is AI call-back, which only Apex and Custom include (D-311,
+-- sql/zella_automation_plan_rules.sql refuses it on a business without such a plan)
+select pg_temp.on_plan('d1000000-0000-0000-0000-0000000000b1', 'apex');
 insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions)
   values ('d1000000-0000-0000-0000-0000000000b1', 'New-lead callback', 'new_lead_callback', 'active', '{"contact_within_minutes": 30}', '[]', '{}');
 set local role authenticated;

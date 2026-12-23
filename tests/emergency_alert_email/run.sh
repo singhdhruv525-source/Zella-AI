@@ -8,7 +8,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zpr_emergency_email_$$
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-"$REPO/tests/lib/build_live.sh" "$DB"
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_emergency_alert_email.sql"; RB="$REPO/sql/rollback/zella_emergency_alert_email_rollback.sql"
 rb() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
@@ -29,7 +30,7 @@ echo "PASS rollback twice restores the state before it exactly"
 echo "PASS applies again after the rollback"
 # the Verify query of docs/admin/DEPLOY_ORDER.md (Emergency alert email, step 2), run exactly as written, works on the
 # applied file and returns a time with the zone named (a business made for the check, rolled back)
-VQ=$(awk '/^## /{s = ($0 ~ /^## Emergency alert email/)} s' "$REPO/docs/admin/DEPLOY_ORDER.md" | tr '\n' ' ' \
+VQ=$(awk '/^## /{s = ($0 ~ /^## Emergency alert email/)} s' <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md) | tr '\n' ' ' \
   | grep -o 'Verify: `select public.zella_emergency_email_facts[^`]*`' | sed -e 's/^Verify: `//' -e 's/`$//' -e 's/  */ /g')
 [ -n "$VQ" ] || { echo "FAIL no Verify query for zella_emergency_email_facts in docs/admin/DEPLOY_ORDER.md"; exit 1; }
 v=$("${P[@]}" -c "begin" -c "insert into public.businesses (id, name) values ('f2000000-0000-0000-0000-0000000000e1', 'Verify V')" \

@@ -1,5 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { AppearanceSaveNotice } from "./AppearanceSaveNotice";
 import { ErrorBoundary, Icon, loadBusinessFonts } from "./BusinessUI";
 import { DockToggle } from "./navigation/DockToggle";
@@ -7,25 +7,31 @@ import "./OwnerDashboard.css";
 import CreateBusinessWizard, { callOwnerFunction } from "./CreateBusinessWizard";
 import OwnerOverview from "./OwnerOverview";
 import BusinessDetails from "./BusinessDetails";
-import { DEFAULT_TAB, isDetailTab } from "./business/tabs";
+import { DEFAULT_TAB, detailTabOf, movedTabPath } from "./business/tabs";
 import { setupPath, wizardStepFromPath } from "./wizardProgress";
-import { SECTION_GROUPS, sectionLinks, sectionOf, visibleSections } from "./navigation/adminSections";
+import { SECTION_GROUPS, crumbsOf, sectionLinks, sectionOf, subNavOf, visibleSections } from "./navigation/adminSections";
 import { SectionLinks } from "./navigation/SectionLinks";
 import AuditLogs from "./AuditLogs";
-import IndustryConfiguration from "./IndustryConfiguration";
+import IndustriesPage from "./admin/industries/IndustriesPage";
 import UsersAccess from "./UsersAccess";
-import IntegrationsPage from "./IntegrationsPage";
-import SupportTickets from "./SupportTickets";
-import PlansPage from "./PlansPage";
-import PlatformOperations from "./PlatformOperations";
+import Onboarding from "./settings/panels/Onboarding";
+import SupportPage from "./admin/supportChat/SupportPage";
+import ChatWaitingToast from "./admin/supportChat/ChatWaitingToast";
+import PlansOffersPage from "./admin/plansKit/PlansOffersPage.jsx";
+import OperationsPage from "./admin/opsKit/OperationsPage.jsx";
+import { opsLegacyTarget } from "./admin/opsKit/opsWords.js";
 import SettingsPage from "./SettingsPage";
 import AiPhonePage from "./admin/aiphone/AiPhonePage";
 import { legacyTarget } from "./admin/aiPhone.js";
 import MessagingPage from "./admin/MessagingPage";
-import AutomationsPage from "./admin/AutomationsPage";
-import ModulesPage from "./ModulesPage";
-import OffersPage from "./OffersPage";
+import ProvidersPage from "./admin/ProvidersPage";
+import ModulesKit from "./admin/industries/ModulesKit";
 import VerificationDesk from "./admin/VerificationDesk.jsx";
+import SignupsPage from "./admin/signups/SignupsPage.jsx";
+import { signupLegacyTarget, signupTabOf } from "./admin/signups/signupsList.js";
+import { useSignupsWaiting } from "./admin/signups/signupsApi.js";
+import HelpAssistantPage from "./admin/helpAssistant/HelpAssistantPage.jsx";
+import { supportChatRedirect, chatPath, openChatOf } from "./admin/helpAssistant/helpAssistantNav.js";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
 import { supabase } from "./supabase";
@@ -46,7 +52,8 @@ import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { PhoneUi } from "./navigation/phoneContext";
 import { BusinessSheet, useAdminSignals } from "./navigation/AdminPhone";
 import { AdminPopups } from "./ui/popupContext.js";
-import { adminRoleLabel } from "./lib/platformOwner.js";
+import { adminRoleLabel, isPlatformOwner } from "./lib/platformOwner.js";
+import ApprovalPopup from "./admin/ApprovalPopup";
 
 loadBusinessFonts();
 
@@ -56,6 +63,9 @@ loadBusinessFonts();
 const NAVIGATION = [
   { label: "Overview", icon: "space_dashboard", path: "/", group: null, perm: "businesses.view" },
   { label: "Businesses", icon: "storefront", path: "/businesses", group: "Businesses", perm: "businesses.view" },
+  // Signups, part of Businesses (owner, 21 Dec 2026, D-348): /signups, /signups/<id> and /signups/<id>/<tab> for one
+  // signup with the business page's look (admin/signups/SignupsPage.jsx)
+  { label: "Signups", icon: "how_to_reg", path: "/signups", group: "Businesses", perm: "businesses.view" },
   { label: "Verification", icon: "verified_user", path: "/verification", group: "Businesses", perm: "businesses.manage" },
   { label: "Industry configuration", icon: "category", path: "/industries", group: "Configuration", perm: "businesses.view" },
   { label: "Modules & features", icon: "widgets", path: "/modules", group: "Configuration", perm: "businesses.view" },
@@ -65,10 +75,18 @@ const NAVIGATION = [
   // /ai-phone/<view>, and /ai-phone/numbers/<id> or /ai-phone/calls/<id> for one item; /agents and /voice/* redirect.
   { label: "AI and phone", icon: "smart_toy", path: "/ai-phone", tabs: true, group: "AI & communications", perm: "businesses.view" },
   { label: "Messaging", icon: "forum", path: "/messaging", tabs: true, group: "AI & communications", perm: "businesses.view" },
+  // Providers (owner, 14 Dec 2026: its own sidebar item, not under Settings): /providers and /providers/<service>
+  { label: "Providers", icon: "hub", path: "/providers", tabs: true, group: "AI & communications", perm: "businesses.view" },
+  // Operations (owner, 20 Dec 2026): one page with four tabs, /operations[/go-live|automations[/<view>]|integrations].
+  // Automations and Integrations stay as names so links to them land on their tab; /automations/* and /integrations
+  // redirect (opsLegacyTarget).
   { label: "Platform operations", icon: "monitor_heart", path: "/operations", group: "Operations", perm: "businesses.view" },
-  { label: "Automations", icon: "bolt", path: "/automations", tabs: true, group: "Operations", perm: "businesses.view" },
-  { label: "Integrations", icon: "hub", path: "/integrations", group: "Operations", perm: "businesses.view" },
+  { label: "Automations", icon: "bolt", path: "/operations/automations", group: "Operations", perm: "businesses.view" },
+  { label: "Integrations", icon: "hub", path: "/operations/integrations", group: "Operations", perm: "businesses.view" },
   { label: "Support", icon: "support_agent", path: "/support", group: "Operations", perm: "support.manage" },
+  // its own page right below Support (owner, 21 Dec 2026; D-349): Live chat, the assistant's knowledge, behavior and
+  // tests (D-346, ARCHITECTURE §10.22.12). /help-assistant/<tab>, and /help-assistant/chat/<chat id> for one chat.
+  { label: "Help assistant", icon: "smart_toy", path: "/help-assistant", group: "Operations", perm: "support.manage" },
   { label: "Security & abuse", icon: "gpp_maybe", path: "/security-abuse", group: "Operations", perm: "security.view" },
   { label: "Users & access", icon: "group", path: "/users", group: "Administration", perm: "security.view" },
   { label: "Audit logs", icon: "history", path: "/audit-logs", group: "Administration", perm: "audit.view" },
@@ -97,7 +115,7 @@ function readRoute(path) {
     else if (UUID_RE.test(second) && third !== "setup") {
       // /businesses/<id>/<tab> (business/tabs.js); an unknown tab shows Overview (BIZ-30)
       route.detailId = second;
-      route.detailTab = isDetailTab(third) ? third : DEFAULT_TAB;
+      route.detailTab = detailTabOf(third);   // an old tab address (support) opens the tab that has it now
       // /businesses/<id>/locations/<locationId>[/close]: one location, or its close flow (business/LocationsTab.jsx)
       if (third === "locations" && UUID_RE.test(fourth ?? "")) { route.detailSub = fourth; route.detailSubAction = fifth === "close" ? "close" : null; }
     }
@@ -106,9 +124,21 @@ function readRoute(path) {
   } else if (item.label === "Settings" && second) {
     route.section = second;
     route.sub = third ?? null;
+  } else if (item.label === "Industry configuration" && second && !fourth) {
+    // /industries/<slug> and /industries/<slug>/<tab> (admin/industries/industries.js); an unknown tab opens Overview
+    route.sub = second;
+    route.itemId = third ?? null;
+  } else if (item.label === "Signups" && second && UUID_RE.test(second) && !fourth) {
+    route.itemId = second;
+    route.sub = third ? signupTabOf(third) : null;
+  } else if (item.label === "Help assistant" && second && (!third || (second === "chat" && UUID_RE.test(third))) && !fourth) {
+    route.sub = second;
+    route.itemId = third ?? null;
   } else if (item.label === "AI and phone" && second && (!third || UUID_RE.test(third)) && !fourth) {
     route.sub = second;
     route.itemId = third ?? null;
+  } else if (item.label === "Platform operations" && second && !fourth && (!third || second === "automations")) {
+    route.sub = second;   // the tab; OperationsPage reads the tab and the Automations view from the address
   } else if (item.tabs && second && !third) {
     route.sub = second;
   } else if (second) {
@@ -129,14 +159,23 @@ export default function OwnerDashboard({ onSignOut }) {
   const authorized = access.state === ACCESS.AUTHORIZED;
   const notice = maintenanceText(usePlatformInfo());
   const { activePage, wizard, detailId, detailTab, detailSub, detailSubAction, section, sub, itemId } = readRoute(path);
+  // a signup just approved (Businesses, Signups): /businesses?approved=<business id> says so above the list (D-348)
+  const approvedSignup = activePage === "Businesses" ? (UUID_RE.test(new URLSearchParams(window.location.search).get("approved") ?? "") ? new URLSearchParams(window.location.search).get("approved") : null) : null;
   // the old AI receptionists and Voice and numbers addresses open the AI and phone view that has them now (AP1)
-  useEffect(() => { const to = legacyTarget(path); if (to) navigate(to + window.location.search, { replace: true, force: true }); }, [path]);
+  useEffect(() => { const to = legacyTarget(path) ?? movedTabPath(path); if (to) navigate(to + window.location.search, { replace: true, force: true }); }, [path]);
+  // the rejected Drafts design's address (/signups/draft-<id>) opens that signup's Signup tab
+  useEffect(() => { const to = signupLegacyTarget(path); if (to) navigate(to, { replace: true, force: true }); }, [path]);
+  // the old Automations and Integrations pages, and /operations?view=go-live, open their tab of Operations
+  useEffect(() => { const to = opsLegacyTarget(path, window.location.search); if (to) navigate(to, { replace: true, force: true }); }, [path]);
+  // Live chat moved from Support to the Help assistant page (D-349): old Support chat addresses open it there
+  useEffect(() => { const to = supportChatRedirect(path, window.location.search); if (to) navigate(to, { replace: true, force: true }); }, [path]);
   const setActivePage = (label) => navigate(pathFor(label));
   const setDetailId = (id) => navigate(id ? `/businesses/${id}` : "/businesses");
   const setWizard = (next) => navigate(next
     ? next.businessId ? setupPath(next.businessId, next.step) : "/businesses/new"
     : detailId ? `/businesses/${detailId}` : pathFor(activePage ?? "Businesses"));
   const [search, setSearch] = useState("");
+  const [signupCrumb, setSignupCrumb] = useState(null);   // one open signup's name, for the breadcrumb
   // The Businesses list (BusinessesPage.jsx): its state lives here so it survives going to another page and back.
   const businessList = useBusinessList({
     active: activePage === "Businesses" && !wizard && !detailId && hasPermission(access, "businesses.view"),
@@ -266,6 +305,17 @@ export default function OwnerDashboard({ onSignOut }) {
     navigate("/businesses", { replace: true, force: true });
   }, [path, clearListFilters, setListFilters]);
   const [supportReset, setSupportReset] = useState(0);
+  const [ticketToStart, setTicketToStart] = useState(null);   // Live chat's "Create ticket from this chat" opens Support
+  // the chat Live chat opens comes from the address only: the waiting toast goes to /help-assistant/chat[/<id>] (#931)
+  const chatFromRoute = activePage === "Help assistant" ? openChatOf(sub, itemId) : null;
+  const helpAssistantProps = {
+    sub: activePage === "Help assistant" ? sub ?? undefined : undefined,
+    onTab: (key) => navigate(`/help-assistant/${key}`, { replace: true, force: true }),   // the page already asked about unsaved words
+    openChat: chatFromRoute,
+    onOpenBusiness: setDetailId,
+    onOpenSignup: (id) => navigate(`/signups/${id}`),
+    onCreateTicket: (t) => { setTicketToStart({ ...t, key: Date.now() }); goTo("Support"); },
+  };
   const overviewLink = (label, href = pathFor(label), onClick = () => navigate(href)) =>
     allowed(navItem(label)) ? { href, onClick } : null;
   const overviewLinks = {
@@ -282,6 +332,8 @@ export default function OwnerDashboard({ onSignOut }) {
   // The admin sections in the sidebar's groups; the same list fills the phone's side panel. Each opens the first page of
   // its section the admin may use.
   const sections = visibleSections((page) => allowed(navItem(page)));
+  // how many signups wait for review: the badge on Businesses, Signups (read again on each page change)
+  const signupsWaiting = useSignupsWaiting(authorized && access.state === ACCESS.AUTHORIZED && can("businesses.view"), path);
   const navList = (onPick) => (
     <nav className="owner-nav" aria-label="Admin pages">
       {SECTION_GROUPS.map((group) => {
@@ -308,7 +360,36 @@ export default function OwnerDashboard({ onSignOut }) {
                 <span className="owner-nav-icon"><Icon name={section.icon} /></span>
                 <span>{section.key}</span>
               </a>
-            ))}
+            )).flatMap((link, i) => {
+              // Businesses' pages as sub items under it (owner, 21 Dec 2026, D-348): All businesses, Signups (with how many
+              // are waiting for review) and Verification; only the ones this admin may open
+              const section = items[i];
+              const subs = subNavOf(section).filter((x) => section.open.includes(x.page));
+              if (subs.length < 2) return [link];
+              return [link, (
+                <div key={`${section.key}:sub`} className="owner-nav-sub" role="group" aria-label={`${section.key} pages`}>
+                  {subs.map((x) => {
+                    const here = x.page === activePage || (x.page === "Businesses" && Boolean(detailId));
+                    const n = x.page === "Signups" ? signupsWaiting : 0;
+                    // its own name, so the icon alone in the narrow rail is still named (PR 935, 5006907828)
+                    const subLabel = n > 0 ? `${x.label}, ${n} waiting for review` : x.label;
+                    return (
+                      <a key={x.page} href={pathFor(x.page)} className={`owner-nav-subitem ${here ? "active" : ""}`} aria-current={here ? "page" : undefined}
+                        aria-label={subLabel} title={x.label}
+                        onClick={(event) => {
+                          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                          event.preventDefault();
+                          onPick(x.page);
+                        }}>
+                        <span className="owner-nav-subicon" aria-hidden="true"><Icon name={x.icon} /></span>
+                        <span className="owner-nav-subtext">{x.label}</span>
+                        {n > 0 ? <span className="owner-nav-count" aria-hidden="true">{n}</span> : null}
+                      </a>
+                    );
+                  })}
+                </div>
+              )];
+            })}
           </div>
         );
       })}
@@ -362,9 +443,11 @@ export default function OwnerDashboard({ onSignOut }) {
   const countOf = (key) => (key === "Support" ? signalCount(signals.tickets) : key === "Platform operations" ? signalCount(signals.alerts) : { count: 0, state: "ok" });
   const countFor = (key) => countOf(key).count;
   const nounFor = (key) => (key === "Support" ? "open" : countFor(key) === 1 ? "open alert" : "open alerts");
+  // Business onboarding, below the Businesses list on a phone and on a computer alike (it moved there from Settings)
+  const onboardingAfter = <div className="tw:mt-6"><Onboarding me={me} openSetup={(id) => setWizard({ businessId: id })} openBusiness={(id) => navigate(`/businesses/${id}`)} /></div>;
   const tabView = (label) => (
     label === "Overview" ? (
-      <OwnerOverview
+      <OwnerOverview showNumbers={can("analytics.view")}
         onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
         onOpenBusiness={setDetailId}
         onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
@@ -382,10 +465,15 @@ export default function OwnerDashboard({ onSignOut }) {
         onCreate={() => setWizard({ businessId: null })}
         onOpen={(id) => setBizSheet(id)}
         onSetup={(id) => setWizard({ businessId: id })}
+        after={onboardingAfter}
+        approvedId={approvedSignup}
+        onOpenSignups={allowed(navItem("Signups")) ? () => goTo("Signups") : null}
       />
-    ) : label === "Support" ? <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} />
-      : label === "Platform operations" ? <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
-        : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
+    ) : label === "Support" ? <SupportPage onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} startTicket={ticketToStart} />
+      : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
+        : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
+        : label === "Signups" ? <SignupsPage itemId={itemId} tab={sub} onOpenBusiness={setDetailId} onCrumb={setSignupCrumb} />
+          : label === "Help assistant" ? <HelpAssistantPage {...helpAssistantProps} />
           : label === "Audit logs" ? <AuditLogs onOpenBusiness={setDetailId} /> : null
   );
   const sheetRow = bizSheet ? businessList.list?.rows?.find((r) => r.id === bizSheet) : null;
@@ -435,9 +523,9 @@ export default function OwnerDashboard({ onSignOut }) {
           </button>}
           <PanelAccount name={email || "Platform admin"} detail={adminRoleLabel(me)} initials={(email || "A").slice(0, 1).toUpperCase()}
             rows={[
-              { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/me"); } },
-              { label: "Password and security", icon: "lock", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/security"); } },
-              { label: "Appearance and theme", icon: "palette", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/appearance"); } },
+              { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate("/settings/account"); } },
+              { label: "Password and security", icon: "lock", onClick: () => { setNavOpenAt(null); navigate("/settings/account"); } },
+              { label: "Appearance and theme", icon: "palette", onClick: () => { setNavOpenAt(null); navigate("/settings/account"); } },
               { label: "Sign out", icon: "logout", onClick: () => { setNavOpenAt(null); signOut(); } },
             ]} />
         </SidePanel>
@@ -479,7 +567,14 @@ export default function OwnerDashboard({ onSignOut }) {
           <div className="owner-breadcrumb">
             <span>Platform</span>
             <span>/</span>
-            <strong>{activePage ? (currentItem?.title ?? activePage) : "Page not found"}</strong>
+            {/* a new business being made (approved mock-up): Platform / Businesses / Create a business */}
+            {wizard && !wizard.businessId ? <>
+              <span>Businesses</span>
+              <span>/</span>
+              <strong>Create a business</strong>
+            </> : activePage ? crumbsOf(activePage, { title: currentItem?.title ?? activePage, item: activePage === "Signups" && itemId ? signupCrumb : null })
+              .map((c, i, all) => i === all.length - 1 ? <strong key={i}>{c}</strong> : <Fragment key={i}><span>{c}</span><span>/</span></Fragment>)
+              : <strong>Page not found</strong>}
           </div>
 
           <div className="owner-top-actions">
@@ -500,8 +595,9 @@ export default function OwnerDashboard({ onSignOut }) {
               <kbd>⌘ K</kbd>
             </div>}
             {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
+            {can("support.manage") && <ChatWaitingToast onJoin={(id) => navigate(chatPath(id))} onOpenList={() => navigate(chatPath())} />}
             <button className="owner-icon-button" type="button" aria-label="Appearance and theme" title="Appearance and theme"
-              onClick={() => navigate("/settings/profile/appearance")}>
+              onClick={() => navigate("/settings/account")}>
               <Icon name="palette" />
             </button>
             <div className="owner-avatar" title={[email, adminRoleLabel(me)].filter(Boolean).join(", ") || "Platform admin"}>
@@ -586,7 +682,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onLocation={(id, action) => navigate(`/businesses/${detailId}/locations${id ? `/${id}${action ? `/${action}` : ""}` : ""}`)}
             />
           ) : activePage === "Overview" ? (
-            <OwnerOverview
+            <OwnerOverview showNumbers={can("analytics.view")}
               onCreateBusiness={can("businesses.manage") ? () => setWizard({ businessId: null }) : null}
               onOpenBusiness={setDetailId}
               onContinueSetup={can("businesses.manage") ? (id) => setWizard({ businessId: id }) : null}
@@ -595,33 +691,34 @@ export default function OwnerDashboard({ onSignOut }) {
               links={overviewLinks}
             />
           ) : activePage === "Verification" ? (
-            <VerificationDesk onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
+            <VerificationDesk onOpenBusiness={setDetailId} />
+          ) : activePage === "Signups" ? (
+            <SignupsPage itemId={itemId} tab={sub} onOpenBusiness={setDetailId} onCrumb={setSignupCrumb} />
           ) : activePage === "Security & abuse" ? (
             <SecurityAbuse permissions={me?.permissions ?? []} onOpenBusiness={setDetailId} />
           ) : activePage === "Audit logs" ? (
             <AuditLogs onOpenBusiness={setDetailId} />
           ) : activePage === "Industry configuration" ? (
-            <IndustryConfiguration />
+            <IndustriesPage sub={sub} itemId={itemId}
+              onOpenIndustryBusinesses={allowed(navItem("Businesses")) ? (id) => openList({ industryId: id }) : null} />
           ) : activePage === "Modules & features" ? (
-            <ModulesPage onNavigate={goTo} />
+            <ModulesKit />
           ) : activePage === "Users & access" ? (
-            <UsersAccess />
-          ) : activePage === "Integrations" ? (
-            <IntegrationsPage onOpenBusiness={setDetailId} />
+            <UsersAccess me={me} />
+          ) : activePage === "Help assistant" ? (
+            <HelpAssistantPage {...helpAssistantProps} />
           ) : activePage === "Support" ? (
-            <SupportTickets onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} />
-          ) : activePage === "Plans & subscriptions" ? (
-            <PlansPage onOpenBusiness={setDetailId} />
-          ) : activePage === "Offers & promotions" ? (
-            <OffersPage onOpenBusiness={setDetailId} />
+            <SupportPage onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} startTicket={ticketToStart} />
+          ) : activePage === "Plans & subscriptions" || activePage === "Offers & promotions" ? (
+            <PlansOffersPage key={activePage} onOpenBusiness={setDetailId} />
           ) : activePage === "Platform operations" ? (
-            <PlatformOperations onNavigate={goTo} onOpenBusiness={setDetailId} />
+            <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
           ) : activePage === "AI and phone" ? (
             <AiPhonePage me={me} sub={sub} itemId={itemId} onOpenBusiness={setDetailId} />
           ) : activePage === "Messaging" ? (
             <MessagingPage me={me} sub={sub} onOpenBusiness={setDetailId} />
-          ) : activePage === "Automations" ? (
-            <AutomationsPage me={me} sub={sub} onOpenBusiness={setDetailId} />
+          ) : activePage === "Providers" ? (
+            <ProvidersPage sub={sub} me={me} />
           ) : activePage === "Settings" ? (
             <SettingsPage onNavigate={goTo} section={section} sub={sub} onSignOut={signOut}
               onOpenBusiness={setDetailId} onOpenSetup={(id) => setWizard({ businessId: id })} />
@@ -634,6 +731,9 @@ export default function OwnerDashboard({ onSignOut }) {
               onCreate={() => setWizard({ businessId: null })}
               onOpen={(id, tab) => navigate(tab && tab !== DEFAULT_TAB ? `/businesses/${id}/${tab}` : `/businesses/${id}`)}
               onSetup={(id) => setWizard({ businessId: id })}
+              after={onboardingAfter}
+              approvedId={approvedSignup}
+              onOpenSignups={allowed(navItem("Signups")) ? () => goTo("Signups") : null}
             />
           ) : (
             <section className="owner-page">
@@ -665,6 +765,8 @@ export default function OwnerDashboard({ onSignOut }) {
       )}
       {/* the same toast store in every layout: an Undo still in its time stays reachable past the phone width */}
       {(phone || toaster.toast) && <Toast toast={toaster.toast} onDismiss={toaster.dismiss} />}
+      {/* a request this owner may decide pops up on any page; never to the one who asked (owner, 14 Dec 2026) */}
+      {isPlatformOwner(me) && <ApprovalPopup me={me} />}
       {/* fail closed: only for a signed in admin who may see businesses */}
       {phone && authorized && can("businesses.view") && sheetRow && (
         <BusinessSheet b={sheetRow} canManage={can("businesses.manage")} onClose={() => setBizSheet(null)}

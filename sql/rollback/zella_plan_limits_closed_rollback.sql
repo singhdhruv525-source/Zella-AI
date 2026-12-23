@@ -2,11 +2,17 @@
 -- back to "insert or update of status". Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the
 -- original, and changes nothing then. No row is touched (DB-4). Safe to run twice.
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": ["a7780d565d9ca6063b05225d0ceb3ed8", "bc8c784d985dce043ad09aae75063518"],
+    "public.zella_entitlement_allows(uuid,text,numeric)": ["07da4511fcc637e856e9ba3ac1835937", "a205b26bbf20bd19a315aa75773114dc"],
     "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "67edf31ddc3fba7f23bdd8e32aca42bd"],
     "public.zella_language_plan_info(uuid)": ["c5efd6a0c146d9a95355cea3338ddd1e", "7307826cf5a789171541815e319d73b8"],
     "public.zella_language_allowance(uuid)": ["9af7cabc1b5d46c9bee041f89d718732", "6a61958954a932bd61eb0bc506a804bf"],
@@ -20,7 +26,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_plan_limit_state(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '66bd323578005c04d362f121ad1f7dca' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '96a7ed537625b29195dd74f209dba309' then
     raise exception 'ROLLBACK_DRIFT: zella_plan_limit_state is not the version zella_plan_limits_closed.sql made';
   end if;
   for s in select jsonb_object_keys(known) loop

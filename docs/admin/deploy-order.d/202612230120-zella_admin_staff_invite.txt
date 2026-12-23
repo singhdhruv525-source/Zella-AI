@@ -1,0 +1,3 @@
+# #705 (D-115, D-150, D-151, D-173): a Zella Voice admin invites staff. Needs the payment stop (applied).
+sql: sql/zella_admin_staff_invite.sql
+after: zella_payment_stop_writes

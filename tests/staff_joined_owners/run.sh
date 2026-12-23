@@ -10,13 +10,13 @@
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_staffjoined}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_staff_joined_owners.sql"; RB="$REPO/sql/rollback/zella_staff_joined_owners_rollback.sql"
-LIVE_V2=3f72c3b4acbe1033233f804cdf380285   # production's zella_accept_staff_invitations_v2 (sql/zella_invitation_hardening.sql)
+LIVE_V2=c448d01ee3f05993abc1bb5473594b1e   # production's zella_accept_staff_invitations_v2 today (23 Dec 2026)
 md() { q "select md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure))"; }
-# people: two active owners and one former owner of A, an owner of B, a team admin of A, and the people invited
+# people: the one active owner a business can have (ONE_OWNER_ONLY), a manager (O2, never told) and a former owner of A, an owner of B, a team admin of A, and the people invited
 O1=${U}a; O2=${U}b; OX=${U}c; OB=${U}d; TA=${U}e
 q "insert into auth.users (id, email, invited_at) values ('$O1','o1@joined.test',now()), ('$O2','o2@joined.test',now()), ('$OX','ox@joined.test',now()),
      ('$OB','ob@joined.test',now()), ('$TA','ta@joined.test',now());
-   insert into public.business_members (business_id, user_id, role, status) values ('$A','$O1','owner','active'), ('$A','$O2','owner','active'),
+   insert into public.business_members (business_id, user_id, role, status) values ('$A','$O1','owner','active'), ('$A','$O2','manager','active'),
      ('$A','$OX','owner','suspended'), ('$B','$OB','owner','active'), ('$A','$TA','admin','active')" > /dev/null \
   || { bad "member fixtures"; finish; exit 1; }
 # invite <inviter or null> <role>: a sent invitation to business A for a new person, who proved the email this session
@@ -51,7 +51,7 @@ NEW=$(md)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$NEW" ] && ok "applies again with no change" || bad "second apply"
 
 p=$(invite "${U}3" staff); accept "$p"
-[ "$(member "$p")/$(told)/$(leak)" = "1/O1:1,O2:1/0" ] \
+[ "$(member "$p")/$(told)/$(leak)" = "1/O1:1/0" ] \
   && ok "an admin's invitation: each active owner told once; not the admin, not a former owner, not another business" || bad "admin invite: $(member "$p")/$(told)/$(leak)"
 clear
 p=$(invite "$TA" viewer); accept "$p"
@@ -65,7 +65,7 @@ q "insert into public.audit_logs (business_id, user_id, action, entity_type, ent
    select '$A', '${U}3', 'staff_invited', 'business_invitation', id, '{\"role\": \"staff\", \"by\": \"platform_admin\"}'::jsonb
      from public.business_invitations where auth_user_id = '$p'" > /dev/null
 accept "$p"
-[ "$(member "$p")/$(told)" = "1/O1:1,O2:1" ] && ok "an admin page invitation by a Zella Voice admin who is also a team member: the owners are told, not the admin" || bad "admin also member: $(told)"
+[ "$(member "$p")/$(told)" = "1/O1:1" ] && ok "an admin page invitation by a Zella Voice admin who is also a team member: the owners are told, not the admin" || bad "admin also member: $(told)"
 clear
 p=$(invite "${U}3" viewer); accept "$p"
 [ "$(told)" = "ADMIN:1" ] && ok "the same person's own business app invitation (no admin page audit row) tells them, as before" || bad "member own invite: $(told)"
@@ -101,24 +101,24 @@ accept "$p"
 [ "$(q "select role || '/' || status from public.business_members where business_id = '$A' and user_id = '$p'")/$(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)" = "admin/active/sent/" ] \
   && ok "an admin page invitation to an active Admin isn't accepted: their role stays, no one is told they joined" || bad "active admin: $(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)"
 clear
-# made an owner while the acceptance runs (CodeAnt on #705): checked again after the membership write, which waits for
+# made an Admin while the acceptance runs (CodeAnt on #705): checked again after the membership write, which waits for
 # the other change; the invitation stays open and no one is told
 p=$(invite "${U}3" staff)
 q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
    select '$A', '${U}3', 'staff_invited', 'business_invitation', id, '{\"role\": \"staff\", \"by\": \"platform_admin\"}'::jsonb
      from public.business_invitations where auth_user_id = '$p'" > /dev/null
-"${P[@]}" -c "begin" -c "insert into public.business_members (business_id, user_id, role, status) values ('$A', '$p', 'owner', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+"${P[@]}" -c "begin" -c "insert into public.business_members (business_id, user_id, role, status) values ('$A', '$p', 'admin', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
 HOLDER=$!; sleep 1
 accept "$p"; wait "$HOLDER"
-[ "$(q "select role || '/' || status from public.business_members where business_id = '$A' and user_id = '$p'")/$(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)" = "owner/active/sent/" ] \
-  && ok "someone made an owner while the acceptance runs: the invitation stays open and no one is told" || bad "accept race: $(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)"
+[ "$(q "select role || '/' || status from public.business_members where business_id = '$A' and user_id = '$p'")/$(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)" = "admin/active/sent/" ] \
+  && ok "someone made an Admin while the acceptance runs: the invitation stays open and no one is told" || bad "accept race: $(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)"
 q "delete from public.business_members where business_id = '$A' and user_id = '$p'" > /dev/null; clear
 q "update public.business_members set status = 'suspended' where business_id = '$A' and user_id = '$TA'" > /dev/null
 p=$(invite "$TA" staff); accept "$p"
-[ "$(told)" = "O1:1,O2:1" ] && ok "an inviter who has left the team: the owners are told instead" || bad "left inviter: $(told)"
+[ "$(told)" = "O1:1" ] && ok "an inviter who has left the team: the owners are told instead" || bad "left inviter: $(told)"
 q "update public.business_members set status = 'active' where business_id = '$A' and user_id = '$TA'" > /dev/null; clear
 p=$(invite "${U}3" manager); accept "$p" zella_accept_staff_invitations
-[ "$(member "$p")/$(told)" = "1/O1:1,O2:1" ] && ok "the old entry point (zella_accept_staff_invitations) tells the owners the same way" || bad "v1: $(member "$p")/$(told)"
+[ "$(member "$p")/$(told)" = "1/O1:1" ] && ok "the old entry point (zella_accept_staff_invitations) tells the owners the same way" || bad "v1: $(member "$p")/$(told)"
 clear
 p=$(invite "${U}3" staff); accept "$p"
 [ "$(q "select string_agg(distinct title || ' | ' || body, ';') from public.staff_notifications where kind = 'staff_joined'")" = "Pat Person joined your team | They signed in as staff." ] \

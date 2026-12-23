@@ -1,6 +1,6 @@
 // An industry's picture (admin redesign "industry spaces"): a flat scene of its trade in its own colours, on its tint.
 // Decorative (aria-hidden); the industry's name is always written next to it. An unknown picture key draws "generic".
-import { identityOf } from "./identity.js";
+import { displayIdentity } from "./identity.js";
 
 // each scene is drawn in a 120 x 80 box at the right of the panel; d = deep, k = ink, w = white
 const SCENES = {
@@ -35,7 +35,7 @@ const SCENES = {
 };
 
 export default function IndustryArt({ identity, className }) {
-  const { tint, deep, ink, art } = identityOf({ identity });
+  const { tint, deep, ink, art } = displayIdentity({ identity });
   const draw = SCENES[art] ?? SCENES.generic;
   return (
     <svg className={className} viewBox="0 0 120 80" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">

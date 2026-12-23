@@ -1,9 +1,14 @@
 // Options: the free trial (off by default; only an approver turns it on), the receptionist's languages (English,
 // Spanish or both, included in every plan) and the discount on the plan fee (every discount, Custom included, needs
-// approval). The database decides each one (NN-6). Shared pieces: Toggle and .bp-seg.
+// approval). The database decides each one (NN-6). Built from the owner's shadcn UI Kit (owner approved mock-up
+// create-plan, 15 Dec 2026): Card, Switch, Checkbox and Button.
 import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Icon } from "../Icon";
-import { Toggle } from "../wizard/fields";
 import { friendlyError } from "../admin/adminOps";
 import { saveRefusal } from "../admin/plans.js";
 import { isUnknownAction } from "../businessList.js";
@@ -30,8 +35,9 @@ export function PlanOptions({ businessId, tier, interval, trial, onTrial, langua
     onLanguages(on ? languages.filter((l) => l !== code) : [...languages, code].sort());
   };
   return (
-    <section className="ps-card" aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>Options</h2>
+    <Card aria-labelledby={`${id}-h`}>
+      <CardHeader><CardTitle><h2 id={`${id}-h`} className="tw:m-0 tw:text-base tw:font-semibold">Options</h2></CardTitle></CardHeader>
+      <CardContent>
       <div className="ps-opt is-first">
         <div className="ps-opt-txt">
           <b id={`${id}-trial`}>Free trial</b>
@@ -40,20 +46,18 @@ export function PlanOptions({ businessId, tier, interval, trial, onTrial, langua
             <p className="ps-locked"><Icon name="lock" />{trialOffOnly ? "This plan has a free trial. You can keep it or turn it off; only an approver can turn one on." : t.locked}</p>
           )}
         </div>
-        <Toggle checked={trial} label="Free trial" disabled={trialLocked} onChange={onTrial} />
+        <Switch checked={trial} aria-label="Free trial" disabled={trialLocked} onCheckedChange={(on) => onTrial(on)} />
       </div>
       <div className="ps-opt">
         <div className="ps-opt-txt">
           <b id={`${id}-lang`}>Receptionist languages</b>
           <p>English, Spanish or both, included in every plan.</p>
-          <div className="bp-seg ps-langs" role="group" aria-labelledby={`${id}-lang`}>
-            {[["en", "English"], ["es", "Spanish"]].map(([code, text]) => {
-              const on = languages.includes(code);
-              return (
-                <button key={code} type="button" role="checkbox" aria-checked={on} aria-disabled={readOnly || saving || undefined}
-                  onClick={() => toggleLang(code)}>{on && <Icon name="check" />}{text}</button>
-              );
-            })}
+          <div className="ps-langs tw:flex tw:flex-wrap tw:gap-4" role="group" aria-labelledby={`${id}-lang`}>
+            {[["en", "English"], ["es", "Spanish"]].map(([code, text]) => (
+              <Label key={code} className="tw:flex tw:min-h-[44px] tw:items-center tw:gap-2 tw:font-normal">
+                <Checkbox checked={languages.includes(code)} disabled={readOnly || saving} onCheckedChange={() => toggleLang(code)} />{text}
+              </Label>
+            ))}
           </div>
         </div>
       </div>
@@ -63,7 +67,8 @@ export function PlanOptions({ businessId, tier, interval, trial, onTrial, langua
           <DiscountCard businessId={businessId} tier={tier} interval={interval} canEdit={canEditDiscount && !readOnly} labelId={`${id}-disc`} onPricing={onPricing} readAt={readAt} />
         </div>
       </div>
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -150,7 +155,7 @@ function DiscountCard({ businessId, tier, interval, canEdit, labelId, onPricing,
         : pricing.unavailable ? <p className="ps-msg" role="status">Discounts aren't available yet.</p>
         : pricing.error ? (
           <div className="ps-msg is-bad" role="alert">The discount didn't load: {pricing.error} Nothing was changed.{" "}
-            <button type="button" className="owner-secondary-button sm" onClick={load}>Try again</button></div>
+            <Button type="button" variant="outline" size="sm" onClick={load}>Try again</Button></div>
         ) : (
           <div className="ps-disc">
             <div className="ps-f">
@@ -163,7 +168,7 @@ function DiscountCard({ businessId, tier, interval, canEdit, labelId, onPricing,
               </div>
               {typed.error && <small id={`${labelId}-pct-err`} className="is-bad" role="alert">{typed.error}</small>}
               {changed && !typed.error && !said.waiting && <small>Not requested yet. The fee after the discount shows once it is approved.</small>}
-              {canEdit && <button type="button" className="owner-secondary-button" onClick={save} disabled={busy || !changed}>{busy ? "Requesting…" : "Request discount"}</button>}
+              {canEdit && <Button type="button" variant="outline" className="tw:mt-3" onClick={save} disabled={busy || !changed}>{busy ? "Requesting…" : "Request discount"}</Button>}
               {!canEdit && <small>Changing the discount needs billing permission.</small>}
               {said.ok && <span className="ps-msg" role="status">{said.ok}</span>}
               {said.error && <span className="ps-msg is-bad" role="alert">{said.error}</span>}

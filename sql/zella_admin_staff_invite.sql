@@ -61,7 +61,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "6cbd53fd5d77d21b982266147d787fd3",
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "5d1ebfd6f51b4b6f10695ce7463175e5",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
     "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc",
     "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "30f46106b6dcc02ceba142bb7c451863",
@@ -73,6 +73,7 @@ begin
     raise exception 'PAYMENT_STOP_MISSING: D-150 needs the failed payment stop check (sql/zella_payment_stop.sql, #671) applied first';
   end if;
   if to_regprocedure('public.zella_actor_can(uuid,text)') is null or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
+     or to_regprocedure('public.zella_rate_limit_day(text,integer,uuid)') is null
      or to_regclass('public.business_invitations') is null or to_regclass('public.business_members') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql)';
   end if;
@@ -186,7 +187,7 @@ begin
                               from pg_policy p where p.polrelid = c.oid), ''))
       into v_sec from pg_class c where c.oid = t;
     perform set_config('search_path', v_path, true);
-    if v_shape is distinct from 'fea36dd1f7392465ef280286c2881aa3' or v_sec is distinct from 'a8887abf4ccbe74989681db0e78ede79' then
+    if v_shape is distinct from 'fea36dd1f7392465ef280286c2881aa3' or coalesce(v_sec, '') not in ('a8887abf4ccbe74989681db0e78ede79', '79b6cfe9b6bddac8295ad722c0345a61') then   -- the second with zella_mfa_required (sql/zella_mfa_policy_gap.sql)
       raise exception 'VERSION_MISMATCH: a different payment_stop_tables already exists';
     end if;
   end if;
@@ -267,7 +268,7 @@ begin
   end if;
   -- the business app's counters (zella_invitation_limits): 20 an hour and 60 a day per business, shared
   if not public.zella_rate_limit('invite:business:' || p_business::text || ':h', 20, 3600)
-     or not public.zella_rate_limit('invite:business:' || p_business::text || ':d', 60, 86400) then
+     or not public.zella_rate_limit_day('invite:business:' || p_business::text || ':d', 60, p_business) then
     raise exception 'TOO_MANY_INVITES';
   end if;
   -- the business row after the counters, as the business app (counters, then the seat check's lock): the two paths take
@@ -455,7 +456,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '6cbd53fd5d77d21b982266147d787fd3'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '5d1ebfd6f51b4b6f10695ce7463175e5'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '0d0b2b5af3646226d4370cca57a8878f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'd093705380a780b0ff2ffece37b18ac5'
      or md5(pg_get_functiondef('public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)'::regprocedure)) <> 'da7e5d40f11c8ef2a3769a3230162dbc'

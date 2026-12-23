@@ -48,7 +48,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "2ef04f88d872d2569ceb9f73b26b5c09",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "95bdfb4818cb94e4ba406440b8e23436",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "74c1f73941762aeaa85ab2c3d7906e4e"
   }';
 begin
@@ -58,6 +58,7 @@ begin
   end if;
   if to_regclass('public.business_invitations_one_open_staff') is null or to_regclass('public.staff_invitation_admin_reasons') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
      or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
+     or to_regprocedure('public.zella_rate_limit_day(text,integer,uuid)') is null
      or to_regprocedure('public.zella_entitlement_allows(uuid,text,numeric)') is null
      or to_regprocedure('public.zella_admin_staff_invite_hold_subscription(uuid)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first';
@@ -135,7 +136,7 @@ begin
   -- and day counters (as zella_invite_staff and, after #722, zella_staff_invite_resend count them), then the business
   -- row, as the seat check holds it for every writer, so no two paths can deadlock (CodeAnt on #705)
   if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
-     or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
+     or not public.zella_rate_limit_day('invite:business:' || i.business_id::text || ':d', 60, i.business_id) then
     raise exception 'TOO_MANY_INVITES';
   end if;
   -- the email limits staff-invite hands this step (it runs right before the email, D-199 and D-187 on the admin path):
@@ -206,7 +207,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'::regprocedure)) <> '2ef04f88d872d2569ceb9f73b26b5c09'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'::regprocedure)) <> '95bdfb4818cb94e4ba406440b8e23436'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> '74c1f73941762aeaa85ab2c3d7906e4e' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

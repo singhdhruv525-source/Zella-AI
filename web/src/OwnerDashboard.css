@@ -131,6 +131,115 @@
   font-weight: 650;
 }
 
+/* Businesses' pages under it in the sidebar (owner, 21 Dec 2026, D-348): All businesses, Signups and Verification.
+   The sub items read --zv-sub-* custom properties, so their look is written once here: by default the words, indented
+   under Businesses. Wherever the sidebar is a narrow icon column (the 601 to 900px rail, and the compact 76px dock the
+   owner can choose in Appearance) one rule below switches them to centred 44px icon links, named by their aria-label
+   and title, with the waiting count as a small badge (PR 935, 5006907828 and 5007287942). The open sidebar and the
+   phone's side panel (outside .owner-sidebar) keep the words. */
+.owner-nav-sub {
+  display: flex;
+  flex-direction: column;
+  align-items: var(--zv-sub-align, stretch);
+  gap: 2px;
+  margin: var(--zv-sub-margin, 2px 0 4px 22px);
+  padding-left: var(--zv-sub-indent, 10px);
+  border-left: var(--zv-sub-line, 1px solid var(--zella-border));
+}
+
+.owner-nav-subitem {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: var(--zv-sub-justify, space-between);
+  gap: 8px;
+  width: var(--zv-sub-width, auto);
+  min-height: var(--zella-tap-min);
+  padding: var(--zv-sub-pad, 8px 10px);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.owner-nav-subitem:hover {
+  background: var(--bg-surface-alt);
+  color: var(--text-primary);
+}
+
+.owner-nav-subitem.active {
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+  font-weight: 650;
+}
+
+.owner-nav-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--zella-on-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
+.owner-nav-subicon { display: var(--zv-sub-icon, none); font-size: 17px; }
+.owner-nav-subtext { display: var(--zv-sub-text, inline); }
+
+/* the count sits beside the words, or as a small badge on the icon's corner in the narrow column */
+.owner-nav-subitem .owner-nav-count {
+  position: var(--zv-sub-badge-at, static);
+  top: 2px;
+  right: 0;
+  min-width: var(--zv-sub-badge-min, 20px);
+  padding: var(--zv-sub-badge-pad, 0 6px);
+  font-size: var(--zv-sub-badge-size, 12px);
+  line-height: var(--zv-sub-badge-line, 20px);
+}
+
+/* the 601 to 900px icon rail (below 601 the sidebar is hidden and the phone panel is used) */
+@media (max-width: 900px) {
+  .owner-sidebar:not(.open) { /* rail */
+    --zv-sub-align: center;
+    --zv-sub-margin: 2px 0 6px;
+    --zv-sub-indent: 0;
+    --zv-sub-line: 0;
+    --zv-sub-justify: center;
+    --zv-sub-width: var(--zella-tap-min);
+    --zv-sub-pad: 8px 0;
+    --zv-sub-icon: inline-flex;
+    --zv-sub-text: none;
+    --zv-sub-badge-at: absolute;
+    --zv-sub-badge-min: 16px;
+    --zv-sub-badge-pad: 0 4px;
+    --zv-sub-badge-size: 10px;
+    --zv-sub-badge-line: 16px;
+  }
+}
+
+/* the compact 76px dock wider than 900px: the very same rail look (a test keeps the two lists equal) */
+@media (min-width: 601px) {
+  html[data-zella-sidebar="compact"] .owner-sidebar:not(.open) {
+    --zv-sub-align: center;
+    --zv-sub-margin: 2px 0 6px;
+    --zv-sub-indent: 0;
+    --zv-sub-line: 0;
+    --zv-sub-justify: center;
+    --zv-sub-width: var(--zella-tap-min);
+    --zv-sub-pad: 8px 0;
+    --zv-sub-icon: inline-flex;
+    --zv-sub-text: none;
+    --zv-sub-badge-at: absolute;
+    --zv-sub-badge-min: 16px;
+    --zv-sub-badge-pad: 0 4px;
+    --zv-sub-badge-size: 10px;
+    --zv-sub-badge-line: 16px;
+  }
+}
+
 .owner-nav-icon {
   width: 20px;
   flex-shrink: 0;

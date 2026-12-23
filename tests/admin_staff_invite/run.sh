@@ -29,8 +29,10 @@ fin() { srv "select public.zella_admin_staff_invite_finalize('$1', '$2', '$3', f
 
 [ "$(fns)/$(idx)" = "0/0" ] && ok "before: an admin can't invite a staff member from the business page" || bad "before"
 # D-150: a hard gate, not only a written hold: the file refuses until the failed payment stop check exists (#671)
+q "alter function public.zella_payment_stop_note(uuid, text) rename to zr_note_hidden" > /dev/null   # production has it: hidden for this check
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"PAYMENT_STOP_MISSING"* ]] && [ "$(fns)/$(idx)" = "0/0" ] \
   && ok "refuses to apply until the failed payment stop check (zella_payment_stop, #671) exists, changing nothing (D-150)" || bad "payment stop gate"
+q "alter function public.zr_note_hidden(uuid, text) rename to zella_payment_stop_note" > /dev/null
 "${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null || { bad "payment stop stand-in"; finish; exit 1; }
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
@@ -228,8 +230,8 @@ W=$(q "select to_timestamp(floor(extract(epoch from now()) / 3600) * 3600)")
 q "insert into public.rate_limits (key, window_start, hits) values ('invite:business:$C:h', '$W', 20)" > /dev/null
 [ "$(invite "${U}3" "$C" c1@staffinvite.test staff)" = TOO_MANY_INVITES ] && [ "$(invs c1@staffinvite.test "$C")" = 0 ] && ok "the business's 20 an hour, shared with the business app, refuses and saves nothing" || bad "hour limit"
 q "delete from public.rate_limits where key like 'invite:business:$C:%'" > /dev/null
-W=$(q "select to_timestamp(floor(extract(epoch from now()) / 86400) * 86400)")
-q "insert into public.rate_limits (key, window_start, hits) values ('invite:business:$C:d', '$W', 60)" > /dev/null
+# the day counter is the business app's own (zella_rate_limit_day, on the business's day; sql/zella_date_cosmetics.sql)
+q "select count(public.zella_rate_limit_day('invite:business:$C:d', 1000, '$C')) from generate_series(1, 60)" > /dev/null
 [ "$(invite "${U}3" "$C" c1@staffinvite.test staff)" = TOO_MANY_INVITES ] && ok "the business's 60 a day, shared with the business app, refuses" || bad "day limit"
 q "delete from public.rate_limits where key like 'invite:business:$C:%'" > /dev/null
 

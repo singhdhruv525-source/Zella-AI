@@ -31,7 +31,9 @@ cancel() { srv "select public.zella_admin_staff_invite_cancel('$1', '$2', '$3', 
 st() { q "select status from public.business_invitations where id = '$1'"; }
 
 [ "$(fns)" = 0 ] && ok "before: an admin can't send a staff invitation again or cancel it" || bad "before"
+q "alter function public.zella_payment_stop_note(uuid, text) rename to zr_note_hidden" > /dev/null   # production has it: hidden for this check
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *PAYMENT_STOP_MISSING* ]] && [ "$(fns)" = 0 ] && ok "refuses until the failed payment stop check (#671) exists, changing nothing (D-150)" || bad "payment stop gate"
+q "alter function public.zr_note_hidden(uuid, text) rename to zella_payment_stop_note" > /dev/null
 "${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null || { bad "payment stop stand-in"; finish; exit 1; }
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_admin_staff_invite.sql first" || bad "dependency"
 "${P[@]}" -f "$REPO/sql/zella_admin_staff_invite.sql" > /dev/null 2>&1 || { bad "invite file"; finish; exit 1; }
@@ -40,16 +42,18 @@ st() { q "select status from public.business_invitations where id = '$1'"; }
 q "alter function public.zella_admin_staff_invite_hold_subscription(uuid) rename to zr_hold_hidden" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs the invite file's subscription hold first" || bad "hold dependency"
 q "alter function public.zr_hold_hidden(uuid) rename to zella_admin_staff_invite_hold_subscription" > /dev/null
-[[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_invite_email_gate.sql first (the switch Send again checks, D-187)" || bad "gate dependency"
-"${P[@]}" -f "$REPO/sql/zella_invite_email_gate.sql" > /dev/null 2>&1 || { bad "gate file"; finish; exit 1; }
+GK=$(q "select value from public.platform_settings where key = 'auth_invite_emails_live'"); q "delete from public.platform_settings where key = 'auth_invite_emails_live'" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs the invitation emails switch first (Send again checks it, D-187)" || bad "gate dependency"
+q "insert into public.platform_settings (key, value) values ('auth_invite_emails_live', '$GK'::jsonb)" > /dev/null
 emails() { q "update public.platform_settings set value = '$1'::jsonb where key = 'auth_invite_emails_live'" > /dev/null; }
 emails true
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 # the business app's Send again must count hour then day, as this file does (#722, sql/zella_resend_lock_order.sql):
 # the file refuses until it does, so the two can never run with opposite counter orders (CodeAnt on #705)
-[[ "$("${P[@]}" -f "$F" 2>&1)" == *"RESEND_ORDER_MISSING"* ]] && [ "$(fns)" = 0 ] && ok "refuses until the business app's Send again counts hour then day (#722), changing nothing" || bad "order dependency: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
-"${P[@]}" -f "$REPO/sql/zella_resend_lock_order.sql" > /dev/null 2>&1 || { bad "#722 file"; finish; exit 1; }
+q "alter function public.zella_staff_invite_resend(uuid, uuid, jsonb) rename to zr_resend_hidden" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"RESEND_ORDER_MISSING"* ]] && [ "$(fns)" = 0 ] && ok "refuses without the business app's Send again that counts hour then day (#722), changing nothing" || bad "order dependency: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+q "alter function public.zr_resend_hidden(uuid, uuid, jsonb) rename to zella_staff_invite_resend" > /dev/null
 # a leftover 4 argument zella_admin_staff_invite_resend (an earlier draft) would be a second callable overload: the
 # file refuses it, changing nothing (tenant isolation review on #705)
 q "create function public.zella_admin_staff_invite_resend(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text) returns jsonb language sql as \$\$ select null::jsonb \$\$" > /dev/null
@@ -222,7 +226,7 @@ INV2=$(mk "$A" lockorder2@staffmanage.test failed staff)
 H1=$!; sleep 1
 "${P[@]}" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$INV2', '$REASON')" > /dev/null 2>&1 &
 H2=$!; sleep 1
-[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit('invite:business:$A:d', 1000, 86400)" 2>&1)" != *"lock timeout"* ]] \
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit_day('invite:business:$A:d', 1000, '$A')" 2>&1)" != *"lock timeout"* ]] \
   && ok "Send again takes the invitation before any counter, the business app's order, so the two can't deadlock" || bad "resend lock order: it holds a counter while waiting for the invitation"
 wait "$H1" "$H2"
 [ "$(st "$INV2")" = pending ] && ok "Send again then finishes once the invitation is free" || bad "resend after wait: $(st "$INV2")"
@@ -234,7 +238,7 @@ INV3=$(mk "$A" lockorder3@staffmanage.test failed staff)
 H1=$!; sleep 1
 "${P[@]}" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$INV3', '$REASON')" > /dev/null 2>&1 &
 H2=$!; sleep 1
-[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit('invite:business:$A:d', 1000, 86400)" 2>&1)" != *"lock timeout"* ]] \
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit_day('invite:business:$A:d', 1000, '$A')" 2>&1)" != *"lock timeout"* ]] \
   && ok "Send again counts the hour before the day, as every invitation writer does, so none can deadlock on the counters" || bad "counter order: Send again holds the day counter while waiting for the hour"
 wait "$H1" "$H2"
 [ "$(st "$INV3")" = pending ] && ok "Send again then finishes once the hour counter is free" || bad "after counter wait: $(st "$INV3")"
@@ -262,7 +266,7 @@ H0=$!; sleep 1
 H1=$!
 "${P[@]}" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$AI', '$REASON')" > /dev/null 2>&1 &
 H2=$!; sleep 1
-[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit('invite:business:$A:d', 1000, 86400)" 2>&1)" != *"lock timeout"* ]] \
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit_day('invite:business:$A:d', 1000, '$A')" 2>&1)" != *"lock timeout"* ]] \
   && ok "with #722, the business app's Send again and the admin one both take the hour before the day (no deadlock)" || bad "cross path order: a Send again holds the day counter while waiting for the hour"
 wait "$H0" "$H1" "$H2"
 [ "$(st "$AI")/$(st "$BI")" = "pending/pending" ] && ok "both Send agains then finish" || bad "cross path finish: $(st "$AI")/$(st "$BI")"
