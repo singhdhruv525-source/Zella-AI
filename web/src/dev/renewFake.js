@@ -53,6 +53,16 @@ const PACKS = [
 const OPEN = { open: true, kind: "renew_early", renews_at: RENEWAL, period_start: RENEWAL, current: { tier: "nova", interval: "monthly" },
   plans: PLANS, addons: ADDONS, owned_addons: [], unused_credit: CREDIT, addons_for_sale: true, payments_live: true };
 
+const OTHERS = [{ code: "ai_texting", source: "signup", name: "Two way AI texting", quantity: 1, amount_minor: 2000 }, { code: "extra_phone_number", source: "extra", name: "Extra phone number", quantity: 2, amount_minor: 3000 }];
+function withOthers() {
+  const more = 5000, back = 667;   // $50 a month, and its 4 unused days
+  const only = (p) => { const m = p.choices.monthly, credit = m.unused_credit_minor ? m.unused_credit_minor + back : 0;
+    return { ...p, choices: { monthly: { ...m, unused_credit_minor: credit, total_minor: p.monthly_minor + more - credit } } }; };
+  // as the server: what is billed already isn't offered a second time
+  const addons = Object.fromEntries(Object.entries(ADDONS).map(([tier, list]) => [tier, list.filter((a) => !OTHERS.some((o) => o.code === a.code))]));
+  return { ...OPEN, plans: PLANS.map(only), addons, other_items: OTHERS };
+}
+
 export const RENEW_SCENARIOS = {
   renew: OPEN,
   // D-331: the add-ons that keep running (Call intelligence open ended, Extra location paid to the renewal date), and
@@ -64,6 +74,10 @@ export const RENEW_SCENARIOS = {
       { code: "extra_location", name: "Extra location", quantity: 1, active_until: RENEWAL, stops_at: RENEWAL,
         plans: { core: { status: "ending", reason: "not_offered" }, nova: { status: "renewing", monthly_minor: 3900, quantity: 1 }, apex: { status: "renewing", monthly_minor: 3900, quantity: 1 } } },
     ] },
+  // audit S1 (22 Dec 2026): a sign-up add-on and two extra numbers Stripe bills with the plan: in every total, monthly
+  // only; refused: the same, and the start answers that a plan change is already waiting
+  extras: withOthers(),
+  refused: withOthers(),
   replacing: OPEN,
   stuck: OPEN,
   custom: { ...OPEN, current: { tier: "custom", interval: "monthly" }, unused_credit: null, plans: [{ tier: "custom", name: "Custom", agreed: true, monthly_minor: 320000, yearly_minor: null,
@@ -91,6 +105,8 @@ export function createRenewFake(scenario = "renew", { outcome = "paid", quote = 
     },
     async renewalStart(_b, choice) {
       starts++;
+      if (scenario === "refused") throw Object.assign(new Error("PLAN_CHANGE_OPEN"), { code: "PLAN_CHANGE_OPEN", status: 400,
+        words: "You already have a plan change waiting. Cancel it in Settings, Billing, Plan changes, then renew. You weren't charged." });
       if (scenario === "stuck") throw Object.assign(new Error("CHECKOUT_REPLACING"), { code: "CHECKOUT_REPLACING", status: 409 });
       if (scenario === "replacing" && starts === 1) return { status: "replacing", command_id: "00000000-0000-4000-8000-0000000000cc" };
       // quote=changed: Stripe's total moved since the owner agreed (PRICE_CHANGED with the new quote, 3 dollars more)
@@ -110,7 +126,7 @@ export function createRenewFake(scenario = "renew", { outcome = "paid", quote = 
       const ch = p?.choices?.[interval];
       if (!ch || !ch.unused_credit_minor) return null;
       const credit = ch.unused_credit_minor - 47;
-      return { status: "quoted", tier, interval, plan_minor: ch.total_minor + ch.unused_credit_minor, total_minor: ch.total_minor + 47, unused_credit_minor: credit,
+      return { status: "quoted", tier, interval, plan_minor: interval === "yearly" ? p.yearly_minor : p.monthly_minor, total_minor: ch.total_minor + 47, unused_credit_minor: credit,
         quoted_at: TODAY, valid_until: new Date(Date.now() + 10 * 60 * 1000).toISOString() };
     },
     renewalStatus: async () => {

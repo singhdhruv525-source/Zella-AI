@@ -16,6 +16,7 @@ export const ERRORS: Record<string, { status: number; words: string }> = {
   MFA_REQUIRED: { status: 403, words: "Enter the code from your authenticator app to continue." },
   NOT_FOUND: { status: 404, words: "We couldn't find that business." },
   UPLOAD_NOT_ALLOWED: { status: 409, words: "We already have your documents." },
+  UPLOAD_LIMIT: { status: 429, words: "You can upload up to 10 files in a day. Please try again tomorrow." },
   STEP_LOCKED: { status: 409, words: "Finish the earlier steps first." },
   BUSINESS_NOT_AVAILABLE: { status: 409, words: "This workspace is paused. Contact Zella Voice support." },
   INVALID_INPUT: { status: 400, words: "That didn't work. Reload the page and try again." },
