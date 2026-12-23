@@ -89,7 +89,9 @@ async function settle(p) {
     // unique per run, so a re-run never finds the previous run's records under the same name
     const first = "Jamie", last = `Rivera${biz.slug.replace(/[^a-z]/g, "").slice(0, 6)}${RUN}`;
     await p.goto(APP + "/app/today"); await settle(p);
-    await p.getByRole("button", { name: "Add lead" }).first().click();
+    // Add lead is in Home's More actions (or Home's own button where the business takes no bookings)
+    if (!(await p.getByRole("button", { name: "Add lead" }).count())) await p.getByRole("button", { name: "More actions" }).click();
+    await p.getByRole("button", { name: "Add lead" }).or(p.getByRole("menuitem", { name: "Add lead" })).first().click();
     const lead = p.locator("section.ba-modal");
     await lead.getByLabel("First name").fill(first);
     await lead.getByLabel("Last name").fill(last);
@@ -106,13 +108,13 @@ async function settle(p) {
     //    and the server refuses one
     before = after;
     await p.goto(APP + "/app/today"); await settle(p);
-    const bookLabel = new RegExp(`^New ${(term.appointment ?? "appointment").toLowerCase()}`, "i");
+    const bookLabel = new RegExp(`^(New|Book an?) ${(term.appointment ?? "appointment").toLowerCase()}`, "i");
     const caps = json(`select public.zella_capabilities('${biz.id}')`);
     R.capabilities = Object.fromEntries(Object.entries(caps).map(([k, v]) => [k, v.state]));
     const schedulingOn = caps.scheduling?.enabled;
     if (!schedulingOn) {
       const buttons = await p.getByRole("button", { name: bookLabel }).count();
-      const nav = await p.locator("#ba-sidebar").innerText();
+      const nav = await p.locator('[data-slot="sidebar"]').first().innerText();
       let refused = "";
       try { sql(`insert into appointments (business_id, title, start_time, end_time) values ('${biz.id}', 'x', now(), now() + interval '1 hour')`); } catch (e) { refused = String(e.stderr ?? e.message); }
       step("no bookings where this business doesn't take them", buttons === 0 && !/Calendar|Check ins|Waitlist/i.test(nav) && /CAPABILITY_OFF:scheduling/.test(refused),
@@ -138,7 +140,7 @@ async function settle(p) {
     }
     // where check-ins are off, the page isn't in the menu and the server refuses an arrival
     if (schedulingOn && !caps.checkins?.enabled) {
-      const nav = await p.locator("#ba-sidebar").innerText();
+      const nav = await p.locator('[data-slot="sidebar"]').first().innerText();
       const a = sql(`select id from appointments where business_id = '${biz.id}' order by created_at desc limit 1`);
       let refused = "";
       if (a) try { sql(`select public.zella_set_attendance('${a}', 'arrived')`); } catch (e) { refused = String(e.stderr ?? e.message); }

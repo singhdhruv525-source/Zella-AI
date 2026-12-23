@@ -41,6 +41,7 @@ async function open(b, account) {
     if (!u.includes("/rpc/")) return r.fulfill({ json: [] });
     const fn = u.split("/rpc/")[1].split("?")[0];
     if (fn === "zella_my_workspaces") return r.fulfill({ json: [{ id: B1, name: "Glow Salon", role: "owner", is_active: true, onboarding_status: "active", terminology: {}, modules: [] }] });
+    if (fn === "zella_web_crm") return r.fulfill({ json: { web_crm: true } });   // the plan has the web CRM (D-307)
     if (fn === "zella_workspace_navigation") return r.fulfill({ json: { role: "owner", configured: true, modules: [] } });
     if (fn.startsWith("zella_accept")) return r.fulfill({ json: fn.endsWith("v2") ? { accepted: 0, needs_email_link: 0, errors: [] } : 0 });
     return r.fulfill({ json: null });
@@ -98,16 +99,16 @@ const OLD = { background: "lounge", dim: 35, matchPicture: true };
     await ctx.close();
   }
 
-  // 3. a failed save from outside the settings page (the sidebar's dock button) is shown there too
+  // 3. a failed save from outside the settings page (the header's menu button) is shown there too
   {
     const account = { meta: { crm: { theme: "classic", ...OLD } }, fail: true };
     const { ctx, p } = await open(b, account);
     await p.evaluate(async () => { const s = await import("/src/router.js"); s.navigate("/app"); });
     await p.waitForTimeout(600);
-    await p.locator(".zv-dock").first().click();   // the sidebar's dock button
+    await p.locator('[data-sidebar="trigger"]:visible').first().click();   // the header's menu button folds the sidebar
     await p.waitForTimeout(1300);
     const notice = p.locator(".zella-save-notice");
-    check("outside settings, a failed save shows a notice with Try again", (await notice.count()) === 1 && /wasn't saved/.test(await notice.innerText()));
+    check("outside settings, a failed save shows a notice with Try again", (await notice.count()) === 1 && /couldn't confirm it was saved/.test(await notice.innerText()));
     account.fail = false;
     await notice.locator("button").click(); await p.waitForTimeout(1300);
     check("Try again from the notice saves and the notice goes away", (await notice.count()) === 0 && account.meta.crm.sidebar === "compact");

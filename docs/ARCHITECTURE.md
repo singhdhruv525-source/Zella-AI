@@ -5125,7 +5125,7 @@ record type definitions (REQ-IND-07).
 
 | ID | Page | Job | Data | Actions | Roles | Notes / connected automations |
 |---|---|---|---|---|---|---|
-| REQ-CRM-01 | **Today** | What needs me now | needs-a-person calls, due callbacks, leads waiting, today's bookings, check-ins, failed sends, alerts | open, call, assign, mark | all (viewer read) | A2, A5, A15, A16 |
+| REQ-CRM-01 | **Home** (Today until 22 Dec 2026, §18.4b) | What needs me now | needs-a-person calls, due callbacks, leads waiting, today's bookings, check-ins, failed sends, alerts | open, call, assign, mark | all (viewer read) | A2, A5, A15, A16 |
 | REQ-CRM-02 | **Calls** | Review every call | calls with classification (§12.1), handler, outcome, transfer, duration, summary; transcript if permitted | set outcome, call back, create callback, open customer | all; transcripts manager+ (industry rules) | A1, A23 |
 | REQ-CRM-03 | **Outgoing calls** | See every attempt | attempts with attempt + conversation outcome, next action | retry now, pause, stop, listen/summary | staff+ | A5, A2 |
 | REQ-CRM-04 | **Callbacks** (missed calls, lead calls, needs a person) | Work the follow-up queue | callback/sequence status, attempts, due time, assignee | call now (staff), schedule, assign, pause, resume, close with outcome | staff+ | A2, A5, A15, A16 |
@@ -5172,12 +5172,12 @@ One chronological list per customer, scoped to one business. It shows:
 
 Each item links to its source, and the timeline is filterable by type.
 
-### 18.4a CRM by industry (decided 22 Dec 2026, D-352 to D-355; docs only, nothing built from this section yet)
+### 18.4a CRM by industry (decided 22 Dec 2026, D-352 to D-355; the common base is built, §18.4b)
 
 **Status:** decided by the owner on 22 Dec 2026 (D-352 to D-355; §18.4a.5), first written as a proposal (owner, 22 Dec 2026: "first write the architecture or PRD of
 what each industry should have; then, where the shadcn UI Kit has a CRM for the industry, we use that same one"; and
-"not only for three": every family the kit covers). What exists today (§18.3, `web/src/navigation/navConfig.js`) is
-unchanged until the mock-ups of this section are approved, then the build (`ARC-11`). The industry data below was
+"not only for three": every family the kit covers). The common base was approved and built on
+22 Dec 2026 (§18.4b); the families' own pages wait for their mock-ups (`ARC-11`). The industry data below was
 read from production on 22 Dec 2026, read only: `industries`, `industry_configurations.features.capabilities`,
 `industry_modules`, `industry_crm_presets`.
 
@@ -5379,6 +5379,59 @@ and live map; MLS feeds.
 - Production has optional capabilities that the base `zella_capabilities.sql` rows lack (hospitality tables,
   automotive waitlist and dispatch); later files added them.
 - Property management uses Dispatch while its booking word is "viewing".
+
+### 18.4b The CRM's common base (D-352, D-353, D-357 to D-360; built 22 Dec 2026, not deployed)
+
+The frame every industry shares, and Home. The other pages keep their older look inside it until each is rebuilt.
+
+**Menu (REQ-CRM-IND-01, REQ-CRM-IND-02).** `buildNavigation` (`navigation/navConfig.js`) returns the six groups. Each item
+lists its pages; each page keeps the gate it had (module, capability, role), proved for every role, plan and kind of work
+by `web/tests/crmNav.test.mjs`. An item opens the first of its pages the person has; if that isn't its own page it takes
+that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`). Addresses
+are unchanged (`/app` is Home). Tables and Dispatch sit with the industry's own work. Hiding is presentation only; the
+database decides (`NN-6`).
+
+**Frame.** `components/zv/AppShell.jsx` (the kit's sidebar) from 1024px, a sheet below; `navigation/CrmHeader.jsx`. The
+search (Cmd+K) finds customers by the words typed, pages in the person's own menu, and the actions they may use. List
+pages (customers, leads, records) have their own search box under the page's title. Customize records is a page of Settings
+(same gate and address), no longer in the industry's group.
+
+**A person's look (REQ-CRM-LOOK-01).** The person's own choices on their sign in account (`appearance.js`), so no table and
+no migration; applied only by the signed in workspace. Saving a look changes the account's metadata, which the sign in
+library announces as a new session: the two step check then runs behind the open workspace (`mfaGate.js`), so nothing on
+screen is lost (`SEC` rules unchanged). DESIGN_SYSTEM §12.
+
+**Home's data (REQ-CRM-HOME-01).** Every read uses the member's own session (row level security); each card reads and fails
+on its own (`home/useCard.js`), and days are the business's own (`home/homeReads.js`).
+
+| Shown | From |
+|---|---|
+| Calls answered | `calls_view`, `ai_handled`, by `created_at` |
+| Missed calls | `calls_view`, status `missed` |
+| Bookings | `appointments` not canceled or no show, by `start_time` |
+| Messages waiting (and the Messages count) | `conversations` handed over (`handover_at`), not with the AI, not closed: the Inbox's "Needs a person" |
+| Tasks due today | `crm_tasks` open, due today |
+| Callers asking for a person | `calls_view` `needs_human` not resolved (the same read as the bell) |
+| Late callbacks | `callbacks` more than an hour past due, not closed and not already with a person |
+| Missed calls to return | `calls_view` missed in 7 days, not marked followed up |
+| Overdue tasks, spam to review | `crm_tasks`, `zella_spam_overview` (the bell's reads) |
+| Home's count | callers asking for a person + late callbacks |
+| Minutes, texts, emails (in the receptionist's card) | `zella_billing_overview` (owner only) |
+| Open now | `zella_business_settings` (any member; the hours and closures tables aren't readable from the browser) |
+| Answered without help | calls answered in 7 days, share with no `escalated_at` |
+| Passed to the team today | `calls_view` `escalated_at` today |
+| Questions to review | `knowledge_gaps` open |
+| Calls by day | `calls_view`, 7 or 30 days, every row read a page at a time |
+| Recent activity | latest `calls_view`, `conversations` answered by the AI, `customers` |
+| New leads, spam (Also today) | `customers` created in the days shown; `zella_spam_overview` (owner, admin, manager) |
+| Industry records | `crm_records`, five of each type, open by the same rule as the count (not closed, not in a closed status); the open, due today, overdue and unassigned counts from `zella_today_operations` |
+
+**Comparisons are like for like** (`comparison` in `home/homeReads.js`): while today isn't over, calls, new leads and spam are
+compared with last week up to the same time of day ("vs this time last week"); bookings, which are known ahead, with the
+whole day; several days with the same number of days before. Nothing to compare with says so ("None last week").
+
+Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
+actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
 
 ### 18.5 Platform admin pages
 
