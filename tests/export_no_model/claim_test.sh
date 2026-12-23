@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# (NOW=1: the production now part alone, the one that builds from the template)
 # The test database names of tests/export_no_model/run.sh (CodeAnt nitpick on #283). Checks:
 #   - the template name is claimed whether or not it exists: while another run holds the claim on a template that
 #     already exists (a run that has just made it and will drop it at its end), run.sh refuses at once, and builds,
@@ -38,7 +39,7 @@ TOID=$(dboid "$TPL")
 coproc HOLD { exec "${PQ[@]}"; }
 echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPL', 0));" >&"${HOLD[1]}"
 got=""; read -r -t 10 got <&"${HOLD[0]}"; [ "$got" = t ] || { echo "FAIL could not take the claim on $TPL: $got"; exit 1; }
-out=$(DB=$DB ZPG_TEMPLATE=$TPL timeout 300 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+out=$(NOW=1 ZENM_DB=$DB ZPG_TEMPLATE=$TPL timeout 300 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"REFUSED: another run is using the name $TPL"* ]] \
   && ok "an existing template another run has claimed: run.sh refuses" || bad "claimed existing template (rc $rc): $(echo "$out" | head -3)"
 [ "$(dboid "$TPL")" = "$TOID" ] && [ -z "$(dboid "$DB")" ] \
@@ -55,7 +56,7 @@ if [[ "\$*" == *"create database \\"$DB2\\" template $TPL2"* ]]; then echo "psql
 exit \$rc
 WRAPEOF
 chmod +x "$WRAP/psql"
-out=$(DB=$DB2 ZPG_TEMPLATE=$TPL2 PATH="$WRAP:$PATH" timeout 600 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+out=$(NOW=1 ZENM_DB=$DB2 ZPG_TEMPLATE=$TPL2 PATH="$WRAP:$PATH" timeout 600 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"FAIL build"* ]] && ok "a build that fails after making both: the run fails" || bad "failed build (rc $rc): $(echo "$out" | tail -3)"
 [[ "$out" != *"no recorded OID"* ]] && [ -z "$(dboid "$DB2")" ] && [ -z "$(dboid "$TPL2")" ] \
   && ok "and leaves neither the database nor the template it made" \
@@ -75,7 +76,7 @@ if [[ "\$*" == *'drop database "${DB3}_zd'* ]]; then echo "psql: error: connecti
 exec "$REAL_PSQL" "\$@"
 WRAPEOF
 chmod +x "$WRAP/psql"
-out=$(DB=$DB3 ZPG_TEMPLATE=$TPL3 PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+out=$(NOW=1 ZENM_DB=$DB3 ZPG_TEMPLATE=$TPL3 PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: $DB3 (OID "*"could not be dropped"* ]] && [[ "$out" != *"ALL PASSED"* ]] \
   && ok "a database the run made but could not drop: the run fails (rc $rc)" || bad "a failed drop (rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED' | head -3)"
 [ -z "$(dboid "$TPL3")" ] && ok "and the template it made is still dropped" || bad "the template $TPL3 was left behind"
@@ -100,7 +101,7 @@ fi
 exec "$REAL_PSQL" "\$@"
 WRAPEOF
 chmod +x "$WRAP/psql"
-out=$(DB=$DB4 ZPG_TEMPLATE=$TPL4 PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+out=$(NOW=1 ZENM_DB=$DB4 ZPG_TEMPLATE=$TPL4 PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
 ROID=$(cat "$WRAP/replaced_oid" 2> /dev/null)
 [ -n "$ROID" ] && [ $rc != 0 ] && [[ "$out" == *"$DB4 is not the database this run made"* ]] && [[ "$out" != *"ALL PASSED"* ]] \
   && ok "a database replaced under the run's name between the cleanup's OID check and its drop: it is kept and the run fails (rc $rc)" \
@@ -122,7 +123,7 @@ fi
 exec "$REAL_PSQL" "\$@"
 WRAPEOF
 chmod +x "$WRAP/psql"
-out=$(DB=$DB5 ZPG_TEMPLATE=$TPL5 PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+out=$(NOW=1 ZENM_DB=$DB5 ZPG_TEMPLATE=$TPL5 PATH="$WRAP:$PATH" timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
 WC=$(cat "$WRAP/window_claim" 2> /dev/null)
 [ "$WC" = f ] && [ $rc = 0 ] && [[ "$out" == *"ALL PASSED"* ]] && [ -z "$(dboid "$DB5")" ] && [ -z "$(dboid "$TPL5")" ] \
   && ok "at the drop the run still holds the claim on its name: no other run can replace it there; the run passes and drops what it made" \
@@ -134,7 +135,7 @@ WC=$(cat "$WRAP/window_claim" 2> /dev/null)
 rm -f "$WRAP/psql"
 "${PQ[@]}" -c "create database \"$TPL6\"" -c "comment on database \"$TPL6\" is '000000000000'" > /dev/null || { echo "FAIL could not make $TPL6"; exit 1; }
 T6=$(dboid "$TPL6")
-out=$(DB=$DB6 ZPG_TEMPLATE=$TPL6 timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+out=$(NOW=1 ZENM_DB=$DB6 ZPG_TEMPLATE=$TPL6 timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"REFUSED: the template $TPL6 is stale"* ]] && ok "a stale passed-in template: run.sh refuses" || bad "stale template (rc $rc): $(echo "$out" | head -2)"
 [ "$(dboid "$TPL6")" = "$T6" ] && [ "$("${PQ[@]}" -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL6'")" = 000000000000 ] && [ -z "$(dboid "$DB6")" ] \
   && ok "and leaves it exactly as it was (same OID, same fingerprint), making nothing" || bad "the template is '$(dboid "$TPL6")' (was $T6), $DB6 is '$(dboid "$DB6")'"
@@ -146,7 +147,7 @@ for n in "${NAMES7[@]}"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" 
 cleanup7() { local n; for n in "${NAMES7[@]}"; do [ -n "$(dboid "$n")" ] || continue
   "${PQ[@]}" -c "comment on database \"$n\" is null" -c "alter database \"$n\" is_template false" -c "drop database \"$n\" with (force)" > /dev/null || echo "cleanup: could not drop $n" >&2; done; }
 trap 'cleanup; cleanup3; cleanup4; cleanup7' EXIT
-out=$(KEEP=1 DB=$DB7 ZPG_TEMPLATE=$TPL7 timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
+out=$(KEEP=1 NOW=1 ZENM_DB=$DB7 ZPG_TEMPLATE=$TPL7 timeout 900 bash "$REPO/tests/export_no_model/run.sh" 2>&1); rc=$?
 [ $rc = 0 ] && [[ "$out" == *"ALL PASSED"* ]] && [ -n "$(dboid "$DB7")" ] && [ -n "$(dboid "$TPL7")" ] \
   && ok "KEEP=1: the run passes and keeps its database and template" || bad "KEEP=1 (rc $rc): $DB7 '$(dboid "$DB7")', $TPL7 '$(dboid "$TPL7")': $(echo "$out" | grep -E 'KEEP|cleanup|passed,' | head -3)"
 

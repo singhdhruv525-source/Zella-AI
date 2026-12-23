@@ -1,4 +1,0 @@
-# An email whose provider gave no answer is tried again as the same email under the same key, then held (audit R1,
-# 22 Dec 2026; ARC-4). Before the four email workflows that call it.
-sql: sql/zella_email_same_key.sql
-after: zella_text_unknown

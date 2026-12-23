@@ -7,16 +7,12 @@
 #   tests/envelope_reminders/run.sh        ZTEST_DB (default zt4_envelope) and ZTEST_DB_cw are dropped by exact name
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
-# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
-# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
-if [ -z "${ZBASE:-}" ]; then
-  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
-fi
-UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt4_live}
-DB=${ZTEST_DB:-zt4_envelope}
+. "$REPO/tests/lib/own_state.sh" zella_envelope_reminders zella_message_caller_match   # applied (sql/MANIFEST): the state before it, then production now
+ZBASE=$(zown_now && echo today || echo before); UNTIL=(${zown_until:+--until "$zown_until"})
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZTEST_DB:-zt4_envelope_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+trap 'for d in "$DB" "${DB}_cw"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_envelope_reminders.sql"; R="$REPO/sql/rollback/zella_envelope_reminders_rollback.sql"
 fails=0; passes=0
@@ -28,13 +24,17 @@ behavior() { { echo '\set ON_ERROR_STOP on'; echo 'begin;'; cat "$REPO/tests/ten
 grants="select has_function_privilege('service_role', 'public.zella_claim_reminders(integer,text)', 'execute')"
 "$REPO/tests/lib/build_live.sh" "$DB" "${UNTIL[@]}" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(fp "$DB")
+if ! zown_now; then
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
 [ "$(err "$DB" "$M")" = "" ] && ok "applies twice (DB-2)" || bad "second apply"
+fi
 [ "$(q "$DB" "$grants")" = "f" ] && ok "old claim closed to the service role" || bad "old claim still granted"
 case "$(behavior "$DB")" in PASS*) ok "behavior (suite file)";; *) bad "behavior: $(behavior "$DB")";; esac
 # isolation level guard
+if ! zown_now; then
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
   && ok "refuses outside read committed" || bad "isolation guard"
+fi
 # a rollback never strands a live claim
 Z=7e000000-0000-4000-8000-0000000009
 "${P[@]}" -d "$DB" -c "insert into public.businesses (id, name) values ('${Z}0f', 'Rollback check business');
@@ -42,6 +42,7 @@ Z=7e000000-0000-4000-8000-0000000009
   update public.appointment_reminders set status = 'cancelled' where appointment_id = '${Z}1f';
   insert into public.appointment_reminders (business_id, appointment_id, kind, due_at, status, claim_token_hash) values ('${Z}0f', '${Z}1f', 'confirmation', now(), 'sending', repeat('a', 64))" > /dev/null \
   || bad "could not set up the ROWS_CLAIMED case"
+if ! zown_now; then
 [ "$(err "$DB" "$R")" = "ROWS_CLAIMED" ] && ok "rollback refuses while a reminder holds a claim" || bad "ROWS_CLAIMED"
 "${P[@]}" -d "$DB" -c "delete from public.businesses where id = '${Z}0f'" > /dev/null
 # drift guard: a changed new function stops the rollback
@@ -56,6 +57,7 @@ Z=7e000000-0000-4000-8000-0000000009
 [ "$(err "$DB" "$M")" = "" ] && ok "applies again after rollback" || bad "reapply"
 case "$(behavior "$DB")" in PASS*) ok "behavior after reapply";; *) bad "behavior after reapply";; esac
 "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null
+fi
 
 # either order with sql/zella_contact_window.sql (not applied yet; it replaces the inner claim, which this file wraps)
 if [ "$ZBASE" = today ]; then echo "NOTE not run on today's production: the either-order check with the contact window needs files that refuse there (stale base, D-258); it runs on the before base"; else

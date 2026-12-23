@@ -5,11 +5,15 @@
 # ledger check finds an unbalanced operation; the object check finds a paid invoice we don't have, a wrong amount, a
 # refund we never approved and a dispute we never recorded, ignores objects that aren't ours, alerts once and never
 # changes a row; it runs once a day; the events cursor starts an hour before the last completed scan (a watermark), never the newest stored event.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_reconcile   # applied (sql/MANIFEST): the state before it, then production now
+ZF_OWN=1; . "$HERE/../stripe_pipeline/lib.sh"
 zf_build zlf_t_reconcile zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout zella_stripe_renewals zella_stripe_packs zella_stripe_refunds zella_stripe_cancel zella_stripe_invoices zella_stripe_disputes zella_stripe_emails
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 b=$(zf_business "Recon One"); plan=$(zf_plan "$b" 29900 0); zf_active "$b" "$plan" 29900 RC
+if ! zown_now; then
 [ -n "$(q "select to_regprocedure('public.zella_billing_ledger_check()') is null")" ] && [ "$(q "select to_regprocedure('public.zella_billing_ledger_check()') is null")" = "t" ] && ok "before: nothing compares Stripe with our records" || bad "before"
+fi
 recon=$(q "select md5(pg_get_functiondef('public.zella_reconcile_billing_events(integer)'::regprocedure))")
 zf_cycle zella_stripe_reconcile zella_stripe_reconcile_rollback 'public.zella_billing_reconcile_objects(jsonb)' '^zella_billing_(ledger_check|reconcile_objects|reconcile_due|events_cursor|events_scanned)'
 [ "$(q "select md5(pg_get_functiondef('public.zella_reconcile_billing_events(integer)'::regprocedure))")" = "$recon" ] && [ "$recon" = "9f59ce3f06d391759dce9a17ff5fef77" ] && ok "zella_reconcile_billing_events (the live job) keeps its exact body" || bad "reconcile body"
@@ -42,7 +46,9 @@ r=$(q "select string_agg(x ->> 'id', ',') from jsonb_array_elements(public.zella
 [ "$r" = "in_RC2" ] && ok "an invoice Stripe voided that is still open here is a difference" || bad "void: $r"
 q "update public.billing_invoices set status = 'paid' where stripe_invoice_id = 'in_RC2'" > /dev/null
 # the watermark: before any completed scan, 3 days back; a newer webhook event never moves it
+if ! zown_now; then
 [ "$(q "select public.zella_billing_events_cursor() between extract(epoch from now() - interval '3 days 1 minute') and extract(epoch from now() - interval '2 days 23 hours 59 minutes')")" = "t" ] && ok "before a completed scan, missed events are read from 3 days back" || bad "cursor start"
+fi
 q "select public.zella_billing_events_scanned(extract(epoch from now() - interval '5 hours')::bigint, 3, true)" > /dev/null
 q "insert into public.billing_events (provider, external_event_id, type, status, pipeline, event_created_at, data) values ('stripe', 'evt_cursor', 'invoice.paid', 'processed', 'stripe_v2', now() - interval '1 minute', '{}')" > /dev/null
 [ "$(q "select public.zella_billing_events_cursor() between extract(epoch from now() - interval '6 hours 1 minute') and extract(epoch from now() - interval '5 hours 59 minutes')")" = "t" ] \

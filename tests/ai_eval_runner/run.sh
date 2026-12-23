@@ -8,11 +8,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 # Run-unique names, claimed for the whole run (tests/lib/name_claim.sh): the database and, unless ZPG_TEMPLATE names an
 # existing template (used as it is, never rebuilt or dropped), the template. Never a shared template such as zlive.
 ZSFX="$$_$RANDOM"; DB=${DB:-zevr_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_ai_eval_runner   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zevr_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # production has files applied that the records still list as pending: the suite runs on what production really is
 "$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
 "${P[@]}" -d "$DB" -f "$REPO/tests/tenant_isolation/suite/fixture.sql" > /dev/null && "${P[@]}" -d "$DB" -f "$HERE/fixtures.sql" > /dev/null || { echo "FAIL fixtures"; ZCLAIM_STATUS=1; exit 1; }
@@ -34,11 +35,13 @@ counts() { q "select (select count(*) from public.ai_tool_calls) || '|' || (sele
 cases_of() { q "select coalesce(jsonb_agg(jsonb_build_object('case_id', id, 'passed', true, 'status', 'confirmed') order by id), '[]') from public.ai_eval_cases where business_id = '$1'"; }
 
 # before
+if ! zown_now; then
 [ "$(fp)" = "" ] && ok "before: no harness functions and no harness columns" || bad "before fp $(fp)"
 
 # apply
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" 2>&1 | grep -m3 ERROR; ZCLAIM_STATUS=1; exit 1; }
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 [ "$(fp)" = "zella_eval_harness_input(uuid),zella_eval_harness_record(uuid,text,jsonb,jsonb),zella_eval_rule_checks(),zella_eval_tool(uuid,text,jsonb)|checks,config_hash,mode" ] && ok "four functions and three columns" || bad "fp $(fp)"
 [ "$(q "select mode || '|' || checks::text || '|' || coalesce(config_hash, 'null') from public.ai_eval_runs")" = "knowledge|[]|null" ] && ok "a stored admin run reads as a knowledge run" || bad "old run"
 
@@ -108,6 +111,7 @@ v=$(q "select business_passes || '|' || passed || '|' || exists (select 1 from j
 [ "$v" = "false|3|true|Rule check: Emergencies: 911 first, then report_emergency" ] && ok "harness: without the emergency tool the emergency rule check fails, so A no longer passes (a regression blocks)" || bad "emergency regression $v"
 
 # rollback
+if ! zown_now; then
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_ai_eval_runner_rollback.sql" 2>&1); [[ "$v" == *HARNESS_RUNS_EXIST* ]] && ok "rollback refuses while harness runs are stored (it never deletes them)" || bad "rollback with runs $v"
 [ "$(fp)" = "zella_eval_harness_input(uuid),zella_eval_harness_record(uuid,text,jsonb,jsonb),zella_eval_rule_checks(),zella_eval_tool(uuid,text,jsonb)|checks,config_hash,mode" ] && ok "and changed nothing" || bad "after refused rollback $(fp)"
 v=$(q "delete from public.ai_eval_runs where mode = 'harness'"); [ -z "$v" ] || bad "delete harness runs: $v"
@@ -117,6 +121,7 @@ v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_ai_eval_runner_rollback.sql"
 q "create or replace function public.zella_eval_tool(p_business_id uuid, p_tool text, p_args jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/zella_ai_eval_runner.sql" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file (VERSION_MISMATCH)" || bad "drift apply $v"
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_ai_eval_runner_rollback.sql" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && ok "and stops the rollback" || bad "drift rollback $v"
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 [ $fails = 0 ]; ZCLAIM_STATUS=$?
