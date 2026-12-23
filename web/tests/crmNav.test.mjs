@@ -90,9 +90,10 @@ test("a business whose industry isn't set up says so", () => {
 test("old addresses still work: every page key the app knew is still known and drawn", () => {
   const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
   const known = new Set([...app.match(/const KNOWN_PAGES = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  const messages = app.match(/\{(\[[^\]]*\])\.includes\(key\) && \(\s*<MessagesPage /)[1];   // one page, four addresses
   for (const page of Object.keys(BEFORE).filter((p) => !p.startsWith("settings/"))) {
     assert.ok(known.has(page), `${page} is a known address`);
-    assert.match(app, new RegExp(`key === "${page}"`), `${page} is drawn`);
+    assert.ok(app.includes(`key === "${page}"`) || JSON.parse(messages).includes(page), `${page} is drawn`);
   }
   assert.match(app, /if \(!rest\.length\) return \{ key: "today"/, "/app opens Home");
 });

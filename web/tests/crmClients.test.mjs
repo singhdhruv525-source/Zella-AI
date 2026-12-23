@@ -30,7 +30,7 @@ test("missing phone and never contacted read calmly, never None or a warning", (
 test("an empty client list offers Add client; lists wait with the loader", () => {
   assert.match(pages, /action=\{!filtered && workspace\.role !== "viewer"/);
   assert.match(pages, /const searching = Boolean\(search\);/);
-  assert.equal((pages.match(/<div className="ba-panel-body"><ZellaLoader \/><\/div>/g) ?? []).length, 2);
+  assert.equal((pages.match(/<div className="ba-panel-body"><ZellaLoader \/><\/div>/g) ?? []).length, 1);
   assert.doesNotMatch(pages, /<p className="ba-muted">Loading…<\/p>/);
 });
 
@@ -45,26 +45,8 @@ test("empty-state actions are secondary buttons, so each page keeps one primary 
   assert.match(today, /action=\{!loading && data && tab === "all" && canEdit\s*\? <Button variant="outline" onClick=\{\(\) => onBook\(\{ date: day \}\)\}>/);
 });
 
-test("a thread without a last-message time says the time wasn't recorded, not that it is empty", () => {
-  assert.match(pages, /: <span className="ba-muted">Time not recorded<\/span>/);
-  assert.doesNotMatch(pages, /"No messages yet"/);
-});
-
-test("on a phone a conversation's status and time move under the name instead of squeezing it", () => {
-  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
-  assert.match(css, /@media \(max-width: 600px\) \{ \.ba-message-threads li \{ flex-wrap: wrap; \} \.ba-message-threads \.ba-thread-meta \{ flex-basis: 100%; padding-left: 42px; \} \}/);
-});
-
 test("Clients: a failed first read shows only the error and Try again, never the empty state with Add", () => {
   const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
   // ClientsPage (server paging, #786): a failed read with nothing loaded is "failed"; the Notice above shows it
   assert.match(pages, /<ZellaLoader \/><\/div> : list\.status === "failed" \? null : !rows\.length && list\.page > 0 \? \(/);
-});
-
-test("Messages: the phone wrap under 600px applies to the Messages list only, not every .ba-threads list", () => {
-  const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
-  assert.match(css, /@media \(max-width: 600px\) \{ \.ba-message-threads li \{ flex-wrap: wrap; \} \.ba-message-threads \.ba-thread-meta \{ flex-basis: 100%; padding-left: 42px; \} \}/);
-  assert.doesNotMatch(css, /@media \(max-width: 600px\) \{ \.ba-threads li/);
-  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(pages, /<ul className="ba-threads ba-message-threads">/);
 });

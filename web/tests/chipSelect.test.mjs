@@ -23,8 +23,8 @@ test("the chip uses tokens only, shows focus, and is a full touch target on phon
   for (const t of ["danger", "warning", "success", "info"]) assert.match(css, new RegExp(`\\.zv-chip-select\\.tone-${t} \\.zv-chip-lead \\{ color: var\\(--zella-${t}\\); \\}`));
 });
 
-test("the Inbox uses chips for assigned to, priority and status", () => {
-  const src = read("BusinessInbox.jsx");
+test("a conversation in Messages uses chips for assigned to, priority and status", () => {
+  const src = read("messages/ConversationPane.jsx");
   assert.match(src, /<ChipSelect label="Assigned to"/);
   assert.match(src, /<ChipSelect label="Priority"/);
   assert.match(src, /<ChipSelect label="Status"/);

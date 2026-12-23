@@ -1,0 +1,174 @@
+// The CRM's Messages page (D-353): its rules. The page itself is checked in a browser.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, openRow, pageTab, readDraft, receptionistOf, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
+
+const keys = (role, over = {}) => tabsFor({ role, receptionist: "Lez", hasSocial: false, ...over }).map((t) => t.key);
+
+test("the tabs follow the role table: suggested for anyone who writes, sending failed for a manager up", () => {
+  for (const role of ["owner", "admin", "manager"]) assert.deepEqual(keys(role), ["all", "sms", "email", "suggested", "failed"]);
+  assert.deepEqual(keys("staff"), ["all", "sms", "email", "suggested"]);
+  assert.deepEqual(keys("viewer"), ["all", "sms", "email"]);
+  assert.deepEqual(keys("viewer", { hasSocial: true }), ["all", "sms", "email", "social"]);
+});
+
+test("a tab's count is shown only when there is one, and the receptionist keeps its own name", () => {
+  const tabs = tabsFor({ role: "owner", receptionist: "Sophie", hasSocial: true, unread: { sms: 0, email: 3, social: 120 }, suggested: undefined });
+  assert.deepEqual(tabs.map((t) => [t.label, t.count ?? null]), [["All", null], ["Texts", null], ["Emails", "3"], ["Social", "99+"], ["Suggested by Sophie", null], ["Sending failed", null]]);
+});
+
+test("the receptionist's name is the business's own, Lez only until it has one", () => {
+  assert.equal(receptionistOf({ receptionist: { name: "Sophie" } }), "Sophie");
+  for (const w of [{}, { receptionist: null }, { receptionist: { name: " " } }]) assert.equal(receptionistOf(w), "Lez");
+});
+
+test("every old address opens its tab", () => {
+  assert.deepEqual(["inbox", "messages", "drafts", "failed"].map((p) => pageTab(p)), ["all", "all", "suggested", "failed"]);
+  assert.equal(pageTab("inbox", "email"), "email");
+  assert.deepEqual(["all", "sms", "email", "social", "suggested", "failed"].map(tabPage), ["inbox", "inbox", "inbox", "inbox", "drafts", "failed"]);
+});
+
+test("a list never shows a phone number", () => {
+  assert.equal(listName("Ana Example"), "Ana Example");
+  for (const n of ["+15555550101", "(555) 555-0101", null]) assert.equal(listName(n), "No name yet");
+  assert.equal(listName(null, { failed: true }), "Name unavailable");
+  assert.equal(listName(null, { linked: false, failed: true }), "Unknown contact");
+});
+
+test("unread and waiting for a person", () => {
+  assert.equal(isUnread({ last_inbound_at: "2026-12-20T10:00:00Z", last_read_at: null }), true);
+  assert.equal(isUnread({ last_inbound_at: "2026-12-20T10:00:00Z", last_read_at: "2026-12-20T10:00:00Z" }), false);
+  assert.equal(isUnread({ last_inbound_at: null }), false);
+  assert.equal(needsPerson({ ai_handled: false, handover_at: "x", status: "open" }), true);
+  for (const c of [{ ai_handled: true, handover_at: "x", status: "open" }, { ai_handled: false, handover_at: null, status: "open" }, { ai_handled: false, handover_at: "x", status: "closed" }]) assert.equal(needsPerson(c), false);
+});
+
+test("what became of a message is read from the text or email it became, never guessed", () => {
+  const at = "2026-12-23T10:00:00.123456+00:00";
+  const mine = { sender_type: "agent", created_at: at, metadata: { delivery: "queued" } };
+  const row = (status, over = {}) => ({ id: "s1", direction: "outbound", created_at: at, status, ...over });
+  const say = (status, over = {}, more = {}) => deliveryOf(mine, { log: [row(status, over)], ...more })?.text;
+  assert.equal(say("sent"), "Sent");
+  assert.equal(say("delivered"), "Delivered");
+  assert.equal(say("queued", {}, { live: true }), "Waiting to be sent");
+  assert.equal(say("queued", {}, { live: false }), "Not sent: not live yet");
+  assert.equal(say("dry_run"), "Not sent: not live yet");
+  assert.match(say("failed", { metadata: { error: "Telnyx returned 400 (code 40300)." } }), /^Not sent\. This person opted out of texts/);
+  assert.doesNotMatch(say("failed", { metadata: { error: "raw: 555-0101 rejected" } }), /555/);
+  assert.equal(deliveryOf(mine, { log: [row("failed", { created_at: "2026-12-23T10:00:01+00:00" })] }).text, "Waiting to be sent", "another message's failure is not this one's");
+  assert.equal(deliveryOf({ ...mine, sender_type: "ai", metadata: { sms_id: "s1" } }, { log: [row("sent", { created_at: "x" })] }).text, "Sent");
+  assert.equal(deliveryOf({ ...mine, sender_type: "customer" }, { log: [row("received")] }), null);
+  assert.equal(deliveryOf({ sender_type: "agent", created_at: at, metadata: {} }), null);
+  assert.equal(deliveryOf(mine, { log: null }), null, "records that couldn't be read say nothing");
+  assert.equal(deliveryOf(mine, { log: [], since: "2026-12-23T11:00:00Z" }), null, "older than the records read");
+});
+
+test("no answer is never called a failure; a refusal is", () => {
+  assert.equal(sendOutcome({ error: null, status: 200 }), "sent");
+  assert.equal(sendOutcome({ error: { message: "TypeError: Failed to fetch", code: "" }, status: 0 }), "unsure");
+  for (const status of [408, 500, 502, 504]) assert.equal(sendOutcome({ error: { message: "upstream" }, status }), "unsure");
+  assert.equal(sendOutcome({ error: { message: "OPTED_OUT", code: "P0001" }, status: 400 }), "refused");
+  assert.equal(sendOutcome({ error: { message: "x", code: "XX000" }, status: 500 }), "refused", "the database answered, so it undid it");
+  assert.equal(sendOutcome({ error: { message: "no function", code: "PGRST202" }, status: 404 }), "refused");
+  assert.match(sendWords({ message: "OPTED_OUT" }, () => "other"), /asked not to be contacted/);
+  assert.equal(sendWords({ message: "SOMETHING" }, () => "other"), "other");
+});
+
+test("a half typed message is kept until it is sent or emptied", () => {
+  saveDraft("me|biz|c1", { body: "Hi Ana, Fri" });
+  saveDraft("me|biz|c2", { body: "Another" });
+  assert.equal(readDraft("me|biz|c1").body, "Hi Ana, Fri");
+  assert.deepEqual(readDraft("you|biz|c1"), {}, "nobody else's");
+  saveDraft("me|biz|c1", { body: " " });
+  assert.deepEqual(readDraft("me|biz|c1"), {});
+  clearDraft("me|biz|c2");
+  assert.deepEqual(readDraft("me|biz|c2"), {});
+});
+
+test("consent in words: an opt out in either place wins", () => {
+  const p = { do_not_contact: false, do_not_sms: false, do_not_email: false };
+  assert.equal(consentWords("sms", p, "opted_in"), "Agreed to texts");
+  assert.equal(consentWords("sms", p, null), "", "nothing recorded, nothing claimed");
+  assert.equal(consentWords("sms", p, "opted_out"), "Opted out of texts");
+  assert.equal(consentWords("email", { ...p, do_not_email: true }, "opted_in"), "Opted out of emails");
+  assert.equal(consentWords("instagram", p, "opted_in"), "");
+});
+
+test("times are the business's own, today's without the day", () => {
+  const now = new Date("2026-12-23T15:00:00Z"), tz = "America/New_York", plain = (s) => s.replace(/\s?[EP][SD]?T$/, "");
+  assert.equal(plain(listTime("2026-12-23T13:12:00Z", tz, now)), "8:12 AM");
+  assert.equal(listTime("2026-12-23T04:30:00Z", tz, now), "Yesterday", "11:30 PM the day before in New York");
+  assert.equal(listTime("2026-12-20T15:00:00Z", tz, now), "Sun, Dec 20");
+  assert.equal(listTime(null, tz, now), "");
+  assert.equal(plain(messageTime("2026-12-21T14:00:00Z", tz, now)), "Mon, Dec 21, 9:00 AM");
+});
+
+test("the open conversation keeps its newest copy, whichever read brought it", () => {
+  const v = (updated_at, more = {}) => ({ id: "1", updated_at, ...more });
+  const noon = v("2026-12-23T12:00:00Z"), later = v("2026-12-23T13:00:00Z"), earlier = v("2026-12-23T11:00:00Z");
+  assert.equal(openRow(null, noon, undefined), noon);
+  assert.equal(openRow(noon, noon, earlier), noon, "an older list row never replaces it");
+  assert.equal(openRow(noon, noon, later), later);
+  assert.equal(openRow(later, noon, undefined), later, "nor does an older read of its own");
+  const same = v("2026-12-23T12:00:00Z");
+  assert.equal(openRow(noon, same, undefined), same, "equal versions: the newest read");
+  assert.equal(openRow(null, null, later), null, "never the list's copy alone");
+});
+
+test("messages from several reads: each once, oldest first, none dropped", () => {
+  const m = (id, s) => ({ id, created_at: `2026-12-23T10:00:0${s}Z` });
+  assert.deepEqual(mergeMessages([m("b", 2), m("c", 3)], [m("d", 4), m("c", 3), m("a", 1)]).map((x) => x.id), ["a", "b", "c", "d"]);
+});
+
+test("the team's notes sit among the messages; one older than what is loaded waits, unless there is nothing earlier", () => {
+  const at = (id, h) => ({ id, created_at: `2026-12-23T1${h}:00:00Z` });
+  const ids = (more) => threadItems([at("a", 2), at("b", 4)], [at("old", 1), at("n", 3)], more).map((x) => `${x.id}${x.note ? "*" : ""}`);
+  assert.deepEqual(ids(true), ["a", "n*", "b"]);
+  assert.deepEqual(ids(false), ["old*", "a", "n*", "b"]);
+  assert.deepEqual(threadItems([], [at("n", 3)], false).length, 1);
+});
+
+const key = (n) => draftKey("me", "biz", n);
+const script = (...answers) => { const ids = []; return { ids, send: async (id) => { ids.push(id); const a = answers[ids.length - 1]; if (a instanceof Error) throw a; return a; } }; };
+const quick = { waits: [0, 0], newId: (() => { let n = 0; return () => `r${++n}`; })(), words: (e) => `because ${e.message}` };
+const LOST = { error: { message: "Failed to fetch", code: "" }, status: 0 };
+
+test("a send with no answer is asked again with the same id, and counts once", async () => {
+  saveDraft(key("s1"), { body: "Hello" });
+  const s = script(LOST, new Error("offline"), { data: { result: "already" }, error: null, status: 200 });
+  assert.deepEqual(await sendDraft(key("s1"), s.send, quick), { result: "sent", data: { result: "already" } });
+  assert.equal(new Set(s.ids).size, 1);
+  assert.equal(s.ids.length, 3);
+  assert.deepEqual(readDraft(key("s1")), {});
+});
+
+test("still no answer: the text is kept and locked, never called failed, and Check again uses the same id", async () => {
+  saveDraft(key("s2"), { body: "Hello" });
+  const s = script(LOST, LOST, LOST);
+  assert.deepEqual(await sendDraft(key("s2"), s.send, quick), { result: "unsure" });
+  assert.equal(readDraft(key("s2")).state, "unsure");
+  assert.equal(readDraft(key("s2")).body, "Hello");
+  const denied = script({ error: { message: "NOT_ALLOWED", code: "P0001" }, status: 400 });
+  assert.deepEqual(await sendDraft(key("s2"), denied.send, quick), { result: "unsure" }, "a lost role says nothing about the first try");
+  const again = script({ data: { result: "already" }, error: null, status: 200 });
+  assert.equal((await sendDraft(key("s2"), again.send, quick)).result, "sent");
+  assert.deepEqual([...new Set([...s.ids, ...denied.ids, ...again.ids])].length, 1);
+});
+
+test("a refusal keeps the text, says why, and the next try is a new send", async () => {
+  saveDraft(key("s3"), { body: "Hello" });
+  const s = script({ error: { message: "OPTED_OUT", code: "P0001" }, status: 400 });
+  assert.equal((await sendDraft(key("s3"), s.send, quick)).result, "refused");
+  assert.deepEqual([readDraft(key("s3")).body, readDraft(key("s3")).error, readDraft(key("s3")).request, readDraft(key("s3")).state], ["Hello", "because OPTED_OUT", null, ""]);
+  const t = script({ data: {}, error: null, status: 200 });
+  await sendDraft(key("s3"), t.send, quick);
+  assert.notEqual(t.ids[0], s.ids[0]);
+});
+
+test("a second press while it is being sent does nothing", async () => {
+  saveDraft(key("s4"), { body: "Hello" });
+  let done; const first = sendDraft(key("s4"), () => new Promise((r) => { done = r; }), quick);
+  assert.equal(await sendDraft(key("s4"), () => assert.fail("sent twice"), quick), null);
+  done({ data: {}, error: null, status: 200 });
+  assert.equal((await first).result, "sent");
+});

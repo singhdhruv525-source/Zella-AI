@@ -328,12 +328,11 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 | Page | What it does | Status |
 |---|---|---|
 | **Needs attention** | Calls and messages someone must act on, with a live count. | Built |
-| **Inbox** | Every conversation in one place, read state, notes, handover between staff, replies. | Built |
-| **Messages** | Texts and emails sent, skipped or failed, and why. | Built |
+| **Messages** (Inbox and Texts and emails until 23 Dec 2026, D-353; `/app/inbox` and `/app/messages` both open it) | Every text, email and social message in one list beside the conversation: All, Texts, Emails and Social with their unread counts, search by name, company, subject or phone, days, unread and needs a person. A conversation shows who said what, in the business's time, what became of each message, the receptionist's note when it handed over, the team's notes, and whether the person agreed or opted out; take over, hand back, assign, priority, status, mark done, mark unread, reply. **New message** writes to a customer first. A half typed message is kept while the CRM is open; one with no answer is checked, never sent twice and never called failed. While texts or emails aren't live it says so and nothing is delivered. A viewer only reads. Social messages can be read, not answered, here. Calls are on Calls only. | Built, not deployed (needs `sql/zella_crm_messages.sql`, built, not applied); an earlier version is live |
 | **Calls** | Every call with outcome and summary. Transcripts only for managers and above, staff only if the owner allows, never in sensitive industries. | Built |
 | **Callbacks** | Calls the business owes, with attempts, owner and status. | Built |
-| **Suggested messages** | Drafts waiting for staff approval (used instead of automatic messages in regulated industries). | Built |
-| **Sending failed** | Messages that could not go, each with its reason in plain words, with retry. A provider's own code is never shown there (`web/src/copy/sendReasons.js`); it stays in the database and the Zella Voice team's alert. | Built |
+| **Suggested messages** (a tab of Messages, also shown in the person's conversation) | Drafts waiting for staff approval (used instead of automatic messages in regulated industries). | Built |
+| **Sending failed** (a tab of Messages) | Messages that could not go, each with its reason in plain words, with retry. One that may have been sent is "Not sure", and sending it again asks first. A provider's own code is never shown there (`web/src/copy/sendReasons.js`); it stays in the database and the Zella Voice team's alert. | Built |
 | **Spam protection** | Detected spam calls, texts and form posts; block and allow lists; review queue. | Built |
 
 ### 8.4 AI and automation

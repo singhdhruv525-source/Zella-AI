@@ -5350,7 +5350,7 @@ The frame every industry shares, and Home. The other pages keep their older look
 **Menu (REQ-CRM-IND-01, REQ-CRM-IND-02).** `buildNavigation` (`navigation/navConfig.js`) returns the six groups. Each item
 lists its pages; each page keeps the gate it had (module, capability, role), proved for every role, plan and kind of work
 by `web/tests/crmNav.test.mjs`. An item opens the first of its pages the person has; if that isn't its own page it takes
-that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`). Addresses
+that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`), until its item is rebuilt with real tabs (Messages). Addresses
 are unchanged (`/app` is Home). Tables and Dispatch sit with the industry's own work. Hiding is presentation only; the
 database decides (`NN-6`).
 
@@ -5395,6 +5395,24 @@ whole day; several days with the same number of days before. Nothing to compare 
 
 Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
+
+**Messages (REQ-CRM-06, REQ-CRM-14, REQ-CRM-15; built 23 Dec 2026, not deployed).** One page (`web/src/messages/`) with its own tabs
+(`ownTabs` in `navConfig.js`, so no `PageFamily` row): `/app/inbox` and `/app/messages` open the list, `/app/drafts` Suggested
+(staff and up), `/app/failed` Sending failed (manager and up). Settings shows the same list (Delivery history) and the same failures.
+
+| Shown or done | Through |
+|---|---|
+| The list, its counts, search, days and paging | `zella_messages_page` (security invoker: the member's own row security); no calls, D-353 |
+| Previews, people, connected channels, live or not | `zella_inbox_previews`, `customers`, `integrations`, `zella_messaging_status`; each fails on its own |
+| One conversation | `conversations`, `conversation_messages` (the newest 100, then earlier ones), `conversation_notes`, `contact_consents` |
+| What became of a message | its row in `sms_message_log` or `email_message_log`, written in the same transaction (same `created_at`), or `metadata.sms_id` |
+| Send, reply or write first | `zella_message_send(business, request id, ...)`, which goes through `zella_inbox_reply` |
+| Suggested; failed | `zella_list_drafts`, `zella_decide_draft`; `zella_failed_work`, `zella_retry_failed`, `zella_social_mark_sent` |
+
+*Sending once (`ARC-4`, `NN-11`).* The browser makes a request id when Send is pressed. No answer: it asks again with the same id, and
+the server answers `already` if the first one went. Still no answer: the text stays, locked, with Check again. Only a refusal by the
+database is called a refusal. *Opt outs (`NN-8`):* the server refuses on the person's switches or their latest consent record; the page
+also hides the reply box, and hides it when it couldn't check. *Viewer:* `zella_inbox_conv` now refuses a viewer every write (§27).
 
 ### 18.5 Platform admin pages
 
@@ -6932,7 +6950,7 @@ The database enforces every cell; the UI only reflects it.
 | Records and jobs assigned to them: work on, update, close (D-91) | ✓ | ✓ | ✓ | A (D-91, D-231) | — |
 | Tasks and records nobody is assigned to: finish or edit; leads nobody is assigned to: close (D-361). Callbacks stay A | ✓ | ✓ | ✓ | ✓ | — |
 | Lead-call sequences: start, pause, stop; cancel a waiting follow-up (`zella_cancel_followup_task`: staff for a customer assigned to them) | ✓ | ✓ | ✓ | A (pause/stop) | — |
-| Inbox: reply, take over from the AI, hand back | ✓ | ✓ | ✓ | ✓ | — |
+| Inbox (Messages): reply, write first, note, assign, take over from the AI, hand back | ✓ | ✓ | ✓ | ✓ | R (`sql/zella_crm_messages.sql`, built, not applied: until then the database lets a viewer write) |
 | Suggested messages: approve and send | ✓ | ✓ | ✓ | ✓ | — |
 | Sending failed: retry | ✓ | ✓ | ✓ | — | — |
 | Industry records: create, update | ✓ | ✓ | ✓ | ✓ | R |

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "../src/crm/attention.js";
 import { PAGE_START, pageCursor, pageReduce, pageRows, pageStatus } from "../src/crm/pagingState.js";
 import { linkIdsOf, linkTitle } from "../src/crm/links.js";
-import { connected, inboxItem, replyBlock, supportProblems, threadFrom } from "../src/crm/inbox.js";
+import { connected, replyBlock, supportProblems, threadFrom } from "../src/crm/inbox.js";
 
 const A = "a0000000-0000-0000-0000-000000000001", B = "b0000000-0000-0000-0000-000000000002";
 const start = (id = A) => attentionReduce(ATTENTION_START, { type: "reset", businessId: id });
@@ -119,12 +119,6 @@ test("B3-06: the partial-data warning names what failed and carries no message c
   const t = supportProblems({ previews: { error: "secret message body" }, people: { error: "x" }, integrations: {} });
   assert.match(t, /message previews and names and contact preferences/);
   assert.doesNotMatch(t, /secret/);
-});
-
-test("B3-02: inbox rows map to items with stable keys", () => {
-  assert.deepEqual(inboxItem({ kind: "call", id: "1", at: "t", row: { id: "1", customer_id: "c" } }).key, "c1");
-  const v = inboxItem({ kind: "convo", id: "2", at: "t", row: { id: "2" } });
-  assert.equal(v.key, "v2"); assert.equal(v.kind, "convo"); assert.equal(v.customer_id, null);
 });
 
 test("B3-06: a thread read only in part says so, including the older provider records", () => {

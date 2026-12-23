@@ -100,7 +100,8 @@ test("the menu's counts ask for this business only, with the Callbacks page's an
   messagesWaiting(q, "biz");
   assert.deepEqual(calls, [["eq", "business_id", "biz"], ["eq", "ai_handled", false], ["not", "handover_at", "is", null], ["neq", "status", "closed"]]);
   assert.match(read("BusinessCallbacks.jsx"), /return now - due > HOUR \? "overdue" : "now";/, "the page's own rule is still one hour");
-  assert.match(read("BusinessInbox.jsx"), /!item\.convo\.ai_handled && Boolean\(item\.convo\.handover_at\) && item\.convo\.status !== "closed"/);
+  // the Messages page's own rule is the same (web/tests/messages.test.mjs)
+  assert.match(read("messages/messageModel.js"), /needsPerson = \(c\) => !c\.ai_handled && Boolean\(c\.handover_at\) && c\.status !== "closed"/);
 });
 
 test("answered without help is only said when there were calls", () => {
