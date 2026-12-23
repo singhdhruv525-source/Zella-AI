@@ -132,6 +132,14 @@ function publishProblems({ order: list, sql, steps, workflows, live }) {
         for (const f of w.calls) if (at.has(f) && at.get(f) > i) problems.push(`${name}: publishes ${w.name} before ${list[at.get(f)]}, which has ${f}`);
       }
     }
+    // CodeAnt on PR 968: one step said a workflow waits for an earlier file than the other steps did
+    for (const sentence of steps(name).replace(/\s+/g, " ").split(/(?<=[.:]) /)) {
+      const m = /^(.*?)\bwaits? for .*?`sql\/(\w+)\.sql`/.exec(sentence);
+      if (!m || !list.includes(m[2])) continue;
+      for (const w of workflows.filter((x) => m[1].includes(x.name))) {
+        for (const f of w.calls) if (at.has(f) && at.get(f) > list.indexOf(m[2])) problems.push(`${name}: says ${w.name} waits for ${m[2]}, but ${list[at.get(f)]} has ${f}`);
+      }
+    }
   });
   for (const w of workflows) if (!published.has(w.name)) for (const f of w.calls) if (made.has(f)) problems.push(`no step publishes ${w.name}, which calls the new ${f}`);
   return problems;
@@ -142,6 +150,8 @@ test("a step that publishes a workflow too early, or never, is found", () => {
     workflows: [{ name: "Text Sender", calls: ["zella_a", "zella_b"] }] });
   assert.deepEqual(go({ one: "3. Publish the Text\n   Sender workflow." }), ["one: publishes Text Sender before two, which has zella_b"]);
   assert.deepEqual(go({ two: "Publish the Text Sender workflow." }), []);
+  assert.deepEqual(go({ one: "The Text\n   Sender waits for the step of `sql/one.sql`, which it calls.", two: "Publish the Text Sender workflow." }), ["one: says Text Sender waits for one, but two has zella_b"]);
+  assert.deepEqual(go({ one: "The Text Sender waits for the step of `sql/two.sql`.", two: "Publish the Text Sender workflow." }), []);
   assert.deepEqual(go({ one: "Apply the file. The Text Sender waits." }), ["no step publishes Text Sender, which calls the new zella_a"]);
 });
 test("no deploy step publishes a workflow before every function it calls is there", () => {
