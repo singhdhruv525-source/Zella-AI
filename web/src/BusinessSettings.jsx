@@ -1115,7 +1115,7 @@ function registry(w) {
       page("center", "Help center", () => <HelpCenter />, "docs guides"),
       page("tickets", "Support requests", (c) => <SupportTickets w={w} userId={c.userId} />, "ticket"),
       page("status", "System status", () => <SystemStatus w={w} />, "status"),
-      page("feedback", "Feedback", () => <SupportTickets w={w} kind="feedback" />, "feature issue"),
+      page("feedback", "Feedback", (c) => <SupportTickets w={w} userId={c.userId} kind="feedback" />, "feature issue"),
     ] },
     { key: "me", label: "Personal profile", icon: "person", items: [
       page("profile", "My profile", (c) => <MyProfilePanel email={c.email} />, "name picture"),

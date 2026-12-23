@@ -15,7 +15,7 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
   for (const [width, tag] of [[1440, "desktop"], [390, "phone"]]) {
     const ctx = await k.context(browser, width); const p = await k.page(ctx);
     // what happens to the next send, and whether the look up can be read; the rest goes to the real backend
-    let send = "ok", list = "ok", lookups = 0, held = null, sends = 0;
+    let send = "ok", list = "ok", lookups = 0, held = null, sends = 0, release = null;
     p.on("dialog", (d) => d.accept());   // leaving a half typed form asks first
     // to another settings page inside the app and back (no page load)
     const visit = async (to) => { await p.evaluate((x) => { history.pushState({}, "", x); dispatchEvent(new PopStateEvent("popstate")); }, to); await p.waitForTimeout(400); };
@@ -25,6 +25,7 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
       if (route.request().method() !== "POST" || send === "ok") return route.fallback();
       if (send === "refused") { send = "ok"; return route.fulfill({ status: 400, headers: cors, contentType: "application/json", body: JSON.stringify({ code: "23514", message: 'new row for relation "support_tickets" violates check constraint "x"' }) }); }
       if (send === "stored") await fetch(k.BACKEND + "/rest/v1/rpc/zella_business_request", { method: "POST", headers: route.request().headers(), body: route.request().postData() });
+      if (send === "slow") { send = "ok"; await new Promise((r) => { release = r; }); return route.fallback(); }
       if (send === "late") held = { method: "POST", headers: route.request().headers(), body: route.request().postData() };
       send = "ok"; return route.abort();
     });
@@ -74,6 +75,28 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     await fill(`Refused ${id}`); send = "refused"; const before = lookups; await main.click();
     await p.waitForSelector("text=Your request wasn't sent. What you typed is still here. Try again.");
     k.check(`${tag}: a definite failure offers Try again at once`, (await main.innerText()) === "Try again" && lookups === before);
+
+    // Feedback keeps its own (CodeAnt on #959): locked there after leaving, while Support requests stays open for another
+    await p.goto(k.APP + "/app/settings/help/feedback"); await subj.waitFor();
+    await fill(`Feedback ${id}`); send = "stored"; list = "down"; await main.click(); await p.waitForSelector("text=/so we can't tell if your request was sent/");
+    await visit("/app/settings/help/tickets"); await subj.waitFor();
+    k.check(`${tag}: feedback that isn't known doesn't lock Support requests`, (await subj.inputValue()) === "" && !(await subj.isDisabled()));
+    await visit("/app/settings/help/feedback"); await subj.waitFor();
+    k.check(`${tag}: and is locked on Feedback after coming back`, (await subj.inputValue()) === `Feedback ${id}` && await subj.isDisabled() && (await main.innerText()) === "Check again");
+    list = "ok"; await main.click(); await p.waitForSelector("text=The connection dropped, but your request arrived.");
+    k.check(`${tag}: feedback is stored once`, count(`Feedback ${id}`) === 1);
+
+    // the send is still on its way when the person comes back and checks: it is never said not to have arrived, and once
+    // its answer is in, the same Check again settles it. Nothing is sent twice
+    await p.goto(k.APP + "/app/settings/help/tickets"); await subj.waitFor();
+    await fill(`Slow ${id}`); send = "slow"; await main.click(); await p.waitForTimeout(300); const slow = sends;
+    await visit("/app/settings/help/status"); await visit("/app/settings/help/tickets"); await subj.waitFor();
+    await main.click(); await p.waitForTimeout(3500);
+    k.check(`${tag}: a check while the send is on its way stays Check again, locked`, (await main.innerText()) === "Check again" && await subj.isDisabled() && (await bar.innerText()).includes("may already have been sent"), await bar.innerText());
+    list = "down"; await main.click(); await p.waitForTimeout(300); release(); await p.waitForSelector("text=The connection dropped, but your request arrived.");
+    k.check(`${tag}: the send's own answer settles a later check that can't read the list`, sends === slow && count(`Slow ${id}`) === 1 && !(await subj.isDisabled()));
+    list = "ok"; await visit("/app/settings/help/status"); await visit("/app/settings/help/tickets"); await subj.waitFor();
+    k.check(`${tag}: and nothing is locked afterwards`, (await subj.inputValue()) === "" && !(await subj.isDisabled()));
 
     // the cancellation dialog
     const cancels = () => Number(k.sql(`select count(*) from public.support_tickets where business_id = '${BIZ}' and metadata ->> 'kind' = 'cancellation' and description = 'Moving away ${id}'`));

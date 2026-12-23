@@ -52,22 +52,38 @@ export async function sendRequest(io, args, before = null) {
 const held = new Map();
 export const heldRequest = (name) => held.get(name) ?? null;
 
+// Two visits to one form can both wait for an answer about the same request: how many still do, and the requests known to
+// have arrived. An answer that comes late never lets go of what another is still finding out, nor locks what is settled
+const asking = new Map();
+const arrivals = new Set();
+const mayBeSent = (kept) => `Your last request may already have been sent. ${kept} Check again before you send it.`;
+
 // Sends one form's request, or, while the last one isn't known (unsure, or held by an earlier visit), only looks for that
 // one: it never sends beside it. typed: what the person wrote, as the form shows it. Answers and throws as the two above do.
 export async function requestOnce(io, name, { args, typed, last = null, unsure = false }) {
   const open = unsure ? last : held.get(name)?.last ?? null;
-  let mine = open;
-  const isMine = () => mine && held.get(name)?.last.ref === mine.ref;
   const kept = io.kept ?? KEPT;
+  let ref = null;
+  const start = (sent) => { ref = sent.ref; asking.set(ref, (asking.get(ref) ?? 0) + 1); };
+  const hold = (sent, message) => held.set(name, { typed, ...held.get(name), last: sent, message });
+  const letGo = () => { if (held.get(name)?.last.ref === ref) held.delete(name); };
+  if (open) start(open);
   try {
     const answer = open ? await checkRequest(io, open) : await sendRequest({ ...io, sending: (sent) => {
-      mine = sent;
-      held.set(name, { last: sent, typed, message: `Your last request may already have been sent. ${kept} Check again before you send it.` });
+      start(sent);
+      held.set(name, { last: sent, typed, message: mayBeSent(kept) });
     } }, args, last);
-    if (isMine()) held.delete(name);
+    arrivals.add(ref);
+    letGo();
     return answer;
   } catch (err) {
-    if (isMine()) { if (err.unsure) held.set(name, { ...held.get(name), message: err.message }); else held.delete(name); }
-    throw err;
+    if (arrivals.has(ref)) return { arrived: true };   // another answer settled it meanwhile
+    if (err.unsure) { hold(err.last, err.message); throw err; }
+    if ((asking.get(ref) ?? 0) <= 1) { letGo(); throw err; }
+    // the other one isn't back yet: it stays held, and one that only looked can't say it didn't arrive
+    throw open ? problem({ unsure: true, message: mayBeSent(kept) }, open) : err;
+  } finally {
+    const others = (asking.get(ref) ?? 1) - 1;
+    if (others > 0) asking.set(ref, others); else asking.delete(ref);
   }
 }

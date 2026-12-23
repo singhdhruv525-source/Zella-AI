@@ -227,6 +227,58 @@ test("left while it is being sent: kept from the start, let go once it is answer
   assert.equal(heldRequest("u:b:issue"), null);
 });
 
+// CodeAnt on #959: two visits to one form can both be waiting for an answer about the same request
+const later = () => { let done; const promise = new Promise((d) => { done = d; }); return { promise, done }; };
+test("a look up that ends after the send was let go still keeps the form locked when nothing is known", async () => {
+  const { heldRequest, requestOnce } = request, name = "u:b:late1", typed = { subject: "S" };
+  const send = later(), look = later();
+  const s = server({ find: [{ data: [] }] }); s.call = () => send.promise;
+  const going = outcome(requestOnce(s, name, { args: ARGS, typed }));
+  const { last } = heldRequest(name);
+  const back = server({}); back.find = () => look.promise;
+  const checking = outcome(requestOnce(back, name, { args: ARGS, typed, last, unsure: true }));
+  // the send's own answer was lost and its look up found nothing yet, while the second visit is still looking
+  send.done(GONE); assert.equal((await going).unsure, false);
+  assert.equal(heldRequest(name)?.last.ref, last.ref, "kept while someone is still looking for it");
+  look.done(GONE); assert.equal((await checking).unsure, true);
+  assert.deepEqual([heldRequest(name).last.ref, heldRequest(name).typed], [last.ref, typed]);
+  await outcome(requestOnce(server({ find: [{ data: [] }] }), name, { args: ARGS, typed }));
+  assert.equal(heldRequest(name), null);
+});
+
+test("a request known to have arrived is never locked again by a later look up that couldn't read the list", async () => {
+  const { heldRequest, requestOnce } = request, name = "u:b:late2";
+  const send = later(), look = later();
+  const s = server({}); s.call = () => send.promise;
+  const going = requestOnce(s, name, { args: ARGS, typed: {} });
+  const { last } = heldRequest(name);
+  const back = server({}); back.find = () => look.promise;
+  const checking = requestOnce(back, name, { args: ARGS, typed: {}, last, unsure: true });
+  send.done({ data: "id-1", error: null }); assert.deepEqual(await going, { arrived: false });
+  look.done(GONE); assert.deepEqual(await checking, { arrived: true }, "the send's own answer settles it");
+  assert.equal(heldRequest(name), null);
+});
+
+test("a look up that finds nothing while the send is still on its way never says it didn't arrive", async () => {
+  const { heldRequest, requestOnce } = request, name = "u:b:late3";
+  const send = later(); const s = server({ find: [{ data: [] }] }); s.call = () => send.promise;
+  const going = requestOnce(s, name, { args: ARGS, typed: {} });
+  const { last } = heldRequest(name);
+  const r = await outcome(requestOnce(server({ find: [{ data: [] }] }), name, { args: ARGS, typed: {}, last, unsure: true }));
+  assert.equal(r.unsure, true);
+  assert.match(r.message, /may already have been sent\. What you typed is still here\. Check again/);
+  assert.equal(heldRequest(name).last.ref, last.ref);
+  send.done({ data: "id-1", error: null }); await going;
+  assert.equal(heldRequest(name), null);
+});
+
+test("every form that can send is told whose it is: a request is kept for one person, business and form", () => {
+  const uses = [...settings.matchAll(/\(([^()]*)\) => <(SupportTickets|Cancellation) ([^>]*)\/>/g)];
+  assert.equal(uses.length, 3);
+  for (const [, arg, form, props] of uses) assert.match(props, /userId=\{c\.userId\}/, `${form} (${arg}) ${props}`);
+  assert.equal(settings.match(/const name = `\$\{userId\}:\$\{w\.id\}:/g).length, 2);
+});
+
 test("BusinessSettings.jsx imports every React hook it uses", () => {
   const imported = settings.match(/^import \{([^}]+)\} from "react";/m)[1].split(",").map((x) => x.trim());
   const used = new Set([...settings.matchAll(/(?<![\w.])(useState|useEffect|useRef|useMemo|useCallback|useId)\(/g)].map((m) => m[1]));
