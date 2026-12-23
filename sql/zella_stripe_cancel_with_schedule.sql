@@ -19,7 +19,8 @@
 --   4. A cancelling never ends the plan before the end of a period that is paid for (zella_stripe_cancel_hold): a renewal paid
 --      ahead, or paid for a period Stripe's own doesn't match, holds it with one alert (cancel_after_paid_renewal). It goes
 --      when Stripe's period is the paid one; when it never will be, a person decides. One Stripe has already is taken back,
---      and a renewal paid after cancelling moves the end to the end of what is paid.
+--      and a renewal paid after cancelling moves the end to the end of what is paid; the "Continue my plan" link already sent
+--      still works for that cancellation (zella_continue_plan_link).
 --   5. A plan change is refused while the plan is cancelling (PLAN_CANCELLING).
 -- No table changes. Needs sql/zella_stripe_schedule_phases.sql (before this). Read committed only, under the
 -- zella_schema_change and zella_billing_chain locks. Safe to run twice. Rollback:
@@ -44,9 +45,10 @@ declare s text; d text; a_txt text; a_md5 text; v_have boolean; m constant text 
     "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["e85fc90ac99b0466468f90908edf0015", "ad2e878111212bb6b6cb344d98aea900"],
     "public.zella_plan_change_begin(uuid,text,text,text,uuid)": ["8af93a8b3195e5c4e5a018bd1e39d294", "f6274cecd9d0670b8fc3365f27dcbfe3"],
     "public.zella_renewal_change_undo(uuid,text,text,uuid)": ["2912d7f2a80eca1a58ccf0bc0d8c6501", "154be01ffa69e3ee5263f051e8ce1670"],
-    "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": ["6fc892e4238e92710977b16e5684b42e", "65c0ca169e8b924729bcbb21eeab9c47"],
+    "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": ["6fc892e4238e92710977b16e5684b42e", "0fba9bd8a94f0f0703e707a2b9d441f3"],
     "public.zella_stripe_after_cancel(billing_outbox)": ["7c65d1baa034eced5c2803761f21139c", "5b99799750d4b3c27396c2670a57dbb3"],
-    "public.zella_stripe_cancel_check(billing_events,jsonb)": ["fbfb923606af688cbaf3ff1582901a51", "4bf22a3f909ae2514a9969057d8fd1f4"]
+    "public.zella_stripe_cancel_check(billing_events,jsonb)": ["fbfb923606af688cbaf3ff1582901a51", "4bf22a3f909ae2514a9969057d8fd1f4"],
+    "public.zella_continue_plan_link(uuid,timestamp with time zone,boolean,text)": ["d9bd68a917c02741e2084ef21ccb5b6f", "ebd819cadfc9a1ddb8e1b832702c3539"]
   }';
   owned constant jsonb := '{
     "public.zella_schedule_release_state(text[])": "557b86d60f05ca64d603303cf5cea194",
@@ -367,7 +369,12 @@ select pg_temp.zella_patch('public.zella_billing_outbox_result(uuid,boolean,text
 -- paid after cancelling (a checkout still open): the plan ends with the period paid for, here and at Stripe
 select pg_temp.zella_patch('public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)', '6fc892e4238e92710977b16e5684b42e',
   $a$  update public.billing_events set business_id = r.business_id where id = e.id;
-$a$, $b$  update public.businesses set cancel_at = r.period_end, updated_at = now() where id = r.business_id and cancel_at < r.period_end and cancelled_at is null;
+$a$, $b$  -- (the old end and the cancellation it belongs to are recorded, for the link in the email already sent)
+  with m as (update public.businesses b set cancel_at = r.period_end, updated_at = now() from (select x.id, x.cancel_at from public.businesses x where x.id = r.business_id for update) o
+              where b.id = o.id and b.cancel_at < r.period_end and b.cancelled_at is null returning o.cancel_at as was, b.cancel_requested_at as asked)
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  select r.business_id, null, 'billing.cancel_end_moved', 'business', r.business_id, jsonb_build_object('cancel_at', m.was),
+         jsonb_build_object('cancel_at', r.period_end, 'cancel_requested_at', m.asked, 'checkout_id', r.id) from m;
   perform public.zella_stripe_cancel_resume(r.business_id);
   update public.billing_events set business_id = r.business_id where id = e.id;
 $b$);
@@ -398,6 +405,14 @@ select pg_temp.zella_patch('public.zella_plan_change_begin(uuid,text,text,text,u
 $a$, $b$then raise exception 'NO_ACTIVE_SUBSCRIPTION'; end if;
   if coalesce(s.desired_cancel_at_period_end, false) or coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false) then raise exception 'PLAN_CANCELLING'; end if;
 $b$);
+-- the "Continue my plan" link is signed for the end date it was sent with. When a payment moved that end, the same link still
+-- works for the same cancellation (the recorded one, asked for at the same moment), and for no other
+select pg_temp.zella_patch('public.zella_continue_plan_link(uuid,timestamptz,boolean,text)', 'd9bd68a917c02741e2084ef21ccb5b6f',
+  $a$  if b.cancel_at <> p_cancel_at then return$a$,
+  $b$  if b.cancel_at <> p_cancel_at and not exists (
+       select 1 from audit_logs l join businesses x on x.id = l.business_id
+        where l.business_id = b.id and l.action = 'billing.cancel_end_moved' and (l.old_data ->> 'cancel_at')::timestamptz = p_cancel_at
+          and (l.new_data ->> 'cancel_requested_at')::timestamptz = x.cancel_requested_at) then return$b$);
 drop function pg_temp.zella_patch(text, text, text[]);
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -422,9 +437,10 @@ declare s text;
     "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "ad2e878111212bb6b6cb344d98aea900",
     "public.zella_plan_change_begin(uuid,text,text,text,uuid)": "f6274cecd9d0670b8fc3365f27dcbfe3",
     "public.zella_renewal_change_undo(uuid,text,text,uuid)": "154be01ffa69e3ee5263f051e8ce1670",
-    "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": "65c0ca169e8b924729bcbb21eeab9c47",
+    "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": "0fba9bd8a94f0f0703e707a2b9d441f3",
     "public.zella_stripe_after_cancel(billing_outbox)": "5b99799750d4b3c27396c2670a57dbb3",
     "public.zella_stripe_cancel_check(billing_events,jsonb)": "4bf22a3f909ae2514a9969057d8fd1f4",
+    "public.zella_continue_plan_link(uuid,timestamp with time zone,boolean,text)": "ebd819cadfc9a1ddb8e1b832702c3539",
     "public.zella_schedule_release_state(text[])": "557b86d60f05ca64d603303cf5cea194",
     "public.zella_schedule_released_already(billing_outbox)": "baf1e1fa0ab03b5074eaec9f0326855d",
     "public.zella_stripe_schedule_clear(uuid,uuid,boolean)": "628dbae74df35b9e4191b649c605b24e",

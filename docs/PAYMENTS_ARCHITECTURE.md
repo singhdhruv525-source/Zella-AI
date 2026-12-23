@@ -655,7 +655,8 @@ subscription too. So:
   the paid period. Where Stripe's own period won't end with the paid one (paid after Stripe's renewal day, or a switch to
   another interval or to a new period from today failed), a person decides; nothing is sent by itself. A cancelling Stripe
   already has is taken back (`cancel_at_period_end: false`), and paying a renewal after cancelling moves `cancel_at` to the
-  end of the period paid for; the plan still ends then. The alert closes when the owner keeps the plan, when the cancelling
+  end of the period paid for; the plan still ends then, and the "Continue my plan" link already sent still works for that
+  cancellation (`billing.cancel_end_moved` records the old end). The alert closes when the owner keeps the plan, when the cancelling
   is sent, or when Stripe shows one a person set. A plan change is refused while the plan is cancelling
   (`PLAN_CANCELLING`): Stripe takes the cancelling off once such a schedule's phases are set.
 - **Nothing else changes the items meanwhile:** a plan change (`CHANGE_OPEN`) or a new extra (`PLAN_CHANGE_OPEN`) is refused

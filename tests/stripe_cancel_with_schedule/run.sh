@@ -177,6 +177,22 @@ read -r pa ja <<< "$(wait_pay "Cancel Unclear Then Paid" PA)"; cancel "$pa"; unk
 rolled evt_pa1 PA true; eq "$(sends "$pa")" "cancel=false" "Stripe's event shows it was done: taken back"
 refused "$pa" cancel > /dev/null; rolled evt_pa2 PA true; rolled evt_pa3 PA true
 eq "$(sends "$pa")|$(count "$pa" cancel "body ->> 'cancel_at_period_end' = 'false'")" "-|1" "Stripe refuses that: a person has its alert, it is never sent again and again"
+# the "Continue my plan" link in the email sent when it was cancelled: signed for that cancellation's date
+link() { q "select public.zella_continue_plan_link('$1', '$2', $3, null) ->> 'status'"; }
+asked() { q "update public.businesses set cancel_at = (select current_period_end from public.subscriptions where business_id = '$1'), cancel_requested_at = clock_timestamp(), cancellation_reason = 'test' where id = '$1'" > /dev/null; q "select cancel_at from public.businesses where id = '$1'"; }
+read -r pl jl <<< "$(wait_pay "Link After Paying" PL)"; d1=$(asked "$pl"); keep "$pl"; q "update public.businesses set cancel_requested_at = null where id = '$pl'" > /dev/null
+q "update public.subscriptions set current_period_end = current_period_end - interval '1 hour' where business_id = '$pl'" > /dev/null   # the second cancelling has a date of its own
+d2=$(asked "$pl"); paynow "$pl" PL "$jl"; now2=$(q "select cancel_at from public.businesses where id = '$pl'")
+eq "$(q "select '$now2'::timestamptz > '$d2'::timestamptz")|$(link "$pl" "$d2" false)" "t|scheduled" "paid after cancelling: the link already sent still opens the same cancellation"
+eq "$(q "select (public.zella_continue_plan_link('$pl', '$d2', false, null) ->> 'cancelAt')::timestamptz = '$now2'::timestamptz")" t "and shows the new end"
+eq "$(link "$pl" "$d1" true)|$(link "$pl" "$(q "select '$d2'::timestamptz + interval '1 minute'")" true)|$(endsat "$jl")" "outdated|outdated|t" "a link of an earlier cancellation, or of a date that never was, still changes nothing"
+eq "$(link "$pl" "$d2" true)|$(q "select cancel_at is null from public.businesses where id = '$pl'")|$(q "select count(*) from public.audit_logs where business_id = '$pl' and action = 'business.continued_by_owner'")" "continued|t|1" "it keeps the plan, recorded once"
+eq "$(link "$pl" "$d2" true)" already_continued "used: a second time does nothing"
+d3=$(asked "$pl"); eq "$(link "$pl" "$d2" false)|$(link "$pl" "$d2" true)|$(link "$pl" "$d3" false)" "outdated|outdated|scheduled" "cancelled again later: the old link doesn't work for it, its own does"
+q "update public.businesses set cancel_requested_at = null where id = '$pl'" > /dev/null; eq "$(link "$pl" "$d2" true)" outdated "nor when nothing says which cancellation it is"
+read -r pm jm <<< "$(wait_pay "Link Expired" PM)"; d4=$(asked "$pm"); paynow "$pm" PM "$jm"
+q "update public.businesses set cancel_at = now() - interval '1 minute' where id = '$pm'" > /dev/null
+eq "$(link "$pm" "$d4" true)|$(q "select cancel_at is not null from public.businesses where id = '$pm'")" "ended|t" "after the end has passed the link changes nothing"
 # paid after Stripe's own renewal day: Stripe's period ends before the paid one, and no date here is safe
 read -r p6 j6 <<< "$(wait_pay "Paid Late" P6)"; paynow "$p6" P6 "$j6"; q "update public.renewal_checkouts set period_start = paid_at where id = '$j6'" > /dev/null; cancel "$p6"; rolled evt_p6a P6
 eq "$(sends "$p6")|$(open_paid "$p6" | cut -d: -f1)" "-|1" "paid late: Stripe's period ends before the paid one, so a person decides"

@@ -1,4 +1,4 @@
--- Zella Voice: undo sql/zella_stripe_cancel_with_schedule.sql exactly. Its ten replaced functions come back from
+-- Zella Voice: undo sql/zella_stripe_cancel_with_schedule.sql exactly. Its eleven replaced functions come back from
 -- zella_function_archive (the versions it was applied over: production's, and sql/zella_stripe_schedule_phases.sql's), its
 -- nine new ones are dropped. No tables or columns. Refuses, changing nothing:
 --   ROLLBACK_DRIFT            a function is neither that file's version nor the one before it
@@ -26,9 +26,10 @@ declare s text; v_live text; a record; m constant text := 'zella_stripe_cancel_w
     "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["e85fc90ac99b0466468f90908edf0015", "ad2e878111212bb6b6cb344d98aea900"],
     "public.zella_plan_change_begin(uuid,text,text,text,uuid)": ["8af93a8b3195e5c4e5a018bd1e39d294", "f6274cecd9d0670b8fc3365f27dcbfe3"],
     "public.zella_renewal_change_undo(uuid,text,text,uuid)": ["2912d7f2a80eca1a58ccf0bc0d8c6501", "154be01ffa69e3ee5263f051e8ce1670"],
-    "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": ["6fc892e4238e92710977b16e5684b42e", "65c0ca169e8b924729bcbb21eeab9c47"],
+    "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": ["6fc892e4238e92710977b16e5684b42e", "0fba9bd8a94f0f0703e707a2b9d441f3"],
     "public.zella_stripe_after_cancel(billing_outbox)": ["7c65d1baa034eced5c2803761f21139c", "5b99799750d4b3c27396c2670a57dbb3"],
-    "public.zella_stripe_cancel_check(billing_events,jsonb)": ["fbfb923606af688cbaf3ff1582901a51", "4bf22a3f909ae2514a9969057d8fd1f4"]
+    "public.zella_stripe_cancel_check(billing_events,jsonb)": ["fbfb923606af688cbaf3ff1582901a51", "4bf22a3f909ae2514a9969057d8fd1f4"],
+    "public.zella_continue_plan_link(uuid,timestamp with time zone,boolean,text)": ["d9bd68a917c02741e2084ef21ccb5b6f", "ebd819cadfc9a1ddb8e1b832702c3539"]
   }';
   owned constant jsonb := '{
     "public.zella_schedule_release_state(text[])": "557b86d60f05ca64d603303cf5cea194",

@@ -75,6 +75,7 @@
     "billing.auto_reload_updated": "Updated auto reload",
     "billing.autopay_changed": "Switched Auto pay on or off",
     "billing.autopay_consent": "Recorded an answer about Auto pay",
+    "billing.cancel_end_moved": "Cancellation moved to the end of the paid period",
     "billing.card_reminder_queued": "Queued a card reminder email to the business owner",
     "billing.checkout_addons_granted": "Added the add ons paid with the first payment",
     "billing.checkout_released": "Released a checkout that never reached Stripe",
