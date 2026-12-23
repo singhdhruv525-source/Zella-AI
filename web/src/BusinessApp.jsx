@@ -135,7 +135,7 @@ function Blocked({ workspace, onSignOut, signOutError }) {
 // the web CRM (Core) gets the app words instead; another business this person belongs to can still be opened. Decided
 // by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app.
 // `round` changes when the businesses were read again: the plan is asked for again then, behind the open workspace. An
-// answer that couldn't be read keeps it open (onFail says so, and it is tried again); app only closes it at once.
+// answer that couldn't be read keeps it open (onFail says so, and it is tried again); app only, or a refusal, closes it at once.
 function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, round, onFail, children }) {
   const [answer, setAnswer] = useState({ id: null, access: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -171,7 +171,8 @@ function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, 
             <p className="ba-auth-description">{APP_ONLY_WORDS.upgrade}</p>
           </>
         ) : (
-          <p className="ba-auth-description">We couldn't check which plan this business is on. Check your connection and try again.</p>
+          <p className="ba-auth-description">{access === "refused" ? "This sign in can't open the business right now. Try again, or sign out and sign in again. If it still doesn't open, ask the business owner."
+            : "We couldn't check which plan this business is on. Check your connection and try again."}</p>
         )}
         {!appOnly && <button type="button" className="ba-btn primary block" onClick={() => { setAnswer({ id: null, access: "loading" }); setAttempt((n) => n + 1); }}>Try again</button>}
         {others.map((w) => <button key={w.id} type="button" className="ba-btn block" onClick={() => onSwitch(w.id)}>Open {w.name}</button>)}

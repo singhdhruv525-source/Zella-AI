@@ -11,6 +11,10 @@
   needed, no longer in the business, suspended, refused by the server, or a plan without the web CRM (now asked again
   each time the businesses are read). The server's own checks are unchanged.
 - The admin dashboard doesn't have the fault.
+- **A clear no against an unknown (CodeAnt on #960, 23 Dec 2026):** `refused()` in `lib/recheck.js` tells an answer that
+  says no (not allowed, signed out, a code needed) from one that couldn't be had (network, timeout, the server down). Only
+  the second keeps a screen: the plan check, the sign in check and signup's status all follow it now. Signup's closed page
+  and "We couldn't load this step" also say when the last check failed, with Try again.
 - **Signup, another person (CodeAnt on #960, 23 Dec 2026):** when someone else signed in on the same tab, the first person's
   answers stayed in the form, even after the second one's own status arrived. Everything on `/signup` that belongs to a
   person now lives in one part made new for each person (`PersonSignup`), so a late answer or save can't reach the next one.

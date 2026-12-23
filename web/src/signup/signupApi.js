@@ -5,9 +5,9 @@ import { supabase } from "../supabase";
 import { reportRequest } from "./helpChat";
 
 const rpc = async (fn, args = {}) => {
-  const { data, error } = await supabase.rpc(fn, args);
+  const { data, error, status } = await supabase.rpc(fn, args);
   reportRequest(fn, !error);   // the same request failing 3 times in a row calls the team in Zella Voice Help (D-341)
-  if (error) throw new Error(error.message || "request failed");
+  if (error) throw Object.assign(new Error(error.message || "request failed"), { status });   // tells a refusal from a failure
   return data;
 };
 
@@ -19,6 +19,7 @@ async function check(body) {
     try { detail = await error.context?.json?.(); } catch { detail = null; }
     const e = new Error(detail?.error === "rate_limited" ? "RATE_LIMITED" : detail?.error || "request failed");
     e.code = detail?.error ?? null;
+    e.status = error.context?.status ?? 0;
     throw e;
   }
   return data;

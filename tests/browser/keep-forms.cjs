@@ -122,6 +122,12 @@ const text = (p) => p.locator("body").innerText();
     check("CRM: Try again clears the message once it answers", !NOTICE.test(await text(o.p)) && await menu(o.p), await text(o.p));
     await o.ctx.close();
   }
+  {   // the plan can't be read: kept, as for the businesses; only a refusal closes it (the locks below)
+    const now = base(), o = await crm(now);
+    now.zella_web_crm = { fail: 503 }; await comeBack(o.p, { due: true });
+    check("CRM: a plan check that couldn't be made keeps the typed text", (await o.typed()) === "Half typed" && o.p.reads.includes("zella_web_crm"), await text(o.p));
+    await o.ctx.close();
+  }
   {   // the sign in level itself can't be read
     const now = base({ refresh: () => session({ aal: "aal9" }) }), o = await crm(now);
     await comeBack(o.p, { due: true });
@@ -140,6 +146,7 @@ const text = (p) => p.locator("body").innerText();
     ["removed from this business only", base(), { due: true }, (now) => { now.zella_my_workspaces = [list[1]]; }, async (o) => !/Glow Salon/.test(await text(o.p)) && /Glow Downtown/.test(await text(o.p))],
     ["the business is suspended", base(), { due: true }, (now) => { now.zella_my_workspaces = [ws(B1, "Glow Salon", { suspended_at: new Date().toISOString() })]; }, async (o) => (await o.locked()) && /This workspace is paused/.test(await text(o.p))],
     ["the server refuses the read", base(), { due: true }, (now) => { now.zella_my_workspaces = { fail: 403, code: "42501", message: "MFA_REQUIRED" }; }, async (o) => o.locked()],
+    ["the plan check refuses this person", base(), { due: true }, (now) => { now.zella_web_crm = { fail: 400, code: "P0001", message: "NOT_ALLOWED" }; }, async (o) => (await o.locked()) && /This sign in can't open the business/.test(await text(o.p)) && (await o.p.getByRole("button", { name: "Try again" }).count()) === 1],
     ["the plan no longer has the web CRM", base(), { due: true }, (now) => { now.zella_web_crm = { web_crm: false }; }, async (o) => (await o.locked()) && /Zella Voice app/.test(await text(o.p))],
   ];
   for (const [name, now, how, change, ok] of locks) {
@@ -183,6 +190,24 @@ const text = (p) => p.locator("body").innerText();
     now.zella_signup_status = { fail: 503 }; now.user = session({ id: B }).user;
     await comeBack(p, { as: session({ id: B }) });
     check("signup, lock: another person never sees the first one's answers when their own read fails", !(await p.getByText("Sam's Salon").count()) && (await f.count()) === 0, await text(p));
+    await ctx.close();
+  }
+
+  {   // signups were closed when last read: a read that fails since then says so there too, and Try again opens the step
+    const status = { available: true, next: "business", application: { status: "draft", business: null, locations: "one" } };
+    const now = { refresh: () => session(), zella_signup_status: { available: false, next: null, application: null }, zella_signup_draft_marks: [], "signup-check": { ok: true, available: true, industries: [], voices: [], plans: [], consents: {} } };
+    const { ctx, p, errors } = await open(browser, "/signup/business", now);
+    await p.getByText("Signups open soon").waitFor(); const note = p.locator("[data-signup-check]");
+    check("signup, closed: nothing is said while the read works", (await note.count()) === 0);
+    now.zella_signup_status = { fail: 503 }; await comeBack(p, { due: true });
+    check("signup, closed: a failed read says it couldn't be checked, with Try again", /couldn't check your signup just now\./.test(await note.innerText().catch(() => "")) && !/you typed/.test(await text(p)) && (await note.getByRole("button", { name: "Try again" }).count()) === 1, await text(p));
+    now.zella_signup_status = status; await note.getByRole("button", { name: "Try again" }).click({ timeout: 3000 }).catch(() => {});
+    const f = p.getByLabel(/business name/i).first(); await f.waitFor({ timeout: 4000 }).catch(() => {});
+    check("signup, closed: Try again opens the step once signups are open", (await f.count()) === 1 && (await note.count()) === 0, await text(p));
+    now.zella_signup_status = { fail: 403, code: "42501", message: "MFA_REQUIRED" }; await comeBack(p, { due: true });
+    check("signup, lock: a refused read closes the step", (await f.count()) === 0 && /This sign in can't open your signup right now/.test(await text(p)) && !errors.length, `${errors} ${await text(p)}`);
+    now.zella_signup_status = { fail: 503 }; await p.getByRole("button", { name: "Try again" }).click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(1200);
+    check("signup, lock: and one that can't be made after it doesn't bring the step back", (await f.count()) === 0 && /We couldn't load your signup/.test(await text(p)), await text(p));
     await ctx.close();
   }
 

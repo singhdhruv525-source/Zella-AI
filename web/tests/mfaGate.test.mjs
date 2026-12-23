@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { latestOnly } from "../src/crm/workspaceScreen.js";
 import { gateIsOpen, gateNext, gateState } from "../src/mfaGate.js";
-import { retryDelay } from "../src/lib/recheck.js";
+import { refused, retryDelay } from "../src/lib/recheck.js";
 
 test("the two step gate's answer belongs to one person", () => {
   assert.equal(gateState({ uid: "a", state: "ok" }, "a", true), "ok");
@@ -29,6 +29,7 @@ function harness() {
     gateIsOpen,
     gateNext,
     gateState,
+    refused,
     retryDelay,
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimeout: (n) => { if (n) timers[n - 1].fn = null; },

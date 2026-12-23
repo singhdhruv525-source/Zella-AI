@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { latestOnly } from "./crm/workspaceScreen.js";
 import { supabase } from "./supabase";
 import { gateNext, gateState } from "./mfaGate.js";
-import { retryDelay } from "./lib/recheck.js";
+import { refused, retryDelay } from "./lib/recheck.js";
 import { pendingFactorAction } from "./mfaPending.js";
 import { authErrorIs } from "./authCodes.js";
 
@@ -39,6 +39,7 @@ export function useMfaGate(session) {
       try {
         const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (!error && data && data.currentLevel === null && data.nextLevel === null) { next("gone"); return; }   // no session any more
+        if (refused(error, error?.status)) { next("gone"); return; }   // a clear no, not a check that couldn't be made
         if (error || !data || !["aal1", "aal2"].includes(data.currentLevel) || !["aal1", "aal2"].includes(data.nextLevel)) { next("fail"); return; }
         next(data.nextLevel === "aal2" && data.currentLevel !== "aal2" ? "code" : "pass");
       } catch {

@@ -4,6 +4,8 @@
 // on load, and setup sends a Core owner to the app. Decided by the server, refused by the web client, not yet enforced
 // on the server; full enforcement comes with the app (option 2). Tested in web/tests/webCrm.test.mjs.
 
+import { refused } from "./recheck.js";
+
 export const WEB_CRM_NOT_IN_PLAN = "WEB_CRM_NOT_IN_PLAN";
 
 // The words for an app only plan, shown when the web CRM refuses and at the end of setup.
@@ -22,14 +24,15 @@ function notBuilt(error) {
   return /could not find the function|schema cache/i.test(String(error.message ?? ""));
 }
 
-// What the web CRM does with the server's answer ({ data, error } as supabase.rpc gives it):
+// What the web CRM does with the server's answer ({ data, error, status } as supabase.rpc gives it):
 //   "open"       the plan includes the web CRM (or no plan is saved, or the person is a Zella Voice admin)
 //   "app_only"   the server said no (WEB_CRM_NOT_IN_PLAN): show the app words, never the CRM
 //   "not_built"  the server function isn't applied yet: nothing has been decided, so the web CRM opens as before
-//   "error"      anything else (a refusal, a network failure, an answer it can't read): show it and offer to try again
+//   "refused"    the server said no to this person (not allowed, signed out, a code needed): nothing opened before stays
+//   "error"      it isn't known (a network failure, the server down, an answer it can't read): show it and offer to try again
 export function webCrmAccess(result) {
-  const { data, error } = result ?? {};
-  if (error) return notBuilt(error) ? "not_built" : "error";
+  const { data, error, status } = result ?? {};
+  if (error) return notBuilt(error) ? "not_built" : refused(error, status) ? "refused" : "error";
   if (data && data.web_crm === true) return "open";
   if (data && data.web_crm === false) return "app_only";
   return "error";

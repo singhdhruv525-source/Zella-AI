@@ -16,3 +16,10 @@ export function couldNotLoad(error, status) {
   if (status === 0) return true;
   return status === 408 || status === 429 || (typeof status === "number" && status >= 500);
 }
+
+// True when the server answered with a clear no (not allowed, signed out, a code needed, no longer there): nothing read
+// before may stay on screen then. False when the read couldn't be made, or nothing says why it failed.
+export function refused(error, status) {
+  if (!error || couldNotLoad(error, status)) return false;
+  return typeof status === "number" || Boolean(error.code);
+}
