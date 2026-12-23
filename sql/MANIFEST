@@ -443,3 +443,6 @@ zella_ledgers_append_only                # 23 Dec 2026, migration log 2026122311
 zella_followup_cancel_roles              # 23 Dec 2026, migration log 20261223113607 (owner approved, #972)
 zella_send_unknown                       # 23 Dec 2026, migration log 20261223142800 (owner approved, #951)
 zella_oauth_token_rotation               # 23 Dec 2026, migration log 20261223144033 (owner approved, #951)
+zella_support_access_admin_end           # 23 Dec 2026, migration log 20261223160129 (owner approved, #274)
+zella_opt_out_at_send                    # 23 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #968)
+zella_template_scope                     # 23 Dec 2026, migration log 20261223160409 (owner approved, #968)

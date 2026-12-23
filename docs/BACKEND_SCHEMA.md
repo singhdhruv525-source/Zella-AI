@@ -20,7 +20,7 @@ It reads the catalog only, never rows.
 | Row security policies | 568 |
 | Columns | 4733 |
 | Views | 3 |
-| Functions | 2266 (2025 security definer, 17 callable by `anon`) |
+| Functions | 2274 (2032 security definer, 17 callable by `anon`) |
 
 Rules every table follows:
 
@@ -1535,7 +1535,7 @@ A person the business serves (caller, client, patient, guest). Leads are custome
 - Unique: `(business_id, id)`.
 - `business_id` → `public.businesses` (on delete cascade).
 - Row security: on; policies: business members can create customers (insert), business members can update customers (update), business members can view customers (select), zella_mfa_required (all), zella_viewer_no_delete (delete), zella_viewer_no_insert (insert), zella_viewer_no_update (update).
-- Triggers: `aa_zella_direct_lead_guard`, `zella_auto_assign_lead_trg`, `zella_customer_change`, `zella_customer_timezone_check`, `zella_customer_timezone_replan`, `zella_dnc_trg`, `zella_payment_stop_guard`, `zella_welcome_new_customer`, `zz_tenant_links`.
+- Triggers: `aa_zella_direct_lead_guard`, `aaa_zella_opt_out_lock`, `zella_auto_assign_lead_trg`, `zella_customer_change`, `zella_customer_timezone_check`, `zella_customer_timezone_replan`, `zella_dnc_trg`, `zella_payment_stop_guard`, `zella_welcome_new_customer`, `zz_tenant_links`, `zzz_zella_opt_out_flags`.
 
 ### `customer_pending_changes`
 
@@ -1688,7 +1688,7 @@ Append-only consent history per phone or email, channel and purpose.
 - `customer_id` → `public.customers` (on delete set null).
 - `business_id, customer_id` → `public.customers` (on delete no action).
 - Row security: on; policies: members read consents (select), zella_mfa_required (all).
-- Triggers: `zz_tenant_links`.
+- Triggers: `aaa_zella_opt_out_lock`, `zz_tenant_links`, `zzz_zella_opt_out_cancel`.
 
 ### `duplicate_reviews`
 
@@ -11149,10 +11149,11 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_confirmation_code_line(p_appointment_id uuid)` | text | yes | server only |
 | `zella_confirmation_code_trg()` | trigger | yes | server only |
 
-### `zella_contact_*` (5)
+### `zella_contact_*` (6)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
+| `zella_contact_address_lock(p_business_id uuid, p_phone text, p_email text, p_customer_id uuid, p_alone boolean)` | void | yes | server only |
 | `zella_contact_class(p_channel text, p_kind text)` | text |  | server only |
 | `zella_contact_key(p_business uuid, p_detail text)` | text | yes | server only |
 | `zella_contact_next(p_class text, p_business uuid, p_customer uuid, p_at timestamp with time zone, p_location uuid, p_start time without time zone, p_end time without time zone)` | timestamp with time zone | yes | server only |
@@ -11854,6 +11855,15 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_open_ranges(p_business uuid, p_from date, p_to date)`<br>The instants a business is open for the hours that start on the given local days (hours past midnight and closures included). | tstzmultirange | yes | server only |
 | `zella_open_workload(p_business_id uuid, p_user_id uuid)` | integer | yes | server only |
 
+### `zella_opt_*` (4)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_opt_out_cancel(p_business_id uuid, p_customer_id uuid, p_channels text[], p_purpose text)` | integer | yes | server only |
+| `zella_opt_out_cancel_trg()` | trigger | yes | server only |
+| `zella_opt_out_flags_trg()` | trigger | yes | server only |
+| `zella_opt_out_lock_trg()` | trigger | yes | server only |
+
 ### `zella_other_*` (13)
 
 | Function | Returns | SD | Who may call |
@@ -12454,6 +12464,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_schedule_phases(p_business_id uuid, ph jsonb, p_from text, p_to text, p_from_interval text, p_to_interval text, p_anchor boolean)` | jsonb | yes | server only |
 | `zella_schedule_reminders(p_appointment_id uuid, p_config jsonb, p_reason text)` | integer | yes | server only |
 | `zella_schedule_tax_rates(p jsonb)` | jsonb |  | server only |
+
+### `zella_send_*` (3)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_send_gap_reports()` | integer | yes | server only |
+| `zella_send_purpose(p_business_id uuid, p_meta jsonb)` | text | yes | server only |
+| `zella_send_refused(p_business_id uuid, p_customer_id uuid, p_channel text, p_purpose text, p_meta jsonb, p_number text)` | text | yes | server only |
 
 ### `zella_set_*` (28)
 
@@ -13138,6 +13156,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_invite_email_gate(p_invitation uuid, p_actor uuid)` | jsonb | yes | server only |
 | `zella_invite_staff(p_business_id uuid, p_email text, p_name text, p_role text)` | uuid | yes | signed in |
 | `zella_issue_quote(p_customer_id uuid, p_title text, p_expires_in_days integer)` | uuid | yes | signed in |
+| `zella_item_purpose(p_kind text)` | text |  | server only |
 | `zella_join_waitlist(p_business_id uuid, p_customer_id uuid, p_title text, p_duration_minutes integer, p_earliest timestamp with time zone, p_latest timestamp with time zone, p_staff_id uuid, p_notes text)` | uuid | yes | signed in |
 | `zella_languages_status()` | jsonb | yes | server only |
 | `zella_latest_audit_at(p_business_ids uuid[], p_action text)` | TABLE(business_id uuid, latest timestamp with time zone) | yes | server only |
@@ -13234,7 +13253,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_seating_pref(p_business_id uuid, p_pref text)` | jsonb | yes | server only |
 | `zella_security_log(p_business_id uuid, p_limit integer, p_before timestamp with time zone)` | jsonb | yes | signed in |
 | `zella_seed_capability_defaults()` | integer | yes | server only |
-| `zella_send_gap_reports()` | integer | yes | server only |
 | `zella_sender_setting_guard()` | trigger |  | server only |
 | `zella_sensitive_industry(p_business_id uuid)` | boolean | yes | signed in |
 | `zella_service_problem(p_service jsonb)` | text |  | server only |
