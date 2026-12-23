@@ -4,3 +4,4 @@ sql: sql/zella_merge_keeps_opt_out.sql
 after: zella_consent_tie_opt_out
 after: zella_consent_tie_callbacks
 after: zella_quarantined_events
+after: zella_sms_stop_words
