@@ -7,3 +7,4 @@ sql: sql/zella_erase_customer_call_metadata.sql
 after: zella_erase_customer_everything
 after: zella_quarantined_events
 after: zella_staff_own_work
+after: zella_merge_keeps_opt_out
