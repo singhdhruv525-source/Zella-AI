@@ -125,7 +125,9 @@ only and exchanges it with the Custom Auth credential "Zella Voice Google profil
 Cloud client the owner creates; select it on "Get fetch token" and "Get post token"). "Get Google reviews" and "Post
 reply on Google" carry no credential. A refused sign-in (`invalid_grant` at the token exchange, or a 401 from the
 Business Profile API itself, also when the review is read again just before posting, where the reply's claim is given back) is
-reported with the sign-in the token is from, and the owner is asked to connect again. Remove the old Google OAuth2 credential from the live workflow when the source
+reported with the sign-in the token is from, and the owner is asked to connect again. A sign-in Google renews is kept before
+the run goes on (`sql/zella_google_profile_token_kept.sql`), and a refusal of one replaced meanwhile asks nobody to connect
+again. Remove the old Google OAuth2 credential from the live workflow when the source
 change is written back (`AUT-7`), and Zella Voice's Google account as manager from businesses' profiles once none need
 it. The Anthropic key stays on "Ask AI". Reviews are checked every hour: the owner decided new reviews are picked up when
 they arrive, through Google's Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice); that is
@@ -134,7 +136,7 @@ the business from the verified link's unique `(provider, location_id)`, never fr
 hourly check stays as the safety net. Each fetch starts from the newest reviews and pages back ("Reviews page" to "More
 reviews") only until it meets reviews already read, at most 4 pages of 50 (the backfill when a profile is first linked: the 200 most recently updated reviews, D-267; a
 regular fetch that stops early carries on at once; a review Google lists late with an older update time can be missed);
-2 locations a run, so the worst fetch branch is 190 s of the run's 300 s (the fetch branch only; a post cut off by the
+2 locations a run, so the worst fetch branch is 190 s of the run's 300 s, or 252 s when renewed sign-ins can't be saved either (the fetch branch only; a post cut off by the
 cap is never posted twice). Just before the final check the review is read again on Google ("Get review on Google"):
 one that already has a reply is not posted; a reply the owner makes in the few seconds before our post can still be
 posted over (Google has no conditional post). With Google's offset-style page tokens, a review deleted in the part already

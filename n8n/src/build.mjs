@@ -190,9 +190,11 @@ const TOKEN_KEEP = {
   mail: { p: 'mail', vars: { PLAN: 'Plan mailbox', ID_NODE: 'After log', ID_FIELD: 'message_id', KIND: 'mail' }, what: 'A business mailbox' },
   sync: { p: 'sync', vars: { PLAN: 'Plan sync', ID_NODE: 'Plan sync', ID_FIELD: 'queue_id', KIND: 'calendar_queue' }, what: 'A business calendar' },
   pull: { p: 'pull', vars: { PLAN: 'Plan pull', ID_NODE: 'Plan pull', ID_FIELD: 'connection_id', KIND: 'calendar' }, what: 'A business calendar' },
+  fetch: { p: 'fetch', file: 'review-token-new.js', vars: { PLAN: 'Plan fetch token', KIND: 'google_profile' }, what: 'A business Google profile' },
+  post: { p: 'post', file: 'review-token-new.js', vars: { PLAN: 'Plan post token', KIND: 'google_profile' }, what: 'A business Google profile' },
 };
-const tokenKeepNodes = ({ p, vars, what }, [x, y]) => [
-  code('New ' + p + ' token', [x, y], 'token-new.js', vars),
+const tokenKeepNodes = ({ p, vars, what, file = 'token-new.js' }, [x, y]) => [
+  code('New ' + p + ' token', [x, y], file, vars),
   ifBool('Keep ' + p + ' token', [x + 200, y], '={{ !!$json.save }}'),
   { ...rpcNode('Save ' + p + ' token', [x + 400, y], '', '={{ JSON.stringify($json.save.body) }}', { full: true, urlExpr: `={{ '${SUPABASE}/rest/v1/rpc/' + $json.save.rpc }}` }),
     retryOnFail: true, maxTries: 3, waitBetweenTries: 2000, onError: 'continueRegularOutput' },
@@ -1260,7 +1262,7 @@ const profileToken = (name, pos, planToken) => node(name, 'n8n-nodes-base.httpRe
     { name: 'refresh_token', value: `={{ $('${planToken}').item.json.token_form.refresh_token }}` },
   ] },
   options: { timeout: 15000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Voice Google profile client' } }, onError: 'continueRegularOutput' });
+}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Voice Google profile client' } }, onError: 'continueErrorOutput' });
 // the key, the token and the checks between them, for one branch (fetch or post)
 const profileSignIn = (label, plan, y) => [
   { ...rpcNode(`Get ${label} key`, [840, y], 'zella_google_profile_credentials', '={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}', { full: true }),
@@ -1271,8 +1273,13 @@ const profileSignIn = (label, plan, y) => [
   code(`Read ${label} token`, [1320, y], 'review-token-read.js', { PLAN: plan }),
   ifBool(`${label[0].toUpperCase() + label.slice(1)} token ok`, [1440, y], '={{ !$json.token_fail }}'),
   ifBool(`${label[0].toUpperCase() + label.slice(1)} sign-in refused`, [1560, y + 120], "={{ $json.token_fail === 'sign_in' }}"),
-  rpcNode(`Report ${label} refused`, [1680, y + 120], 'zella_google_profile_refused', `={{ JSON.stringify({ p_business_id: $json.business_id, p_reason: 'invalid_grant', p_sign_in: $('Plan ${label} token').item.json.sign_in }) }}`, { full: true }),
+  // with the token that was refused: one renewed meanwhile makes the refusal say nothing (sql/zella_google_profile_token_kept.sql)
+  rpcNode(`Report ${label} refused`, [1680, y + 120], 'zella_google_profile_token_refused', `={{ JSON.stringify({ p_business_id: $json.business_id, p_sign_in: $('Plan ${label} token').item.json.sign_in, p_sent: $('Plan ${label} token').item.json.token_form.refresh_token }) }}`, { full: true }),
 ];
+// a renewed sign-in is kept before the fetch or the post goes on, in a branch above it. Short limits, so the worst fetch still
+// fits its run: the old token goes on working and the next run brings another new one, so one lost save costs nothing
+const profileKeep = (label, y) => tokenKeepNodes(TOKEN_KEEP[label], [1200, y]).map((n) => (n.name === `Save ${label} token` ? { ...withLimit(n, 10000), maxTries: 2, waitBetweenTries: 1000 }
+  : n.name === `Raise ${label} token alert` ? { ...withLimit(n, 10000), retryOnFail: false } : n));
 // a 401 from the Business Profile API: the owner's access was withdrawn after the token was minted (CodeAnt on #270)
 const profileUnauthorized = (label, ifName, y) => [
   ifBool(ifName, [1800, y], '={{ $json.statusCode === 401 }}'),
@@ -1281,8 +1288,8 @@ const profileUnauthorized = (label, ifName, y) => [
 ];
 // the fetch branch's calls, each with its own limit (seconds), and the locations a claim takes: the worst FETCH BRANCH
 // (every call at its limit, 4 pages each) is FETCH_LIMIT * (key + token + 4 * page + save) = 2 * (10 + 15 + 60 + 10) =
-// 190 s of the run's 300 s, and it runs first, so what it read is saved (backend review of #270). This covers the fetch
-// branch only. The draft and post branches run after it and can meet the 300 s cap; the post path is safe there: a reply
+// 190 s of the run's 300 s, or 252 s when Google renews both sign-ins and neither the save nor its alert is answered (31 s
+// each); it runs first, so what it read is saved (backend review of #270). This covers the fetch branch only. The draft and post branches run after it and can meet the 300 s cap; the post path is safe there: a reply
 // cut off before the final check is an unsent claim, claimed again after 15 minutes; one past the final check is never
 // claimed again and is failed after 15 minutes for the owner to check on Google, so no reply is ever posted twice (ARC-4)
 const FETCH_LIMIT = 2;
@@ -1293,6 +1300,7 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   code('Plan fetch', [480, 0], 'review-fetch-plan.js'),
   ifBool('Can fetch', [720, 0], '={{ !$json.skip }}'),
   ...profileSignIn('fetch', 'Plan fetch', -100).map((n) => (n.name === 'Get fetch key' ? withLimit(n, 10000) : n)),
+  ...profileKeep('fetch', -340),
   // page by page (CodeAnt on #270): the first page from the plan, with the access token just read; each next one from
   // "Read reviews", up to 4 a fetch (review-fetch-read.js), as Calendar Sync's "Pull page" does
   node('Reviews page', 'n8n-nodes-base.code', 2, [1560, -160], { mode: 'runOnceForEachItem', jsCode: `if ($json.next_url) return { json: { ...$json, url: $json.next_url } };
@@ -1321,6 +1329,7 @@ return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').it
   code('Plan post', [480, 600], 'review-post-plan.js'),
   ifBool('Can post', [720, 600], '={{ !$json.skip }}'),
   ...profileSignIn('post', 'Plan post', 600),
+  ...profileKeep('post', 330),
   // the claim goes back with its attempt returned: nothing was sent to Google (also when the refusal was stale)
   rpcNode('Release reply', [1920, 720], 'zella_review_post_release', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}", { full: true }),
   // Google's token endpoint would not give an access token (not a refused sign-in): nothing was sent, so the attempt is
@@ -1368,7 +1377,8 @@ return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').it
   'Get fetch key': { main: [[link('Plan fetch token')]] },
   'Plan fetch token': { main: [[link('Fetch key ok')]] },
   'Fetch key ok': { main: [[link('Get fetch token')], [link('Read reviews')]] },
-  'Get fetch token': { main: [[link('Read fetch token')]] },
+  'Get fetch token': { main: [[link('New fetch token'), link('Read fetch token')], [link('Read fetch token')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.fetch),
   'Read fetch token': { main: [[link('Fetch token ok')]] },
   'Fetch token ok': { main: [[link('Reviews page')], [link('Fetch sign-in refused')]] },
   'Reviews page': { main: [[link('Get Google reviews')]] },
@@ -1388,7 +1398,8 @@ return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').it
   'Get post key': { main: [[link('Plan post token')]] },
   'Plan post token': { main: [[link('Post key ok')]] },
   'Post key ok': { main: [[link('Get post token')], [link('Record no key')]] },
-  'Get post token': { main: [[link('Read post token')]] },
+  'Get post token': { main: [[link('New post token'), link('Read post token')], [link('Read post token')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.post),
   'Read post token': { main: [[link('Post token ok')]] },
   'Post token ok': { main: [[link('Get review on Google')], [link('Post sign-in refused')]] },
   'Get review on Google': { main: [[link('Check review')]] },
