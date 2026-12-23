@@ -21,7 +21,8 @@
 --   5. zella_followup_reconcile: takes a held call too (made: done; not made: due once more at the next allowed time).
 --   6. meta_outbox.status accepts 'unknown'. zella_meta_send_unknown(id, reason): server only, holds a reply with one alert.
 --      zella_meta_claim_outbox holds a reply left "sending" by a stopped run instead of sending it again.
---      zella_failed_work lists held replies (unknown: true); zella_retry_failed sends one again and
+--      zella_failed_work lists held replies (unknown: true) first, with their own limit of 50, and gives a failed follow-up's
+--      reason (error); zella_retry_failed sends one again and
 --      zella_social_mark_sent(business, id) records that it was sent: the business's owner, admin or manager, who can see its
 --      own inbox at Facebook, Instagram or WhatsApp. Both audited.
 --   7. zella_dispatch_n8n starts Outbound Calls while an attempt is due a look.
@@ -283,10 +284,19 @@ $o$,
     end if;
     select * into c from public.meta_connections where page_id = o.page_id and business_id = o.business_id;
 $n$),
-    ('public.zella_failed_work(uuid)', '405c08a02310544499d9d84f95cf6c9d', '7425523a2dda1a1e6cdee8239276062f',
-     $o$    'social', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'channel', channel, 'error', last_error, 'at', created_at) order by created_at desc)
+    ('public.zella_failed_work(uuid)', '405c08a02310544499d9d84f95cf6c9d', '757f9b58abc740f4609d27b812177f86',
+     $o$    'tasks', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'channel', channel, 'outcome', outcome, 'at', updated_at) order by updated_at desc)
+                         from (select * from public.followup_tasks where business_id = p_business_id and status = 'failed' and updated_at > now() - interval '7 days' limit 50) t), '[]'::jsonb),
+    'reminders', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'channel', channel, 'error', error, 'due_at', due_at) order by due_at desc)
+                         from (select * from public.appointment_reminders where business_id = p_business_id and status = 'failed' and due_at > now() - interval '7 days' limit 50) t), '[]'::jsonb),
+    'social', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'channel', channel, 'error', last_error, 'at', created_at) order by created_at desc)
                          from (select * from public.meta_outbox where business_id = p_business_id and status = 'failed' and created_at > now() - interval '7 days' limit 50) t), '[]'::jsonb));$o$,
-     $n$    /* zella_send_unknown: a reply that may have been sent stays listed until someone says, first and with its own room: newer failures never hide it */
+     $n$    /* zella_send_unknown: each list is the newest 50, and a follow up says why it failed */
+    'tasks', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'channel', channel, 'outcome', outcome, 'error', outcome_notes, 'at', updated_at) order by updated_at desc)
+                         from (select * from public.followup_tasks where business_id = p_business_id and status = 'failed' and updated_at > now() - interval '7 days' order by updated_at desc limit 50) t), '[]'::jsonb),
+    'reminders', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'channel', channel, 'error', error, 'due_at', due_at) order by due_at desc)
+                         from (select * from public.appointment_reminders where business_id = p_business_id and status = 'failed' and due_at > now() - interval '7 days' order by due_at desc limit 50) t), '[]'::jsonb),
+    /* zella_send_unknown: a reply that may have been sent stays listed until someone says, first and with its own room: newer failures never hide it */
     'social', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'channel', channel, 'error', last_error, 'at', created_at, 'unknown', status = 'unknown') order by status = 'unknown' desc, created_at desc)
                          from ((select * from public.meta_outbox where business_id = p_business_id and status = 'unknown' order by created_at limit 50)
                                union all (select * from public.meta_outbox where business_id = p_business_id and status = 'failed' and created_at > now() - interval '7 days' order by created_at desc limit 50)) t), '[]'::jsonb));$n$),
@@ -315,7 +325,7 @@ $n$),
     ('public.zella_call_attempts_to_check(integer)', '4b288de2330413bf6e5cc192341bff04'), ('public.zella_call_attempt_checked(uuid,integer,boolean,boolean,text,text,text)', 'de3f3c4d895c9ff7705274e624b30b5a'),
     ('public.zella_call_checks_due()', '69c13eb5c3a4f92b6ee21d736817a1db'), ('public.zella_meta_send_unknown(uuid,text)', '1c52fefd9e842046416276d749510d57'),
     ('public.zella_social_mark_sent(uuid,uuid)', '3f52f05fff00410fd2ab95cb3d0a26b7'), ('public.zella_followup_reconcile(uuid,boolean,text)', '32d26876e524ecee6be864e24aaf5941'),
-    ('public.zella_meta_claim_outbox(integer)', '0ac41e31fa6e7f32eab3a8251805ff00'), ('public.zella_failed_work(uuid)', '7425523a2dda1a1e6cdee8239276062f'),
+    ('public.zella_meta_claim_outbox(integer)', '0ac41e31fa6e7f32eab3a8251805ff00'), ('public.zella_failed_work(uuid)', '757f9b58abc740f4609d27b812177f86'),
     ('public.zella_retry_failed(uuid,text,uuid)', '8509ee5bd69794024f00b851e7ee2c5a'), ('public.zella_dispatch_n8n()', '0dd15c8cd70e2c0c316402ac5d06cabb')) v(sig, want) loop
     if md5(pg_get_functiondef(e.sig::regprocedure)) <> e.want then
       raise exception 'PATCH_FAILED: % is not this file''s version (md5 %)', e.sig, md5(pg_get_functiondef(e.sig::regprocedure));

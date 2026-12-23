@@ -117,6 +117,11 @@ is "one alert, one notice" "$(q "select count(*) from public.platform_alerts whe
 O2=${O%1}2; reply "$O2" '20 minutes' > /dev/null
 is "one a stopped run left is held too, never sent again" "$(q "select public.zella_meta_claim_outbox(10)") $(q "select status from public.meta_outbox where id = '$O2'")" "[] unknown"
 has "the business sees both on Sending failed" "$(q "$(as "$OWN") select 'n=' || jsonb_array_length(public.zella_failed_work('$A') -> 'social') || (public.zella_failed_work('$A') -> 'social' -> 0 ->> 'unknown')")" "n=2true"
+# a failed follow up says why: its reason is on the task, and the newest are the ones listed (CodeAnt on PR 951)
+q "alter table public.followup_tasks disable trigger user; insert into public.followup_tasks (business_id, customer_id, kind, channel, status, outcome, outcome_notes, due_at, updated_at)
+  select '$A', '$C', 'quote_follow_up', 'sms', 'failed', 'failed', case when g = 60 then 'Telnyx returned 400 (code 40310).' else 'older' end, now(), now() - interval '1 day' + make_interval(mins => g) from generate_series(1, 60) g; alter table public.followup_tasks enable trigger user" > /dev/null
+is "a failed follow up comes with its reason, the newest first" "$(q "$(as "$OWN") select e.v ->> 'error' || ' ' || (e.v ->> 'outcome') || ' ' || jsonb_array_length(public.zella_failed_work('$A') -> 'tasks') from (select v from jsonb_array_elements(public.zella_failed_work('$A') -> 'tasks') v where v ->> 'kind' = 'quote_follow_up' limit 1) e" | tail -1)" "Telnyx returned 400 (code 40310). failed 50"
+q "delete from public.followup_tasks where kind = 'quote_follow_up' and outcome = 'failed'" > /dev/null
 # each state has its own room on the list, so newer failures never hide a reply that needs a person (CodeAnt on PR 951)
 q "insert into public.meta_outbox (business_id, page_id, channel, kind, recipient, text_body, status, attempts, last_error, created_at)
   select '$A', '$P1', 'messenger', 'message', '999222', 'Hello', 'failed', 1, 'HTTP 400', now() + make_interval(secs => g) from generate_series(1, 60) g" > /dev/null

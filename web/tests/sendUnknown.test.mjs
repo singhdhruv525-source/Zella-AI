@@ -4,9 +4,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { inFlight } from "../src/crm/inFlight.js";
+import { failedReason } from "../src/copy/sendReasons.js";
 const page = readFileSync(new URL("../src/BusinessAccess.jsx", import.meta.url), "utf8");
 test("a held reply says it may have been sent and offers It was sent beside Send again", () => {
-  assert.match(page, /r\.unknown \? "May have been sent\. Check the conversation in your own inbox first"/);
+  assert.match(page, /<small>\{failedReason\(r\)\}\. /);
+  assert.equal(failedReason({ kind: "social", unknown: true, error: "no_clear_answer_503" }), "May have been sent. Check the conversation in your own inbox first");
   assert.match(page, /r\.unknown && <button[^>]*disabled=\{busy\(r\)\} onClick=\{\(\) => markSent\(r\)\}>\{sending\.has\(sentKey\(r\)\) \? "Saving…" : "It was sent"\}</);
   assert.match(page, /<li key=[^>]* className="ba-failed-row">/, "every row shows its whole reason on a phone, with full size buttons");
   assert.match(page, /rpc\("zella_social_mark_sent", \{ p_business_id: workspace\.id, p_id: row\.id \}\)/);
