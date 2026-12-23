@@ -799,6 +799,7 @@
     "support_urgent_ticket": "Urgent support request",
     "tenant_leak": "Data boundary check failed",
     "tenant_mismatch": "Request across businesses refused",
+    "text_suggestion_failed": "Suggested replies are not being written",
     "texting_registration_send_again": "A business asked to send its texting registration again",
     "trial_ended": "Trial ended",
     "usage_allowance_unknown": "Calls stopped: minutes allowance unknown",

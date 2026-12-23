@@ -357,6 +357,7 @@ Not found (no record anywhere).
 | [D-364](#d-364) | 23 Dec 2026 | Decided (built, not applied) | Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion | [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open) |
 | [D-365](#d-365) | 23 Dec 2026 | Decided (built, not applied or deployed) | The AI receptionist's starting name is Siva, replacing Ava; a business's own name for it always comes first | ARCHITECTURE §18.4b; `web/src/receptionistName.js`, `sql/zella_receptionist_name.sql` |
 | [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
+| [D-369](#d-369) | 23 Dec 2026 | Decided (built, not applied) | With AI texting Siva answers texts by itself and a person can take over; after that, or without AI texting, it only suggests replies a person sends; suggestions are for every business | ARCHITECTURE §14.3; `sql/zella_message_suggestions.sql` |
 
 ## Each decision
 
@@ -2857,6 +2858,22 @@ last mock-up, "Approve Calls design". So:
 
 This replaces the tabs D-353 gave Calls (missed calls, callbacks, voicemails and transcripts); the old addresses still open.
 Architecture §18.4b. _(23 Dec 2026; Decided, built, not deployed; rules: REQ-CRM-02, REQ-CRM-04, REQ-MC-13, REQ-VOX-11)_
+
+### D-369
+
+**Who answers a customer's text, and what Siva may do (owner, 23 Dec 2026).** The owner's words: "if the business dosent have ai texting or if the
+mesaged have been transferred to handle by a person so it will on,y show suggested other wise siva handle by himself or it will show option to
+takeover"; to "Should a business without AI texting get Siva's suggested replies?": "Include suggestions"; and "aprove" for the Messages mock-up. So:
+- **With AI texting** the receptionist answers by itself, and a person can take over.
+- **After a take over, when a person was asked for, or without AI texting,** it only suggests: Send, Edit or Dismiss. Nothing goes without a person
+  pressing Send. A person can hand the conversation back.
+- **Suggestions are for every business,** at no charge; what the AI costs us is recorded. At most 200 a day for one business (a setting).
+- **Health, dental, legal and financial businesses:** always suggestions only (`COM-5`, `COM-12`). Only that one message goes to the AI, never the name or
+  what was said before, and never advice (`AI-4`, `AI-5`, `PRV-3`).
+
+Our reading, for the owner to know: every business's texts are now filed as conversations, and an unknown number that texts any business becomes a new
+lead, as D-314 decided for businesses with AI texting (a blocked number doesn't). Suggestions are for texts, not yet for emails or social messages.
+_(23 Dec 2026; Decided; rules: NN-3, NN-8, COM-5, COM-12, AI-1, AI-4, AI-5, PRV-3, REQ-MSG-44, REQ-MSG-45, REQ-CRM-14; built, not applied, switched off)_
 
 ## Needs a number or conflicts
 

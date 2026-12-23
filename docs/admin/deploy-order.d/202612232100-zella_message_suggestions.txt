@@ -1,0 +1,3 @@
+# Suggested replies, and every text in its conversation (D-369). Uses the columns and the send of the Messages page's file.
+sql: sql/zella_message_suggestions.sql
+after: zella_crm_messages

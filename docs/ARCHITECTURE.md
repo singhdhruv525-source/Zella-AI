@@ -3838,6 +3838,22 @@ confirmation code to move or cancel it, three wrong tries a day), and the databa
 and a keyword rule's own reply (CONFIRM, a new time, after hours) is left to it while it really answers, with the rule's
 action as information (D-314). Not built: REQ-MSG-46 (moving the next call attempt to a time the customer gives).
 
+**Every text in its conversation, and suggested replies (D-369; `sql/zella_message_suggestions.sql`, `n8n/workflows/zella-text-suggestions.json`;
+built, not applied or deployed, behind `text_suggestions_live`).** Every inbound text except STOP, START and HELP goes into the customer's text
+conversation, whatever the plan; a number nobody knows becomes a new lead, unless it is blocked. The conversation is the receptionist's only while
+it really answers texts there; otherwise it is the team's and on To do. When the receptionist ends a text without a reply (not in the plan,
+allowance used, tries used up, a switch off), the conversation becomes the team's in the same transaction.
+
+| Step | What happens |
+|---|---|
+| Asked for | One item in `text_suggestion_jobs` for a text the team has to answer; also when a person takes over, or spam turns out not to be. None for spam, a blocked sender, an opt out, a business that isn't active or is stopped for a failed payment, or a text a keyword rule answers |
+| Written | The worker claims it (2 minute claim, 2 tries), asks the AI once with the call's facts and no tools, and reports. In a regulated or sensitive industry only that message goes, without the name or earlier messages. At most `text_suggestions_daily_cap` a day for one business |
+| Waits | One row in `message_drafts` with its `conversation_id` and the text it answers; `zella_list_drafts` returns it with `kind` `reply` |
+| Ends | A newer message, any reply, handing back to the receptionist, closing, spam or an opt out: `superseded`, never sent |
+| Sent | `zella_decide_draft`, once, as the person who pressed Send, through `zella_message_send` with the suggestion's id: the opt out, stop line and length rules of every reply. No prices or promotions |
+
+The worker's trigger and its once a minute job are created off. Each suggestion asked for is a usage record `ai_text_suggestion`, never charged.
+
 ---
 
 ### 14.4 Emails from Zella Voice to businesses
