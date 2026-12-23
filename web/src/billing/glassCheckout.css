@@ -144,7 +144,7 @@
 .zgc-addr-label { color: var(--zella-text-2); font-size: var(--zella-text-xs); }
 .zgc-addr-value { display: flex; }
 .zgc-save-note { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--zella-space-2); margin: 0; color: var(--zella-text-2); font-size: var(--zella-text-sm); }
-.zgc-save-note .ba-icon { color: var(--zella-primary); }
+.zgc-save-note .ba-icon { color: var(--zella-primary-text); }
 .zgc-mock-badge {
   display: inline-flex;
   align-items: center;
@@ -171,7 +171,7 @@
   height: 28px;
   border-radius: var(--zella-radius-md);
   background: var(--zella-primary-soft);
-  color: var(--zella-primary);
+  color: var(--zella-primary-text);
 }
 /* a dashed divider, then the one number that matters */
 .zgc-total {
@@ -302,7 +302,7 @@
   padding: 0 3cqw;
   /* the look's own pair, inverted: light in the Zella Voice look, and readable */
   background: repeating-linear-gradient(135deg, var(--zella-on-primary) 0 4px, color-mix(in srgb, var(--zella-on-primary) 88%, var(--zella-primary)) 4px 8px);
-  color: var(--zella-primary);
+  color: var(--zella-primary-text);
   font-size: clamp(7px, 2.4cqw, 10px);
   letter-spacing: 0.08em;
 }
@@ -311,7 +311,7 @@
   place-items: center;
   width: 20cqw;
   background: var(--zella-on-primary);
-  color: var(--zella-primary);
+  color: var(--zella-primary-text);
   font-family: var(--zella-font-mono);
   font-size: clamp(12px, 4.4cqw, 17px);
   font-style: italic;

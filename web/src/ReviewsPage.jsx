@@ -371,7 +371,7 @@ export default function ReviewsPage({ workspace, onNotice }) {
   }
 
   const head = (
-    <PageHead crumb="Business growth / Reviews" title="Reviews"
+    <PageHead crumb="Reports / Reviews" title="Reviews"
       sub="Each review gets a draft reply. Nothing is posted until you approve it.">
       {!data?.missing && <button type="button" className="ba-btn primary" onClick={() => setModal("add")}><Icon name="add" size="sm" /><span>Add a review</span></button>}
     </PageHead>

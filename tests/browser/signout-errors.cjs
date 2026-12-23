@@ -21,6 +21,7 @@ async function setup(browser, workspaces, path = "/app") {
     const url = route.request().url();
     let data = [];
     if (url.includes("/rpc/zella_my_workspaces")) data = workspaces;
+    else if (url.includes("/rpc/zella_web_crm")) data = { web_crm: true };   // the plan has the web CRM (D-307)
     else if (url.includes("/rpc/is_platform_admin")) data = false;
     else if (url.includes("/rpc/zella_accept_my_invitations")) data = 0;
     else if (url.includes("/rpc/zella_accept_staff_invitations_v2")) data = { accepted: 0, needs_email_link: 0, expired: 0, errors: [] };
@@ -29,7 +30,7 @@ async function setup(browser, workspaces, path = "/app") {
     return route.fulfill({ json: data });
   });
   await page.goto(BASE + path);
-  await page.waitForSelector(workspaces.length === 0 ? "text=No workspace yet" : workspaces[0].suspended_at || workspaces[0].cancelled_at ? ".ba-auth-card button" : ".ba-profile-btn", { timeout: 7000 }).catch(async (error) => { console.error("Page text:", await page.locator("body").innerText()); throw error; });
+  await page.waitForSelector(workspaces.length === 0 ? "text=No workspace yet" : workspaces[0].suspended_at || workspaces[0].cancelled_at ? ".ba-auth-card button" : 'button[aria-label="Your account"]', { timeout: 7000 }).catch(async (error) => { console.error("Page text:", await page.locator("body").innerText()); throw error; });
   await page.evaluate(async () => {
     const { supabase } = await import("/src/supabase.js");
     const original = supabase.auth.signOut.bind(supabase.auth);
@@ -62,8 +63,8 @@ async function setup(browser, workspaces, path = "/app") {
     }
     {
       const { context, page } = await setup(browser, [workspace]);
-      await page.locator(".ba-profile-btn").click();
-      await page.getByRole("button", { name: "Sign out", exact: true }).click();
+      await page.getByRole("button", { name: "Your account" }).click();
+      await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
       await page.locator("main [role=alert]").filter({ hasText: warning }).waitFor();
       assert.deepEqual(await page.evaluate(() => window.signOutCalls), ["global", "local"]);
       console.log("PASS profile menu: failure remains visible after menu closes");
