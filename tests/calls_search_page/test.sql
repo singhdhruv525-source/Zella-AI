@@ -74,8 +74,11 @@ insert into public.calls (business_id, customer_id, direction, status, created_a
 analyze public.calls; analyze public.customers;
 set local role authenticated;
 select pg_temp.me(1) \gset
-do $$ declare t timestamptz := clock_timestamp(); r jsonb; ms int; begin
-  r := public.zella_calls_search_page('ca110000-0000-4000-8000-0000000000a1', p_search => 'person199'); ms := extract(epoch from clock_timestamp() - t) * 1000;
-  if (r ->> 'total')::int <> 111 or ms > 5000 then raise exception 'speed: % rows, % ms', r ->> 'total', ms; end if; raise notice 'took % ms', ms; end $$;
-select 'PASS a search over 20,000 calls answers in time';
+-- against zella_calls_page on the same rows at the same moment, so a busy computer slows both: the time is calls_view's own checks
+do $$ declare t timestamptz; r jsonb; old numeric; new numeric; begin
+  t := clock_timestamp(); perform public.zella_calls_page('ca110000-0000-4000-8000-0000000000a1'); old := extract(epoch from clock_timestamp() - t) * 1000;
+  t := clock_timestamp(); r := public.zella_calls_search_page('ca110000-0000-4000-8000-0000000000a1', p_search => 'person199'); new := extract(epoch from clock_timestamp() - t) * 1000;
+  if (r ->> 'total')::int <> 111 or new > 2 * old + 250 then raise exception 'speed: % rows, % ms, the list without search % ms', r ->> 'total', round(new), round(old); end if;
+end $$;
+select 'PASS a search over 20,000 calls costs about what the list without one does';
 rollback;

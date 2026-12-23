@@ -63,12 +63,15 @@ export function CallsSection({ page, workspace, base, can, attention, lateCallba
   useEffect(() => {
     if (!shown) return undefined;
     const active = list.current?.querySelector('[role="tab"][aria-selected="true"]');
-    active?.scrollIntoView({ block: "nearest", inline: "center" });
     if (!focusTab) return undefined;
     // after the browser has finished the press itself, which would move focus to the tab that was just hidden
     const timer = setTimeout(() => { focusTab = false; active?.focus({ preventScroll: true }); }, 0);
     return () => clearTimeout(timer);
   }, [tab, shown]);
+
+  // on a phone the open tab is brought into view, again once the counts have made the row wider
+  const counted = `${missed.loading}|${attention}|${lateCallbacks}`;
+  useEffect(() => { if (shown) list.current?.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [tab, shown, counted]);
 
   const shared = { workspace, refreshKey: refresh, onNotice, onOpenPerson };
   const onList = LIST_TABS.includes(tab);
