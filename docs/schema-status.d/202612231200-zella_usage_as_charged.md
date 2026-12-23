@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_usage_as_charged.sql` | **Built, not applied.** 23 Dec 2026: Every call minute shown is the minute charged (REQ-BIL-14, NN-6; audit R5-1). Charging was right; the Calling usage page, the admin list, the plan facts and the platform totals counted with the setting `call_usage_policy` (to the second, nothing left out). New `zella_call_minutes(uuid[])`, server only; 8 functions replaced, archived; exact rollback. What is charged, stored records and settings don't change. After `zella_admin_reads_audited`. Tests `tests/usage_as_charged/run.sh`: 82 passed (isolated server). | No |
