@@ -75,7 +75,8 @@ reports. Every decision (who may connect, which locations may be linked, uniquen
 - `finish`: Google returns to the app; the app passes the code and state to the edge function with the same person's
   session. The function checks the signature, then `zella_oauth_state_consume` (same person, business, provider,
   unexpired, unused). Only then does it exchange the code (with the verifier), check the granted scope, and read the
-  Google account's id and email from the ID token.
+  Google account's id and email from the ID token, only when it names Zella Voice's own client (`aud`) and Google
+  (`iss`); otherwise nothing is saved (`wrong_audience`, `wrong_issuer`; hardening of #268, 8 Dec 2026).
 - Request size and rate limits per person and per business (`SEC-12`); every Google call has a 10 second limit and a
   plain failure answer (`BE-3`, `ARC-9`); Google's error text never reaches the page (`SEC-14`).
 
