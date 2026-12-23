@@ -7,13 +7,15 @@
 # the limit cap; an unknown business is refused; the rollback (run twice) drops the functions and keeps every note;
 # applying again shows them again; a different table of the same name stops the file.
 # Staff notes stay out of whole business exports even after rollback.
-#   tests/business_staff_notes/run.sh        (env TEMPLATE: an isolated schema copy, default zprod3; zfull also works)
+#   tests/business_staff_notes/run.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zstaffnotes; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zstaffnotes_$$}
+. "$REPO/tests/lib/own_state.sh" zella_business_staff_notes   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 if [ -z "$(q "select to_regprocedure('public.zella_export_tables()')")" ]; then
@@ -23,22 +25,26 @@ export_before=$(q "select md5(pg_get_functiondef('public.zella_export_tables()':
 OWNER=f4000000-0000-0000-0000-000000000001; OPS=f4000000-0000-0000-0000-000000000002; RO=f4000000-0000-0000-0000-000000000003
 MEMBER=f4000000-0000-0000-0000-000000000004; STRANGER=f4000000-0000-0000-0000-000000000005
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@notes.test', now()), ('$OPS', 'ops@notes.test', now()),
-   ('$RO', 'readonly@notes.test', now()), ('$MEMBER', 'member@notes.test', now()), ('$STRANGER', 'stranger@notes.test', now())" > /dev/null || exit 1
+   ('$RO', 'readonly@notes.test', now()), ('$MEMBER', 'member@notes.test', now()), ('$STRANGER', 'stranger@notes.test', now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id)" > /dev/null || exit 1
 # test admins: the role trigger of an older schema copy may only know some roles, so it is skipped for these inserts
 q "set session_replication_role = replica; insert into public.platform_admins (user_id, role, is_active) values
    ('$OWNER', 'zella_owner', true), ('$OPS', 'platform_operations', true), ('$RO', 'read_only_admin', true)" > /dev/null || exit 1
 q "delete from public.platform_role_permissions where role in ('platform_operations', 'read_only_admin');
    insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'businesses.view'),
    ('platform_operations', 'businesses.manage'), ('read_only_admin', 'businesses.view')" > /dev/null || exit 1
-BIZ=$(q "insert into public.businesses (name, industry_id) select 'Notes Test', id from public.industries limit 1 returning id" | head -1)
+BIZ=$(q "insert into public.businesses (name, industry_id) select 'Notes Test', id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1 returning id" | head -1)
 q "insert into public.business_members (business_id, user_id, role, status) values ('$BIZ', '$MEMBER', 'owner', 'active')" > /dev/null || exit 1
 
 # runs one statement as a signed in person (two step verified) and prints its text result, or ERR:<message>
 as() { q "do \$\$ declare v text; begin perform set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
   set local role authenticated; begin execute \$q\$$2\$q\$ into v; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_staff_notes.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_business_staff_notes.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_staff_notes.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 v=$(as $OWNER "select (public.zella_admin_business_note_add('$BIZ', '  Owner prefers email, not calls  ') ->> 'body')")
 [ "$v" = "Owner prefers email, not calls" ] && ok "the owner adds a note (trimmed)" || bad "add: $v"
@@ -93,6 +99,7 @@ for i in $(seq 1 105); do q "insert into public.business_staff_notes (business_i
 v=$(as $OWNER "select jsonb_array_length(r -> 'rows') || '|' || (r -> 'rows' -> 0 ->> 'body') || '|' || (r ->> 'total') from public.zella_admin_business_notes('$BIZ', 500) r")
 [ "$v" = "100|bulk 105|106" ] && ok "at most 100 a call, newest first, total exact" || bad "limit: $v"
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_business_staff_notes_rollback.sql" > /dev/null 2>&1 && ok "rollback" || bad "rollback"
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_business_staff_notes_rollback.sql" > /dev/null 2>&1 && ok "rollback again (idempotent)" || bad "rollback again"
 c=$(q "select (to_regprocedure('public.zella_admin_business_notes(uuid,integer)') is null)::text || '|' || (select count(*) from public.business_staff_notes)")
@@ -102,10 +109,11 @@ export_excludes_notes && ok "rollback keeps staff notes out of exports" || bad "
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_staff_notes.sql" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 v=$(as $OWNER "select (r ->> 'total') from public.zella_admin_business_notes('$BIZ') r"); [ "$v" = "106" ] && ok "and the notes show again" || bad "after reapply: $v"
 
-"${P[@]}" -d postgres -c "drop database if exists ${DB}_x" -c "create database ${DB}_x template $TEMPLATE" > /dev/null
+"$REPO/tests/lib/build_live.sh" "${DB}_x" ${zown_until:+--until "$zown_until"} > /dev/null
 "${P[@]}" -d ${DB}_x -c "create table public.business_staff_notes (id int)" > /dev/null
 out=$("${P[@]}" -d ${DB}_x -f "$REPO/sql/zella_business_staff_notes.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH: a different business_staff_notes table"* ]] && ok "a different table of the same name stops the file" || bad "conflict: $out"
+fi
 "${P[@]}" -d postgres -c "drop database if exists ${DB}_x" > /dev/null
 
 "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null

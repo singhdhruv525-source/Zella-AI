@@ -9,18 +9,18 @@
 # applies again; a version that isn't production's stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_jobintent}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_jobintent_$$}
+. "$REPO/tests/lib/own_state.sh" zella_job_intent   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "set client_min_messages = warning" -c "$1"; }
-# production's functions: the writing cleanup, then the merged migrations not applied yet (docs/SCHEMA_STATUS.md)
-for f in zella_writing_cleanup zella_cancellations_scheduled zella_admin_permissions zella_admin_mfa zella_support_notes zella_status_honest; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f"; exit 1; }
-done
 OWNER=e1000000-0000-0000-0000-000000000001; RO=e1000000-0000-0000-0000-000000000002; MEMBER=e1000000-0000-0000-0000-000000000003; OPS=e1000000-0000-0000-0000-000000000004
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@jobs.test', now()), ('$RO', 'readonly@jobs.test', now()), ('$MEMBER', 'member@jobs.test', now()), ('$OPS', 'ops@jobs.test', now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
    insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$RO', 'read_only_admin'), ('$OPS', 'platform_operations');
    insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'businesses.view'), ('platform_operations', 'businesses.view'), ('platform_operations', 'platform.configure') on conflict do nothing" > /dev/null || exit 1
 # one statement as a signed in person (or anonymous with an empty id): the first line of output, or the error
@@ -34,10 +34,12 @@ q "delete from cron.job where jobname like 'zella%';
      ('zella_jobs_daily', '0 4 * * *', 'select public.zella_run_schedule_group(''daily'')', true), ('zella_usage_thresholds', '23 * * * *', 'select public.zella_check_usage_thresholds()', true)" > /dev/null || exit 1
 before=$(fp); keys_before=$(keys)
 v=$(as $OWNER "select public.zella_admin_scheduler_health() -> 'jobs' -> 0 ? 'intended'")
+if ! zown_now; then
 [ "$v" = "f" ] && ok "before: a job says only on or off, never whether that is on purpose (the gap)" || bad "before: $v"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_job_intent.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_job_intent.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_job_intent.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 v=$(q "select count(*) filter (where intended = 'off' and reason = 'Deliberately off until go live' and decided_by is null) || '/' || count(*) from public.scheduled_job_intents")
 [ "$v" = "9/9" ] && ok "the nine go live jobs are recorded as deliberately off until go live" || bad "seed: $v"
@@ -71,6 +73,7 @@ v=$(as $OPS "select public.zella_admin_job_intent_save('zella_cron_cleanup', 'on
 [ "$(cronfp)" = "$c0" ] && ok "cron.job is still unchanged after every attempt" || bad "cron.job changed"
 
 KEPT=$(q "select md5(coalesce(string_agg(t::text, ',' order by t::text), '')) || '|' || count(*) from public.scheduled_job_intents t")   # before the rollback
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_job_intent_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_job_intent_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "rollback restores the function and its grants exactly" || bad "after rollback: $(fp)"
 [ "$(q "select to_regprocedure('public.zella_admin_job_intent_save(text,text,text)') is null")" = "t" ] && ok "rollback removes the save function" || bad "leftovers"
@@ -82,6 +85,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_job_intent_rollback.sql" 2>&
 [[ "$out" == *"ROLLBACK_DRIFT"* ]] && ok "the rollback refuses a changed function" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_job_intent.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a version that isn't production's stops the file" || bad "drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

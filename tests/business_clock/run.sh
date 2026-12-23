@@ -14,6 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztzf_live}
 DB=${ZTEST_DB:-ztzf_business_clock}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # the base is production as it was just before this file (tests/lib/state_before.sh: the file is applied, so sql/MANIFEST
 # up to it, rebuilt; a pending file would get production now plus the pending files before it;
 # deploy queue repair, 15 Dec 2026: the files this suite once applied itself are in production since). base() builds it
@@ -38,13 +39,13 @@ if [ "${BEFORE:-}" != 1 ]; then
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: a second run changes nothing (DB-2)" || bad "second apply"
   err=$("${P[@]}" -f "$REPO/sql/rollback/zella_contact_window_rollback.sql" 2>&1); rc=$?
   # refused either way, nothing changed: DEPENDENT_FIRST, or ROLLBACK_DRIFT now that production changed what it made
-  [ $rc -ne 0 ] && echo "$err" | grep -qE 'DEPENDENT_FIRST|ROLLBACK_DRIFT' && [ "$(q "$FP")" = "$after" ] && ok "migration: sql/zella_contact_window.sql can't be rolled back first (DEPENDENT_FIRST)" || bad "rollback order: $(echo "$err" | grep -m1 ERROR)"
+  [ $rc -ne 0 ] && grep -qE 'DEPENDENT_FIRST|ROLLBACK_DRIFT' <<< "$err" && [ "$(q "$FP")" = "$after" ] && ok "migration: sql/zella_contact_window.sql can't be rolled back first (DEPENDENT_FIRST)" || bad "rollback order: $(echo "$err" | grep -m1 ERROR)"
   run "$MRB" && [ "$(q "$FP")" = "$before" ] && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_business_timezone_check'")" = 0 ] \
     && ok "migration: the rollback puts back every function exactly (md5 of every public function) and drops the trigger (DB-4)" || bad "rollback: $("${P[@]}" -f "$MRB" 2>&1 | grep -m1 ERROR)"
   run "$MRB" && [ "$(q "$FP")" = "$before" ] && ok "migration: the rollback runs twice" || bad "second rollback"
   "${P[@]}" -c "create or replace function public.zella_send_gap_reports() returns integer language sql as 'select 0'" > /dev/null
   drifted=$(q "$FP"); err=$("${P[@]}" -f "$M" 2>&1); rc=$?
-  [ $rc -ne 0 ] && echo "$err" | grep -q 'VERSION_MISMATCH: public.zella_send_gap_reports() is not the version' && [ "$(q "$FP")" = "$drifted" ] && [ "$(q "$NEW")" = 0 ] \
+  [ $rc -ne 0 ] && grep -q 'VERSION_MISMATCH: public.zella_send_gap_reports() is not the version' <<< "$err" && [ "$(q "$FP")" = "$drifted" ] && [ "$(q "$NEW")" = 0 ] \
     && ok "migration: a drifted zella_send_gap_reports stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused or something changed: $(echo "$err" | grep -m1 ERROR)"
   base
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: applies again after the rollback" || bad "re-apply"

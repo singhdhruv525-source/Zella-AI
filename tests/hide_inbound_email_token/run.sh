@@ -28,9 +28,9 @@ after=$($P -d "$DB" -c "$q")
 # (each must fail with VERSION_MISMATCH itself, not with any other error)
 $P -d "$DB" -c "grant update (name) on public.businesses to authenticated" > /dev/null
 out=$($P -d "$DB" -f "$REPO/sql/zella_hide_inbound_email_token.sql" 2>&1)
-if echo "$out" | grep -q "VERSION_MISMATCH"; then echo "PASS the migration refuses an unexpected column write (VERSION_MISMATCH)";
+if grep -q "VERSION_MISMATCH" <<< "$out"; then echo "PASS the migration refuses an unexpected column write (VERSION_MISMATCH)";
 else echo "FAIL the migration did not refuse an unexpected column write: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 out=$($P -d "$DB" -f "$REPO/sql/rollback/zella_hide_inbound_email_token_rollback.sql" 2>&1)
-if echo "$out" | grep -q "VERSION_MISMATCH"; then echo "PASS the rollback refuses an unexpected column write (VERSION_MISMATCH)";
+if grep -q "VERSION_MISMATCH" <<< "$out"; then echo "PASS the rollback refuses an unexpected column write (VERSION_MISMATCH)";
 else echo "FAIL the rollback did not refuse an unexpected column write: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

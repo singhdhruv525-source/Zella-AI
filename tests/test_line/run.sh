@@ -7,11 +7,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-ztln_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_test_line   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztln_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_test_line.sql"; RB="$REPO/sql/rollback/zella_test_line_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
@@ -23,8 +24,10 @@ q "insert into auth.users (id, email, invited_at) values ('$OWNER', 'owner@line.
    insert into public.businesses (id, name, industry_id, onboarding_status, timezone) values ('$BIZ', 'Line Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', 'America/Chicago');
    insert into public.business_phone_numbers (business_id, e164, status) values ('$BIZ', '+15550180001', 'active')" > /dev/null 2>&1 || { echo "FAIL fixtures"; ZCLAIM_STATUS=1; exit 1; }
 
+if ! zown_now; then
 [ "$(q "select to_regprocedure('public.zella_test_line_record(uuid,text,text,text)') is null")" = t ] && ok "before: nowhere to record the test line (the gap)" || bad "before"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies, and applies again" || bad "apply $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m1 ERROR)"
+fi
 [ "$(q "select string_agg(key || '=' || value::text, ',' order by key) from public.platform_settings where key in ('setup_test_line', 'vapi_telnyx_credential_id')")" = 'setup_test_line=null,vapi_telnyx_credential_id=""' ] && ok "both settings start empty" || bad "settings $(q "select key, value from public.platform_settings where key in ('setup_test_line', 'vapi_telnyx_credential_id')")"
 recd() { srv "select public.zella_test_line_record('$1', '$2', '$3', '$4')::text"; }
 v=$(recd "$OPS" +13159161886 vapi-pn-1 cred-1); [[ "$v" == *OWNER_REQUIRED* ]] && ok "only the owner or the partner records it" || bad "ops $v"
@@ -39,9 +42,11 @@ for role in authenticated anon; do
   v=$("${P[@]}" -d "$DB" -c "set role $role" -c "select public.zella_test_line_get('$OWNER')" 2>&1 | tail -1)
   [[ "$v" == *"permission denied"* ]] && ok "$role can't call it" || bad "$role $v"
 done
+if ! zown_now; then
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 \
   && [ "$(q "select count(*) from public.platform_settings where key in ('setup_test_line', 'vapi_telnyx_credential_id')")|$(q "select to_regprocedure('public.zella_test_line_record(uuid,text,text,text)') is null")" = "0|t" ] && ok "rolls back twice: functions and the settings it made gone" || bad "rollback"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

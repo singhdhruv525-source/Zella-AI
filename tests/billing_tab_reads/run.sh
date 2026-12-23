@@ -9,8 +9,11 @@
 # Isolated server only (QA-1); fake businesses, people, cards and numbers (SEC-4). Template ZPG_TEMPLATE (zbill_live).
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zbill_live}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_billing_tab_reads   # applied (sql/MANIFEST): the state before it, then production now
 . "$(dirname "$0")/../locations/lib.sh"
-loc_build ${ZT_DB:-zbill_tabreads}
+. "$REPO/tests/locations/own_now.sh"
+loc_build ${ZT_DB:-zbill_tabreads_$$}
 M=zella_billing_tab_reads
 loc_people
 q "insert into auth.users (id, email, invited_at) values ('${U}12', 'person12@locations.test', now()), ('${U}13', 'person13@locations.test', now());
@@ -149,7 +152,9 @@ DL=$(as "${U}12" "select concat_ws('|', r ->> 'document_id', r ->> 'link_ready',
 q "insert into public.audit_logs (business_id, user_id, action, entity_type) values ('$BA', '${U}07', 'billing.plan_discount_set', 'x'), ('$BA', '${U}10', 'location.extra_approved', 'x'),
    ('$BA', '${U}12', 'billing.extra_line_retried', 'x'), ('$BA', null, 'billing.plan_upgraded', 'x'), ('$BA', '${U}01', 'billing.extra_line_confirmed', 'x'), ('$BB', '${U}06', 'billing.extra_line_confirmed', 'x')" > /dev/null
 TL=$(as "${U}12" "select string_agg(distinct i ->> 'by', ',') from jsonb_array_elements(public.zella_admin_billing_timeline('$BA', 100, 0) -> 'items') i" aal2)
-[ "$TL" = "Billing Admin,Business owner,Owner of Zella Voice,Partner,Zella Voice, automatic" ] && ok "each row says the role that acted, never a name (B4)" || bad "roles $TL"
+# (since sql/zella_partner_equal_owner.sql, D-80, the owner and the partner act under one name)
+ROLES="Owner of Zella Voice,Partner,Zella Voice"; zown_now && ROLES="Zella Voice owner,Zella Voice"
+[ "$TL" = "Billing Admin,Business owner,$ROLES, automatic" ] && ok "each row says the role that acted, never a name (B4)" || bad "roles $TL"
 [ "$(as "${U}12" "select string_agg(distinct i ->> 'by', ',') from jsonb_array_elements(public.zella_admin_billing_timeline('$BB', 100, 0) -> 'items') i where i ->> 'source' = 'stripe'" aal2)" = Stripe ] \
   && ok "Stripe's own events are in the other business's timeline, by Stripe, never in Acme's" || bad "stripe events"
 [ "$(as "${U}12" "select (public.zella_admin_billing_timeline('$BA', 100, 0)::text ~ 'person[0-9]+@|${U}')::text" aal2)" = false ] && ok "no email or person id in the timeline" || bad "names"
@@ -208,6 +213,7 @@ C=$(as "${U}07" "select concat_ws('/', coalesce(c -> 'periods' -> 0 ->> 'cost_mi
 [ "$C" = "null/1000/null/null/5/email" ] && ok "emails used without an email cost set: cost and margin are null (not worked out from part of the costs), the usage still shown" || bad "partial costs $C"
 [ "$(as "${U}10" "select public.zella_owner_billing_costs('$BA', 6) ->> 'business_id'" aal2)/$(as "${U}12" "select public.zella_owner_billing_costs('$BA', 6)" aal2)/$(as "${U}01" "select public.zella_owner_billing_costs('$BA', 6)" aal2)" = "$BA/NOT_ALLOWED/NOT_ALLOWED" ] \
   && ok "the partner reads it; a billing admin and the business owner can't" || bad "costs who"
+if ! zown_now; then   # (what follows applies and rolls back files: never on production now)
 # ---- 10. with the read only stage applied: payment failed until day 3, read only from then (BIL-6). The stage file is
 # sql/zella_billing_read_only.sql from claude/business-manage-backend (commit ed54cc14), never merged here. The fixture
 # is pinned by its git blob id, so a later tip of that branch can never change what this suite applies. Prerequisite:
@@ -255,4 +261,5 @@ apply zella_pack_90_days && [ "$(md 'public.zella_billing_overview_v1(uuid)')" =
 "${P[@]}" -f "$REPO/sql/rollback/zella_pack_90_days_rollback.sql" > "$ZLOG/rollback_pack" 2>&1 && [ "$(md 'public.zella_billing_overview_v1(uuid)')" = 0e78b95288b7580650f14fc542509f9f ] \
   && ok "current order: the pack file's rollback restores production's body exactly" || bad "current order pack rollback: $(grep -m1 ERROR "$ZLOG/rollback_pack")"
 rollback $M && [ "$(md 'public.zella_billing_overview(uuid)')" = 60ff47ecb6c23b6bd7b82f0009096b34 ] && ok "current order: then this file's rollback restores the first version exactly" || bad "current order rollback: $(rollback_err $M)"
+fi
 loc_done

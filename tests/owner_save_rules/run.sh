@@ -10,11 +10,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zosr_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_owner_save_rules   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zosr_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_owner_save_rules.sql"; RB="$REPO/sql/rollback/zella_owner_save_rules_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
@@ -57,6 +58,7 @@ keeps() {   # must PASS before and after
 }
 
 before_def=$(save_def)
+if ! zown_now; then
 echo "-- before the file (each of these must FAIL)"
 out=$(refusals before); echo "$out" | sed 's/^/   /'
 nb=$(echo "$out" | grep -c '^PASS' || true)
@@ -65,6 +67,7 @@ keeps before
 
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+fi
 echo "-- after the file"
 refusals after
 keeps after
@@ -81,6 +84,7 @@ chk "an email in capitals with spaces is saved trimmed and lower case" "$(own "$
 after_def=$(save_def)
 q "create table public._zosr_keep as select * from public.zella_function_archive where migration = 'zella_owner_save_rules';
    delete from public.zella_function_archive where migration = 'zella_owner_save_rules'" > /dev/null
+if ! zown_now; then
 out=$("${P[@]}" -f "$RB" 2>&1)
 case "$out" in *ROLLBACK_ARCHIVE_MISSING*) ok "rollback stops when the archived save is missing";; *) bad "rollback stops when the archived save is missing (got: ${out:0:160})";; esac
 chk "nothing undone without the archive" "$(save_def)" "$after_def"
@@ -98,6 +102,7 @@ rollback_drift_without_archive_check "$RB" zella_owner_save_rules 'public.zella_
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"
+fi
 
 echo "owner_save_rules: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1

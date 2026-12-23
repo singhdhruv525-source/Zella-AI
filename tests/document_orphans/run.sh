@@ -6,10 +6,12 @@
 # rollback (twice) drops both; applies again; a changed function stops the file (VERSION_MISMATCH) and the rollback.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_document_orphans}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_document_orphans_$$}
+. "$REPO/tests/lib/own_state.sh" zella_document_orphans   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_document_orphans.sql"; RB="$REPO/sql/rollback/zella_document_orphans_rollback.sql"
@@ -26,9 +28,11 @@ obj business-documents "$B/owner_identity/replaced.pdf" "3 days"; row "$B/owner_
 obj business-documents "$B/business_registration/orphan-two.png" "30 hours"
 obj record-files "$B/x/other-bucket.pdf" "3 days"
 
+if ! zown_now; then
 [ -z "$(q "select to_regprocedure('public.zella_document_orphans(integer)')")" ] && ok "before: nothing lists unconfirmed uploads (the gap)" || bad "before"
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 l=$(q "select string_agg(p, ',' order by p) from jsonb_array_elements_text(public.zella_document_orphans(500)) p")
 [ "$l" = "$B/business_registration/orphan-two.png,$B/owner_identity/orphan-old.pdf" ] && ok "only objects over 24 hours old with no document row are listed" || bad "listed: $l"
 [ "$(q "select jsonb_array_length(public.zella_document_orphans(1))")" = "1" ] && ok "the limit holds" || bad "limit"
@@ -51,8 +55,9 @@ q "select public.zella_document_orphans_removed('{}')" > /dev/null
 [ "$(q "select count(*) from public.audit_logs where action = 'platform.document_orphans_removed'")" = "1" ] && ok "an empty run writes nothing" || bad "empty run audited"
 g=$(q "select has_function_privilege('authenticated', 'public.zella_document_orphans(integer)', 'execute')::text || has_function_privilege('anon', 'public.zella_document_orphans_removed(text[])', 'execute')::text || has_function_privilege('service_role', 'public.zella_document_orphans(integer)', 'execute')::text")
 [ "$g" = "falsefalsetrue" ] && ok "only the server may call them" || bad "grants: $g"
+if ! zown_now; then
 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $DB -q > /dev/null 2>&1 && "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $DB -q > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
-E="${DB}_empty"; "${P[@]}" -d postgres -c "drop database if exists $E" -c "create database $E template $TEMPLATE" > /dev/null
+E="${DB}_empty"; "$REPO/tests/lib/build_live.sh" "$E" ${zown_until:+--until "$zown_until"} > /dev/null
 "${P[@]}" -d $E -f "$MIG" > /dev/null 2>&1 && [ -n "$("${P[@]}" -d $E -c "select to_regclass('public.business_document_cleanup')")" ] || bad "empty copy: the file didn't apply"; RBE=("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $E -q)
 "${RBE[@]}" > /dev/null 2>&1 && "${RBE[@]}" > /dev/null 2>&1 && [ -z "$("${P[@]}" -d $E -c "select to_regclass('public.business_document_cleanup')")" ] && ok "with no claims, the rollback drops the table and runs again" || bad "empty rollback twice"
 "${P[@]}" -d postgres -c "drop database if exists $E" > /dev/null
@@ -62,5 +67,6 @@ E="${DB}_empty"; "${P[@]}" -d postgres -c "drop database if exists $E" -c "creat
 q "create or replace function public.zella_document_orphans(p_limit integer default 500) returns jsonb language sql as \$f\$ select '[]'::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift not caught: $out"
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "and stops the rollback" || bad "rollback drift not caught: $out"
+fi
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

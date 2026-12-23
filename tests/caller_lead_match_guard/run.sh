@@ -13,13 +13,8 @@
 #     migration applies, passes the behavior test and rolls back to that version exactly.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
-# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
-# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
-if [ -z "${ZBASE:-}" ]; then
-  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
-fi
-UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
+. "$REPO/tests/lib/own_state.sh" zella_caller_lead_match_guard zella_message_caller_match   # applied (sql/MANIFEST): the state before it, then production now
+ZBASE=$(zown_now && echo today || echo before); UNTIL=(${zown_until:+--until "$zown_until"})
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB="zclg_$$"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
@@ -56,16 +51,20 @@ p95() {
      rollback;" | tail -1
 }
 before=$(fp); before_acl=$(acl)
+if ! zown_now; then
 [ "$before" = "292cb59edd14074f69b90a74572ac16b" ] && ok "the copy runs production's version" || bad "unexpected starting version $before"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "before: an unrecognized caller changes and links an existing customer (the finding)" || bad "before: behavior test did not fail as expected"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "before: an unrecognized caller changes and links an existing customer (the finding)" || bad "before: behavior test did not fail as expected"
+fi
 t_before=$(p95)
 
+if ! zown_now; then
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG"; } | "${P[@]}" -d "$DB" -f - 2>&1)
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$MIG" 2>&1 | tail -3; exit 1; }
 after=$(fp)
 [ "$after" = "21a2b3204066d002304eb282cdccea10" ] && ok "the function is this file's version" || bad "after: $after"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
+fi
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner unchanged ($before_acl)" || bad "grants changed: $(acl)"
 
 out=$(behavior); code=$?
@@ -79,6 +78,7 @@ awk -v a="$t_before" -v b="$t_after" 'BEGIN { exit !(a + 0 > 0 && b + 0 > 0 && a
 
 q "create or replace function public.zella_ai_tool(p_provider_call_id text, p_business_id uuid, p_tool text, p_args jsonb default '{}'::jsonb, p_idempotency_key text default null) returns jsonb language sql security definer set search_path = public as 'select null::jsonb'" > /dev/null
 drift=$(fp)
+if ! zown_now; then
 out=$("${P[@]}" -d "$DB" -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(fp)" = "$drift" ] && ok "the migration refuses a drifted function (VERSION_MISMATCH)" || bad "migration drift: $out"
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$drift" ] && ok "the rollback refuses a drifted function (ROLLBACK_DRIFT), nothing changed" || bad "rollback drift: $out"
 q "do \$\$ begin execute (select definition from public.zella_function_archive where migration = 'zella_caller_lead_match_guard'); end \$\$" > /dev/null
@@ -88,7 +88,7 @@ rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "the rollback restores production's definition exactly" || bad "fingerprint after rollback: $(fp)"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner unchanged after the rollback" || bad "grants after rollback: $(acl)"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_caller_lead_match_guard'")" = "0" ] && ok "the rollback leaves no archive rows" || bad "archive rows left"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
 # on top of PR #235 (sql/zella_tool_policy_shared.sql), which replaces the same function and is built, not applied
@@ -105,6 +105,7 @@ elif [ -f "$TPS" ]; then
   fi
 else
   echo "SKIP on top of PR #235: $TPS is not in this checkout (set ZELLA_TPS to its file to run it)"
+fi
 fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

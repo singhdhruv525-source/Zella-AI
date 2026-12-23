@@ -46,7 +46,7 @@ FINDING="FAILED: the eleventh claim with a code is refused"
 before=$(fp); before_acl=$(acl)
 [ "$before" = "f0d8cf10d922fd242839fecf566b05e4 a41d5ac3b9f97869574860948e97110d no-helper" ] && ok "the copy runs production's versions" || bad "unexpected starting versions $before"
 
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "before: a claim with a code is not limited (the finding)" || bad "before: behavior test did not fail as expected"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "before: a claim with a code is not limited (the finding)" || bad "before: behavior test did not fail as expected"
 
 # two previews at once: business with 9 rejections in the last hour, both try a wrong code
 race() {
@@ -114,7 +114,7 @@ rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owners unchanged after the rollback" || bad "grants after rollback: $(acl)"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_offer_code_attempts'")" = "0" ] && ok "the rollback leaves no archive rows" || bad "archive rows left"
 [ "$(q "select count(*) from public.offer_events where business_id = '0d000000-0000-0000-0000-0000000000a1'")" = "10" ] && ok "the rollback keeps the rejection records" || bad "records changed"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

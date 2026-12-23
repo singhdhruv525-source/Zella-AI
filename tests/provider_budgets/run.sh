@@ -7,10 +7,12 @@
 #   tests/provider_budgets/run.sh            all of it
 #   BEFORE=1 tests/provider_budgets/run.sh   the behaviour checks without the file (they must fail)
 set -uo pipefail
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zt_provider_budgets}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zt_provider_budgets_$$}
+. "$REPO/tests/lib/own_state.sh" zella_provider_budgets   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
@@ -80,10 +82,13 @@ checks() {
 }
 if [ "${BEFORE:-}" = 1 ]; then checks; echo "$passes passed, $fails failed (before the file: the checks of new behaviour must fail)"; [ "$fails" -gt 0 ]; exit $?; fi
 before=$(one "$FP")
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 after=$(one "$FP")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(one "$FP")" = "$after" ] && ok "a second run changes nothing (DB-2)" || bad "second run"
+fi
 checks
+if ! zown_now; then
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(one "$FP")" = "$before" ] && ok "the rollback puts every public function and grant back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 [ "$(one "select count(*) from public.provider_budgets")" = 2 ] && ok "the rollback keeps the budgets (DB-4)" || bad "budgets kept"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(one "$FP")" = "$before" ] && ok "the rollback runs twice" || bad "second rollback"
@@ -94,4 +99,5 @@ drift=$(one "$FP")
   && ok "the rollback refuses a changed function (ROLLBACK_DRIFT), nothing changed" || bad "rollback drift"
 [ "$(q "$(cat "$F")" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -m1 -E '^[A-Z_]+$')" = VERSION_MISMATCH ] && [ "$(one "$FP")" = "$drift" ] \
   && ok "the file refuses a changed function (VERSION_MISMATCH), nothing changed" || bad "apply drift"
+fi
 finish

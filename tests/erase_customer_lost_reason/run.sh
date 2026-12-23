@@ -9,6 +9,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZER_DB:-zer_erase_lr_$$}
+. "$REPO/tests/lib/own_state.sh" zella_erase_customer_lost_reason zella_erase_customer_resolution_note   # before the pending files of its cases
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 trap '"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
@@ -25,6 +26,14 @@ smd5() { q -c "select md5(pg_get_functiondef('public.zella_set_lead_stage(uuid,t
 STAGE_WANT=3b2a5c1d9ea7a8e884f8d372cbd12e02
 fmd5() { q -c "select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure))"; }
 
+if zown_now; then   # what an erasure does today, whatever replaced the function since
+  bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+  . "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries "$DB"
+  out=$(q -f "$FLOW" 2>&1) && ok "production now: the erasure completes and clears what this file is about, other customers and business untouched, wrong roles refused" || bad "production now: flow: $out"
+  out=$(q -f "$RELOST" 2>&1) && ok "production now: an erased customer can't be marked lost again (CUSTOMER_ERASED)" || bad "production now: relost: $out"
+  echo "erase_customer_lost_reason: $pass passed, $fail failed"; [ "$fail" -eq 0 ]; exit
+fi
+
 # label, files applied first (main's pending versions, then PR #680's file), md5 expected after this file
 Q=sql/zella_erase_customer_qualification.sql
 cases=(
@@ -35,7 +44,7 @@ cases=(
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=${want// /}
-  bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "$label: build"; continue; }
+  bash "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { bad "$label: build"; continue; }
   for f in $pre; do q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"; done
   before=$(snapshot)
   out=$(q -f "$FLOW" 2>&1)
@@ -53,11 +62,11 @@ for c in "${cases[@]}"; do
 done
 
 # without PR #680's file first (production's version as it is), this file refuses and changes nothing
-bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || bad "build for the order check"
+bash "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || bad "build for the order check"
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "refused on production's version without PR #680's file first (VERSION_MISMATCH), nothing changes" || bad "order guard: $out"
 # an unknown zella_set_lead_stage version: refused, nothing changes (zella_erase_customer included)
-bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null && q -f "$REPO/$Q" > /dev/null || bad "build for the stage guard"
+bash "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null && q -f "$REPO/$Q" > /dev/null || bad "build for the stage guard"
 q -c "create or replace function public.zella_set_lead_stage(p_customer_id uuid, p_stage text, p_reason text default null, p_reengage_days integer default null) returns text language sql as \$f\$ select 'other version' \$f\$" > /dev/null
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH*zella_set_lead_stage* && "$(snapshot)" == "$before" ]] && ok "an unknown zella_set_lead_stage version is refused (VERSION_MISMATCH), nothing changes" || bad "stage guard: $out"

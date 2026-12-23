@@ -4,6 +4,7 @@
 # (billing admins don't, AP10); input checks; audited; usage for any admin, cost only for the owner and the partner;
 # grants.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_rates}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # zella_provider_rates is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_provider_rates}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
