@@ -6,10 +6,11 @@
 # the schema change lock and run only at read committed.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_preset_field_privacy   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zpr_preset_privacy_$$
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_preset_field_privacy
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_preset_field_privacy.sql"; RB="$REPO/sql/rollback/zella_preset_field_privacy_rollback.sql"
 N=0; pass() { N=$((N + 1)); echo "PASS $*"; }
@@ -23,12 +24,14 @@ objs() {
 FN="'public.zella_preset_field_privacy_trg()'::regprocedure"
 CF="'public.zella_industry_preset_copy(text,text[],jsonb,timestamptz)'::regprocedure"
 
+if ! zown_now; then
 if "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
 pass "the test fails without the migration (a save makes a private preset field ordinary)"
 before=$(fp); before_objs=$(objs)
 apply; after_objs=$(objs); apply
 [ "$(objs)" = "$after_objs" ] && [ "$after_objs" != "$before_objs" ] || { echo "FAIL the first apply changed nothing or a second apply changed something"; exit 1; }
 pass "applies twice; the second run changes nothing"
+fi
 out=$("${P[@]}" -f "$HERE/test.sql" 2>&1) || true; grep -q '^PASS ' <<< "$out" || { echo "FAIL test.sql: $(grep -m1 -E 'ERROR|FAILED' <<< "$out")"; exit 1; }
 grep -o 'PASS .*' <<< "$out"; N=$((N + 1))
 
@@ -80,6 +83,7 @@ pass "a first copy at the same time as a save of the general set waits, then wri
      or not has_function_privilege('service_role', $CF, 'execute')")" = f ] \
   || { echo "FAIL a signed-in user or visitor can call the trigger function or the copy, or the server can't copy"; exit 1; }
 pass "the trigger function and the copy are not callable by signed-in users or visitors; the server copies"
+if ! zown_now; then
 rollback > /dev/null; rollback > /dev/null
 [ "$(objs)" = "$before_objs" ] && [ "$(fp)" = "$before" ] || { echo "FAIL the rollback did not restore production's structure exactly"; exit 1; }
 pass "rollback twice restores production's structure exactly"
@@ -118,4 +122,5 @@ for f in "$F" "$RB"; do
 done
 [ "$(objs)" = "$after_objs" ] || { echo "FAIL a refused run changed something"; exit 1; }
 pass "the migration and the rollback refuse to run unless the transaction is read committed (ISOLATION_REQUIRED)"
+fi
 echo "ALL PASSED ($N checks)"

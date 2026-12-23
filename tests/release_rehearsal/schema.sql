@@ -80,7 +80,9 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
          || '|collation=' || case when a.attcollation = 0 then '' else a.attcollation::regcollation::text end
          || '|storage=' || a.attstorage::text || '|compression=' || a.attcompression::text
          || '|stattarget=' || coalesce(a.attstattarget::text, '')
-         || '|options=' || coalesce(array_to_string(array(select o from unnest(a.attoptions) o order by o), ','), '')
+         -- pg_attver is a stamp newer Postgres minors (16.16) put on every column they create, a new number each time: a column
+         -- dropped and made again always differs in it, so only that it is there counts. Every other option is compared in full
+         || '|options=' || coalesce(array_to_string(array(select regexp_replace(o, '^pg_attver=.*$', 'pg_attver') from unnest(a.attoptions) o order by 1), ','), '')
          || '|fdwoptions=' || coalesce(array_to_string(array(select o from unnest(a.attfdwoptions) o order by o), ','), '')
          || '|' || coalesce((select string_agg(x::text, ',' order by x::text) from unnest(a.attacl) x), '')
     from pg_attribute a join pg_class c on c.oid = a.attrelid join ns on ns.oid = c.relnamespace
@@ -192,7 +194,7 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   union all
   -- other objects made after initdb, with their owners and grants where they have them
   select 'o|' || pg_describe_object('pg_collation'::regclass, c.oid, 0) || '|owner=' || c.collowner::regrole::text
-         || '|' || md5(concat_ws(',', c.collprovider, c.collisdeterministic, c.collencoding, c.collcollate, c.collctype, c.colliculocale, c.collicurules))
+         || '|' || md5(concat_ws(',', c.collprovider, c.collisdeterministic, c.collencoding, c.collcollate, c.collctype, coalesce(to_jsonb(c) ->> 'colllocale', to_jsonb(c) ->> 'colliculocale'), c.collicurules))
     from pg_collation c where c.oid >= 16384
   union all select 'o|' || pg_describe_object('pg_operator'::regclass, o.oid, 0) || '|owner=' || o.oprowner::regrole::text || '|' || o.oprcode::text from pg_operator o where o.oid >= 16384
   union all select 'o|' || pg_describe_object('pg_opclass'::regclass, o.oid, 0) || '|owner=' || o.opcowner::regrole::text || '|default=' || o.opcdefault from pg_opclass o where o.oid >= 16384

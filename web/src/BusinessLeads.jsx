@@ -12,6 +12,7 @@ import { BulkBar, ColumnsMenu, SelectAll, SelectBox, SortHeader } from "./ui/tab
 import { bulkSummary, withUnchanged, loadPrefs, savePrefs, toggleAll, toggleColumn, toggleRow, visibleColumns } from "./ui/table/tableView.js";
 import { useStopped } from "./paymentStopContext";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { canAssignWork, mayWorkOn } from "./crm/assignee";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
@@ -69,7 +70,7 @@ export function useRoster(workspace) {
 export function Assignee({ id, nameOf }) {
   if (!id) return <span className="ba-muted">Unassigned</span>;
   const name = nameOf[id] ?? "Team member";
-  return <span className="ba-assignee"><span className="ba-avatar xs">{initials(name)}</span>{name}</span>;
+  return <span className="ba-assignee"><span className="ba-avatar xs" aria-hidden="true">{initials(name)}</span>{name}</span>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -315,7 +316,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
           </div>
           {canEdit && (
             <BulkBar count={selected.size} busy={bulkBusy} onClear={() => setSelected(new Set())}>
-              {roster.list.length > 0 && (
+              {canAssignWork(workspace.role) && roster.list.length > 0 && (
                 <ChipSelect label="Assign to" value="" disabled={bulkBusy} lead={<Icon name="person" size="sm" />}
                   options={[["", "Choose"], ["none", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]}
                   onChange={(v) => v && bulk("Owner changed", (id) => supabase.rpc("zella_assign_lead", { p_customer_id: id, p_user_id: v === "none" ? null : v }),
@@ -447,7 +448,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         {stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
         {!stopped && (
         <div className="ba-form-actions wrap" role="group" aria-label="Move lead">
-          {COLUMNS.filter((c) => c.key !== col.key).map((c) => (
+          {COLUMNS.filter((c) => c.key !== col.key && (!["converted", "lost"].includes(c.key) || mayWorkOn(workspace, person.assigned_to, { nobody: true }))).map((c) => (
             <button key={c.key} type="button" className={`ba-btn sm ${c.key === "lost" ? "danger-outline" : ""}`} disabled={Boolean(busy)} onClick={() => move(c)}>
               {c.key === "converted" ? "Mark converted" : c.key === "lost" ? "Mark lost" : `Move to ${c.label.toLowerCase()}`}
             </button>
@@ -464,12 +465,16 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
 
         <h3 className="ba-sub">Follow up</h3>
         {!stopped && <form className="ba-form-grid" onSubmit={savePlan}>
-          <Field label="Assigned to">
-            <select value={plan.assigned} onChange={(e) => setPlan({ ...plan, assigned: e.target.value })}>
-              <option value="">Unassigned</option>
-              {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-            </select>
-          </Field>
+          {canAssignWork(workspace.role) ? (
+            <Field label="Assigned to">
+              <select value={plan.assigned} onChange={(e) => setPlan({ ...plan, assigned: e.target.value })}>
+                <option value="">Unassigned</option>
+                {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
+              </select>
+            </Field>
+          ) : (
+            <Field label="Assigned to" bare hint="An owner, admin or manager assigns leads."><Assignee id={person.assigned_to} nameOf={roster.nameOf} /></Field>
+          )}
           <Field label="Priority">
             <select value={plan.priority} onChange={(e) => setPlan({ ...plan, priority: e.target.value })}>
               <option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option>

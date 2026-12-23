@@ -316,8 +316,13 @@ insert into public.calls (id, business_id, direction, status, from_number, exter
   ('0c500000-0000-0000-0000-0000000000db', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', 'anonymous', 'cbcust-withheld2');
 update public.calls set status = 'missed' where id in ('0c500000-0000-0000-0000-0000000000da', '0c500000-0000-0000-0000-0000000000db');
 select pg_temp.check((select count(*) = 2 from public.calls where id in ('0c500000-0000-0000-0000-0000000000da', '0c500000-0000-0000-0000-0000000000db') and status = 'missed')
-                     and (select count(distinct call_id) = 2 from public.callbacks where call_id in ('0c500000-0000-0000-0000-0000000000da', '0c500000-0000-0000-0000-0000000000db')),
-                     'missed calls from withheld numbers are marked missed, each with its own callback, never merged');
+                     and case when position('missed_call_hidden_number' in pg_get_functiondef('public.zella_calls_to_callbacks()'::regprocedure)) = 0
+                       then (select count(distinct call_id) = 2 from public.callbacks where call_id in ('0c500000-0000-0000-0000-0000000000da', '0c500000-0000-0000-0000-0000000000db'))
+                       -- since D-286 (sql/zella_call_answered.sql): no automated callback, there is nothing to call; the team is told once per call
+                       else not exists (select 1 from public.callbacks where call_id in ('0c500000-0000-0000-0000-0000000000da', '0c500000-0000-0000-0000-0000000000db'))
+                         and (select count(distinct entity_id) = 2 and count(*) = 2 from public.staff_notifications where kind = 'missed_call_hidden_number'
+                               and entity_id::text in ('0c500000-0000-0000-0000-0000000000da', '0c500000-0000-0000-0000-0000000000db')) end,
+                     'missed calls from withheld numbers are marked missed, each with its own callback, never merged (since D-286: no callback, the team is told of each)');
 -- another business is never touched by a combine
 select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0c500000-0000-0000-0000-0000000000a2'),
                      'combining never touches another business''s callbacks');

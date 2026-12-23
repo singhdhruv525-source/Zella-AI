@@ -140,7 +140,7 @@ DB=$o
 # behavior
 q "delete from vault.secrets where name = 'zella_contact_hash_key'" > /dev/null
 out=$("${P[@]}" -d "$DB" -f "$REPO/tests/sms_stop_line/behavior.sql" 2>&1); secret
-echo "$out" | grep -qx 'ALL PASSED' && ok "the stop line survives: tests/sms_stop_line/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
+grep -qx 'ALL PASSED' <<< "$out" && ok "the stop line survives: tests/sms_stop_line/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
   || bad "stop line behavior: $(echo "$out" | grep -m1 -E 'FAILED|ERROR')"
 X=c7280000-0000-0000-0000-0000000000
 q "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${X}a1', 'Range Salon', 'UTC', true, 'active');

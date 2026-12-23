@@ -341,7 +341,7 @@ flowchart TD
   k -. "public API caller: not planned (23.1a)" .-> api["Hashed per business key<br/>and its scopes (36)"]
 ```
 
-Dashed parts are not live today: the public API is not planned; the worker envelope, provider-identifier binding for events and texts, and quarantine are built but not applied or still open (findings F-06, F-07, F-08 and F-11 in `docs/archive/TENANT_ISOLATION_AUDIT.md`). The rule stays: a business ID sent by a browser, a request body or an AI tool argument must never pick the business (`TEN-4`).
+Dashed parts are not live today: the public API is not planned; the worker envelope, provider-identifier binding for events and texts, and quarantine are built but not applied or still open (findings F-06, F-07, F-08 and F-11 in `docs/archive/TENANT_ISOLATION_AUDIT.md`; since 22 Dec 2026 F-06 and F-08 are applied, F-07 and F-11 built). The rule stays: a business ID sent by a browser, a request body or an AI tool argument must never pick the business (`TEN-4`).
 
 Every access is checked **in the database**, against the business that owns the data:
 1. the authenticated identity;
@@ -404,7 +404,7 @@ The table below lists each requirement and how it is checked. Composite keys are
 |---|---|---|
 | **Tenant-owned** | `business_id NOT NULL`, references `businesses` | customers, appointments, calls, conversations, conversation messages, SMS, email, AI agents and configs, knowledge, automations and runs, integrations, notifications, support tickets, usage records |
 | **Platform-owned** | no `business_id`; readable by members only where needed; writable only by platform functions | industries, presets, plans, platform settings |
-| **Mixed** (platform default + business override) | explicit `scope` column (`platform`, `industry`, `business`) with a check constraint: `scope = 'business'` ⇔ `business_id IS NOT NULL` | message templates, spam rules, automation presets |
+| **Mixed** (platform default + business override) | explicit `scope` column (`platform`, `industry`, `business`) with a check constraint: `scope = 'business'` ⇔ `business_id IS NOT NULL`. `message_templates` has no `scope` column: `business_id` alone is a business's row, `industry_id` alone an industry's, neither the platform's, and the check `message_templates_one_scope` refuses both together (audit R4-2, built, not applied: `sql/zella_template_scope.sql`) | message templates, spam rules, automation presets |
 
 **Database security requirements:**
 
@@ -413,7 +413,7 @@ The table below lists each requirement and how it is checked. Composite keys are
 | REQ-DB-ISO-01 | Row security enabled **and verified** on every table | CI test: fail if any table lacks RLS or a tenant table lacks a membership policy |
 | REQ-DB-ISO-02 | Server-side tenant authorization in every function | the first statement authorizes the caller against the **row's** business: membership and role for signed-in users; for actors who are not members, the narrow check of their context in §6.3 (verified number, signed token, verified signature, verified envelope) |
 | REQ-DB-ISO-03 | **Composite foreign keys** for tenant relationships | e.g. `appointments (business_id, customer_id) → customers (business_id, id)`; every tenant table has `unique (business_id, id)` so children can reference it. First one built: `callbacks (business_id, call_id) → calls (business_id, id)`, on delete clearing only `call_id`, with `calls_business_id_id_key` and the `zz_tenant_call_link` trigger refusing another business's call with `TENANT_MISMATCH` (`sql/zella_callback_call_tenant_fk.sql`, built, not applied; finding F-01; its version check also takes #725's `zella_create_callback`, which production has, owner decision D-258) |
-| REQ-DB-ISO-04 | **Tenant-scoped unique constraints** | e.g. `unique (business_id, phone_e164)` for customers; `unique (business_id, vin)`; never global uniqueness on business data |
+| REQ-DB-ISO-04 | **Tenant-scoped unique constraints** | e.g. `unique (business_id, phone_e164)` for customers; `unique (business_id, vin)`; never global uniqueness on business data. One documented exception (audit R4-3, 23 Dec 2026): `calls.external_call_id` is unique across all businesses. It is the voice provider's own id for one call, made by the provider and the same for one provider account, not business data; webhooks, call results, costs, transfers and the assistant's tools find the one call, and so its business, by it (`TEN-12`), and three functions write with `on conflict (external_call_id)`. Making it unique per business would let one provider id name two businesses' calls |
 | REQ-DB-ISO-05 | Child tables carry their own `business_id` | conversation messages, agent configs, report runs, reminder logs: denormalised, kept consistent by composite FKs |
 | REQ-DB-ISO-06 | Tenant-aware **storage** policies | object paths start with the business **UUID**; policies check membership against that UUID; files are served through short-lived server-signed URLs |
 | REQ-DB-ISO-07 | Tenant-aware **Realtime** | if Realtime is used, only through RLS-filtered `postgres_changes`, or private channels named per business with membership-checked authorization; never public broadcast of tenant data |
@@ -478,13 +478,13 @@ Every business has independent:
 
 | ID | Requirement |
 |---|---|
-| REQ-COM-ISO-01 | A provider event that maps to no business, or to more than one, is **quarantined** (`quarantined_events`) and alerted. It is never guessed. |
+| REQ-COM-ISO-01 | A provider event that maps to no business, or to more than one, is **quarantined** (`quarantined_events`) and alerted. It is never guessed. Built, not applied (22 Dec 2026): `sql/zella_quarantined_events.sql`. |
 | REQ-COM-ISO-02 | Outbound messages are sent only from the sender identities (numbers, email domains or addresses) registered to that business. Each send re-checks that the customer, destination and sender belong to the same business. Destination (tenant isolation finding F-05, built, not applied: `sql/zella_dispatch_destination.sql`): the guard `zella_dispatch_destination` on `sms_messages` and `email_messages` refuses (`DESTINATION_MISMATCH`) any outgoing row whose number or address is not the named customer's own (same business, one +E.164 rule `zella_sms_destination`; an email must be exactly one valid address, `zella_valid_email`, compared lower case and trimmed) or, with no customer, an active member's of that business. Sender: REQ-COM-ISO-06. |
 | REQ-COM-ISO-03 | Opt-outs and consent are recorded **per business**: a STOP to Business A does not opt the person out of Business B. Platform-level legal blocks are a separate, explicit list. |
 | REQ-COM-ISO-04 | Changing A's missed-call template never changes B's; templates resolve platform → industry → **A's own override**. |
 | REQ-COM-ISO-05 | Platform-wide spam intelligence may use counts across businesses (e.g. "seen at 3 businesses") but never exposes another business's data or customer identity. |
 | REQ-COM-ISO-06 | **Texting sender (owner decision D1, built, not applied: `sql/zella_texting_sender.sql`, map in `docs/admin/TEXTING_SENDER.md`).** A customer text goes only from the business's own active Zella Voice number, and only once its texting registration (10DLC, `texting_registrations`) is approved; otherwise it is skipped with the reason `no_own_number` or `texting_registration_not_approved`. The database picks the sender at prepare time (`zella_text_sender`) and checks it again at the dispatch boundary (`zella_log_outbound_sms`). The shared platform number (`sms_from_number`) is for Zella Voice's alerts to a business's own team only (`zella_claim_staff_sms`). Applied after `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql`, whose rules it keeps (§18.5a, "Message only and contact hours together"). On top of #727's stop line too (owner decision D-258, 7 Dec 2026): it accepts #727's `zella_prepare_sms` and `zella_log_outbound_sms` as exact pairs and gives exactly what #727 makes of its own versions (`b99cfa39`, `e0da1b39`), so every text still carries the exact stop line and the log keeps it whole (`tests/texting_sender/after_stop_line.sh`). When the carriers ask for a change, owners and admins see what they said on Messaging setup and tap "Send it again"; the Zella Voice team resubmits by hand (D-93, `sql/zella_texting_registration_send_again.sql`, built, not applied). |
-| REQ-COM-ISO-07 | **Inbound texts (built, not applied: `sql/zella_texting_inbound.sql`).** `zella_receive_inbound_sms` binds a text to the business that owns the number it was sent to. The one exception to REQ-COM-ISO-03: a STOP to the shared platform number, which every business used before REQ-COM-ISO-06, opts the sender out of texts from every business that really texted them from the shared number in the last 90 days (a text with no sender recorded counts as sent from it), with an alert; nothing else to the shared number, and nothing to an unowned number, is given to any business (quarantined with an alert in `platform_alerts`). No provider webhook calls it yet. **The every-business STOP (D-178; built, not applied: `sql/zella_shared_number_stop.sql`)** is one rule, `zella_shared_number_stop`, that `zella_receive_inbound_sms` calls, and that the n8n Event Router runs today: for a `message.received` text it calls `zella_route_inbound_sms_event(p_event_id)` with the stored event id only, which runs the existing handling for the event's own business unchanged and, when the text went to the shared number and is a STOP word (one list, `zella_sms_stop_keyword`), the rule too. Texts only; each event once (`inbound_sms_routes`); never blocked by a switch, module, plan or business status (`NN-8`). Until audit finding F-07 binds the event's "to" number from the provider mapping, it comes from the gateway's request body: for a STOP this can only add opt-outs. |
+| REQ-COM-ISO-07 | **Inbound texts (built, not applied: `sql/zella_texting_inbound.sql`).** `zella_receive_inbound_sms` binds a text to the business that owns the number it was sent to. The one exception to REQ-COM-ISO-03: a STOP to the shared platform number, which every business used before REQ-COM-ISO-06, opts the sender out of texts from every business that really texted them from the shared number in the last 90 days (a text with no sender recorded counts as sent from it), with an alert; nothing else to the shared number, and nothing to an unowned number, is given to any business (quarantined with an alert in `platform_alerts`). No provider webhook calls it yet. **The every-business STOP (D-178; built, not applied: `sql/zella_shared_number_stop.sql`)** is one rule, `zella_shared_number_stop`, that `zella_receive_inbound_sms` calls, and that the n8n Event Router runs today: for a `message.received` text it calls `zella_route_inbound_sms_event(p_event_id)` with the stored event id only, which runs the existing handling for the event's own business unchanged and, when the text went to the shared number and is a STOP word (one list, `zella_sms_stop_keyword`), the rule too. Texts only; each event once (`inbound_sms_routes`); never blocked by a switch, module, plan or business status (`NN-8`). The event's "to" number comes from the gateway's request body. **Binding (F-07; built, not applied: `sql/zella_inbound_text_binding.sql`):** `zella_ingest_event` gives a text only to the business that owns that number and only compares the business the request names. Otherwise the event is kept in `quarantined_events`, a mismatch is recorded, and a STOP counts for the number's owner; with no owner it waits under an urgent alert, its sender kept. |
 | REQ-COM-ISO-08 | **Text pumping guard (owner decision D8, built, not applied: `sql/zella_texting_range_guard.sql`).** More than 20 live texts to one number range (+1, area code, exchange) within 10 minutes pauses that range (`sms_range_holds`) with an urgent `sms_range_paused` alert; texts to it are held (back to pending with the reason) until an admin with comms.manage lifts the pause with a reason (audited). Also applies on top of #727's stop line (owner decision D-258, 7 Dec 2026): it gives exactly what #727's edit makes of its own `zella_log_outbound_sms` (`4e198fda`), so a held or logged text keeps the exact stop line (`tests/texting_sender/range_guard_after_stop_line.sh`). Work envelope (owner ruling on #736; `TEN-13`): a held or refused text finishes its claimed reminder or follow-up task only with the claim token the n8n worker passes in `p_meta` (`zella_text_item_finish`, server only through the log; `CLAIM_LOST` and nothing changed otherwise), and the log removes the token before anything is stored. Deploys with #732, after it. |
 | REQ-COM-ISO-09 | **Text alerts to a business's own team (owner decisions, 4 Dec 2026; built, not applied: `sql/zella_staff_sms_dry_run.sql`).** Urgent alerts are texted from the Zella Voice platform number to owners, admins and the person named, when they turned text alerts on, at most 5 per business per hour. While `sms_live` is off or no sender number is set, each alert that would be texted is recorded as `dry_run` with its reason (`staff_notifications.sms_reason`: `sms_live_off`, `no_sender`) by the insert trigger, and the claim records any still waiting the same way; it is never left pending to expire (`ARC-8`, `AUT-4`). No worker is woken while texting is off, so the every minute dispatcher (`zella_dispatch_n8n`) calls the claim itself (at most 25 a run, whatever `n8n_dispatch_enabled` says): alerts waiting when texting is switched off, or when the file is applied, are recorded on its next runs instead of expiring or being sent if texting comes back on (`ARC-5`); a failure raises one grouped `scheduler_failed` alert and never stops the dispatcher. Skips keep their reason (`business_inactive`, `hourly_limit`). An emergency (`emergency_call`) is never texted: it reaches the business by email from Zella Voice and the in-app pop-up only; one still waiting from before the file is skipped (`emergency_not_texted`), with texting on or off, never recorded as a dry run. A text already handed to n8n can't be recalled by the file, so the rollout first checks that none is in flight (`docs/admin/DEPLOY_ORDER.md`). The switch check lives in one function, `zella_staff_sms_off_reason()` (server only). |
 
@@ -698,7 +698,7 @@ sequenceDiagram
     Note over N,DB: no provider is contacted, the result is a dry run
   else the live switch is on
     N->>DB: last database step before the provider: zella_log_outbound_sms or zella_log_outbound_email
-    Note over DB: the dispatch boundary: the destination must be the one the database returned (F-05 guard, built, not applied), and the consent row lock (REQ-AUT-06) is not built yet
+    Note over DB: the dispatch boundary: the destination must be the one the database returned (F-05 guard, built, not applied), and consent, suppression and cancellation are checked again under a lock every opt-out also takes (REQ-AUT-06, built, not applied)
     DB-->>N: logged, or refused (nothing sent)
     N->>P: send to the destination the database returned
     P-->>N: result
@@ -788,8 +788,8 @@ sequenceDiagram
 - **REQ-AUT-ISO-02** Workers never choose destinations; the database `prepare` step returns them from the verified
   records. At the dispatch boundary the database refuses any other destination the worker passes to
   `zella_log_outbound_sms` or `zella_log_outbound_email` (F-05, built, not applied: `sql/zella_dispatch_destination.sql`,
-  a table guard that holds under every version of those functions). Not done there yet: the consent row lock of
-  REQ-AUT-06, and a structured mismatch record. The refusal is recorded as a failed item: a reminder is tried again in
+  a table guard that holds under every version of those functions). The consent lock of REQ-AUT-06 is built, not
+  applied (`sql/zella_opt_out_at_send.sql`). Not done there yet: a structured mismatch record. The refusal is recorded as a failed item: a reminder is tried again in
   10 minutes, then failed with a notice to the business; a follow-up task is retried up to its attempts, then failed.
 - **REQ-AUT-ISO-03** Retries re-use the same envelope and are re-verified; a retry can never run another business's
   work.
@@ -826,8 +826,9 @@ sequenceDiagram
   The worker sends only what the database returned (REQ-AUT-ISO-02).
 
   Status (6 Dec 2026): only the destination check for texts and emails is built, not applied
-  (`sql/zella_dispatch_destination.sql`, F-05). The business-active check at the boundary (for the action types that need it), the consent row
-  lock, and the calendar, assistant and payment checks are new work under REQ-AUT-06.
+  (`sql/zella_dispatch_destination.sql`, F-05). The business-active check at the boundary (for the action types that need it)
+  and the calendar, assistant and payment checks are new work under REQ-AUT-06. The consent and cancellation check, for texts,
+  emails, calls and social replies, is built, not applied (23 Dec 2026, `sql/zella_opt_out_at_send.sql`).
 - **REQ-AUT-ISO-09** **Reject, record, alert, end safely.** A mismatched or unverifiable business is refused with a
   stable reason code (for example `business_mismatch` or `unknown_business`, `DB-12`), the reason is recorded on the
   work item, event or audit row, a grouped platform alert is raised without personal data (`OBS-2`, `PRV-7`), and the
@@ -1110,7 +1111,7 @@ erDiagram
   businesses |o--o{ audit_logs : "audited in (null for platform actions and deleted businesses)"
 ```
 
-Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied. Every existing single-column link between two business-owned tables gets a composite same-business key next to it, NO ACTION, validated (`sql/zella_same_business_links.sql`, backend check 13 Dec 2026, applied 13 Dec 2026; 130 links, 0 crossing rows on production; links added by files applied after it need it run again); a new link needs its own composite key, and `tests/same_business_links` checks that every link has one.
+Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied. Every existing single-column link between two business-owned tables gets a composite same-business key next to it, NO ACTION, validated (`sql/zella_same_business_links.sql`, backend check 13 Dec 2026, applied 13 Dec 2026; 130 links, 0 crossing rows on production; links added by files applied after it need it run again); a new link needs its own composite key, and `tests/same_business_links` checks that every link has one. Two keys on one link must agree on deletes: the composite key takes the first key's rule (`ON DELETE CASCADE`, or `ON DELETE SET NULL (column)`), because Postgres fires them in the order of internal numbers that change with a restore (`sql/zella_fk_delete_order.sql`, built, not applied; check: `tests/fk_delete_order/depends.sql`).
 
 | Entity | Key fields | Notes |
 |---|---|---|
@@ -1174,6 +1175,17 @@ Every link stays inside one business: each child row carries `business_id` and l
   dispatch boundary. An opt-out or cancellation committed before it stops the send. One that arrives
   after it cannot recall a send already handed to the provider: that send's result is recorded (or reconciled as
   `unknown`, REQ-AUT-05) and shown on the timeline, and the opt-out applies to everything not yet dispatched.
+  Built, not applied (audit R4-1, 23 Dec 2026, `sql/zella_opt_out_at_send.sql`), for consent, suppression and cancellation. Until
+  then they were checked only when a message was prepared. The one check is `zella_send_refused`; it runs in the last database step
+  before each provider: `zella_log_outbound_sms` (Telnyx), `zella_email_send_begin` (Resend, after `zella_log_outbound_email`),
+  `zella_business_email_mailbox_credentials` (the business's mailbox), `zella_call_attempt_begin` (Vapi) and
+  `zella_meta_send_token` (Meta). The lock is on the person's phone, email and customer at that business: a send holds it alone for
+  that one step, and opt-outs share it, so they never wait for each other. It is taken by triggers on `contact_consents` and on the
+  do not contact boxes of `customers`, so every way of opting out is covered, an import, a merge and an erasure included. An
+  opt-out waits at most for that one step, never for a provider. A refused item ends as `opted_out`: not retried, not failed,
+  not billed. The six customer senders in n8n take one item at a time, so the check runs right before that item's send; for a
+  mailbox, exchanging its sign in for a token still lies between the two. Business status and contact hours are still checked at
+  claim and prepare time only.
 - **REQ-AUT-07 Cancellation.** Work items are cancelled by the events that make them irrelevant: a booking moved or
   cancelled, a reply received, an opt-out, a rule disabled, the business paused. Cancellation also reaches **claimed**
   items not yet past the dispatch boundary (REQ-AUT-06) and voids their claim token, so the worker's final check
@@ -1381,6 +1393,11 @@ Opt-outs cancel, at once, the pending and claimed work items and open sequences 
 same customer or address, same channel, and the same purpose (an email unsubscribe cancels marketing email only;
 service messages such as booking confirmations continue; "do not contact" covers everything). The only send an
 opt-out cannot stop is one already past the dispatch boundary when it arrived (REQ-AUT-06); its result is recorded.
+Built, not applied (`zella_opt_out_cancel`, `sql/zella_opt_out_at_send.sql`): reminders and follow-ups, waiting or claimed, callbacks
+(calls), and typed and social replies still queued. A waiting service message whose person can still be reached the other way goes
+that way (a text by email, for example), as the claims already did; a reply to a text, an offer by text and marketing end. An
+item handed to a provider, or held as unknown, is left alone. Opting in again never brings a cancelled item back. If ending the
+waiting work fails, the opt-out still stands, the last check still refuses each item, and one alert is raised.
 
 ### 9.4 Templates and scripts
 
@@ -2261,6 +2278,48 @@ Create Business already uses; only the joining is new.
 - **What people see:** the admin's New sign-ups review shows every step with its state and Try again. The business
   owner sees "Almost ready. We're connecting your number and Ava." with a simple progress list, and the Welcome screen
   ("Ava is live") only when every step is Done.
+
+**Built, not applied (22 Dec 2026, D-351; `sql/zella_signup_provision.sql`, tests `tests/signup_provision/run.sh`).** The
+runner is a database job (`zella_signup_provision_sweep`, every minute, `FOR UPDATE SKIP LOCKED`), not a call to the edge
+functions: step 2 runs Create Business's own saves in the database with the inputs owner-provision-business builds for the
+wizard (`zella_signup_setup_inputs`), and a test proves the result is the same rows as Create Business for the same answers
+(REQ-LC-03). The provider steps never call a provider: the number waits for `number_orders_enabled` (NN-3); once it is on,
+the signup's approval is the number's approval (owner, 22 Dec 2026, D-351, replacing AP4's second person for a signup's
+first number only): the number worker `signup-number-worker` (D-356; woken each minute by `zella_dispatch_signup_number`,
+X-Zella-Secret from the Vault `zella_signup_number_secret`, claims at most 5 jobs with `zella_signup_number_claim`, SKIP
+LOCKED, a token and a 10 minute lease) asks Telnyx for an available local number with voice and texts by the rule: the
+chosen area code (`zella_signup_area_code`; for "Keep my number", the kept number's), then the business's city and state,
+then its state; the database refuses a number outside the rule's area code or state (REGION_MISMATCH). It calls
+`zella_signup_number_order`, which asks for it through `zella_number_order_request` and approves it with the signup, once
+per job and round (`zella_signup_number_key`; a second number is refused, KEY_REUSED), audited; the worker then places it
+through the one purchase code (`_shared/telnyxNumbers.ts`, shared with owner-provision-business, and
+`zella_number_order_claim` / `zella_number_order_finish`, which assigns it). Telnyx has no idempotency key on number
+orders, so the attempt is recorded before it is sent (`number_order_attempts`, our `customer_reference`
+`zella-voice-<order id>`) and an outcome that isn't clear is looked up, never sent again blindly: adopted when found,
+sent once more only after 30 minutes and 4 clean checks that find nothing, else stopped with one urgent alert
+(`number_order_unresolved`) for a person (D-356). Provider errors retry after 1 and 5 minutes,
+then the step fails with one alert. No number found: the step waits (`no_number_found`), both owners get one urgent alert
+(`signup_number_not_found`), and the Setting up card offers **Pick a number** (the business's Phone page) and **Search
+again** (a new round). **Automatic approvals act as the system identity "Zella Voice automatic approval" (D-356):** the
+permission checks run as the owner who switched `signup_auto_approve_live` on (`zella_signup_provision_actor`), and inside
+the job's transaction (`zella_signup_provision_context`) a trigger on `audit_logs` (`zella_audit_system_actor`) adds the
+label to each row's detail (`actor` `zella_voice_automatic_approval`, `actor_name`, `enabled_by`: that owner's id) and
+never touches `user_id`. It believes only the job's own row, which holds the running transaction's id (`system_xact`,
+written by server functions only), so nobody can label or hide their own action. The admin card says "Approved
+automatically by Zella Voice automatic approval, after all N checks passed."; the audit log, a business's Activity, the
+home page and the export say "Approved automatically (Zella Voice automatic approval)"; the orders list names it too. The receptionist asks the existing sync (`zella_assistant_mark_wanted`) only while
+`dedicated_receptionist_live` is on; texting registration is a Finish setting up card; go live waits for a person to run
+the checks (BIZ-9, REQ-LC-14). The owner's other answers (22 Dec 2026, D-351): the signup's hours card is Create
+Business's day by day picker (`web/src/signup/HoursDays.jsx` reuses the wizard's `DayRow`), confirmed only with real
+opening times (`zella_signup_teach_save` replaced, HOURS_INVALID; `zella_signup_week_problem`), and saved as opening
+times by the hours save; the industry's default automations are on from the start, saved by Create Business's own
+`zella_setup_save_automations` with the rows the wizard sends (`zella_signup_automation_inputs`, held as data and
+checked against the wizard's code by `signup_automation_defaults_test.ts`; the plan decides which may be on); sending
+still waits for each automation's own switches; the applicant's own verified account becomes the active owner at once
+(`zella_signup_owner_seat`, no invitation email; only the person who sent the signup, email verified, once; never when
+another person already holds the seat). Retries after 1
+and 5 minutes, then failed with one urgent alert (`signup_provision_failed`); Try again on the signup page (businesses.manage,
+audited). The signup page's side panel shows a Setting up card (`web/src/admin/signups/SettingUp.jsx`).
 
 **The steps, in order.**
 
@@ -3692,7 +3751,12 @@ flowchart TD
   inbox --> staff["Staff reply: a service message, sent at once<br/>(dry run while that channel is off)"]
 ```
 
-- **REQ-MSG-20** SMS replies: STOP and its variants opt out, START opts in, HELP sends help. Any other reply goes to
+- **REQ-MSG-20** SMS replies: STOP and its variants opt out, START opts in, HELP sends help. The variants are the 11
+  words Telnyx reserves (`_shared/stopWords.ts`): one list for the rule given to Telnyx and for our own
+  (`zella_sms_stop_keyword`), compared by their letters only and only when the word is the whole text ("cancel my
+  appointment" is an ordinary reply). A text Telnyx refuses because the person opted out (error 40300) is kept as
+  blocked, never failed or tried again, and recorded as an opt out of that business's texts
+  (`zella_update_outbound_sms`; `sql/zella_sms_stop_words.sql`, built, not applied). Any other reply goes to
   the CRM inbox and pauses related sequences.
 - **REQ-MSG-21** Email replies arrive through the inbound email domain into the inbox, signed and rate-limited.
   The sender is the one address in From (a bare address, or the address in angle brackets after a display name),
@@ -3917,9 +3981,62 @@ flowchart TD
   Resend. The From address is the mailbox's own account (from the ID token). Secrets: `GOOGLE_MAIL_CLIENT_ID`,
   `GOOGLE_MAIL_CLIENT_SECRET`, `MICROSOFT_MAIL_CLIENT_ID`, `MICROSOFT_MAIL_CLIENT_SECRET`, optional
   `MAILBOX_REDIRECT_URL`.
-- **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender and Follow up Texts, D-129): a 429 is recorded as a rate limit and waits 30
+- **A text with no clear answer** (audit T3, 22 Dec 2026; `sql/zella_text_unknown.sql`, built, not applied): no HTTP answer,
+  accepted with no message id, a redirect, a 408, any 5xx (with a Telnyx error code or without), or an earlier try whose result
+  was never recorded. Only a 4xx other than 408 is a refusal.
+  Follow-up texts are held like reminder texts (`zella_hold_followup_task`, envelope checked): the task is `unknown`, no
+  sweep, claim or new task of its kind touches it, and one urgent alert names it; an admin records what the provider shows
+  (`zella_followup_reconcile`: sent, or not sent and it goes once more at the next allowed time). A staff text is marked
+  unknown with one alert (`zella_hold_staff_text`, `zella_staff_text_reconcile`) and never sent again. **Open, not built:**
+  the admin screen for these held items. It must list them (reminders, follow ups by text, email or call, staff texts), say what to look for at the
+  provider, and offer "It was sent" and "It wasn't sent" with a note, through the three `_reconcile` functions
+  (`comms.manage`, two step sign in). Until then the alert is all an admin sees, and only those functions resolve one; the
+  messaging overview's answer already counts them (`reminders_unknown`, `followups_unknown`, `staff_texts_unknown`), which
+  no screen shows. It needs an approved mock-up (D-227) before texting, email or calls go live. (Held callbacks and social replies have
+  their screens: Callbacks, Needs review, and Sending failed.) A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
+- **A provider's new sign in is kept** (audit MS1, 22 Dec 2026; `sql/zella_oauth_token_rotation.sql`, built, not applied).
+  Microsoft gives a new refresh token on every use and each lives 90 days, so keeping the first one ended every Outlook
+  mailbox and calendar after about 90 days. After every token box in the Email Sender, Follow-up Emails and Calendar Sync
+  (Google's too, which normally sends none) a new token is saved before the run goes on (`zella_oauth_token_rotated`,
+  server only): only while the kept one is still the one sent, so two runs, or a reconnect in between, can't undo each
+  other. A failed save raises an alert without the token; the old one still works meanwhile. `invalid_grant` means the
+  connection needs reconnecting, with one notice to the owner (now also while a booking is copied to a calendar). The
+  edge functions only exchange the first sign in code. A connection not used for 90 days still ends.
+- **Meta's Graph API version** (audit M1, 22 Dec 2026): written once (`META_GRAPH` in `n8n/src/load.mjs`), now v25.0, which
+  Meta ends on 29 July 2028; v21.0 ends on 21 January 2027. A test refuses a version written anywhere else and fails 60
+  days before the constant's last day. The app's own version and each webhook field's are set in Meta's app settings
+  (`n8n/GO-LIVE.md`).
+- **One item's lost connection never stops a run** (23 Dec 2026, CodeAnt on #951): in every workflow that claims work, a
+  request that gets no answer (our own database, a provider or a calendar) goes on to the step that reads it, which records a
+  failed or unclear try and never calls it done; the other claimed items go on. What the next try does is safe by the rules
+  above: a text already logged is held, an email is the same email under the same key, a call without a written attempt isn't
+  placed. A finish with no answer raises one alert, and the sweep takes that item up. Two kinds of step still stop the run: the
+  claim itself, and AI Text Replies (one text per run). `n8n/test.mjs` holds both lists with their reasons.
+- **An email with no clear answer** (audit R1, 22 Dec 2026; `sql/zella_email_same_key.sql`, built, not applied): every
+  email through Resend carries an `Idempotency-Key` of ours, which Resend keeps 24 hours. The first try freezes the email
+  and a random key in the database (`zella_email_send_begin`); no answer, a 5xx, a 408 or a 409 "still running" means the
+  same email under the same key again (`zella_email_unsure`: due in 15 minutes, 5 for the 409, no try used up), so the
+  customer gets one; so does a 429 (30 minutes). After 20 hours, or at once on a 409 "different email", it is held as
+  unknown with one alert, like a text, and never sent under a new key by itself. Only a refusal of the very first try
+  (any other 4xx) is failed as before, and its next try is a fresh email with a new key: a refused repeat proves nothing
+  about the first try nobody answered for, so it is the same email again too. The digest of
+  alerts to the Zella Voice admins works the same way (`admin_alert_email_sends`). Emails to businesses
+  (`platform-emails`) already had the key, five tries within about an hour, then held with an alert and a screen.
+- **A call or a social reply with no clear answer** (audit N1, 22 Dec 2026; `sql/zella_send_unknown.sql`, built, not
+  applied). A call: the attempt is written down before Vapi is asked (`outbound_call_attempts`) and its id goes in the
+  call's name, which Vapi's list of calls returns; only a 4xx (not 408) is a failed try. No answer, a 5xx, a run that
+  stopped, or a placed call with no report after 45 minutes is looked up by that id (never by the phone number), after 2
+  minutes and then 5, 15, 30, 60 and 120. Vapi documents no time by which a new call is listed, so "not found" is never
+  read as "not made": after the last look a callback goes to Needs review on the Callbacks page and a follow up is held as
+  unknown, with one alert, and nothing dials it again by itself. The try stays counted, and a later one goes through the
+  claim with its hours and limits (COM-3, COM-4). A Facebook, Instagram or WhatsApp reply: anything but a 2xx or a clear refusal (a 4xx, not 408) is held; the
+  business's owner, admin or manager looks in its own inbox and answers on Sending failed ("It was sent" or "Send again").
+  An email from the business's own mailbox: the same is held like a text (our permission is to send only, so
+  its Sent mail can't be read). A reply to a Google review writes over itself, so it is simply tried again.
+- **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender, Follow up Texts and, since `sql/zella_text_unknown.sql`
+  (built, not applied), Staff Texts, at most twice in all like a reminder; D-129): a 429 is recorded as a rate limit and waits 30
   minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
-  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer is recorded as a timeout, except a reminder text:
+  `sql/zella_reminder_retry_wait.sql`, built, not applied); a text with no answer:
   the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through
   `zella_hold_reminder` (`sql/zella_reminder_unknown.sql`, envelope checked; no message update): the claim and the
   stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and no replan (a moved booking, a
@@ -4068,8 +4185,9 @@ boundary) with M11 (`sql/zella_email_texting_pause.sql`); ownership transfer (`s
 `ownership_transfers`, a code emailed to the owner, the new owner's acceptance, a 48 hour wait, then the old owner is an
 admin; the job `zella_ownership_transfer_complete_due` every 15 minutes) with M12 at every step; ticket-scoped support
 access (`sql/zella_support_access.sql`: `support_access_grants`, `support.manage`, read only, 2 hours, every view audited,
-the owner emailed with M13 and able to close it); and the outbox claim withdraws an M6 whose call was acknowledged
-meanwhile (AA34). M14 (impersonation) is not built (C5). M24 also follows the voice: a business's own voice
+the owner emailed with M13; owners and admins end it from Settings > Security and privacy > Audit history, D-93,
+`sql/zella_support_access_admin_end.sql`); and the outbox claim withdraws an M6 whose call was acknowledged
+meanwhile (AA34). M14 (impersonation) is not built (C5, D-93); its "End it now" button ends support access grants. M24 also follows the voice: a business's own voice
 (`business_voice`, by anyone) or a new platform default voice it inherits (`voice_tts_voice_id`), named by display
 names from `voice_tts_choices`, never an id (AI-19). M18 (owner decision AA29, `sql/zella_email_purge_notice.sql`): the
 purge queues one notice per owner in its own transaction, before the business is deleted, into
@@ -4158,7 +4276,7 @@ stateDiagram-v2
 | REQ-CHK-01 | Staff check-in: arrived → checked in → in service → completed, each logged with who and when. Undo is possible within a window. |
 | REQ-CHK-02 | **Initial version: staff-managed check-in only.** The design keeps room for customer self check-in later (a signed link in the reminder, a reply "HERE", or a QR code at the location), switched on per business through a business-level permission. |
 | REQ-CHK-03 | Late arrival and no-show rules: after N minutes [D-36], prompt staff to mark no-show. Nothing is assumed automatically. |
-| REQ-CHK-04 | Check-in cancels pending reminders for that appointment. |
+| REQ-CHK-04 | Check-in cancels pending reminders for that appointment, whichever way it is recorded (`zella_appointment_after`, reason `appointment_checked_in`). One being sent, sent or held as unknown is left alone. Undoing a check-in before the visit puts back those whose time is still ahead. `sql/zella_checkin_ends_reminders.sql`, built, not applied. |
 
 ### 15.3 Waitlist
 
@@ -4221,6 +4339,14 @@ flowchart LR
 
 The owner's decisions of 12 Nov 2026 (D-34, D-41) set the commercial policy below. Values marked **open** are listed in
 §23.2 and are not built until the owner decides them. Every amount is in **USD**, stored as integer cents (`BIL-7`).
+
+**Older columns that aren't integer cents (`DB-11`; checked 23 Dec 2026, on an isolated copy of production's structure).** They are
+legacy, not unused, so nothing may drop them yet: `payments.amount` (numeric, whole dollars) is written beside `amount_minor`, which is
+the amount that counts, by every function that records a payment, and is still read by the offers report (`zella_offer_report`) and
+the admin's payment list and revenue totals; `plans.price_monthly` and `plans.price_yearly` (numeric) are the old plan list's prices, still
+read by `zella_business_entitlements` and the admin's revenue totals and saved by its plan form, while every price charged comes from
+the price list in cents (`pricing_plans`, `business_plans`). New code uses only the cents. Dropping them means moving those readers first
+(`DB-6`). `voice_pricing.unit_cost` is numeric on purpose: it is a provider's rate for one unit, less than a cent, never an amount charged.
 
 ```mermaid
 flowchart LR
@@ -4599,7 +4725,9 @@ fees (owner, 4 Dec 2026; closes D-65).
   authority for live charges (`NN-11`, `UX-1`).
 - Extra numbers and locations have one source of truth, the per-business extra lines (`billing_extra_lines`, AA24;
   `ARC-7`).
-- Billing history is never deleted by a cascade; only the audited purge removes it (`BIL-2`, `PRV-4`).
+- Billing history is never deleted by a cascade; only the audited purge removes it (`BIL-2`, `PRV-4`). `usage_records` and `money_ledger`
+  refuse every change and delete in the database (`sql/zella_ledgers_append_only.sql`, built, not applied), except the reconciliation
+  mark and the usage records of a business that is itself deleted.
 - Core's monthly minute-pack cap is enforced on every grant and purchase (`NN-6`).
 
 - **Downgrade that loses a paid add-on** (closes D-64): a feature the lower plan sells as an add-on stops at the change,
@@ -4763,7 +4891,7 @@ owner and the partner only (O3).
 
 | ID | Requirement |
 |---|---|
-| REQ-BIL-14 | **Calls:** counted per call, rounded up to the next full minute. Calls under 15 seconds and calls flagged as spam are not counted. |
+| REQ-BIL-14 | **Calls:** counted per call, rounded up to the next full minute. Calls under 15 seconds and calls flagged as spam are not counted. `zella_billing_charge_call` charges by this rule from the real seconds. Every screen, notice and total shows the minutes that were charged (`zella_call_minutes`, `sql/zella_usage_as_charged.sql`, built, not applied); the older setting `call_usage_policy` (to the second) is no longer read then. **Who can still be on the old allowance path:** `zella_call_allowance` reads the balance of every business with a saved plan. Only a business with an active subscription that points at an old shared plan row (`plans.limits.voice_minutes`) and has no saved plan counts from its records instead. Nobody does: production had no subscription and no such plan row on 23 Dec 2026, and both functions that make a subscription do so for a saved plan. That path counts by the same rule, and says "used up", which the call gate reads, no sooner than the real call time would. |
 | REQ-BIL-15 | **Texts:** counted by message part, as carriers count them: GSM-7 text (the GSM character set, which includes common accented letters such as é, è, ñ and ü; ^ { } \\ [ ] ~ \| € take two places) is 160 characters in one part or 153 per part when longer; any other text (other accented or non-Latin letters, emoji) is UCS-2, 70 in one part or 67 per part, with most emoji taking two places. |
 | REQ-BIL-16 | **Emails:** one per email sent, regardless of language. |
 | REQ-BIL-16a | **Usage month without a subscription** (owner decision T5, 1 Dec 2026): the business's own calendar month in its time zone, from the first instant of its first day (a midnight that happens twice starts it at the first one; `zella_business_month`, `sql/zella_usage_month.sql`, not applied yet); with a subscription, its billing period. |
@@ -5074,7 +5202,10 @@ scheduling, checkins, waitlist, dispatch, classes, orders, tables, money, access
 follows the same gate as the page it replaces. Hiding an item is presentation only, never the protection.
 
 **REQ-CRM-IND-03 (plans).** Core has no web CRM (app only, D-77); Nova, Apex and Custom get it (D-278, the server's
-`zella_web_crm`, D-307). Plan limits (users, locations) are unchanged.
+`zella_web_crm`, D-307). Plan limits (users, locations) are unchanged. The answer is asked for again each time the
+businesses are read. While the same person's sign in is checked again (a token refresh, coming back to the tab) the
+workspace stays, so typed text is kept; a check that couldn't be made is tried again and never counts as passed; a
+refusal, another person, a code needed, or access removed closes it at once (`mfaGate.js`, `lib/recheck.js`).
 
 #### 18.4a.3 The 28 industries (REQ-CRM-IND-04)
 
@@ -5660,7 +5791,7 @@ switch panels (AP1, AA16; its Providers view moved to the Providers page, and it
 | Setup test calls (AA6, `COM-11`) | Live switch `setup_test_calls_live`, off by default, on only with both owners (one asks, the other approves). An admin with `businesses.manage` asks for a test call to a business **still in setup**, only to its own phone or its own Zella Voice number, at most 5 a day, with a reason; a dry run while the switch is off. Only recorded: nothing in the repository places a call. A request keeps the number called, not a key to the number, so a later number move is never blocked and the history stays with the business that asked. Synthetic test calls (AP8) keep their own switch, not built | `setup_test_calls`, `zella_setup_test_call_request`, `zella_setup_test_calls` (`sql/zella_setup_test_calls.sql`) |
 | Number orders (AP4, AA15) | A self signed-up business's first number is reserved at sign-up and bought when a Zella Voice owner approves the sign-up; that approval is the owner's decision for the number (D-320, replacing the 4 Dec 2026 "bought at once" exception; §10.21). Otherwise asked by `telephony.manage`; decided, placed, finished and resolved by an owner (either of the two owners), never the person who asked. Deciding needs an authenticator code entered in the last 5 minutes (`mfa_gate.ts`). The list says who may decide and who may resolve, and can be read for one business (its own orders, newest first, so a business's open purchase never drops out behind newer orders of other businesses; the setup panel reads it that way). Each purchase says what it is for (`number_orders.purpose`: main, extra for the add-on, location); one open main purchase per business (`BUSINESS_MAIN_ORDER_OPEN`). A purchase must fit the plan's number allowance (`zella_entitlement_allows` 'phone_numbers', the one rule: active numbers plus purchases on their way (open, or completed with the number not added yet) plus this one, `zella_number_order_fits`, under the business's `zella_phone_capacity` lock that activation takes too) when asked, approved and claimed for buying, else `PHONE_NUMBER_LIMIT_REACHED` (built, not applied: `sql/zella_number_orders_per_business.sql`, owner 14 Dec 2026). Waiting 48 hours: one urgent alert to both again, every 48 hours; nothing approves itself. A purchase for a business is assigned to it when it finishes (or is recorded completed after a check), through `zella_admin_number_assign`, as the owner who placed it; a refusal never undoes the purchase: the order records why (`assign_error`) and raises one `number_assign_failed` alert (owner, 14 Dec 2026; built, not applied: `sql/zella_number_order_assign.sql`) | `zella_number_order_*`, `number_orders.reminded_at`, `number_orders.assigned_number_id`, `number_orders.assign_error`, `zella_number_orders_remind`, job `zella_number_orders_remind` hourly, created off (`sql/zella_number_order_approvers.sql`) |
 | Setup test line (owner, 14 Dec 2026) | Zella Voice's own number for setup test calls, +1 315 916 1886, imported in Vapi as "Zella Voice test line" and linked to Telnyx's "Zella Voice" outbound voice profile (US only, a daily limit, no recording). The owner or the partner finds it from AI and phone, Numbers (`test_line_find`, by its exact Vapi name); its saved Telnyx key id in Vapi is kept, so a bought number is added to Vapi without copying an id. It belongs to no business. Built, not applied | `setup_test_line`, `vapi_telnyx_credential_id`, `zella_test_line_record`, `zella_test_line_get` (`sql/zella_test_line.sql`) |
-| Messaging profiles (D-293) | Each business has its own Telnyx messaging profile, made from the admin dashboard by `telephony.manage` while number orders are on: texts to the United States only, no number pool (a business texts only from its own number, COM-11), a daily spend limit, STOP and START replies naming the business (COM-7); then the business's own active numbers are put on it (`messaging_numbers_attach`, only its own, recorded). A number bought for a business never goes on a shared profile: right after the purchase (or once an owner records a purchase that waited for a check as bought, `number_order_resolve`, with the Telnyx key set and number orders on) the business's profile is made if it has none (or found ready, when another request finished it meanwhile), and the business's active numbers not on it yet are put on it; any problem is said in the purchase's answer (and on the orders page after approving or recording), never silent, and never changes the order's own answer. The number just bought is a business number only once it is assigned on Numbers; the Texting card then counts it as not on the profile and offers "Put numbers on the profile". Just before each number is put on at Telnyx, whether it is still the business's own active number is read again, and one that left is skipped and named, so a slow request does not put a moved number back on its former business's profile. Numbers are recorded as on the profile only while they are still the business's own active numbers, read with their rows held FOR SHARE so a move or pause in flight is waited for, one record at a time so two records never lock profiles in reverse order; one that left the business while Telnyx was putting it on is named back, not recorded (at Telnyx it then sits on the old business's profile until it is put on its new business's profile). The Texting card offers no action while the Telnyx key is missing or number orders are off, and says why (the read returns both as booleans); it never offers making the profile for a canceled or suspended business, which the claim refuses (`BUSINESS_CLOSED`, `BUSINESS_NOT_AVAILABLE`), and says why. A create Telnyx never answered may still be going through, so its claim is not finished: the database holds it for 5 minutes (`PROFILE_BUSY`), then a retry finds the profile by its exact name (which carries the whole business id) instead of making a second one. HELP stays with Zella Voice (`zella_inbound_replies`). Telnyx keeps opt-outs per profile, so a STOP to one business never blocks another (NN-8). Built, not applied | `business_messaging_profiles`, `zella_messaging_profile_claim` / `_finish` / `_get` / `_numbers` / `_attached`, owner-provision-business `messaging_profile_create`, `messaging_numbers_attach` (`sql/zella_messaging_profiles.sql`) |
+| Messaging profiles (D-293) | Each business has its own Telnyx messaging profile, made from the admin dashboard by `telephony.manage` while number orders are on: texts to the United States only, no number pool (a business texts only from its own number, COM-11), a daily spend limit, STOP and START replies naming the business (COM-7). Our stop rule replaces Telnyx's built in one for the US, so it carries all 11 reserved words (`_shared/stopWords.ts`, the one list; START and UNSTOP to come back). The replies already on a profile are compared by words and text and replaced in place (PUT, never deleted first) when they differ, both while a profile is finished and before any number is put on a ready one; a refused, unreadable or unanswered update is a failure in words, and no number goes on the profile (NN-8); then the business's own active numbers are put on it (`messaging_numbers_attach`, only its own, recorded). A number bought for a business never goes on a shared profile: right after the purchase (or once an owner records a purchase that waited for a check as bought, `number_order_resolve`, with the Telnyx key set and number orders on) the business's profile is made if it has none (or found ready, when another request finished it meanwhile), and the business's active numbers not on it yet are put on it; any problem is said in the purchase's answer (and on the orders page after approving or recording), never silent, and never changes the order's own answer. The number just bought is a business number only once it is assigned on Numbers; the Texting card then counts it as not on the profile and offers "Put numbers on the profile". Just before each number is put on at Telnyx, whether it is still the business's own active number is read again, and one that left is skipped and named, so a slow request does not put a moved number back on its former business's profile. Numbers are recorded as on the profile only while they are still the business's own active numbers, read with their rows held FOR SHARE so a move or pause in flight is waited for, one record at a time so two records never lock profiles in reverse order; one that left the business while Telnyx was putting it on is named back, not recorded (at Telnyx it then sits on the old business's profile until it is put on its new business's profile). The Texting card offers no action while the Telnyx key is missing or number orders are off, and says why (the read returns both as booleans); it never offers making the profile for a canceled or suspended business, which the claim refuses (`BUSINESS_CLOSED`, `BUSINESS_NOT_AVAILABLE`), and says why. A create Telnyx never answered may still be going through, so its claim is not finished: the database holds it for 5 minutes (`PROFILE_BUSY`), then a retry finds the profile by its exact name (which carries the whole business id) instead of making a second one. HELP stays with Zella Voice (`zella_inbound_replies`). Telnyx keeps opt-outs per profile, so a STOP to one business never blocks another (NN-8). Built, not applied | `business_messaging_profiles`, `zella_messaging_profile_claim` / `_finish` / `_get` / `_numbers` / `_attached`, owner-provision-business `messaging_profile_create`, `messaging_numbers_attach` (`sql/zella_messaging_profiles.sql`) |
 | Call costs (D-310, CST-1) | Each call's cost as Vapi reports it in the end-of-call report (total, transport, speech to text, model, voice, Vapi; the voice provider and characters), in millionths of a US dollar, under the call's own business. Recorded by voice-rules after the call's record (a failure never changes the answer), and by the n8n Call Results fallback the same way, after its record. A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same fields and rules (the first cost kept, an invalid part never stored, none when the record has none); a cost that can't be stored never stops the call's reconciliation, and its answer is kept in the call's reconcile notes (D-309). Read per business and per voice provider by the owner or the partner with a two step sign in. Built, not applied | `call_costs`, `zella_record_call_cost`, `zella_call_cost_reconcile`, `zella_owner_call_costs`, `zella_reconcile_call` edited (`sql/zella_call_costs.sql`), `_shared/vapi-call-events.js` planCallCost |
 | Number moves (AA14, R4) | Prepared by `telephony.manage` with the losing business's consent (who, how, when); approved by an owner (either of the two owners), not the preparer; a 24 hour hold; completed by an owner (either of the two owners) after it, the number arriving **paused** at the new business (its fallback answers until it is linked, AP3). Audited on both businesses; the list says who may decide, complete or cancel. Assigning a number (`number_assign`) never moves it to another business (409), and never changes a registered number's E.164 number or its saved voice provider ID (409; the first voice link is allowed). The database refuses that change from anywhere (`zella_phone_routing_identity_guard` trigger, `PHONE_ROUTING_ID_IMMUTABLE`; `sql/zella_phone_routing_identity.sql`, built, not applied), and refuses a direct change of a number's business by the server key or a signed-in session (`PHONE_NUMBER_MOVE_REQUIRED`: only the number move's database functions move a number); a wrong number is paused, released and assigned again. A released number goes back to the business it left as before, but to a different business only through a number move (D-89; `released_phone_numbers` remembers the business, `NUMBER_RELEASED_ELSEWHERE`; `sql/zella_released_number_moves.sql`, built, not applied; numbers released before it is applied are not recorded). No hold override is built. **A receiving business closed after approval (D-272):** completing a move whose receiving business was canceled or paused (suspended) after approval cancels the move instead; the number stays where it was, both businesses get an audit row (the losing business's row never says why), and an admin gets a platform alert (`number_move_destination_closed`); the answer is never an error, so the cancellation is kept (`sql/zella_number_move_closed_destination.sql`, built, not applied). Assigning is the database's rule (`zella_admin_number_assign`, server only, `telephony.manage`, audited in the same transaction), and nothing but an approved number move after its hold changes a number's business, also with the server key (trigger `zella_number_move_guard`, `NUMBER_MOVE_REQUIRED`); an active number added for a business waits for a per-business lock, so two at once can't pass the plan limit (`zella_number_capacity_lock`) (#169 rebuild R4, built, not applied). **The business stops it (D-93, M8):** an owner or admin of the business the number moves from sees the open move on Settings > Phone system > Phone numbers (never the receiving business) and stops it any time until it is completed; audited on both businesses (the receiving business's row names no person), a platform alert; a new move then needs consent given after the stop (`CONSENT_BEFORE_STOP`; D-234: the admin form records minutes, so the consent's minute must come after the stop's own minute). The prepare audit row on each business names no other business; the consent note and reason go in only once the note check clears them, and the full record is a platform audit row with no business (TEN-8) | `number_moves`, `zella_number_move_prepare`, `_decide`, `_complete`, `_cancel`, `zella_number_moves` (`sql/zella_number_moves.sql`); `stopped_at`, `stopped_by`, `zella_business_number_moves`, `zella_business_number_move_stop` (`sql/zella_business_number_moves.sql`, built, not applied); `sql/zella_admin_number_assign.sql`; `sql/zella_number_move_closed_destination.sql` |
 | Emergencies (AP9) | An emergency call not acknowledged by a person within 15 minutes alerts the business's team and on call again and raises an urgent platform alert, every 15 minutes, at most 4 times, checked again once each call is locked so overlapping runs never alert twice; acknowledging stops it. The list picks and shows waiting emergencies first | `emergency_ack_alerts`, `zella_emergency_ack_check`, job `zella_emergency_ack_check` every 5 minutes, created off; `zella_aiphone_emergencies` (`sql/zella_emergency_ack.sql`) Emergencies can never be switched off by a business (AI-4, owner 4 Dec 2026): `report_emergency` is always allowed by the one tool policy the Brain and the legacy voice actions share (`zella_tool_refusal`), and `escalation_rules.emergency_enabled` no longer stops an emergency being recorded and alerted (`sql/zella_tool_policy_shared.sql`, built, not applied). The legacy actions ask the policy after caller screening (which still wins); a switched off transfer still marks the call for a person and queues a callback. The CRM screens ask the server (`zella_emergencies_always_on`, present only while the migration is applied) and show the emergency switch, or "always urgent", accordingly; the editor writes the flag only while the switch is shown. |
@@ -6386,6 +6517,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Google profile sign-in details (D-90) | Only the business owner connects Google. The person signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google. One Google profile per business for now, one per location when Locations ships. On disconnect, approved but unposted replies wait and post only if the owner reconnects the same profile. The broader Google permission ("manage your Business Profile") is accepted, but the code only reads the profile and reviews and posts approved replies. Adds to D-87; this pull request changes no code | Google review profile (§23.1f), D-87, `AI-18`, `PRV-8`, `TEN-14` |
 | Who assigns work (D-91) | Staff can never assign or claim any record or job, ordinary or private. Only managers, admins and owners assign work. Staff can still work on, update and close what is assigned to them. Added to the §27 permission matrix (`TEN-9`); this pull request changes no code | §27, `TEN-9` |
 | Staff work only on their own items (6 Dec, D-231) | Staff work on, update and close only the records and jobs assigned to them personally, not their team's; §27's `A` means that | `TEN-9`, §27, D-91 |
+| Work nobody is assigned to (23 Dec, D-361) | Staff may finish a task, edit or close a record and close a lead that nobody is assigned to; doing so doesn't make it theirs. A callback nobody has still waits for a manager to assign it. Dispatch jobs aren't limited yet: a staff entry has no link to a sign-in | §27, `TEN-9`, D-231 |
 | Export download link (D-92) | The export email gives the business owner a one-click download link with no extra sign-in. The link opens a Zella Voice page with one "Download your export" button, so mail scanners can't download it. It is valid 7 days, for one business and one export, and stored only as a hash. The stored copy of the email has the link removed, so Zella Voice staff can never use it. Each download is audited. Refines D-88; this pull request changes no code | D-88, SET-DL-EXPORT, `SEC-16`, `SEC-20` |
 | Email actions (D-93) | Owners and admins end Zella Voice support access, stop a move of their own number (any time until it is completed; a new move needs new consent, given after the stop, D-234) and ask for their texting registration to be sent again (the Zella Voice team resubmits by hand). Impersonation is not built now. | §27, `docs/archive/plans/2026-12-04-email-actions.md` |
 | Costs hidden from businesses (D-94) | Business owners never see Zella Voice's costs or profit. Plan-save records holding them are hidden from every member of the business, owners included. Owners see their own plan and price in Billing. Extends D-72 and D-85; this pull request changes no code | D-72, D-85, §17.1a |
@@ -6565,7 +6697,9 @@ Zella Voice is built in phases. Each phase follows the same safety pattern:
   baseline plus `sql/MANIFEST` (every applied file, in production's order), and `tests/lib/live_check.sh` compares it
   with production's read-only fingerprint (`sql/live/production.fingerprint`); `--until <file>` gives the state just
   before one migration, for its apply and rollback rehearsal;
-- before a release, every pending migration together (QA-5): `tests/release_rehearsal/run.sh` reads the deploy order
+- before a release, every pending migration together (QA-5), **on PostgreSQL 17.6, the version production runs** (the second isolated
+  server, `tests/lib/pg17/setup.sh`; how to use each server: `tests/README.md`; the result names the server's version):
+  `tests/release_rehearsal/run.sh` reads the deploy order
   from `docs/admin/deploy-order.d/` (one file per pending migration, assembled by `scripts/deploy_order.mjs`; every pending file exactly once; applied files are in `sql/MANIFEST`, files from
   before the baseline in `docs/admin/before-baseline.txt`), builds production on its own isolated databases, applies
   each file in a read committed transaction and again (DB-2) (a file must be one transaction itself, begin first and
@@ -6682,6 +6816,7 @@ record is REQ-LOC-09, proposed in PR #178):
 | `sql/zella_texting_registration_send_again.sql` | D-93: owners and admins see what the carriers said on Messaging setup and ask Zella Voice to send the registration again (M10); the team resubmits by hand, no provider integration. Every member reads `zella_texting_customer_state` (active number and `sms_live`, yes or no) for the card's "Texts to customers" line |
 | `sql/zella_ownership_transfer.sql` | AA31: `ownership_transfers` (tenant owned; code hash, tries, the 48 hour wait), request, new code, confirm, accept, cancel, `zella_ownership_transfer_complete_due` (pg_cron, 15 minutes); M12 at every step; audited |
 | `sql/zella_support_access.sql` | AA32: `support_access_grants` (tenant owned, composite key to the business's ticket), open (`support.manage`), read (audited per view), close (owner or opener), list (owners and admins); M13 at once |
+| `sql/zella_support_access_admin_end.sql` | D-93: `zella_support_access_close` also accepts an active admin of the business that owns the grant; audit names the role; `zella_support_access_list` lists up to 51 grants still open (open first; the page shows 50 and says there are more, and each one ended brings the next in) with the 50 newest, so an open grant can always be ended (`SUP-2`) and the answer stays small. Ending applies to every support read that starts after it; a read already past its check finishes its one page (owner decision D-133, 5 Dec 2026). Business app: Support access card on Audit history with End it now (M14) |
 | `sql/zella_business_number_moves.sql` | D-93: the business sees and stops a move of its own number (owners and admins, until completed); a new move needs consent after the stop; M8's "Stop the move" |
 | `sql/zella_email_purge_notice.sql` | the data deletion notice (M18, AA29): `business_purge_notices` (the address only until the notice is finished, no business key), a trigger on `retention_purge_runs` (running, just before the purge's delete), `zella_purge_notice_claim` (dry run and erased while `email_live` is off) and `zella_purge_notice_finish` (sent or given up erases the address), both server only |
 | `sql/zella_email_switch_on_cutoff.sql` | emails queued before email was switched on are never sent (owner decision, 4 Dec 2026, "Don't send old ones"): a trigger on the `email_live` setting records the moment it is turned on (`email_live_on_at`, in the same change as the audited switch); `zella_claim_platform_emails` (replaced, archived first) finishes a row still queued and created before that moment as `dry_run`, "Queued before email was switched on"; rows created after are sent as before |
@@ -6773,7 +6908,7 @@ can never succeed, and a live location shows 9 of 10 checks done. The screens sh
 
 ## 27. Role and permission matrix (business roles)
 
-✓ = allowed · R = read only · A = only items assigned to them personally, not their team's (owner, 6 Dec 2026, D-231) · — = not allowed.
+✓ = allowed · R = read only · A = only items assigned to them personally, not their team's (owner, 6 Dec 2026, D-231); staff may also finish what nobody is assigned to (D-361, below) · — = not allowed.
 The database enforces every cell; the UI only reflects it.
 
 | Area / action | Owner | Admin | Manager | Staff | Viewer |
@@ -6784,16 +6919,20 @@ The database enforces every cell; the UI only reflects it.
 | Customers: export | ✓ | ✓ | — | — | — |
 | Customers: delete | ✓ | — | — | — | — |
 | Private record fields (access codes, member IDs) | ✓ | ✓ | ✓ | A | — |
+| Industry records: assign, claim, reassign or unassign, any record (owner decision D-91, 4 Dec 2026; built, not applied: `sql/zella_private_record_access.sql`) | ✓ | ✓ | ✓ | — (work on, update and close what is assigned to them) | — |
+| Assigned work that links to other records: add a link, change its date, or reopen it (same file; any linked record, since a private file can be added to it later) | ✓ | ✓ | ✓ | — (close, unlink, give a date only) | — |
 | Appointments: book, move, cancel | ✓ | ✓ | ✓ | ✓ | — |
 | Check-in and attendance | ✓ | ✓ | ✓ | ✓ | — |
 | Waitlist: manage | ✓ | ✓ | ✓ | ✓ | — |
 | Calls: view list and summaries | ✓ | ✓ | ✓ | ✓ | R (no summaries in regulated industries) |
 | Transcripts, voicemails, recordings | ✓ | ✓ | ✓ | only if the owner allows; never in regulated industries | — |
-| Callbacks: work, close | ✓ | ✓ | ✓ | A | — |
-| Callbacks and leads: assign to others | ✓ | ✓ | ✓ | — | — |
+| Callbacks: work, move, close (one nobody has is not theirs either; built, not applied: `sql/zella_staff_own_work.sql`) | ✓ | ✓ | ✓ | A | — |
+| Callbacks, leads and tasks: assign, claim or reassign (same file) | ✓ | ✓ | ✓ | — (a new task for themselves only) | — |
+| Leads: mark won or lost; tasks: finish (same file) | ✓ | ✓ | ✓ | theirs, or one nobody has | — |
 | Records and jobs, ordinary or private: assign or claim (D-91) | ✓ | ✓ | ✓ | — | — |
 | Records and jobs assigned to them: work on, update, close (D-91) | ✓ | ✓ | ✓ | A (D-91, D-231) | — |
-| Lead-call sequences: start, pause, stop | ✓ | ✓ | ✓ | A (pause/stop) | — |
+| Tasks and records nobody is assigned to: finish or edit; leads nobody is assigned to: close (D-361). Callbacks stay A | ✓ | ✓ | ✓ | ✓ | — |
+| Lead-call sequences: start, pause, stop; cancel a waiting follow-up (`zella_cancel_followup_task`: staff for a customer assigned to them) | ✓ | ✓ | ✓ | A (pause/stop) | — |
 | Inbox: reply, take over from the AI, hand back | ✓ | ✓ | ✓ | ✓ | — |
 | Suggested messages: approve and send | ✓ | ✓ | ✓ | ✓ | — |
 | Sending failed: retry | ✓ | ✓ | ✓ | — | — |
@@ -6818,6 +6957,14 @@ The database enforces every cell; the UI only reflects it.
 | Billing history: see billing audit records (refunds, disputes, plan changes) (D-86); seeing them grants none of the billing actions above | ✓ | ✓ | ✓ | — | — |
 | Ownership transfer, business deletion, full export | ✓ | — | — | — | — |
 | Own profile (there is no notification preferences page, §28) | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+**How each cell is enforced (audit R1-2 and R1-3, 23 Dec 2026).** `zella_can_manage` lets an owner, Admin or manager through and is for daily work;
+`zella_can_change_settings` lets only an owner or Admin through and is for every row a manager may only read, or not see
+(`sql/zella_permission_matrix.sql`, **built, not applied**: until then a manager can still change the receptionist, voice, on call, templates,
+automations, hours, closed days, services and integrations, and staff and viewers can call seven report functions). The on call schedule is
+part of "transfer destinations": it decides who urgent after hours calls go to. `tests/permission_matrix/cases.txt` tries each action as each
+role. `tests/permission_matrix/writes.txt` places every function a signed-in person can write with in a row; a new one fails the suite until
+it is placed, and those no row clearly covers are listed there as questions for the owner.
 
 ## 28. Notification matrix
 
@@ -6993,7 +7140,7 @@ no database rate limit yet, which SEC-6 asks for. Adding one is a production mig
 | `POST /links/{kind}` | customer pages (reschedule, waitlist, unsubscribe) | signed token |
 | `GET /oauth/{provider}/callback` | Google, Microsoft, Shopify | signed state |
 | `POST /billing/webhook` | payment provider | signature |
-| `POST /owner-onboarding` | the owner's onboarding screens (identity document upload) | the owner's session, checked by the database (`zella_owner_identity_upload_check`); the server key only signs the upload and records the file |
+| `POST /owner-onboarding` | the owner's onboarding screens (identity document upload) | the owner's session, checked by the database (`zella_owner_identity_upload_check`; for a new link `zella_owner_identity_upload_start`, 10 a day for each owner and business, `SEC-12`, built, not applied); the server key only signs the upload and records the file |
 | `POST /identity-webhook` | identity provider (Persona later) | HMAC signature over the raw body + timestamp + one event once; off by default (`IDENTITY_WEBHOOK_ENABLED`, and the database rule) |
 | `POST /invites`, `POST /provision` | web app | session + role / platform permission |
 | `POST /workers/{queue}` | scheduler wake-up to workers | shared secret + signed envelope |

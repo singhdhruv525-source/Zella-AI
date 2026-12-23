@@ -35,6 +35,8 @@ import ScorecardsPage from "./ScorecardsPage";
 import { supabase } from "./supabase";
 import { BusinessSignIn, MfaCodeCard, Welcome, acceptInvitations, emailMeSignInLink } from "./BusinessAuth";
 import { useMfaGate } from "./mfa";
+import { gateIsOpen } from "./mfaGate";
+import { AFTER, couldNotLoad, retryDelay } from "./lib/recheck";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import "./CrmMotion.css";
 import { warm } from "./zellaVoice";
@@ -136,14 +138,20 @@ function Blocked({ workspace, onSignOut, signOutError }) {
 // The web CRM by plan (REQ-MOB-01a, D-307): asks the server (zella_web_crm) before the workspace opens. A plan without
 // the web CRM (Core) gets the app words instead; another business this person belongs to can still be opened. Decided
 // by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app.
-function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, children }) {
+// `round` changes when the businesses were read again: the plan is asked for again then, behind the open workspace. An
+// answer that couldn't be read keeps it open (onFail says so, and it is tried again); app only, or a refusal, closes it at once.
+function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, round, onFail, children }) {
   const [answer, setAnswer] = useState({ id: null, access: "loading" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    readWebCrm(supabase, workspace.id).then((access) => { if (live) setAnswer({ id: workspace.id, access }); });
+    readWebCrm(supabase, workspace.id).then((access) => {
+      if (!live) return;
+      onFail(access === "error");
+      setAnswer((held) => (access === "error" && held.id === workspace.id && (held.access === "open" || held.access === "not_built") ? held : { id: workspace.id, access }));
+    });
     return () => { live = false; };
-  }, [workspace.id, attempt]);
+  }, [workspace.id, attempt, round, onFail]);
   const access = answer.id === workspace.id ? answer.access : "loading";
   // the refusal replaces the workspace (or the loading words): its heading takes focus so it is read out
   const heading = useRef(null);
@@ -167,7 +175,8 @@ function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, 
             <p className="ba-auth-description">{APP_ONLY_WORDS.upgrade}</p>
           </>
         ) : (
-          <p className="ba-auth-description">We couldn't check which plan this business is on. Check your connection and try again.</p>
+          <p className="ba-auth-description">{access === "refused" ? "This sign in can't open the business right now. Try again, or sign out and sign in again. If it still doesn't open, ask the business owner."
+            : "We couldn't check which plan this business is on. Check your connection and try again."}</p>
         )}
         {!appOnly && <button type="button" className="ba-btn primary block" onClick={() => { setAnswer({ id: null, access: "loading" }); setAttempt((n) => n + 1); }}>Try again</button>}
         {others.map((w) => <button key={w.id} type="button" className="ba-btn block" onClick={() => onSwitch(w.id)}>Open {w.name}</button>)}
@@ -183,7 +192,7 @@ function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, 
  * Refresh the waiting-caller count on entry, refresh requests, and every minute;
  * failed checks show an unavailable or stale-count notice with a retry action.
  */
-function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackName, onSignOut, signOutError, onReload, base = "/app", navPreview, invites }) {
+function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackName, onSignOut, signOutError, onReload, base = "/app", navPreview, invites, checkFailing = false, onCheckAgain }) {
   useZones();   // times on screen follow the profile's zone once it loads (AA23)
   const path = usePath();
   const route = readPage(path, base);
@@ -525,6 +534,12 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
           <ErrorBoundary resetKey={`${workspace.id}:${path}`}>
           {maintenance && <div className="ba-banner" role="status"><span>{maintenance}</span></div>}
+          {checkFailing && (
+            <div className="ba-banner" role="status" data-sign-in-check>
+              <span>We couldn&apos;t check your access just now. We&apos;ll keep trying, and what you typed stays here.</span>
+              <button type="button" className="ba-btn sm" onClick={onCheckAgain}>Try again</button>
+            </div>
+          )}
           <PaymentStopBanner role={workspace.role} stop={paymentStop} onGo={setPage} onRetry={retryPaymentStop} />
           {workspace.cancel_at && !workspace.cancelled_at && (
             <div className="ba-banner">
@@ -737,13 +752,19 @@ function BusinessHome() {
 
   // Only the latest read writes: a read that a newer one replaced never sets the error, the list or the invitations.
   const [reads] = useState(latestOnly);
+  // Reads in a row that couldn't be made while a list is on screen: the list stays, and it is tried again by itself.
+  const [listFails, setListFails] = useState(0);
+  const [planFails, setPlanFails] = useState(0);
+  const [round, setRound] = useState(0);
+  const listRef = useRef(null);
+  listRef.current = workspaces;
   const loadWorkspaces = useCallback(async () => {
     const read = reads.start();
     const forUser = userRef.current;
     const stillLatest = () => reads.isCurrent(read) && userRef.current === forUser;
     if (heldRef.current !== forUser) {   // a different person: start empty
       heldRef.current = forUser;
-      setWorkspaces(null); setInvites(null); setIsAdmin(false); setHeldFor(forUser);
+      setWorkspaces(null); setInvites(null); setIsAdmin(false); setHeldFor(forUser); setListFails(0); setPlanFails(0);
     }
     // a first read or a retry shows Loading until it ends, never the empty state; a reload inside the app keeps it
     setError("");
@@ -753,14 +774,17 @@ function BusinessHome() {
     try { invited = await acceptInvitations(); }
     catch (err) { console.error("Accepting invitations failed:", err); invited = { accepted: 0, needsEmailLink: 0, problems: [], failed: true }; }
     if (!stillLatest()) return;
-    setInvites(invited);
+    if (!(invited.failed && listRef.current?.length)) setInvites(invited);   // behind an open workspace a lost request changes nothing
 
-    const { data: answer, error: loadError } = await supabase.rpc("zella_my_workspaces");
+    const { data: answer, error: loadError, status } = await supabase.rpc("zella_my_workspaces");
     if (!stillLatest()) return;
-    const data = workspaceList(answer);
+    const data = workspaceList(answer)?.map((w) => ({ ...w, user_id: forUser }));   // whose work is whose (D-231)
     if (loadError || !data) {
       // the technical detail stays in the console; the screen says what happened and offers Try again
       console.error("Loading workspaces failed:", loadError ?? "no list in the answer");
+      // couldn't be read while the workspace is open: it stays, with what was typed in it. A refusal closes it.
+      if (listRef.current?.length && (loadError ? couldNotLoad(loadError, status) : true)) { setListFails((n) => n + 1); return; }
+      setListFails(0);
       setError(loadError?.message || "no list");
       setWorkspaces([]);
       return;
@@ -772,7 +796,9 @@ function BusinessHome() {
       setIsAdmin(admin === true);
     }
     setError("");
-    setWorkspaces(data);
+    setListFails(0);
+    setRound((n) => n + 1);
+    setWorkspaces((held) => (JSON.stringify(held) === JSON.stringify(data) ? held : data));
     const linked = openedFor.current;
     openedFor.current = null;
     if (linked && linkBusiness() === linked) forgetLinkBusiness();   // leave another tab's newer hint alone
@@ -797,7 +823,7 @@ function BusinessHome() {
 
   useEffect(() => {
     if (session && mfa.state === "ok") loadWorkspaces();
-    else if (session) reads.invalidate();   // a new person still being checked: no older read may write
+    else if (session && !gateIsOpen(mfa.state)) reads.invalidate();   // a new person still being checked: no older read may write
     else if (!session) {
       // signed out: a read still in flight for the old session must not write its list or error afterwards
       reads.invalidate();
@@ -805,6 +831,16 @@ function BusinessHome() {
       setWorkspaces(null);
     }
   }, [session, userId, mfa.state, loadWorkspaces, reads]);
+
+  // The businesses, or the plan, couldn't be read behind the open workspace: try again by itself, less often as it goes on.
+  const signedInOk = Boolean(session) && mfa.state === "ok";
+  const readFails = Math.max(listFails, planFails);
+  useEffect(() => {
+    if (!readFails || !signedInOk) return undefined;
+    const timer = setTimeout(loadWorkspaces, retryDelay(readFails));
+    return () => clearTimeout(timer);
+  }, [readFails, signedInOk, loadWorkspaces]);
+  const planRead = useCallback((failed) => setPlanFails((n) => (failed ? n + 1 : 0)), []);
 
   // Signs out. If the server can't be reached, the session is still cleared on this device; if even that fails, the
   // person is told, and the screen does not claim they are signed out.
@@ -872,7 +908,7 @@ function BusinessHome() {
   if (workspace.cancelled_at || workspace.suspended_at) return <Blocked workspace={workspace} onSignOut={signOut} signOutError={signOutError} />;
 
   return (
-    <WebCrmGate workspace={workspace} workspaces={workspaces} onSwitch={setSelectedId} onSignOut={signOut} signOutError={signOutError}>
+    <WebCrmGate workspace={workspace} workspaces={workspaces} onSwitch={setSelectedId} onSignOut={signOut} signOutError={signOutError} round={round} onFail={planRead}>
     <Workspace
       key={workspace.id}
       workspace={workspace}
@@ -885,6 +921,8 @@ function BusinessHome() {
       signOutError={signOutError}
       onReload={loadWorkspaces}
       invites={invites}
+      checkFailing={mfa.fails >= AFTER || readFails >= AFTER}
+      onCheckAgain={() => { if (mfa.state === "ok") loadWorkspaces(); else mfa.recheck(); }}
     />
     </WebCrmGate>
   );

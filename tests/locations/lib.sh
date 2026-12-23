@@ -5,7 +5,11 @@
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zloc_live}
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+. "$REPO/tests/lib/isolated_guard.sh"
+# a name given from outside is checked before any clean up is set: a refused name is never dropped (tests/lib/template_guard_test.sh)
+for ZLOC_N in "${DB:-}" "${ZT_DB:-}"; do [ -z "$ZLOC_N" ] || zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ZLOC_N" || exit 1; done
 loc_build() { # db
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || { unset DB; exit 1; }
   DB=$1
   # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026).
   # LOC_BASE=now (deploy queue repair, 15 Dec 2026): production now instead, for a suite whose file is still pending;
@@ -16,7 +20,7 @@ loc_build() { # db
     if [ "${LOC_BASE}" = now ]; then "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
     else
       [[ "${LOC_BASE#before:}" =~ ^[A-Za-z0-9_]+$ ]] || { echo "FAIL LOC_BASE=$LOC_BASE is not a file name"; exit 1; }
-      if ! sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qxF -- "${LOC_BASE#before:}"; then
+      if ! sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -xF -- "${LOC_BASE#before:}" > /dev/null; then
         "$REPO/tests/lib/build_live.sh" "$DB" || exit 1; fi
       "$REPO/tests/lib/state_before.sh" "$DB" "${LOC_BASE#before:}" || exit 1
     fi
@@ -79,7 +83,7 @@ loc_people() {
 mkbiz() { q "insert into public.businesses (name, onboarding_status, timezone) values ('$1', 'active', '${2:-America/New_York}') returning id" | head -1; }
 member() { q "insert into public.business_members (business_id, user_id, role, status) values ('$1','$2','$3','active') returning id" | head -1; }
 # in_production f: sql/f.sql is in sql/MANIFEST (production has it); with LOC_BASE=now a suite doesn't apply it again
-in_production() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qx -- "$1"; }
+in_production() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -x -- "$1" > /dev/null; }
 loc_done() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
 # as the server (service_role), for the live switch functions that take a verified actor
 srv() { "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | head -1; }

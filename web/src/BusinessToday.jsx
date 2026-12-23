@@ -13,6 +13,7 @@ import { changed, friendly, noShowNotice, setCheckIn } from "./BusinessShared";
 import { RescheduleModal } from "./BusinessForms";
 import { CONNECT, todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
+import { mayWorkOn } from "./crm/assignee";
 import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
 import { EmptyState } from "./ui/EmptyState";
@@ -272,7 +273,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         prevAppts: supabase.from("appointments").select("id, party_size").eq("business_id", id).not("status", "in", "(cancelled,no_show)").gte("start_time", iso(prev.start)).lt("start_time", iso(prev.end)).limit(1000),
         leads: supabase.from("customers").select("id", { count: "exact", head: true }).eq("business_id", id).gte("created_at", iso(cur.start)).lt("created_at", iso(cur.end)),
         prevLeads: supabase.from("customers").select("id", { count: "exact", head: true }).eq("business_id", id).gte("created_at", iso(before.start)).lt("created_at", iso(before.end)),
-        tasks: supabase.from("crm_tasks").select("id, title, body, priority, due_at, customer_id").eq("business_id", id).eq("status", "open")
+        tasks: supabase.from("crm_tasks").select("id, title, body, priority, due_at, customer_id, assigned_to").eq("business_id", id).eq("status", "open")
           .order("due_at", { ascending: true, nullsFirst: false }).limit(6),
         visits: supabase.from("appointments").select("customer_id, status").eq("business_id", id).eq("status", "completed").gte("start_time", since90).not("customer_id", "is", null).limit(3000),
         upcoming: supabase.from("appointments").select("id, title, start_time, customer_id, status, party_size").eq("business_id", id).neq("status", "cancelled")
@@ -620,7 +621,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 const overdue = t.due_at && new Date(t.due_at).getTime() < now;
                 return (
                   <li key={t.id}>
-                    <label className="tw:-m-3.5 tw:grid tw:size-[var(--zella-tap-min)] tw:shrink-0 tw:cursor-pointer tw:place-items-center"><input type="checkbox" disabled={!canEdit || working === `task-${t.id}`} aria-label={`Mark "${t.title}" done`} onChange={() => completeTask(t)} /></label>
+                    <label className="tw:-m-3.5 tw:grid tw:size-[var(--zella-tap-min)] tw:shrink-0 tw:cursor-pointer tw:place-items-center"><input type="checkbox" disabled={!canEdit || !mayWorkOn(workspace, t.assigned_to, { nobody: true }) || working === `task-${t.id}`} aria-label={`Mark "${t.title}" done`} onChange={() => completeTask(t)} /></label>
                     <div><strong>{t.title}</strong><small>{personName(t.customer) ?? t.body ?? ""}</small></div>
                     <div className="td-right">
                       {t.priority && t.priority !== "normal" && <Pill tone={PRIORITY_TONE[t.priority]}>{t.priority === "urgent" ? "Urgent" : "High"}</Pill>}
@@ -652,7 +653,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         <ul aria-label="Not connected yet" className="zv tw:grid tw:gap-x-6 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:px-6 tw:py-2 tw:md:grid-cols-2">
           {connect.map((key) => {
             const c = CONNECT[key];
-            const [label, to] = key === "reviews" ? ["Review link", "settings/messages/reviews"] : key === "tables" ? (operations.some((t) => t.key === "tables" && t.enabled) ? ["Open tables", "rec:tables"] : []) : ["Integrations", "integrations"];
+            const [label, to] = key === "reviews" ? ["Review link", "settings/messages/reviews"] : key === "tables" ? (operations.some((t) => t.key === "tables" && t.enabled) ? ["Open tables", "rec:tables"] : []) : ["owner", "admin"].includes(workspace.role) ? ["Integrations", "integrations"] : [];
             return (
               <li key={key} className="tw:flex tw:items-center tw:gap-3 tw:py-3">
                 <Icon name={c.icon} size="sm" className="tw:shrink-0 tw:text-muted-foreground" />

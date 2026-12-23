@@ -10,11 +10,13 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # run-unique names (the database and build_live.sh's template), claimed for the whole run (tests/lib/name_claim.sh,
 # #740): concurrent runs never share or drop each other's database; only what this run made is dropped (CodeAnt on #750)
 ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_document_second_person_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_docsecond_tpl_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_document_second_person   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"; zclaim_init "$DB" "$ZPG_TEMPLATE"
 # the base is production as it was just before this file (tests/lib/state_before.sh: the file is applied, so sql/MANIFEST
 # up to it, rebuilt; deploy queue repair, 15 Dec 2026): zella_industry_identity, zella_admin_documents and
 # zella_industry_launch_gate come before it
-zclaim_build || exit 1
+zclaim_build ${zown_until:+--until "$zown_until"} || exit 1
+. "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries   # the fixtures use a regulated industry
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -22,13 +24,14 @@ F="$REPO/sql/zella_document_second_person.sql"; RB="$REPO/sql/rollback/zella_doc
 # the copy holds production's industries (beauty-salon and dental among them; the old reference load would now
 # duplicate them), and sql/zella_industry_launch_gate.sql, applied before this file, marks dental regulated
 prereq() {
-  "$REPO/tests/lib/state_before.sh" "$DB" zella_document_second_person || { echo "FAIL the state before sql/zella_document_second_person.sql"; exit 1; }
+  "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || { echo "FAIL the state before sql/zella_document_second_person.sql"; exit 1; }
 }
 prereq
 fn() { q "select md5(pg_get_functiondef('public.zella_admin_document_decide(uuid,text,text,jsonb,text)'::regprocedure))"; }
 state() { echo "$(q "select count(*) from information_schema.columns where table_name = 'business_verification_documents' and column_name in ('first_verified_by','first_verified_at')")/$(q "select count(*) from pg_trigger where tgname = 'zella_document_review_guard_trg'")"; }
 LIVE=$(fn)
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   [ "$(state)" = 0/0 ] || bad "a clean database to start with: $(state)"
   "${P[@]}" -f "$F" > /dev/null && [ "$(state)" = 2/1 ] && ok "applies (two columns, one trigger, decide replaced)" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
@@ -45,6 +48,7 @@ if [ -z "${BEFORE:-}" ]; then
     && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
   zclaim_build || exit 1; prereq
   "${P[@]}" -f "$F" > /dev/null || { bad "apply on a fresh copy"; exit 1; }
+fi
 fi
 
 # people: 1, 5 and 6 Zella Voice owners; 2 an admin role with businesses.manage
@@ -148,6 +152,7 @@ q "alter table public.business_verification_documents disable trigger zella_docu
 
 # ---- rollback with first approvals held: the restored writers don't clear them, so the rollback does (audited), and
 # applying again starts every regulated document over with two fresh approvals
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   HELD=$(q "select count(*) from public.business_verification_documents where first_verified_by is not null")
   [ "$HELD" -ge 1 ] || bad "fixture: a first approval is held ($HELD)"
@@ -158,6 +163,7 @@ if [ -z "${BEFORE:-}" ]; then
     && ok "rollback writes an audit row for each first approval it clears ($HELD)" || bad "rollback audit: $(q "select count(*) from public.audit_logs where action = 'business.document_first_approval_cleared'")"
   "${P[@]}" -f "$F" > /dev/null && [ "$(decide 6 "$D7" verify rejected)" = rejected ] && [ "$(q "select first_verified_by from public.business_verification_documents where id = '$D7'")" = "${U}6" ] \
     && ok "applied again, the next verify is a new first approval" || bad "reapply after rollback: $(status "$D7")"
+fi
 fi
 
 echo "$fails failed"; ZCLAIM_STATUS=$fails; [ $fails -eq 0 ]

@@ -96,8 +96,8 @@ export const NAV_ITEMS = [
     { id: "automations", label: "Automations", icon: "bolt", page: "automations", module: "automations" },
   ] },
   { id: "reports", group: "ai", label: "Reports", icon: "monitoring", pages: [
-    { id: "reports", label: "Reports and analytics", icon: "monitoring", page: "reports" },
-    { id: "lead-sources", label: "Lead sources", icon: "hub", page: "lead-sources" },
+    { id: "reports", label: "Reports and analytics", icon: "monitoring", page: "reports", roles: LEAD_ROLES },
+    { id: "lead-sources", label: "Lead sources", icon: "hub", page: "lead-sources", roles: MANAGE_ROLES },
     { id: "reviews", label: "Reviews", icon: "rate_review", page: "reviews", roles: LEAD_ROLES },
   ] },
 
@@ -112,7 +112,7 @@ export const NAV_ITEMS = [
   ] },
   { id: "settings", group: "business", label: "Settings", icon: "settings", pages: [
     { id: "settings", label: "Settings", icon: "settings", page: "settings" },
-    { id: "integrations", label: "Integrations", icon: "extension", page: "integrations" },
+    { id: "integrations", label: "Integrations", icon: "extension", page: "integrations", roles: MANAGE_ROLES },
     { id: "notifications", label: "Notifications", icon: "notifications", settings: "notifications/history" },
     { id: "spam", label: "Spam protection", icon: "gpp_maybe", page: "spam", roles: LEAD_ROLES },
     // only with industry records to customize (buildNavigation)

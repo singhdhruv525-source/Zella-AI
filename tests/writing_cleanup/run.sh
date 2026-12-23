@@ -5,16 +5,17 @@
 # option values, statuses) stay; the rollback (run twice) restores every function and every value exactly. Test data only.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zwritingcleanup
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zwritingcleanup_$$}
+. "$REPO/tests/lib/own_state.sh" zella_writing_cleanup   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template zdocs" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
-for f in zella_fk_indexes zella_model_defaults zella_unsubscribe_limit zella_tenant_business_id zella_billing_allowances; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "prerequisite $f"; exit 1; }
-done
 out=$("${P[@]}" -d $DB 2>&1 <<'SQL'
+-- production's slug (the baseline has an older one)
+update industries set slug = 'ecommerce' where slug = 'e-commerce';
 insert into industries (name, slug) values ('E-commerce', 'ecommerce'), ('Dental', 'dental') on conflict do nothing;
 insert into industry_modules (id, industry_id, name, slug, description) values ('1e000000-0000-4000-8000-000000000001', (select id from industries where slug = 'dental'), 'Walk-in waitlist', 'walkins', 'AI-powered check-in for walk-ins on 2026-11-15');
 insert into businesses (id, name) values ('b0000000-0000-4000-8000-0000000000c1', 'Test Clinic');
@@ -31,8 +32,10 @@ SQL
 before_fns=$(q "select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'")
 before_data=$(q "select md5(string_agg(x, '|' order by x)) from (select name from industries union all select name || coalesce(description,'') from industry_modules union all select name || coalesce(description,'') || trigger_config::text from automations union all select name || trigger_config::text from industry_automation_presets union all select reason from industry_message_policy union all select config::text from industry_crm_presets) t(x)")
 
+if ! zown_now; then
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_writing_cleanup.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
 ok "applies twice"
+fi
 
 out=$("${P[@]}" -d $DB 2>&1 <<'SQL'
 do $$ declare d text; begin
@@ -52,6 +55,15 @@ do $$ declare a jsonb; c jsonb; begin
   assert public.zella_plain_words('X-ray ray-X X-Y A-B-C 2026-11-15') = 'X ray ray X X Y A B C 2026-11-15', 'single letter compounds and dates';
   assert public.zella_plain_json('{"label":"X-ray","service":"X-ray","options":["X-ray"],"value":"X-ray"}'::jsonb)
     = '{"label":"X ray","service":"X-ray","options":["X-ray"],"value":"X-ray"}'::jsonb, 'single letter matching values protected';
+  raise notice 'PASS words and JSON text lose their hyphens; dates and matching values keep them';
+end $$;
+SQL
+) && echo "$out" | grep -o 'PASS .*' || bad "words: $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"
+
+# the stored rows are rewritten once, when the file is applied: rows added since are not (nothing to check on production now)
+if ! zown_now; then
+out=$("${P[@]}" -d $DB 2>&1 <<'SQL'
+do $$ declare a jsonb; c jsonb; begin
   assert (select name from industries where slug = 'ecommerce') = 'Ecommerce', 'Ecommerce';
   assert (select name || ' / ' || description from industry_modules where id = '1e000000-0000-4000-8000-000000000001') = 'Walk in waitlist / AI powered check in for walk ins on 2026-11-15', 'module: ' || (select name || ' / ' || description from industry_modules where id = '1e000000-0000-4000-8000-000000000001');
   select trigger_config into a from automations where id = '1f000000-0000-4000-8000-000000000001';
@@ -93,6 +105,7 @@ after_fns=$(q "select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.
 after_data=$(q "select md5(string_agg(x, '|' order by x)) from (select name from industries union all select name || coalesce(description,'') from industry_modules union all select name || coalesce(description,'') || trigger_config::text from automations union all select name || trigger_config::text from industry_automation_presets union all select reason from industry_message_policy union all select config::text from industry_crm_presets) t(x)")
 [ "$before_fns" = "$after_fns" ] && [ "$before_data" = "$after_data" ] && ok "the rollback (run twice) restores every function and every value exactly" || bad "rollback left a difference"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_writing_cleanup.sql" 2>&1) && ok "applies again after the rollback" || bad "re-apply: $(echo "$out" | grep -m1 ERROR)"
+fi
 
 [ -n "${KEEP_DB:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
 [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

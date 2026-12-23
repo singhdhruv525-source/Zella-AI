@@ -63,7 +63,7 @@ function TimeSelect({ value, label, onChange }) {
   );
 }
 
-function DayRow({ label, h, onChange, showErrors }) {
+export function DayRow({ label, h, onChange, showErrors }) {
   const open = !h.closed;
   const extra = h.extra ?? [];
   const problem = open ? dayProblem(h) : "";

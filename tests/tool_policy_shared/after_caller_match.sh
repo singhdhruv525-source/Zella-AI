@@ -67,7 +67,7 @@ SIG_CC='public.zella_create_callback(uuid,text,text,text,text,timestamp with tim
 TWO="select left(md5(pg_get_functiondef('$SIG_AV'::regprocedure)), 8) || '/' || left(md5(pg_get_functiondef('$SIG_CC'::regprocedure)), 8)"
 # a behavior file: "ALL PASSED (n checks)", or where it stopped and how many checks passed before
 beh() { local out; out=$("${P[@]}" -d "$DB" -f "$1" 2>&1)
-  echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
+  grep -qx 'ALL PASSED' <<< "$out" && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
     || echo "$(echo "$out" | grep -c '^PASS ') passed, then: $(echo "$out" | grep -m1 -oE 'FAILED: .*|ERROR: .*')"; }
 
 MAIN=${DB}; fresh "$MAIN"
@@ -135,7 +135,7 @@ done
 
 # behavior on top of #678 and #725
 # test.sql stops at its first failed assert and ends with one PASS line (tests/lib/live_migration_check.sh)
-out=$("${P[@]}" -d "$DB" -f "$REPO/tests/tool_policy_shared/test.sql" 2>&1) && echo "$out" | grep -q '^PASS one tool policy' \
+out=$("${P[@]}" -d "$DB" -f "$REPO/tests/tool_policy_shared/test.sql" 2>&1) && grep -q '^PASS one tool policy' <<< "$out" \
   && ok "this file's behavior holds on top of #678 and #725: tests/tool_policy_shared/test.sql passes (every assert)" || bad "tool policy behavior: $(echo "$out" | grep -m1 ERROR)"
 [ "$(beh "$REPO/tests/message_caller_match/behavior.sql")" = "$M678" ] \
   && ok "#678's caller match holds: its behavior file gives exactly what it gives on production now ($M678)" || bad "#678 behavior: [$(beh "$REPO/tests/message_caller_match/behavior.sql")] was [$M678]"

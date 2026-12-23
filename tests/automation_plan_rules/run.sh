@@ -16,11 +16,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zapr_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_automation_plan_rules   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zapr_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_automation_plan_rules.sql"; RB="$REPO/sql/rollback/zella_automation_plan_rules_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
@@ -72,7 +73,8 @@ q "insert into public.industry_crm_presets (key, match, config) values ('beauty_
   || { echo "FAIL setup: industry seed"; ZCLAIM_STATUS=1; exit 1; }
 q "insert into public.business_addons (business_id, catalog_version, addon_code, quantity, status) values ('$ADDON', 'v11', 'follow_up_plus_pack', 1, 'chosen')" > /dev/null || { echo "FAIL setup: add-on"; ZCLAIM_STATUS=1; exit 1; }
 # an automation switched on before the rule (a Core business with a Follow-up Plus automation already on)
-OLD=$(q "insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions) values ('$CORE', 'Rebooking reminder', 'service_due', 'active', '{}', '[]', '{}') returning id" | head -1)
+# (written past the rule's trigger, as production could have held it)
+OLD=$(q "set session_replication_role = replica; insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions) values ('$CORE', 'Rebooking reminder', 'service_due', 'active', '{}', '[]', '{}') returning id" | head -1)
 on() { run "insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions, conditions) values ('$1', '$2', '$3', 'paused', '{}', '[]', '{}')"; }
 clear() { q "delete from public.automations where id <> '$OLD'" > /dev/null; }
 std() {   # one standard automation for the setup save: kind, enabled, trigger_config
@@ -124,6 +126,7 @@ keeps() {   # must PASS before and after
 }
 
 before=$(defs)
+if ! zown_now; then
 echo "-- before the file (each of these must FAIL)"
 out=$(refusals before); echo "$out" | sed 's/^/   /'
 nb=$(echo "$out" | grep -c '^PASS' || true)
@@ -131,6 +134,7 @@ if [ "$nb" = "0" ]; then ok "every refusal check fails before the file"; else ba
 keeps before
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies: $("${P[@]}" -f "$FILE" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+fi
 echo "-- after the file"
 refusals after
 keeps after
@@ -158,6 +162,7 @@ chk "after: with no plan, the read lists Essentials included and Follow-up Plus 
 chk "after: the read says recording is off for Core" "$(q "select public.zella_setup_automation_plan('${U}1', '$CORE') #>> '{recordings,on}'")" "false"
 # CodeAnt on #846 (4935463649): a missing or changed plan trigger is drift; the rollback refuses and undoes nothing
 q "drop trigger zella_automation_plan_trg on public.automations" > /dev/null
+if ! zown_now; then
 chk "the rollback refuses a missing plan trigger (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
 q "create trigger zella_automation_plan_trg before insert on public.automations for each row execute function public.zella_automation_plan_guard()" > /dev/null
 chk "the rollback refuses a changed plan trigger (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
@@ -167,6 +172,7 @@ chk "the refused rollbacks changed nothing" "$(q "select count(*) from pg_proc w
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores every replaced function exactly" "$(defs)" "$before"
 chk "rollback drops the trigger and the new functions" "$(q "select count(*) from pg_trigger where tgname = 'zella_automation_plan_trg'")$(q "select count(*) from pg_proc where proname in ('zella_automation_pack', 'zella_plan_includes_pack', 'zella_automation_plan_guard', 'zella_setup_automation_plan')")" "00"
+fi
 echo "automation_plan_rules: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1
 exit $ZCLAIM_STATUS

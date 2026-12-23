@@ -11,19 +11,15 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zwhsecret_run_$$}
+. "$REPO/tests/lib/own_state.sh" zella_webhook_secret_missing   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
 is() { [ "$2" = "$3" ] && ok "$1" || bad "$1: got '$2', expected '$3'"; }
 err() { grep -m1 'ERROR:' | sed -E 's/^.*ERROR: +([A-Z_]+):.*$/\1/'; }
-if ! grep -qx zella_webhook_secret_missing "$REPO/sql/MANIFEST"; then
-  for f in $(cd "$REPO" && node scripts/deploy_order.mjs 2>/dev/null | grep -v ' skip:' | sed -n '/^zella_webhook_secret_missing$/q;p'); do
-    "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL prerequisite $f"; exit 1; }
-  done
-fi
 F="$REPO/sql/zella_webhook_secret_missing.sql"; RB="$REPO/sql/rollback/zella_webhook_secret_missing_rollback.sql"
 AUTH="public.zella_n8n_resend_auth(text,text,text,text,text,text)"; OLDFN="public.zella_resend_signature_ok(text,text,text,text)"
 SNAP="select md5(string_agg(x, E'\n' order by x)) from (
@@ -31,7 +27,7 @@ SNAP="select md5(string_agg(x, E'\n' order by x)) from (
  union all select 'r ' || p.oid::regprocedure || ' ' || coalesce((select string_agg(x::text, ',' order by x::text) from unnest(p.proacl) x), 'default') from pg_proc p where p.pronamespace = 'public'::regnamespace
  union all select 'a ' || migration || ' ' || signature || ' ' || definition_md5 from public.zella_function_archive) t"
 
-if [ -z "${OLD:-}" ]; then
+if [ -z "${OLD:-}" ] && ! zown_now; then
   B4=$(q "$SNAP")
   "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "passed $passes, failed $fails"; exit 1; }
   AFTER=$(q "$SNAP")

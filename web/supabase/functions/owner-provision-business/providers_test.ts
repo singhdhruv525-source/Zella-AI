@@ -3,7 +3,8 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlatformKit } from "./platform.ts";
-import { CONFIRM_WORD, NOT_CONNECTED, ORDERS_OFF, PROFILE_PENDING, PROVIDER_PERMISSIONS, providerBase, providerHandlers } from "./providers.ts";
+import { START_WORDS, STOP_WORDS } from "../_shared/stopWords.ts";
+import { CONFIRM_WORD, keywordReplies, NOT_CONNECTED, ORDERS_OFF, PROFILE_PENDING, PROVIDER_PERMISSIONS, providerBase, providerHandlers } from "./providers.ts";
 
 class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const kit: PlatformKit = {
@@ -48,6 +49,7 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; pro
       const q = {
         eq: (c: string, v: string) => { f[c] = v; return q; },
         maybeSingle: async () => {
+          if (table === "businesses") return { data: { name: "Rivera Plumbing" }, error: null };
           if (table === "platform_settings") return { data: { value: opts.enabled ?? true }, error: null };
           return { data: orders.get(f.id) ?? null, error: null };
         },
@@ -73,6 +75,8 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; pro
         const o = { id: `o${orders.size + 1}`, kind: args.p_kind, e164: args.p_e164, status: "requested", vapi_phone_number_id: args.p_vapi_id, business_id: args.p_business ?? null };
         orders.set(o.id, o); return { data: o, error: null };
       }
+      if (fn === "zella_number_order_attempt_start") return { data: { send: orders.get(String(args.p_order))?.status === "placing" }, error: null };
+      if (fn === "zella_number_order_attempt_unresolved") { const x = orders.get(String(args.p_order))!; Object.assign(x, { error: args.p_error, provider_order_id: args.p_order_id }); return { data: { ...x }, error: null }; }
       const o = orders.get(String(args.p_id));
       if (!o) return { data: null, error: { message: "NOT_FOUND" } };
       if (fn === "zella_number_order_decide") { if (o.status !== "requested") return { data: null, error: { message: "NOT_PENDING" } }; o.status = args.p_approve ? "approved" : "rejected"; }
@@ -87,6 +91,8 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; pro
 }
 const run = (d: ReturnType<typeof db>, action: string, fields: Json, role = "zella_owner", e = env(), timeoutMs = 2000) =>
   providerHandlers(d.admin, fields, kit, "admin-user", role, { env: e, fetch: onlyFake, timeoutMs }).handlers[action]();
+// a ready profile's replies are read before a number goes on it: the fake lists the right ones unless a test says otherwise
+const withRules = (next: typeof answer): typeof answer => (m, path, body) => m === "GET" && path.endsWith("/autoresp_configs") ? Response.json({ data: goodRules() }) : next(m, path, body);
 const reset = () => { seen.length = 0; answer = () => Response.json({}); };
 const request = (d: ReturnType<typeof db>, kind = "purchase", e164 = "+14155550123") =>
   run(d, "number_order_request", { kind, e164, reason: "New front desk line", confirm: CONFIRM_WORD[kind], key: KEY }) as Promise<{ order: Json }>;
@@ -174,7 +180,7 @@ Deno.test("approval needs the number typed, then buys it once at Telnyx and adds
   assertEquals([seen[0].auth, seen[1].auth], ["Bearer test-telnyx", "Bearer test-vapi"]);
   assertEquals(seen[0].body, { phone_numbers: [{ phone_number: "+14155550123" }], customer_reference: "zella-voice-o1" });
   assertEquals(seen[1].body, { provider: "telnyx", number: "+14155550123", credentialId: "cred_test", name: "Zella Voice +14155550123" });
-  assertEquals(d.calls.map(([f]) => f), ["zella_number_order_request", "zella_number_order_decide", "zella_number_order_claim", "zella_number_order_finish"]);
+  assertEquals(d.calls.map(([f]) => f), ["zella_number_order_request", "zella_number_order_decide", "zella_number_order_claim", "zella_number_order_attempt_start", "zella_number_order_finish"]);
   // a second approval (double click, retried request) never reaches the provider again
   seen.length = 0;
   await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Again", confirm: "+14155550123" }), InputError);
@@ -185,10 +191,10 @@ Deno.test("a bought number never goes on a shared messaging profile; it goes on 
   reset(); const d = db({ profile: true });
   const B = "b2000000-0000-4000-8000-000000000001";
   await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", businessId: B, reason: "New business", confirm: "BUY", key: KEY });
-  answer = (m, p) => p === "/telnyx/number_orders" ? Response.json({ data: { id: "ord_1", status: "success", phone_numbers: [{ id: "pn_1", phone_number: "+14155550123" }] } })
+  answer = withRules((m, p) => p === "/telnyx/number_orders" ? Response.json({ data: { id: "ord_1", status: "success", phone_numbers: [{ id: "pn_1", phone_number: "+14155550123" }] } })
     : p === "/vapi/phone-number" ? Response.json({ id: "vapi_1" })
     : m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550123" }] })
-    : m === "PATCH" ? Response.json({ data: {} }) : new Response("no", { status: 404 });
+    : m === "PATCH" ? Response.json({ data: {} }) : new Response("no", { status: 404 }));
   const out = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }, "zella_owner", env({ TELNYX_MESSAGING_PROFILE_ID: "shared_profile" })) as Json;
   assertEquals((out.order as Json).status, "completed");
   const buy = seen.find((x) => x.path === "/telnyx/number_orders")!;
@@ -229,10 +235,10 @@ Deno.test("buying for a business with no messaging profile yet still completes; 
 Deno.test("buying while another request finishes the business's profile still puts its numbers on the profile", async () => {
   reset(); const d = db({ readyAtClaim: true });
   await run(d, "number_order_request", { kind: "purchase", e164: "+14155550123", businessId: "b2000000-0000-4000-8000-000000000001", reason: "New business", confirm: "BUY", key: KEY });
-  answer = (m, p) => p === "/telnyx/number_orders" ? Response.json({ data: { id: "ord_1", status: "success", phone_numbers: [{ id: "pn_1", phone_number: "+14155550123" }] } })
+  answer = withRules((m, p) => p === "/telnyx/number_orders" ? Response.json({ data: { id: "ord_1", status: "success", phone_numbers: [{ id: "pn_1", phone_number: "+14155550123" }] } })
     : p === "/vapi/phone-number" ? Response.json({ id: "vapi_1" })
     : m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550123" }] })
-    : m === "PATCH" ? Response.json({ data: {} }) : new Response("no", { status: 404 });
+    : m === "PATCH" ? Response.json({ data: {} }) : new Response("no", { status: 404 }));
   const out = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }) as Json;
   assertEquals((out.order as Json).status, "completed");
   assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_9"]]);
@@ -247,11 +253,11 @@ Deno.test("messaging profile: a reply list Telnyx can't give back adds nothing a
   assertEquals(out.status, "failed"); assertEquals(seen.filter((x) => x.method === "POST").length, 0);
 });
 
-Deno.test("an order Telnyx is still processing is needs check, and Vapi is never asked", async () => {
+Deno.test("an order Telnyx is still processing stays being placed and is checked again, and Vapi is never asked", async () => {
   reset(); const d = db(); await request(d);
   answer = () => Response.json({ data: { id: "ord_3", status: "pending", phone_numbers: [{ id: "pn_3", phone_number: "+14155550123" }] } });
   const { order } = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }) as { order: Json };
-  assertEquals([order.status, order.provider_order_id], ["needs_check", "ord_3"]);
+  assertEquals([order.status, order.provider_order_id], ["placing", "ord_3"]);   // Telnyx's orders are asynchronous (D-356)
   assertEquals(seen.map((s) => s.path), ["/telnyx/number_orders"]);
 });
 
@@ -292,7 +298,7 @@ Deno.test("a purchase recorded as bought after a check makes its business's mess
 
 Deno.test("a purchase recorded as bought after a check puts the numbers on a ready profile, never makes another", async () => {
   reset(); const d = db({ profile: true }); await checkedPurchase(d);
-  answer = profileAnswers;
+  answer = withRules(profileAnswers);
   const out = await resolve(d);
   assertEquals((out.order as Json).status, "completed");
   assertEquals(seen.filter((x) => x.method === "POST").length, 0);
@@ -339,12 +345,12 @@ Deno.test("Telnyx refusing the order is recorded as failed, and Vapi is never as
   assertEquals(seen.map((s) => s.path), ["/telnyx/number_orders"]);
 });
 
-Deno.test("no answer from Telnyx is needs check, never a retry", async () => {
+Deno.test("no answer from Telnyx stays being placed and is looked up later, never sent again", async () => {
   reset(); const d = db(); await request(d);
   answer = () => new Promise((r) => setTimeout(() => r(Response.json({})), 400));
   const { order } = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }, "zella_owner", env(), 100) as { order: Json };
-  assertEquals(order.status, "needs_check");
-  assert(String(order.error).includes("check the Telnyx and Vapi dashboards"));
+  assertEquals(order.status, "placing");
+  assert(String(order.error).includes("Telnyx didn't answer"));
   assertEquals(seen.length, 1);
   await new Promise((r) => setTimeout(r, 450));
 });
@@ -485,7 +491,7 @@ Deno.test("a bought number is added to Vapi with the key id learned from the tes
 });
 
 // ---- each business's own messaging profile (owner, 14 Dec 2026), against the fake Telnyx ----
-function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?: boolean; leftOut?: string[]; moved?: string[]; readFails?: boolean } = {}) {
+function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?: boolean; leftOut?: string[]; moved?: string[]; readFails?: boolean; noName?: boolean } = {}) {
   const calls: [string, Json][] = [];
   let row: Json = opts.state ?? { status: "none", profile_id: null };
   // as the database: a claim not finished is held for 5 minutes (PROFILE_BUSY), then taken over; the clock is the fake's
@@ -498,7 +504,7 @@ function pdb(opts: { enabled?: boolean; state?: Json; toAttach?: string[]; busy?
       const f: Json = {};
       const q = {
         eq: (c: string, v: unknown) => { f[c] = v; return q; },
-        maybeSingle: async () => ({ data: { value: opts.enabled ?? true }, error: null }),
+        maybeSingle: async () => table === "businesses" ? { data: opts.noName ? null : { name: "Rivera Plumbing" }, error: null } : { data: { value: opts.enabled ?? true }, error: null },
         limit: async () => {
           reads.push({ table, ...f });
           if (opts.readFails) return { data: null, error: { message: "read failed" } };
@@ -562,23 +568,97 @@ Deno.test("messaging profile: made once at Telnyx, US only, its own spend limit,
   const replies = seen.filter((s) => s.path === "/telnyx/messaging_profiles/mp_1/autoresp_configs" && s.method === "POST").map((s) => s.body as Json);
   assertEquals(replies.map((r) => r.op).sort(), ["start", "stop"]);
   for (const r of replies) { assert(String(r.resp_text).startsWith("Rivera Plumbing: "), String(r.resp_text)); assertEquals(r.country_code, "US"); assert(String(r.resp_text).length <= 160); }
-  assert((replies.find((r) => r.op === "stop")!.keywords as string[]).includes("STOP"));
+  // every word Telnyx reserves for opting out (our rule replaces its own list for the US), and both ways back in
+  assertEquals([...replies.find((r) => r.op === "stop")!.keywords as string[]].sort(),
+    ["CANCEL", "END", "OPT OUT", "OPT-OUT", "OPTOUT", "QUIT", "REVOKE", "STOP", "STOP ALL", "STOPALL", "UNSUBSCRIBE"]);
+  assertEquals([...replies.find((r) => r.op === "start")!.keywords as string[]].sort(), ["START", "UNSTOP"]);
+  assertEquals([STOP_WORDS.length, START_WORDS.length], [11, 2]);
+  for (const w of [...STOP_WORDS, ...START_WORDS]) assert(w.length >= 1 && w.length <= 20, w);   // Telnyx's limit
   assertEquals(d.row().profile_id, "mp_1");
   for (const s of seen) assertEquals(s.auth, "Bearer test-telnyx");
 });
 
 Deno.test("messaging profile: a ready one is never made again", async () => {
   reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" } });
+  answer = (_m, p) => p.endsWith("/autoresp_configs") ? Response.json({ data: goodRules() }) : new Response("no", { status: 404 });
   const out = await createProfile(d);
-  assertEquals(out.status, "ready"); assertEquals(seen.length, 0);
+  assertEquals(out.status, "ready"); assertEquals(seen.map((x) => [x.method, x.path]), [["GET", "/telnyx/messaging_profiles/mp_1/autoresp_configs"]]);
+});
+
+// ---- the replies already on a profile are compared, not only counted (NN-8: a stop rule with only STOP leaves the
+// other opt-out words doing nothing at Telnyx, because our rule replaces its own list) ----
+const goodRules = (): Json[] => keywordReplies("Rivera Plumbing").map((r) => ({ ...r, id: `ar_${r.op}` }));
+const oldRules = (): Json[] => goodRules().map((r) => ({ ...r, keywords: [String(r.op).toUpperCase()] }));
+const rulePath = "/telnyx/messaging_profiles/mp_1/autoresp_configs";
+const writes = () => seen.filter((x) => x.method !== "GET").map((x) => [x.method, x.path]);
+
+for (const state of ["failed", "ready"]) {
+  Deno.test(`messaging profile: a ${state} one whose STOP rule has only STOP is given every word, replacing the rule and never deleting it`, async () => {
+    reset(); const d = pdb({ state: { status: state, profile_id: "mp_1" } });
+    answer = (m) => m === "GET" ? Response.json({ data: oldRules() }) : Response.json({ data: { id: "ar" } });
+    const out = await createProfile(d);
+    assertEquals([out.status, out.numbers_error], ["ready", undefined]);
+    assertEquals(writes(), [["PUT", `${rulePath}/ar_stop`], ["PUT", `${rulePath}/ar_start`]]);
+    assertEquals(seen.filter((x) => x.method === "PUT").map((x) => x.body), keywordReplies("Rivera Plumbing"));
+  });
+}
+
+Deno.test("messaging profile: a rule with the right words but other words in its reply is updated; the same rule in another order or case is left alone", async () => {
+  reset(); let d = pdb({ state: { status: "failed", profile_id: "mp_1" } });
+  answer = (m) => m === "GET" ? Response.json({ data: goodRules().map((r) => r.op === "stop" ? { ...r, resp_text: "Bye" } : r) }) : Response.json({ data: { id: "ar" } });
+  assertEquals((await createProfile(d)).status, "ready");
+  assertEquals(writes(), [["PUT", `${rulePath}/ar_stop`]]);
+  reset(); d = pdb({ state: { status: "failed", profile_id: "mp_1" } });
+  answer = (m) => m === "GET" ? Response.json({ data: goodRules().map((r) => ({ ...r, keywords: (r.keywords as string[]).map((k) => ` ${k.toLowerCase()}`).reverse() })) }) : new Response("no", { status: 500 });
+  assertEquals((await createProfile(d)).status, "ready"); assertEquals(writes(), []);
+});
+
+Deno.test("messaging profile: a rule for another country is never taken for the US one", async () => {
+  reset(); const d = pdb({ state: { status: "failed", profile_id: "mp_1" } });
+  answer = (m) => m === "GET" ? Response.json({ data: goodRules().map((r) => ({ ...r, country_code: "CA" })) }) : Response.json({ data: { id: "ar" } });
+  assertEquals((await createProfile(d)).status, "ready");
+  assertEquals(writes(), [["POST", rulePath], ["POST", rulePath]]);
+});
+
+Deno.test("messaging profile: an update Telnyx refuses, answers unreadably or never answers is failed, never read as done", async () => {
+  const bad: [string, () => Response | Promise<Response>][] = [
+    ["refused", () => Response.json({ errors: [{ detail: "keyword in use" }] }, { status: 422 })],
+    ["unreadable", () => new Response("<html>", { status: 200 })],
+    ["no answer", () => new Promise<Response>((r) => setTimeout(() => r(Response.json({ data: {} })), 400))],
+  ];
+  for (const [what, reply] of bad) {
+    reset(); const d = pdb({ state: { status: "failed", profile_id: "mp_1" } });
+    answer = (m) => m === "GET" ? Response.json({ data: oldRules() }) : reply();
+    const out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake, timeoutMs: 100 }).handlers.messaging_profile_create() as Json;
+    assertEquals([out.status, d.row().status], ["failed", "failed"], what); assert(String(out.error).length > 10, what);
+    if (what === "no answer") await new Promise((r) => setTimeout(r, 450));
+  }
+  // a rule Telnyx lists without an id can't be updated: said so, nothing guessed
+  reset(); const d = pdb({ state: { status: "failed", profile_id: "mp_1" } });
+  answer = (m) => m === "GET" ? Response.json({ data: oldRules().map(({ id: _i, ...r }) => r) }) : Response.json({ data: {} });
+  assertEquals((await createProfile(d)).status, "failed"); assertEquals(writes(), []);
+});
+
+Deno.test("messaging profile: no number goes on a ready profile whose replies couldn't be corrected; said in words", async () => {
+  const cases: [string, ReturnType<typeof pdb>, typeof answer][] = [
+    ["refused", pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: ["+14155550101"] }), (m) => m === "GET" ? Response.json({ data: oldRules() }) : Response.json({ errors: [{ detail: "no" }] }, { status: 422 })],
+    ["list refused", pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: ["+14155550101"] }), () => new Response("no", { status: 503 })],
+    ["name not read", pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: ["+14155550101"], noName: true }), () => Response.json({ data: oldRules() })],
+  ];
+  for (const [what, d, a] of cases) for (const via of ["messaging_profile_create", "messaging_numbers_attach"]) {
+    reset(); answer = a;
+    const out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake }).handlers[via]() as Json;
+    assert(String(out.numbers_error).includes("STOP and START"), `${what} ${via}: ${JSON.stringify(out)}`);
+    assertEquals([seen.filter((x) => x.path.includes("/phone_numbers")).length, d.row().attached], [0, undefined], `${what} ${via}`);
+  }
 });
 
 Deno.test("messaging profile: a ready one is never made again, but numbers not on it yet are put on it (CodeAnt on #823)", async () => {
   reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: ["+14155550101"] });
-  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550101" }] }) : Response.json({ data: {} });
+  answer = (m, p) => p.endsWith("/autoresp_configs") ? Response.json({ data: goodRules() }) : m === "GET" && p.startsWith("/telnyx/phone_numbers?") ? Response.json({ data: [{ id: "pn_1", phone_number: "+14155550101" }] }) : Response.json({ data: {} });
   const out = await createProfile(d);
   assertEquals(out.status, "ready");
-  assertEquals(seen.filter((x) => x.path.startsWith("/telnyx/messaging_profiles")).length, 0);
+  assertEquals(seen.filter((x) => x.path.startsWith("/telnyx/messaging_profiles") && x.method !== "GET").length, 0);
   assertEquals(seen.filter((x) => x.method === "PATCH").map((x) => [x.path, (x.body as Json).messaging_profile_id]), [["/telnyx/phone_numbers/pn_1/messaging", "mp_1"]]);
   assertEquals([out.numbers_on_profile, d.row().attached], [1, ["+14155550101"]]);
 });
@@ -587,8 +667,8 @@ Deno.test("messaging profile: a ready one is never made again, but numbers not o
 // put it on this profile isn't recorded here; it is named, so the admin puts it on its new business's profile
 Deno.test("messaging profile: a number that left the business while it was put on the profile is named, not counted", async () => {
   reset(); const d = pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: ["+14155550101", "+14155550102"], leftOut: ["+14155550102"] });
-  answer = (m, p) => m === "GET" && p.startsWith("/telnyx/phone_numbers?")
-    ? Response.json({ data: [{ id: p.includes("0101") ? "pn_1" : "pn_2", phone_number: p.includes("0101") ? "+14155550101" : "+14155550102" }] }) : Response.json({ data: {} });
+  answer = withRules((m, p) => m === "GET" && p.startsWith("/telnyx/phone_numbers?")
+    ? Response.json({ data: [{ id: p.includes("0101") ? "pn_1" : "pn_2", phone_number: p.includes("0101") ? "+14155550101" : "+14155550102" }] }) : Response.json({ data: {} }));
   const out = await providerHandlers(d.admin, { businessId: BIZ }, kit, "admin-user", "zella_owner", { env: env(), fetch: onlyFake }).handlers.messaging_numbers_attach() as Json;
   assertEquals([out.numbers_on_profile, out.numbers_left_business], [1, ["+14155550102"]]);
 });
@@ -600,14 +680,14 @@ Deno.test("messaging profile: replies refused is failed with the profile kept; t
   const made: Json[] = [];
   answer = (m, p, body) => m === "POST" && p === "/telnyx/messaging_profiles" ? Response.json({ data: { id: "mp_2" } })
     : m === "GET" ? Response.json({ data: made })
-    : (body as Json)?.op === "stop" ? (made.push({ op: "stop", keywords: (body as Json).keywords }), Response.json({ data: { id: "ar_stop" } }))
+    : (body as Json)?.op === "stop" ? (made.push({ ...(body as Json), id: "ar_stop" }), Response.json({ data: { id: "ar_stop" } }))
     : Response.json({ errors: [{ detail: "rule rejected" }] }, { status: 400 });
   const out = await createProfile(d);
   assertEquals(out.status, "failed"); assertEquals(d.row().profile_id, "mp_2");
   assertEquals(made.map((r) => r.op), ["stop"]);
   reset();
   answer = (m, p, body) => m === "GET" ? Response.json({ data: made })
-    : p.endsWith("/autoresp_configs") ? (made.push({ op: (body as Json).op }), Response.json({ data: { id: "ar" } })) : Response.json({ data: { id: "ar" } });
+    : p.endsWith("/autoresp_configs") ? (made.push(body as Json), Response.json({ data: { id: "ar" } })) : Response.json({ data: { id: "ar" } });
   const again = await createProfile(d);
   assertEquals(again.status, "ready");
   assertEquals(seen.filter((s) => s.path === "/telnyx/messaging_profiles" && s.method === "POST").length, 0);
@@ -768,8 +848,9 @@ Deno.test("messaging profile: putting numbers on it again needs a ready profile 
   const err = await assertRejects(() => attach(d), InputError);
   assert(err.message.includes("messaging profile"), err.message); assertEquals(seen.length, 0);
   d = pdb({ state: { status: "ready", profile_id: "mp_1" }, toAttach: [] });
+  answer = withRules(() => new Response("no", { status: 500 }));
   const out = await attach(d);
-  assertEquals(out.numbers_on_profile, undefined); assertEquals(seen.length, 0);
+  assertEquals([out.numbers_on_profile, out.numbers_error], [undefined, undefined]); assertEquals(seen.map((x) => x.method), ["GET"]);
 });
 
 // Owner, 14 Dec 2026: the setup panel reads only its business's orders, so its open purchase never drops out behind 50
@@ -826,6 +907,61 @@ Deno.test("a number beyond the plan is refused when asked, approved or about to 
   d.orders.set("o1", { id: "o1", kind: "purchase", e164: "+14155550123", status: "requested" });
   e = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }), InputError) as InputError;
   assertEquals([e.message, e.status, seen.length], [words, 409, 0]);
+});
+
+// ---- the Numbers page's purchase, answer lost (D-356): the same one path as the signup worker (telnyxNumbers_test.ts),
+// with a fake Telnyx that, as documented, makes a second order for a second POST
+import { checkPurchases, makeSend, providerConfig } from "../_shared/telnyxNumbers.ts";
+import { fakeAttempts, fakeTelnyx } from "../_shared/telnyxTestKit.ts";
+const purchase = async (o: Parameters<typeof fakeTelnyx>[0], twice = false) => {
+  reset(); const d = db(); await request(d); const t = fakeTelnyx(o); const at = fakeAttempts({ id: "o1", e164: "+14155550123" });
+  // the page's own function over HTTP, answered by the stateful fake; a lost answer is a request that never answers
+  answer = async (m, p) => { const last = seen[seen.length - 1];
+    try { const r = await t.send(p.startsWith("/telnyx") ? "telnyx" : "vapi", p.replace(/^\/(telnyx|vapi)/, ""), { method: m, body: last.body ? JSON.stringify(last.body) : undefined }); return Response.json(r.body, { status: r.status }); }
+    catch { return await new Promise<Response>((ok) => setTimeout(() => ok(new Response("late", { status: 504 })), 400)); } };
+  const rpc = d.admin.rpc.bind(d.admin) as unknown as (fn: string, a: Json) => Promise<unknown>;
+  (d.admin as unknown as { rpc: unknown }).rpc = async (fn: string, a: Json) => {
+    if (!/attempt|check|settle/.test(fn)) { if (fn === "zella_number_order_claim" || fn === "zella_number_order_finish") { const r = await rpc(fn, a); at.st.order.status = d.orders.get("o1")!.status; return r; } return await rpc(fn, a); }
+    d.calls.push([fn, a]);
+    try { const data = await at.rpc(fn, a); if (at.st.order.status !== "placing") Object.assign(d.orders.get("o1")!, at.st.order); return { data, error: null }; } catch (e) { return { data: null, error: { message: (e as Error).message } }; }
+  };
+  const approve = () => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }, "zella_owner", env(), 150) as Promise<{ order: Json }>;
+  const answers = await Promise.allSettled(twice ? [approve(), approve()] : [approve()]);
+  const checks = async (mins: number) => { const cfg = providerConfig(env()); void makeSend; for (let m = 0; m < mins && at.st.order.status === "placing"; m++) { at.st.now += 60; await checkPurchases(t.send, cfg, () => Promise.resolve("cred_test"), at.rpc); } };
+  return { d, t, at, answers, checks };
+};
+Deno.test("Numbers page: the POST times out but the order exists: said as being checked, then adopted, one order", async () => {
+  const k = await purchase({ posts: ["made_then_lost"] });
+  const first = (k.answers[0] as PromiseFulfilledResult<{ order: Json; checking?: boolean }>).value;
+  assertEquals([first.order.status, first.checking, k.t.posted()], ["placing", true, 1]);
+  assertEquals(k.d.calls.map(([f]) => f).filter((f) => /claim|start|unresolved|finish/.test(f)), ["zella_number_order_claim", "zella_number_order_attempt_start", "zella_number_order_attempt_unresolved"]);
+  await k.checks(5);
+  assertEquals([k.at.st.order.status, k.at.st.order.provider_order_id, k.t.orders.length, k.t.posted()], ["completed", "ord-1", 1, 1]);
+});
+Deno.test("Numbers page: the order appears only on a later check: still one order", async () => {
+  const k = await purchase({ posts: ["made_then_lost"], hiddenFor: 3 }); await k.checks(60);
+  assertEquals([k.at.st.order.status, k.t.orders.length, k.t.posted()], ["completed", 1, 1]);
+});
+Deno.test("Numbers page: approved twice at once, and again while unresolved: one POST", async () => {
+  const k = await purchase({ posts: ["made_then_lost"] }, true);
+  assertEquals(k.t.posted(), 1);
+  await assertRejects(() => run(k.d, "number_order_decide", { id: "o1", approve: true, reason: "Again", confirm: "+14155550123" }), InputError);
+  assertEquals(k.t.posted(), 1);
+});
+Deno.test("Numbers page: the lookup fails: no second order, one alert, a person decides", async () => {
+  const k = await purchase({ posts: ["lost"], lookup: "fails" }); await k.checks(120);
+  assertEquals([k.at.st.order.status, k.t.posted(), k.at.st.alerts], ["needs_check", 1, 1]);
+});
+Deno.test("Numbers page: confirmed absent after the wait: exactly one new order", async () => {
+  const k = await purchase({ posts: ["lost", "ok"] }); await k.checks(20);
+  assertEquals(k.t.posted(), 1); await k.checks(60);
+  assertEquals([k.at.st.order.status, k.t.orders.length, k.t.posted()], ["completed", 1, 2]);
+});
+Deno.test("Numbers page: the function dies between the POST and saving: the check adopts the order", async () => {
+  const k = await purchase({ posts: ["made_then_lost"] });
+  k.at.st.a!.seen = null; k.at.st.a!.next = k.at.st.now + 120;   // as if nothing after the POST was written
+  await k.checks(10);
+  assertEquals([k.at.st.order.status, k.t.orders.length, k.t.posted()], ["completed", 1, 1]);
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });

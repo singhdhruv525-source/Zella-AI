@@ -7,9 +7,10 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_offer_approval_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_offer_approval_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/own_state.sh" zella_offer_approval_always   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
-zclaim_build || exit 1
+zclaim_build ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -33,6 +34,7 @@ off() { q "insert into public.offers (name, status, discount_kind, percent_off_b
             values ('$1', 'draft', 'percent', 2500, 100, now() + interval '1 day', now() + interval '30 days', array['dashboard'], 1) returning id" | head -1; }
 OLD=$(off 'Fake saved before')
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   [ "$(q "select needs_approval from public.offers where id = '$OLD'")" = f ] || bad "the draft starts without needs_approval"
   "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" != "$ORIG" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
@@ -43,9 +45,10 @@ if [ -z "${BEFORE:-}" ]; then
     && [ "$(q "select has_function_privilege('authenticated', 'public.zella_offer_rule_save(text,boolean,jsonb)', 'execute')")" = t ] \
     && ok "grants unchanged" || bad "grants"
 fi
+fi
 
 # ---- behavior
-[ "$(q "select needs_approval from public.offers where id = '$OLD'")" = t ] && ok "a draft saved before now waits for an approver too" || bad "old draft: $(q "select needs_approval from public.offers where id = '$OLD'")"
+zown_now || { [ "$(q "select needs_approval from public.offers where id = '$OLD'")" = t ] && ok "a draft saved before now waits for an approver too" || bad "old draft: $(q "select needs_approval from public.offers where id = '$OLD'")"; }   # changed once, when the file was applied
 O=$(off 'Fake small offer')
 [ "$(as 1 "select public.zella_offer_transition('$O', 'submit', null) ->> 'status'")" = pending_approval ] \
   && ok "a 25% offer with 100 uses waits for approval when submitted" || bad "submit: $(as 1 "select public.zella_offer_transition('$O', 'submit', null)")"
@@ -57,6 +60,7 @@ O=$(off 'Fake small offer')
 [ "$(as 1 "select 'saved' from (select public.zella_offer_rule_save('expiry_warning', true, '{\"days_before\":5}'::jsonb)) x")" = saved ] \
   && [ "$(q "select config ->> 'days_before' from public.offer_rules where key = 'expiry_warning'")" = 5 ] && ok "other rules still save" || bad "other rule: $(as 1 "select public.zella_offer_rule_save('expiry_warning', true, '{\"days_before\":5}'::jsonb)")"
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   O3=$(off 'Fake draft before rollback')
   "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback restores both functions exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
@@ -80,5 +84,6 @@ if [ -z "${BEFORE:-}" ]; then
   q "create or replace function public.zella_offer_needs_approval(o public.offers) returns boolean language sql stable as \$\$ select false \$\$" > /dev/null
   [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
   [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
+fi
 fi
 echo "$fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

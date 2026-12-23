@@ -18,6 +18,7 @@ import { useStopped } from "./paymentStopContext";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { mayWorkOn } from "./crm/assignee";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -239,6 +240,7 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
     store.add(t.id, change, { hidden: true });
     ui.toast(pendingToastText(cancel ? "Task dismissed" : "Task marked done", store.waiting()), { undo: () => undoAll(store.changes()) });
   }
+  const mine = (t) => mayWorkOn(workspace, t.assigned_to, { nobody: true });   // staff: never someone else's task (D-231)
   const doneHere = { has: (id) => Boolean(views.get(id)?.hidden) };
 
   const tasks = data?.tasks ?? [];
@@ -295,12 +297,12 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
               const callable = isOpen && person?.phone && !person.do_not_call && !person.do_not_contact;
               const actions = isOpen ? [
                 callable && { key: "call", label: "Call back", icon: "phone_callback", tone: "call", href: `tel:${person.phone}` },
-                !stopped && { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => quickDone(t) },
+                !stopped && mine(t) && { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => quickDone(t) },
               ].filter(Boolean) : [];
               return (
                 <SwipeRow key={t.id} actions={actions}>
                   <div className="pn-row">
-                    {isOpen && !stopped && <button type="button" className="pn-check" aria-label={`Mark ${t.title} done`} onClick={() => quickDone(t)} />}
+                    {isOpen && !stopped && mine(t) && <button type="button" className="pn-check" aria-label={`Mark ${t.title} done`} onClick={() => quickDone(t)} />}
                     <button type="button" className="pn-item" aria-haspopup="dialog" onClick={() => setRowMenu(t)}>
                       <span className="pn-main">
                         <strong>{t.title}</strong>
@@ -337,7 +339,7 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
                     {t.status === "open" ? (t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time") : `${t.status === "done" ? "Done" : "Canceled"} ${timeAgo(t.completed_at ?? t.created_at)}`}
                     {person && <>, <button type="button" className="ba-link" onClick={() => onOpenPerson(person.id)}>{personName(person)}</button></>}
                   </p>
-                  {t.status === "open" && !stopped && (
+                  {t.status === "open" && !stopped && mine(t) && (
                     <div className="ba-form-actions">
                       <button type="button" className="ba-btn primary sm" disabled={working === t.id} onClick={() => run(t.id, () => supabase.rpc("zella_complete_task", { p_task_id: t.id }), "Task done.")}>Mark done</button>
                       <button type="button" className="ba-btn sm" disabled={working === t.id} onClick={() => run(t.id, () => supabase.rpc("zella_complete_task", { p_task_id: t.id, p_cancel: true }), "Task dismissed.")}>Dismiss</button>
@@ -359,10 +361,10 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
           <BottomSheet title={t.title} description={t.status === "open" ? (t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time") : undefined} size="fit" onClose={close}>
             {t.body && <div className="pn-sheet-section"><p>{t.body}</p></div>}
             <div className="pn-menu-list">
-              {isOpen && !stopped && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t); }}><Icon name="check" /><span>Mark done</span></button>}
+              {isOpen && !stopped && mine(t) && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t); }}><Icon name="check" /><span>Mark done</span></button>}
               {isOpen && person?.phone && !person.do_not_call && !person.do_not_contact && <a className="pn-row-link" href={`tel:${person.phone}`}><Icon name="phone_callback" /><span>Call back {personName(person)}</span></a>}
               {person && <button type="button" className="pn-row-link" onClick={() => { close(); onOpenPerson(person.id); }}><Icon name="person" /><span>Open {personName(person)}</span></button>}
-              {isOpen && !stopped && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t, true); }}><Icon name="do_not_disturb_on" /><span>Dismiss</span></button>}
+              {isOpen && !stopped && mine(t) && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t, true); }}><Icon name="do_not_disturb_on" /><span>Dismiss</span></button>}
             </div>
           </BottomSheet>
         );
@@ -668,6 +670,7 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
   const answers = Object.entries(person.qualification ?? {});
   const stopped = useStopped();   // the failed payment stop: the lead and its quotes can't be changed (R12b; CodeAnt on #888)
 
+  const mayClose = mayWorkOn(workspace, person.assigned_to, { nobody: true });   // staff never close someone else's lead (D-231)
   const setStage = (s) => run(`s-${s}`, () => supabase.rpc("zella_set_lead_stage", { p_customer_id: person.id, p_stage: s }), `Marked ${STAGE_LABEL[s].toLowerCase()}.`);
   async function markLost(event) {
     event.preventDefault();
@@ -689,10 +692,10 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
         {stage === "lost" && person.lost_reason && <p className="ba-item-text">Lost: {person.lost_reason}{person.reactivate_after ? `, Zella Voice may reach out again around ${formatDay(person.reactivate_after, tz)}` : ""}</p>}
         {stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
         {!stopped && <div className="ba-form-actions wrap">
-          {STAGES.filter(([k]) => k !== "lost" && k !== stage && k !== "quote_sent").map(([k, l]) => (
+          {STAGES.filter(([k]) => k !== "lost" && k !== stage && k !== "quote_sent" && (k !== "won" || mayClose)).map(([k, l]) => (
             <button key={k} type="button" className="ba-btn sm" disabled={working === `s-${k}`} onClick={() => setStage(k)}>Mark {l.toLowerCase()}</button>
           ))}
-          {stage !== "lost" && <button type="button" className="ba-btn sm danger-outline" onClick={() => setLost(true)}>Mark lost</button>}
+          {stage !== "lost" && mayClose && <button type="button" className="ba-btn sm danger-outline" onClick={() => setLost(true)}>Mark lost</button>}
         </div>}
         {lost && !stopped && (
           <form className="ba-form-grid" onSubmit={markLost}>

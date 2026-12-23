@@ -29,6 +29,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 . "$REPO/tests/lib/collation.sh"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 ZSFX="$$_$RANDOM"; DB=${DB:-zv12p_$ZSFX}; DB2=${DB}_v11only
+. "$REPO/tests/lib/own_state.sh" zella_pricing_v12   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zv12p_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
@@ -41,15 +42,14 @@ if [ -n "${BASE:-}" ]; then
   "${P[@]}" -d postgres -c "create database $DB template $BASE" > /dev/null || { echo "FAIL copy $BASE"; exit 1; }
   zclaim_record   # the copy is this run's: tests/lib/name_claim.sh drops it at the end, by its OID
 else
-  zclaim_build || { echo "FAIL build"; exit 1; }
-  "$REPO/tests/lib/pending_until.sh" "$DB" zella_pricing_v12 > /dev/null || { echo "FAIL the pending files before zella_pricing_v12"; exit 1; }
+  zclaim_build ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
 fi
 # the v11-only copy: production just before sql/zella_pricing_versions.sql (v11 published, no lifecycle columns)
 "$REPO/tests/lib/build_live.sh" "$DB2" --until zella_pricing_versions > /dev/null || { echo "FAIL build $DB2 (until zella_pricing_versions)"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # both copies have the collation asked for (ZPG_COLLATION, default C): a run never claims ICU it didn't have
 for d in "$DB" "$DB2"; do
-  coll=$("${P[@]}" -d "$d" -c "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()")
+  coll=$("${P[@]}" -d "$d" -c "select case when datlocprovider = 'i' then 'icu:' || coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale') else datcollate end from pg_database d where datname = current_database()")
   zella_collation_matches "${ZPG_COLLATION:-C}" "$coll" && ok "$d has the collation ${ZPG_COLLATION:-C}" || bad "$d has the collation '$coll', not ${ZPG_COLLATION:-C}"
 done
 q() { "${P[@]}" -d "${QDB:-$DB}" -c "$1"; }
@@ -93,6 +93,7 @@ behavior() {
   [ "$(check plan_nova '{"minutes_1000": 5}')" = ok ] && [ "$(check plan_apex '{"minutes_1000": 10, "minutes_500": 3}')" = ok ]
 }
 
+if ! zown_now; then
 # ---- red first: before the migration
 behavior && bad "the behavior checks passed without the migration" || ok "before: Nova and Apex are capped ($(lim pack_minutes_per_month_max))"
 [ "$(check plan_nova '{"minutes_1000": 2}')" = "PACK_LIMIT:pack_minutes_per_month_max" ] && ok "before: Nova adding 2,000 pack minutes is refused (PACK_LIMIT)" || bad "before nova: $(check plan_nova '{"minutes_1000": 2}')"
@@ -109,6 +110,7 @@ q "begin; select set_config('zella.pricing_lifecycle', 'on', true); delete from 
 # ---- apply
 out=$(apply) && after=$(snap) && [ "$after" != "$before" ] && ok "applies" || bad "apply: $out"
 apply > /dev/null && [ "$(snap)" = "$after" ] && ok "applies again with no change (DB-2)" || bad "second apply changed something"
+fi
 behavior && ok "Nova and Apex: no limit on pack minutes; Core keeps 500 pack minutes and 2 packs" || bad "behavior: $(lim pack_minutes_per_month_max) / $(lim minute_packs_per_month_max)"
 [ "$(check plan_nova '{"minutes_1000": 5}')" = ok ] && [ "$(check plan_apex '{"minutes_1000": 10, "minutes_500": 3}')" = ok ] \
   && ok "the add-on rules let Nova add 5,000 and Apex 11,500 pack minutes in a month" || bad "nova/apex check: $(check plan_nova '{"minutes_1000": 5}') $(check plan_apex '{"minutes_1000": 10, "minutes_500": 3}')"
@@ -144,6 +146,7 @@ out=$(q "update public.pricing_plan_limits set value = 1 where catalog_version =
 
 # ---- rollback
 q "insert into public.pricing_catalog_versions (version, currency, is_current, status, based_on) values ('v13', 'USD', false, 'draft', 'v12')" > /dev/null
+if ! zown_now; then
 d2=$(snap); out=$(rollback); [[ "$out" == *ROLLBACK_BLOCKED* ]] && [ "$(snap)" = "$d2" ] && ok "the rollback refuses while a later version is based on v12 (ROLLBACK_BLOCKED), nothing changed" || bad "blocked: $out"
 q "begin; select set_config('zella.pricing_lifecycle', 'on', true); delete from public.pricing_catalog_versions where version = 'v13'; commit;" > /dev/null
 out=$(PGOPTIONS='-c default_transaction_isolation=serializable' rollback); [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(snap)" = "$after" ] && ok "the rollback refuses outside read committed" || bad "rollback isolation: $out"
@@ -158,7 +161,7 @@ out=$(printf 'begin;\nalter table public.pricing_catalog_versions rename to zv12
 # business_addons. A third session holds business_plans, so the rollback stops after the catalog (the old order) until
 # the insert waits too; then it lets go. The add-on is on v12, so once it commits the rollback refuses, nothing changed
 DLB=e7120000-0000-4000-8000-0000000000b1; DL=zv12_dl_$ZSFX
-q "insert into public.businesses (id, name, industry_id, onboarding_status, timezone) values ('$DLB', 'Rollback Race Salon', (select id from public.industries order by slug limit 1), 'active', 'America/Chicago')" > /dev/null
+q "insert into public.businesses (id, name, industry_id, onboarding_status, timezone) values ('$DLB', 'Rollback Race Salon', (select id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1), 'active', 'America/Chicago')" > /dev/null
 ( "${P[@]}" -d "$DB" -c "set application_name = '${DL}_h'" -c "begin" -c "lock table public.business_plans in row exclusive mode" \
     -c "do \$\$ begin for i in 1..150 loop perform pg_stat_clear_snapshot();
           exit when (select count(*) from pg_stat_activity where application_name in ('${DL}_r', '${DL}_x') and wait_event_type = 'Lock') = 2; perform pg_sleep(0.02); end loop; end \$\$" \
@@ -195,4 +198,5 @@ for f in "$F" "$RB"; do
     || bad "$(basename "$f") does not take the schema change and price list versions locks"
 done
 python3 "$REPO/sql/rollback/validate.py" --lock "$F" && python3 "$REPO/sql/rollback/validate.py" --lock "$RB" && ok "both files take the read committed check and the locks first" || bad "lock shape"
+fi
 echo; [ $fails = 0 ] && { ZCLAIM_STATUS=0; echo "ALL PASSED"; } || { echo "$fails FAILED"; exit 1; }

@@ -5,7 +5,8 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
 import { makeTerm } from "./businessWorkspace";
 import { CB_CLOSED, CB_REASON, LeadTab, when } from "./BusinessWork";
-import { useRoster } from "./BusinessLeads";
+import { Assignee, useRoster } from "./BusinessLeads";
+import { canAssignWork } from "./crm/assignee";
 import { EmailField, PhoneField } from "./formFields";
 import { checkEmail, validatePhone } from "./formValidation";
 import { formatDay, formatTime, timeAgo } from "./businessTime";
@@ -342,7 +343,8 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
               <div className="ba-tags">{(person.tags ?? []).map((t) => <Pill key={t} tone="indigo">{t}</Pill>)}</div>
             </div>
             <div className="ba-inbox-controls">
-              {roster.list.length > 0 && (
+              {!canAssignWork(workspace.role) && <span className="ba-muted">Assigned to: <Assignee id={person.assigned_to} nameOf={roster.nameOf} /></span>}
+              {canAssignWork(workspace.role) && roster.list.length > 0 && (
                 <ChipSelect label="Assigned to" value={person.assigned_to ?? ""} disabled={busy} missing="Team member" onChange={assignTo} lead={<Icon name="person" size="sm" />}
                   options={[["", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]} />
               )}

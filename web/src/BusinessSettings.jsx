@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { exportCsv } from "./csvExport";
 import { zoneDay } from "./lib/time";
 import { templatesForBusiness } from "./templatePrecedence.js";
@@ -16,6 +16,7 @@ import { HoursSection } from "./BusinessHours";
 import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./BusinessAccess";
 import NumberMovesPanel from "./settings/NumberMovesPanel";
 import TextingRegistrationCard from "./settings/TextingRegistrationCard";
+import SupportAccessPanel from "./settings/SupportAccessPanel";
 import { TeamPage } from "./BusinessTeam";
 import DeleteAccount from "./settings/DeleteAccount";
 import { KnowledgePage } from "./BusinessKnowledge";
@@ -34,7 +35,7 @@ import { AppearancePanel } from "./settings/AppearancePanel";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Needs, Pill, SaveBar, Table, useAsync, useForm, when, words } from "./settings/SettingsKit";
 import { usePlatformInfo } from "./platformInfo";
 import { REQUEST_KINDS, requestType } from "./supportLabels";
-import { sendRequest } from "./settings/supportRequest";
+import { heldRequest, requestOnce } from "./settings/supportRequest";
 import { BusinessModulesPanel } from "./settings/BusinessModulesPanel";
 import { BusinessEmailPanel } from "./settings/BusinessEmailPanel";
 import TicketThread from "./settings/panels/TicketThread";
@@ -69,7 +70,10 @@ async function rpc(name, args) {
   if (error) throw new Error(say(error));
   return data;
 }
-const callRpc = (name, args) => supabase.rpc(name, args);
+// how a request to Zella Voice is sent, and looked up by its reference when no answer comes back (supportRequest.js
+// looks twice itself, so the client's own retries, 7 seconds more, are off)
+const requestIo = (w, more) => ({ say, call: (name, args) => supabase.rpc(name, args),
+  find: (ref) => supabase.from("support_tickets").select("id").eq("business_id", w.id).eq("metadata->details->>ref", ref).limit(1).retry(false), ...more });
 const settingsOf = (w) => rpc("zella_business_settings", { p_business_id: w.id });
 const entitlementsOf = (w) => rpc("zella_business_entitlements", { p_business_id: w.id });
 const noRole = (who = "an owner or admin") => <Banner tone="warn">Only {who} can change this. You can see it.</Banner>;
@@ -259,7 +263,7 @@ function ServicesEditor({ w, data }) {
   }
   return (
     <Card title="Services" sub="What callers can ask about and book. Your AI receptionist names these services, asks which one the caller wants, and books it for the right length. It quotes a price only when you enter one.">
-      {!edit && <Banner tone="warn">Only owners, admins and managers can change services. You can see them.</Banner>}
+      {!edit && <Banner tone="warn">Only an owner or admin can change services. You can see them.</Banner>}
       {rows.length === 0 && <Empty title="No services yet">Add the services callers can book, like "Haircut, 30 minutes".</Empty>}
       {rows.map((r, i) => (
         <div key={i} className="zs-grid" style={{ marginBottom: 12, paddingBottom: 12, borderBottom: "1px solid var(--zs-line, rgba(0,0,0,.08))" }}>
@@ -308,7 +312,9 @@ const ROLE_ROWS = [
   ["See customers, calendar, calls", ["owner", "admin", "manager", "staff", "viewer"]],
   ["Add and edit customers and appointments", ["owner", "admin", "manager", "staff"]],
   ["Listen to recordings, read transcripts", ["owner", "admin", "manager"]], // staff too where the owner allows it (Call recording and privacy)
-  ["Change automations, hours, AI receptionist", ["owner", "admin", "manager"]],
+  ["Change automations, hours, services, AI receptionist", ["owner", "admin"]],
+  ["Connect apps, website forms, lead sources", ["owner", "admin"]],
+  ["See reports", ["owner", "admin", "manager"]],
   ["Business profile, logo, words", ["owner", "admin"]],
   ["Invite people and change roles", ["owner", "admin"]],
   ["Approve sensitive actions, security log", ["owner", "admin"]],
@@ -374,14 +380,14 @@ function ConfigFacts({ w, onGo, pick }) {
   const [emergencyPolicy] = useEmergencyPolicy();   // the Emergencies line says what the server does (UX-1)
   return (
     <LoadState state={state}>{(d) => {
-      if (!roleIn(w, LEAD)) return <Banner tone="warn">An owner, admin or manager can see and change how calls are handled.</Banner>;
+      if (!roleIn(w, LEAD)) return <Banner tone="warn">Only an owner, admin or manager can see how calls are handled.</Banner>;
       const rules = d.config?.escalation_rules ?? {};
       return (
         <>
           <Card title="Current settings" sub="What the AI receptionist does right now (the live version).">
             <Facts rows={pick(rules, d.config ?? {}, emergencyPolicy)} />
           </Card>
-          <LinkRows rows={[{ title: "Change these", detail: "Voice and personality: instructions, after hours, hand over and emergencies", onClick: () => onGo("settings/receptionist/voice") }]} />
+          <LinkRows rows={[{ title: roleIn(w, MANAGE) ? "Change these" : "See all of them", detail: "Voice and personality: instructions, after hours, hand over and emergencies", onClick: () => onGo("settings/receptionist/voice") }]} />
         </>
       );
     }}</LoadState>
@@ -570,9 +576,29 @@ function BillingNeeds({ title, have, children }) {
   return <Needs title={title} have={have}>{children}</Needs>;
 }
 
-function Cancellation({ w }) {
+function Cancellation({ w, userId }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState("");
+  const [failed, setFailed] = useState("");   // the words of the last one that wasn't sent
+  // the last one that failed, by its reference (supportRequest.js), and whether it may have arrived: checked before another
+  // is sent, and sent again with the same reference. Closing the dialog or leaving the page keeps it, and its reason
+  const name = `${userId}:${w.id}:cancellation`;
+  const [held] = useState(() => heldRequest(name));
+  const [last, setLast] = useState(held?.last ?? null);
+  const [unsure, setUnsure] = useState(Boolean(held));
+  const [typed, setTyped] = useState(held?.typed ?? "");
+  const send = async (reason) => {
+    setTyped(reason);
+    try {
+      const { arrived } = await requestOnce(requestIo(w, { kept: "Your reason is still here." }), name, { typed: reason, last, unsure,
+        args: { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason } });
+      setLast(null); setUnsure(false); setFailed(""); setTyped("");
+      setDone(`${arrived ? "The connection dropped, but your request arrived." : "Request sent."} The Zella Voice team confirms the end date with you; nothing stops until then.`);
+    } catch (err) {
+      setLast(err.last); setUnsure(err.unsure); setFailed(err.unsure ? "" : err.message);
+      throw err;
+    }
+  };
   if (w.cancelled_at) return <Card title="Your plan has ended" sub="Contact Zella Voice support to start again." />;
   return (
     <>
@@ -585,10 +611,9 @@ function Cancellation({ w }) {
           ? <button type="button" className="zs-btn danger-outline" onClick={() => setOpen(true)}>Request cancellation</button>
           : <p className="zs-muted">Only the owner can request cancellation.</p>}
       </Card>
-      {open && <Confirm title="Request cancellation?" danger reason confirmLabel="Send request" onClose={() => setOpen(false)} onConfirm={async (reason) => {
-        await sendRequest(callRpc, { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason }, say);
-        setDone("Request sent. The Zella Voice team confirms the end date with you; nothing stops until then.");
-      }}>The Zella Voice team will confirm the end date with you before anything stops.</Confirm>}
+      {open && <Confirm title="Request cancellation?" danger reason reasonText={typed} reasonLocked={unsure} errorText={failed} onReason={setTyped}
+        confirmLabel={unsure ? "Check again" : failed ? "Try again" : "Send request"} onClose={() => setOpen(false)} onConfirm={send}>
+        The Zella Voice team will confirm the end date with you before anything stops.{unsure ? " Your last request may already have been sent, so we check that first." : ""}</Confirm>}
     </>
   );
 }
@@ -710,7 +735,7 @@ const EXPORTS = {
 function DataExport({ w }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState({ text: "", error: "" });
-  const allowed = roleIn(w, LEAD);
+  const allowed = roleIn(w, MANAGE);   // ARCHITECTURE §27: customers, export: owner and Admin
   async function run(table) {
     setBusy(table);
     setMsg({ text: "", error: "" });
@@ -732,7 +757,7 @@ function DataExport({ w }) {
     } catch (err) { setMsg({ text: "", error: say(err) }); } finally { setBusy(""); }
   }
   return (
-    <Card title="Export your records" sub="CSV files with your business's records only, each time both in UTC and in your business's time zone. Owners, admins and managers.">
+    <Card title="Export your records" sub="CSV files with your business's records only, each time both in UTC and in your business's time zone. For owners and admins.">
       <Banner tone="success">{msg.text}</Banner><Banner tone="error">{msg.error}</Banner>
       {allowed ? <ul className="zs-rows">{Object.entries(EXPORTS).map(([t, [label]]) => <li key={t}><div><strong>{label}</strong><small>All of them, as CSV</small></div><button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => run(t)}>{busy === t ? "Exporting…" : "Download"}</button></li>)}</ul>
         : <p className="zs-muted">Your role can't export records.</p>}
@@ -842,29 +867,47 @@ function HelpCenter() {
   );
 }
 
-function SupportTickets({ w, kind = "support" }) {
+function SupportTickets({ w, userId, kind = "support" }) {
   const state = useAsync(() => supabase.from("support_tickets").select("id, subject, status, priority, category, kind:metadata->>kind, created_at, resolved_at").eq("business_id", w.id).order("created_at", { ascending: false }).limit(50).then(orThrow), [w.id]);
-  const form = useForm({ kind, subject: "", description: "", urgent: false });
+  // a request of this form that may have been sent, from an earlier visit to this page: shown again, locked.
+  // By the page, not the Type chosen in it: the page has to find it before anyone has chosen one
+  const name = `${userId}:${w.id}:${kind}`;
+  const [held] = useState(() => heldRequest(name));
+  const form = useForm({ kind, subject: "", description: "", urgent: false }, held && { values: held.typed, error: held.message });
   const v = form.values;
   const [open, setOpen] = useState(null);   // the request whose conversation is shown (OPS-25)
+  // the last one that failed, by its reference (supportRequest.js): Try again sends it with the same one. While it may
+  // have arrived (unsure), the form only checks again, and nothing in it can be changed or thrown away
+  const [last, setLast] = useState(held?.last ?? null);
+  const [unsure, setUnsure] = useState(Boolean(held));
+  const locked = unsure || form.busy;   // what was sent is what is shown
+  const sent = useRef("");   // how the last one went, for the words shown once it is saved
+  const send = async (x) => {
+    try {
+      const { arrived } = await requestOnce(requestIo(w), name, { typed: x, last, unsure,
+        args: { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } } });
+      sent.current = arrived ? "The connection dropped, but your request arrived." : "Sent.";
+      setLast(null); setUnsure(false);
+    } catch (err) {
+      setLast(err.last); setUnsure(err.unsure);
+      throw err;
+    }
+    state.reload();
+    return { subject: "", description: "", urgent: false };
+  };
   return (
     <>
       <Card title={kind === "feedback" ? "Send feedback" : "New support request"}>
         {roleIn(w, ["viewer"]) ? <p className="zs-muted">Viewers can't send requests.</p> : <>
           <div className="zs-grid">
-            <Field label="Type"><select value={v.kind} onChange={form.set("kind")}>
+            <Field label="Type"><select value={v.kind} onChange={form.set("kind")} disabled={locked}>
               {REQUEST_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
-            <Field label="Subject"><input value={v.subject} onChange={form.set("subject")} maxLength={200} /></Field>
-            <Field label="Details" full><textarea rows={4} value={v.description} onChange={form.set("description")} maxLength={5000} /></Field>
-            {v.kind === "issue" && <label className="zs-check full"><input type="checkbox" checked={v.urgent} onChange={form.set("urgent")} /><span>Urgent: calls or bookings aren't working</span></label>}
+            <Field label="Subject"><input value={v.subject} onChange={form.set("subject")} maxLength={200} readOnly={locked} /></Field>
+            <Field label="Details" full><textarea rows={4} value={v.description} onChange={form.set("description")} maxLength={5000} readOnly={locked} /></Field>
+            {v.kind === "issue" && <label className="zs-check full"><input type="checkbox" checked={v.urgent} onChange={form.set("urgent")} disabled={locked} /><span>Urgent: calls or bookings aren't working</span></label>}
           </div>
-          <SaveBar form={form} label={form.status.error ? "Try again" : "Send"} disabled={v.subject.trim().length < 3} onSave={() => form.save(async (x) => {
-            // after a lost answer the list is read again, so a request that did arrive shows below
-            try { await sendRequest(callRpc, { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } }, say); }
-            catch (err) { if (err.unsure) state.reload(); throw err; }
-            state.reload();
-            return { subject: "", description: "", urgent: false };
-          }, "Sent. Zella Voice support replies here, under Your requests.")} />
+          <SaveBar form={form} locked={unsure} label={unsure ? "Check again" : form.status.error ? "Try again" : "Send"} disabled={v.subject.trim().length < 3}
+            onSave={() => form.save(send, () => `${sent.current} Zella Voice support replies here, under Your requests.`)} />
         </>}
       </Card>
       <LoadState state={state}>{(rows) => (
@@ -914,7 +957,7 @@ function Privacy({ w, onOpenPerson, onNotice }) {
           ["If you cancel", "Records kept 30 days after you cancel, then scheduled for deletion."],
           ["If you delete your account", "Frozen at once, then deleted 30 days after Zella Voice confirms, unless you cancel"]]} />
       </Card>
-      {roleIn(w, DATA_RIGHTS_ROLES) ? <DataRightsList workspace={w} onOpenPerson={onOpenPerson} onNotice={onNotice} /> : <p className="zs-muted">Managers and above handle customer data requests.</p>}
+      {roleIn(w, DATA_RIGHTS_ROLES) ? <DataRightsList workspace={w} onOpenPerson={onOpenPerson} onNotice={onNotice} /> : <p className="zs-muted">Owners and admins handle customer data requests.</p>}
       <LegalDocs w={w} />
       <DeleteAccount w={w} />
     </>
@@ -1001,7 +1044,7 @@ function registry(w) {
       page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />, "offer promo code discount deal claim"),
       page("payment-methods", "Payment methods", lazyNeeds("Payment methods aren't managed in Zella Voice yet", "Nothing is charged from Zella Voice today.", "Adding a card needs the payment provider's secure page; Zella Voice never stores card numbers.")),
       page("changes", "Plan changes", (c) => <PlanChangesPanel w={w} onGo={c.onGo} />, "upgrade downgrade compare switch plan core nova apex"),
-      page("cancellation", "Cancellation", () => <Cancellation w={w} />, "cancel"),
+      page("cancellation", "Cancellation", (c) => <Cancellation w={w} userId={c.userId} />, "cancel"),
     ] },
     { key: "calendar", label: "Calendar and appointments", icon: "calendar_today", items: [
       page("connections", "Calendar connections", () => <CalendarConnections w={w} />, "google outlook sync"),
@@ -1012,8 +1055,8 @@ function registry(w) {
     ] },
     { key: "crm", label: "CRM and customers", icon: "group", items: [
       page("records", "Customer records", (c) => <CustomerRecords w={w} records={c.records} onNotice={c.onNotice} />, "fields duplicate status"),
-      page("leads", "Lead management", () => <LeadSourcesPage workspace={w} refreshKey={0} />, "sources"),
-      page("forms", "Website forms", () => <WebsiteForms w={w} />, "website form contact embed code key allowed websites"),
+      page("leads", "Lead management", () => only(manage, <LeadSourcesPage workspace={w} refreshKey={0} />), "sources"),
+      page("forms", "Website forms", () => only(manage, <WebsiteForms w={w} />), "website form contact embed code key allowed websites"),
       page("assignment", "Lead assignment rules", () => <LeadRules w={w} />, "assign route priority urgent keyword source rule"),
       page("questions", "Qualifying questions", () => <LeadQuestions w={w} />, "qualify qualification questions required answer"),
       page("pipeline", "Pipeline", lazyNeeds("Pipeline stages aren't editable yet.", "Leads move through the fixed stages on the Leads page; changing stage never changes the customer's details.")),
@@ -1038,7 +1081,8 @@ function registry(w) {
       page("suggestions", "You might also need", () => <CrossSellPanel w={w} />, "cross sell upsell suggest offer after service follow up"),
       page("recovery", "Failure recovery", (c) => only(lead, <FailedWorkPage workspace={w} refreshKey={0} onNotice={c.onNotice} />), "failed retry"),
     ] },
-    { key: "integrations", label: "Integrations", icon: "extension", items: [
+    // hidden below Admin (ARCHITECTURE §27): the server refuses their changes too
+    manage && { key: "integrations", label: "Integrations", icon: "extension", items: [
       page("available", "Integrations", (c) => <IntegrationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "google outlook connected accounts health reconnect"),
       page("calendar", "Calendar accounts", () => <CalendarConnections w={w} />, "calendar"),
       page("health", "Integration health", () => <PhoneTroubleshooting w={w} />, "errors sync"),
@@ -1060,20 +1104,20 @@ function registry(w) {
       page("account", "Account security", (c) => <AccountSecurityPanel email={c.email} />, "password mfa sessions"),
       page("team", "Team access", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "roles revoke"),
       page("privacy", "Privacy", (c) => <Privacy w={w} onOpenPerson={c.onOpenPerson} onNotice={c.onNotice} />, "recordings export delete policy"),
-      page("audit", "Audit history", () => only(manage, <SecurityLogPage workspace={w} refreshKey={0} />), "changes log"),
+      page("audit", "Audit history", () => only(manage, <><SupportAccessPanel w={w} /><SecurityLogPage workspace={w} refreshKey={0} /></>), "changes log support access end"),
       page("data", "Data management", () => <DataExport w={w} />, "export retention deletion"),
     ] },
     { key: "reports", label: "Reports and preferences", icon: "monitoring", items: [
       page("dashboard", "Dashboard preferences", lazyNeeds("Dashboard preferences aren't available yet.", "Today opens first; each report remembers its period while you're on it.")),
       page("reporting", "Reporting preferences", () => <ReportSchedule key={`${w.id}:${roleIn(w, LEAD)}`} w={w} />, "daily report summary time recipients schedule"),
-      page("performance", "Business performance", () => <ReportsPage workspace={w} refreshKey={0} />, "calls leads appointments"),
+      page("performance", "Business performance", () => only(lead, <ReportsPage workspace={w} refreshKey={0} />), "calls leads appointments"),
       page("export", "Data export", () => <DataExport w={w} />, "csv"),
     ] },
     { key: "help", label: "Help and support", icon: "help", items: [
       page("center", "Help center", () => <HelpCenter />, "docs guides"),
-      page("tickets", "Support requests", () => <SupportTickets w={w} />, "ticket"),
+      page("tickets", "Support requests", (c) => <SupportTickets w={w} userId={c.userId} />, "ticket"),
       page("status", "System status", () => <SystemStatus w={w} />, "status"),
-      page("feedback", "Feedback", () => <SupportTickets w={w} kind="feedback" />, "feature issue"),
+      page("feedback", "Feedback", (c) => <SupportTickets w={w} userId={c.userId} kind="feedback" />, "feature issue"),
     ] },
     { key: "me", label: "Personal profile", icon: "person", items: [
       page("profile", "My profile", (c) => <MyProfilePanel email={c.email} />, "name picture"),
@@ -1081,7 +1125,7 @@ function registry(w) {
       page("appearance", "Appearance", () => <AppearancePanel />, "sidebar dock notification sound chime"),
       page("logout", "Sign out", (c) => <SignOutPanel who="you" onSignOut={c.onSignOut} signOutError={c.signOutError} />, "logout"),
     ] },
-  ];
+  ].filter(Boolean);
 }
 
 // What really happens to texts and emails for this business, from the server (zella_messaging_status), not a fixed
