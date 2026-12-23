@@ -150,7 +150,7 @@ select 'PASS shared resources take as many people as they hold; blocks and resou
 
 -- ===================================================== services that need a resource get one picked
 set local role authenticated;
-select pg_temp.as_user('c8000000-0000-0000-0000-00000000000b');
+select pg_temp.as_user('c8000000-0000-0000-0000-00000000000a');   -- the owner: what a service needs is part of services (section 27)
 do $$ begin
   perform public.zella_resource_save('c8000000-0000-0000-0000-0000000000a1', (select val from ids where k = 'chair2'), 'Chair 2', 'chair', 1, 0, null, 1, true);   -- back in use
   assert public.zella_resource_needs_save('c8000000-0000-0000-0000-0000000000a1', '[{"service": "colour", "kind": "chair"}]') = 1, 'one need saved';
