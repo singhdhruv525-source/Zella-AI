@@ -346,6 +346,7 @@ Not found (no record anywhere).
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
 | [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
+| [D-362](#d-362) | 23 Dec 2026 | Decided (not built) | An unsubscribe link works for one year from its email | [#967](https://github.com/singhdhruv525-source/Zella-AI/pull/967) (open) |
 
 ## Each decision
 
@@ -2759,6 +2760,14 @@ close the two open points of D-351, the owner answered "do this as well". So:
   (`number_order_unresolved`) and a person decides. A failed lookup is tried again twice on purpose (confirmed
   22 Dec 2026): a lookup only reads, so trying it again can never buy anything, and a short outage at Telnyx doesn't
   call a person. The waits are ours; Telnyx documents none.
+
+### D-362
+
+**An unsubscribe link works for one year (owner, 23 Dec 2026).** Asked whether unsubscribe links in emails should keep working forever,
+the owner chose: "Expire after a year". The year counts from the email the link is in, so every new email carries a link that works for
+a full year. An expired link says so and how to stop the emails another way; it never says the person was unsubscribed. An opt-out
+already recorded never expires. D-361 is recorded in #255.
+_(23 Dec 2026; Decided (not built); rules: SEC-6, NN-8; [#967](https://github.com/singhdhruv525-source/Zella-AI/pull/967) (open))_
 
 ## Needs a number or conflicts
 
