@@ -2,7 +2,8 @@
 // (created in Settings > Integrations, shown once). The key inside the payload identifies the business; the database
 // checks it, ignores Google's retries of the same lead, and creates the lead (sql/zella_google_leads.sql).
 // verify_jwt is off because Google has no Zella Voice login. Replies: 200 stored / already seen / test, 401 wrong or revoked
-// key, 429 too many, 400 not a lead, 503 try again (Google retries non-200 answers).
+// key, 400 not a lead, 410 closed business, 503 too many at once or a failure here. Google sends a lead again only after a
+// 5XX; a 4XX is final and the lead is gone (Google Ads webhook docs, "Lead handling"), so 429 is never used.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { readBodyLimited } from "../_shared/body.ts";
 
@@ -36,7 +37,7 @@ export async function handle(req: Request): Promise<Response> {
     return json({ ok: false, error: "try_again" }, 503);   // timed out or unreachable: Google retries
   }
   // never echo customer data back
-  const status = out.ok ? 200 : out.error === "bad_key" ? 401 : out.error === "too_many_requests" ? 429
+  const status = out.ok ? 200 : out.error === "bad_key" ? 401
     : out.error === "bad_payload" ? 400 : out.error === "business_unavailable" ? 410 : 503;
   return json({ ok: Boolean(out.ok), ...(out.duplicate ? { duplicate: true } : {}), ...(out.test ? { test: true } : {}), ...(out.ok ? {} : { error: out.error }) }, status);
 }
