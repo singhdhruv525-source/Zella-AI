@@ -12,7 +12,8 @@ const psql = async (db: string, text: string) => {
   if (!out.success) throw new Error(new TextDecoder().decode(out.stderr));
   return new TextDecoder().decode(out.stdout).trim();
 };
-if (await psql("postgres", "select case when inet_server_addr() is null then current_setting('data_directory') end") !== "/var/lib/postgresql/zella-sec/data") throw new Error("REFUSED: not the isolated test server");
+// one of the two isolated test servers (tests/lib/isolated_guard.sh)
+if (!["/var/lib/postgresql/zella-sec/data", "/var/lib/postgresql/zella-sec17/data"].includes(await psql("postgres", "select case when inet_server_addr() is null then current_setting('data_directory') end"))) throw new Error("REFUSED: not the isolated test server");
 const sql = (t: string) => psql(DB, t);
 const lit = (v: unknown) => `$j$${JSON.stringify(v).replaceAll("$j$", "")}$j$::jsonb`;
 const rpc: Rpc = (_fn, a) => sql(`select public.zella_billing_outbox_result((a->>'p_id')::uuid, (a->>'p_ok')::boolean, a->>'p_stripe_id', a->'p_response', a->>'p_error',
