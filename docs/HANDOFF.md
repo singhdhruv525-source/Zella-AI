@@ -52,8 +52,9 @@ merged and applied today, the owner's newest decisions (D-313 to D-315) and what
     switches, real calls, texts or emails, and billing.
   - Production reads are for the coordinator only: counts, md5s and config, never customer rows or secrets.
   - Never ask the owner for a password or token in chat.
-- **Tests run only on the isolated PG16 server:**
-  - socket `/var/lib/postgresql/zella-sec`, port 55433;
+- **Tests run only on the two isolated servers (`tests/README.md`), 16 by default:**
+  - socket `/var/lib/postgresql/zella-sec`, port 55433 (start command: `tests/README.md`);
+  - PostgreSQL 17, the version production runs: `tests/lib/pg17/setup.sh` (also after a restart), socket `/var/lib/postgresql/zella-sec17`, port 55434; rehearse a release there;
   - names from `tests/lib/name_claim.sh`, with `ZPG_TEMPLATE` always set;
   - `build_live` suites run one at a time.
 - **How the owner applies SQL now:** they paste part files into the Supabase SQL editor themselves and say "done".

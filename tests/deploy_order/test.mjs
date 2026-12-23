@@ -154,6 +154,18 @@ test("a step that publishes a workflow too early, or never, is found", () => {
   assert.deepEqual(go({ one: "The Text Sender waits for the step of `sql/two.sql`.", two: "Publish the Text Sender workflow." }), []);
   assert.deepEqual(go({ one: "Apply the file. The Text Sender waits." }), ["no step publishes Text Sender, which calls the new zella_a"]);
 });
+// Two files may have the same key (#968 and #978, 23 Dec 2026): each one's steps are those that name its own sql file. When
+// none of the key's files does, all of them are read, so a step is never left out.
+function stepsOf(name, key, files) {
+  const same = files.filter(([f]) => f.startsWith(key)).map(([, text]) => text), own = same.filter((t) => t.includes(`sql/${name}.sql`));
+  return (own.length ? own : same).join("\n");
+}
+test("two files with the same key are not given each other's steps", () => {
+  const files = [["202612231100-a.md", "Apply `sql/zella_a.sql`."], ["202612231100-b.md", "Apply `sql/zella_b.sql`. Publish the Text Sender workflow."], ["202612231200-c.md", "Publish it."]];
+  assert.equal(stepsOf("zella_a", "202612231100", files), files[0][1]);
+  assert.equal(stepsOf("zella_b", "202612231100", files), files[1][1]);
+  assert.equal(stepsOf("zella_c", "202612231200", files), files[2][1]);
+});
 test("no deploy step publishes a workflow before every function it calls is there", () => {
   const { readdirSync } = require_fs, read = (f) => readFileSync(join(REPO, f), "utf8");
   const listed = assemble(join(REPO, "docs/admin/deploy-order.d"), join(REPO, "sql/MANIFEST")).filter((l) => !/ skip: /.test(l)).map((l) => l.split(/\s+/)[0]);
@@ -162,7 +174,7 @@ test("no deploy step publishes a workflow before every function it calls is ther
   const schema = read("docs/BACKEND_SCHEMA.md");
   assert.deepEqual(publishProblems({
     order: listed, sql: (n) => read(`sql/${n}.sql`), live: (f) => new RegExp(`\\b${f}\\b`).test(schema),
-    steps: (n) => stepFiles.filter((f) => f.startsWith(keys.get(n))).map((f) => read(`docs/admin/deploy-steps/${f}`)).join("\n"),
+    steps: (n) => stepsOf(n, keys.get(n), stepFiles.map((f) => [f, read(`docs/admin/deploy-steps/${f}`)])),
     workflows: readdirSync(join(REPO, "n8n/workflows")).map((f) => read(`n8n/workflows/${f}`)).map((t) => ({ name: JSON.parse(t).name.replace("Zella Voice - ", ""), calls: [...new Set(t.match(/\bzella_\w+/g) ?? [])] })),
   }), []);
 });
