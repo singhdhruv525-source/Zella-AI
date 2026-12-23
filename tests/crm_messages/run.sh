@@ -54,6 +54,8 @@ SNAP="select md5(string_agg(x, E'\n' order by x)) from (
  select 'f ' || p.oid::regprocedure || ' ' || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '') || coalesce(obj_description(p.oid), '') x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')
  union all select 'c ' || conrelid::regclass || conname || pg_get_constraintdef(oid) from pg_constraint where connamespace = 'public'::regnamespace
  union all select 'i ' || indexrelid::regclass || pg_get_indexdef(indexrelid) from pg_index join pg_class k on k.oid = indexrelid where k.relnamespace = 'public'::regnamespace
+ union all select 'k ' || attrelid::regclass || attname || atttypid::regtype || attnotnull from pg_attribute where attrelid = 'public.conversations'::regclass and attnum > 0 and not attisdropped
+ union all select 't ' || tgrelid::regclass || pg_get_triggerdef(oid) from pg_trigger where not tgisinternal
  union all select 'a ' || migration || signature || definition_md5 from public.zella_function_archive) t"
 S0=$(q "$SNAP")
 
@@ -72,14 +74,14 @@ is "the server's own key is refused, as before" "$("${P[@]}" -c "set role servic
 # 2. the page
 is "newest first, without calls; a text conversation that had a call stays" "$(page 04)" 61234
 is "texts, emails, everything else" "$(page 04 "'sms'") $(page 04 "'email'") $(page 04 "'social'")" "613 2 4"
-is "unread, and waiting for a person (never a closed one)" "$(page 04 "'all', 'unread'") $(page 04 "'all', 'human'")" "14 62"
+is "unread, and to do: who wrote after the team did, never a closed one, one we wrote to first or one the receptionist answers" "$(page 04 "'all', 'unread'") $(page 04 "'all', 'todo'")" "14 2"
 is "the days shown: from is kept, to is not" "$(page 04 "'all', 'all', null, '2026-12-18 10:00Z', '2026-12-20 10:00Z'")" 23
 is "a name, a company, a subject" "$(page 04 "'all','all','ana ex'") $(page 04 "'all','all','flowers'") $(page 04 "'all','all','gift'")" "61 3 2"
 is "a percent sign or underscore is a letter, not a pattern" "$(page 04 "'all','all','100%_'") $(page 04 "'all','all','%'") $(page 04 "'all','all','n_e'")|" "2 2 |"
 is "a phone number however it is written; three digits aren't one" "$(page 04 "'all','all','(555) 555-0104'") $(page 04 "'all','all','010'")|" "4 |"
-is "how many wait and are unread, whatever is filtered" "$(as 04 "select (p ->> 'waiting') || (p ->> 'unread') || (p ->> 'has_social') || (p ->> 'total') from public.zella_messages_page('$A', 'email') p")" '{"all": 2, "sms": 1, "email": 1, "social": 0}2true1'
+is "how many wait and are unread, whatever is filtered" "$(as 04 "select (p ->> 'waiting') || (p ->> 'unread') || (p ->> 'has_social') || (p ->> 'total') from public.zella_messages_page('$A', 'email') p")" '{"all": 1, "sms": 0, "email": 1, "social": 0}2true1'
 # the menu's read (web/src/home/homeReads.js messagesWaiting), as the member: the same number, though a call waits too
-is "the menu's count is what waits inside" "$(as 04 "select count(*) from public.conversations where business_id = '$A' and not ai_handled and handover_at is not null and status <> 'closed' and channel <> 'call'")" "$(as 04 "select p #>> '{waiting,all}' from public.zella_messages_page('$A') p")"
+is "the menu's count is what waits inside" "$(as 04 "select count(*) from public.conversations where business_id = '$A' and waiting")" "$(as 04 "select p #>> '{waiting,all}' from public.zella_messages_page('$A') p")"
 is "a viewer reads the page" "$(page 05)" 61234
 is "two a page: every one once, in order" "$(as 04 "with recursive t(p, n) as (select public.zella_messages_page('$A', p_limit => 1), 1 union all select public.zella_messages_page('$A', p_limit => 1, p_after => p -> 'next'), n + 1 from t where p -> 'next' <> 'null') select string_agg(right(p #>> '{rows,0,id}', 1), '' order by n) from t")" 61234
 is "another business's owner is refused, and sees only their own" "$(page 09 | said) $(page 09 '' "$B")" "NOT_A_MEMBER 9"
@@ -111,7 +113,49 @@ is "a viewer, or another business's owner, can't send" "$(send 05 "$(req)" "$A" 
 is "nor reach another business's conversation or customer through their own" "$(send 09 "$(req)" "$B" "'Hi', '${V}01'" | said) $(send 09 "$(req)" "$B" "'Hi', null, '${C}01', 'sms'" | said)" "NOT_ALLOWED NO_RECIPIENT"
 is "none of the refused ones left a text or an empty conversation" "$(texts "") $(q "select count(*) from public.conversations c where business_id = '$A' and created_at > now() - interval '1 hour' and last_message_at is null")" "$n 0"
 
-# 4. rollback
+# 4. to do: who needs a person first, then the longest wait; an answer ends it, a new message starts it again
+W=5d700000-0000-4000-8000-0000000005
+q "insert into public.conversations (id, business_id, customer_id, channel, status, ai_handled, last_message_at, last_inbound_at, handover_at) values
+   ('${W}01','$A','${C}01','sms','open',false,'2026-12-10 10:00Z','2026-12-10 10:00Z',null), ('${W}02','$A','${C}02','sms','open',false,'2026-12-11 10:00Z','2026-12-11 10:00Z',null),
+   ('${W}03','$A','${C}01','sms','open',false,'2026-12-12 10:00Z','2026-12-12 10:00Z','2026-12-12 10:01Z')" > /dev/null
+todo() { as 04 "select string_agg(right(r ->> 'id', 2), ' ' order by n) from public.zella_messages_page('$A', 'sms', 'todo'${1:-}) p, jsonb_array_elements(p -> 'rows') with ordinality x(r, n) where r ->> 'id' like '${W}%'"; }
+is "to do: who needs a person, then the longest wait" "$(todo)" "03 01 02"
+is "its first ones only, and no next page to ask for" "$(todo ", p_limit => 2") $(as 04 "select p ->> 'next' is null from public.zella_messages_page('$A', 'sms', 'todo', p_limit => 1) p") $(page 04 "'all','todo', p_after => '{\"t\": \"2026-12-01T00:00:00Z\", \"id\": \"${W}01\"}'" | said)" "03 01 t BAD_CURSOR"
+send 04 "$(req)" "$A" "'On our way', '${W}01'" > /dev/null; is "a reply takes it off the list" "$(todo)" "03 02"
+q "insert into public.conversation_messages (conversation_id, sender_type, content, created_at) values ('${W}01', 'customer', 'Thanks, when?', now() + interval '1 second')" > /dev/null
+is "their next message puts it back, and an automatic system line doesn't answer it" "$(q "insert into public.conversation_messages (conversation_id, sender_type, content, created_at) values ('${W}02', 'system', 'Assigned', now())" > /dev/null; todo)" "03 01 02"
+
+# 5. spam
+mark() { as "$1" "select public.zella_conversation_mark_spam('$2', $3) ->> '${4:-changed}'"; }
+is "staff, a viewer and another business can't mark spam" "$(mark 04 "${W}02" true | said) $(mark 05 "${W}02" true | said) $(mark 09 "${W}02" true | said) $(ROLE=anon mark 01 "${W}02" true | said)" "NOT_ALLOWED NOT_ALLOWED NOT_ALLOWED permission denied"
+is "a manager can; twice changes nothing" "$(mark 03 "${W}02" true) $(mark 03 "${W}02" true)" "true false"
+is "it is under Spam only, and in Spam protection as decided" "$(page 04 "'all','spam'") $(todo) $(as 04 "select count(*) from jsonb_array_elements(public.zella_messages_page('$A') -> 'rows') r where r ->> 'id' = '${W}02'") $(q "select status || channel || sender_display from public.spam_incidents where dedupe_key = 'conversation:${W}02'")" "2 03 01 0 confirmed_spamsms5555550102"
+is "nobody is blocked and nothing is sent by it" "$(q "select count(*) from public.spam_list_entries where business_id = '$A'")" 0
+is "deciding it on Spam protection follows here" "$(as 03 "select public.zella_spam_review((select id from public.spam_incidents where dedupe_key = 'conversation:${W}02'), 'false_positive') ->> 'status'") $(q "select spam is null, waiting from public.conversations where id = '${W}02'")" "false_positive t|t"
+is "not spam brings it back" "$(mark 03 "${W}02" true) $(mark 02 "${W}02" false) $(todo)" "true true 03 01 02"
+is "who did it is in the audit trail" "$(q "select string_agg(action, ' ' order by created_at) from public.audit_logs where entity_id = '${W}02' and action like 'conversation.marked%'")" "conversation.marked_spam conversation.marked_spam conversation.marked_not_spam"
+q "insert into public.spam_list_entries (business_id, list, channel, value_type, value, source) values ('$A', 'block', 'sms', 'phone', public.zella_digits('+15555550104'), 'manual')" > /dev/null
+q "insert into public.conversations (id, business_id, customer_id, channel, status, ai_handled, last_message_at, last_inbound_at) values ('${W}04','$A','${C}04','sms','open',false,now(),now());
+   insert into public.sms_messages (id, business_id, customer_id, conversation_id, direction, status, from_number, message_body) values ('${W}14','$A','${C}04','${W}04','inbound','received','+15555550104','You won a prize https://prize.example')" > /dev/null 2>&1
+is "one our check flags waits to be checked, not in To do" "$(q "select spam, waiting from public.conversations where id = '${W}04'") $(as 04 "select p ->> 'spam' from public.zella_messages_page('$A') p")" "review|f 1"
+is "not spam: its incident says so too, and the same day's next text isn't asked about again" "$(mark 03 "${W}04" false) $(q "insert into public.sms_messages (business_id, customer_id, conversation_id, direction, status, from_number, message_body) values ('$A','${C}04','${W}04','inbound','received','+15555550104','Open https://prize.example now')" > /dev/null 2>&1; q "select c.spam is null, i.status from public.conversations c, public.spam_incidents i where c.id = '${W}04' and i.last_source_table = 'sms_messages' and i.business_id = '$A'")" "true t|false_positive"
+
+# 6. saved replies
+save() { as "$1" "select public.zella_saved_reply_save('${5:-$A}', '$2', '$3'${4:+, '$4'})"; }
+is "staff and another business can't save one" "$(save 04 Late Hi | said) $(save 09 Late Hi | said)" "NOT_ALLOWED NOT_ALLOWED"
+ID=$(save 03 "Running late" "We will hold your spot."); is "the team reads it; another business doesn't" "$(as 04 "select subject || '/' || body from public.message_templates where id = '$ID'")$(as 09 "select count(*) from public.message_templates where id = '$ID'")" "Running late/We will hold your spot.0"
+is "same title, an empty one, one of another business" "$(save 03 "running LATE" Hi | said) $(save 03 " " Hi | said) $(save 09 New Hi "$ID" "$B" | said)" "TITLE_TAKEN BAD_INPUT NOT_FOUND"
+is "changed, then removed, twice" "$(save 03 "Running late" "We will wait." "$ID" > /dev/null; as 03 "select public.zella_saved_reply_remove('$A', '$ID')" > /dev/null; as 03 "select public.zella_saved_reply_remove('$A', '$ID')" > /dev/null; q "select body, version, status from public.message_templates where id = '$ID'")" "We will wait.|2|archived"
+is "a business's other templates can't be changed through it" "$(q "insert into public.message_templates (id, business_id, key, channel, body) values ('${W}21','$A','reply_help','sms','x')" > /dev/null; save 01 Help Hi "${W}21" | said)" NOT_FOUND
+is "at most 100" "$(q "insert into public.message_templates (business_id, key, channel, subject, body) select '$A', 'saved_reply_' || translate(md5(n::text), '0123456789', 'ghijklmnop'), 'sms', 't' || n, 'x' from generate_series(1, 100) n" > /dev/null; save 03 "One more" Hi | said)" TOO_MANY
+
+# 7. what failed, and whose; what the receptionist does here
+q "insert into public.followup_tasks (id, business_id, customer_id, kind, channel, due_at, status, outcome, updated_at) values ('${W}31','$A','${C}02','missed_call_text','sms',now(),'failed','not_delivered',now())" > /dev/null
+is "a failed text names its customer and opens their conversation" "$(as 03 "select string_agg((r ->> 'type') || right(r ->> 'customer_id', 2) || ' ' || right(r ->> 'conversation_id', 2), ',') from jsonb_array_elements(public.zella_messages_failed('$A')) r where r ->> 'id' = '${W}31'")" "task02 02"
+is "staff can't read that list, nor another business" "$(as 04 "select public.zella_messages_failed('$A')" | said) $(as 09 "select public.zella_messages_failed('$A')" | said)" "NOT_ALLOWED NOT_ALLOWED"
+is "without AI texting the team answers, and nothing is offered while it isn't on sale" "$(as 01 "select public.zella_messages_ai('$A') - 'regulated'") $(as 09 "select public.zella_messages_ai('$A')" | said)" '{"price": null, "answers": false} NOT_ALLOWED'
+
+# 8. rollback
 [ "${BEFORE:-0}" = 1 ] || {
   D=$(q "select pg_get_functiondef('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)'::regprocedure)")
   q "${D/100), 1), 100)/100), 1), 99)}" > /dev/null; q "$(sed 's/, 50), 1), 100)/, 50), 1), 90)/' <<< "$D")" > /dev/null
