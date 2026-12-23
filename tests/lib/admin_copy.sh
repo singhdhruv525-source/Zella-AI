@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# Sourced by the Zella Voice admin tests that run on a copy of the production schema (TEMPLATE, normally zprod3) with
-# sql/zella_writing_cleanup.sql, sql/zella_admin_permissions.sql and sql/zella_admin_mfa.sql applied, then the suite's
-# own fixtures. Needs P (the psql command array, without -d), DB and TEMPLATE, and the guard already run for DB.
+# Sourced by the Zella Voice admin tests that run on a copy of production (tests/lib/build_live.sh): production now, or,
+# when the suite sourced tests/lib/own_state.sh first, the state just before its own file (zown_until); then the suite's
+# own fixtures. Needs P (the psql command array, without -d), DB and REPO, and the guard already run for DB.
 # Isolated test server only, never production (QA-1). Test people only (SEC-4).
-#   zella_admin_copy <fixtures.sql>  (re)creates DB from TEMPLATE; on a problem prints one FAIL line and exits the script
+#   zella_admin_copy <fixtures.sql>  (re)creates DB; on a problem prints one FAIL line and exits the script
 #   as <service|anon|user id> <sql>  runs the SQL in one transaction as that caller (signed in callers at aal2)
 zella_admin_copy() {
-  local f
-  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null \
-    || { echo "FAIL could not recreate $DB from $TEMPLATE"; exit 1; }
-  for f in zella_writing_cleanup zella_admin_permissions zella_admin_mfa; do "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f"; exit 1; }; done
+  [ -n "$(trap -p EXIT)" ] || trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT   # never left behind
+  "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL could not build $DB"; exit 1; }
+  . "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries   # the fixtures use a dental business
   "${P[@]}" -d $DB -f "$1" > /dev/null || { echo "FAIL fixtures"; exit 1; }
 }
 as() { local c

@@ -9,15 +9,16 @@
 # needs no confirmation; deactivate and reactivate are audited once each, a repeat writes no row, existing businesses
 # keep their modules, a new business can't be created in an inactive industry; the wrong role, a business owner and
 # anonymous callers are refused.
-#   tests/industry_modules/run.sh        (env: BPORT=54333 FPORT=54432 TEMPLATE=zprod3)
+#   tests/industry_modules/run.sh        (env: BPORT=54333 FPORT=54432)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_industry_modules}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_industry_modules_$$}
 BPORT=${BPORT:-54333}; FPORT=${FPORT:-54432}; B=http://localhost:$BPORT
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
-"${P[@]}" -d $DB -f "$REPO/sql/zella_writing_cleanup.sql" > /dev/null 2>&1 || { echo "FAIL writing cleanup"; exit 1; }
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB"  > /dev/null || { echo "FAIL build"; exit 1; }
+. "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries   # the fixtures use a regulated industry
 "${P[@]}" -d $DB -f "$HERE/seed.sql" > /dev/null || { echo "FAIL seed"; exit 1; }
 "${P[@]}" -d $DB -c "insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'businesses.view') on conflict do nothing" > /dev/null
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }

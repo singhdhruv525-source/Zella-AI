@@ -14,12 +14,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 # run-unique names claimed for the whole run; only what this run made is dropped, by its OID (tests/lib/name_claim.sh:
 # a fixed default name let concurrent runs drop each other's database, CodeAnt on #777)
+. "$REPO/tests/lib/own_state.sh" zella_mfa_policy_gap   # applied (sql/MANIFEST): the state just before it, then production now
 DB=${DB:-zella_mfa_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zella_mfa_tpl_$$_$RANDOM}
 # this suite drops and recreates DB: only a database named for this suite
 [[ "$DB" =~ ^z[a-z0-9_]*mfa[a-z0-9_]*$ ]] && [ "$DB" != zlive ] || { echo "REFUSED: DB must be this suite's own database (z...mfa...), not '$DB'" >&2; exit 1; }
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
-zclaim_build --until zella_mfa_policy_gap || { echo "could not build $DB"; exit 1; }   # applied 12 Dec (sql/MANIFEST): the state just before it
+zclaim_build ${zown_until:+--until "$zown_until"} || { echo "could not build $DB"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 MIG="$REPO/sql/zella_mfa_policy_gap.sql"; RB="$REPO/sql/rollback/zella_mfa_policy_gap_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -32,9 +33,12 @@ rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U 
 # ever be granted).
 EXCLUDE=""
 excl_sql=$(printf '%s\n' "$EXCLUDE" | sed -n 's/^\([a-z0-9_]*\)|.\{10,\}$/'"'"'\1'"'"'/p' | paste -sd, -); excl_sql=${excl_sql:-"''"}
+# production now has monthly partitions: reads go through the parent, so its policy covers them; guard.sh below refuses a
+# partition that has a grant of its own
+part_sql=""; zown_now && part_sql="and not c.relispartition"
 missing() { q "select coalesce(string_agg(c.relname, ' ' order by c.relname), '') from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r', 'p') and c.relrowsecurity and c.relname not in ($excl_sql)
-    and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and p.policyname = 'zella_mfa_required')"; }
+    $part_sql and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and p.policyname = 'zella_mfa_required')"; }
 policies() { q "select coalesce(string_agg(format('%s.%s.%s %s %s %s %s %s [%s]', p.schemaname, p.tablename, p.policyname, p.permissive, p.roles, p.cmd,
   coalesce(p.qual, '-'), coalesce(p.with_check, '-'), coalesce(d.description, '-')), E'\n' order by p.schemaname, p.tablename, p.policyname), '')
   from pg_policies p left join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('%I.%I', p.schemaname, p.tablename)::regclass
@@ -79,6 +83,7 @@ q "insert into public.money_ledger (operation_key, business_id, account, amount_
 COUNT_B1="select concat_ws(' ', (select count(*) from public.business_capabilities where capability = 'zt_mfa_gap'), (select count(*) from public.restaurant_tables where name = 'T1'), (select count(*) from public.platform_emails where code = 'Z9'), (select (count(*) > 0)::text from public.industry_message_policy))"
 OTHER="select concat_ws(' ', (select count(*) from public.business_capabilities where business_id = '$B2'), (select count(*) from public.restaurant_tables where business_id = '$B2'), (select count(*) from public.platform_emails where business_id = '$B2'))"
 
+if ! zown_now; then
 # ---------- before: the gap ----------
 before_missing=$(missing); n_missing=$(wc -w <<< "$before_missing")
 [ "$n_missing" -gt 0 ] && ok "before: $n_missing tables with row security lack zella_mfa_required (the gap)" || bad "before: no gap found"
@@ -94,7 +99,13 @@ PERM_BEFORE=$(q "select count(*) from pg_policies where permissive = 'PERMISSIVE
 HELPER=$(q "select md5(pg_get_functiondef('public.zella_mfa_satisfied()'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_pre_request()'::regprocedure))")
 
 [ -f "$MIG" ] && [ -f "$RB" ] || { bad "sql/zella_mfa_policy_gap.sql or its rollback is missing"; echo; echo "$passes passed, $fails failed"; exit 1; }
-
+else   # production now: the tables this file covered, by its mark on their policy; the reads as they were before it
+  before_missing=$(q "select string_agg(c.relname, ' ' order by c.relname) from pg_policy pp join pg_class c on c.oid = pp.polrelid
+    where pp.polname = 'zella_mfa_required' and obj_description(pp.oid, 'pg_policy') like 'zella_mfa_policy_gap:%'"); n_missing=$(wc -w <<< "$before_missing")
+  [ "$n_missing" -gt 100 ] && ok "$n_missing tables carry this file's policy" || bad "only $n_missing tables carry this file's policy"
+  N_BEFORE="1 1 1 true"; A_BEFORE=true
+fi
+if ! zown_now; then
 # ---------- version guard ----------
 DEF=$(q "select pg_get_functiondef('public.zella_mfa_satisfied()'::regprocedure)")
 q "create or replace function public.zella_mfa_satisfied() returns boolean language sql stable security definer set search_path = '' as \$\$ select true \$\$" > /dev/null
@@ -120,14 +131,16 @@ apply && [ "$(policies)" = "$POL_AFTER" ] && ok "applies again and changes nothi
 added=$(q "select count(*) from pg_policies p join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('public.%I', p.tablename)::regclass
   join pg_description d on d.objoid = pp.oid and d.classoid = 'pg_policy'::regclass where p.schemaname = 'public' and p.policyname = 'zella_mfa_required' and d.description like 'zella_mfa_policy_gap:%'")
 [ "$added" = "$n_missing" ] && ok "adds the policy to exactly the $n_missing tables that lacked it, each marked as this file's" || bad "added $added, expected $n_missing"
+fi
 r=$(q "select count(*) from pg_policies where schemaname = 'public' and policyname = 'zella_mfa_required' and not (permissive = 'RESTRICTIVE' and cmd = 'ALL' and roles = '{authenticated}'
   and qual = '( SELECT zella_mfa_satisfied() AS zella_mfa_satisfied)' and with_check = qual) and tablename in ($(printf '%s\n' $before_missing | sed "s/.*/'&'/" | paste -sd,))")
 [ "$r" = "0" ] && ok "each new policy is the existing pattern: RESTRICTIVE, for all, to authenticated, using and with check (select zella_mfa_satisfied())" || bad "$r new policies differ from the pattern"
+if ! zown_now; then
 [ "$(q "select count(*) from pg_policies where permissive = 'PERMISSIVE'")" = "$PERM_BEFORE" ] && [ "$(q "select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r','p') and relrowsecurity")" = "$RLS_BEFORE" ] \
   && ok "no permissive policy added and row security still on for all $RLS_BEFORE tables (SEC-8)" || bad "permissive policies or row security changed"
 [ "$(q "select md5(pg_get_functiondef('public.zella_mfa_satisfied()'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_pre_request()'::regprocedure))")" = "$HELPER" ] \
   && ok "zella_mfa_satisfied and zella_pre_request unchanged" || bad "helper changed"
-
+fi
 # ---------- behaviour on reachable tables (tenant and platform) ----------
 r=$(as "$E" aal1 "$COUNT_B1")
 [ "$r" = "0 0 0 false" ] && ok "aal1, two step sign in set up: refused on business_capabilities, restaurant_tables, platform_emails (tenant) and industry_message_policy (platform): reads 0" || bad "aal1 enrolled after: $r"
@@ -175,6 +188,10 @@ r=$(as service "" "select public.zella_mfa_satisfied()::text"); r2=$(as service 
 m=$(missing)
 [ -z "$m" ] && ok "guard: every table with row security carries zella_mfa_required (exclusions: $(printf '%s\n' "$EXCLUDE" | grep -c '|'))" || bad "guard: tables with row security but no zella_mfa_required: $m"
 
+"$HERE/guard.sh" --db "$DB" > /dev/null; g=$?
+if zown_now; then [ $g = 0 ] && ok "guard.sh: production now passes (the exact form on every table, nothing reachable without it)" || bad "guard.sh: $("$HERE/guard.sh" --db "$DB" | head -3)"; fi
+
+if ! zown_now; then
 # ---------- rollback ----------
 rollback && [ "$(policies)" = "$POL_BEFORE" ] && ok "rollback restores pg_policies exactly (every schema, every column, comments)" || bad "rollback: $(diff <(echo "$POL_BEFORE") <(policies) | head -5)"
 rollback && [ "$(policies)" = "$POL_BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
@@ -288,6 +305,6 @@ rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback restores row securit
 rollback && [ "$(state)" = "$S0" ] && ok "backups: rollback runs twice" || bad "backup second rollback"
 r=$(as "$E" aal1 "select count(*) from public.backup_20261104_presets"); [ "$r" = "1" ] && ok "backups: after rollback the previous access is back exactly (aal1 reads again)" || bad "backup after rollback: $r"
 q "drop table public.backup_20261104_presets, public.backup_20261104_records" > /dev/null
-
+fi
 echo; echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

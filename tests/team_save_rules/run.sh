@@ -16,11 +16,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-ztsr_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_team_save_rules   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztsr_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_team_save_rules.sql"; RB="$REPO/sql/rollback/zella_team_save_rules_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
@@ -41,15 +42,17 @@ DAYS='["sunday","monday","tuesday","wednesday","thursday","friday","saturday"]'
 # given); answers the save's code (or "saved"), and with "detail" the refusal's detail line
 team() { local k=""; [ -n "${2:-}" ] && k=", 'known', '$2'::jsonb"
   srv "select public.zella_setup_save_team('${U}1', '$A', jsonb_build_object('team', '$1'::jsonb, 'colors', '[\"#3c6e8a\"]'::jsonb, 'days', '$DAYS'::jsonb$k), $CTX) ->> 'team'"; }
-saved() { local out; out=$(team "$1" "${2:-}"); if echo "$out" | grep -q '^ERROR'; then echo "$out" | code; else echo saved; fi; }
+saved() { local out; out=$(team "$1" "${2:-}"); if grep -q '^ERROR' <<< "$out"; then echo "$out" | code; else echo saved; fi; }
 detail() { team "$1" "${2:-}" | sed -n 's/^DETAIL: *//p' | head -1; }
 is_on() { q "select is_active from public.staff_members where id = '$1'"; }
 active() { q "select count(*) from public.staff_members where business_id = '$A' and is_active"; }
 direct() { local out; out=$("${P[@]}" -c "$1" 2>&1); if [[ "$out" == *ERROR* ]]; then echo "$out" | code; else echo "written"; fi; }
 LONG=$(printf 'n%.0s' $(seq 1 121)); ROLE=$(printf 'r%.0s' $(seq 1 81))
 GOOD='{"name":"Maria Lopez","title":"Senior stylist","phone":"+15125550142","email":"maria@example.com"}'
-# a person written before the rule, with a phone the rule refuses (production has none: read only, 15 Dec 2026)
-OLD=$(q "insert into public.staff_members (business_id, name, phone, is_active) values ('$A', 'Example Older Person', '+442071234567', true) returning id" | head -1)
+# a person written before the rule, with a phone the rule refuses (production has none: read only, 15 Dec 2026): straight
+# into the table, past the rule, as such a row would be there
+old_row() { "${P[@]}" -c "set client_min_messages = warning" -c "set session_replication_role = replica" -c "$1" 2>&1; }
+OLD=$(old_row "insert into public.staff_members (business_id, name, phone, is_active) values ('$A', 'Example Older Person', '+442071234567', true) returning id" | head -1)
 
 refusals() {   # each must FAIL before the file and PASS after it
   local n; n=$(active)
@@ -69,7 +72,7 @@ refusals() {   # each must FAIL before the file and PASS after it
   # 4935352186): a name of only vertical tabs is no name, and trailing v letters count towards the 120
   chk "$1: a name of only vertical tabs is refused (a direct write)" "$(direct "insert into public.staff_members (business_id, name) values ('$A', E'\\x0b\\x0b')")" "STAFF_NAME_REQUIRED"
   chk "$1: a name over 120 characters that ends in v is refused" "$(saved "[{\"name\":\"${LONG:0:118}vvv\"}]")" "STAFF_NAME_TOO_LONG"
-  q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'; update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
+  q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'" > /dev/null; old_row "update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
 }
 keeps() {   # must PASS before and after
   chk "$1: a good team saves" "$(saved "[$GOOD,{\"name\":\"Jordan Lee\",\"title\":\"Colorist\",\"email\":\"jordan@example.com\"}]" "[\"$OLD\"]")" "saved"
@@ -86,7 +89,7 @@ keeps() {   # must PASS before and after
   chk "$1: a person named v is saved by the team save" "$(saved '[{"name":"v"}]')$(q "select count(*) from public.staff_members where business_id = '$A' and is_active and name = 'v'")" "saved1"
   chk "$1: and by a direct write" "$(direct "insert into public.staff_members (business_id, name) values ('$A', 'v')")" "written"
   chk "$1: switching a person off still works" "$(direct "update public.staff_members set is_active = false where id = '$OLD'")" "written"
-  q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'; update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
+  q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'" > /dev/null; old_row "update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
 }
 # CodeAnt on #840 (4934469599): the save switches off only members the screen knew about ("known"); a member added in
 # the CRM after the screen loaded its list stays on. Each must FAIL before the file and PASS after it.
@@ -111,10 +114,11 @@ knowns() {
   chk "$1: with 60 loaded, a member past the 50th left off the list is switched off, a CRM one stays on" \
     "$(saved "$keep" "[\"$OLD\",\"${many//,/\",\"}\"]")$(is_on "$far")$(is_on "$crm")$(active)" "savedft51"
   chk "$1: a known list over 1000 is refused" "$(saved '[]' "$(q "select jsonb_agg('$OLD'::text) from generate_series(1, 1001)")")" "INVALID_INPUT"
-  q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'; update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
+  q "delete from public.staff_members where business_id = '$A' and id <> '$OLD'" > /dev/null; old_row "update public.staff_members set is_active = true, phone = '+442071234567' where id = '$OLD'" > /dev/null
 }
 
 before=$(save_def)
+if ! zown_now; then
 echo "-- before the file (each of these must FAIL)"
 out=$(refusals before); echo "$out" | sed 's/^/   /'
 nb=$(echo "$out" | grep -c '^PASS' || true)
@@ -125,6 +129,7 @@ if [ "$nb" = "0" ]; then ok "every known check fails before the file"; else bad 
 keeps before
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+fi
 echo "-- after the file"
 refusals after
 knowns after
@@ -134,6 +139,7 @@ chk "the rule's function isn't callable by signed in users or the public" \
 # a half installed rule (one of its functions missing while the save is this file's) is drift: the rollback refuses
 # and changes nothing (CodeAnt on #840); the function is renamed away and back, so nothing else is touched
 q "alter function public.zella_staff_member_problem(text, text, text, text) rename to zz_tsr_away" > /dev/null
+if ! zown_now; then
 chk "the rollback refuses a half installed rule (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
 chk "the refused rollback changed nothing" "$(save_def)$(q "select count(*) from pg_trigger where tgname = 'zella_staff_member_rules_trg'")" "91d190239facda7a514730d38f41f12e1"
 q "alter function public.zz_tsr_away(text, text, text, text) rename to zella_staff_member_problem" > /dev/null
@@ -141,6 +147,7 @@ q "alter function public.zz_tsr_away(text, text, text, text) rename to zella_sta
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before"
 chk "rollback drops the rule" "$(q "select count(*) from pg_trigger where tgname = 'zella_staff_member_rules_trg'")$(q "select count(*) from pg_proc where proname in ('zella_staff_member_problem', 'zella_staff_member_rules')")" "00"
+fi
 echo "team_save_rules: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1
 exit $ZCLAIM_STATUS

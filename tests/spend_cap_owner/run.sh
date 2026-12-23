@@ -21,6 +21,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 ZSFX="$$_$RANDOM"; DB=${DB:-zv12c_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_spend_cap_owner   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zv12c_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
@@ -30,10 +31,9 @@ if [ -n "${BASE:-}" ]; then
   psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "create database $DB template $BASE" > /dev/null || { echo "FAIL copy $BASE"; exit 1; }
   zclaim_record   # the copy is this run's: tests/lib/name_claim.sh drops it at the end, by its OID
 else
-  zclaim_build || { echo "FAIL build"; exit 1; }
+  zclaim_build ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
   # production has the price list v11 and sql/zella_auto_reload_cap_max.sql applied (sql/MANIFEST); the pending files
   # that come before this one in the deploy order are applied on top, as a deploy would meet them
-  "$REPO/tests/lib/pending_until.sh" "$DB" zella_spend_cap_owner > /dev/null || { echo "FAIL the pending files before zella_spend_cap_owner"; exit 1; }
 fi
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "$1"; }
@@ -55,6 +55,7 @@ SAVE="'public.zella_auto_reload_save(uuid,text,boolean,integer,text,bigint)'::re
 drift() { q "do \$\$ begin execute regexp_replace(pg_get_functiondef($SAVE), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }
 saved() { q "select pg_get_functiondef($SAVE)"; }
 
+if ! zown_now; then
 # ---- red first
 "${P[@]}" -f "$T" > /dev/null 2>&1 && bad "the behavior checks passed without the migration" || ok "before: the behavior checks fail (only a Zella Voice owner raises the cap, at most \$100,000)"
 r=$(q "begin; insert into public.businesses (id, name, timezone) values ('5c000000-0000-0000-0000-0000000000e0', 'Plain', 'UTC');
@@ -64,6 +65,7 @@ before=$(snap)
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$F" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(snap)" = "$before" ] && ok "refuses outside read committed, nothing changed" || bad "isolation: $out"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && after=$(snap) && [ "$after" != "$before" ] && ok "applies" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$after" ] && ok "applies again with no change (DB-2)" || bad "second apply"
+fi
 out=$("${P[@]}" -f "$T" 2>&1) && echo "$out" | grep -o 'PASS .*' || bad "behavior: $(echo "$out" | grep -m3 -i 'error\|assert')"
 [ "$(q "select string_agg(p.oid::regprocedure::text || ' ' || coalesce(p.proacl::text, ''), ' | ' order by 1) from pg_proc p where proname = 'zella_owner_spend_cap_set'")" \
   = "zella_owner_spend_cap_set(uuid,bigint) {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}" ] && ok "the new function: authenticated and service_role only (no anon, no public)" || bad "grants: $(q "select proacl from pg_proc where proname = 'zella_owner_spend_cap_set'")"
@@ -91,6 +93,7 @@ q "delete from public.auto_reload_cap_overrides where business_id = '$RBZ'" > /d
 q "delete from public.business_members where business_id = '$RBZ'; delete from public.businesses where id = '$RBZ';
    delete from public.profiles where id = '$RU'; delete from auth.users where id = '$RU'" > /dev/null
 
+if ! zown_now; then
 # ---- rollback
 q "insert into public.businesses (id, name, timezone) values ('5c000000-0000-0000-0000-0000000000e1', 'Raised', 'UTC');
    insert into public.auto_reload_cap_overrides (business_id, max_cap_cents, reason, set_by, set_by_kind) values ('5c000000-0000-0000-0000-0000000000e1', 50000, 'test', gen_random_uuid(), 'business_owner')" > /dev/null
@@ -127,4 +130,5 @@ for f in "$F" "$RB"; do
     || bad "$(basename "$f") does not take the billing chain and schema change locks"
 done
 python3 "$REPO/sql/rollback/validate.py" --lock "$F" && python3 "$REPO/sql/rollback/validate.py" --lock "$RB" && ok "both files take the read committed check and the locks first" || bad "lock shape"
+fi
 echo; [ $fails = 0 ] && { ZCLAIM_STATUS=0; echo "ALL PASSED"; } || { echo "$fails FAILED"; exit 1; }

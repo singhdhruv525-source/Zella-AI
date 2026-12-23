@@ -7,16 +7,19 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_sender_rules_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_sender_rules_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/own_state.sh" zella_sender_setting_rules   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
-zclaim_build || exit 1
+zclaim_build ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | grep -v '^$' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_sender_setting_rules.sql"; RB="$REPO/sql/rollback/zella_sender_setting_rules_rollback.sql"
 nfn() { q "select count(*) from pg_proc where proname in ('zella_sender_setting_guard','zella_admin_sender_setting_save')"; }
-q "insert into public.platform_settings (key, value) values ('sms_from_number', '\"\"'::jsonb), ('email_from_address', '\"hello@old.test\"'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null
+# past the rule under test, which refuses this direct write (checked below)
+q "set session_replication_role = replica; insert into public.platform_settings (key, value) values ('sms_from_number', '\"\"'::jsonb), ('email_from_address', '\"hello@old.test\"'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   [ "$(nfn)" = 0 ] || bad "a clean database to start with"
   "${P[@]}" -f "$F" > /dev/null && [ "$(nfn)" = 2 ] && ok "applies (two functions and the trigger)" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
@@ -24,6 +27,7 @@ if [ -z "${BEFORE:-}" ]; then
   [ "$(q "select has_function_privilege('authenticated', 'public.zella_admin_sender_setting_save(uuid,text,text,text)', 'execute')")" = f ] \
     && [ "$(q "select has_function_privilege('service_role', 'public.zella_admin_sender_setting_save(uuid,text,text,text)', 'execute')")" = t ] \
     && ok "server only: signed in people can't run the save" || bad "grants"
+fi
 fi
 
 # people: 1 the owner, 2 the partner, 3 an admin with platform.configure, 4 nobody
@@ -60,6 +64,7 @@ q "insert into public.platform_settings (key, value) values ('zt_spare_setting',
 q "delete from public.platform_settings where key = 'zt_spare_setting'" > /dev/null
 [ -z "$(q "update public.platform_settings set value = '7'::jsonb where key = 'response_time_minutes'")" ] && ok "every other setting still saves directly" || bad "other setting: $(q "update public.platform_settings set value = '7'::jsonb where key = 'response_time_minutes'")"
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   "${P[@]}" -f "$RB" > /dev/null && [ "$(nfn)" = 0 ] && ok "rollback drops the trigger and both functions" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
   [ "$(val email_from_address)" = support@new.test ] && [ "$(audits)" = 2 ] && ok "rollback keeps the values and audit rows (DB-4)" || bad "rollback data"
@@ -68,5 +73,6 @@ if [ -z "${BEFORE:-}" ]; then
   q "create or replace function public.zella_sender_setting_guard() returns trigger language plpgsql as \$\$ begin return coalesce(new, old); end \$\$" > /dev/null
   [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "the file refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
   [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "the rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
+fi
 fi
 echo "$fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

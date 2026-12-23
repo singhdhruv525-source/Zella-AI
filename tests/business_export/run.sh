@@ -11,15 +11,20 @@
 # ready, then (twice) removes the functions and bucket and keeps the export records; applies again; drift stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_business_export}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_business_export_$$}
+. "$REPO/tests/lib/own_state.sh" zella_business_export   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
+. "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries   # the fixtures use a regulated industry
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_business_export.sql"; RB="$REPO/sql/rollback/zella_business_export_rollback.sql"
 ADM=e6000000-0000-0000-0000-000000000001; OWN=e6000000-0000-0000-0000-000000000002; SUP=e6000000-0000-0000-0000-000000000003; OUT=e6000000-0000-0000-0000-000000000004
 q "insert into auth.users (id, email) values ('$ADM', 'support@zella.test'), ('$OWN', 'owner@zella.test'), ('$SUP', 'super@zella.test'), ('$OUT', 'someone@else.test');
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
    insert into public.platform_admins (user_id, role, is_active) values ('$ADM', 'support_admin', true), ('$OWN', 'zella_owner', true), ('$SUP', 'super_admin', true);
    insert into storage.buckets (id, name) values ('business-documents', 'business-documents'), ('record-files', 'record-files') on conflict do nothing" > /dev/null || exit 1
 PLAIN=$(q "select id from public.industries where slug not in ('dental','healthcare','pet-care-veterinary','legal','financial-services','insurance','childcare') order by name limit 1")
@@ -27,13 +32,16 @@ SENS=$(q "select id from public.industries where slug = 'dental' limit 1")
 B=$(q "insert into public.businesses (name, industry_id) values ('Export Test Studio', '$PLAIN') returning id" | head -1)
 D=$(q "insert into public.businesses (name, industry_id) values ('Export Dental Studio', '$SENS') returning id" | head -1)
 O=$(q "insert into public.businesses (name, industry_id) values ('Other Studio', '$PLAIN') returning id" | head -1)
-for x in $B $D; do q "insert into public.calls (business_id, direction, transcript, summary, recording_url) values ('$x', 'inbound', 'Caller said hello', 'A greeting', 'https://rec.example/1')" > /dev/null; done
+# (written past today's rule that words and recordings are kept only with a plan that has them; that rule has its own suite)
+for x in $B $D; do q "set session_replication_role = replica; insert into public.calls (business_id, direction, transcript, summary, recording_url) values ('$x', 'inbound', 'Caller said hello', 'A greeting', 'https://rec.example/1')" > /dev/null; done
 q "insert into public.integrations (business_id, provider, integration_type, credentials) values ('$B', 'test', 'calendar', '{\"k\": \"secret-value\"}'::jsonb)" > /dev/null 2>&1 || { echo "FAIL fixture: integrations"; exit 1; }
 q "insert into storage.objects (bucket_id, name) values ('business-documents', '$B/owner_identity/a.pdf'), ('record-files', '$B/r/b.png'), ('business-documents', '$O/owner_identity/c.pdf')" > /dev/null
 
+if ! zown_now; then
 [ -z "$(q "select to_regclass('public.business_export_jobs')")" ] && ok "before: a whole business can't be exported (the gap)" || bad "before"
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | grep -v NOTICE | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 [ "$(q "select public::text from storage.buckets where id = 'business-exports'")" = "false" ] && [ "$(q "select has_table_privilege('authenticated', 'public.business_export_jobs', 'select')::text || has_table_privilege('anon', 'public.business_export_jobs', 'select')::text")" = "falsefalse" ] && ok "the bucket is private and the jobs are server only" || bad "privacy"
 out=$(q "select public.zella_export_request('$B', '$OUT', 'test reason')" 2>&1); [[ "$out" == *NOT_ALLOWED* ]] && ok "someone who isn't an admin can't request" || bad "outsider: $out"
 J=$(q "select public.zella_export_request('$B', '$ADM', 'Owner asked for a copy')")
@@ -93,6 +101,7 @@ a=$(q "select string_agg(action, ',' order by created_at) from public.audit_logs
 [ "$a" = "export.requested,export.approved,export.ready" ] && ok "each step is audited" || bad "audit: $a"
 g=$(q "select bool_or(has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))::text from pg_proc p where proname in ('zella_export_request', 'zella_export_decide', 'zella_export_claim', 'zella_export_progress', 'zella_export_finish', 'zella_export_tables', 'zella_export_rows', 'zella_export_files')")
 [ "$g" = "false" ] && ok "only the server may call the export functions" || bad "grants: $g"
+if ! zown_now; then
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1); [[ "$out" == *EXPORTS_EXIST* ]] && ok "the rollback refuses while an export is ready" || bad "rollback guard: $out"
 q "update public.business_export_jobs set expires_at = now() - interval '1 minute' where id = '$J'" > /dev/null; q "select public.zella_export_claim()" > /dev/null
 [ "$(q "select status from public.business_export_jobs where id = '$J'")" = "expired" ] && ok "a ready export past 7 days expires" || bad "expire"
@@ -102,7 +111,7 @@ q "update public.business_export_jobs set progress = '{\"tables_done\": [\"calls
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $DB -q 2>&1) && "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $DB -q > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback: $(echo "$out" | grep ERROR)"
 [ "$(q "select status || ',' || progress::text || ',' || request_reason from public.business_export_jobs where id = '$JA'")" = "failed,{},Approved before the rollback" ] && ok "a resumable export is ended by the rollback (no stale progress), its request kept" || bad "retired: $(q "select status || progress::text from public.business_export_jobs where id = '$JA'")"
 # with no exports at all, the rollback drops the table, and runs again
-E="${DB}_empty"; "${P[@]}" -d postgres -c "drop database if exists $E" -c "create database $E template $TEMPLATE" > /dev/null
+E="${DB}_empty"; "$REPO/tests/lib/build_live.sh" "$E" ${zown_until:+--until "$zown_until"} > /dev/null
 "${P[@]}" -d $E -f "$MIG" > /dev/null 2>&1 && [ -n "$("${P[@]}" -d $E -c "select to_regclass('public.business_export_jobs')")" ] || bad "empty copy: the file didn't apply"; RBE=("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d $E -q)
 "${RBE[@]}" > /dev/null 2>&1 && "${RBE[@]}" > /dev/null 2>&1 && [ -z "$("${P[@]}" -d $E -c "select to_regclass('public.business_export_jobs')")" ] && ok "with no exports, the rollback drops the table and runs again" || bad "empty rollback twice"
 "${P[@]}" -d postgres -c "drop database if exists $E" > /dev/null
@@ -112,5 +121,6 @@ E="${DB}_empty"; "${P[@]}" -d postgres -c "drop database if exists $E" -c "creat
 q "create or replace function public.zella_export_claim() returns jsonb language sql as \$f\$ select null::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift: $out"
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "and stops the rollback" || bad "rollback drift: $out"
+fi
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

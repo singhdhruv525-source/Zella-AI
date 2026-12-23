@@ -6,6 +6,8 @@ insert into auth.users (id, email, email_confirmed_at) values
   ('a0000000-0000-0000-0000-0000000000c3', 'support@zella.test', now()),
   ('a0000000-0000-0000-0000-0000000000c4', 'owner@glow.test', now())
 on conflict do nothing;
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
 insert into public.platform_admins (user_id, role) values
   ('a0000000-0000-0000-0000-0000000000c1', 'zella_owner'), ('a0000000-0000-0000-0000-0000000000c2', 'read_only_admin'),
   ('a0000000-0000-0000-0000-0000000000c3', 'support_admin')

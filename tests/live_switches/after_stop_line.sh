@@ -74,7 +74,7 @@ fresh() {
 behavior() { q "$1" "delete from vault.secrets where name = 'zella_contact_hash_key'" > /dev/null   # behavior.sql brings its own
   local out; out=$("${P[@]}" -d "$1" -f "$REPO/tests/sms_stop_line/behavior.sql" 2>&1)
   q "$1" "insert into vault.secrets (name, secret) values ('zella_contact_hash_key', 'test-secret-contact-key')" > /dev/null
-  echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED $(echo "$out" | grep -c '^PASS ')" || echo "$out" | grep -m1 -E 'FAILED|ERROR'; }
+  grep -qx 'ALL PASSED' <<< "$out" && echo "ALL PASSED $(echo "$out" | grep -c '^PASS ')" || echo "$out" | grep -m1 -E 'FAILED|ERROR'; }
 message_only() {   # a business in message only: a text is refused first, with reason message_only (then rolled back)
   q "$1" "begin;
     insert into public.businesses (id, name, timezone) values ('c8270000-0000-0000-0000-0000000000a1', 'Message Only Test Salon', 'UTC');

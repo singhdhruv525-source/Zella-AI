@@ -6,8 +6,11 @@
 # Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE (default zbill_live).
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zbill_live}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_billing_admin_reads   # applied (sql/MANIFEST): the state before it, then production now
 . "$(dirname "$0")/../locations/lib.sh"
-loc_build ${ZT_DB:-zbill_adminreads}
+. "$REPO/tests/locations/own_now.sh"
+loc_build ${ZT_DB:-zbill_adminreads_$$}
 M=zella_billing_admin_reads
 loc_people
 q "insert into auth.users (id, email, invited_at) values ('${U}12', 'person12@locations.test', now());
@@ -41,7 +44,16 @@ L_B=$(line "$BB" "$MAINB" requested "${U}06")
 q "insert into public.location_requests (business_id, name, price_cents, reason, requested_by, requested_as) values ('$BA', 'Harbor', 3900, 'Opening soon', '${U}01', 'business_owner')" > /dev/null
 
 # ---- who may read
-rd() { as "$1" "select public.zella_admin_business_billing('$BA') $2" aal2; }
+# sql/zella_billing_tab_reads.sql split the requests in open and closed pages; READ gives them back as one list, read as
+# the same person through the same function
+READ=public.zella_admin_business_billing
+if zown_now; then
+  q "create function public.zt_business_billing(p uuid) returns jsonb language sql stable as \$f\$
+       select r || jsonb_build_object('requests', (r #> '{extras_open,items}') || (r #> '{extras_closed,items}')) from (select public.zella_admin_business_billing(p, 100, 0) r) x \$f\$;
+     grant execute on function public.zt_business_billing(uuid) to authenticated" > /dev/null || bad "reader"
+  READ=public.zt_business_billing
+fi
+rd() { as "$1" "select $READ('$BA') $2" aal2; }
 [ "$(rd "${U}12" "->> 'business_id'")" = "$BA" ] && ok "an admin with billing.view reads a business's billing" || bad "billing admin $(rd "${U}12" "->> 'business_id'")"
 [ "$(rd "${U}07" "->> 'business_id'")/$(rd "${U}10" "->> 'business_id'")" = "$BA/$BA" ] && ok "the owner and the partner read it (they decide extras)" || bad "approvers"
 [ "$(rd "${U}08" "")" = NOT_ALLOWED ] && [ "$(rd "${U}09" "")" = NOT_ALLOWED ] && ok "admins without billing.view can't (support, operations)" || bad "other admins"
@@ -49,20 +61,26 @@ rd() { as "$1" "select public.zella_admin_business_billing('$BA') $2" aal2; }
 [ "$(as "${U}12" "select public.zella_admin_business_billing('$BA')" aal1)" = NOT_ALLOWED ] && ok "a two step sign in is required" || bad "aal1"
 
 # ---- what it shows
-[ "$(rd "${U}12" "-> 'plan' ->> 'tier'")/$(rd "${U}12" "-> 'plan' ->> 'stripe_price_minor'")" = "apex/109900" ] && ok "the plan and the price Stripe bills" || bad "plan"
+STRIPE="-> 'plan' ->> 'stripe_price_minor'"; zown_now && STRIPE="-> 'stripe_price' ->> 'stripe_minor'"
+[ "$(rd "${U}12" "-> 'plan' ->> 'tier'")/$(rd "${U}12" "$STRIPE")" = "apex/109900" ] && ok "the plan and the price Stripe bills" || bad "plan"
+if ! zown_now; then
 [ "$(rd "${U}12" "-> 'lines' -> 0 ->> 'label'")/$(rd "${U}12" "-> 'lines' -> 0 ->> 'quantity'")/$(rd "${U}12" "-> 'lines' -> 0 ->> 'ending'")/$(rd "${U}12" "-> 'lines' -> 0 ->> 'line_total_minor'")" = "Extra number/3/1/3000" ] \
   && ok "the extra numbers: 3 at \$15, 1 ending, \$30 on the next bill" || bad "lines $(rd "${U}12" "-> 'lines'")"
+else   # one row a line today, each with its own price and end
+LN=$(rd "${U}12" "-> 'lines'" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d), {x['kind'] for x in d}, sum(1 for x in d if x['ends_at']), sum(x['price_minor'] for x in d if not x['ends_at']))")
+[ "$LN" = "3 {'extra_phone_number'} 1 3000" ] && ok "the extra numbers: 3 at \$15, 1 ending, \$30 on the next bill" || bad "lines $LN"
+fi
 [ "$(rd "${U}12" "->> 'monthly_total_minor'")" = 112900 ] && ok "the monthly total: plan plus active extras, in cents" || bad "total $(rd "${U}12" "->> 'monthly_total_minor'")"
 [ "$(rd "${U}12" "-> 'card' ->> 'words'")" = "Visa ending 4242" ] && ok "the card: brand and last 4 only" || bad "card"
 # as() drops a bare "f" line (set_config's result), so booleans are read as text
 st() { rd "$1" "-> 'requests' @? '\$[*] ? (@.line_id == \"$2\" && @.state == \"$3\" && @.can_decide == $4)'"; }
-[ "$(st "${U}12" "$L_REQ" requested false)/$(as "${U}12" "select public.zella_admin_business_billing('$BC') -> 'requests' @? '\$[*] ? (@.line_id == \"$L_CONF\" && @.state == \"waiting_for_confirm\")'" aal2)/$(st "${U}12" "$L_FAIL" failed false)/$(st "${U}12" "$L_ACT" added false)/$(st "${U}12" "$L_EXP" expired false)/$(st "${U}12" "$L_DEC" declined false)" = "t/t/t/t/t/t" ] \
+[ "$(st "${U}12" "$L_REQ" requested false)/$(as "${U}12" "select $READ('$BC') -> 'requests' @? '\$[*] ? (@.line_id == \"$L_CONF\" && @.state == \"waiting_for_confirm\")'" aal2)/$(st "${U}12" "$L_FAIL" failed false)/$(st "${U}12" "$L_ACT" added false)/$(st "${U}12" "$L_EXP" expired false)/$(st "${U}12" "$L_DEC" declined false)" = "t/t/t/t/t/t" ] \
   && ok "every state: requested, waiting for confirm, failed, added, expired, declined" || bad "states"
 [ "$(rd "${U}12" "-> 'requests' @? '\$[*] ? (@.line_id == \"$L_FAIL\" && @.reason_code == \"PAYMENT_FAILED\")'")" = t ] && ok "a failed one carries its reason code" || bad "reason"
 [ "$(rd "${U}12" "-> 'requests' @? '\$[*] ? (@.what == \"Extra location: Harbor\" && @.state == \"requested\")'")" = t ] && ok "a paid location still asked for is listed too" || bad "location request"
 [ "$(st "${U}07" "$L_REQ" requested true)/$(st "${U}10" "$L_REQ" requested true)" = "t/t" ] && ok "can_decide: the owner and the partner may decide" || bad "can decide approvers"
 [ "$(st "${U}12" "$L_REQ" requested false)/$(st "${U}07" "$L_OWN" requested false)" = "t/t" ] && ok "can_decide: never another admin, never on one's own request" || bad "can decide others"
-[ "$(as "${U}12" "select (public.zella_admin_business_billing('$BA') -> 'requests' @? '\$[*] ? (@.line_id == \"$L_B\")')::text" aal2)" = false ] && ok "another business's requests never appear (TEN-7)" || bad "cross tenant"
+[ "$(as "${U}12" "select ($READ('$BA') -> 'requests' @? '\$[*] ? (@.line_id == \"$L_B\")')::text" aal2)" = false ] && ok "another business's requests never appear (TEN-7)" || bad "cross tenant"
 
 # ---- the Payments list
 q "insert into public.billing_invoices (business_id, stripe_invoice_id, kind, status, billing_reason, number, total_minor, amount_due_minor, amount_paid_minor, lines, livemode, stripe_created_at) values
