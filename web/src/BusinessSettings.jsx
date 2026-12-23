@@ -30,6 +30,7 @@ import { VoicePanel } from "./settings/VoicePanel";
 import { CrossSellPanel } from "./settings/CrossSellPanel";
 import { InboxPage } from "./BusinessInbox";
 import SettingsWorkspace from "./settings/SettingsWorkspace";
+import { refusedFor, settingsFor } from "./settings/settingsAccess";
 import { AccountSecurityPanel, MyProfilePanel, SignOutPanel, uploadImage } from "./settings/PersonalPanels";
 import { AppearancePanel } from "./settings/AppearancePanel";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Needs, Pill, SaveBar, Table, useAsync, useForm, when, words } from "./settings/SettingsKit";
@@ -1175,11 +1176,11 @@ function Templates({ w }) {
 }
 
 export function BusinessSettingsPage({ workspace, email, userId, records, onSignOut, signOutError, section, sub, onGo, onReload, onOpenPerson, onNotice }) {
-  const reg = registry(workspace);
+  const all = registry(workspace);
   return (
     <SettingsWorkspace
       description={`${workspace.name}, signed in as ${words(workspace.role).toLowerCase()}`}
-      registry={reg} category={section} item={sub} base={window.location.pathname.startsWith("/app/preview") ? "/app/preview/settings" : "/app/settings"}
+      registry={settingsFor(workspace.role, all)} refused={refusedFor(workspace.role, all, section, sub)} category={section} item={sub} base={window.location.pathname.startsWith("/app/preview") ? "/app/preview/settings" : "/app/settings"}
       go={(path) => onGo(path.replace(/^\/app(\/preview)?\//, ""))}
       Icon={({ name }) => <Icon name={name} size="sm" />}
       context={{ email, userId, records, onSignOut, signOutError, onGo, onReload, onOpenPerson, onNotice }} />
