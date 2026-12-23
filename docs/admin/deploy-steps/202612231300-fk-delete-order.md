@@ -3,7 +3,7 @@
 One file, `sql/zella_fk_delete_order.sql`, with the owner's approval (NN-4). No data, permission or function changes, and no app or edge function
 deploy goes with it. Apply it after the other pending files: it covers every link that exists when it runs.
 
-1. Pick a quiet moment. It holds about 100 tables at once: it waits at most 3 seconds for any of them and 20 seconds in all, then nothing has
+1. Pick a quiet moment. It holds 100 tables at once: it waits at most 3 seconds for any of them and 20 seconds in all, then nothing has
    changed: run it again. On the isolated copy, with empty tables, it takes about a quarter of a second. If `calls`, `sms_messages` or
    `conversation_messages` have grown past about a million rows, ask first: each key reads its table once.
 2. Before (a read): `tests/fk_delete_order/order.sql` gives how many keys are in the wrong order (2 on 23 Dec 2026).
