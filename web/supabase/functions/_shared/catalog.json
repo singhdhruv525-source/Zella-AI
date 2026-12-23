@@ -603,7 +603,6 @@
     "workflow_"
   ],
   "alert_kinds": {
-    "cancel_after_paid_renewal": "A plan was cancelled after its renewal was paid",
     "agent_failures": "AI receptionist failures",
     "agent_sync_failed": "AI receptionist sync failed",
     "ai_call_failure": "AI call failure",
@@ -655,6 +654,7 @@
     "call_routing_conflict": "Call routing conflict",
     "call_sample_wrong_fact": "A sampled call gave a wrong fact",
     "call_volume_spike": "Call volume spike",
+    "cancel_after_paid_renewal": "A plan was cancelled after its renewal was paid",
     "custom_plan_approval_needed": "A Custom price is waiting for approval",
     "discount_approval_needed": "A discount is waiting for an approver",
     "discount_approvals_waiting": "Discounts are waiting for an approver",

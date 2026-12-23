@@ -8,7 +8,8 @@
 --      releases it the way its own flow does. Answers none, waiting (a release is on its way) or person.
 --        a switch still being set up is cancelled; a scheduled one is released, the plan in force put back and the owner
 --        told; a schedule that did its work is only released (schedule_done);
---        a paid renewal's waiting schedule is never released: its plan change is paid for, so a person decides.
+--        a paid renewal's schedule is not released before its period starts: its plan change is paid for, so a person
+--        decides. Once the period has started it did its work and is released too (schedule_done).
 --   2. zella_stripe_cancel_sync: cancelling sends nothing while a schedule is attached; it is sent when Stripe confirms the
 --      release (zella_stripe_cancel_resume, from each release's answer). Keeping the plan, when Stripe never had the
 --      cancelling, sends nothing and leaves the schedule alone.
