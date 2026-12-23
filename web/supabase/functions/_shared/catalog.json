@@ -257,6 +257,7 @@
     "customer.contact_change_approved": "Approved contact change asked for by phone",
     "customer.contact_change_rejected": "Rejected contact change asked for by phone",
     "customer.merged": "Merged customers",
+    "customer.merged_flag_carried": "Kept a do not contact choice on the customer a record was merged into",
     "customer.updated": "Updated customer",
     "customer_data_exported": "Exported customer data",
     "customer_erased": "Erased customer",
