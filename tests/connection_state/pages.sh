@@ -6,7 +6,8 @@
 #   tests/connection_state/pages.sh        (env: BPORT=54333 FPORT=54432)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_connection_pages}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_connection_pages_$$}
+. "$REPO/tests/lib/own_state.sh" zella_connection_state   # applied (sql/MANIFEST): the state before it, then production now
 BPORT=${BPORT:-54333}; FPORT=${FPORT:-54432}; B=http://localhost:$BPORT
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
@@ -23,7 +24,7 @@ backend
 SUPABASE_URL=$B SUPABASE_ANON_KEY=sb_publishable_local_test_only ZELLA_SERVER_SECRET_KEY=sb_secret_local_test_only ZELLA_APP_URL=http://localhost:5160 \
   deno run -A --no-lock --config "$REPO/web/supabase/functions/owner-provision-business/deno.json" "$REPO/tests/browser/run-function.ts" owner-provision-business $FPORT > "$LOG/fn.log" 2>&1 &
 FPID=$!
-trap 'kill $BPID $FPID 2>/dev/null; rm -rf "$LOG"' EXIT
+trap 'kill $BPID $FPID 2>/dev/null; rm -rf "$LOG"; "${P[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
 for _ in $(seq 60); do grep -q "on $FPORT" "$LOG/fn.log" 2>/dev/null && grep -q "stand-in" "$LOG/backend.log" 2>/dev/null && break; sleep 0.5; done
 TOK=$(curl -s "$B/auth/v1/token?grant_type=password" -H 'content-type: application/json' -d '{"email":"admin@zella.test","password":"Test-pass-1"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
 call() { curl -s "$B/functions/v1/owner-provision-business" -H "authorization: Bearer $TOK" -H "apikey: sb_publishable_local_test_only" -H 'content-type: application/json' -d "{\"action\":\"$1\"}" > "$LOG/$1.json"; }
@@ -37,12 +38,14 @@ PY
 }
 
 # --- before the migration: honest "not available", never a guess ---------------------------------------------------
+if ! zown_now; then
 fetch
 v=$(py 'a=j("agents_list"); i=j("integrations_overview"); o=j("overview_data"); print(a["connectionsAvailable"], i["connectionsAvailable"], o["stats"]["receptionistsLive"], o["stats"]["receptionistsSwitchedOn"])')
 [ "$v" = "False False None 7" ] && ok "before the migration the pages say live isn't available (not 0 and not the switched on count)" || bad "before: $v"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_connection_state.sql" > /dev/null 2>&1 || { bad "apply"; exit 1; }
 kill $BPID; wait $BPID 2>/dev/null; backend
+fi
 SQL=$("${P[@]}" -d $DB -c "begin; set local request.jwt.claims = '{\"role\":\"service_role\"}'; set local role service_role;
   select json_object_agg(business_id, json_build_object('phone', phone, 'voice', vapi_linked, 'answering', answering, 'live', live, 'calendar', calendar, 'leads', lead_sources))
     from public.zella_business_connections(array(select id from public.businesses)); commit;")
@@ -65,7 +68,7 @@ for r in i["requests"]:
   if (r["phone"]["connected"], r["voice"]["connected"], r["voice"]["answering"], r["calendar"]["connected"], sorted(r["leads"]["connected"]), r["live"]) != (e["phone"], e["voice"], e["answering"], e["calendar"], sorted(e["leads"]), e["live"]): bad.append(r["businessName"])
   if r["email"]["connected"] is not None or r["email"]["tracked"] is not False: bad.append("email " + r["businessName"])
 print(len(i["requests"]), bad)')
-[ "$v" = "12 []" ] && ok "Integrations: every business's phone, voice, answering, calendar, leads and live match; email is not tracked" || bad "integrations: $v"
+[ "$v" = "$("${P[@]}" -d $DB -c "select count(*) from public.businesses") []" ] && ok "Integrations: every business's phone, voice, answering, calendar, leads and live match; email is not tracked" || bad "integrations: $v"
 v=$(py '
 s=j("sql"); o=j("overview_data"); i=j("integrations_overview"); p=j("platform_status")
 live=sum(1 for e in s.values() if e["live"]); ans=sum(1 for e in s.values() if e["answering"])

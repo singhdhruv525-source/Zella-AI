@@ -61,7 +61,7 @@ flowchart LR
   `zella_dispatch` job (off).
 - **Inbound today.** The only path is the n8n Event Router: event `message.received` → `zella_handle_inbound_sms_keyword
   (business_id, from, body)`, where `business_id` comes from the event the caller posted to the gateway (secret
-  header). STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT opt out of that business's texts (service and marketing);
+  header). STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT (and, once `sql/zella_sms_stop_words.sql` is applied, REVOKE, OPT OUT, OPTOUT, OPT-OUT) opt out of that business's texts (service and marketing);
   START opts back in; HELP, C, R and other replies are handled per business. Delivery receipts:
   `message.delivered` / `message.delivery_failed` → `zella_record_sms_receipt`. **No Telnyx inbound webhook exists in
   the repository** (no edge function, no n8n webhook for Telnyx).

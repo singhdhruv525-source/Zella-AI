@@ -2,7 +2,9 @@
 # Shared by tests/plan_change_on_effect/run.sh and tests/owner_plan_change/run.sh (sourced). ISOLATED copies only (never
 # production). The template is production's current state (tests/lib/build_live.sh, the full sql/MANIFEST) under its
 # own name (OPC_TEMPLATE, default zopc_live), rebuilt only when its inputs change; each suite copies it.
-#   opc_build <db> [files...]   a fresh copy, then sql/<file>.sql for each file named
+#   opc_build <db> [files...]   a fresh copy, then sql/<file>.sql for each file named. With zown_until set (the suite sourced
+#                               tests/lib/own_state.sh) the template is the state just before that file, made for this
+#                               run only and dropped at its end
 #   opc_biz <name> <n>          a business on Nova (from the price list) with an active Stripe subscription linked as
 #                               cus_<n>, sub_<n>, price_<n>, si_<n>, prod_<n>; prints "<business> <plan version>"
 #   opc_price <tier>            the current price list's monthly price for a tier (never typed in a test)
@@ -11,10 +13,17 @@
 OPC_TEMPLATE=${OPC_TEMPLATE:-zopc_live}
 opc_build() {
   local db=$1; shift
-  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1
-  ZPG_TEMPLATE=$OPC_TEMPLATE "$ZF_REPO/tests/lib/build_live.sh" "$OPC_TEMPLATE" > /dev/null || { echo "FAIL building template $OPC_TEMPLATE"; exit 1; }
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1   # before the clean up below is set: a refused name is never dropped
+  OPC_MADE="$db ${db}_drift ${db}_arc ${db}_rb"   # what a run makes, dropped on every exit; a shared template is kept
+  trap 'for d in $OPC_MADE; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
+  if [ -n "${zown_until:-}" ]; then
+    OPC_TEMPLATE=zopc_until_$$; OPC_MADE="$OPC_MADE $OPC_TEMPLATE"
+    ZPG_TEMPLATE=zopc_none_$$ "$ZF_REPO/tests/lib/build_live.sh" "$OPC_TEMPLATE" --until "$zown_until" > /dev/null || { echo "FAIL building the state before $zown_until"; exit 1; }
+  else ZLIVE_PLANT="" ZPG_TEMPLATE=$OPC_TEMPLATE "$ZF_REPO/tests/lib/build_live.sh" "$OPC_TEMPLATE" > /dev/null || { echo "FAIL building template $OPC_TEMPLATE"; exit 1; }; fi
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $db" -c "create database $db template $OPC_TEMPLATE" > /dev/null || exit 1
   DB=$db
+  # a planted fault (tests/lib/plant.sh) goes into this run's own copy, never into the shared template
+  if [ -n "${ZLIVE_PLANT:-}" ] && [ -z "${zown_until:-}" ]; then "${P[@]}" -d "$db" -f "$ZLIVE_PLANT" > /dev/null || { echo "FAIL the planted fault did not apply"; exit 1; }; fi
   local f; for f in "$@"; do
     "${P[@]}" -d "$db" -f "$ZF_REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL building $db: $f"; "${P[@]}" -d "$db" -f "$ZF_REPO/sql/$f.sql" 2>&1 | grep -m3 ERROR; exit 1; }
   done

@@ -79,7 +79,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_model_defaults.sql" 2>&1) && [ "$(q "
 # a function changed after the migration is never overwritten by the rollback
 q "create or replace function public.zella_review_claim_ai(p_limit integer default 5) returns jsonb language sql security definer set search_path = public as \$\$ select '[]'::jsonb \$\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_model_defaults_rollback.sql" 2>&1) && bad "the rollback overwrote a function changed after the migration" || {
-  echo "$out" | grep -q VERSION_MISMATCH && ok "the rollback refuses a function changed after the migration, and changes nothing" || bad "rollback failed for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+  grep -q VERSION_MISMATCH <<< "$out" && ok "the rollback refuses a function changed after the migration, and changes nothing" || bad "rollback failed for another reason: $(echo "$out" | grep -m1 ERROR)"; }
 [ "$(q "select md5(pg_get_functiondef(oid)) from pg_proc where proname = 'zella_claim_call_insights'")" = 7bc295835cdc9d35fc6ae6d34cd7e57a ] \
   && ok "a refused rollback leaves the other functions as they were (one transaction)" || bad "a refused rollback changed other functions"
 

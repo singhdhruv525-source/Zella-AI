@@ -8,6 +8,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zella_price_pack_$$}   # one per run: concurrent runs never drop each other's database (CodeAnt on #838)
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 [[ "$DB" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZT_DB must be lowercase letters, digits and underscores (CodeAnt on #853)" >&2; exit 1; }
 # only a database this run creates: a name that already exists is refused, never dropped (CodeAnt on #838)
 [ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \

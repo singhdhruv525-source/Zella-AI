@@ -12,17 +12,17 @@
 # Lane B's sql/zella_draft_delete.sql is read from this repository, or from its branch until it is merged.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlg_business_purge}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlg_business_purge_$$}
+. "$REPO/tests/lib/own_state.sh" zella_business_purge zella_draft_delete   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "set client_min_messages = warning" -c "$1"; }
-# production's functions: the writing cleanup, then the merged migrations not applied yet (docs/SCHEMA_STATUS.md)
-for f in zella_writing_cleanup zella_cancellations_scheduled zella_admin_permissions zella_admin_mfa zella_support_notes zella_status_honest zella_retry_event_safe; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f"; exit 1; }
-done
+if ! zown_now; then
 for f in zella_number_orders zella_recording_policy zella_data_retention zella_retention_purge; do "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f"; exit 1; }; done
+fi
 DRAFT_DELETE="$REPO/sql/zella_draft_delete.sql"
 if [ ! -f "$DRAFT_DELETE" ]; then
   DRAFT_DELETE=$(mktemp); git -C "$REPO" show origin/claude/lane-b-draft-delete:sql/zella_draft_delete.sql > "$DRAFT_DELETE" 2>/dev/null || { bad "lane B's sql/zella_draft_delete.sql is not available"; exit 1; }
@@ -30,13 +30,15 @@ fi
 OWNER=e6000000-0000-0000-0000-000000000001; SEC=e6000000-0000-0000-0000-000000000002; RO=e6000000-0000-0000-0000-000000000003; MEMBER=e6000000-0000-0000-0000-000000000004
 C=e6000000-0000-0000-0000-0000000000c1; PAY=e6000000-0000-0000-0000-0000000000c2; R=e6000000-0000-0000-0000-0000000000c3; H=e6000000-0000-0000-0000-0000000000c4; A=e6000000-0000-0000-0000-0000000000a1
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@bp.test', now()), ('$SEC', 'sec@bp.test', now()), ('$RO', 'readonly@bp.test', now()), ('$MEMBER', 'member@bp.test', now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
    insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$SEC', 'security_admin'), ('$RO', 'read_only_admin');
    insert into public.platform_role_permissions (role, permission) values ('security_admin', 'security.manage'), ('security_admin', 'security.view'), ('read_only_admin', 'security.view') on conflict do nothing;
    insert into public.businesses (id, name, is_active) values ('$C', 'Closed Test Salon', false), ('$PAY', 'Paid Test Salon', false), ('$R', 'Recent Test Salon', false), ('$H', 'Held Test Salon', false), ('$A', 'Active Test Salon', true);
    update public.businesses set cancelled_at = now() - interval '120 days' where id in ('$C', '$PAY', '$H');
    update public.businesses set cancelled_at = now() - interval '10 days' where id = '$R';
    insert into public.calls (business_id, direction, status, created_at, transcript) values ('$C', 'inbound', 'completed', now() - interval '130 days', 'Closed salon call words'), ('$A', 'inbound', 'completed', now(), 'Active call');
-   insert into public.sms_messages (business_id, direction, message_body) values ('$C', 'outbound', 'Closed salon text');
+   insert into public.sms_messages (business_id, direction, message_body) values ('$C', 'inbound', 'Closed salon text');
    insert into public.audit_logs (business_id, action) values ('$C', 'test.closed_history'), ('$C', 'test.closed_history');
    insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes) values ('$C', 'owner_identity', '$C/id.png', 'id.png', 'image/png', 10);
    insert into storage.objects (bucket_id, name) values ('brand-assets', '$C/logo.png'), ('brand-assets', '$A/logo.png');
@@ -49,6 +51,7 @@ appr() { srv "select public.zella_retention_run_approve('$1', '$2', 'Checked it'
 exe() { srv "select public.zella_business_purge_execute('$1', '$2', '$3') ->> '${4:-status}'"; }
 
 v=$(q "select to_regprocedure('public.zella_business_purge_execute(uuid,uuid,text)') is null and (select confdeltype from pg_constraint where conname = 'audit_logs_business_id_fkey') = 'c'")
+if ! zown_now; then
 [ "$v" = "t" ] && ok "before: nothing purges a cancelled business, and a delete by hand would erase its audit history (the gap)" || bad "before: $v"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_purge.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_business_purge.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_purge.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
@@ -56,6 +59,7 @@ v=$(q "select to_regprocedure('public.zella_business_purge_execute(uuid,uuid,tex
   && [ "$(q "select to_regprocedure('public.zella_business_purge_execute(uuid,uuid,text)') is null and to_regclass('public.retention_purge_runs') is not null")" = "t" ] && ok "before any run, the rollback runs twice and removes only this file's functions" || bad "early rollback"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_business_purge.sql" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_retention_purge_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "the purge runs rollback refuses while this file uses them" || bad "g4 rollback: $out"
+fi
 
 # request
 [[ "$(req $SEC $C)" == *LEGAL_REVIEW_PENDING* ]] && ok "a business purge can't be asked for while its period is pending legal review" || bad "pending"
@@ -76,7 +80,9 @@ RUNP=$(req $SEC $PAY 3)
 
 # approvals (the shared two person rule)
 [[ "$(exe $SEC $RUN "Closed Test Salon")" == *APPROVER_REQUIRED* ]] && ok "nobody can run it before approving it" || bad "early exec"
-appr $SEC $RUN > /dev/null; [[ "$(appr $SEC $RUN)" == *ALREADY_APPROVED* ]] && ok "the same person can't approve twice" || bad "double"
+appr $SEC $RUN > /dev/null; v=$(appr $SEC $RUN)
+if zown_now; then [[ "$v" == *OWN_REQUEST* ]] && ok "the person who asked never approves it (D-80)" || bad "own request: $v"
+else [[ "$v" == *ALREADY_APPROVED* ]] && ok "the same person can't approve twice" || bad "double"; fi
 [ "$(appr $OWNER $RUN)" = "approved" ] && ok "a Zella Voice owner completes the two approvals" || bad "approve"
 appr $SEC $RUNP > /dev/null; appr $OWNER $RUNP > /dev/null
 
@@ -86,10 +92,12 @@ appr $SEC $RUNP > /dev/null; appr $OWNER $RUNP > /dev/null
 srv "select public.zella_retention_switch_set('$OWNER', true, 'For the test')" > /dev/null
 [[ "$(srv "select public.zella_retention_run_execute('$OWNER', '$RUN', 'PURGE 1')")" == *BUSINESS_PURGE_SEPARATE* ]] && ok "the record purge can't run a business purge" || bad "wrong runner"
 [[ "$(exe $OWNER $RUN "closed test salon")" == *CONFIRM_MISMATCH* ]] && ok "the business's name must be typed exactly" || bad "name"
+if ! zown_now; then
 [[ "$(exe $OWNER $RUN "Closed Test Salon")" == *AUDIT_HISTORY_AT_RISK* ]] && ok "refused while deleting would erase its audit history (ACC-10 not applied)" || bad "audit fk"
 "${P[@]}" -d $DB -f "$DRAFT_DELETE" > /dev/null 2>&1 && ok "lane B's sql/zella_draft_delete.sql applies (the audit trigger keeps a deleted business's rows)" || { bad "draft delete"; "${P[@]}" -d $DB -f "$DRAFT_DELETE" 2>&1 | tail -2; }
 [ "$(q "select confdeltype from pg_constraint where conrelid = 'public.audit_logs'::regclass and conname = 'audit_logs_business_id_fkey'")" = n ] \
   && ok "after it, audit_logs.business_id is ON DELETE SET NULL (ACC-10, the owner's decision of 16 Nov 2026)" || bad "audit fk set null"
+fi
 [[ "$(exe $OWNER $RUNP "Paid Test Salon")" == *EXPORT_OFFER_TOO_RECENT* ]] && ok "refused until 14 days after the export offer" || bad "too recent"
 q "update public.retention_purge_runs set export_offered_at = now() - interval '20 days' where id = '$RUNP'" > /dev/null
 [[ "$(exe $OWNER $RUNP "Paid Test Salon")" == *BILLING_RECORDS_KEPT* ]] && ok "refused while it has payment records (their retention is a legal decision not taken)" || bad "billing"
@@ -121,17 +129,19 @@ v=$(q "select user_id || '|' || (old_data ->> 'name') from public.audit_logs whe
 [ "$(srv "select array_to_string(public.zella_business_purge_files_resume('$OWNER', '$RUN'), ',')")" = "business-documents/$C/id.png" ] && ok "resuming hands back only the files still listed" || bad "resume"
 [ "$(srv "select public.zella_business_purge_files_done('$OWNER', '$RUN', array['brand-assets/$C/logo.png', 'business-documents/$C/id.png', 'brand-assets/$A/logo.png'], null) ->> 'files_removed'")" = "2" ] && ok "the removed files are recorded; a path the run didn't list isn't counted" || bad "files done"
 v=$(q "select string_agg(action, ',' order by created_at, action) from public.audit_logs where entity_id = '$RUN'")
-[ "$v" = "business.purge_requested,retention.purge_approved,retention.purge_approved,business.purge_files_removed,business.purge_files_removed" ] && ok "every step of the run is audited" || bad "steps: $v"
+[ "$v" = "business.purge_requested,$(zown_now || echo retention.purge_approved,)retention.purge_approved,business.purge_files_removed,business.purge_files_removed" ] && ok "every step of the run is audited" || bad "steps: $v"
 [ "$(q "select count(*) from cron.job where command ilike '%purge%'")" = "0" ] && ok "nothing is scheduled" || bad "scheduled"
 for fn in "zella_business_purge_request('$SEC', '$R', now(), 'x', 'Direct')" "zella_business_purge_execute('$OWNER', '$RUNP', 'Paid Test Salon')" "zella_business_purge_files_done('$OWNER', '$RUN', null, null)"; do
   [[ "$(as $OWNER "select public.$fn")" == *"permission denied"* ]] || { bad "a signed in owner could call $fn directly"; continue; }
   [[ "$(as "" "select public.$fn")" == *"permission denied"* ]] || bad "anonymous could call $fn"
 done && ok "signed in people (even an owner) and anonymous can't call the functions directly"
 
+if ! zown_now; then
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_business_purge_rollback.sql" 2>&1); [[ "$out" == *"business purge has run"* ]] && ok "the rollback refuses once a business purge ran" || bad "rollback after run: $out"
 q "create or replace function public.zella_business_purge_files_done(p_actor uuid, p_run uuid, p_removed text[], p_error text) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_business_purge_rollback.sql" 2>&1); [[ "$out" == *"has changed"* ]] && ok "the rollback refuses a changed function" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_business_purge.sql" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

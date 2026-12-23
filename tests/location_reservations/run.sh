@@ -83,7 +83,7 @@ q "insert into public.appointments (business_id, title, staff_id, start_time, en
   && ok "recording a visit that is already over holds nothing (as the existing guards)" || bad "past"
 R=$(q "insert into public.appointments (business_id, title, staff_id, start_time, end_time, metadata) values ('$BA', 'Team over', '$SA', $T0 + interval '11 hours', $T0 + interval '12 hours', '{\"allow_overlap\":true}')" 2>&1)
 # a service caller (no signed in person) can't use the team override: the existing guard refuses, unchanged
-echo "$R" | grep -q 'ERROR: *SLOT_TAKEN' && [ "$(q "select count(*) from public.appointments where title = 'Team over'")" = 0 ] \
+grep -q 'ERROR: *SLOT_TAKEN' <<< "$R" && [ "$(q "select count(*) from public.appointments where title = 'Team over'")" = 0 ] \
   && ok "the override still works only as before (not for a server caller: SLOT_TAKEN)" || bad "override: $R"
 
 # ---- the constraint holds when the existing guards are skipped (the backstop)
@@ -111,7 +111,7 @@ rm -rf "$TMPD"
 
 # ---- tenant links (TEN-5) and access
 R=$(q "insert into public.resource_reservations (business_id, appointment_id, staff_id, period) values ('$BA', '$A1', '$SB', tstzrange(now() + interval '9 days', now() + interval '9 days 1 hour'))" 2>&1)
-echo "$R" | grep -q 'violates foreign key constraint "resource_reservations_staff_fkey"' && ok "a reservation can't name another business's staff member (composite key)" || bad "cross staff: $R"
+grep -q 'violates foreign key constraint "resource_reservations_staff_fkey"' <<< "$R" && ok "a reservation can't name another business's staff member (composite key)" || bad "cross staff: $R"
 R=$(q "insert into public.resource_reservations (business_id, appointment_id, staff_id, period) values ('$BA', '$A1', '$SA2', tstzrange(now() + interval '9 days', now() + interval '9 days 1 hour')) returning staff_id" 2>&1)
 [ "$R" = "$SA2" ] && ok "the same reservation with its own business's staff member is stored (control)" || bad "same-business staff: $R"
 q "delete from public.resource_reservations where staff_id = '$SA2' and lower(period) > now() + interval '8 days'" > /dev/null
