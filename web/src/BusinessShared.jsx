@@ -145,7 +145,8 @@ export function transcriptLines(transcript) {
   if (!transcript) return [];
   if (typeof transcript === "string") return transcript.split("\n").map((t) => t.trim()).filter(Boolean).map((text) => ({ who: "", text }));
   if (Array.isArray(transcript)) {
-    return transcript.map((m) => ({ who: m.role ?? m.speaker ?? "", text: m.text ?? m.content ?? m.message ?? "" })).filter((m) => m.text);
+    // at: seconds from the start, only when the transcript was saved with them
+    return transcript.map((m) => ({ who: m.role ?? m.speaker ?? "", text: m.text ?? m.content ?? m.message ?? "", ...(Number.isFinite(m.secondsFromStart) ? { at: m.secondsFromStart } : {}) })).filter((m) => m.text);
   }
   return [{ who: "", text: JSON.stringify(transcript) }];
 }
@@ -154,6 +155,8 @@ export function transcriptLines(transcript) {
 const NEEDS_UPDATE = "This isn't switched on for your workspace yet. Ask the Zella Voice team.";
 // Short codes raised by the database functions, in plain words.
 const CODES = {
+  CALL_IN_PROGRESS: "This call is still going on. Try again when it has ended.",
+  NOT_INBOUND: "Only a call someone made to you can be marked as spam.",
   NOT_ALLOWED: "You don't have permission to do that in this workspace.",
   NOT_SIGNED_IN: "Your session has ended. Please sign in again.",
   REASON_REQUIRED: "Pick a reason first.",
@@ -164,6 +167,9 @@ const CODES = {
   PLAN_ENDED: "Your plan's end date has passed, so it can't be continued here. Nothing was changed.",
   // the failed payment stop (sql/zella_payment_stop_writes.sql, D-124)
   PAYMENT_REQUIRED: "The Zella Voice plan payment failed, so nothing can be added or changed until it is paid. Nothing was saved. The owner can pay on the Billing page.",
+  FALLBACK_NUMBER_REQUIRED: "Your business needs a fallback number, a phone a person answers when your AI receptionist can't take a call. Ask Zella Voice support to add it, then try again. Nothing was changed.",
+  // a fallback number is never a Zella Voice number (sql/zella_fallback_number_required.sql, D-273)
+  FALLBACK_LOOPS: "That's a Zella Voice number, so it can't be your fallback number: calls sent there would come straight back. Use a phone a person answers, like your mobile or the front desk. Nothing was saved.",
   // a team member's details (sql/zella_team_save_rules.sql, D-308): the same rule for Create Business and the CRM
   STAFF_NAME_REQUIRED: "Enter the person's name. Nothing was saved.",
   STAFF_NAME_TOO_LONG: "Use a name of up to 120 characters. Nothing was saved.",

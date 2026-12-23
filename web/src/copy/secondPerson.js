@@ -35,6 +35,17 @@ export function failureNote(err) {
   return "We couldn't confirm whether it was saved. Refresh the page to check before trying again.";
 }
 
+// A failure's words with exactly one statement of what happened (CodeAnt on #681): words the edge function answered (it
+// gave a status) that already say nothing was changed are shown as they are; anything else gets failureNote. Raw text
+// with no answer behind it proves nothing, so it keeps the "couldn't confirm" note. The admin pages that add the note
+// themselves use this, as GuardConfirm uses guardErrorText.
+const SAYS_OUTCOME = /\bnothing was (?:changed|saved|asked|sent|shown)\b|couldn't confirm/i;
+export function failureText(err, fallback = "That didn't work.") {
+  const words = String(err?.message || fallback).trim().replace(/([^.!?])$/, "$1.");
+  if (Number(err?.status) >= 400 && SAYS_OUTCOME.test(words)) return words;
+  return `${words} ${failureNote(err)}`;
+}
+
 // A list the server sent, or null when it is missing: a missing list is never shown as an empty one (UX-1).
 export const listOrNull = (data, key) => (Array.isArray(data?.[key]) ? data[key] : null);
 

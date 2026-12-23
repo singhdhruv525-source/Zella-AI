@@ -1,7 +1,7 @@
 // One signup, opened from Businesses, Signups (/signups/<id>[/<tab>]; owner, 21 Dec 2026, D-348 layout: "opening a
 // signup looks the same as the business page"; mock-ups signups2-open*). The business page's own header
 // (business/BusinessHeader.jsx) with Approve, Ask for changes and Decline while it waits for review, or Send finish link
-// while the business is still signing up, and its tabs: Overview, Signup, Business details, Ava and Teach, Phone,
+// while the business is still signing up, and its tabs: Overview, Signup, Business details, the receptionist and Teach, Phone,
 // Billing, Activity and Chat.
 // Two reads, each with its own permission, so each part says when it can't be shown: the signup's steps, content,
 // chat and activity (zella_admin_signup_draft_get, support.manage: Zella Voice owners and support staff), and the
@@ -33,6 +33,7 @@ import { DecisionButtons, DecisionPanels, ReviewMain, ReviewSide, useDecision } 
 import { Activity, RemoveDialog, StepRow } from "./SignupSteps.jsx";
 import { StaffNotes } from "./SignupNotes.jsx";
 import { SettingUp } from "./SettingUp.jsx";
+import { RECEPTIONIST } from "../../receptionistName.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const NO_ACCESS = "You don't have access to this";
@@ -242,7 +243,7 @@ export function SignupPage({ id, tab, onOpenBusiness, onCrumb }) {
       </div>
     ) : <NoAccess what="The signup's steps" />;
   } else if (current === "details" || current === "ava" || current === "phone") {
-    const title = { details: "Business details", ava: "Ava and Teach", phone: "Phone, notifications and photo ID" }[current];
+    const title = { details: "Business details", ava: `${RECEPTIONIST} and Teach`, phone: "Phone, notifications and photo ID" }[current];
     body = draft ? <StepsCard title={title} description={editNote} steps={stepsOf(current)} {...stepsProps} /> : <NoAccess what={title} />;
   } else if (current === "billing") {
     const p = review?.plan ?? {};

@@ -3,10 +3,6 @@ import { formatDay, formatTime, todayInput } from "../businessTime.js";
 import { addDays, nameOr } from "../home/homeReads.js";
 import { sendReason } from "../copy/sendReasons.js";
 
-// The receptionist's name: the business's own, or this until it picks one (owner, 23 Dec 2026).
-// Goes away once the shared default is merged: use that one then.
-const DEFAULT_RECEPTIONIST = "Siva";
-export const receptionistOf = (workspace) => workspace?.receptionist?.name?.trim() || DEFAULT_RECEPTIONIST;
 
 // Words written for everyone (by the server, or copy/sendReasons.js), in this business's own: its receptionist's name, and
 // what it calls its customers.

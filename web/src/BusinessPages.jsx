@@ -23,6 +23,7 @@ import { humanize } from "./copy/labels";
 import { formatPhone, formatTimeZone } from "./lib/format";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 import { useStopped } from "./paymentStopContext";
+import { receptionistName } from "./receptionistName";
 
 // The rest of the business app: Leads, People (Patients / Customers / Clients…),
 // Calendar, Calls, Messages, AI Receptionist, Automations, Team and Settings.
@@ -667,12 +668,6 @@ export function CalendarPage({ workspace, industry, stopped = false, refreshKey,
 }
 
 /* ------------------------------------------------------------------ */
-/* Calls                                                               */
-/* ------------------------------------------------------------------ */
-
-export { CallsPage } from "./BusinessCalls";
-
-/* ------------------------------------------------------------------ */
 /* Messages                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -706,7 +701,7 @@ export function ReceptionistPage({ workspace, paymentStop = null, onNotice, onRe
 
   return (
     <>
-      <PageHead crumb="Ava and growth / Voice and setup" title={workspace.receptionist?.name ?? "AI receptionist"} sub="Answers your calls, books appointments and adds new people to your CRM.">
+      <PageHead crumb={`${receptionistName(workspace)} and growth / Voice and setup`} title={workspace.receptionist?.name ?? "AI receptionist"} sub="Answers your calls, books appointments and adds new people to your CRM.">
         <Pill tone={agent.tone} dot={agent.live} pulse={agent.live}>{agent.label}</Pill>
       </PageHead>
       <Notice error={error} onRetry={reload} />

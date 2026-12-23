@@ -18,9 +18,11 @@ html.pn-phone {
   --pn-bar-bg: var(--zella-sidebar);
   --pn-sheet-bg: var(--zella-card);
   overscroll-behavior-y: contain;             /* our pull to refresh, not the browser's */
+  /* what the keyboard or a link brings into view stops above the bar, the strip and the sticky action */
+  scroll-padding-bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h) + var(--pn-action-h) + 8px);
 }
 html.pn-phone:root { --pn-mark: var(--zella-nav-marker); }   /* coral, the selected mark (D-283) */
-html.pn-phone.pn-has-strip { --pn-strip-h: 52px; }
+html.pn-phone.pn-has-strip { --pn-strip-h: 56px; }
 html.pn-phone.pn-has-action { --pn-action-h: 60px; }
 html.pn-phone.pn-has-action [data-pn-page-action] { display: none; }
 

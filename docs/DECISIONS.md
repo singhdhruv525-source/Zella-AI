@@ -202,7 +202,7 @@ Not found (no record anywhere).
 | [D-181](#d-181) | 5 Dec 2026 | Decided | Zella Voice admins can't move a business Admin down | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged) |
 | [D-182](#d-182) | 5 Dec 2026 | Decided | A failed top-up bill for an upgrade | not built; payments PR |
 | [D-183](#d-183) | 5 Dec 2026 | Decided | Only the business owner deactivates a business Admin | its own small PR, not built yet |
-| [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
+| [D-184](#d-184) | 5 Dec 2026 | Decided (words changed by D-363) | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | built with D-363, not applied |
 | [D-185](#d-185) | 5 Dec 2026 | Decided | A business export holds only the business's own data (F-18) | not built yet (audit finding F-18) |
 | [D-186](#d-186) | 5 Dec 2026 | Decided | The model-name check blocks new commits only | [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open) |
 | [D-187](#d-187) | 5 Dec 2026 | Decided (made exact by D-199) | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
@@ -287,6 +287,7 @@ Not found (no record anywhere).
 | [D-267](#d-267) | 8 Dec 2026 | Decided (built on an open pull request, not live) | Google reviews: only the 200 most recently updated are imported at first connection | [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open) |
 | [D-270](#d-270) | 9 Dec 2026 | Decided | Any new link on a staff member's assigned work counts as giving access to private details | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
+| [D-273](#d-273) | 9 Dec 2026 | Decided | A Zella Voice number can never be another business's fallback number, whatever that business's state; "Keep my account" never fails over an old clash | [#681](https://github.com/singhdhruv525-source/Zella-AI/pull/681) (open), `sql/zella_fallback_number_required.sql` |
 | [D-277](#d-277) | 9 Dec 2026 | Decided | Plan limits v1 against price list v11: keep v11, except no limit on minute packs on Nova and Apex, and the business owner raises their own spend cap with no maximum (supersedes D-106 for the spend cap) | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (built, not applied) |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
 | [D-276](#d-276) | 9 Dec 2026 | Decided (built in stacked pull requests #757 to #772, not applied; switch off) | Every business gets its own saved Vapi assistant, created when it is ready to go live, used for its incoming and outgoing calls on its own number, updated automatically on publish, removed when the business is closed | `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md` [#757](https://github.com/singhdhruv525-source/Zella-AI/pull/757) (open) |
@@ -342,8 +343,8 @@ Not found (no record anywhere).
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
 | [D-351](#d-351) | 22 Dec 2026 | Decided (built, not applied) | Setting up after approval runs Create Business's own saves with the signup's answers; the owner's answers: the day by day hours picker, the signup's approval buys the first number, the applicant is the owner at once, automations on from the start | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql` |
-| [D-352](#d-352) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
-| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
+| [D-352](#d-352) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; the receptionist's own name and growth ("Siva and growth" until the business names it, D-365); Business | ARCHITECTURE §18.4a.2 |
+| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; what is inside Calls changed by D-367) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
 | [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
@@ -352,6 +353,10 @@ Not found (no record anywhere).
 | [D-359](#d-359) | 22 Dec 2026 | Decided (built, not deployed) | Today becomes Home, in the approved layout; the AI model is never shown there | PRODUCT §8.1; ARCHITECTURE §18.4b |
 | [D-360](#d-360) | 22 Dec 2026 | Decided (built, not deployed) | Phones keep a bottom bar as well as the menu: Home, Calls, Messages, Calendar for every industry; Home's count is only what is urgent (a caller asking for a person, a late callback) | PRODUCT §8.9; `web/src/navigation/phoneTabs.js` |
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
+| [D-363](#d-363) | 23 Dec 2026 | Decided (built, not applied) | A business sees "Zella Voice" on what our people did, never a name, email or id | `sql/zella_support_identity_hidden.sql` |
+| [D-364](#d-364) | 23 Dec 2026 | Decided (built, not applied) | Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion | [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open) |
+| [D-365](#d-365) | 23 Dec 2026 | Decided (built, not applied or deployed) | The AI receptionist's starting name is Siva, replacing Ava; a business's own name for it always comes first | ARCHITECTURE §18.4b; `web/src/receptionistName.js`, `sql/zella_receptionist_name.sql` |
+| [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
 
 ## Each decision
 
@@ -1089,7 +1094,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-184
 
-**Zella Voice staff shown as "Zella Voice admin" in a business's Security log.** A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions taken by Zella Voice staff. The full identity stays in Zella Voice's own audit. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, DB-13, PRV-1; not built yet)_
+**Zella Voice staff shown as "Zella Voice admin" in a business's Security log.** A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions taken by Zella Voice staff. The full identity stays in Zella Voice's own audit. D-363 changes the words to "Zella Voice" and covers every way a business reads its audit history. _(5 Dec 2026; Decided, words changed by D-363; rules: TEN-6, SUP-1, DB-13, PRV-1; built with D-363, not applied)_
 
 ### D-185
 
@@ -1450,6 +1455,10 @@ Status (20 Dec 2026): #742 was closed by the owner, because most of its files ar
 ### D-272
 
 **Cancel move, alert admin.** When a number move is completed and the business getting the number was canceled or paused (suspended) after the move was approved, the move is canceled instead and the number stays with the business it belongs to, unchanged. Both businesses get an audit row (`telephony.number_move_cancelled`; the losing business's row never says why, `TEN-8`), and an admin gets a platform alert (`number_move_destination_closed`) asking them to check with both businesses before preparing a new move. The admin page says "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is." (toast wording A, chosen by the coordinator on 9 Dec 2026 from approved phrases; admin only). The owner's words: "Cancel move, alert admin". Raised by a CodeAnt nitpick on #607 (the move guard accepted such a destination). _(9 Dec 2026; Decided; rules: TEN-5, TEN-8, TEN-11, NN-6, DB-3; [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql`)_
+
+### D-273
+
+**Same number can't be used.** A Zella Voice number that belongs to any business can never be saved as a fallback number, on any business: not while the business that owns it is suspended, canceled or frozen for an account deletion, and not while the number is paused (the call gate skips those numbers, so before this ruling such a save passed). The database refuses it for every writer (`FALLBACK_LOOPS`); the admin and the owner are told in plain words that it is a Zella Voice number and that calls sent there would come straight back. A clash saved before the ruling never makes "Keep my account" fail: the deletion is canceled and the account kept, the business stays paused, and a platform alert (`business_deletion_kept_paused`) asks an admin to change the other business's fallback number and then reactivate it. The deletion freeze is recognised by its own marker (`business_deletion_requests.froze_suspended_at`), never by the suspension's words (reviewer P3 on #681). The owner's words: "Same number cant use". Raised by the reviewer on #681 (a frozen business's number saved as another's fallback made "Keep my account" fail). _(9 Dec 2026; Decided; rules: NN-6, NN-11, ARC-7, DB-3; [#681](https://github.com/singhdhruv525-source/Zella-AI/pull/681) (open), `sql/zella_fallback_number_required.sql`)_
 
 ### D-277
 
@@ -2001,7 +2010,6 @@ soon as it's ready." (owner, 15 Dec 2026), never a store to download it from. No
 industry features, a different thing). _(15 Dec 2026; Decided;
 rules: UX-3, NN-6, SEC-9, BIL-8, NN-4, QA-1; ARCHITECTURE REQ-MOB-01a; built, not applied)_
 
-
 ### D-308
 
 **Create Business, the team step (owner, 15 Dec 2026: "yes build the team step"; approved mock-up create-team).** Built on
@@ -2345,7 +2353,6 @@ the build order, with diagrams. The owner's answers the same day:
 Still open: whether an owner's authenticator code stays optional or becomes required after go live. The renewal
 checkout decisions D-326, D-327, D-329, D-330 and D-331 are recorded in the renewal checkout pull requests.
 _(21 Dec 2026; Decided; architecture written, not built; ARCHITECTURE §10.21)_
-
 
 ### D-333
 
@@ -2717,6 +2724,7 @@ exactly as they are; only where an item sits changes. Architecture §18.4a.2.
 Inbox, the owner answered: "calls and text should be separate". So Customers holds two items: **Calls** (calls, missed
 calls and callbacks, with voicemails and transcripts as tabs) and **Messages** (texts and emails, the inbox). "Needs
 attention" stays a combined view on Home. Architecture §18.4a.2.
+**Changed by D-367 (23 Dec 2026):** what is inside Calls; that calls and texts are separate stays.
 
 ### D-354
 
@@ -2804,6 +2812,51 @@ assigned to, the owner answered: "Allow unassigned too". Staff may finish such a
 lead; it does not become theirs. Work assigned to someone else stays closed to them, only managers, Admins and owners assign (D-91),
 and a callback nobody has still waits to be assigned. Widens D-231.
 _(23 Dec 2026; Decided; rules: TEN-9; [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open))_
+
+### D-364
+
+**Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion (owner, 23 Dec 2026).**
+Asked "Do you approve the deletion rule, and can I push these 7 updates to GitHub?", with the rule shown, the owner answered:
+"approve". The rule, for the emails kept in `billing_email_intents`:
+- **Deleted with the business:** phone number, new admin, access, privacy, service and location emails (P1, P3 to P16, S7, M2 to M6,
+  M8 to M18, M21 to M25, M27).
+- **Kept, and they stop the deletion:** every billing notice (A to I and M1), "extra location requested" (P2, it shows a price) and the
+  texts and emails used notices (U1 to U4).
+- **A type nobody has placed** stops the deletion until it is placed.
+- **An email still waiting is never sent** once its business is deleted. One being sent makes the deletion stop and try again.
+
+Still open: how long billing records are kept after a deletion; until that is decided, a business with any can't be deleted.
+The list is `zella_business_purge_email_codes()`.
+_(23 Dec 2026; Decided; rules: PRV-4, REQ-PRV-01; [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open);
+`sql/zella_business_purge_complete.sql`, built, not applied)_
+
+### D-363
+
+**A business sees "Zella Voice" on what our people did, never who (owner, 23 Dec 2026).** Asked to approve the Support access card and
+whether the list under it should keep showing the support person's email, the owner answered: "Approve and hide email". Every audit
+entry a Zella Voice person made, support access included, shows "Zella Voice" to the business, never a name, email or id: in Audit
+history, a location's history, an automation's history and the export, and by no direct read. The full identity stays in the audit
+record and Zella Voice admins still see it. Changes D-184's words ("Zella Voice admin").
+Our reading, for someone who is both on the business's team and Zella Voice staff, each now or once: an entry only a signed-in team
+member can have made shows them, because the team already has their email. Everything else shows "Zella Voice", also when the entry
+doesn't say in which role they acted, so some of their work for the team shows "Zella Voice" too. Former staff are known from the log
+of their staff record; if that log is deleted as well, only an admin's unmistakable entries stay hidden.
+_(23 Dec 2026; Decided; rules: TEN-6, SUP-1, PRV-1, DB-13; `sql/zella_support_identity_hidden.sql`, built, not applied)_
+
+### D-367
+
+**Calls is one screen, planned before it is drawn (owner, 23 Dec 2026).** The owner's words on the way: "before designing every page
+we have to look what are things should be there"; about the first build, "everything looks good but not organised"; "transcript and the
+call recording should be on the same page"; "Too much empty space, Not like the UI Kit"; "i dont want another sidebaar"; and, for the
+last mock-up, "Approve Calls design". So:
+- **The rule for every page:** what should be on it, for a business of that industry, is listed before anything is designed.
+- **Calls:** one row on top with To do, All calls, Missed, Voicemail and Spam; the list on the left, the open call on the right; the
+  recording and its transcript in one box; no second sidebar. On a phone the call opens over the list.
+- **To do** is everyone waiting for a person or a call, one row a person, and its number is the one beside Calls in the menu.
+- **Voicemail** stays out until voicemails are recorded (REQ-VOX-11).
+
+This replaces the tabs D-353 gave Calls (missed calls, callbacks, voicemails and transcripts); the old addresses still open.
+Architecture §18.4b. _(23 Dec 2026; Decided, built, not deployed; rules: REQ-CRM-02, REQ-CRM-04, REQ-MC-13, REQ-VOX-11)_
 
 ## Needs a number or conflicts
 
@@ -2938,3 +2991,11 @@ in another row: D-25 and D-63 (`BIL-6`), D-2 and D-23 (`COM-4`), D-23, D-41 and 
 | `NN-8` | D-124, D-139, D-178, D-247 | Add: "A STOP sent to a shared Zella Voice number, which no single business owns, stops texts from every business that texted that person from it. Recording an opt-out is never refused, even while a business is paused for payment, and the opt-out list is kept when a customer is erased. A customer merge never undoes an opt-out: any opt-out on either record stays in force on the kept record." |
 | `BIL-10` | D-190 | Add: "No refund is ever made automatically. When a business asks for one, Zella Voice first calls it and tries to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. The server still decides whether a payment is refundable under the published policy." |
 | `REL-4` | D-122, D-171, D-189, D-194 | Add: "The automated reviewer is CodeAnt AI; it receives code and pull request text only. Every head that changed after CodeAnt's last completed review gets a new review request; CodeAnt's answer to that request counts as its final review when it comes after the latest push. A pull request is done only when that answer finds no issues: every P1 and P2 is fixed, or answered with a verified reason, before merge, with no follow-up list." |
+
+### D-365
+
+**The receptionist's starting name is Siva (owner, 23 Dec 2026).** The owner's words: "siva chnage name to siva". It
+replaces Ava everywhere the product names its own receptionist: the CRM's menu and Home until a business chooses a name, sign
+up, sign in, the Help library, the voice previews and the notices. (Lez was chosen for a few hours the same day and was never
+released.) A business that named its receptionist keeps that name, and help articles and chat questions a person has edited
+are left for the team to change. The name is kept in one place, so another change is one line and one database file.

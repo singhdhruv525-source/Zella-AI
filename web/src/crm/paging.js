@@ -12,9 +12,10 @@ import { PAGE_START, pageCount, pageCursor, pageReduce, pageRows, pageStatus } f
  * rows, the raw response, totals, a zero-based page, request state, and navigation controls.
  * RPC errors and rejected requests become a displayable error; previously received
  * data is retained and marked stale on failure. Initial failures have status "failed".
- * read(args, limit, after) replaces the RPC for a list that comes another way; fn still names it.
+ * onError may handle an error itself by returning true. read(args, limit, after) replaces the RPC for a list that comes
+ * another way; fn still names it.
  */
-export function useServerPages(fn, args, pageSize, read = (all, limit, after) => supabase.rpc(fn, { ...all, p_limit: limit, p_after: after })) {
+export function useServerPages(fn, args, pageSize, { onError, read = (all, limit, after) => supabase.rpc(fn, { ...all, p_limit: limit, p_after: after }) } = {}) {
   const key = JSON.stringify([fn, args, pageSize]);
   const [state, dispatch] = useReducer(pageReduce, { ...PAGE_START, key });
   const latest = useRef(state);
@@ -30,6 +31,7 @@ export function useServerPages(fn, args, pageSize, read = (all, limit, after) =>
     Promise.resolve(read(args, pageSize, pageCursor(state)))
       .then(({ data, error }) => {
         if (!live) return;
+        if (error && onError?.(error)) return;   // the page is asking another way instead
         if (error) dispatch({ type: "fail", seq, key, error: friendly(error), code: error.code });
         else dispatch({ type: "ok", seq, key, data });
       })

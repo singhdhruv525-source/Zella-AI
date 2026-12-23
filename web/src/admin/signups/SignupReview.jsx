@@ -29,6 +29,7 @@ import {
   modelOptions, money, needsFreshCode, planWords, refundWords, signupRefusal, stepBadge, validCode, holdBadge, holdLine,
 } from "./signups.js";
 import { decideSignup } from "./signupsApi.js";
+import { RECEPTIONIST } from "../../receptionistName.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const dash = (v) => (v === null || v === undefined || v === "" ? EMPTY : v);
@@ -125,7 +126,7 @@ function ProvisionPanel({ name, job, decision, models }) {
           })}
         </ol>
       </CardContent>
-      <CardFooter className="tw:text-sm tw:text-muted-foreground">The steps start when setup on approval is turned on. The owner sees "Ava is getting ready" until every step is done.</CardFooter>
+      <CardFooter className="tw:text-sm tw:text-muted-foreground">The steps start when setup on approval is turned on. The owner sees "{RECEPTIONIST} is getting ready" until every step is done.</CardFooter>
     </Card>
   );
 }
@@ -265,7 +266,7 @@ export function ReviewSide({ data, cardRef }) {
                 <CardContent className="tw:grid tw:gap-1 tw:text-sm">
                   <p className="tw:m-0 tw:text-muted-foreground">Approve asks you to confirm:</p>
                   <ul className="tw:m-0 tw:list-disc tw:pl-5">{APPROVE_CHECKS.map((c) => <li key={c.key}>{c.label}</li>)}<li>The AI model for this business</li></ul>
-                  <p className="tw:m-0 tw:text-muted-foreground">Approving charges the card hold, then starts the setup: the number, Ava, the go live checks. Declining releases the hold.</p>
+                  <p className="tw:m-0 tw:text-muted-foreground">Approving charges the card hold, then starts the setup: the number, {RECEPTIONIST}, the go live checks. Declining releases the hold.</p>
                 </CardContent>
               )}
             </Card>
@@ -304,7 +305,7 @@ export function DecisionPanels({ data, d }) {
         <DialogContent className="tw:max-h-[90vh] tw:overflow-y-auto tw:sm:max-w-[480px]">
           <DialogHeader>
             <DialogTitle>Approve {r.business_name}?</DialogTitle>
-            <DialogDescription>Approving charges the card hold, then starts the setup: the number, Ava and the go live checks. Nothing is bought before you approve.</DialogDescription>
+            <DialogDescription>Approving charges the card hold, then starts the setup: the number, {RECEPTIONIST} and the go live checks. Nothing is bought before you approve.</DialogDescription>
           </DialogHeader>
           <fieldset className="tw:m-0 tw:grid tw:gap-1 tw:border-0 tw:p-0 tw:text-sm">
             <legend className="tw:mb-1 tw:font-semibold">Confirm</legend>
@@ -326,7 +327,7 @@ export function DecisionPanels({ data, d }) {
                 ))}
               </SelectContent>
             </Select>
-            <FieldDescription>Ava uses this model to understand callers and decide what to do. Required.</FieldDescription>
+            <FieldDescription>{RECEPTIONIST} uses this model to understand callers and decide what to do. Required.</FieldDescription>
           </Field>
           <CodeField id="approve-code" value={code} onChange={setCode} disabled={busy} />
           {approveBlock ? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{approveBlock}</p> : null}
@@ -364,7 +365,7 @@ export function DecisionPanels({ data, d }) {
 
       <Sheet open={panel === "decline"} onOpenChange={(o) => { if (!o) close(); }}>
         <SheetContent side="right" className="tw:w-full tw:overflow-y-auto tw:sm:max-w-[480px]">
-          <SheetHeader><SheetTitle>Decline {r.business_name}?</SheetTitle><SheetDescription>The signup ends. No number is bought and Ava is never turned on.</SheetDescription></SheetHeader>
+          <SheetHeader><SheetTitle>Decline {r.business_name}?</SheetTitle><SheetDescription>The signup ends. No number is bought and {RECEPTIONIST} is never turned on.</SheetDescription></SheetHeader>
           <div className="tw:grid tw:gap-4 tw:px-4">
             <div className="tw:rounded-[var(--zella-radius-md)] tw:border tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)] tw:p-3 tw:text-sm">
               <div className="tw:font-semibold">{pay.paid_minor ? `Full refund of ${money(pay.paid_minor)} will start` : "Nothing was paid, so nothing is refunded"}</div>

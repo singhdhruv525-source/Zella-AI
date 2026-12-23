@@ -13,7 +13,8 @@ import { inFlight } from "../crm/inFlight";
 import { useStopped } from "../paymentStopContext";
 import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { supabase } from "../supabase";
-import { ownWords, receptionistOf, sendOutcome } from "./messageModel";
+import { ownWords, sendOutcome } from "./messageModel";
+import { receptionistName } from "../receptionistName";
 
 const KINDS = [["tasks", "task", "Follow up"], ["reminders", "reminder", "Appointment reminder"], ["social", "social", "Social message"]];
 const refused = (error) => (/NOT_RETRYABLE/.test(error?.message ?? "") ? "This one can't be sent again. It was already sent again, or its appointment has passed." : explain(error));
@@ -27,7 +28,7 @@ export function SendingFailed({ workspace, refreshKey, onNotice }) {
     return d;
   }, [workspace.id, refreshKey]);
   const term = makeTerm(workspace), client = term("customer").toLowerCase();
-  const say = (text) => ownWords(text, { receptionist: receptionistOf(workspace), client, clients: term("customers").toLowerCase() });
+  const say = (text) => ownWords(text, { receptionist: receptionistName(workspace), client, clients: term("customers").toLowerCase() });
   const stopped = useStopped();
   const rows = KINDS.flatMap(([key, kind, label]) => (data?.[key] ?? []).map((r) => ({ ...r, kind, label, key: `${kind}-${r.id}` })));
   const [problem, setProblem] = useState("");

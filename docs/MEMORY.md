@@ -866,6 +866,52 @@ most often needed:
   one holds later ones back, but one waiting for its parent (`WAITING`) doesn't, so while that event waits (retries up
   to 6 hours apart, quarantined after 7 days) a C1 or A2 made from a later Stripe event reads the earlier
   `collection_method`. B1 and A3 from our own scheduled sweep before Stripe's event is applied use the earlier mode too. H1 carries the owner's chosen value. An applied update that recorded no mode (before owner-pay's handler recorded `collection_method`) is not known: A2, A3, B1 and C1 then use neutral words (`autoPayUnknown`), never a card charge, and the file refuses to apply before that handler (CodeAnt on #687, 8 Dec 2026). The recorded mode counts only once the row's current Stripe subscription's `customer.subscription.updated` was applied: Checkout reuses a cancelled business's row and keeps the old subscription's `collection_method` in metadata, so until then the new one is "not reported yet", on (CodeAnt on #687, thread 4839467556). A trigger the file adds, `zella_billing_mode_new_subscription` (before update of `external_subscription_id`), takes the replaced subscription's `collection_method` off the row when the subscription id changes (when the statement leaves it at the value it had, written again unchanged included, since a BEFORE trigger can't tell the two apart; a different value written in the same statement is kept), so a recorded mode is always one recorded under the row's current subscription; a new subscription whose applied update recorded no mode is then not known (neutral words), never the old one's mode (CodeAnt nitpick on #687, 8 Dec 2026). Owner-pay's and extra-line money rules' readers of `collection_method` then read the new subscription as not reported yet (on), their own rule for Checkout. C1 checks for an unknown mode before its no-card line (CodeAnt design nitpick). The file and its rollback set `lock_timeout` 2s (the other call-path files' value) before their DDL on `subscriptions` (backend review, AI-12): the file uses CREATE OR REPLACE TRIGGER (SHARE ROW EXCLUSIVE, so the call gate's reads never wait behind it); the rollback's DROP TRIGGER takes ACCESS EXCLUSIVE, at most 2 s. The index on `billing_events` is built under a 5 s `statement_timeout`, since `lock_timeout` bounds only the wait for its lock (CodeAnt nitpick). The test's databases use #740's shared name claim, `tests/lib/name_claim.sh` (on main since 8 Dec 2026; the copy this PR carried before is deleted), which checks the lookup after a drop by its exit status and never expands the coprocess variables bare under `set -u`.
+- **D-107, a plain apology instead of technical errors (owner, 5 Dec 2026):** when the AI receptionist can't be
+  served or synced, the business's Receptionist page shows "Sorry, Zella Voice has a technical issue with your
+  receptionist. We're working to fix it as soon as possible." and never the technical reason
+  (`agent_config_versions.sync_error`, `assistant_deliveries.problems`), which can quote AI model settings (D-96). Only
+  Zella Voice admins see the reason (AI and phone pages, through `owner-provision-business` with the server key). The
+  database stops sending it to members (`UX-3`): `sql/zella_receptionist_problem_privacy.sql` (built, not applied)
+  replaces the table wide SELECT on `agent_config_versions` with column grants that leave out `sync_error`, and
+  `zella_assistant_delivery_status` (owners, admins and managers only; staff and viewers are refused) gives them the status flag and when the last problem happened, never the reason.
+  A later migration that adds a column to `agent_config_versions` must grant it to `authenticated` itself when members
+  should read it (the file refuses to run over a changed column list). The page shows the apology when the published version's
+  sync failed, or when the last call couldn't be served and none has been served since (`zella_assistant_delivery_status`:
+  the flag and when, never the reason). When that status loads it decides alone, so a failed version the separately
+  read versions list still shows after its replacement went live brings no false apology; when it doesn't load, a failed
+  published version in the list still shows the apology, and anything else shows "Couldn't check whether calls can use
+  your receptionist. Try again." rather than nothing (8 Dec 2026, CodeAnt nitpicks). Only owners, admins and managers open the receptionist editor that shows it; staff and viewers don't see the editor or the apology. Recorded in `docs/ARCHITECTURE.md` (D-107,
+  §23.1f). Known, not changed here: a call that can't be served (`not_ready`) tells the owners "The Zella Voice team has
+  been told what to fix", but that path raises no platform alert; the team sees it on the admin pages only. The page
+  compares the problem's and the last served call's times to the microsecond (the database's precision), so a call
+  served within the same millisecond after the problem clears the apology. The rollback runs its archived definition
+  only when it is production's version exactly, and refuses a missing function or archive row (8 Dec 2026, CodeAnt).
+  The file also refuses any privilege on `agent_config_versions`, on the table or on any one column, for any role
+  other than the table's owner and `service_role`, besides the expected SELECT for `authenticated` granted by the
+  owner: one write grant, a grant to `anon`, PUBLIC or any other role, or `authenticated`'s SELECT from another grantor
+  (which the owner's revoke would leave, `sync_error` with it) or with the grant option (which the revoke takes away
+  and the rollback couldn't give back exactly) stops it. `service_role`'s grants are never checked or
+  narrowed. After its grants it checks that `authenticated` reads every column but `sync_error` (8 Dec 2026, CodeAnt
+  nitpicks; the guard first looked only at `authenticated`, `anon` and PUBLIC, and before that used
+  `has_table_privilege`, which doesn't see column grants). The rollback requires each state's grants exactly, every
+  grantee, privilege, grantor and grant option on the table and every column besides the owner's and `service_role`'s:
+  with nothing archived and production's function it does nothing only when they are exactly the owner's table wide
+  SELECT for `authenticated`, and with the archive only when they are exactly the file's column grants; anything else
+  (a SELECT on `sync_error` alone, or the table wide SELECT with an UPDATE beside it, both used to pass) is
+  `ROLLBACK_DRIFT`, nothing changed (8 Dec 2026, CodeAnt nitpick). The Receptionist page reads the status on its own,
+  so the apology still shows when the versions list fails to load (it used to stop the page before the status could
+  show), and a read whose latest refresh failed never decides: the page used to keep showing the last status it read
+  after a refresh failed, so an old "all fine" could hide a problem that started since; now it shows "Couldn't check
+  whether calls can use your receptionist. Try again." (or the apology, when a freshly read versions list shows the
+  published version failed). When the status read failed and the versions list loaded, that notice has its own Try
+  again ("Trying again…" while it reads the status again), since the page's error banner, which has one, shows only
+  when the versions read fails (8 Dec 2026, CodeAnt nitpick). The wording is unchanged. The test checks every column from the catalog (members read
+  all but `sync_error`, anon none) and fails the run when it can't drop a database it made. It claims its database and
+  template names for the whole run through main's `tests/lib/name_claim.sh` (#740, since 8 Dec 2026; main's
+  `build_live.sh` refuses any other build naming either, so no file lock is held), refuses a template passed in whose
+  build fingerprint is stale rather than let it be rebuilt, and drops only what it made, by recorded OID under a held
+  claim (`receptionist_problem_privacy_claim.sh`; 8 Dec 2026, CodeAnt: an inline copy could drop by name a database
+  another builder made after the run stopped early).
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`
@@ -1468,6 +1514,45 @@ most often needed:
 - **D-127, returning a released number at the plan limit (owner, 5 Dec 2026):** a number assigned back to the business
   it left still counts against that business's plan number limit and is refused when the limit is full; an admin
   pauses another of its numbers or raises the plan first. No exemption is built.
+- **Fallback number enforced (D-126, D-131, owner, 5 Dec 2026):** a fallback (forwarding) number is mandatory for a
+  business, and the database enforces it at the steps that matter (`sql/zella_fallback_number_required.sql`, built, not
+  applied): a draft business can be created and saved during setup without one, but no owner invitation is sent and
+  the business can't go live without a valid one (D-228, owner, 6 Dec 2026, option A: the wizard's draft
+  owner invitation during setup is allowed; Resend checks the number before anything is emailed); a live business's number can be replaced, never cleared;
+  checked on write only, with a read only verify query in DEPLOY_ORDER listing live businesses missing one. Marking an
+  owner invitation sent (or reopening it for Resend) also takes its fallback number's lock and reads it again, so that
+  write never passes on a number another session is registering as a Zella Voice number, and an owner invitation moved
+  to another business is checked there (8 Dec 2026, CodeAnt). That write commits before the email, which releases the
+  lock, so Finish setup and Resend ask the database's rule (`zella_fallback_number`) once more right before handing the
+  email to Auth, and give the claim back without emailing when it is no longer valid or can't be read (8 Dec 2026,
+  CodeAnt on #681). When the database refuses Resend's reopen itself (sent to pending, refused once the number is
+  gone), the row is still sent under Resend's lease, which the server's give-back (pending only) can't match: Resend
+  checks that write's error, gives the lease back on the still-sent row (its old time, only while the lease is its
+  own) and emails nothing, so the invitation isn't left "already being sent" for the 7 minute lease (CodeAnt on #681). A change in the moment between that check and the email can't be caught; the business still can't
+  go live without a valid number. Settings moved onto a live business's default receptionist take the number's lock too (after
+  the business's, then read the number again), so a registration of that number in progress is waited for and the move
+  is refused; restoring a live business (lifting its suspension or cancellation) is going live again, so it needs a valid fallback number too, and a legacy live business without one is refused rather than resumed with nowhere to forward calls (9 Dec 2026, CodeAnt Majors on #681). Ruling (coordinator, 9 Dec 2026, reviewer P1): lifting an account deletion's freeze ("Keep my account", `zella_business_deletion_cancel`) passes through, because it restores the exact state from before the freeze and leaves the business no worse; the exemption is only that path (a transaction-local flag naming the request that very transaction cancelled), only the suspension the freeze set, never admin reactivation or a cancellation, and a flag set by hand lifts nothing (`zella_business_deletion_cancel` replaced, production's `f3e11179` -> `56643b66`, now `fc7ae936` (D-273 below); the rollback puts it back exactly). Admin reactivation refused this way answers 409 with the code and "This business needs a valid fallback number before it can be reactivated. Set one on its Phone tab, then reactivate." (reviewer P2; the guard's md5 was then `3fb5cc51`, now `b4b7d266`, D-273 below); earlier (9 Dec 2026, CodeAnt nitpick on #681: a business is not restored from suspended or cancelled while one of its active numbers is a live business's fallback, which was valid while the gate didn't see that number; the businesses trigger also fires on `suspended_at` and `cancelled_at`; backend review of #681: Resend gives a claim on a sent invitation back as sent through the server only `zella_owner_invitation_give_back`, which the guard lets through for that one row, since every other write to sent is checked; the trigger DDL waits at most 2 seconds for its locks, AI-12). The admin message for `FALLBACK_NUMBER_REQUIRED`
+  no longer says "Nothing was saved.": the routing dialog adds its own line about whether the change was saved, and the
+  two contradicted each other (8 Dec 2026, CodeAnt).
+- **D-273, "Same number cant use" (owner, 9 Dec 2026):** a Zella Voice number of any business, whatever that business's
+  state (suspended, canceled or frozen for an account deletion) or the number's (paused), can never be saved as a
+  fallback number, on any receptionist of any business, in setup too. The guard and `zella_fallback_number` read
+  `business_phone_numbers` directly, because the call gate's `zella_business_for_number` skips suspended and canceled
+  businesses and paused numbers (that gap let a frozen business's number become another's fallback, and then "Keep my
+  account" failed: reviewer on #681). Refused `FALLBACK_LOOPS`; admin words in `adminOps.jsx`, owner words in
+  `BusinessShared.jsx`, and the Phone step of Create Business asks the numbers table before saving
+  (`refuseZellaVoiceFallback`, 409). A paused number can no longer be registered with a live business's fallback number
+  either. Defence in depth: `zella_business_deletion_cancel` never fails; over a clash saved before the ruling the
+  request is cancelled, the business stays paused, `kept_paused` is returned and a `business_deletion_kept_paused`
+  platform alert asks an admin to change the other business's fallback, then reactivate. Reviewer P3: the freeze is
+  recognised by its own marker, `business_deletion_requests.froze_suspended_at` (trigger `zella_deletion_freeze_mark`,
+  set once when `froze_business` turns on; filled at the apply for requests already frozen), never by the suspension's
+  words, so an admin suspension carrying the freeze note's text is never lifted by a cancel. Pins: guard
+  `b4b7d2661ee45d0aa7f9adc4793f3ea2`, `zella_fallback_number` `2a6a5a660dde0e3347a6be53efd3ce16`, deletion cancel
+  `fc7ae93611f6542d32e6e16162c25062`, marker `29e76000605aace39df40a44e1a004e3`. Built, not applied (needs the owner's
+  approval, `NN-4`). The owner's "Keep my account" dialog is unchanged; after the cancel, when `kept_paused` is true,
+  Settings shows "Your account is kept, but it stays paused until a phone number conflict is fixed. The Zella Voice team
+  has been alerted." (coordinator, 9 Dec 2026, option B; `web/src/settings/deletionCancel.js`).
 - **D-128, phone messages from callers not recognized by caller ID (owner, 5 Dec 2026):** linked to an existing
   customer only with that customer's number and at least one more matching detail, checked by the database; the caller
   says them and the AI never reads details out or says which was wrong. Answers the same day: 1a recognized callers

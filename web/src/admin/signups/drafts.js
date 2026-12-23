@@ -4,8 +4,9 @@
 // web/tests/signupDrafts.test.mjs.
 import { STEPS, TEACH, TOP_QUESTIONS, errorCode, signupError, usTime } from "../../signup/signupModel.js";
 import { codeOf } from "./signups.js";
+import { RECEPTIONIST } from "../../receptionistName.js";
 
-// "Step 4 of 9, Teach Ava"
+// "Step 4 of 9, Teach the receptionist"
 export function stepWords(step) {
   const n = Number(step?.n);
   if (!Number.isInteger(n) || n < 1 || n > STEPS.length) return "";
@@ -51,18 +52,18 @@ export const STEP_LABELS = Object.freeze({
   account: "Account",
   consent: "Your calls (Terms and consent)",
   business: "Business",
-  "teach.top_questions": "Teach Ava: the top questions",
+  "teach.top_questions": `Teach ${RECEPTIONIST}: the top questions`,
   voice: "Receptionist",
   plan: "Plan",
   review: "Review",
   payment: "Payment (card authorization)",
-  "teach.services": `Setup, Teach Ava: ${TEACH_TITLE.services}`,
-  "teach.hours": `Setup, Teach Ava: ${TEACH_TITLE.hours}`,
-  "teach.service_area": `Setup, Teach Ava: ${TEACH_TITLE.service_area}`,
-  "teach.questions": `Setup, Teach Ava: ${TEACH_TITLE.questions}`,
-  "teach.emergencies": `Setup, Teach Ava: ${TEACH_TITLE.emergencies}`,
-  "teach.transfers": `Setup, Teach Ava: ${TEACH_TITLE.transfers}`,
-  "teach.never_say": `Setup, Teach Ava: ${TEACH_TITLE.never_say}`,
+  "teach.services": `Setup, Teach ${RECEPTIONIST}: ${TEACH_TITLE.services}`,
+  "teach.hours": `Setup, Teach ${RECEPTIONIST}: ${TEACH_TITLE.hours}`,
+  "teach.service_area": `Setup, Teach ${RECEPTIONIST}: ${TEACH_TITLE.service_area}`,
+  "teach.questions": `Setup, Teach ${RECEPTIONIST}: ${TEACH_TITLE.questions}`,
+  "teach.emergencies": `Setup, Teach ${RECEPTIONIST}: ${TEACH_TITLE.emergencies}`,
+  "teach.transfers": `Setup, Teach ${RECEPTIONIST}: ${TEACH_TITLE.transfers}`,
+  "teach.never_say": `Setup, Teach ${RECEPTIONIST}: ${TEACH_TITLE.never_say}`,
   id: "Setup: photo ID",
   phone: "Setup: phone",
   notifications: "Setup: notifications",
@@ -95,7 +96,7 @@ const ACTION_WORDS = {
   "signup.start": "Started signing up",
   "signup.consent": "Agreed to Terms and consent",
   "signup.business": "Saved the business details",
-  "signup.teach": "Saved Teach Ava",
+  "signup.teach": `Saved Teach ${RECEPTIONIST}`,
   "signup.voice": "Saved the receptionist",
   "signup.plan": "Chose a plan",
   "signup.review": "Checked the review",

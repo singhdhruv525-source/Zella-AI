@@ -1,0 +1,5 @@
+# The receptionist's starting name in the database's own words (owner, 23 Dec 2026, D-365). No other pending file changes these
+# seven functions, the Help library or the suggested questions.
+sql: sql/zella_receptionist_name.sql
+after: zella_signup_provision
+after: zella_support_chat

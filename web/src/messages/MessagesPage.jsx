@@ -21,7 +21,8 @@ import { rangeBounds } from "../home/homeReads";
 import { useStopped } from "../paymentStopContext";
 import { supabase } from "../supabase";
 import { ConversationPane, PersonAvatar } from "./ConversationPane";
-import { LIST_TABS, channelOf, isUnread, listName, listTime, needsPerson, openRow, pageTab, receptionistOf, tabsFor } from "./messageModel";
+import { LIST_TABS, channelOf, isUnread, listName, listTime, needsPerson, openRow, pageTab, tabsFor } from "./messageModel";
+import { receptionistName } from "../receptionistName";
 import { NewMessage } from "./NewMessage";
 import { notThereYet, readOldList } from "./oldList";
 import { oneColumn } from "./oneColumn";
@@ -38,7 +39,7 @@ const TAB = "tw:h-auto tw:min-h-[var(--zella-tap-min)] tw:flex-none tw:px-3 tw:t
 export function MessagesPage({ workspace, userId, page, list: chosen, onTab, refreshKey, onNotice, onOpenPerson, onChanged, embedded = false }) {
   const [own, setOwn] = useState("all");
   const [old, setOld] = useState(false);   // the database doesn't have this page's functions yet (oldList.js)
-  const receptionist = receptionistOf(workspace);
+  const receptionist = receptionistName(workspace);
   const term = makeTerm(workspace);
   const client = term("customer").toLowerCase(), clients = term("customers").toLowerCase();
   const tz = workspace.timezone, today = todayInput(tz);
@@ -57,7 +58,7 @@ export function MessagesPage({ workspace, userId, page, list: chosen, onTab, ref
   const [range, setRange] = useState(null);   // null: any time, so nobody who still waits is hidden by a date
   const words = useSettled(search.trim());
   const bounds = range ? rangeBounds(range, tz) : null;
-  const list = useServerPages(...(old ? ["conversations", { business: workspace.id, channel, show }, PAGE, (args, limit, after) => readOldList(supabase, args, limit, after)] : ["zella_messages_page", { p_business_id: workspace.id, p_channel: channel, p_show: show, p_search: words || null,
+  const list = useServerPages(...(old ? ["conversations", { business: workspace.id, channel, show }, PAGE, { read: (args, limit, after) => readOldList(supabase, args, limit, after) }] : ["zella_messages_page", { p_business_id: workspace.id, p_channel: channel, p_show: show, p_search: words || null,
     p_from: bounds?.start.toISOString() ?? null, p_to: bounds?.end.toISOString() ?? null }, PAGE]));
   if (!old && notThereYet(list.code)) setOld(true);
   const { reload } = list;
@@ -151,7 +152,7 @@ export function MessagesPage({ workspace, userId, page, list: chosen, onTab, ref
       <div className={`tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3 ${aside}`}>
         {!embedded && <div><h1 className="tw:m-0 tw:text-2xl tw:font-semibold">Messages</h1><p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Texts and emails with your {clients}</p></div>}
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-          {LIST_TABS.includes(tab) && !old && <DateRangePicker range={range} today={today} onChange={setRange} wide={!oneColumn()} anyTime />}
+          {LIST_TABS.includes(tab) && !old && <DateRangePicker range={range} today={today} onChange={setRange} wide={!oneColumn()} all />}
           {newButton}
         </div>
       </div>

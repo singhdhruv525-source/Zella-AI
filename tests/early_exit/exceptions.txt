@@ -1,0 +1,12 @@
+# Pipelines tests/early_exit/find.mjs would report that are harmless, one a line: file ;; words of that line ;; why. A line that no longer
+# matches fails the check, so this list can't go stale. Never list one that decides whether a check passes.
+tests/industry/presets_v2_check.sh ;; $P -f "$REPO/sql/$m.sql" 2>&1 | grep -m2 ERROR; exit 1; ;; only prints the error after FAIL; the next command is exit 1, and set -e would stop with an error too
+tests/payment_stop_calls/run.sh ;; || bad "publish D's assistant: ;; inside the message of a check that has already failed; a cut off writer only adds the full error to it
+tests/reminder_unknown/run.sh ;; || bad "$side with the $obj missing: ;; inside the message of a check that has already failed; it could only add "ran"
+tests/reminder_unknown/run.sh ;; || bad "rollback with the archive missing: ;; inside the message of a check that has already failed; it could only add "ran"
+tests/reminder_unknown/run.sh ;; || bad "rollback without the archive row: ;; inside the message of a check that has already failed; it could only add "ran"
+tests/reminder_unknown/run.sh ;; || bad "rollback with an altered archive row: ;; inside the message of a check that has already failed; it could only add "ran"
+tests/reminder_unknown/run.sh ;; || bad "rollback without the claim's archive row: ;; inside the message of a check that has already failed; it could only add "ran"
+tests/reminder_unknown/run.sh ;; || bad "rollback with the claim's archive row altered: ;; inside the message of a check that has already failed; it could only add "ran"
+tests/resend_lock_order/claim_test.sh ;; || bad "$t failed build (rc $rc): ;; inside the message of a check that has already failed; it could only add "no REFUSED or build_live line"
+tests/retention_30_days/run.sh ;; else bad "race: recordings $rp days, ;; inside the message of a check that has already failed; it could only add "applied"

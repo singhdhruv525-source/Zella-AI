@@ -1,82 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
+import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { makeTerm } from "./businessWorkspace";
 import { dayRange, formatDay, formatTime, msUntilNextDay, timeAgo } from "./businessTime";
-import { APPT_LABEL, APPT_TONE, Empty, Notice, PageHead, Segment, SOURCE_LABELS, clock, friendly, loadPeople, noShowNotice, explain, orThrow, plural, setCheckIn, sourceLabel, useLoad, isAnswered } from "./BusinessShared";
-import { CallCard, isOpenEscalation } from "./BusinessProfile";
+import { APPT_LABEL, APPT_TONE, Empty, Notice, PageHead, Segment, SOURCE_LABELS, clock, friendly, noShowNotice, explain, orThrow, plural, setCheckIn, sourceLabel, useLoad, isAnswered } from "./BusinessShared";
+import { isOpenEscalation } from "./BusinessProfile";
 import { RescheduleModal } from "./BusinessForms";
 import { MoreReports } from "./BusinessReports";
 import { humanize } from "./copy/labels";
-import { formatPhone } from "./lib/format";
 
-// Needs attention, Check-ins, Unified Inbox, Lead sources, Reports and
+// Check-ins, Unified Inbox, Lead sources, Reports and
 // Integrations. Everything is calculated from the business's own records.
-
-function NameButton({ person, id, fallback, onOpenPerson }) {
-  const name = personName(person) ?? fallback;
-  const target = id ?? person?.id;
-  if (!target) return <strong>{name}</strong>;
-  return <button type="button" className="ba-namebtn strong" onClick={() => onOpenPerson(target)}>{name}</button>;
-}
-
-/* ---------------------------------------------------------------- */
-/* Needs attention: hand-offs to a human                             */
-/* ---------------------------------------------------------------- */
-
-export function AttentionPage({ workspace, refreshKey, onNotice, onOpenPerson, onChanged }) {
-  const tz = workspace.timezone;
-  const [filter, setFilter] = useState("open");
-  const { data, error, loading, reload } = useLoad(async () => {
-    const calls = orThrow(await supabase.from("calls_view").select("*").eq("business_id", workspace.id).eq("needs_human", true)
-      .order("escalated_at", { ascending: false, nullsFirst: false }).limit(200));
-    return { calls, people: await loadPeople(calls.map((c) => c.customer_id)) };
-  }, [workspace.id, refreshKey]);
-
-  const calls = data?.calls ?? [];
-  const open = calls.filter(isOpenEscalation);
-  const rows = filter === "open" ? open : calls.filter((c) => !isOpenEscalation(c));
-  const changed = () => { reload(); onChanged?.(); };
-
-  return (
-    <>
-      <PageHead
-        crumb="Calls / Needs attention"
-        title="Needs attention"
-        sub={open.length ? `${plural(open.length, "caller")} waiting for a person. Your AI receptionist handed these over.` : "Nothing is waiting. Anything your AI receptionist can't handle shows up here."}
-      >
-        <Segment label="handoff filter" value={filter} onChange={setFilter} options={[["open", `Waiting (${open.length})`], ["done", "Handled"]]} />
-      </PageHead>
-      <Notice error={error} onRetry={reload} />
-      {loading && !data ? <p className="ba-muted">Loading…</p> : !rows.length ? (
-        <Empty title={filter === "open" ? "All clear" : "No handled handoffs yet"}>
-          {filter === "open" ? "When a caller asks for a person, or your AI receptionist can't help, it appears here with the full transcript." : "Handled handoffs are kept here for your records."}
-        </Empty>
-      ) : (
-        <div className="ba-stack">
-          {rows.map((c) => {
-            const person = data.people[c.customer_id];
-            return (
-              <section key={c.id} className="ba-panel ba-attn">
-                <div className="ba-attn-head">
-                  <div className="ba-person">
-                    <div className="ba-avatar sm">{initials(personName(person) ?? c.from_number ?? "?")}</div>
-                    <div>
-                      <NameButton person={person} fallback={c.from_number ? formatPhone(c.from_number) : "Unknown caller"} onOpenPerson={onOpenPerson} />
-                      <small>{person ? formatPhone(c.from_number) : ""} {c.escalated_at ? `, handed over ${timeAgo(c.escalated_at)}` : ""}</small>
-                    </div>
-                  </div>
-                  {(person?.phone || c.from_number) && <a className="ba-btn primary sm" href={`tel:${person?.phone ?? c.from_number}`}><Icon name="call" size="sm" />Call now</a>}
-                </div>
-                <div className="ba-panel-body"><CallCard call={c} tz={tz} role={workspace.role} defaultOpen onChanged={changed} onNotice={onNotice} /></div>
-              </section>
-            );
-          })}
-        </div>
-      )}
-    </>
-  );
-}
 
 /* ---------------------------------------------------------------- */
 /* Check-ins                                                         */

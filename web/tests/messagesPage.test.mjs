@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { replyBlock, supportProblems } from "../src/crm/inbox.js";
 import { notThereYet } from "../src/messages/oldList.js";
+import { receptionistName } from "../src/receptionistName.js";
 import * as model from "../src/messages/messageModel.js";
 
 const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -21,7 +22,7 @@ test("paging keeps the open conversation, its client and whether a reply is allo
   const states = [], loads = [], asked = [];
   let s, l, pending;
   const context = vm.createContext({
-    ...model, supportProblems, notThereYet, PAGE: 50, makeTerm: () => (k) => k, todayInput: () => "2026-12-23", rangeBounds: () => null,
+    ...model, receptionistName, supportProblems, notThereYet, PAGE: 50, makeTerm: () => (k) => k, todayInput: () => "2026-12-23", rangeBounds: () => null,
     useRef: (v) => ({ current: v }), useEffect() {}, useStopped: () => false, useRoster: () => ({ nameOf: {}, list: [] }), useSettled: (v) => v, useServerPages: () => list,
     useState: (first) => { const i = s++; if (!(i in states)) states[i] = first; return [states[i], (v) => { states[i] = v; }]; },
     useLoad(loader, deps) {

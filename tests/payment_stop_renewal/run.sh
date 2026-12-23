@@ -320,8 +320,8 @@ q "update public.subscriptions set current_period_start = current_period_end, cu
 # ---- end to end: Stripe's customer.subscription.updated, through the real handler, turns auto pay off, and the stop
 # follows it (CodeAnt on #691: the checks above seed collection_method directly)
 BE=ca000000-0000-0000-0000-0000000000fe; mk $BE 'Test Event Salon' 0199
-q "insert into public.subscriptions (business_id, status, provider, external_subscription_id, current_period_start, current_period_end, metadata)
-   values ('$BE', 'active', 'stripe', 'sub_test_event', now() - interval '30 days', now() - interval '10 minutes', '{}'::jsonb)" 2>&1 | grep -m1 ERROR && bad "e2e subscription"
+R=$(q "insert into public.subscriptions (business_id, status, provider, external_subscription_id, current_period_start, current_period_end, metadata)
+   values ('$BE', 'active', 'stripe', 'sub_test_event', now() - interval '30 days', now() - interval '10 minutes', '{}'::jsonb)" 2>&1); grep -m1 ERROR <<< "$R" && bad "e2e subscription"
 SID=$(q "select external_subscription_id from public.subscriptions where business_id = '$BE'")
 q "select public.zella_stripe_link_add('$SID', 'subscription', '$BE', false, 'checkout', null, null)" > /dev/null || bad "link"
 [ "$(stop "$BE" stopped)" = false ] && ok "end to end: auto pay not reported yet, renewal passed: not stopped" || bad "e2e before: $(q "select public.zella_payment_stop('$BE')::text || ' ' || (select status || ' ' || coalesce(past_due_since::text, '-') || ' ' || metadata::text from public.subscriptions where business_id = '$BE')")"

@@ -3,6 +3,7 @@
 import { assert, assertEquals, assertMatch } from "jsr:@std/assert@1";
 import { handle } from "./index.ts";
 import { presetText } from "./logic.ts";
+import { RECEPTIONIST } from "../_shared/receptionistName.ts";
 const EN = presetText("answer", "en", null), ES = presetText("answer", "es", null);
 
 Deno.env.set("SUPABASE_URL", "http://db.test");
@@ -215,7 +216,7 @@ Deno.test("every preview line: its own text, made once per voice, {business} fro
     assertEquals((await (await call({ voice_id: KATIE, line, business_id: B1 })).json()).ok, true, line);
   }
   assertEquals(transcripts(calls), [
-    "Thanks for calling Example Pipe Pros, this is Ava. How can I help you today?",
+    `Thanks for calling Example Pipe Pros, this is ${RECEPTIONIST}. How can I help you today?`,
     presetText("customer_service", "en", null), presetText("booking", "en", null),
     "Thanks for your interest in Example Pipe Pros. Can I ask a couple of quick questions so we can give you an exact quote?",
     presetText("emergency", "en", null), presetText("after_hours", "en", null)]);
@@ -258,7 +259,7 @@ Deno.test("a failed sign-up status call is try again, not a refusal", mock({}, a
 Deno.test("someone signing up may listen; their business's name is used", mock({ signup: { available: true, application: { status: "business_saved", business: { name: "Example Salon" } } } }, async (calls) => {
   Deno.env.set("CARTESIA_API_KEY", "ck");
   assertEquals((await (await call({ voice_id: KATIE })).json()).ok, true);
-  assertEquals(transcripts(calls), ["Thanks for calling Example Salon, this is Ava. How can I help you today?"]);
+  assertEquals(transcripts(calls), [`Thanks for calling Example Salon, this is ${RECEPTIONIST}. How can I help you today?`]);
 }));
 Deno.test("signed in with no business, no admin role and no sign-up: 403", async () => {
   for (const w of [{ signup: { available: true, application: null } }] as World[]) {

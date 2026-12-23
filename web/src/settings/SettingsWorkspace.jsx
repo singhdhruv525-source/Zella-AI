@@ -20,7 +20,7 @@ function matches(text, words) {
   return words.every((w) => hay.includes(plain(w)));
 }
 
-export default function SettingsWorkspace({ title = "Settings", description, registry, category, item, base, go, Icon, context, layout = "tree" }) {
+export default function SettingsWorkspace({ title = "Settings", description, registry, category, item, base, go, Icon, context, layout = "tree", refused = false }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(() => new Set(category ? [category] : []));
 
@@ -67,7 +67,7 @@ export default function SettingsWorkspace({ title = "Settings", description, reg
   );
   const page = (
     <>
-      {wrongAddress && <div className="zs-banner warn" role="status">That settings page doesn't exist, so here is {sub.label}.</div>}
+      {wrongAddress && <div className="zs-banner warn" role="status">{refused ? "Your role can't open that settings page" : "That settings page doesn't exist"}, so here is {sub.label}.</div>}
       <div key={`${cat.key}/${sub.key}`} className="zs-page">
         <h2 className="zs-title">{sub.label}</h2>
         {sub.description && <p className="zs-desc">{sub.description}</p>}

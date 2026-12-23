@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CHIPS, GREETING, SAFETY, WAIT, actionButtons, chatError, createFailureCounter, headerLine, mergeMessages, messageTime, unreadCount } from "../src/signup/helpChat.js";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 
 test("the greeting and chips never offer a person (owner, 21 Dec 2026)", () => {
   assert.equal(GREETING, "Hi, I'm the Zella Voice assistant. Ask me anything about Zella Voice.");
@@ -32,7 +33,7 @@ test("unread: the assistant's and team's messages after the last seen", () => {
 
 test("buttons: Connect only while the assistant has the chat; steps by name; unknown kinds dropped", () => {
   const b = actionButtons([{ kind: "connect_team" }, { kind: "go_step", step: "teach" }, { kind: "open_plans" }, { kind: "go_step", step: "admin" }, { kind: "run" }], { chatStatus: "assistant" });
-  assert.deepEqual(b.map((x) => x.label), ["Connect me to the Zella Voice team", "Go to Teach Ava", "Compare the plans"]);
+  assert.deepEqual(b.map((x) => x.label), ["Connect me to the Zella Voice team", `Go to Teach ${RECEPTIONIST}`, "Compare the plans"]);
   assert.deepEqual(actionButtons([{ kind: "connect_team" }], { chatStatus: "waiting" }), []);
 });
 

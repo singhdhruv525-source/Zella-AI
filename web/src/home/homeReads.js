@@ -2,6 +2,7 @@
 // comparison with the days before, the rows of "Needs attention" and "Recent activity", the opening hours line, and the
 // filters of the two counts the menu shows as well.
 import { formatTime, todayInput, zonedDateTime } from "../businessTime.js";
+import { RECEPTIONIST } from "../receptionistName.js";
 
 const HOUR = 3600000;
 
@@ -69,7 +70,7 @@ const REPLY = { sms: ["sms", "Text waiting"], email: ["mail", "Email waiting"] }
 
 // Everything a person should handle, urgent first. urgent = someone asked for a person, or a callback is late.
 //   who: (customer id) => name or null; receptionist: its name; can: (page) => may this person open it
-export function attentionRows({ waiting = [], callbacks = [], messages = [], missed = [], others = [], who = () => null, reasons = {}, receptionist = "Ava", can = () => true }) {
+export function attentionRows({ waiting = [], callbacks = [], messages = [], missed = [], others = [], who = () => null, reasons = {}, receptionist = RECEPTIONIST, can = () => true }) {
   const rows = [
     ...waiting.map((c) => ({ key: `call-${c.id}`, icon: "call", title: `${nameOr(c.name, "A caller")} asked for a person`, note: c.summary || `${receptionist} handed the call over.`, tone: "danger", word: "Urgent", at: c.since, page: "attention" })),
     ...callbacks.map((c) => ({ key: `callback-${c.id}`, icon: "phone_callback", title: `Callback overdue: ${nameOr(who(c.customer_id), "a caller")}`, note: c.summary || reasons[c.reason] || "Call back", tone: "danger", word: "Urgent", at: c.due_at, late: true, page: "callbacks" })),
@@ -94,7 +95,7 @@ export function callsByDay(calls, { from, to }, tz) {
 }
 export const sumCalls = (days) => days.reduce((s, d) => ({ answered: s.answered + d.answered, missed: s.missed + d.missed, total: s.total + d.total }), { answered: 0, missed: 0, total: 0 });
 
-// ---------- Ava ----------
+// ---------- the receptionist ----------
 // Of the calls she answered, how many she finished without passing on. null while there are none: no invented 100%.
 export const withoutHelp = (answered, passed) => (answered > 0 ? `${Math.round(((answered - passed) / answered) * 100)}%` : null);
 

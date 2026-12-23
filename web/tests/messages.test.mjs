@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { messagesWaiting } from "../src/home/homeReads.js";
 import { notThereYet, readOldList } from "../src/messages/oldList.js";
-import { clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, readDraft, receptionistOf, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, standing, tabPage, tabsFor } from "../src/messages/messageModel.js";
+import { receptionistName } from "../src/receptionistName.js";
+import { clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, readDraft, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, standing, tabPage, tabsFor } from "../src/messages/messageModel.js";
 
 const keys = (role, over = {}) => tabsFor({ role, receptionist: "Siva", hasSocial: false, ...over }).map((t) => t.key);
 
@@ -20,8 +21,8 @@ test("a tab's count is shown only when there is one, and the receptionist keeps 
 });
 
 test("the receptionist's name is the business's own, Siva only until it has one", () => {
-  assert.equal(receptionistOf({ receptionist: { name: "Sophie" } }), "Sophie");
-  for (const w of [{}, { receptionist: null }, { receptionist: { name: " " } }]) assert.equal(receptionistOf(w), "Siva");
+  assert.equal(receptionistName({ receptionist: { name: "Sophie" } }), "Sophie");
+  for (const w of [{}, { receptionist: null }, { receptionist: { name: " " } }]) assert.equal(receptionistName(w), "Siva");
 });
 
 test("every old address opens its tab", () => {

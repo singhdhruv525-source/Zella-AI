@@ -3,26 +3,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { CALL_PAGES } from "../src/calls/callsHub.js";
 import { NAV_ITEMS, buildNavigation, flatten, itemOf } from "../src/navigation/navConfig.js";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 
 // The old menu's gates, written down from navConfig.js as it was before the change (22 Dec 2026), with the role rules of
 // #969 that main has since 23 Dec 2026 (integrations and lead sources for an owner or Admin, reports for a manager up):
+// Since the role follow up of 23 Dec 2026 transcripts, the receptionist, call handling rules, automations, team and settings
+// have the approved roles too (ARCHITECTURE section 27, D-352).
 // page: [modules, capability, capability required, roles]
 const AI = "ai-receptionist", LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = ["owner", "admin", "manager", "staff"];
 const BEFORE = {
   today: [], calendar: [[], "scheduling"], tables: [[], "tables"], dispatch: [[], "dispatch", true], resources: [[], "scheduling"], recurring: [[], "scheduling"],
   checkins: [[], "checkins"], waitlist: [["calendar"], "waitlist"], tasks: [], follow: [], leads: [], customers: [], money: [[], "money", true, WORK],
   attention: [], inbox: [], messages: [], calls: [["calls"]], callbacks: [], drafts: [[], null, false, WORK], failed: [[], null, false, LEAD], spam: [[], null, false, LEAD],
-  receptionist: [[AI]], transcripts: [[AI, "calls"]], "settings/receptionist/calls": [[AI]], knowledge: [[AI]], automations: [["automations"]],
-  "lead-sources": [[], null, false, MANAGE], reviews: [[], null, false, LEAD], reports: [[], null, false, LEAD], team: [], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
-  security: [[], null, false, MANAGE], integrations: [[], null, false, MANAGE], "settings/notifications/history": [], settings: [],
+  receptionist: [[AI], null, false, LEAD], transcripts: [[AI, "calls"], null, false, WORK], "settings/receptionist/calls": [[AI], null, false, LEAD], knowledge: [[AI]], automations: [["automations"], null, false, LEAD],
+  "lead-sources": [[], null, false, MANAGE], reviews: [[], null, false, LEAD], reports: [[], null, false, LEAD], team: [[], null, false, MANAGE], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
+  security: [[], null, false, MANAGE], integrations: [[], null, false, MANAGE], "settings/notifications/history": [], settings: [[], null, false, MANAGE],
 };
 const ROLES = ["owner", "admin", "manager", "staff", "viewer"];
 const CAPS = ["scheduling", "tables", "dispatch", "checkins", "waitlist", "money"];
 const MODULES = [["ai-receptionist", "automations", "calendar", "calls", "sms", "email"], ["calendar", "calls"], ["ai-receptionist"], []];
 const CAP_SETS = [undefined, {}, ...[0b111111, 0b000001, 0b111110, 0b010101, 0b101010, 0].map((bits) => Object.fromEntries(CAPS.map((c, n) => [c, { enabled: Boolean(bits & (1 << n)) }])))];
 const term = (k) => ({ customers: "Clients", staff_plural: "Stylists" }[k] ?? k);
-const build = (over = {}) => buildNavigation({ role: "owner", modules: new Set(MODULES[0]), recordTypes: [], operationsLabel: "Salon", configured: true, capabilities: undefined, receptionist: "Ava", ...over }, term);
+const build = (over = {}) => buildNavigation({ role: "owner", modules: new Set(MODULES[0]), recordTypes: [], operationsLabel: "Salon", configured: true, capabilities: undefined, receptionist: undefined, ...over }, term);
 const key = (p) => p.page ?? `settings/${p.settings}`;
 
 test("every page keeps exactly the gates it had, for every role, plan and kind of work", () => {
@@ -58,7 +62,7 @@ test("the six groups, in order, with the business's own words", () => {
     ["Customers", ["Calls", "Messages", "Clients", "Tasks"]],
     ["Schedule", ["Calendar"]],
     ["Salon", ["Client cards"]],
-    ["Ava and growth", ["Ava", "Automations", "Reports"]],
+    [`${RECEPTIONIST} and growth`, [RECEPTIONIST, "Automations", "Reports"]],
     ["Business", ["Money", "Team", "Settings"]],
   ]);
   assert.equal(build({ receptionist: "Sophie" }).find((g) => g.id === "ai").label, "Sophie and growth", "the receptionist's own name");
@@ -93,12 +97,14 @@ test("old addresses still work: every page key the app knew is still known and d
   const messages = app.match(/\{(\[[^\]]*\])\.includes\(key\) && \(\s*<MessagesPage /)[1];   // one page, four addresses
   for (const page of Object.keys(BEFORE).filter((p) => !p.startsWith("settings/"))) {
     assert.ok(known.has(page), `${page} is a known address`);
-    assert.ok(app.includes(`key === "${page}"`) || JSON.parse(messages).includes(page), `${page} is drawn`);
+    // the four pages of Calls are one page (tests/callsHub.test.mjs)
+    if (CALL_PAGES.includes(page)) assert.match(app, /\{CALL_PAGES\.includes\(key\) && \(\s*<CallsSection page=\{key\}/, `${page} is drawn`);
+    else assert.ok(app.includes(`key === "${page}"`) || JSON.parse(messages).includes(page), `${page} is drawn`);
   }
   assert.match(app, /if \(!rest\.length\) return \{ key: "today"/, "/app opens Home");
 });
 
-test("the menu badges: Home counts only what is urgent, Calls who is waiting, Messages what waits for a reply", () => {
+test("the menu badges: Home counts only what is urgent, Calls its To do list, Messages what waits for a reply", () => {
   const badges = Object.fromEntries(NAV_ITEMS.filter((i) => i.badge).map((i) => [i.id, i.badge]));
-  assert.deepEqual(badges, { home: "urgent", calls: "attention", messages: "messages" });
+  assert.deepEqual(badges, { home: "urgent", calls: "calls", messages: "messages" });
 });

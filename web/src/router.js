@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 // Tiny address-bar router for the admin dashboard and the business app.
 // The page lives in the URL, so refresh keeps it, Back and Forward work, and a
@@ -66,6 +66,15 @@ export function usePath() {
     };
   }, []);
   return path;
+}
+
+// The current path and query together, for a page that keeps what it shows in the query (an open call: ?call=). usePath
+// above stays the path alone.
+const onPlace = (fn) => { window.addEventListener("popstate", fn); window.addEventListener(EVENT, fn); return () => { window.removeEventListener("popstate", fn); window.removeEventListener(EVENT, fn); }; };
+export function usePlace() {
+  const place = useSyncExternalStore(onPlace, () => window.location.pathname + window.location.search, () => "/");
+  const at = place.indexOf("?");
+  return at < 0 ? { path: place, search: "" } : { path: place.slice(0, at), search: place.slice(at) };
 }
 
 // "/app/settings/team/" -> ["app", "settings", "team"]. A badly encoded part (like "%" or "%E0%A4%A") is kept as

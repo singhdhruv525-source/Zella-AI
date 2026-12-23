@@ -98,7 +98,7 @@ err() { "${P[@]}" -d "$DB" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/
 chain() { local f e; for f in "$@"; do e=$(err "$REPO/sql/$f.sql"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
 # the behavior test: its "<n> passed, <m> failed" line and its exit status (it fails at the end if any case failed)
 beh() { local out rc; out=$("${P[@]}" -d "$DB" -f "$HERE/test.sql" 2>&1); rc=$?
-  echo "$(echo "$out" | grep -m1 -xE '[0-9]+ passed, [0-9]+ failed' || echo 'no summary'), exit $rc"; }
+  echo "$(grep -m1 -xE '[0-9]+ passed, [0-9]+ failed' <<< "$out" || echo 'no summary'), exit $rc"; }
 b64() { q "select translate(encode(convert_to(pg_get_functiondef('$S'::regprocedure), 'UTF8'), 'base64'), E'\n', '')"; }
 # production's state before #678 (whether or not sql/MANIFEST lists #678 and #725 yet), in a database this run claims
 fresh() { local rc; "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
