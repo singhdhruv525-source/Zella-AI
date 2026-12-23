@@ -3,6 +3,8 @@
 Two kinds:
 
 - `security-journeys.cjs`: an earlier check that runs against a stubbed backend (canned answers).
+- `google-profile-choose.cjs`: the Reviews page's Google profile chooser by keyboard, and a review's buttons while the list
+  is read again (stubbed backend).
 - Everything else here runs against a **real local backend**:
   - an isolated Postgres restored from `sql/baseline` (the live schema, no data);
   - test-only people and businesses;

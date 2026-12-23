@@ -208,7 +208,7 @@ test("the Reviews page wires the approve words, the link state, the place check 
   assert.doesNotMatch(page, /"Approve and post"|It posts once Google is connected/);
   assert.match(page, /googleCard\(s, workspace\.role, source, \{ listFailed \}\)/);
   assert.match(page, /<GoogleCard workspace=\{workspace\} source=\{data\?\.source\} listFailed=\{!!error\}/);
-  assert.match(page, /if \(r\.elsewhere && ask\?\.id !== r\.id\) return setAsk\(r\);/);
+  assert.match(page, /if \(r\.elsewhere && ask\?\.id !== r\.id\) \{ goTo\.current = "ask"; return setAsk\(r\); \}/);
   assert.match(page, />Choose another profile</);
   assert.match(page, />\{busy === ask\.id \? "Linking…" : "Link it anyway"\}</);
   // promises only what is true (BRD-5), and the average is across every site
@@ -303,4 +303,17 @@ test("a choice refused because the business is paused or closed says so", async 
   const { candidateRows } = await import("./googleProfile.js");
   const [row] = candidateRows([{ id: "c1", title: "Shop", can_link: false, reason: "business_not_active" }]);
   assert.equal(row.why, "This business is paused or closed, so no profile can be linked now.");
+});
+
+// CodeAnt on #271: the button pressed disappears with its view, so focus is moved on purpose (in a real browser:
+// tests/browser/google-profile-choose.cjs), and a review's buttons wait for the list too
+test("the chooser moves focus into its question and back, and a review waits for the list", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("./ReviewsPage.jsx", import.meta.url), "utf8");
+  const choose = page.slice(page.indexOf("function ChooseProfile("), page.indexOf("function ConfirmDisconnect("));
+  assert.match(choose, /goTo\.current = "ask"; return setAsk\(r\);/);
+  assert.match(choose, /goTo\.current = ask\.id; setAsk\(null\);/);
+  assert.match(choose, /<div ref=\{place\("ask"\)\} tabIndex=\{-1\} role="group" aria-label=\{ask\.elsewhere\.title\}/);
+  const decide = page.slice(page.indexOf("async function decide(action)"), page.indexOf("const editable ="));
+  assert.equal(decide.match(/onChanged\(\)/g).length, decide.match(/await onChanged\(\)/g).length);
 });

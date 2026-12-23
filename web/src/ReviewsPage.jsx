@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { Empty, PageHead, Segment, friendly, useLoad } from "./BusinessShared";
@@ -100,8 +100,19 @@ function ChooseProfile({ list, complete, onClose, onLinked, onRefresh }) {
   const [error, setError] = useState("");
   // a profile somewhere else than the business: shown first, in this same pop-up; never blocked (owner review of #271)
   const [ask, setAsk] = useState(null);
+  // the button pressed goes away with the view it is in, or is off while it links: focus moves to the question, back to
+  // the profile that opened it, and back to the button of a link that failed (CodeAnt on #271)
+  const places = useRef({});   // the question ("ask"), its Link it anyway ("link"), and each profile's button by id
+  const goTo = useRef("");
+  useEffect(() => {
+    if (busy || !goTo.current) return;
+    places.current[goTo.current]?.focus();
+    goTo.current = "";
+  }, [ask, busy]);
+  const place = (key) => (el) => { places.current[key] = el; };
   async function pick(r) {
-    if (r.elsewhere && ask?.id !== r.id) return setAsk(r);
+    if (r.elsewhere && ask?.id !== r.id) { goTo.current = "ask"; return setAsk(r); }
+    goTo.current = ask ? "link" : r.id;
     setBusy(r.id);
     setError("");
     const res = await callGoogle({ action: "link", candidate_id: r.id });
@@ -114,14 +125,15 @@ function ChooseProfile({ list, complete, onClose, onLinked, onRefresh }) {
       description={ask ? null : "These are the Business Profiles your Google account manages. Pick the one for this business."}>
       <div className="ba-modal-body">
         {error && <div className="ba-banner error" role="alert">{error}</div>}
-        {!ask && listNote(rows, complete) && <div className="ba-banner warning rv-note" role="status">{listNote(rows, complete)}</div>}
+        {!ask && listNote(rows, complete) && <div className="ba-banner warning" role="status">{listNote(rows, complete)}</div>}
         {ask ? (
           <>
-            <p><strong>{ask.title}</strong></p>
-            <p>{ask.elsewhere.text}</p>
+            <div ref={place("ask")} tabIndex={-1} role="group" aria-label={ask.elsewhere.title} aria-describedby="rv-ask" className="rv-ask">
+              <div id="rv-ask"><p><strong>{ask.title}</strong></p><p>{ask.elsewhere.text}</p></div>
+            </div>
             <div className="ba-form-actions rv-confirm">
-              <button type="button" className="ba-btn" disabled={!!busy} onClick={() => { setAsk(null); setError(""); }}>Choose another profile</button>
-              <button type="button" className="ba-btn primary" disabled={!!busy} onClick={() => pick(ask)}>{busy === ask.id ? "Linking…" : "Link it anyway"}</button>
+              <button type="button" className="ba-btn" disabled={!!busy} onClick={() => { goTo.current = ask.id; setAsk(null); setError(""); }}>Choose another profile</button>
+              <button ref={place("link")} type="button" className="ba-btn primary" disabled={!!busy} onClick={() => pick(ask)}>{busy === ask.id ? "Linking…" : "Link it anyway"}</button>
             </div>
           </>
         ) : !rows.length ? (
@@ -133,7 +145,7 @@ function ChooseProfile({ list, complete, onClose, onLinked, onRefresh }) {
             {rows.map((r) => (
               <li key={r.id}>
                 {r.canLink ? (
-                  <button type="button" className="rv-choice" disabled={!!busy} onClick={() => pick(r)}>
+                  <button ref={place(r.id)} type="button" className="rv-choice" disabled={!!busy} onClick={() => pick(r)}>
                     <span><strong>{r.title}</strong>{r.address && <small>{r.address}</small>}</span>
                     <span className="rv-choice-go">{busy === r.id ? "Linking…" : <Icon name="chevron_right" size="sm" />}</span>
                   </button>
@@ -188,6 +200,13 @@ function GoogleCard({ workspace, source, listFailed, onNotice, onLinked }) {
   const [choices, setChoices] = useState(null);
   const [complete, setComplete] = useState(undefined);   // the finish answer's complete flag (false: Google's list was cut)
   const [confirm, setConfirm] = useState(false);
+  // Choose your profile is off while its list loads, so the chooser can't remember it: closing goes back to it from here
+  const chooseButton = useRef(null);
+  const chose = useRef(false);
+  useEffect(() => {
+    if (!choices && chose.current && document.activeElement === document.body) chooseButton.current?.focus();
+    chose.current = Boolean(choices);
+  }, [choices]);
 
   useEffect(() => {
     // the return notice is now in the page: take it out of the address, so a reload doesn't show it again
@@ -251,7 +270,7 @@ function GoogleCard({ workspace, source, listFailed, onNotice, onLinked }) {
         {c.action && (
           <div className="rv-google-actions">
             {c.action === "connect" && <button type="button" className="ba-btn primary" disabled={!!busy} onClick={connect}>{busy === "start" ? "Opening Google…" : "Connect Google"}</button>}
-            {c.action === "choose" && <button type="button" className="ba-btn primary" disabled={!!busy} onClick={choose}>{busy === "choose" ? "Loading…" : "Choose your profile"}</button>}
+            {c.action === "choose" && <button ref={chooseButton} type="button" className="ba-btn primary" disabled={!!busy} onClick={choose}>{busy === "choose" ? "Loading…" : "Choose your profile"}</button>}
             {c.action === "choose" && <button type="button" className="ba-btn" disabled={!!busy} onClick={connect}>Connect another account</button>}
             {c.action === "manage" && <button type="button" className="ba-btn danger-outline" disabled={!!busy} onClick={() => setConfirm(true)}>Disconnect</button>}
           </div>
@@ -285,13 +304,13 @@ function ReviewCard({ review, list, workspace, fresh, onChanged, onNotice }) {
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc("zella_review_decide", { p_review_id: review.id, p_action: action, p_reply: action === "approve" ? text : null });
-      if (error) { onNotice(say(error)); return onChanged(); }
+      if (error) { onNotice(say(error)); await onChanged(); return; }
       if (data === "copy_and_post") {
         try { await navigator.clipboard.writeText(text); onNotice("Approved and copied. Paste it as your reply on " + (review.site || "the review site") + "."); }
         catch { onNotice("Approved. Copy the reply and post it on " + (review.site || "the review site") + "."); }
       } else if (data === "will_post" || data === "waiting_for_google") onNotice(approvedAfter(data, await fresh(), review));   // never a stale copy (CodeAnt on #271)
       else onNotice(action === "skip" ? "Skipped. No reply will be posted." : "Moved back to To reply.");
-      onChanged();
+      await onChanged();   // the list read again, so the buttons never come back on with the old status
     } finally { setBusy(false); }
   }
 
