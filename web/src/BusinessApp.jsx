@@ -70,6 +70,7 @@ import { useCrmSignals } from "./navigation/useCrmSignals";
 import { NewTaskModal } from "./BusinessWork";
 import { todayConfig } from "./todayConfig";
 import { PaymentStopped } from "./paymentStopContext";
+import { RECEPTIONIST } from "./receptionistName.js";
 
 // The CRM each client business uses (Stitch design). Routes:
 //   /welcome  set password from an invitation or reset email
@@ -967,7 +968,7 @@ const PREVIEW_WORKSPACE = {
     appointments: "Appointments", staff: "Dentist", staff_plural: "Dentists",
   },
   modules: ["ai-receptionist", "automations", "calendar", "calls", "sms", "email"],
-  receptionist: { name: "Ava", status: "active" },
+  receptionist: { name: RECEPTIONIST, status: "active" },
   phone_connected: true,
   voice_connected: true,
 };

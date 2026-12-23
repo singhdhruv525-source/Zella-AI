@@ -1692,7 +1692,7 @@ Scope: the **web app only** (shadcn UI Kit screens, Supabase backend); the mobil
 provisioning, security, emails, screens, switches, what exists and what is new, the build order and open decisions.
 The owner approved the design (D-332) and the mock-ups (D-333, 21 Dec 2026); it replaces the older self sign-up order in §10.3 (b) (password, ID before payment,
 first number bought at once): the new order is D-324, the number is bought only at approval (D-320), the ID check
-comes after payment (D-321), and there is never a trial (D-79); the approved mock-ups add the Teach Ava step, the voice carousel, Stripe's own payment form and one sign-in design for everyone (D-333); at sign-up the existing number is kept by forwarding and moved in later (D-332, updating D-322). Rests on D-319 to D-325, D-328, D-332, D-326, D-329,
+comes after payment (D-321), and there is never a trial (D-79); the approved mock-ups add the Teach Siva step, the voice carousel, Stripe's own payment form and one sign-in design for everyone (D-333); at sign-up the existing number is kept by forwarding and moved in later (D-332, updating D-322). Rests on D-319 to D-325, D-328, D-332, D-326, D-329,
 D-330, D-333, `BIZ-8`, `BIZ-9`, `NN-3`, `PRV-6`, `SEC-12`, REQ-LC-03/05/14/21, REQ-BIL-01/12/29.
 
 ##### 10.21.0 The whole picture
@@ -1762,7 +1762,7 @@ flowchart LR
    its heading takes focus; the progress bar moves forward with "About N minutes left"; a quiet "Saved just now" after
    every change ("Couldn't save. Try again" if not); answers already known are filled in (the business name from the
    website, the time zone from the address); one main action per screen; optional things say "You can do this
-   later"; a small celebration after payment and when the business goes live. Warm, human wording ("Show Ava the
+   later"; a small celebration after payment and when the business goes live. Warm, human wording ("Show Siva the
    ropes"); money, security and legal text stay plain.
 10. **One sign-in design for everyone (D-333).** The split screen (the dark panel with the Zella Voice logo and a
    looping live call demo, the form on the right) is used for the sign-up account step, the business sign-in, the
@@ -1775,15 +1775,15 @@ flowchart LR
 |---|---|---|---|---|
 | 1 | Welcome and demo | Sees what Zella Voice does; hears a sample call with made-up data | Nothing (anonymous) | None |
 | 2 | Account | Continue with Google, Apple, or email code; an email that already has an account is told so at once (D-333) | Supabase Auth user; the application (`zella_signup_start`) | Verified email (the code or the provider proves it) |
-| 3 | How Ava handles your calls (consent) | Agrees to Terms, Privacy and how calls are handled; product emails optional | Version and sha256 of each text (`zella_signup_consent`) | The three required ones |
+| 3 | How Siva handles your calls (consent) | Agrees to Terms, Privacy and how calls are handled; product emails optional | Version and sha256 of each text (`zella_signup_consent`) | The three required ones |
 | 4 | Business ("First, the basics") | Name, industry (a dropdown, A to Z), address, website | Draft business, `origin = 'self_signup'`, inactive; no membership yet (`zella_signup_business_save`) | Industry open to self sign-up (BIZ-8) |
-| 5 | Teach Ava, quick ("Show Ava the ropes") | Ava reads the website when that is on; the owner writes the top 3 questions callers ask, with answers (D-340) | The three answers, into the "what callers ask" card (`zella_signup_teach_save`, section `top_questions`) | Three questions, each with an answer |
-| 6 | Give Ava a voice | Picks a voice in the carousel and its languages | Approved voice and languages (`zella_signup_voice_save`) | An approved voice |
-| 7 | Plan ("Choose how much Ava does") | Core, Nova or Apex, monthly or yearly, add-on switches; Enterprise is "Contact Zella Voice" | Plan, interval, add-ons, price list version (`zella_signup_plan_choose`) | A valid choice |
+| 5 | Teach Siva, quick ("Show Siva the ropes") | Siva reads the website when that is on; the owner writes the top 3 questions callers ask, with answers (D-340) | The three answers, into the "what callers ask" card (`zella_signup_teach_save`, section `top_questions`) | Three questions, each with an answer |
+| 6 | Give Siva a voice | Picks a voice in the carousel and its languages | Approved voice and languages (`zella_signup_voice_save`) | An approved voice |
+| 7 | Plan ("Choose how much Siva does") | Core, Nova or Apex, monthly or yearly, add-on switches; Enterprise is "Contact Zella Voice" | Plan, interval, add-ons, price list version (`zella_signup_plan_choose`) | A valid choice |
 | 8 | Review ("One last look") | Checks everything, edits any section | The sections' hashes (`zella_signup_review_confirm`) | Every section current |
 | 9 | Payment ("Hold and start setup") | Authorizes plan + setup fee + add-ons in Stripe's form: a hold, nothing charged yet (D-340); automatic payment on by default | Stripe customer, the held PaymentIntent, consent | The hold confirmed by Stripe's webhook (`held`) |
-| 10 | Checklist ("Almost there") | The full Teach Ava cards (services and prices, hours, service area, common questions, emergencies, transfers, never-say), ID check, phone number, notifications, one test call (recommended), then Submit, within 6 days of the hold | Each card and item's status | All seven cards confirmed (at least one service), ID, phone and notifications done |
-| 11 | Waiting, then Welcome | "This usually takes about 10 minutes"; a clean sign-up is approved automatically (D-340); on approval the hold is charged and "Ava is live. Your phone is in good hands." | Decision, the capture, go-live | Approval and the capture confirmed by Stripe |
+| 10 | Checklist ("Almost there") | The full Teach Siva cards (services and prices, hours, service area, common questions, emergencies, transfers, never-say), ID check, phone number, notifications, one test call (recommended), then Submit, within 6 days of the hold | Each card and item's status | All seven cards confirmed (at least one service), ID, phone and notifications done |
+| 11 | Waiting, then Welcome | "This usually takes about 10 minutes"; a clean sign-up is approved automatically (D-340); on approval the hold is charged and "Siva is live. Your phone is in good hands." | Decision, the capture, go-live | Approval and the capture confirmed by Stripe |
 
 ##### 10.21.2.1 Step details
 
@@ -1821,7 +1821,7 @@ Sign in.
 
 **3. Consent.** One screen, three items, each with a link to the full text:
 - Terms of Service and Privacy Policy (the current text from `zella_legal_current`);
-- "How Ava handles your calls": "I understand how Zella Voice answers, records and summarizes my business's calls,
+- "How Siva handles your calls": "I understand how Zella Voice answers, records and summarizes my business's calls,
   and that callers hear a recording notice." (platform setting `signup_calls_consent`; the owner says counsel approved it, D-334: the stored text must match the approved wording before the switch goes on);
 - Optional: product emails (marketing), off by default.
 Each acceptance stores the document version, the sha256 of the exact text shown (the server refuses an old text,
@@ -1840,7 +1840,7 @@ texts are drafts awaiting counsel: the switch stays off until they are approved.
   approval, so the applicant has no CRM access to it.
 - Duplicates never block and never show to the applicant: see §10.21.7.
 
-**5. Teach Ava, quick ("Show Ava the ropes"; owner, 21 Dec 2026, D-333; made shorter by D-340).** How Zella Voice
+**5. Teach Siva, quick ("Show Siva the ropes"; owner, 21 Dec 2026, D-333; made shorter by D-340).** How Zella Voice
 learns the business so the receptionist (Vapi, the voice provider) answers well. Before payment only the light part
 runs, so the path to payment stays short; the seven cards move to the checklist (step 10).
 - Import from the website ("Reading examplepipepros.com… Found your services. Found your hours.") through
@@ -1851,17 +1851,17 @@ runs, so the path to payment stays short; the seven cards move to the checklist 
   questions each have an answer.
 - After payment, on the checklist: the seven cards, each editable and confirmed with "That's right": what you do and
   what it costs, when you're open, where you work, what callers ask (starting from the three answers), when it's an
-  emergency (and what Ava does), who Ava passes calls to, things Ava never says. Saved per card with its hash; Submit
+  emergency (and what Siva does), who Siva passes calls to, things Siva never says. Saved per card with its hash; Submit
   needs all seven confirmed and at least one service.
-- "Try it": a short chat where the owner asks Ava what a caller would; she answers only from the cards.
-- If the website can't be read: "We couldn't read your website, but no problem. Tell Ava in your own words below."
+- "Try it": a short chat where the owner asks Siva what a caller would; she answers only from the cards.
+- If the website can't be read: "We couldn't read your website, but no problem. Tell Siva in your own words below."
 
-**6. Give Ava a voice.**
+**6. Give Siva a voice.**
 - The same voice carousel as Create Business and Settings, Voice (`VoiceSelect`), with a play button for a sample;
   languages English, Spanish or both (D-252/D-253). The server accepts only approved voices (`zella_voice_choices`).
 - Saved as draft settings only. **No Vapi assistant is created before approval.**
 
-**7. Plan ("Choose how much Ava does").**
+**7. Plan ("Choose how much Siva does").**
 - Reads the live price list (v11/v12) and each plan's limits from the server, like the Renew plan page.
 - Monthly or yearly, add-ons as the compact list with switches (the Renew plan pattern) and "Included in Apex"
   labels (D-323); packs are not sold here. The server checks the plan and add-ons against the current price list.
@@ -1942,7 +1942,7 @@ marks the review stale, and payment needs a fresh review.
 
 **10. Checklist ("Almost there")** (after the hold, any order, each saved; a line at the top says "Finish by <date> so
 we can review it while your card is held", the hold's deadline, D-340):
-- **Teach Ava, the full cards (moved here by D-340):** the seven cards of step 5, each confirmed with "That's right",
+- **Teach Siva, the full cards (moved here by D-340):** the seven cards of step 5, each confirmed with "That's right",
   at least one service. Required for Submit. They stay editable after Submit only when changes are asked for.
 - **ID check:** photo of a government ID, uploaded to the private `business-documents` bucket
   (`identity_upload_url` / `_confirm`). Checked by hand on the admin Verification desk. Persona (an automatic ID
@@ -1953,18 +1953,18 @@ we can review it while your card is held", the hold's deadline, D-340):
     number is picked and bought when Zella Voice approves your business.";
   - keep my number: forwarding guide (`ForwardingGuide.jsx`), with moving the number to Zella Voice later (D-322).
 - **Notifications:** email address and in-app notices for new calls, bookings and messages; texts to the owner later.
-- **One test call (2 minutes):** the owner calls the receptionist from their own phone ("Call Ava from your phone";
+- **One test call (2 minutes):** the owner calls the receptionist from their own phone ("Call Siva from your phone";
   owner, 21 Dec 2026). No number of the owner's is asked for or stored. It runs only after payment, at most 2 minutes
   and 3 a day, using a temporary test line or a web call. It needs `setup_test_calls_live`; the request
   (`zella_signup_test_call_request()`, no arguments) records the intent only until the test line is connected.
 - **Editing after payment (D-339, owner 21 Dec 2026):** while the application is paid, checklist done or changes
-  requested, until approval, the owner can still change the business, Teach Ava, the receptionist's voice, name and
+  requested, until approval, the owner can still change the business, Teach Siva, the receptionist's voice, name and
   greeting, and re-read the consents (the checklist's "Your answers"). The plan and the price are paid for and stay
   locked ("Your plan is paid. You can change it from Billing once you're live."; the server refuses with
   `STEP_CLOSED`), and so does the review. After Submit, while submitted, nothing changes (`UNDER_REVIEW`, "We're
   reviewing your business") until Zella Voice decides or asks for changes. Later these edits also live in CRM
   Settings, designed with the CRM.
-- **Submit for approval:** enabled when the seven Teach Ava cards are confirmed, ID, phone choice and notifications
+- **Submit for approval:** enabled when the seven Teach Siva cards are confirmed, ID, phone choice and notifications
   are done and the card hold is valid; the test call is recommended, not required (owner, 21 Dec 2026, D-332), and
   the reviewer sees whether it was made. Submit runs the automatic approval check at once (D-340, §10.21.15): a clean
   sign-up is approved without waiting; anything flagged waits for a person.
@@ -1994,14 +1994,14 @@ flowchart TD
   ACC --> CON["3 Consent<br/>Terms · Privacy · how calls are handled"]
   CON --> BIZ["4 Business details"]
   BIZ -->|regulated industry| TALK(["Talk to Zella Voice<br/>team creates it"])
-  BIZ --> TEACH["5 Teach Ava, quick<br/>website import · top 3 questions"]
-  TEACH --> REC["6 Give Ava a voice<br/>voice carousel · languages"]
+  BIZ --> TEACH["5 Teach Siva, quick<br/>website import · top 3 questions"]
+  TEACH --> REC["6 Give Siva a voice<br/>voice carousel · languages"]
   REC --> PLAN["7 Plan<br/>Core · Nova · Apex · add-ons"]
   PLAN -->|Enterprise or Custom| TALK
   PLAN --> REV["8 Review<br/>confirm each section"]
   REV --> PAY["9 Payment: a card hold<br/>Stripe form · Apple Pay · Google Pay<br/>nothing charged yet · automatic payment on"]
   PAY -->|card declined| PAY
-  PAY --> CL["10 Checklist, within 6 days<br/>Teach Ava cards · ID · phone · notifications<br/>test call recommended"]
+  PAY --> CL["10 Checklist, within 6 days<br/>Teach Siva cards · ID · phone · notifications<br/>test call recommended"]
   CL --> SUB["Submit for approval"]
   SUB --> AUTO{"Clean sign-up?<br/>no flags · open industry<br/>ID uploaded · hold valid"}
   AUTO -->|yes| CAP["Approved automatically<br/>hold charged"]
@@ -2029,7 +2029,7 @@ stateDiagram-v2
   receptionist_saved --> plan_chosen
   plan_chosen --> reviewed
   reviewed --> held: Stripe confirms the hold
-  held --> checklist_done: Teach Ava cards, ID, phone, notifications
+  held --> checklist_done: Teach Siva cards, ID, phone, notifications
   checklist_done --> submitted
   submitted --> approved: clean, approved automatically
   submitted --> approved: a person approves
@@ -2063,7 +2063,7 @@ Rules:
   complete returns to `checklist_done` so one Submit sends it again).
 - Steps 3 to 8 can be edited until `held` (an edit never moves the state back; after the review it marks the review
   stale); after `held`, those steps are closed here (`STEP_CLOSED`) and the plan changes only through billing (or by
-  paying again after a release, which reopens Review). The Teach Ava cards stay editable on the checklist until Submit,
+  paying again after a release, which reopens Review). The Teach Siva cards stay editable on the checklist until Submit,
   and again while changes are asked for.
 - `approved` starts provisioning (§10.21.6), whose first step is the capture; `paid` is set only from Stripe's
   `payment_intent.succeeded` for our held PaymentIntent. No outside action that costs money runs before `paid`.
@@ -2079,7 +2079,7 @@ Rules:
 
 **New table `signup_applications`** (built in part 1, `sql/zella_self_signup.sql`, not applied): `id`, `user_id`,
 `business_id` (unique, from the Business step), `status`, `source` ('web' | 'app'), `business_key` (the idempotent key
-of the Business step), `consents` (kind: version, sha256, when), `draft` (the Teach Ava cards with their hashes, the
+of the Business step), `consents` (kind: version, sha256, when), `draft` (the Teach Siva cards with their hashes, the
 voice, the plan), `review` (the hashes confirmed, stale after an edit), `risk_flags` (matches, strong, existing_owner_of,
 staff_at, free_email), the normalised match columns (`norm_name`, `norm_domain`, `norm_phone`, `norm_address`,
 `email_domain`), and for the later parts `phone_choice`, `reserved_number_masked`, `test_call_at`, `submitted_at`,
@@ -2159,7 +2159,7 @@ writes an audit row (`signup.<step>`).
 | `zella_signup_email_exists(email, ip)` | server (the sign-up edge function, after the bot check) | True or false only; 10 a minute and 50 a day per IP, 20 a day per email; audited with a sha256. **Built** |
 | `zella_signup_consent(kind, version, hash, accept)` | applicant | Records each consent against the current text (`CONSENT_CHANGED` otherwise). **Built** |
 | `zella_signup_business_save(payload, key)` | applicant | Creates (idempotent key) or updates the draft business; `INDUSTRY_NEEDS_TEAM`; duplicates flagged. **Built** |
-| `zella_signup_teach_save(section, content, confirmed)` | applicant | Saves one Teach Ava card with its hash. **Built** |
+| `zella_signup_teach_save(section, content, confirmed)` | applicant | Saves one Teach Siva card with its hash. **Built** |
 | `zella_signup_voice_save(voice_id, languages)` | applicant | An approved voice, English and/or Spanish. **Built** |
 | `zella_signup_plan_choose(tier, interval, addons)` | applicant | Against the current price list; Custom refused. **Built** |
 | `zella_signup_review_confirm(section_hashes)` | applicant | The hashes must be the current ones (`REVIEW_CHANGED`). **Built** |
@@ -2171,10 +2171,10 @@ writes an audit row (`signup.<step>`).
 | `zella_signup_checkout_status()` via billing-api `signup_checkout_return` | applicant | Their payment: not started, open, processing or paid (paid only from the first invoice's binding). **Built** |
 | `zella_signup_number_reserve(area_code)` | applicant, after paid | Reserves a number, buys nothing |
 | `zella_signup_test_call_request()` | applicant, after paid | One 2-minute test, capped |
-| `zella_signup_submit()` | applicant | Checks the checklist (with D-340: the seven Teach Ava cards too, and a hold still valid), moves to `submitted`, runs `zella_signup_auto_decide`, notifies admins when it waits |
+| `zella_signup_submit()` | applicant | Checks the checklist (with D-340: the seven Teach Siva cards too, and a hold still valid), moves to `submitted`, runs `zella_signup_auto_decide`, notifies admins when it waits |
 | `zella_admin_signup_list(filter, after, limit)` | admin `businesses.view` | The New signups queue: keyset pages, waiting ones oldest first with strong matches first, contact details masked, risk flags in words, the counts. With D-340 also the hold's deadline ("Hold ends in 30 hours") and "Approved automatically". **Built** (`sql/zella_signup_approval.sql`) |
-| `zella_admin_signup_get(id)` | admin `businesses.view` | One signup's review: business, owner (email masked), the ID photo's record (its picture through the Verification desk's one minute link), receptionist and Teach Ava, plan and payment, phone (masked), test call, risk flags, the decision, the refund, the provisioning job and the AI models to choose from. **Built** |
-| `zella_admin_signup_decide(id, decision, reason, changes, ai_model)` | a Zella Voice owner (`zella_platform_is_approver`) with an authenticator code from the last 5 minutes (aal2 and a totp sign-in no older than 300 seconds, as `mfa_gate.ts`) | Approve (the AI model required, D-337: the platform default or an approved model with passing test calls; one provisioning job, every step waiting), ask for changes (items picked from the server's list `zella_signup_reasons()`, never typed, D-338; each reopens its place: the business, Teach Ava or receptionist step, or the ID photo or phone row; an optional note up to 500 characters) or decline (one reason picked from the list, a note required only for "Other"; the full refund). The audit keeps the codes; the business sees only the words. Idempotent per state; a second, different decision is refused (`ALREADY_DECIDED`). Audited; the in-app notice and email J1, J2 or J3 (recorded, sent only while `email_live` is on); the new signup alert resolved. **Built**. With D-340: approve queues the capture (provisioning step 1); decline queues the release, no refund |
+| `zella_admin_signup_get(id)` | admin `businesses.view` | One signup's review: business, owner (email masked), the ID photo's record (its picture through the Verification desk's one minute link), receptionist and Teach Siva, plan and payment, phone (masked), test call, risk flags, the decision, the refund, the provisioning job and the AI models to choose from. **Built** |
+| `zella_admin_signup_decide(id, decision, reason, changes, ai_model)` | a Zella Voice owner (`zella_platform_is_approver`) with an authenticator code from the last 5 minutes (aal2 and a totp sign-in no older than 300 seconds, as `mfa_gate.ts`) | Approve (the AI model required, D-337: the platform default or an approved model with passing test calls; one provisioning job, every step waiting), ask for changes (items picked from the server's list `zella_signup_reasons()`, never typed, D-338; each reopens its place: the business, Teach Siva or receptionist step, or the ID photo or phone row; an optional note up to 500 characters) or decline (one reason picked from the list, a note required only for "Other"; the full refund). The audit keeps the codes; the business sees only the words. Idempotent per state; a second, different decision is refused (`ALREADY_DECIDED`). Audited; the in-app notice and email J1, J2 or J3 (recorded, sent only while `email_live` is on); the new signup alert resolved. **Built**. With D-340: approve queues the capture (provisioning step 1); decline queues the release, no refund |
 | (inside decide, decline) | server | Before D-340: the full refund: every succeeded Stripe payment of the signup, what it still has free, as one `error` refund each through `billing_refunds` and the billing outbox (key `signup_decline:<payment>`, so never twice), and the subscription cancelled at once (outbox key `signup_decline:<subscription>`). A trigger on `billing_refunds` moves the application to refunded once every paid payment is refunded in full by processed refunds (its own and earlier ones); when earlier refunds already cover every payment, no refund is created and it settles at once, or when they are processed (#928 review). An earlier refund the decline left alone that later fails or is rejected frees its amount: the same trigger creates a decline refund for the freed amount (key `signup_decline:<payment>:after:<failed refund>`, one per failed refund, serialized on the payment row, so two workers never make two). A decline refund that fails is never retried on its own: the Zella Voice owners get one urgent `signup_refund_failed` alert and the application stays declined until processed refunds cover everything paid (#928 review). **Built**. With D-340: replaced by `zella_signup_hold_release(application, reason)` for a held application |
 | `zella_signup_hold_recorded(payment_intent)` (D-340) | server, from `payment_intent.amount_capturable_updated` | Our own PaymentIntent (metadata and stored id), `requires_capture`, amount equal to the quote, agreement recorded: the application moves to `held` with `hold_expires_at` (Stripe's `capture_before`) and `hold_deadline` (the earlier of 6 days and `capture_before` minus 12 hours). No agreement: the release is queued at once |
 | `zella_signup_auto_decide(application)` (D-340) | server, inside submit | The automatic approval rules (§10.21.15); approves with the platform default AI model and an audit row `signup.auto_approved`, or leaves it waiting with the reasons for the reviewer |
@@ -2300,8 +2300,8 @@ Create Business already uses; only the joining is new.
   the Zella Voice owners. Try again on the admin's sign-up review reruns that step and continues. Three automatic
   retries with growing waits come first for provider timeouts.
 - **What people see:** the admin's New sign-ups review shows every step with its state and Try again. The business
-  owner sees "Almost ready. We're connecting your number and Ava." with a simple progress list, and the Welcome screen
-  ("Ava is live") only when every step is Done.
+  owner sees "Almost ready. We're connecting your number and Siva." with a simple progress list, and the Welcome screen
+  ("Siva is live") only when every step is Done.
 
 **Built, not applied (22 Dec 2026, D-351; `sql/zella_signup_provision.sql`, tests `tests/signup_provision/run.sh`).** The
 runner is a database job (`zella_signup_provision_sweep`, every minute, `FOR UPDATE SKIP LOCKED`), not a call to the edge
@@ -2350,12 +2350,12 @@ audited). The signup page's side panel shows a Setting up card (`web/src/admin/s
 | # | Step | Provider | What it does | Live switch | Exists today / to build |
 |---|---|---|---|---|---|
 | 1 | Payment confirmed | Stripe, the payment service | With D-340: captures the held PaymentIntent (idempotency key per application), waits for `payment_intent.succeeded`, then creates the subscription with the saved card, its first renewal one period after the capture and no invoice now (§10.21.15); automatic payment on with the owner's consent recorded (D-329). Every later step waits for this one | `payments_live` (on) | Checkout and webhook exist and are applied (`sql/zella_stripe_checkout.sql`, `billing-api`, `billing-webhook`); the consent version (D-329) is built in the renewal pull requests. To build: the `self_signup` checkout mode (build order step 3) |
-| 2 | Draft becomes real | Zella Voice | The approved draft (business, Teach Ava cards, voice, plan) is copied into the real business, knowledge, hours, services and voice tables; the owner's membership is made; consents are copied to `legal_acceptances` | none (internal) | To build. Reuses the save functions the admin setup uses (`owner-provision-business/setup_saves.ts`) |
+| 2 | Draft becomes real | Zella Voice | The approved draft (business, Teach Siva cards, voice, plan) is copied into the real business, knowledge, hours, services and voice tables; the owner's membership is made; consents are copied to `legal_acceptances` | none (internal) | To build. Reuses the save functions the admin setup uses (`owner-provision-business/setup_saves.ts`) |
 | 3 | Phone number | Telnyx, the phone carrier | Buys the number reserved at sign-up, or, for "Keep my number", buys the Zella Voice number the owner forwards to (D-320); assigns it to the business | `number_orders_enabled` (off) | Number orders exist and are applied (`sql/zella_number_orders.sql`, `zella_number_order_assign`, `owner-provision-business/providers.ts`). To build: the order is placed by the approval itself (the sign-up approval is the owner approval D-320 asks for), not by a second request |
 | 4 | Texting profile | Telnyx | Creates the business's own messaging profile (D-293) and links the number | `number_orders_enabled` to create; sending texts waits for `sms_live` (off) | Exists and is applied (`sql/zella_messaging_profiles.sql`, `messaging_profile_create` in `providers.ts`). To build: call it from the job |
 | 5 | Texting registration (10DLC) | Telnyx | Starts the business's carrier registration with the sign-up details prefilled; the team checks and submits it (D-93, COM-10) | none to start; texts wait for approval and `sms_live` | Exists and is applied (`sql/zella_texting_registration.sql`, `owner-provision-business/texting.ts`). To build: prefill and start from the job |
 | 6 | Receptionist | Vapi, the voice provider | Creates or syncs the business's own receptionist from its settings and knowledge, with the Cartesia voice it chose (Katie by default) | `dedicated_receptionist_live` (off) | Exists and is applied 20 Dec 2026 (`sql/zella_dedicated_receptionist*.sql`, `assistant-sync`). The Cartesia only change is being built. To check: whether Vapi uses its own Cartesia access or needs a Cartesia credential added in Vapi (not verified) |
-| 7 | Number linked | Vapi and Telnyx | Links the number to the receptionist so calls reach Ava | `dedicated_receptionist_live` and `number_orders_enabled` | Exists in the receptionist sync and number import; to build: call it from the job |
+| 7 | Number linked | Vapi and Telnyx | Links the number to the receptionist so calls reach Siva | `dedicated_receptionist_live` and `number_orders_enabled` | Exists in the receptionist sync and number import; to build: call it from the job |
 | 8 | Automations | n8n, the automation workers | Turns on the automations the plan includes | `n8n_dispatch_enabled` (on); anything they send waits for `calls_live`, `sms_live`, `email_live` (off) | The plan rules are built, not applied (`sql/zella_automation_plan_rules.sql`, `owner-provision-business/automation_plan.ts`). To build: call them from the job |
 | 9 | Emails | Resend, the email service | Sets up the business's sender and sends the Welcome email | `email_live` (off): recorded, not sent, while off | Platform emails exist and are applied (`sql/zella_platform_emails.sql`, `platform-emails`, `business-email`). To build: the sign-up emails (§10.21.8) |
 | 10 | Go-live checks | Zella Voice | Runs the go-live checklist (`activation_tests`, `zella_activation_report`, `zella_request_activation`, REQ-LC-14), including test calls on the real line, and offers the owner two-step sign-in, optional (D-337) | `setup_test_calls_live` (off) for the test calls | The checklist exists (applied); test calls exist (`sql/zella_setup_test_calls.sql`). To build: the optional two-step sign-in offer and running the checklist from the job |
@@ -2369,7 +2369,7 @@ flowchart TD
   S2 --> S3["3 Phone number<br/>Telnyx, the phone carrier"]
   S3 --> S4["4 Texting profile and<br/>5 registration started"]
   S2 --> S6["6 Receptionist<br/>Vapi, the voice provider, Cartesia voice"]
-  S3 --> S7["7 Number linked to Ava"]
+  S3 --> S7["7 Number linked to Siva"]
   S6 --> S7
   S2 --> S8["8 Automations<br/>n8n, the automation workers"]
   S2 --> S9["9 Sender and Welcome email<br/>Resend, the email service"]
@@ -2377,7 +2377,7 @@ flowchart TD
   S4 --> S10
   S8 --> S10
   S9 --> S10
-  S10 --> LIVE["11 Live: Welcome, Ava is live"]
+  S10 --> LIVE["11 Live: Welcome, Siva is live"]
   SW{{"A step's live switch is off"}} -. shows .-> WT["Waiting for the switch, in words<br/>picked up again when it turns on"]
   ER{{"A step fails"}} -. shows .-> RT["Admin review: the step, the reason, Try again<br/>Owner sees: Almost ready"]
 ```
@@ -2461,7 +2461,7 @@ for the first and then flags both. Owners and staff of other businesses are flag
 - **Indexes** for every lookup (user, queue, match columns); the admin queue is read in keyset pages;
   `zella_signup_status` is one indexed read with no writes.
 - **Load test** (`tests/self_signup/load.sh`, isolated copy only): 300 and 500 users at once, each running start,
-  consent, business, Teach Ava, voice and plan, plus 50 retries of the same call from one user. No deadlock, no
+  consent, business, Teach Siva, voice and plan, plus 50 retries of the same call from one user. No deadlock, no
   duplicate application or business, no application tied to another user, every call ended in success or a clear
   code (only the retries hit `RATE_LIMITED`). On the test machine, per call p95 about 10 to 15 ms (business save about
   100 ms, with the duplicate check), max under 200 ms; 500 sign-ups in 12 seconds over 90 connections.
@@ -2495,7 +2495,7 @@ While `email_live` is off, emails are recorded but not sent, and the screens nev
   `/signup/voice`, `/signup/plan`, `/signup/review`, `/signup/pay`, `/signup/checklist`, `/signup/status`. The approved
   mock-ups (D-333): the Account step on the split sign-in design; the narrow steps on the kit's onboarding card ("Step
   N of 9", a progress bar, Back and Continue); Review and Payment on the kit's checkout layout with the summary on the
-  right; Teach Ava wide, with the Try it chat beside the cards; the named step tracker on desktop; 44px targets.
+  right; Teach Siva wide, with the Try it chat beside the cards; the named step tracker on desktop; 44px targets.
 - **Admin:** a New sign-ups page in the sidebar (queue, filters, risk flags), and a sign-up review page (side panel:
   business, receptionist, plan, payment, ID, phone choice, test call) with Approve, Ask for changes and Decline with
   a reason. Mock-ups exist: `KitSignupAdmin.jsx`. The review page shows the risk flags in words: "Same website and
@@ -2583,16 +2583,16 @@ flowchart LR
 #### 10.21.13 Build order (each a pull request, reviewed, tests failing first)
 
 1. **Database 1 (built 21 Dec 2026, not applied):** `signup_applications`, `businesses.origin`, `self_signup_live`,
-   the start, consent, business, Teach Ava, voice, plan, review and status functions, the email check. Tests and a load
+   the start, consent, business, Teach Siva, voice, plan, review and status functions, the email check. Tests and a load
    test on the isolated copy.
-2. **Sign-up screens 1 to 7 (built 21 Dec 2026, not deployed):** `web/src/signup/` (welcome, account, how Ava handles
-   your calls, business, Teach Ava, voice, plan, review) on the kit, behind `self_signup_live`, against those functions;
+2. **Sign-up screens 1 to 7 (built 21 Dec 2026, not deployed):** `web/src/signup/` (welcome, account, how Siva handles
+   your calls, business, Teach Siva, voice, plan, review) on the kit, behind `self_signup_live`, against those functions;
    the route `/signup` (`publicRoute.js`); the edge function `signup-check` (is sign-up open; the existing-email check
    after Cloudflare Turnstile, the bot check, with the secret `TURNSTILE_SECRET_KEY` and our own addresses in `TURNSTILE_HOSTNAMES`; and the voices, the calls consent
    text, the industries and the current price list for a signed in person); `voice-sample` lets someone with an open
    sign-up hear samples, and the voice cards offer a preview line menu (Answering calls, Customer service, Booking,
    Sales, Emergency, After hours, "Write your own", 5 custom previews a day). Not in this part: reading the website (only
-   for live businesses today, so Teach Ava says so and the owner types), "Try it" (it needs a live receptionist, so it
+   for live businesses today, so Teach Siva says so and the owner types), "Try it" (it needs a live receptionist, so it
    opens after approval; no answer is ever made up). The receptionist's name (1 to 40 characters) and greeting (up to 300), and the locations
    choice (one or several), are saved in the application's draft (`zella_signup_voice_save`, `zella_signup_business_save`).
 3. **Payment (built 21 Dec 2026, not applied or deployed; `sql/zella_signup_checkout.sql`, #922):** `billing-api`
@@ -2612,7 +2612,7 @@ flowchart LR
    `keep_number`), the forwarding steps shown after approval when the
    Zella Voice number exists), notifications (required: email and the app; texts "Coming soon"; new calls, bookings,
    urgent calls and messages; stored in the draft and copied at approval, step 6) and one test call (recommended: the owner calls
-   Ava from their own phone, no number asked for; up to 2 minutes, 3 a day, behind `setup_test_calls_live`, "Test calls
+   Siva from their own phone, no number asked for; up to 2 minutes, 3 a day, behind `setup_test_calls_live`, "Test calls
    open soon" while off; this part records the request only, connecting the test line is a later part, and no
    transcript is ever shown before a real call has one). Submit
    (`zella_signup_submit`) checks the ID is sent and the phone and notifications are done, moves the application to
@@ -2630,7 +2630,7 @@ flowchart LR
    `businesses.view`; deciding a Zella Voice owner with a code from the last 5 minutes. Approve writes one
    `signup_provision_jobs` row with every step waiting (step 6 runs it). Decline refunds every payment in full through the
    existing refund outbox and cancels the subscription. The applicant's checklist shows the changes asked with where to
-   fix each, and Waiting shows "Ava is getting ready" or the reason and the refund. Replaces
+   fix each, and Waiting shows "Siva is getting ready" or the reason and the refund. Replaces
    `zella_signup_checklist_status` and `zella_signup_gate` (archived). Tests: SQL 100 (fail first 13 of 100 pass), a load
    test of 50 decisions at once and 30 clicks on one signup, web 12.
 6. **Provisioning on approval** (§10.21.6, D-336) and the Welcome screen: the one job `zella_signup_provision` and its
@@ -2644,7 +2644,7 @@ flowchart LR
    to anonymous visitors needs its own limits and bot check (Welcome voice sample: deferred, audit 21 Dec 2026).
 8. **Docs and rules:** update REQ-LC-03/14/21, REQ-BIL-12/29, BIZ-9 (D-320), PRODUCT §8.10, MEMORY.
 9. **The redesign (D-340), on top of 3 to 6:** the card hold (payment mode, manual capture, the hold events, the
-   release, the capture and subscription at approval), the light Teach Ava before payment and the full cards on the
+   release, the capture and subscription at approval), the light Teach Siva before payment and the full cards on the
    checklist, automatic approval, the hold timeout job. Which file changes where: §10.21.15.
 
 Nothing goes to production without the owner's approval of each deploy and each switch.
@@ -2671,13 +2671,13 @@ flowchart LR
 2. **Test call:** recommended, not required, before Submit.
 3. **Unpaid drafts:** reminders on day 1 and day 3, then removed after 30 days with no activity.
 4. **Keep my number:** forwarding at sign-up; moving the number (porting) later from the CRM.
-5. **Mock-ups approved (D-333):** Teach Ava, the voice carousel, Stripe's form with Apple Pay and Google Pay, the
+5. **Mock-ups approved (D-333):** Teach Siva, the voice carousel, Stripe's form with Apple Pay and Google Pay, the
    split sign-in for everyone, the smooth steps and the warm wording.
 6. **An existing email:** said at once ("This email already has a Zella Voice account. Sign in instead."), knowing it
    shows which emails are customers; then "Add another business". Staff of another business may sign up their own.
 7. **Still open:** owner sign-in security (an authenticator code optional or required after go-live); the review
    hours and the wording outside them; the final legal texts with counsel.
-8. **The redesign (D-340):** a shorter path before payment (a quick Teach Ava; the full cards on the checklist), a
+8. **The redesign (D-340):** a shorter path before payment (a quick Teach Siva; the full cards on the checklist), a
    card hold charged only at approval instead of charge and refund, released after 6 days without a decision (the
    owner is told and can pay again), and automatic approval of clean sign-ups (§10.21.15).
 
@@ -2916,7 +2916,7 @@ Dashboard (Developers, Webhooks): **`payment_intent.amount_capturable_updated`**
   `SignupTeach.jsx` and `signupModel.js` (the quick step: three questions), `SignupWaiting.jsx` (hold released, pay
   again).
 - **On the checklist branch (#925, `claude/self-signup-checklist`):** `sql/zella_signup_checklist.sql`
-  (`zella_signup_checklist_items` adds the seven Teach Ava cards; `zella_signup_submit` requires them and a valid hold,
+  (`zella_signup_checklist_items` adds the seven Teach Siva cards; `zella_signup_submit` requires them and a valid hold,
   then calls `zella_signup_auto_decide`; the gate opens the checklist from `held`), `web/src/signup/SignupChecklist.jsx`
   (the cards panel reusing `SignupTeach`'s cards, the "Finish by" line).
 - **On the approval branch (`claude/self-signup-approval`):** `sql/zella_signup_approval.sql`
@@ -2954,7 +2954,7 @@ business list". The mock-ups `signups2-*` were approved the same day (`web/src/d
   email is matched, never shown). No phone numbers. The Approved tab says the business is in All businesses, with its
   stage there (Setting up or Live) and Open in Businesses.
 - **One signup, with the business page's look:** the business page's own header (`business/BusinessHeader.jsx`, with a
-  back label and its own buttons) and its tabs: Overview, Signup, Business details, Ava and Teach, Phone, Billing,
+  back label and its own buttons) and its tabs: Overview, Signup, Business details, Siva and Teach, Phone, Billing,
   Activity and Chat (`/signups/<id>/<tab>`). While it waits for review the header has Approve, Ask for changes and
   Decline (a Zella Voice owner, with an authenticator code, §10.21.13), and only there (owner, 21 Dec 2026, "finish
   this"): Approve opens its dialog, where the three checks, the AI model and the code are given; Overview's decision card
@@ -3051,7 +3051,7 @@ The mock-ups are `web/src/dev/KitSupportChat.jsx` (`/dev/mockups/chat-*`).
 ```mermaid
 flowchart TD
   A(["A signed in person on a sign-up step"]) --> I["Message icon"]
-  I --> O["Open: the assistant's greeting<br/>'Ask me anything about Zella Voice'<br/>chips: What does Ava do? Which plan fits me?<br/>Why is my card held? I'm stuck on this step"]
+  I --> O["Open: the assistant's greeting<br/>'Ask me anything about Zella Voice'<br/>chips: What does Siva do? Which plan fits me?<br/>Why is my card held? I'm stuck on this step"]
   O --> S["They write (zella_support_chat_send)"]
   S --> M{"Card number?"}
   M -->|yes| MASK["Hidden before it is stored<br/>'I hid it and didn't keep it'"] --> CR
@@ -3094,7 +3094,7 @@ sequenceDiagram
 | `critical_billing`: a double or unknown charge, a refund, a dispute | the database's rules on every message, and the function before the model |
 | `critical_security`: a card number sent, someone else in the account, a stolen password | the rules (only real card numbers, D-347: a run of 13 to 19 digits that passes the Luhn check, or holds a 15 or 16 digit stretch starting with 3, 4, 5 or 6 that does; a run of 20 or more digits that holds a 13 to 19 digit stretch starting with 3, 4, 5 or 6 that passes; one space, dash or dot allowed between digits. Hidden whole before it is stored or sent to the assistant; order numbers that fail the check and phone numbers stay) |
 | `critical_upset`: cancelling, plainly angry | the rules, and the model |
-| `critical_service`: a live business's Ava or calls not working | the rules (live businesses only), and the model |
+| `critical_service`: a live business's Siva or calls not working | the rules (live businesses only), and the model |
 | `critical_repeated_error`: the same sign-up request failing 3 times | the sign-up page (`zella_support_chat_escalate('repeated_error')`) |
 | `cannot_answer`: two unsure or failed answers (the owner's number, D-346), or no AI model set | the database's report and claim |
 | `critical_threat`: a threat of harm (D-345, always urgent, protected) | the rules, the function before the model, and the model |
@@ -3139,7 +3139,7 @@ for admins who can join.
 | Header | `support.manage` | Business name, industry, plan and interval, state (Signing up, Waiting for review, Live, Paused), owner, masked email, time zone and the local time there; Open business page, Continue signup, Create ticket from this chat |
 | Sign-up | `businesses.view` | Status and step, the hold (amount, ends), captured or released, ID status, the decision |
 | Billing | `billing.view` | Last payment, next renewal, open bills, refunds, payments this month, payment stopped |
-| Ava and phone | `telephony.manage` or `ai.configure` | Answering or not, voice, the number's last 4 digits only, the go live state |
+| Siva and phone | `telephony.manage` or `ai.configure` | Answering or not, voice, the number's last 4 digits only, the go live state |
 | Recent activity | `support.manage` | Calls in the last 7 days (a count), open alerts, open tickets (a count and date), the last 3 chats (date and reason) |
 
 A section the admin's role can't read shows "You don't have access to this". Nothing about the business's own
@@ -5004,7 +5004,7 @@ As decided by the owner on 5 and 6 Dec 2026 (D-76, D-153, D-217, D-219, D-220; `
 | REQ-BIL-31 | **No pause.** A business that stops using Zella Voice cancels and can return later (D-25). |
 | REQ-BIL-32 | **Packs** are charged at purchase. **At 100% of minutes the owner chooses one** (D-44): **stop** (new calls go to the fallback number), **auto-reload** a pack (REQ-BIL-23), or **pay as you go** (the AI keeps answering and each extra minute is billed at the business's own per-minute rate, set on the plan page in Create Business; offered only when that rate is set). One monthly spending limit applies to whichever is chosen: the owner sets it, with no maximum (D-277, 9 Dec 2026; was: at or below the plan's limit, which Zella Voice admins set at Create Business, owner 25 Nov 2026). Pay-as-you-go minutes are billed at the end of the cycle. Minutes from a call already in progress when calls stop are not charged. |
 | REQ-BIL-33 | **Failed payment (owner, 4 Dec 2026; closes D-63; `BIL-6`):** when a business's plan payment fails, **everything stops immediately**, the AI receptionist answering calls included, as well as automations, texts and emails to customers and add-ons. This replaces the 5 days overdue of 12 Nov 2026 and the price list's 10 days. Stripe still retries the payment (days 2, 3 and 4, `docs/PAYMENTS_ARCHITECTURE.md` §6.3) with an email and an in-app notice each time, (until 5 Dec 2026 service resumed when the current period's invoice was paid; replaced as follows). Data is never deleted for non-payment inside the export window (REQ-BIL-49). **Changed (owner, 5 to 6 Dec 2026):** calls go to the fallback number while stopped (D-76); there are two ways back: turning automatic payment back on, which charges the card for the current plan straight away (D-153; whether this also cancels the earlier failed charge and Stripe's remaining retries, or otherwise prevents a second charge, is unresolved (G-28, D-153 open)), or the Pay to resume checkout on the billing page (D-217), which cancels the earlier failed charge in the same step (D-219); a bill marked uncollectible comes back through the same checkout (D-220). `docs/DECISIONS.md` has each decision. **What callers hear while stopped (D-76, D-126; built in `sql/zella_payment_stop_calls.sql`, R12c), only while `payment_stop_live` is on (with it off, calls carry on unchanged and are only counted as a dry run):** the call forwards to the business's own fallback number (REQ-BIL-34); with no valid number it ends politely and Zella Voice gets one urgent alert a day. **Being built as R12 (#169 rebuild, D-123, D-125):** behind the live switch `payment_stop_live` (off; while off a dry run only); one database check, `zella_payment_stop(business)`: stopped while the plan subscription is `past_due` (at once), `paused_nonpayment`, or `grace_period` (the old daily `zella_apply_payment_policy` job's step after 7 days past due, still unpaid; reported with reason `past_due`); each stop and would-stop is recorded in `payment_stop_events` (R12a, `sql/zella_payment_stop.sql`, built, not applied). Members' writes to the 89 business data tables in `payment_stop_tables` are refused with `PAYMENT_REQUIRED` while on (D-124, D-132; opt-outs, consent, billing, notices, data requests, exports, cancellation and support stay open; the AI receptionist, webhooks, workers and admins are never refused) (R12b, `sql/zella_payment_stop_writes.sql`, built, not applied; it shares `payment_stop_tables` with #727, which made it in production, and its rollback removes only the rows it added, owner decision D-258). While `payment_stop_live` is on, calls are forwarded to the business's own fallback number whatever `usage_enforcement.calls` says (D-76); with it off they carry on unchanged (a dry run only); with no number the call ends politely and Zella Voice gets an urgent alert (D-126) (R12c, `sql/zella_payment_stop_calls.sql`, built, not applied; applied before `sql/zella_money_dates.sql`). While on, automations pause through the one message only check: `zella_message_only` also answers yes for a stopped business, so its texts and emails are refused (`message_only`), callbacks go to a person and follow-up calls are skipped, never dropped (AUT-4), each check counted; `zella_payment_stop_state(business)` lets its members see the pause (R12d, `sql/zella_payment_stop_automations.sql`). The Meta sender, approved review replies and Send again are stopped too (D-209 (d), `sql/zella_payment_stop_sends.sql`). Both rebuilt from #682 on production's state, 20 Dec 2026; built, not applied. While on, each active owner and admin is told once per stop (`zella_payment_stop_notify_due`, `payment_stop_notices`, the pg_cron job `zella_payment_stop_notify` created switched off) and the CRM shows the payment stop banner (Pay now for owners only, D-271; managers, staff and viewers without money words, TEN-9) and hides the write controls the database refuses (R12e, `sql/zella_payment_stop_notice.sql`, rebuilt from #683 on production's state, 20 Dec 2026; built, not applied). With automatic payment off, a renewal not completed by the renewal date stops service too (reason `renewal_unpaid`, D-137 as changed by D-218; owner, 20 Dec 2026): the way back is the renewal checkout (D-217, D-218: from 7 days before renewal, the same plan or an upgrade, Custom included, add-ons, an emailed link), which moves `current_period_end` when completed; the banner and notice say the plan renewal wasn't paid (never a bill or a failed payment) and the owner's Renew plan opens `settings/billing/renew` (R12f, `sql/zella_payment_stop_renewal.sql`, rebuilt from #691; built, held: it refuses `CHECKOUT_MISSING` until the checkout's entry point exists). No pack purchase or auto reload while paused, whatever the reason (D-210, `sql/zella_payment_stop_packs.sql`; built, not applied). **The renewal checkout, server side, part 1** (`sql/zella_renewal_checkout.sql`, 20 Dec 2026; built, not applied): `zella_owner_renewal_checkout(business)` (owner only) says whether it is open (from 7 days before the period's end with automatic payment off, or while stopped; with an open plan invoice, that invoice's own Pay now is the way back, D-219) and offers Core, Nova and Apex at catalogue prices, monthly or yearly, never a Custom price, and a Custom business its own agreed plan (D-318); `zella_owner_renewal_checkout_start` prices the choice on the server, checks the agreement, and queues one PaymentIntent through the billing outbox; Stripe's `payment_intent.succeeded` sets the subscription's period to the one paid for (ending a stop at once) and queues the same amount as a customer balance credit, so Stripe's own renewal invoice for that period is settled from it and never charged twice. Another plan or interval starts at the renewal date (renewing early, through a Stripe subscription schedule) or at once while stopped (a downgrade included), its version written at payment in effect from the period paid for, and add-ons are charged and granted for the period paid for (D-326). **Part 2** (`sql/zella_renewal_checkout_part2.sql`, billing-api `renewal_checkout`, `renewal_checkout_start`, `renewal_checkout_status`): billing-api sends the PaymentIntent at once and hands the browser its client secret only after checking it against our record; the renewal link's pg_cron job is created switched off. The CRM screen is still to build. |
-| REQ-BIL-34 | **Fallback number:** every business sets one at Create Business; calls go there whenever the AI is paused or unavailable. |
+| REQ-BIL-34 | **Fallback number:** every business sets one at Create Business; calls go there whenever the AI is paused or unavailable. **Enforced by the database (D-126, D-131, 5 Dec 2026; `sql/zella_fallback_number_required.sql`, built, not applied):** sending the owner invitation (Finish setup and Resend, before the email; the wizard's draft during setup is allowed, D-228), any owner invitation on a live business, and going live are refused without a valid one, and a live business's number can be replaced but never cleared, nor its default receptionist switched to one without a number, nor its forwarding line or a Zella Voice number made the same as it, for every writer (each check under a per business lock, so concurrent writes can't both pass); checked on write only, with a read only list of live businesses missing one in `docs/admin/DEPLOY_ORDER.md`. A Zella Voice number of any business, in any state (suspended, canceled, frozen for deletion, or a paused number), is never saved as a fallback number on any business (D-273, 9 Dec 2026), nor as a location's own (`sql/zella_location_fallback_number.sql`, built, not applied). |
 | REQ-BIL-35 | **Price changes (owner, 4 Dec 2026, round 6; closes D-47):** **plan prices** are held for **12 months** for existing customers (the price list's hold), then change after 30 days' written notice. **Add-on prices** have no hold: 30 days' notice at any time, the new price from the next month. Existing businesses are told 30 days before by the price change notice email, sent only while its live switch is on. Who counts as a founding customer is no longer a separate question: the hold is for every existing customer. |
 | REQ-BIL-36 | **Taxes:** Zella Voice is a **Wyoming LLC** selling to US customers. The treatment (US state sales tax on software, where it applies; Stripe Tax can calculate and collect it) is **open** for an accountant's advice (D-50); no tax logic is built until then. Every total shown to a business carries the line "Plus applicable sales tax" (owner, 4 Dec 2026). |
 | REQ-BIL-37 | **Disputes:** the customer contacts support first. A chargeback suspends the account until it is resolved. |
@@ -5209,7 +5209,7 @@ items (D-353):
 | 2 | **Customers** | **Calls** (calls, missed calls, callbacks; voicemails and transcripts as tabs); **Messages** (texts and emails: the inbox; suggested messages and sending failed as tabs); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
 | 3 | **Schedule** | Calendar, or the family's main view (§18.4a.4) | Calendar; Resources, Recurring visits, Check ins, Waitlist become its tabs |
 | 4 | **[Industry work]**, named by the industry ("Jobs", "Listings", "Stays") | The industry's record types, on the family template's pages | Business operations (renamed per industry) and Customize records |
-| 5 | **Ava and growth** | Ava (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
+| 5 | **Siva and growth** (the receptionist's own name; Siva until the business chooses one, D-365) | Siva (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
 | 6 | **Business** | Money (invoices and payments); Team (staff, scorecards, access, approvals); Settings (integrations, notifications, spam protection, security log) | Invoices and payments; Team and staff; Integrations, Notifications, Settings; Spam protection; Security log |
 
 ```mermaid
@@ -5218,7 +5218,7 @@ flowchart LR
   SB --> C["2 Customers"]
   SB --> S["3 Schedule"]
   SB --> W["4 Industry work<br/>named per industry"]
-  SB --> A["5 Ava and growth"]
+  SB --> A["5 Siva and growth"]
   SB --> B["6 Business"]
   H --> H1["Needs attention<br/>calls and messages waiting"]
   C --> C0["Calls<br/>missed · callbacks · voicemails · transcripts"]
@@ -5227,7 +5227,7 @@ flowchart LR
   C --> C3["Tasks"]
   S --> S1["Calendar or the family view<br/>Resources · Recurring · Check ins · Waitlist as tabs"]
   W --> W1["The industry's record types<br/>on the family template's pages"]
-  A --> A1["Ava · Automations · Reports"]
+  A --> A1["Siva · Automations · Reports"]
   B --> B1["Money · Team · Settings"]
 ```
 
@@ -5393,6 +5393,13 @@ settings and Automations for a manager and up, Team and Settings for an owner or
 everyone from the account menu; staff and viewers find only their own profile and sign in, their notifications and help there
 (`web/src/settings/settingsAccess.js`). Tables and Dispatch sit with the industry's own work. Hiding is presentation only; the
 database decides (`NN-6`).
+
+**The receptionist's name (D-365).** Everywhere the CRM names the receptionist it shows the name the business chose. Until it
+chooses one, and in every text about the product's receptionist (sign-up, sign in, the Help library, the emails' and
+admin's words), the starting name comes from one constant: `web/src/receptionistName.js` for the screens,
+`supabase/functions/_shared/receptionistName.ts` for the edge functions, `{receptionist}` in `docs/help`.
+`web/tests/receptionistName.test.mjs` fails when a name is written anywhere else. The database's own words were changed by
+`sql/zella_receptionist_name.sql`.
 
 **Frame.** `components/zv/AppShell.jsx` (the kit's sidebar) from 1024px, a sheet below; `navigation/CrmHeader.jsx`. The
 search (Cmd+K) finds customers by the words typed, pages in the person's own menu, and the actions they may use. List
@@ -6436,7 +6443,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-40 | Push notification service for the installed web app (Web Push directly, or a push provider) | owner |
 | D-104 | ~~After-visit check-ins per visit~~ **Decided 5 Dec 2026 (PL7):** at most 1 per visit, for every business; the "after every visit" choice is removed. A business that saved it keeps the saved value, with no effect (`DB-5`). Built in `sql/zella_checkins_one_per_visit.sql`, not applied (§9.3, `COM-4`) | owner, closed |
 | D-56 | Owners choosing their own phone tabs: decided as later work, not now (owner, 25 Nov 2026, §23.1d) | owner |
-| D-57 | Live call status for the phone's live strip ("Ava is on a call") and unread inbox counts: later, as their own task (owner, 25 Nov 2026, §23.1d) | owner |
+| D-57 | Live call status for the phone's live strip ("Siva is on a call") and unread inbox counts: later, as their own task (owner, 25 Nov 2026, §23.1d) | owner |
 | D-58 | ~~The Zella Voice app's look~~ **Decided 20 Dec 2026 (D-328):** the app keeps the Zella Voice colours, tokens and Geist with a modern interface | owner, closed |
 | D-59 | ~~How the app is built~~ **Decided 4 Dec 2026 (round 6):** React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts; the written trade-off `ARC-10` requires goes in the app's first pull request | owner, closed |
 | D-60 | ~~Sign-in methods beyond email and password~~ **Decided 4 Dec 2026:** email and password, plus Sign in with Apple and Google (each a sub-processor, `PRV-8`; Apple's rule on Sign in with Apple is met). For self sign-up, D-324 (20 Dec 2026): Google, Apple or an emailed code, no password | owner, closed |

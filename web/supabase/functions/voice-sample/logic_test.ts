@@ -4,12 +4,13 @@
 import { assert, assertEquals, assertMatch, assertNotEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { businessName, CARTESIA_VERSION, checkCustom, CUSTOM_MAX, CUSTOM_WORDS, hash8, hasNativeId, isSupported, LINE_KEYS, lineKey, looksLikeMp3, PRESET_LINES,
   presetText, providerRequest, sampleLanguage, samplePath } from "./logic.ts";
+import { RECEPTIONIST } from "../_shared/receptionistName.ts";
 
 const KATIE = "f786b574-daa5-4673-aa0c-cbe3e8534c02", DANIELA = "5c5ad5e7-1020-476b-8b91-fdcbe9cc313c";
 
 Deno.test("the preview lines: answer first, then customer service, booking, sales, emergency, after hours", () => {
   assertEquals([...LINE_KEYS], ["answer", "customer_service", "booking", "sales", "emergency", "after_hours"]);
-  assertEquals(PRESET_LINES.answer.en, "Thanks for calling {business}, this is Ava. How can I help you today?");
+  assertEquals(PRESET_LINES.answer.en, `Thanks for calling {business}, this is ${RECEPTIONIST}. How can I help you today?`);
   assertEquals(PRESET_LINES.customer_service.en, "I'm sorry about that. Let me look into it and get this fixed for you right away.");
   assertEquals(PRESET_LINES.booking.en, "I have an opening on Thursday at 2:30 PM, or Friday morning at 10. Which works better for you?");
   assertEquals(PRESET_LINES.sales.en, "Thanks for your interest in {business}. Can I ask a couple of quick questions so we can give you an exact quote?");
@@ -30,8 +31,8 @@ Deno.test("which line: none means answer; an unknown key is refused", () => {
 });
 
 Deno.test("{business} is the business's name, else your business (su negocio in Spanish)", () => {
-  assertEquals(presetText("answer", "en", "Example Pipe Pros"), "Thanks for calling Example Pipe Pros, this is Ava. How can I help you today?");
-  assertEquals(presetText("answer", "en", null), "Thanks for calling your business, this is Ava. How can I help you today?");
+  assertEquals(presetText("answer", "en", "Example Pipe Pros"), `Thanks for calling Example Pipe Pros, this is ${RECEPTIONIST}. How can I help you today?`);
+  assertEquals(presetText("answer", "en", null), `Thanks for calling your business, this is ${RECEPTIONIST}. How can I help you today?`);
   assertEquals(presetText("sales", "es", null), "Gracias por su interés en su negocio. ¿Puedo hacerle un par de preguntas rápidas para darle un precio exacto?");
   assertEquals(presetText("booking", "en", "Example Pipe Pros"), PRESET_LINES.booking.en);   // a line without {business} is the same for everyone
 });

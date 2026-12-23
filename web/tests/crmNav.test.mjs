@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NAV_ITEMS, buildNavigation, flatten, itemOf } from "../src/navigation/navConfig.js";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 
 // The old menu's gates, written down from navConfig.js as it was before the change (22 Dec 2026), with the role rules of
 // #969 that main has since 23 Dec 2026 (integrations and lead sources for an owner or Admin, reports for a manager up):
@@ -24,7 +25,7 @@ const CAPS = ["scheduling", "tables", "dispatch", "checkins", "waitlist", "money
 const MODULES = [["ai-receptionist", "automations", "calendar", "calls", "sms", "email"], ["calendar", "calls"], ["ai-receptionist"], []];
 const CAP_SETS = [undefined, {}, ...[0b111111, 0b000001, 0b111110, 0b010101, 0b101010, 0].map((bits) => Object.fromEntries(CAPS.map((c, n) => [c, { enabled: Boolean(bits & (1 << n)) }])))];
 const term = (k) => ({ customers: "Clients", staff_plural: "Stylists" }[k] ?? k);
-const build = (over = {}) => buildNavigation({ role: "owner", modules: new Set(MODULES[0]), recordTypes: [], operationsLabel: "Salon", configured: true, capabilities: undefined, receptionist: "Ava", ...over }, term);
+const build = (over = {}) => buildNavigation({ role: "owner", modules: new Set(MODULES[0]), recordTypes: [], operationsLabel: "Salon", configured: true, capabilities: undefined, receptionist: undefined, ...over }, term);
 const key = (p) => p.page ?? `settings/${p.settings}`;
 
 test("every page keeps exactly the gates it had, for every role, plan and kind of work", () => {
@@ -60,7 +61,7 @@ test("the six groups, in order, with the business's own words", () => {
     ["Customers", ["Calls", "Messages", "Clients", "Tasks"]],
     ["Schedule", ["Calendar"]],
     ["Salon", ["Client cards"]],
-    ["Ava and growth", ["Ava", "Automations", "Reports"]],
+    [`${RECEPTIONIST} and growth`, [RECEPTIONIST, "Automations", "Reports"]],
     ["Business", ["Money", "Team", "Settings"]],
   ]);
   assert.equal(build({ receptionist: "Sophie" }).find((g) => g.id === "ai").label, "Sophie and growth", "the receptionist's own name");

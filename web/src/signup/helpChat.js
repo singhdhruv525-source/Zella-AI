@@ -4,13 +4,14 @@
 // drawn and worded.
 
 import { formatInstant, viewerZone, zoneDay } from "../lib/time.js";
+import { RECEPTIONIST } from "../receptionistName.js";
 
 export const GREETING = "Hi, I'm the Zella Voice assistant. Ask me anything about Zella Voice.";
 export const HINT = "Questions? I'm the Zella Voice assistant. Ask me anything.";
 export const WAIT = "Usually 5 to 10 minutes.";
 export const SAFETY = "Never send card numbers or passwords here.";
 // the quick chips under the greeting (owner, 21 Dec 2026): none of them offers a person
-export const CHIPS = ["What does Ava do?", "Which plan fits me?", "Why is my card held?", "I'm stuck on this step"];
+export const CHIPS = [`What does ${RECEPTIONIST} do?`, "Which plan fits me?", "Why is my card held?", "I'm stuck on this step"];
 
 // how often the window asks for new messages when live updates aren't there (open, and closed for the unread dot)
 export const POLL_OPEN_MS = 4000, POLL_CLOSED_MS = 20000;
@@ -52,7 +53,7 @@ export function unreadCount(messages, seenSeq) {
 }
 
 // the buttons under a message, as the screen shows them (only the kinds the database lets through)
-const STEP_LABEL = { account: "Account", consent: "Your calls", business: "Business", teach: "Teach Ava", voice: "Receptionist",
+const STEP_LABEL = { account: "Account", consent: "Your calls", business: "Business", teach: `Teach ${RECEPTIONIST}`, voice: "Receptionist",
   plan: "Plan", review: "Review", pay: "Payment", setup: "Setup" };
 export function actionButtons(actions, { chatStatus } = {}) {
   const out = [];

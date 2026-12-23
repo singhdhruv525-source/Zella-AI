@@ -10,12 +10,13 @@ import {
   draftRefusal, editKind, stepLabel, stepState, stepWords,
 } from "../src/admin/signups/drafts.js";
 import { markRows, signupError } from "../src/signup/signupModel.js";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const sql = readFileSync(new URL("../../sql/zella_signup_drafts.sql", import.meta.url), "utf8");
 
 test("the step reached in words", () => {
-  assert.equal(stepWords({ n: 4, of: 9 }), "Step 4 of 9, Teach Ava");
+  assert.equal(stepWords({ n: 4, of: 9 }), `Step 4 of 9, Teach ${RECEPTIONIST}`);
   assert.equal(stepWords({ n: 9 }), "Step 9 of 9, Setup");
   assert.equal(stepWords({ n: 12 }), "");
   assert.equal(stepWords(null), "");
@@ -88,7 +89,7 @@ test("the business's side: the team's steps in its words, with the page each ope
   const rows = markRows({ phone: {}, business: {}, "teach.hours": {}, "teach.top_questions": {} });
   assert.deepEqual(rows.map((r) => r.key), ["business", "teach.top_questions", "teach.hours", "phone"]);
   assert.deepEqual(rows.map((r) => r.page), ["business", "teach", "setup", "setup"]);
-  assert.equal(rows[2].label, "Teach Ava: When you're open");
+  assert.equal(rows[2].label, `Teach ${RECEPTIONIST}: When you're open`);
   assert.deepEqual(markRows(null), []);
   assert.match(signupError({ message: "CONFIRM_ZELLA_VOICE_STEPS" }), /Check them at the top of this page, then press Submit again/);
 });

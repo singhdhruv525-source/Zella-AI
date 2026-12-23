@@ -2,6 +2,7 @@
 //   cd web/supabase/functions/support-assistant && deno test --no-lock --allow-env
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { handle, PROVIDER_URL } from "./index.ts";
+import { RECEPTIONIST } from "../_shared/receptionistName.ts";
 
 Deno.env.set("SUPABASE_URL", "http://db.test");
 Deno.env.set("ZELLA_SERVER_SECRET_KEY", "server-key");
@@ -63,13 +64,13 @@ Deno.test("a card inside a longer run: never sent to the provider (CodeAnt on #9
   assertEquals(report(calls).p_outcome.reason, "critical_security");
 }));
 Deno.test("an earlier card in the chat reaches the provider hidden", run({ claim: { ...CLAIMED, messages: [
-  { kind: "customer", body: "my card 4242 4242 4242 4242 9999" }, { kind: "assistant", body: "Please don't share card numbers." }, { kind: "customer", body: "What does Ava do?" }] } }, async (calls) => {
+  { kind: "customer", body: "my card 4242 4242 4242 4242 9999" }, { kind: "assistant", body: "Please don't share card numbers." }, { kind: "customer", body: `What does ${RECEPTIONIST} do?` }] } }, async (calls) => {
   const sent = calls.find((c) => c.url === PROVIDER_URL);
   assert(sent);
   assert(!sent.body.includes("4242"));
 }));
 Deno.test("a card with digits before it reaches the provider hidden (D-347)", run({ claim: { ...CLAIMED, messages: [
-  { kind: "customer", body: "ref 12 4242 4242 4242 4242" }, { kind: "assistant", body: "Please don't share card numbers." }, { kind: "customer", body: "What does Ava do?" }] } }, async (calls) => {
+  { kind: "customer", body: "ref 12 4242 4242 4242 4242" }, { kind: "assistant", body: "Please don't share card numbers." }, { kind: "customer", body: `What does ${RECEPTIONIST} do?` }] } }, async (calls) => {
   const sent = calls.find((c) => c.url === PROVIDER_URL);
   assert(sent);
   assert(!sent.body.includes("4242"));

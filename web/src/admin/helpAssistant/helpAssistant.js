@@ -3,11 +3,12 @@
 // server checks every one of them (support.manage to read and edit, a Zella Voice owner to publish, archive or pick
 // the model, the protected rules never a setting).
 import { formatInstant, viewerZone } from "../../lib/time.js";
+import { RECEPTIONIST } from "../../receptionistName.js";
 
 export const EMPTY = "\u2013";
 export const TABS = [["chat", "Live chat"], ["knowledge", "Knowledge"], ["behavior", "Behavior"], ["test", "Test"]];
 
-const TOPICS = { product: "Product", ava: "Ava", crm: "CRM", plans: "Plans", phone: "Phone", integrations: "Integrations", billing: "Billing",
+const TOPICS = { product: "Product", ava: RECEPTIONIST, crm: "CRM", plans: "Plans", phone: "Phone", integrations: "Integrations", billing: "Billing",
   signup: "Signup", privacy: "Privacy", account: "Account", app: "The app", support: "Support" };
 export const TOPIC_KEYS = Object.keys(TOPICS);
 export const topicWords = (t) => TOPICS[t] ?? (t ? String(t).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : EMPTY);
@@ -140,7 +141,7 @@ export const canArchive = (article, isOwner) => Boolean(isOwner && article && ar
 export const CRITICAL = [
   ["billing", "Billing problems", "A double or unknown charge, a refund or a dispute"],
   ["upset", "Upset or cancelling", "Plainly angry, or wants to cancel"],
-  ["service", "Ava or calls not working", "A live business's calls failing"],
+  ["service", `${RECEPTIONIST} or calls not working`, "A live business's calls failing"],
   ["repeated_error", "A step failing again and again", "The same signup step failing 3 times"],
 ];
 export const LOCKED = [
@@ -151,7 +152,7 @@ export const DEFAULT_PROTECTED = ["Every assistant message is labeled AI", "Neve
   "Card numbers are hidden and never kept", "Threats call the team at once", "Abusive messages get a polite answer and are flagged"];
 export const DEFAULT_GREETING = "Hi, I'm the Zella Voice assistant. Ask me anything about Zella Voice.";
 export const DEFAULT_WAIT = "Usually 5 to 10 minutes.";
-export const DEFAULT_CHIPS = ["What does Ava do?", "Which plan fits me?", "Why is my card held?", "I'm stuck on this step"];
+export const DEFAULT_CHIPS = [`What does ${RECEPTIONIST} do?`, "Which plan fits me?", "Why is my card held?", "I'm stuck on this step"];
 const str = (v) => (typeof v === "string" ? v : null);
 
 // the form from the server's settings (a setting never saved shows the default the chat uses)
@@ -217,7 +218,7 @@ export const removeChip = (list, text) => list.filter((c) => c !== text);
 
 // the Test tab
 const STEPS = [["", "No signup step"], ["account", "Step 1 of 9, Account"], ["consent", "Step 2 of 9, Your calls"], ["business", "Step 3 of 9, Business"],
-  ["teach", "Step 4 of 9, Teach Ava"], ["voice", "Step 5 of 9, Receptionist"], ["plan", "Step 6 of 9, Plan"], ["review", "Step 7 of 9, Review"],
+  ["teach", `Step 4 of 9, Teach ${RECEPTIONIST}`], ["voice", "Step 5 of 9, Receptionist"], ["plan", "Step 6 of 9, Plan"], ["review", "Step 7 of 9, Review"],
   ["pay", "Step 8 of 9, Payment"], ["setup", "Step 9 of 9, Setup"], ["waiting", "Waiting for review"]];
 export const TEST_STEPS = STEPS;
 export const TEST_SOURCES = [["draft", "Published, plus the drafts"], ["published", "Published only"]];
