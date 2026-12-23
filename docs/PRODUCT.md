@@ -1044,7 +1044,7 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 | Feature | Status |
 |---|---|
 | Website forms and chat widget: allowed websites, spam checks, rate limits, duplicates, consent | Built |
-| Google Ads lead forms with per-business keys; retries recognised | Built |
+| Google Ads lead forms with per-business keys; retries recognised. Making a new key replaces only the key the person saw: another one made since is left alone (`sql/zella_google_lead_key_replace.sql`, built, not applied) | Built |
 | Facebook and Instagram lead ads | Built, off |
 | Lead rules: qualification questions, assignment, overdue alerts | Built |
 | Speed-to-lead AI call | Built, off (`calls_live`) |
