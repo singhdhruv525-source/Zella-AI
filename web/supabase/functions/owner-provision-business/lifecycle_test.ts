@@ -651,12 +651,12 @@ Deno.test("exportFailureText reads file errors with or without a path", async ()
 Deno.test("export_status: any other failure is shown without a stored file's address", async () => {
   const rows = [
     { id: A, business_id: B, status: "failed", last_error: "error sending request for url (https://ref.supabase.co/storage/v1/object/business-documents/9f/scan(1)passport.jpg): connection reset" },
-    { id: B, business_id: B, status: "failed", last_error: "object 9f/customers/passport.jpg is locked" },
+    { id: B, business_id: B, status: "failed", last_error: "object 9f/customers/maria ana lopez passport.jpg is locked" },
     { id: C, business_id: B, status: "failed", last_error: null },
   ];
   const admin = { from: () => { const c: Record<string, unknown> = {}; for (const m of ["select", "eq", "order", "limit"]) c[m] = () => c; c.then = (r: (v: unknown) => unknown) => r({ data: rows, error: null }); return c; } } as unknown as SupabaseClient;
   const status = await lifecycleHandlers(admin, {}, kit, "owner-9", "zella_owner").handlers.export_status() as { jobs: Record<string, unknown>[] };
-  assertEquals(status.jobs.map((j) => j.last_error), ["error sending request for url ([address removed]): connection reset", "object [address removed] is locked", null]);
+  assertEquals(status.jobs.map((j) => j.last_error), ["error sending request for url ([address removed]): connection reset", "object [address removed]", null]);
 });
 
 // CodeAnt nitpick on #837: the texting registration save is a setup step too, so a failed save shows in provisioning
