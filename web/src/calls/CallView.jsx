@@ -13,7 +13,7 @@ import { Icon } from "@/Icon";
 import { CONTENT_ROLES, ESCALATION_REASONS } from "../BusinessProfile";
 import { explain, plural, transcriptLines, useLoad } from "../BusinessShared";
 import { personName } from "../BusinessUI";
-import { CB_CLOSED, CB_REASON, NewTaskModal, when } from "../BusinessWork";
+import { CB_CLOSED, CB_REASON, when } from "../BusinessWork";
 import { makeTerm } from "../businessWorkspace";
 import { formatDay, formatTime, timeAgo, todayInput, zonedDateTime } from "../businessTime";
 import { NARROW_PHONE_QUERY, escalationWords } from "../callCard.js";
@@ -25,6 +25,7 @@ import { useMatchMedia } from "../navigation/usePhoneLayout.js";
 import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { useStopped } from "../paymentStopContext";
 import { supabase } from "../supabase";
+import { NewTaskModal } from "../tasks/TaskPanel";
 import { OUTCOMES, OUTCOME_TONE, callerName, lengthWords, mayCall, recordingAllowed, resultWords, transcriptTurns, waitsForPerson, whatHappened, whenWords } from "./callWords";
 import { CARD, FIELD, RecordingPlayer } from "./parts";
 

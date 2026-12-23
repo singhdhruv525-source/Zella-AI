@@ -139,7 +139,7 @@ export function CommandSearch({ open, onOpenChange, customers, onFind, pages, on
 // The pages an item holds, as a row of links at the top of each of them (Calls: All calls, Needs attention, Callbacks,
 // Transcripts). They become real tabs as each page is rebuilt; until then each link opens the page as it is today.
 export function PageFamily({ item, isActive, hrefOf, onOpen }) {
-  if (!item || item.pages.length < 2) return null;
+  if (!item || item.ownTabs || item.pages.length < 2) return null;
   return (
     <nav aria-label={`${item.label} pages`} className="zv tw:mb-4 tw:max-w-full tw:overflow-x-auto">
       <ul className="tw:inline-flex tw:items-center tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-card tw:p-1">

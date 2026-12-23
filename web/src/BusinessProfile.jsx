@@ -7,6 +7,7 @@ import { makeTerm } from "./businessWorkspace";
 import { CB_CLOSED, CB_REASON, LeadTab, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { canAssignWork } from "./crm/assignee";
+import { taskTitle } from "./crm/taskTitle";
 import { EmailField, PhoneField } from "./formFields";
 import { checkEmail, validatePhone } from "./formValidation";
 import { formatDay, formatTime, timeAgo } from "./businessTime";
@@ -405,7 +406,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
                           {e.kind === "convo" && `${e.convo.channel ? humanize(e.convo.channel) : "Message"} conversation${e.convo.subject ? `: ${e.convo.subject}` : ""}`}
                           {e.kind === "follow" && followLabel(e.follow, data.stop)}
                           {e.kind === "cb" && callbackLine(CB_REASON[e.cb.reason] ?? "Callback", e.cb, data.stop, CB_CLOSED.includes(e.cb.status) ? ", done" : `, due ${formatDay(e.cb.due_at, tz)}`)}
-                          {e.kind === "task" && `${e.task.title}${e.task.status === "open" ? "" : ", done"}`}
+                          {e.kind === "task" && `${taskTitle(e.task.title)}${e.task.status === "open" ? "" : ", done"}`}
                           {e.kind === "added" && `Added to your ${term("customers").toLowerCase()}`}
                           {e.srv && `${e.srv.title}${e.srv.status ? `, ${humanize(e.srv.status)}` : ""}`}
                         </strong>
@@ -485,7 +486,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
             {tab === "followups" && (() => {
               const items = [
                 ...data.cbs.map((c) => ({ key: `cb${c.id}`, at: callbackAt(c, data.stop, c.due_at ?? c.created_at), title: CB_REASON[c.reason] ?? "Callback", icon: "phone_callback", done: CB_CLOSED.includes(c.status), detail: `${c.attempts} of ${c.max_attempts} tries${c.summary ? `, ${c.summary}` : ""}`, status: c.status, row: c })),
-                ...data.tasks.map((k) => ({ key: `t${k.id}`, at: k.due_at ?? k.created_at, title: k.title, icon: "task_alt", done: k.status !== "open", detail: k.body ?? "", status: k.status, row: null })),
+                ...data.tasks.map((k) => ({ key: `t${k.id}`, at: k.due_at ?? k.created_at, title: taskTitle(k.title), icon: "task_alt", done: k.status !== "open", detail: k.body ?? "", status: k.status, row: null })),
                 ...data.follows.map((f) => ({ key: `f${f.id}`, at: followAt(f), title: followLabel(f, data.stop), icon: "forward_to_inbox", done: !["pending", "in_progress"].includes(f.status), detail: "", status: f.status, row: f })),
               ].sort((a, b) => new Date(b.at) - new Date(a.at));
               return items.length ? items.map((i) => {

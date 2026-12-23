@@ -31,16 +31,19 @@ test("Callbacks: no Add callback, no Called or round check, no change in the det
   assert.match(detail, /\{!closed && !stopped && mine && \(/);
 });
 
-test("Tasks: no Add task, Done, Dismiss, round check or duplicate choices", () => {
-  const page = between(src("BusinessWork.jsx"), "export function TasksPage", "function JoinWaitlistModal");
+test("Tasks: no Add task, Done, Dismiss, checkbox or duplicate choices", () => {
+  const page = src("tasks/TasksHub.jsx"), panel = src("tasks/TaskPanel.jsx");
   assert.match(page, /const stopped = useStopped\(\);/);
-  assert.match(page, /\{!stopped && <button type="button" className="ba-btn primary" onClick=\{\(\) => setAdding\(true\)\}><Icon name="add_task"/);
-  assert.match(page, /!stopped && mine\(t\) && \{ key: "done", label: "Done"/, "the swipe keeps Call back, a phone link");
-  assert.match(page, /\{isOpen && !stopped && mine\(t\) && <button type="button" className="pn-check"/);
-  assert.match(page, /stopped \? <p className="pn-hint">\{PAYMENT_STOP_READ_ONLY\}<\/p>/);
-  assert.equal((page.match(/isOpen && !stopped && mine\(t\) && <button type="button" className="pn-row-link"/g) ?? []).length, 2, "the row menu's Mark done and Dismiss");
-  assert.match(page, /\{t\.status === "open" && !stopped && mine\(t\) && \(\s*<div className="ba-form-actions">/);
-  assert.match(page, /\{!stopped && <div className="ba-form-actions wrap">/, "duplicate choices");
+  assert.match(page, /const canWrite = workspace\.role !== "viewer" && !stopped;/);
+  assert.match(page, /\{canWrite && <Button data-pn-page-action onClick=\{\(\) => setAdding\(true\)\}>/);
+  assert.match(page, /const writable = isOpen && canWrite && mine\(t\);/);
+  assert.match(page, /\{writable \? <Checkbox/);
+  assert.match(page, /writable && \{ key: "done", label: "Done"/, "the swipe keeps Call back, a phone link");
+  assert.match(page, /mayChange=\{open\.status === "open" && canWrite && mine\(open\)\}/);
+  assert.match(page, /mayChange=\{canWrite\}/, "duplicate choices");
+  assert.match(page, /\{stopped && workspace\.role !== "viewer" && <p[^>]*>\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
+  assert.match(panel, /footer=\{open && mayChange && </);
+  assert.match(panel, /footer=\{mayChange && </);
 });
 
 test("Waitlist: no Add to waitlist and no Remove", () => {

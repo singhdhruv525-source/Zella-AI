@@ -307,8 +307,8 @@ Automations, Waitlist, Team access invitations), and a figure that didn't load o
 | **Recurring visits** | Repeat work (every two weeks, monthly) that generates future visits. | Built |
 | **Check ins** | Staff mark arrivals, no-shows and attendance (staff-managed first, D-15). | Built |
 | **Waitlist** | People waiting for a time; freed times are offered by private link. | Built |
-| **Tasks and follow ups** | Staff tasks and automatic follow-ups due, with owner and due time. | Built |
-| **Follow-through** | Approvals waiting, dates coming up, and problems holding work up, across all records. | Built |
+| **Tasks** (one page, one title, tabs Mine, Due today, All, Done and Follow through) | Your team's tasks and the ones the receptionist and automations add: what, who it is about, who has it, when it is due. Tick one off with 5 seconds to undo; its details have the notes, Call back (never for someone who asked not to be called), Open profile and Dismiss. Add a task with a due time, a priority, who it is about and who does it. Staff finish their own and those nobody has. Titles never show a phone number. Possible duplicates are compared side by side before anyone decides. | Built 23 Dec 2026, not deployed; keeping numbers out of overdue notices needs `sql/zella_task_title_number.sql` (built, not applied) |
+| **Tasks > Follow through** (tab) | Approvals waiting, dates coming up, and problems holding work up, across all records; each opens its records. | Built; as a tab of Tasks built 23 Dec 2026, not deployed |
 
 ### 8.2 CRM
 

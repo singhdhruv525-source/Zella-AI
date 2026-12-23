@@ -35,7 +35,7 @@ export function resultWords(call, receptionist) {
 export function whenWords(value, tz, now = new Date()) {
   if (!value) return "–";
   const today = todayInput(tz, now), day = todayInput(tz, new Date(value));
-  return `${day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : formatDay(value, tz)}, ${formatTime(value, tz)}`;
+  return `${day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : day === addDays(today, 1) ? "Tomorrow" : formatDay(value, tz)}, ${formatTime(value, tz)}`;
 }
 
 // "48 s", "2 min 14 s", "1 h 2 min": only the parts there are, no leading zeros

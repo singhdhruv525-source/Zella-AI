@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CALL_PAGES } from "../src/calls/callsHub.js";
+import { TASK_PAGES } from "../src/tasks/tasksModel.js";
 import { NAV_ITEMS, buildNavigation, flatten, itemOf } from "../src/navigation/navConfig.js";
 
 // The old menu's gates, written down from navConfig.js as it was before the change (22 Dec 2026), with the role rules of
@@ -95,6 +96,7 @@ test("old addresses still work: every page key the app knew is still known and d
     assert.ok(known.has(page), `${page} is a known address`);
     // the four pages of Calls are one page with tabs (tests/callsHub.test.mjs)
     if (CALL_PAGES.includes(page)) assert.match(app, /\{CALL_PAGES\.includes\(key\) && \(\s*<CallsSection page=\{key\}/, `${page} is drawn`);
+    else if (TASK_PAGES.includes(page)) assert.match(app, /\{TASK_PAGES\.includes\(key\) && \(\s*<TasksSection page=\{key\}/, `${page} is drawn`);   // tests/tasksHub.test.mjs
     else assert.match(app, new RegExp(`key === "${page}"`), `${page} is drawn`);
   }
   assert.match(app, /if \(!rest\.length\) return \{ key: "today"/, "/app opens Home");

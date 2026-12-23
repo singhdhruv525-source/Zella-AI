@@ -106,7 +106,7 @@ const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8")
 test("one title and one row of tabs: no tab brings its own, and the shell adds no second row", () => {
   assert.equal(src("calls/CallsHub.jsx").match(/<h1/g).length, 1);
   for (const f of ["calls/CallList.jsx", "calls/AttentionList.jsx", "BusinessCallbacks.jsx"]) assert.doesNotMatch(src(f), /<h1|PageHead|role="tab/, f);
-  assert.match(src("BusinessApp.jsx"), /!CALL_PAGES\.includes\(page\) && <PageFamily/);
+  assert.match(src("navigation/navConfig.js"), /label: "Calls", icon: "call", badge: "attention", ownTabs: true/);
 });
 
 test("no list prints a phone number: it is only behind Call", () => {

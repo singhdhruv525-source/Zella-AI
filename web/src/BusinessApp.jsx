@@ -16,14 +16,16 @@ import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./Bu
 import PersonProfile from "./BusinessProfile";
 import { KnowledgePage } from "./BusinessKnowledge";
 import { RecordSettingsPage, RecordsPage, useRecordTypes } from "./BusinessRecords";
-import { NotificationsBell, TasksPage, WaitlistPage } from "./BusinessWork";
+import { NotificationsBell, WaitlistPage } from "./BusinessWork";
 import { CallsSection } from "./calls/CallsHub";
 import { CALL_PAGES } from "./calls/callsHub";
+import { TasksSection } from "./tasks/TasksHub";
+import { NewTaskModal } from "./tasks/TaskPanel";
+import { TASK_PAGES } from "./tasks/tasksModel";
 import { InboxPage } from "./BusinessInbox";
 import { CheckInsPage } from "./BusinessCheckIns";
 import { TablesPage } from "./BusinessTables";
 import { DispatchPage, RecurringPage, ResourcesPage } from "./BusinessScheduling";
-import { FollowThroughPage } from "./RecordWorkflow";
 import {
   IntegrationsPage, LeadSourcesPage, ReportsPage,
 } from "./BusinessMore";
@@ -68,7 +70,6 @@ import { BottomBar, LiveStrip, PhoneBottom, PullIndicator, Skeleton, TabStack, T
 import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { ListTools, PhoneUi } from "./navigation/phoneContext";
 import { useCrmSignals } from "./navigation/useCrmSignals";
-import { NewTaskModal } from "./BusinessWork";
 import { todayConfig } from "./todayConfig";
 import { PaymentStopped } from "./paymentStopContext";
 
@@ -456,11 +457,12 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "messages" && <MessagesPage workspace={workspace} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "receptionist" && <ReceptionistPage workspace={workspace} paymentStop={paymentStop} onNotice={setNotice} onReload={onReload} />}
       {key === "automations" && <AutomationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "tasks" && <TasksPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={tasksChanged} />}
+      {TASK_PAGES.includes(key) && (
+        <TasksSection page={key} workspace={workspace} base={base} can={canGo} types={records.types} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={tasksChanged} onGo={setPage} />
+      )}
       {key === "dispatch" && <DispatchPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "resources" && <ResourcesPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "recurring" && <RecurringPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "follow" && <FollowThroughPage workspace={workspace} types={records.types} refreshKey={refreshKey} />}
       {key === "tables" && <TablesPage workspace={workspace} stopped={stopped} refreshKey={refreshKey} onNotice={setNotice} onBook={canBook ? () => openBooking() : undefined} />}
       {key === "waitlist" && <WaitlistPage workspace={workspace} term={term} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "spam" && <SpamPage workspace={workspace} onNotice={setNotice} onOpenPerson={openPerson} />}
@@ -618,7 +620,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
               </div>
             </section>
           )}
-          {found && !route.pay && !route.renew && !CALL_PAGES.includes(page) && <PageFamily item={menuItem} isActive={(p) => p === here} hrefOf={hrefOf} onOpen={openLink} />}
+          {found && !route.pay && !route.renew && <PageFamily item={menuItem} isActive={(p) => p === here} hrefOf={hrefOf} onOpen={openLink} />}
           {phone
             ? <>
               <TabStack tabs={tabs} active={onTab ? current.key : null} render={drawPage} />

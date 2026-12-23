@@ -5350,7 +5350,7 @@ The frame every industry shares, and Home. The other pages keep their older look
 **Menu (REQ-CRM-IND-01, REQ-CRM-IND-02).** `buildNavigation` (`navigation/navConfig.js`) returns the six groups. Each item
 lists its pages; each page keeps the gate it had (module, capability, role), proved for every role, plan and kind of work
 by `web/tests/crmNav.test.mjs`. An item opens the first of its pages the person has; if that isn't its own page it takes
-that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`); Calls has its tabs (below). Addresses
+that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`); Calls and Tasks have their own tabs (`ownTabs`, below). Addresses
 are unchanged (`/app` is Home). Tables and Dispatch sit with the industry's own work. Hiding is presentation only; the
 database decides (`NN-6`).
 
@@ -5408,6 +5408,24 @@ person's own wishes (do not call, do not contact) are known.
 | One call | `calls_view` by id (transcripts and recordings hidden there by role), `customers`, completed `appointments`, `callbacks` and `followup_tasks` by `call_id`; changes only through the `zella_call_*` functions |
 
 Voicemail has no tab: nothing records one yet (REQ-VOX-11).
+
+**Tasks (REQ-CRM-13; built 23 Dec 2026, `web/src/tasks/`).** One page with one title; Mine, Due today, All, Done and Follow
+through are its tabs. The first four are `/app/tasks?show=mine|today|all|done`; Follow through keeps `/app/follow`.
+`/app/tasks` alone opens Mine when something is mine, else All, so work nobody has is never missed. Owners, admins and managers
+work on every task; staff on their own and on nobody's, never someone else's (D-91, D-231, D-361); a viewer reads. Done and Dismiss
+wait 5 seconds with Undo before they are sent, on every screen size.
+
+| Shown | From |
+|---|---|
+| Mine, Due today (late ones too), All | every open `crm_tasks` row, by due time |
+| Done | `crm_tasks` finished or canceled, newest first, 25 at a time |
+| Possible duplicates | `duplicate_reviews` open; decided with `zella_resolve_duplicate` |
+| Follow through | `zella_workflow_due` (at most 200 of each; shown as "200 or more"); approvals not for a viewer |
+| Adding | `zella_staff_create_task`: managers up give it to anyone, staff to themselves or nobody |
+
+A task's title never shows a phone number: `web/src/crm/taskTitle.js` wherever a title is shown, and
+`sql/zella_task_title_number.sql` (pending) as a task is written, because titles are copied into overdue emails, texts and push. The
+number stays in the details.
 
 Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
