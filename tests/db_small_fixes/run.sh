@@ -11,6 +11,10 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1"
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
+# on production now: with the built file that indexes the newer foreign keys, until it is applied (sql/MANIFEST)
+if zown_now && ! grep -qxF zella_fk_indexes_2 "$REPO/sql/MANIFEST"; then
+  $P -d "$DB" -f "$REPO/sql/zella_fk_indexes_2.sql" > /dev/null || { echo "FAIL sql/zella_fk_indexes_2.sql"; exit 1; }
+  echo "NOTE with sql/zella_fk_indexes_2.sql, built and not applied yet"; fi
 . "$REPO/tests/lib/now_helpers.sh"; zown_sql "$HERE/test.sql"
 fails=0
 fp() { local o; o=$($P -d "$DB" -f "$HERE/fingerprint.sql") || { echo FINGERPRINT_FAILED; return; }; [ ${#o} = 32 ] && echo "$o" || echo FINGERPRINT_EMPTY; }

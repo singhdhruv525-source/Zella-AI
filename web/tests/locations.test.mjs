@@ -164,6 +164,7 @@ test("hours: 12 hour times, Monday first, today in the location's own zone", () 
 });
 
 test("refusals in plain words, always saying nothing changed (UX-10, DB-12)", () => {
+  assert.equal(errorWords("FALLBACK_LOOPS"), "That's a Zella Voice number, so it can't be the fallback number: calls sent there would come straight back. Use a phone a person answers. Nothing was changed.");   // D-273
   assert.equal(errorWords("LOCATION_LIMIT_REACHED"), "The plan allows no more locations. Nothing was changed.");
   assert.equal(errorWords("PAID_LOCATION_NEEDS_OWNER"), "A paid extra location needs the business's owner. Nothing was changed.");
   assert.equal(errorWords("FUTURE_BOOKINGS", { appointments: "appointments" }), "It still has future appointments. Move or cancel them first. Nothing was changed.");
