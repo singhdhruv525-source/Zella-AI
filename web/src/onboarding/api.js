@@ -61,7 +61,7 @@ export const realApi = {
   // §5.1 to §5.7
   listBusinesses: () => rpc("zella_owner_onboarding_list"),
   getState: (businessId) => rpc("zella_owner_onboarding_get", { p_business_id: businessId }),
-  // the web CRM by plan (REQ-MOB-01a): "open", "app_only", "not_built" or "error"; never throws
+  // the web CRM by plan (REQ-MOB-01a): "open", "app_only", "not_built", "refused" or "error"; never throws
   webCrm: (businessId) => readWebCrm(supabase, businessId),
   completeStep: (businessId, step) => rpc("zella_owner_onboarding_complete_step", { p_business_id: businessId, p_step: step }),
   // seenHash: the section's data_hash as shown, so Looks right never confirms details the owner didn't see (version 3)

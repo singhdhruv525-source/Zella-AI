@@ -99,11 +99,12 @@ test('mock REST rejects malformed bodies and identifiers before executing SQL', 
   assert.match(sql, /"select" => null/);
 });
 
-test('retry requires both a dismissed notice and an allowed saved sidebar', () => {
+// the journey presses the sidebar's dock button from the full list, so only the slim dock counts as saved (D-283)
+test('retry requires both a dismissed notice and the slim dock saved', () => {
   const expression = read('appearance-save.cjs').split('check("Try again from the notice saves and the notice goes away", ')[1].split('\n')[0].replace(/\);$/, '');
   const check = new Function('notice', 'account', `return (async () => (${expression}))()`);
   return Promise.all([0, 1].flatMap((count) => ['compact', 'full', 'other'].map(async (sidebar) => {
-    assert.equal(await check({ count: async () => count }, { meta: { crm: { sidebar } } }), count === 0 && sidebar !== 'other');
+    assert.equal(await check({ count: async () => count }, { meta: { crm: { sidebar } } }), count === 0 && sidebar === 'compact');
   })));
 });
 

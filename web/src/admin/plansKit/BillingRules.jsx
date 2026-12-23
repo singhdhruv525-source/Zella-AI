@@ -5,6 +5,7 @@
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { useAsync, useForm } from "../../settings/SettingsKit";
 import { AdminCallingUsage } from "../../settings/CallingUsagePanels";
+import { notCountedWords, roundingWords } from "../../settings/callingUsage.js";
 import { Amount, Loaded, SettingsCard, SettingsField, SettingsFormCard, Value } from "../../settings/kit/SettingsParts.jsx";
 import { callOwnerFunction, rpc } from "./io.js";
 import { EmptyValue } from "../adminOps.jsx";
@@ -59,9 +60,9 @@ export function CallingUsageRules() {
         const p = d?.policy ?? {};
         return (
           <>
-            <SettingsField inline label="Rounding"><Value>{p.increment_seconds === 1 ? "To the second" : p.increment_seconds ? `In steps of ${p.increment_seconds} seconds` : <EmptyValue />}{p.rounding ? `, ${String(p.rounding).replace(/_/g, " ")}` : ""}</Value></SettingsField>
+            <SettingsField inline label="Rounding"><Value>{roundingWords(p) || <EmptyValue />}</Value></SettingsField>
             <SettingsField inline label="Minimum per call"><Value>{p.minimum_billable_seconds ? `${p.minimum_billable_seconds} seconds` : "None"}</Value></SettingsField>
-            <SettingsField inline label="Calls not counted"><Value>{p.ignore_under_seconds ? `Shorter than ${p.ignore_under_seconds} seconds` : "None"}</Value></SettingsField>
+            <SettingsField inline label="Calls not counted"><Value>{notCountedWords(p)}</Value></SettingsField>
           </>
         );
       }}</Loaded>
