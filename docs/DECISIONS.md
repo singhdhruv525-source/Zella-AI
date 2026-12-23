@@ -2868,7 +2868,9 @@ takeover"; to "Should a business without AI texting get Siva's suggested replies
 - **After a take over, when a person was asked for, or without AI texting,** it only suggests: Send, Edit or Dismiss. Nothing goes without a person
   pressing Send. A person can hand the conversation back.
 - **Suggestions are for every business,** at no charge; what the AI costs us is recorded. At most 200 a day for one business (a setting).
-- **Health, dental, legal and financial businesses:** always suggestions only (`COM-5`, `COM-12`). Only that one message goes to the AI, never the name or
+- **Health, dental, legal and financial businesses:** always suggestions only (`COM-5`, `COM-12`). Asked whether they should get them too, told that
+  the message then goes to the AI company and may hold private things, the owner answered "Yes" (23 Dec 2026). Before suggestions are switched on
+  for them: a lawyer's check of the privacy rules, and any agreement needed with the AI company. Only that one message goes to the AI, never the name or
   what was said before, and never advice (`AI-4`, `AI-5`, `PRV-3`).
 
 Our reading, for the owner to know: every business's texts are now filed as conversations, and an unknown number that texts any business becomes a new

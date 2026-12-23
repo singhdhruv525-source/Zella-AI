@@ -19,3 +19,6 @@ Later, each with its own approval, and only after the AI evaluation set covers s
 
 Rollback: `sql/rollback/zella_message_suggestions_rollback.sql` (exact, safe to run twice). It refuses once a suggestion exists (`ROLLBACK_DATA`): switch
 `text_suggestions_live` off instead.
+
+Before `text_suggestions_live` is switched on: health, dental, legal and financial businesses are included (D-369), so first a lawyer's check of
+the privacy rules and any agreement needed with the AI company.
