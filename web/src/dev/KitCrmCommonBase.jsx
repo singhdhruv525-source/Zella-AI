@@ -43,7 +43,7 @@ const LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = 
 const GROUPS = [
   { label: null, items: [{ id: "home", label: "Home", icon: "home", badge: "2" }] },
   { label: "Customers", items: [
-    { id: "calls", label: "Calls", icon: "call", badge: "2", module: "calls" },
+    { id: "calls", label: "Calls", icon: "call", badge: "5", module: "calls" },
     { id: "messages", label: "Messages", icon: "chat", badge: "3" },
     { id: "customers", label: "Clients", icon: "group" },
     { id: "tasks", label: "Tasks", icon: "task_alt" },
@@ -226,7 +226,7 @@ function CrmBrand() {
 
 // Phones: the four most used places as a bottom tab bar, beside the drawer menu (owner, 22 Dec 2026).
 function BottomTabs({ current }) {
-  const tabs = [["home", "Home", "home", "2"], ["calls", "Calls", "call", "2"], ["messages", "Messages", "chat", "3"], ["calendar", "Calendar", "calendar_today"]];
+  const tabs = [["home", "Home", "home", "2"], ["calls", "Calls", "call", "5"], ["messages", "Messages", "chat", "3"], ["calendar", "Calendar", "calendar_today"]];
   return (
     <nav aria-label="Main" className="zv tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-20 tw:grid tw:grid-cols-4 tw:border-t tw:border-border tw:bg-card tw:pb-[env(safe-area-inset-bottom)] tw:lg:hidden">
       {tabs.map(([id, label, icon, n]) => (
