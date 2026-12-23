@@ -164,6 +164,9 @@ const CODES = {
   PLAN_ENDED: "Your plan's end date has passed, so it can't be continued here. Nothing was changed.",
   // the failed payment stop (sql/zella_payment_stop_writes.sql, D-124)
   PAYMENT_REQUIRED: "The Zella Voice plan payment failed, so nothing can be added or changed until it is paid. Nothing was saved. The owner can pay on the Billing page.",
+  FALLBACK_NUMBER_REQUIRED: "Your business needs a fallback number, a phone a person answers when your AI receptionist can't take a call. Ask Zella Voice support to add it, then try again. Nothing was changed.",
+  // a fallback number is never a Zella Voice number (sql/zella_fallback_number_required.sql, D-273)
+  FALLBACK_LOOPS: "That's a Zella Voice number, so it can't be your fallback number: calls sent there would come straight back. Use a phone a person answers, like your mobile or the front desk. Nothing was saved.",
   // a team member's details (sql/zella_team_save_rules.sql, D-308): the same rule for Create Business and the CRM
   STAFF_NAME_REQUIRED: "Enter the person's name. Nothing was saved.",
   STAFF_NAME_TOO_LONG: "Use a name of up to 120 characters. Nothing was saved.",

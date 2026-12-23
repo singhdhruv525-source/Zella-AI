@@ -20,6 +20,11 @@ insert into public.ai_agents (business_id, name, agent_type, status) values ('e8
 do $$ begin assert pg_temp.rung() = 'integrations_verified', 'a paused receptionist is not ready'; end $$;
 update public.ai_agents set status = 'active' where business_id = 'e8000000-0000-0000-0000-0000000000a1';
 do $$ begin assert pg_temp.rung() = 'ready', 'ready'; end $$;
+-- going live needs a fallback number (D-131): the receptionist is the default one, with a made-up number
+update public.ai_agents set is_default = true where business_id = 'e8000000-0000-0000-0000-0000000000a1';
+insert into public.ai_agent_configs (agent_id, escalation_rules)   -- business_id, where the column exists, is filled by its trigger
+  select id, '{"fallback_number": "+15125550190"}' from public.ai_agents where business_id = 'e8000000-0000-0000-0000-0000000000a1'
+  on conflict (agent_id) do update set escalation_rules = excluded.escalation_rules;
 update public.businesses set onboarding_status = 'active', is_active = true where id = 'e8000000-0000-0000-0000-0000000000a1';
 do $$ begin assert pg_temp.rung() = 'live', 'live'; end $$;
 -- a lower rung breaking drops the state, whatever the status says
