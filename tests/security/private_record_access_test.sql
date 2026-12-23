@@ -69,6 +69,11 @@ grant execute on function pg_temp.refused(text, text, text) to authenticated, se
 create function pg_temp.as_user(p uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated', 'aal', 'aal1')::text, true) $$;
 grant execute on function pg_temp.as_user(uuid) to authenticated, service_role;
+-- the refusal for changing the assignee of a record that is another person's: since sql/zella_staff_own_work.sql (D-231) staff can't
+-- change such a record at all, so it is said first; before that file, that staff can't assign. Exactly one of them in each state
+create function pg_temp.theirs() returns text language sql stable as $$
+  select case when to_regprocedure('public.zella_staff_may_work(uuid,uuid,boolean)') is null then 'ASSIGN_NOT_ALLOWED' else 'NOT_YOURS' end $$;
+grant execute on function pg_temp.theirs() to authenticated, service_role;
 set local role authenticated;
 
 -- the manager sets things up: a property with a gate code, a property with no code yet, tech1's job today, tech2's job
@@ -109,7 +114,7 @@ begin
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Unassigned', null, null, %L, null, %L)$q$, b, o, me, jsonb_build_object('property', p)),
     'take the unassigned job at the property', 'ASSIGN_NOT_ALLOWED');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Leak', null, null, %L, %L, %L)$q$, b, j, me,
-      (select due_at from public.crm_records where id = j), jsonb_build_object('property', p)), 'take tech1''s job', 'ASSIGN_NOT_ALLOWED');
+      (select due_at from public.crm_records where id = j), jsonb_build_object('property', p)), 'take tech1''s job', pg_temp.theirs());
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Service', null, null, %L, null, %L)$q$, b, f, me, jsonb_build_object('property', p)),
     'make their own job in ten days undated (always open)');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'jobs', %L, 'Service', null, null, %L, %L, %L)$q$, b, f, me, now(), jsonb_build_object('property', p)),
@@ -153,9 +158,9 @@ begin
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'units', %L, 'Spare boiler', null, null, %L, null, '{}')$q$, b,
     'c7a00000-0000-0000-0000-0000000000e2', me), 'claim a unit with nothing private', 'ASSIGN_NOT_ALLOWED');
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'tasks', %L, 'Sweep the van', null, null, %L, null, '{}')$q$, b, t1, me),
-    'take tech1''s ordinary task', 'ASSIGN_NOT_ALLOWED');
+    'take tech1''s ordinary task', pg_temp.theirs());
   perform pg_temp.refused(format($q$select public.zella_save_record(%L, 'tasks', %L, 'Sweep the van', null, null, null, null, '{}')$q$, b, t1),
-    'take tech1 off their ordinary task', 'ASSIGN_NOT_ALLOWED');
+    'take tech1 off their ordinary task', pg_temp.theirs());
   assert (select assigned_to from public.crm_records where id = t) is null and (select assigned_to from public.crm_records where id = t1) = tech1,
     'no ordinary record was assigned or unassigned by staff';
 end $$;

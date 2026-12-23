@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# sql/zella_fk_indexes_2.sql (DB-15) and sql/zella_review_brand_name.sql (NN-12) on isolated copies of production now
-# (tests/lib/build_live.sh), never production. Test data only; nothing is sent.
-#   tests/db_index_brand_fixes/run.sh              production now
-#   PENDING=1 tests/db_index_brand_fixes/run.sh    also with every other pending file of this tree (docs/admin/deploy-order.d), these two
-#                                                  applied last and then first
+# sql/zella_fk_indexes_2.sql (DB-15) and sql/zella_review_brand_name.sql (NN-12) on isolated copies of production
+# (tests/lib/build_live.sh), never production. Test data only; nothing is sent. Two parts (tests/lib/own_state.sh): production just before
+# the two files, then production now, where every check of what they leave runs with nothing applied.
+#   tests/db_index_brand_fixes/run.sh              both parts
+#   PENDING=1 tests/db_index_brand_fixes/run.sh    the first part also with every file applied after them and every pending file of this
+#                                                  tree (docs/admin/deploy-order.d), these two applied last and then first
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_COLLATION=${ZPG_COLLATION:-icu:und}
-DB=${DB:-zdbix_$$}; DB2=${DB}_p; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdbix_live_tpl}
-. "$REPO/tests/lib/isolated_guard.sh"; for d in "$DB" "$DB2"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done
+. "$REPO/tests/lib/own_state.sh" zella_fk_indexes_2 zella_review_brand_name
+DB=${DB:-zdbix_$$}; DB2=${DB}_p; DB0=${DB}_s; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdbix_live_tpl}
+. "$REPO/tests/lib/isolated_guard.sh"; for d in "$DB" "$DB2" "$DB0"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done
 A=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-trap '"${A[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" -c "drop database if exists \"$DB2\" with (force)" > /dev/null 2>&1' EXIT
+trap '"${A[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" -c "drop database if exists \"$DB2\" with (force)" -c "drop database if exists \"$DB0\" with (force)" > /dev/null 2>&1' EXIT
 fails=0; n=0; ok() { echo "PASS $*"; n=$((n + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 t() { [ "$2" = "$3" ] && ok "$1" || bad "$1: got '$2', expected '$3'"; }
 q() { "${A[@]}" -d "${2:-$DB}" -c "$1" 2>&1; }
@@ -52,19 +54,19 @@ PLANS="create or replace function pg_temp.scans() returns setof text language pl
     end loop;
   end \$f\$; select coalesce(string_agg(s, ', ' order by s), 'none') from pg_temp.scans() s"
 
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(fp); bare=$(bare_keys)
-applied() { grep -qxF "$1" "$REPO/sql/MANIFEST"; }
-if applied zella_fk_indexes_2 || applied zella_review_brand_name; then
-  echo "FAIL one of the files is applied (sql/MANIFEST): this suite tests them before that"; exit 1; fi
 
 # before
-t "before: 21 foreign keys have no index that serves them" "$(grep -c . <<< "$bare")" 21
+if ! zown_now; then
+t "before: 21 foreign keys have no index that serves them" "$(grep -vc '_fkey_same_biz$' <<< "$bare")" 21
+t "before: nor have 9 links on the business and the id together (sql/zella_tenant_server_links.sql, applied the same day just before)" "$(grep -c '_fkey_same_biz$' <<< "$bare")" 9
 t "before: the 3 keys served by a partial index on their own column aren't among them" \
-  "$(grep -cE 'restore_plan_id_fkey|support_chats_application_id_fkey|support_chats_business_id_fkey' <<< "$bare")" 0
+  "$(grep -cE '(restore_plan_id_fkey|support_chats_application_id_fkey|support_chats_business_id_fkey)$' <<< "$bare")" 0
 o=$(q "$PLANS"); grep -q "help_articles.help_articles_updated_by_fkey" <<< "$o" && ! grep -qE "restore_plan_id_fkey|support_chats_(application|business)_id_fkey" <<< "$o" \
   && ok "before: a lookup by such a key reads the whole table, and by the 3 others searches their index" || bad "plans before: $o"
 t "before: two functions say \"Zella\" alone" "$(q "$BRAND")" "zella_review_ingest,zella_review_post_result"
+fi
 
 # the rule itself: only "this column is not null" counts, never another condition
 q "create table public.zz_p (id uuid primary key); create table public.zz_c (a uuid constraint zz_c_a_fkey references public.zz_p, s text)" > /dev/null
@@ -79,6 +81,7 @@ q "drop table public.zz_c, public.zz_p" > /dev/null
 t "the check left nothing behind" "$(fp)" "$before"
 
 # guards
+if ! zown_now; then
 g=$( { echo 'begin isolation level repeatable read;'; sed 's/^begin;$//' "$REPO/$IX"; } | "${A[@]}" -d "$DB" 2>&1); grep -q ISOLATION_REQUIRED <<< "$g" && ok "the indexes file refuses another isolation level" || bad "isolation: $g"
 q "create index help_articles_updated_by_fkx on public.help_articles (topic)" > /dev/null; o=$(run $IX)
 grep -q "VERSION_MISMATCH: help_articles_updated_by_fkx" <<< "$o" && [ "$(q "$MARKED")" = 0 ] && ok "its name on another index stops it, nothing made" || bad "name guard: $o"
@@ -101,12 +104,13 @@ GRANTS="select md5(string_agg(oid::regprocedure::text || coalesce(proacl::text, 
 OTHER="select md5(string_agg(md5(pg_get_functiondef(oid)), ',' order by oid)) from pg_proc where pronamespace = 'public'::regnamespace and prokind in ('f', 'p') and proname not in ('zella_review_ingest', 'zella_review_post_result')"
 g0=$(q "$GRANTS"); o0=$(q "$OTHER")
 o=$(run $IX && run $IX && run $BR && run $BR) && ok "both files apply twice" || bad "apply: $o"
+fi
 t "23 indexes made" "$(q "$MARKED")" 23
 t "every foreign key has an index that serves it" "$(bare_keys)" ""
 t "none repeats another index" "$(q "$TWICE")" ""
 t "Postgres searches an index for every key's lookup, the partial ones included" "$(q "$PLANS")" none
 t "no function says \"Zella\" alone" "$(q "$BRAND")" ""
-t "every other function and every grant is unchanged" "$(q "$OTHER") $(q "$GRANTS")" "$o0 $g0"
+zown_now || t "every other function and every grant is unchanged" "$(q "$OTHER") $(q "$GRANTS")" "$o0 $g0"
 
 # what an owner reads
 B=b1290000-0000-4000-8000-000000000001; U=b1290000-0000-4000-8000-000000000002
@@ -121,6 +125,7 @@ words=$(q "begin;
 t "the two notices as an owner reads them" "$words" "reviews_disconnected: Zella Voice could not read your Google reviews 5 times in a row. Check that Zella Voice is still a manager of your Google Business Profile.
 review_reply_failed: Zella Voice tried 5 times to post your approved reply on Google. Open Reviews to try again or post it yourself."
 
+if zown_now; then echo; echo "$n passed, $fails failed"; [ $fails = 0 ]; exit; fi
 # rollback
 after=$(fp)
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_review_post_result(uuid,integer)'::regprocedure), 'tried 5 times', 'tried five times'); end \$\$" > /dev/null
@@ -139,11 +144,15 @@ t "an index someone else already made is kept, and not made again" "$(q "$MARKED
 back zella_fk_indexes_2 > /dev/null; t "and the rollback leaves it" "$(q "select count(*) from pg_indexes where indexname = 'zz_mine'")" 1
 
 if [ "${PENDING:-0}" = 1 ]; then
+  # production was built just before these two: the files applied after them, in their order, then the pending ones
+  since=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$' | sed "1,/^$zown_until\$/d")
   order=$(cd "$REPO" && node scripts/deploy_order.mjs) || { echo "FAIL deploy order"; exit 1; }
-  others=$(grep -v ' skip:' <<< "$order" | awk '{print $1}' | grep -vxE 'zella_fk_indexes_2|zella_review_brand_name')
+  others=$({ echo "$since"; grep -v ' skip:' <<< "$order" | awk '{print $1}'; } | grep -vxE 'zella_fk_indexes_2|zella_review_brand_name')
   apply_others() { local f o; for f in $others; do o=$(run "sql/$f.sql" "$DB2") || { bad "$f: $(grep -m1 ERROR <<< "$o")"; return 1; }; done; }
+  # built once and copied, so both orders start from the same rows (a build archives an index with a value of its own)
+  "$REPO/tests/lib/build_live.sh" "$DB0" --until "$zown_until" > /dev/null || bad "build"
   for way in last first; do
-    "$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null || { bad "build"; break; }
+    "${A[@]}" -d postgres -c "create database \"$DB2\" template \"$DB0\"" > /dev/null || { bad "build"; break; }
     [ $way = last ] && { apply_others || break; mid=$(fp "$DB2"); }
     o=$(run $IX "$DB2" && run $BR "$DB2") && ok "with $(wc -w <<< "$others") other pending files, these two $way: they apply" || bad "$way: $o"
     [ $way = first ] && { apply_others && ok "and every other file applies after them" || break; }

@@ -1,0 +1,6 @@
+# Last on purpose: it covers every link that exists when it runs, so links added by the files before it are covered too. A later file that adds
+# a second key gives it the first key's delete rule itself (TEN-5), or this file is run again.
+sql: sql/zella_fk_delete_order.sql
+after: zella_tenant_server_links
+after: zella_tenant_link_arrays
+after: zella_same_business_links
