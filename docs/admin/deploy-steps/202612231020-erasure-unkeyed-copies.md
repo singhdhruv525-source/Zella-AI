@@ -8,10 +8,13 @@ follow-up 2 (`zella_erase_customer_export_copies.sql`). Database only.
   Who did what and when stays.
 - Alerts and events not yet sent or processed are stopped, except a staff text the texting worker had already taken. A workflow run still
   going is ended, so its late finish writes nothing back.
+- The person's own name used as a JSON key goes too (first, last, company, Meta name; any case, accents or spacing). A name that is also a
+  word of our own table or column names (Price) goes unless the key starts with a small letter, as our own keys do.
 - Left, never guessed at: rows that carry only a number, an email or words (an event with only the caller's number), Meta lead events (no
   sender id), public reviews, and the platform's own alerts and emails.
-- Check: the md5 of `pg_get_functiondef` is `6d530a85b61c04c850f4d0ce534a69f6` for `zella_erase_customer_records` and
-  `9130de92c69a64e0c851e566f93c1162` for `zella_erase_redact_json(jsonb)`, and `ab9fa091c063309aad52690b02795caa` for
-  `zella_erase_redact_json(jsonb, boolean, boolean)`.
+- Check: the md5 of `pg_get_functiondef` is `9d639be02520aa544b2bcd27cdff4d2c` for `zella_erase_customer_records` and
+  `7a7e7efc28dda49c2f20de1bf10bbf70` for `zella_erase_redact_json(jsonb, text[], text[])`, `2d0876fe91b0ee190ee0c9529fa74105` for
+  `zella_erase_redact_json(jsonb, boolean, boolean, text[], text[])`, `c990eefc633d811fa435c2b36749bf33` for `zella_erase_name_words(text)` and
+  `0f8262f27cba5629a1f96d84f8cce922` for `zella_erase_key_is_name(text, text[], text[])`.
 
 Rollback: `sql/rollback/zella_erase_customer_unkeyed_copies_rollback.sql` (exact), before follow-up 2's.

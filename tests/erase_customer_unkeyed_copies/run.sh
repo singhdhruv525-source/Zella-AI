@@ -23,16 +23,16 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_redact_json') order by p.proname, p.pronargs" \
+snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json') order by p.proname, p.pronargs" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
-md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname, p.pronargs) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_redact_json')" \
+md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname, p.pronargs) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json')" \
   || zclaim_fail "the functions' md5s could not be read"; }
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||a278daabcdd89449c3eacaff4f68accf 6d530a85b61c04c850f4d0ce534a69f6 9130de92c69a64e0c851e566f93c1162 ab9fa091c063309aad52690b02795caa"
-  "after #728|tests/erase_customer_call_metadata/after_728.sql|e41f3d8ba1385e7e376ba2392f088f36 6d530a85b61c04c850f4d0ce534a69f6 9130de92c69a64e0c851e566f93c1162 ab9fa091c063309aad52690b02795caa"
-  "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|a278daabcdd89449c3eacaff4f68accf 6d530a85b61c04c850f4d0ce534a69f6 9130de92c69a64e0c851e566f93c1162 ab9fa091c063309aad52690b02795caa"
+  "production||a278daabcdd89449c3eacaff4f68accf 9d639be02520aa544b2bcd27cdff4d2c 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105"
+  "after #728|tests/erase_customer_call_metadata/after_728.sql|e41f3d8ba1385e7e376ba2392f088f36 9d639be02520aa544b2bcd27cdff4d2c 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105"
+  "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|a278daabcdd89449c3eacaff4f68accf 9d639be02520aa544b2bcd27cdff4d2c 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -41,16 +41,22 @@ for c in "${cases[@]}"; do
   before=$(snapshot)
   out=$(q -f "$FLOW" 2>&1)
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the flow fails" || bad "$label: flow before the file: $out"
+  for t in names unlinked_copies; do
+    out=$(q -f "$REPO/tests/erase_customer_unkeyed_copies/$t.sql" 2>&1)
+    [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file $t.sql fails" || bad "$label: $t before the file: $out"
+  done
   q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "$label: applies, and again" || bad "$label: apply"
   [ "$(md5s)" = "$want" ] && ok "$label: new versions $want" || bad "$label: md5 $(md5s)"
   # the uuid columns are compared as uuids, so their indexes can be used (staff_notifications and audit_logs entity_id)
   [ "$(q -c "select pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure) ~ 'entity_id::text'")" = f ] \
     && ok "$label: entity_id is compared as a uuid, never cast to text" || bad "$label: an entity_id is cast to text"
-  [ "$(q -c "select bool_or(has_function_privilege(r, p.oid, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'zella_erase_redact_json'")" = f ] && ok "$label: nobody but its owner can call zella_erase_redact_json" || bad "$label: redact grants"
+  [ "$(q -c "select bool_or(has_function_privilege(r, p.oid, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json')")" = f ] && ok "$label: nobody but its owner can call zella_erase_redact_json" || bad "$label: redact grants"
   out=$(q -f "$FLOW" 2>&1) && ok "$label: rows carrying the customer's ids are redacted (alerts, notifications, events, workflow runs, Meta events, usage problems, audit values); pending ones stopped; untied rows, other customer and business untouched; staff refused" || bad "$label: flow: $out"
+  out=$(q -f "$REPO/tests/erase_customer_unkeyed_copies/names.sql" 2>&1) && ok "$label: the person's own name as a JSON key goes (any case, accents, spacing, inside a longer key); ordinary words and our own keys stay" || bad "$label: names: $out"
+  out=$(q -f "$REPO/tests/erase_customer_unkeyed_copies/unlinked_copies.sql" 2>&1) && ok "$label: the copies made from a call not linked to anyone yet go too" || bad "$label: unlinked copies: $out"
   out=$(q -f "$EVERYTHING" 2>&1) && ok "$label: #686's erasure flow still passes" || bad "$label: #686 flow: $out"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
-  [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definitions, owner and grants exactly and drops zella_erase_redact_json" || bad "$label: rollback drift"
+  [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definitions, owner and grants exactly and drops the new functions" || bad "$label: rollback drift"
   q -f "$MIG" > /dev/null && [ "$(md5s)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"
 done
 
