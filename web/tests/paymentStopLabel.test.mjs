@@ -48,7 +48,7 @@ test("the follow-up and callback screens use it", () => {
 test("the phone callback queue shows the same label as the desktop table", () => {
   // CodeAnt #682: the phone rows were drawn without the pause label (UX-1, UX-14: status always has a word)
   const callbacks = readFileSync(new URL("../src/BusinessCallbacks.jsx", import.meta.url), "utf8");
-  const phone = callbacks.slice(callbacks.indexOf('<ul className="pn-list pn-swipes">'), callbacks.indexOf('<section className="ba-panel">'));
+  const phone = callbacks.slice(callbacks.indexOf('<ul className="pn-list pn-swipes">'), callbacks.indexOf('<TableHeader>'));
   assert.ok(phone.length > 0, "the phone branch is there");
   // the same words as the desktop pill, from paymentStopStatus: "Paused: plan payment needed", or "Not sent" when the
   // state couldn't be read (CodeAnt nitpick on #682, BusinessCallbacks.jsx:283)

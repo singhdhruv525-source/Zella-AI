@@ -17,6 +17,7 @@ import { formatPhone } from "./lib/format";
 import { loadPaymentStop } from "./paymentStop";
 import { callbackAt, callbackLine, followAt, followLabel, followStatus } from "./followUps";
 import { escalationWords } from "./callCard.js";
+import { waitsForPerson } from "./calls/callWords";
 
 // How someone was added, read as the end of "Guest added yesterday ...": " by phone", " from the website".
 const ADDED_VIA = { manual: " by the team", phone: " by phone", call: " by phone", walk_in: " as a walk in", website: " from the website",
@@ -27,7 +28,7 @@ const addedVia = (s) => ADDED_VIA[s] ?? (s ? ` from ${sourceLabel(s)}` : "");
 // full transcript, appointments and conversations in one timeline, and any
 // hand-off to a human. Opened by clicking a name anywhere in the app.
 
-export const isOpenEscalation = (call) => Boolean(call?.needs_human) && !call?.escalation_resolved_at;
+export const isOpenEscalation = waitsForPerson;
 
 // Why a call was handed to a person, in words (UX-10, BRD-4: callCard.js holds the one label map). An emergency says so
 // first, in the danger tone, with what to do next. `children` adds actions (the profile's Call now).
@@ -41,7 +42,7 @@ export function HandOver({ reason, extra, children }) {
   );
 }
 
-const ESCALATION_REASONS = [
+export const ESCALATION_REASONS = [
   "Caller asked for a person",
   "Medical or urgent question",
   "Complaint or upset caller",

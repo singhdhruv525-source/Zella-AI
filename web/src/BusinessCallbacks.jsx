@@ -2,12 +2,20 @@ import { useMemo, useState } from "react";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
 import { timeAgo, todayInput, zonedDateTime } from "./businessTime";
-import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad } from "./BusinessShared";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Notice as KitNotice } from "@/components/zv/Notice.jsx";
+import { StateView } from "@/components/zv/StateView.jsx";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { PAGE_SIZE, explain, loadPeople, orThrow, useLoad } from "./BusinessShared";
+import { callerName, whenWords } from "./calls/callWords";
+import { Choices, PageRow, PersonAvatar } from "./calls/parts";
+import { allRows } from "./home/useCard";
 import { ATTEMPT_LABEL, CB_CLOSED, CB_REASON, CB_STATUS, NewCallbackModal, PRIORITY_TONE, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
 import { PAYMENT_STOP_READ_ONLY, loadPaymentStop, pausedForPayment, paymentStopStatus } from "./paymentStop";
-import { Skeleton, SwipeRow } from "./navigation/PhoneNav";
+import { SwipeRow } from "./navigation/PhoneNav";
 import { useStopped } from "./paymentStopContext";
 import { canAssignWork, mayWorkOn, notYoursWords } from "./crm/assignee";
 
@@ -206,42 +214,62 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
 
 const TABS = [["now", "Due now"], ["upcoming", "Upcoming"], ["overdue", "Overdue"], ["person", "Needs a person"], ["done", "Completed"]];
 
+// The Callbacks tab of Calls (calls/CallsHub.jsx has the title). Everyone still waiting for a call is read, so a queue is
+// never cut short; finished ones are read a page at a time, newest first. Lists show names, never numbers.
 export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, onChanged }) {
   const tz = workspace.timezone;
   const [tab, setTab] = useState(null);
+  const [page, setPage] = useState(0);
   const [open, setOpen] = useState(null); // { cb, finishing }
   const [adding, setAdding] = useState(false);
   const roster = useRoster(workspace);
   // the failed payment stop (R12e): nothing here can be added or changed (R12b); a phone call is still the person's own
   const stopped = useStopped();
-  const { data, error, loading, reload } = useLoad(async () => {
-    const rows = orThrow(await supabase.from("callbacks").select("*").eq("business_id", workspace.id).order("due_at", { ascending: true, nullsFirst: false }).limit(400));
-    const ids = rows.map((r) => r.customer_id).filter(Boolean);
-    const people = await loadPeople(ids);
-    // Opt-out flags and each callback's latest try.
-    const flags = ids.length ? await supabase.from("customers").select("id, do_not_contact, do_not_call").in("id", [...new Set(ids)]) : { data: [] };
-    (flags.data ?? []).forEach((f) => { if (people[f.id]) Object.assign(people[f.id], f); });
-    const tries = rows.length ? await supabase.from("callback_attempts").select("callback_id, outcome, attempted_at, attempt_no").in("callback_id", rows.map((r) => r.id)).order("attempted_at", { ascending: false }).limit(1000) : { data: [] };
-    const last = {};
-    (tries.data ?? []).forEach((a) => { if (!last[a.callback_id]) last[a.callback_id] = a; });
-    const stop = await loadPaymentStop(supabase, workspace.id);   // zella_payment_stop_state (R12d)
-    return { rows, people, last, stop };
+  const ui = usePhoneUi();
+  const closedList = `(${CB_CLOSED.join(",")})`;
+  const waiting = useLoad(async () => {
+    const rows = await allRows((from, to) => supabase.from("callbacks").select("*").eq("business_id", workspace.id).not("status", "in", closedList)
+      .order("due_at", { ascending: true, nullsFirst: false }).order("id").range(from, to));
+    return { rows, stop: await loadPaymentStop(supabase, workspace.id) };   // zella_payment_stop_state (R12d)
   }, [workspace.id, refreshKey]);
-
-  const rows = data?.rows ?? [];
   const now = Date.now();
   const groups = useMemo(() => {
     const g = { now: [], upcoming: [], overdue: [], person: [], done: [] };
-    rows.forEach((r) => g[queueOf(r)].push(r));
-    g.done.sort((a, b) => new Date(b.completed_at ?? b.updated_at) - new Date(a.completed_at ?? a.updated_at));
+    (waiting.data?.rows ?? []).forEach((r) => g[queueOf(r)].push(r));
     return g;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
+  }, [waiting.data]);
   const active = tab ?? (groups.person.length ? "person" : groups.overdue.length ? "overdue" : groups.now.length ? "now" : "upcoming");
-  const shown = groups[active];
+  const finished = useLoad(async () => {
+    if (active !== "done") return null;
+    const { data: rows, count, error } = await supabase.from("callbacks").select("*", { count: "exact" }).eq("business_id", workspace.id).in("status", CB_CLOSED)
+      .order("completed_at", { ascending: false, nullsFirst: false }).order("id").range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+    if (error) throw error;
+    return { page, rows, total: count ?? rows.length };
+  }, [workspace.id, refreshKey, active === "done", page]);
+
+  const source = active === "done" ? finished : waiting;
+  const lastPage = Math.max(0, Math.ceil(groups[active].length / PAGE_SIZE) - 1), at = active === "done" ? page : Math.min(page, lastPage);
+  const ready = active === "done" ? finished.data?.page === page : Boolean(waiting.data);
+  const shown = !ready ? [] : active === "done" ? finished.data.rows : groups[active].slice(at * PAGE_SIZE, (at + 1) * PAGE_SIZE);
+  const total = active === "done" ? finished.data?.total ?? 0 : groups[active].length;
+  // the names, wishes and latest try of the callbacks on this page
+  const ids = shown.map((r) => r.id).join(",");
+  const about = useLoad(async () => {
+    if (!shown.length) return { people: {}, last: {} };
+    const [people, tries] = await Promise.all([
+      loadPeople(shown.map((r) => r.customer_id)),
+      supabase.from("callback_attempts").select("callback_id, outcome, attempted_at, attempt_no").in("callback_id", shown.map((r) => r.id)).order("attempted_at", { ascending: false }).limit(1000),
+    ]);
+    const last = {};
+    (tries.data ?? []).forEach((a) => { if (!last[a.callback_id]) last[a.callback_id] = a; });
+    return { people, last };
+  }, [ids, source.data]);
+  const data = { people: about.data?.people ?? {}, last: about.data?.last ?? {}, stop: waiting.data?.stop };
+  const reload = () => { waiting.reload(); if (active === "done") finished.reload(); };
   const changed = () => { reload(); onChanged?.(); };
-  const needPerson = groups.person.length;
-  const ui = usePhoneUi();
+  const choose = (value) => { setTab(value); setPage(0); };
+  // no call is offered to someone who asked for none, or whose wishes couldn't be read
+  const callable = (c, person) => Boolean(c.contact_number) && !optedOut(person) && (!c.customer_id || Boolean(person));
 
   async function callNow(cb) {
     // Starting a call by hand marks it in progress so the try is counted once.
@@ -254,34 +282,34 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
 
   return (
     <>
-      <PageHead crumb="Calls / Callbacks" title="Callbacks"
-        sub={needPerson ? `${needPerson === 1 ? "1 callback needs" : `${needPerson} callbacks need`} a person. Zella Voice has stopped calling.` : "People waiting for a call back, and what happened on each try."}>
-        {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="add_call" size="sm" />Add callback</button>}
-      </PageHead>
-      <div className="ba-toolbar ba-lead-tools">
-        <Segment label="Callback queue" value={active} onChange={setTab}
-          options={TABS.map(([k, l]) => [k, groups[k].length && k !== "done" ? `${l} (${groups[k].length})` : l])} />
+      <div className="tw:flex tw:flex-col tw:gap-3 tw:px-4 tw:pb-4">
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
+          <Choices label="Callbacks to show" value={active} onChange={choose} options={TABS.map(([k, l]) => [k, l, k === "done" ? 0 : groups[k].length])} />
+          {!stopped && workspace.role !== "viewer" && <Button variant="outline" onClick={() => setAdding(true)}><Icon name="add_call" size="sm" />Add callback</Button>}
+        </div>
+        {groups.person.length > 0 && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{groups.person.length === 1 ? "1 callback needs" : `${groups.person.length} callbacks need`} a person. Zella Voice has stopped calling.</p>}
+        {source.error && ready && <KitNotice tone="warning" icon="history" role="alert" title="Showing the last list we loaded" action={<Button variant="outline" onClick={reload}>Try again</Button>}>{source.error}</KitNotice>}
+        {about.error && <KitNotice tone="warning" icon="person" role="alert" title="The callers' details didn't load" action={<Button variant="outline" onClick={about.reload}>Try again</Button>}>Calling from this list is off until we know who asked not to be called.</KitNotice>}
       </div>
-      <Notice error={error} onRetry={reload} />
-      {loading && !data ? (ui.phone ? <Skeleton label="Loading callbacks" /> : <p className="ba-muted">Loading…</p>)
-        // no successful read yet (the first one failed): only the error and its Try again above, never "Nothing here"
-        : !data ? null : !shown.length ? (
-        <Empty title={active === "done" ? "Nothing finished yet" : "Nothing here"}>
-          {active === "person" ? "When Zella Voice can't reach someone after its tries, or you escalate one, it shows up here."
+      <div className="tw:border-t tw:border-border" aria-busy={source.loading}>
+      {!ready && !source.error ? <div className="tw:px-4"><StateView state="loading" rows={4} /></div>
+        // no successful read yet (the first one failed): only the error and its Try again, never "Nothing here"
+        : !ready ? <StateView state="error" title="The callbacks didn't load" detail={source.error} onRetry={reload} /> : !shown.length ? (
+        <StateView state="empty" title={active === "done" ? "Nothing finished yet" : "Nothing here"}
+          detail={active === "person" ? "When Zella Voice can't reach someone after its tries, or you escalate one, it shows up here."
             : active === "done" ? "Finished callbacks are kept here, with what happened."
-            : "Missed calls, requests for a call back and failed transfers appear here with a time to call."}
-        </Empty>
+            : "Missed calls, requests for a call back and failed transfers appear here with a time to call."} />
       ) : ui.phone ? (
         // On a phone (approved 25 Nov 2026, P20): swipe a callback left to Call or mark it Called. Called opens the same
         // "how did it go" form as on a desktop (it needs an outcome, so it is never done blind); the round button and
         // the "more" button on every row do the same without swiping.
-        <>
+        <div className="tw:px-2 tw:py-4">
           {active !== "done" && (stopped ? <p className="pn-hint">{PAYMENT_STOP_READ_ONLY}</p>
             : <p className="pn-hint"><Icon name="swipe_left" />Swipe a callback left to call or mark it called</p>)}
           <ul className="pn-list pn-swipes">
             {shown.map((c) => {
               const person = data.people[c.customer_id];
-              const name = personName(person) ?? c.contact_number ?? "Unknown caller";
+              const name = callerName(personName(person));
               const closed = CB_CLOSED.includes(c.status);
               const writable = !closed && !stopped && mayWorkOn(workspace, c.assigned_to);
               const blocked = optedOut(person);
@@ -290,7 +318,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
               // it), so the words are never cut off on a 360 px screen; the time is in the callback's details.
               const stopWord = paymentStopStatus(c, data.stop)?.[0];   // paused for payment, or Not sent when unknown
               const actions = closed ? [] : [
-                c.contact_number && !blocked && { key: "call", label: "Call", icon: "call", tone: "call", href: `tel:${c.contact_number}`, onClick: () => callNow(c) },
+                callable(c, person) && { key: "call", label: "Call", icon: "call", tone: "call", href: `tel:${c.contact_number}`, onClick: () => callNow(c) },
                 writable && { key: "called", label: "Called", icon: "check", tone: "done", onClick: () => setOpen({ cb: c, finishing: true }) },
               ].filter(Boolean);
               return (
@@ -300,7 +328,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                     <button type="button" className="pn-item" aria-haspopup="dialog" onClick={() => setOpen({ cb: c })}>
                       {closed && <span className="pn-lead" aria-hidden="true">{initials(name)}</span>}
                       <span className="pn-main"><strong>{name}</strong>{stopWord && <small>{stopWord}</small>}<small>{[CB_REASON[c.reason] ?? "Call back", blocked ? "Do not contact" : "", c.summary].filter(Boolean).join(", ")}</small></span>
-                      {!stopWord && <span className={`pn-meta wide ${late ? "late" : ""}`}>{closed ? timeAgo(c.completed_at ?? c.updated_at) : late ? "Overdue" : when(c.due_at, tz)}</span>}
+                      {!stopWord && <span className={`pn-meta wide ${late ? "late" : ""}`}>{closed ? timeAgo(c.completed_at ?? c.updated_at) : late ? "Overdue" : whenWords(c.due_at, tz)}</span>}
                     </button>
                     <button type="button" className="pn-more" aria-label={`More for ${name}`} aria-haspopup="dialog" onClick={() => setOpen({ cb: c })}><Icon name="more_horiz" /></button>
                   </div>
@@ -308,67 +336,55 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
               );
             })}
           </ul>
-        </>
+        </div>
       ) : (
-        <section className="ba-panel">
-          <div className="ba-table-wrap" tabIndex={0}>
-            <table className="ba-table ba-queue">
-              <thead><tr><th>Who</th><th>Reason</th><th>{active === "done" ? "Closed" : "Call at"}</th><th>Tries</th><th>Assigned to</th><th /></tr></thead>
-              <tbody>
-                {shown.map((c) => {
-                  const person = data.people[c.customer_id];
-                  const name = personName(person) ?? c.contact_number ?? "Unknown caller";
-                  const last = data.last[c.id];
-                  const [label, tone] = paymentStopStatus(c, data.stop) ?? CB_STATUS[c.status] ?? [c.status, ""];
-                  const closed = CB_CLOSED.includes(c.status);
-                  const blocked = optedOut(person);
-                  const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
-                  return (
-                    <tr key={c.id} tabIndex={0} onClick={() => setOpen({ cb: c })} onKeyDown={(e) => e.key === "Enter" && setOpen({ cb: c })}>
-                      <td>
-                        <div className="ba-person">
-                          <div className="ba-avatar sm">{initials(name)}</div>
-                          <div><strong>{name}</strong><small>{c.contact_number ?? ""}</small></div>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="ba-queue-reason">
-                          <span>{CB_REASON[c.reason] ?? "Call back"}</span>
-                          {c.priority !== "normal" && <Pill tone={PRIORITY_TONE[c.priority]}>{c.priority === "urgent" ? "Urgent" : "High"}</Pill>}
-                          {!["new", "scheduled", "due"].includes(c.status) && <Pill tone={tone}>{label}</Pill>}
-                          {blocked && <Pill tone="danger">Do not contact</Pill>}
-                        </div>
-                        {c.summary && <small className="ba-clip">{c.summary}</small>}
-                      </td>
-                      <td>{closed ? timeAgo(c.completed_at ?? c.updated_at) : <span className={late ? "ba-flag" : ""}>{when(c.due_at, tz)}</span>}</td>
-                      <td>
-                        {c.attempts} of {c.max_attempts}
-                        {last && <small className="ba-clip">{ATTEMPT_LABEL[last.outcome] ?? last.outcome}</small>}
-                      </td>
-                      <td><Assignee id={c.assigned_to} nameOf={roster.nameOf} /></td>
-                      <td className="ba-actions" onClick={(e) => e.stopPropagation()}>
-                        {!closed && (
-                          <div className="ba-queue-actions">
-                            {c.contact_number && !blocked
-                              ? <a className="ba-btn sm primary" href={`tel:${c.contact_number}`} onClick={() => callNow(c)}><Icon name="call" size="sm" />Call now</a>
-                              : null}
-                            {!stopped && mayWorkOn(workspace, c.assigned_to) && <button type="button" className="ba-btn sm" onClick={() => setOpen({ cb: c, finishing: true })}>Mark contacted</button>}
-                            <button type="button" className="ba-btn sm" onClick={() => setOpen({ cb: c })}>More</button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <Table>
+          <TableHeader><TableRow>
+            <TableHead className="tw:ps-4">Who</TableHead><TableHead>Reason</TableHead><TableHead>{active === "done" ? "Closed" : "Call at"}</TableHead>
+            <TableHead className="tw:hidden tw:lg:table-cell">Tries</TableHead><TableHead className="tw:hidden tw:xl:table-cell">Assigned to</TableHead><TableHead className="tw:pe-4"><span className="tw:sr-only">Actions</span></TableHead>
+          </TableRow></TableHeader>
+          <TableBody>
+            {shown.map((c) => {
+              const person = data.people[c.customer_id];
+              const name = callerName(personName(person));
+              const last = data.last[c.id];
+              const [label, tone] = paymentStopStatus(c, data.stop) ?? CB_STATUS[c.status] ?? [c.status, ""];
+              const closed = CB_CLOSED.includes(c.status);
+              const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
+              return (
+                <TableRow key={c.id} className="tw:[&>td]:py-2 tw:[&>td]:whitespace-normal">
+                  <TableCell className="tw:ps-4"><div className="tw:flex tw:items-center tw:gap-3"><PersonAvatar name={name} /><span className="tw:font-medium">{name}</span></div></TableCell>
+                  <TableCell className="tw:max-w-sm">
+                    <span className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+                      {CB_REASON[c.reason] ?? "Call back"}
+                      {c.priority !== "normal" && <StatusBadge tone={PRIORITY_TONE[c.priority]}>{c.priority === "urgent" ? "Urgent" : "High priority"}</StatusBadge>}
+                      {!["new", "scheduled", "due"].includes(c.status) && <StatusBadge tone={tone || "neutral"}>{label}</StatusBadge>}
+                      {optedOut(person) && <StatusBadge tone="danger">Do not contact</StatusBadge>}
+                    </span>
+                    {c.summary && <span className="tw:line-clamp-2 tw:text-muted-foreground">{c.summary}</span>}
+                  </TableCell>
+                  <TableCell className={late ? "tw:font-medium tw:text-destructive" : "tw:text-muted-foreground"}>{closed ? timeAgo(c.completed_at ?? c.updated_at) : whenWords(c.due_at, tz)}</TableCell>
+                  <TableCell className="tw:hidden tw:text-muted-foreground tw:lg:table-cell">{c.attempts} of {c.max_attempts}{last && <span className="tw:block tw:text-xs">{ATTEMPT_LABEL[last.outcome] ?? last.outcome}</span>}</TableCell>
+                  <TableCell className="tw:hidden tw:text-muted-foreground tw:xl:table-cell">{c.assigned_to ? roster.nameOf[c.assigned_to] ?? "Team member" : "Unassigned"}</TableCell>
+                  <TableCell className="tw:pe-4">
+                    <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
+                      {!closed && callable(c, person) && <Button asChild><a href={`tel:${c.contact_number}`} aria-label={`Call ${name} now`} onClick={() => callNow(c)}><Icon name="call" size="sm" />Call now</a></Button>}
+                      {!closed && !stopped && mayWorkOn(workspace, c.assigned_to) && <Button variant="outline" aria-label={`Mark ${name} contacted`} onClick={() => setOpen({ cb: c, finishing: true })}>Mark contacted</Button>}
+                      <Button variant="outline" aria-label={`Details of the callback for ${name}`} onClick={() => setOpen({ cb: c })}>Details</Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
       )}
+      {ready && shown.length > 0 && <PageRow page={at} total={total} shown={shown.length} size={PAGE_SIZE} hasNext={(at + 1) * PAGE_SIZE < total} busy={source.loading} onPrev={() => setPage(at - 1)} onNext={() => setPage(at + 1)} noun="callback" />}
+      </div>
       {open && (
         <CallbackDetail
           key={open.cb.id + (open.finishing ? "f" : "")}
-          cb={open.cb} person={data?.people[open.cb.customer_id]} last={data?.last[open.cb.id]} stop={data?.stop} roster={roster}
+          cb={open.cb} person={data.people[open.cb.customer_id]} last={data.last[open.cb.id]} stop={data.stop} roster={roster}
           startFinishing={open.finishing} workspace={workspace}
           onClose={() => setOpen(null)} onChanged={changed} onNotice={onNotice} onOpenPerson={onOpenPerson}
         />

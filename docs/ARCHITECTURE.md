@@ -5350,7 +5350,7 @@ The frame every industry shares, and Home. The other pages keep their older look
 **Menu (REQ-CRM-IND-01, REQ-CRM-IND-02).** `buildNavigation` (`navigation/navConfig.js`) returns the six groups. Each item
 lists its pages; each page keeps the gate it had (module, capability, role), proved for every role, plan and kind of work
 by `web/tests/crmNav.test.mjs`. An item opens the first of its pages the person has; if that isn't its own page it takes
-that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`). Addresses
+that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`); Calls has its tabs (below). Addresses
 are unchanged (`/app` is Home). Tables and Dispatch sit with the industry's own work. Hiding is presentation only; the
 database decides (`NN-6`).
 
@@ -5392,6 +5392,22 @@ on its own (`home/useCard.js`), and days are the business's own (`home/homeReads
 **Comparisons are like for like** (`comparison` in `home/homeReads.js`): while today isn't over, calls, new leads and spam are
 compared with last week up to the same time of day ("vs this time last week"); bookings, which are known ahead, with the
 whole day; several days with the same number of days before. Nothing to compare with says so ("None last week").
+
+**Calls (REQ-CRM-02, REQ-CRM-04; built 23 Dec 2026, `web/src/calls/`).** One page with one title; All, Missed, Needs attention,
+Callbacks and Transcripts are its tabs. Each tab keeps its page's gate and address (`/app/calls`, `/app/attention`,
+`/app/callbacks`, `/app/transcripts`; Missed is `/app/calls?show=missed`), and an open call is `?call=<id>` on the tab it was
+opened from, so Back returns to the list as it was left. Lists never show a phone number; a call is offered only once the
+person's own wishes (do not call, do not contact) are known.
+
+| Shown | From |
+|---|---|
+| All, Missed, Transcripts | `zella_calls_search_page` (pending; security invoker over `calls_view`), 25 at a time by cursor; `zella_calls_page`, without search and days, until it is applied |
+| Missed count | `missed_open` of `zella_calls_page`: no follow up, callback or note that it was followed up |
+| Needs attention | `calls_view` `needs_human`, waiting or handled, 25 at a time, without transcripts |
+| Callbacks | `callbacks`: every open one, finished ones 25 at a time; its count is the late ones, as on Home |
+| One call | `calls_view` by id (transcripts and recordings hidden there by role), `customers`, completed `appointments`, `callbacks` and `followup_tasks` by `call_id`; changes only through the `zella_call_*` functions |
+
+Voicemail has no tab: nothing records one yet (REQ-VOX-11).
 
 Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.

@@ -18,13 +18,13 @@ test("Callbacks: no Add callback, no Called or round check, no change in the det
   const f = src("BusinessCallbacks.jsx");
   const page = between(f, "export function CallbacksPage");
   assert.match(page, /const stopped = useStopped\(\);/);
-  assert.match(page, /\{!stopped && <button[^\n]*Add callback/);
+  assert.match(page, /\{!stopped && workspace\.role !== "viewer" && <Button[^\n]*Add callback/);
   assert.match(page, /stopped \? <p className="pn-hint">\{PAYMENT_STOP_READ_ONLY\}<\/p>/);
   assert.match(page, /const writable = !closed && !stopped && mayWorkOn\(workspace, c\.assigned_to\);/);
   assert.match(page, /\{writable && <button type="button" className="pn-check"/);
   assert.match(page, /writable && \{ key: "called"/);
   assert.match(page, /if \(stopped \|\| !mayWorkOn\([^\n]*\) return;/, "Call doesn't try to record a try the database refuses");
-  assert.match(page, /\{!stopped && mayWorkOn\(workspace, c\.assigned_to\) && <button type="button" className="ba-btn sm" onClick=\{\(\) => setOpen\(\{ cb: c, finishing: true \}\)\}>Mark contacted/);
+  assert.match(page, /\{!closed && !stopped && mayWorkOn\(workspace, c\.assigned_to\) && <Button [^\n]*onClick=\{\(\) => setOpen\(\{ cb: c, finishing: true \}\)\}>Mark contacted/);
   const detail = between(f, "function CallbackDetail", "const TABS");
   assert.match(detail, /const stopped = useStopped\(\);/);
   assert.match(detail, /\{!closed && stopped && <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
