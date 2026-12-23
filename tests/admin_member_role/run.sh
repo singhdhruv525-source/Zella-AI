@@ -8,9 +8,10 @@
 # the change and its audit row in one transaction, with the role before and the reason; a suspended member keeps their
 # status; rollback exact and twice, keeping every row; drift refused.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only (SEC-4).
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr7_memberrole}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr7_memberrole_$$}
+. "$REPO/tests/lib/own_state.sh" zella_admin_member_role   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
 # the file is applied on production (8 Dec 2026, sql/MANIFEST): the base is production just before it
-AIPHONE_UNTIL=zella_admin_member_role
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_admin_member_role.sql"; RB="$REPO/sql/rollback/zella_admin_member_role_rollback.sql"
 SIG='zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'
@@ -24,13 +25,14 @@ role() { q "select role || '/' || status from public.business_members where busi
 set_role() { # actor business user role expected [reason]
   srv "select public.zella_admin_member_set_role('$1', '$2', '$3', '$4', '$5', '${6:-The owner asked us on the phone}') ->> 'role'"; }
 
+if ! zown_now; then
 [ "$(fns)" = 0 ] && ok "before: an admin can't change a member's role" || bad "before"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 1 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(q "select md5(pg_get_functiondef('public.$SIG'::regprocedure))")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select md5(pg_get_functiondef('public.$SIG'::regprocedure))")" = "$M1" ] && ok "applies again with no change" || bad "second apply"
-
+fi
 # who may
 [ "$(set_role "${U}4" "$A" "$ST" manager staff)" = NOT_ALLOWED ] && ok "support (no businesses.manage) can't" || bad "support"
 [ "$(set_role "${U}5" "$A" "$ST" manager staff)" = NOT_ALLOWED ] && ok "a read only admin can't" || bad "read only"
@@ -110,6 +112,7 @@ q "update public.business_invitations set status = 'sent' where auth_user_id = '
 [ "$(srv "select public.zella_admin_member_set_role('${U}1', '$A', '$ST', 'viewer', 'manager', 'The owner asked us by email') ->> 'before'")" = manager ] && ok "a Zella Voice owner can too; the answer names the role before" || bad "owner admin"
 
 ROWS=$(q "select count(*) from public.business_members"); AUD=$(q "select count(*) from public.audit_logs where action = 'member.role_changed'")
+if ! zown_now; then
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback removes the function" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.business_members")" = "$ROWS" ] && [ "$(q "select count(*) from public.audit_logs where action = 'member.role_changed'")" = "$AUD" ] && [ "$(role "$ST")" = viewer/active ] \
@@ -118,4 +121,5 @@ ROWS=$(q "select count(*) from public.business_members"); AUD=$(q "select count(
 q "do \$\$ begin execute replace(pg_get_functiondef('public.$SIG'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "a changed function stops the migration" || bad "migration drift"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 1 ] && ok "a changed function stops the rollback, changing nothing" || bad "rollback drift"
+fi
 finish

@@ -3,10 +3,13 @@
 # the template, then the writing cleanup and the merged migrations not applied yet, then the files a test names.
 #   zf_build <db> <file>...          build from $TEMPLATE (default zstripe_base: production's state just before
 #                                    sql/zella_writing_cleanup.sql, built with tests/lib/build_live.sh from sql/MANIFEST
-#                                    and rebuilt whenever an input changes)
+#                                    and rebuilt whenever an input changes). A suite that sourced tests/lib/own_state.sh
+#                                    first gets production now in its second part, and nothing is applied. The database
+#                                    is this run's own (<db>_<process id>) and dropped when the suite ends
 #   zf_cycle <migration> <rollback> <some owned function signature>
 #                                    apply, apply again, rollback twice, apply again; on a throwaway copy, a changed
-#                                    function makes both the rollback (ROLLBACK_DRIFT) and the file (VERSION_MISMATCH) refuse
+#                                    function makes both the rollback (ROLLBACK_DRIFT) and the file (VERSION_MISMATCH) refuse.
+#                                    On production now it does nothing: the file is there and is never applied again
 set -uo pipefail
 ZF_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; TEMPLATE=${TEMPLATE:-zstripe_base}
@@ -29,9 +32,19 @@ zf_template() {
   "$ZF_REPO/tests/lib/build_live.sh" "$TEMPLATE" --until zella_writing_cleanup || { echo "FAIL building template $TEMPLATE"; exit 1; }
   "${P[@]}" -d postgres -c "comment on database $TEMPLATE is '$want'" > /dev/null
 }
+type zown_now > /dev/null 2>&1 || zown_now() { false; }
+zf_drop() { local d; for d in ${ZF_MADE:-}; do "${P[@]}" -d postgres -c "drop database if exists $d with (force)" > /dev/null 2>&1; done; }
 zf_build() {
   local db=$1; shift
+  if [ -n "${ZF_OWN:-}" ]; then   # a suite that runs both parts: names of its own, never left behind
+    [[ "$db" == *_$$ ]] || db=${db}_$$
+    ZF_MADE="${ZF_MADE:-} $db ${db}_drift"; [ -n "$(trap -p EXIT)" ] || trap zf_drop EXIT
+  fi
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1
+  if zown_now; then
+    "$ZF_REPO/tests/lib/build_live.sh" "$db" > /dev/null || { echo "FAIL building $db (production now)"; exit 1; }
+    DB=$db; . "$ZF_REPO/tests/lib/now_helpers.sh"; zella_launch_industries; return
+  fi
   # one suite at a time checks, rebuilds and copies the template they share: a copy fails while another is being made
   local lock; mkdir -p /tmp/zella-build-live-locks; exec {lock}> /tmp/zella-build-live-locks/zstripe_template.lock; flock "$lock"
   zf_template
@@ -47,6 +60,7 @@ q() { "${P[@]}" -d "$DB" -c "$1"; }
 qe() { "${P[@]}" -d "$DB" -c "$1" 2>&1 | sed -nE 's/^(psql:[^ ]+ )?ERROR: +([A-Za-z_]+:?).*/\2/p' | head -1; }
 fp_owned() { q "select md5(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname ~ '$1'"; }
 zf_cycle() {
+  if zown_now; then return 0; fi
   local mig=$1 rb=$2 sig=$3 pat=${4:-^zella_}
   local before; before=$(fp_owned "$pat")
   "${P[@]}" -d "$DB" -f "$ZF_REPO/sql/$mig.sql" > /dev/null 2>&1 && ok "$mig applies" || { bad "$mig applies"; "${P[@]}" -d "$DB" -f "$ZF_REPO/sql/$mig.sql" 2>&1 | grep -m3 ERROR; return; }
@@ -86,6 +100,15 @@ zf_person() {
 as_user() { q "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', '$2')::text, false); $3" | tail -n +2; }
 as_user_e() { "${P[@]}" -d "$DB" -c "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', '$2')::text, false); $3" 2>&1 | sed -nE 's/^ERROR: +([A-Za-z_]+:?).*/\1/p' | head -1; }
 owner_of() { q "select user_id from public.business_members where business_id = '$1' and role = 'owner'"; }
+# since sql/zella_stripe_owner_pay.sql an owner pays only with the words they agreed to (their hash), and the forms without
+# them are for the server only. The rest of the arguments, for the state the suite runs on (nothing before that file):
+#   zf_pack_agreed <pack code>            for zella_owner_pack_buy(business, code, key …)
+#   zf_checkout_agreed <business> [on]    for zella_owner_billing_checkout_start(business, key …); <on>: Auto pay, default true
+zf_hash() { q "select encode(extensions.digest(convert_to($1, 'UTF8'), 'sha256'), 'hex')"; }
+zf_pack_agreed() { if zown_now; then echo ", '$(zf_hash "public.zella_billing_consent_text('pack', (select price_cents from public.billing_pack_catalog where code = '$1'), null, null, 0)")'"; fi; }
+zf_checkout_agreed() {
+  if zown_now; then echo ", '{}', ${2:-true}, '$(zf_hash "(select public.zella_billing_consent_text('plan', case when p.trial_enabled and public.zella_onboarding_rules() ->> 'first_payment' = 'trial_with_card' then 0 else p.price_cents + p.setup_fee_cents end, ${2:-true}, p.price_cents, 0)
+    from public.business_plans p where p.business_id = '$1' order by p.version desc limit 1)")'"; fi; }
 # puts a business's owner onboarding on step 6 (identity done, plan accepted): zf_at_payment <business>
 zf_at_payment() {
   q "insert into public.owner_onboarding (business_id, current_step, plan_accepted_version, plan_accepted_at) values ('$1', 'payment', (select max(version) from public.business_plans where business_id = '$1'), now())

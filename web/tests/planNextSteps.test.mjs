@@ -73,7 +73,8 @@ test("the rows shown: the same price list only, and never a catalog row for Cust
 // size, with a touch area of at least 44px around them (UX-19), in the wizard and on the plan step
 test("the kit's switch and link button have a 44px touch area", () => {
   const css = readFileSync(new URL("../src/styles/components.css", import.meta.url), "utf8");
-  assert.match(css, /:is\(\.wiz, \.ps\) :is\(\[data-slot="switch"\], \[data-slot="button"\]\[data-variant="link"\]\)::after \{[^}]*min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
+  // (the same rule also covers the signup day picker, .zv-hours, CodeAnt on PR 940)
+  assert.match(css, /:is\(\.wiz, \.ps(, \.zv-hours)?\) :is\(\[data-slot="switch"\], \[data-slot="button"\]\[data-variant="link"\]\)::after \{[^}]*min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
 });
 
 // CodeAnt on #848 (sql:74-76): the most a business may add is said beside an extra's price, so the row never promises

@@ -90,6 +90,6 @@ export async function providerHistory(admin: SupabaseClient, fields: Json) {
     const { data: u } = await admin.auth.admin.getUserById(id);
     emails[id] = u?.user?.email ?? null;
   }));
-  return { tracked: true, rows: rows.map((r) => ({ id: r.id, action: r.action, created_at: r.created_at,
-    actor: typeof r.user_id === "string" ? emails[r.user_id] ?? null : null, system: !r.user_id })) };
+  return { tracked: true, rows: rows.map(({ id, action, created_at, user_id }) => ({ id, action, created_at,
+    actor: typeof user_id === "string" ? emails[user_id] ?? null : null, system: !user_id })) };
 }

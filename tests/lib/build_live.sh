@@ -124,7 +124,8 @@ apply_files() { # db, files already applied (a kept state), then the rest in ord
 drop() { "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null; "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
 
 # state <db>: <db> made afresh as the baseline and every file before $UNTIL (all of them when it is empty)
-state_key() { { cat "$REPO"/sql/baseline/*.sql "$REPO"/sql/live/production_*.sql; echo "${ZPG_COLLATION:-C}"; [ "$1" = 0 ] || (cd "$REPO/sql" && cat $(printf "%s.sql " "${FILES[@]:0:$1}") | md5sum); } | md5sum | cut -c1-12; }
+# its name carries what it was built from: the baseline, production's own rows, the scripts that build, the files before it
+state_key() { { cat "$REPO"/sql/baseline/*.sql "$REPO"/sql/live/production_*.sql; zclaim_scripts; echo "${ZPG_COLLATION:-C}"; [ "$1" = 0 ] || (cd "$REPO/sql" && cat $(printf "%s.sql " "${FILES[@]:0:$1}") | md5sum); } | md5sum | cut -c1-12; }
 state() {
   local db=$1 n=0 f from=0 best="" c i keep=""
   if [ -n "${ZPG_STATE_CACHE:-}" ]; then

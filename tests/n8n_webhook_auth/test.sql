@@ -11,6 +11,9 @@ select case when public.zella_n8n_resend_auth('test-url-key', 'events', 'msg_1',
 select case when public.zella_n8n_resend_auth('wrong-key', 'events', 'msg_1', ts, sig, '{"a":1}') = 'bad' then 'PASS a wrong URL key is refused' else 'FAIL wrong key accepted' end from t;
 select case when public.zella_n8n_resend_auth('test-url-key', 'events', 'msg_1', ts, sig, '{"a":2}') = 'bad' then 'PASS a changed body is refused' else 'FAIL tampered body accepted' end from t;
 select case when public.zella_n8n_resend_auth('test-url-key', 'events', 'msg_1', (ts::bigint - 600)::text, sig, '{"a":1}') = 'bad' then 'PASS a timestamp outside 5 minutes is refused' else 'FAIL old timestamp accepted' end from t;
+-- the same with a signature that is right for that old time (a recorded event sent again): only its age refuses it
+select case when public.zella_n8n_resend_auth('test-url-key', 'events', 'msg_1', o.ts, 'v1,' || encode(extensions.hmac(convert_to('msg_1.' || o.ts || '.{"a":1}', 'utf8'), convert_to('test-signing-secret', 'utf8'), 'sha256'), 'base64'), '{"a":1}') = 'bad'
+  then 'PASS a rightly signed event older than 5 minutes is refused' else 'FAIL a rightly signed old event accepted' end from (select (ts::bigint - 600)::text ts from t) o;
 select case when public.zella_n8n_resend_auth('test-url-key', 'inbound', 'msg_1', ts, sig, '{"a":1}') = 'bad' then 'PASS inbound is refused while its signing secret is missing' else 'FAIL inbound accepted without its secret' end from t;
 select vault.create_secret('whsec_' || encode(convert_to('test-inbound-signing-secret', 'utf8'), 'base64'), 'zella_resend_inbound_signing_secret');
 select case when public.zella_n8n_resend_auth('test-url-key', 'inbound', 'msg_1', ts,

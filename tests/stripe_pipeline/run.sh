@@ -8,12 +8,16 @@
 # backwards and an active status grants nothing; the ledger refuses unbalanced or repeated postings; the outbox keeps
 # its key and body, waits on 429 or 5xx, holds an idempotency conflict; signed in users and anonymous callers can't
 # call any of it; the rollback refuses while rows exist.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_pipeline   # applied (sql/MANIFEST): the state before it, then production now
+ZF_OWN=1; . "$HERE/lib.sh"
 zf_build zlf_t_pipeline
 b=$(zf_business "Pipe One"); b2=$(zf_business "Pipe Two")
 q "insert into public.subscriptions (business_id, status, billing_interval, provider, external_subscription_id, past_due_since) values ('$b', 'past_due', 'monthly', 'stripe', 'sub_old1', now())" > /dev/null
 q "select public.zella_process_billing_event('stripe', 'evt_old1', 'subscription_renewed', 'sub_old1', null, null, null, null, now(), now() + interval '30 days', null, null, now(), null)" > /dev/null
+if ! zown_now; then
 [ "$(q "select status from public.subscriptions where business_id = '$b'")" = "active" ] && ok "before: a status event alone made a past due subscription active, no payment (gap C-3)" || bad "before"
+fi
 q "delete from public.billing_events; delete from public.subscriptions" > /dev/null
 recon=$(q "select md5(pg_get_functiondef('public.zella_reconcile_billing_events(integer)'::regprocedure))")
 
@@ -120,6 +124,8 @@ q "update public.platform_settings set value = '\"https://elsewhere.example.com/
 q "update public.platform_settings set value = '\"https://example.supabase.co/functions/v1/billing-worker\"' where key = 'billing_worker_url'" > /dev/null
 q "select public.zella_payments_switch(false)" > /dev/null
 [ "$(q "select active from cron.job where jobname = 'zella_billing_worker'")$(q "select public.zella_payments_live()")" = "ff" ] && ok "and off again" || bad "job off"
+if ! zown_now; then   # (a rollback is never run on production now: later files changed the same functions)
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_stripe_pipeline_rollback.sql" 2>&1)
 [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while payment rows exist (nothing deleted)" || bad "rollback with data"
+fi
 echo "$fails failed"; [ "$fails" = 0 ]

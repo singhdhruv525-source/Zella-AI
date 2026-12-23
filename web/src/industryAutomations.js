@@ -95,6 +95,10 @@ const BY_NAME = {
   realestate: REAL_ESTATE, restaurant: RESTAURANT, travel: TRAVEL_STAY, hospitality: TRAVEL_STAY, ecommerce: ECOMMERCE,
 };
 
+// the industry keys with their own defaults (a name without one gets BASE); sign-up's setting up holds the same rows
+// (sql/zella_signup_provision.sql, D-351)
+export const AUTOMATION_INDUSTRY_KEYS = Object.keys(BY_NAME);
+
 // industryName: the name as shown in the admin ("Real Estate", "Beauty & Salon", ...).
 export function automationDefaultsFor(industryName) {
   const key = String(industryName ?? "").toLowerCase().replace(/[^a-z]/g, "");

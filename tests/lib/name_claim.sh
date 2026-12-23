@@ -70,10 +70,12 @@ zclaim_held_sql() { local pid=$1 app=$2; shift 2; local IFS=,
 # sql/MANIFEST and every file it lists, first 12 characters; fails when an input can't be read. build_live.sh uses it too.
 # A collation other than C (ZPG_COLLATION, sql/baseline/restore.sh) is an input too, so a template built with one is
 # never reused for a build with another (with C, the default, the fingerprint is the same as before)
+# The scripts that do the building count too: a changed one can build something else from the same files (CodeAnt on #953)
+zclaim_scripts() { cat "$ZCLAIM_REPO/sql/baseline/restore.sh" "$ZCLAIM_REPO/tests/lib/collation.sh" "$ZCLAIM_REPO/tests/lib/build_live.sh"; }
 zclaim_inputs() {
   local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST" "$ZCLAIM_REPO/sql/live/production_text.sql" "$ZCLAIM_REPO/sql/live/production_backups.sql" "$ZCLAIM_REPO/sql/live/production_settings.sql"); set -o pipefail
   while read -r f; do files+=("$ZCLAIM_REPO/sql/$f.sql"); done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZCLAIM_REPO/sql/MANIFEST" | grep -v '^$')
-  { cat "${files[@]}"; [ "${ZPG_COLLATION:-C}" = C ] || echo "collation ${ZPG_COLLATION}"; } | md5sum | cut -c1-12; }
+  { cat "${files[@]}" && zclaim_scripts && { [ "${ZPG_COLLATION:-C}" = C ] || echo "collation ${ZPG_COLLATION}"; }; } | md5sum | cut -c1-12; }
 zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
 zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*"; }
 zclaim_oid() { zclaim_psql -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
