@@ -8,7 +8,10 @@ __MAILBOX_RESULT__
 __RESEND_UNSURE__
 __EMAIL_UNSURE__
 __EMAIL_SEND_RESULT__
-// no clear answer from Resend: no message update, so it stays waiting under its key (ARC-4)
+// refused by the database's last check: the message is already marked blocked, so only the item is finished
+if ($json.mailbox_fail === 'blocked') return { json: { reminder_id: prev.reminder_id, hold: true, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: prev.reminder_id, p_reason: $json.blocked } } } };
+// no clear answer: no message update. Resend: it stays waiting under its key, or is held on a 409 that says the key had another
+// email (resend-unsure.js); the business's mailbox: held (ARC-4)
 if (unsure) return { json: { reminder_id: prev.reminder_id, hold: true, finish: emailUnsure(prev, prev.message_id, unsure.hold, unsure.reason, unsure.retry) } };
 
 return {

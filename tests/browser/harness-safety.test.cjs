@@ -23,12 +23,14 @@ test('isolated guard rejects unsafe targets and strips libpq redirects', () => {
     assert.throws(() => requireIsolated('/socket', port, 'ztest'), /REFUSED/);
   }
   assert.equal(calls.length, 0);
-  for (result of ['', '/production/data']) assert.throws(() => requireIsolated('/socket', '55433', 'ztest'), /REFUSED/);
+  for (result of ['', '/production/data', '/var/lib/postgresql/zella-sec17', '/var/lib/postgresql/zella-sec18/data']) assert.throws(() => requireIsolated('/socket', '55433', 'ztest'), /REFUSED/);
   result = '/var/lib/postgresql/zella-sec/data';
   for (const port of ['1', '00000', '55433', '99999']) {
     requireIsolated('/var/lib/postgresql/zella-sec_1.0', port, 'ztest');
   }
   assert.equal(calls.at(-1)[2].env, PSQL_ENV);
+  result = '/var/lib/postgresql/zella-sec17/data';   // PostgreSQL 17, tests/lib/pg17/setup.sh
+  requireIsolated('/var/lib/postgresql/zella-sec17', '55434', 'ztest');
 });
 
 test('local backend guards before binding and limits CORS to trusted origins', async () => {

@@ -55,6 +55,20 @@
     },
     {
       "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "bf4cffd3-cf3e-47b4-8e97-8f27c6bc84b3",
+      "name": "One at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        360,
+        200
+      ]
+    },
+    {
+      "parameters": {
         "mode": "runOnceForEachItem",
         "jsCode": "// Zella Voice - SMS Sender: turn one claimed reminder into a \"prepare this text\" request.\n// Only texts are handled here. Other channels are skipped with a visible reason, never dropped silently.\nconst r = $json;\n// The work envelope from zella_claim_reminders_enveloped (F-06, TEN-13): every finish carries the business and the\n// claim token, added by the Finish reminder node. No envelope: an empty one, so the database refuses the finish.\nconst env = r.envelope && typeof r.envelope === 'object' ? { p_business_id: r.envelope.business_id ?? null, p_claim_token: r.envelope.claim_token ?? null } : {};\nconst skip = (reason) => ({ json: { reminder_id: r.reminder_id, envelope: env, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: r.reminder_id, p_reason: reason } } } });\n\nconst templates = { reminder: 'appointment_reminder', confirmation_request: 'appointment_reminder', confirmation: 'appointment_confirmation' };\nconst key = templates[r.kind];\nif (r.channel !== 'sms') return skip('channel_not_supported_yet:' + r.channel);\nif (!key) return skip('unknown_reminder_kind:' + r.kind);\n\nconst tz = (r.business && r.business.timezone) || 'America/New_York';\nconst start = new Date(r.appointment && r.appointment.start_time);\nif (isNaN(start.getTime())) return skip('invalid_appointment_time');\nconst date = start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz });\n// The business's zone is named when the customer's own zone is known and different (audit row 37, COM-3).\nconst zoned = !!(r.customer && r.customer.timezone) && r.customer.timezone !== tz;\nconst time = start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz, ...(zoned ? { timeZoneName: 'short' } : {}) });\nconst label = (r.appointment.title || 'appointment').toString().trim().slice(0, 80) || 'appointment';\n\nreturn {\n  json: {\n    reminder_id: r.reminder_id,\n    envelope: env,\n    business_id: r.business.id,\n    customer_id: r.customer.id,\n    template_key: key,\n    prepare: {\n      p_business_id: r.business.id,\n      p_customer_id: r.customer.id,\n      p_template_key: key,\n      p_vars: { appointment: label, date, time, reschedule_line: typeof r.reschedule_line === 'string' ? r.reschedule_line : '' },\n      p_purpose: 'transactional',\n    },\n    finish: null,\n  },\n};\n"
       },
@@ -133,12 +147,13 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - SMS Sender: read the answer from \"prepare\" and decide what happens to this reminder.\n// Either it goes on to be logged (and maybe sent), or it is finished here: skipped with a reason, or failed.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst finishSkip = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: plan.reminder_id, p_reason: reason } } } });\nconst finishFail = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_complete_reminder', body: { p_reminder_id: plan.reminder_id, p_ok: false, p_error: reason } } } });\n\nif (!(status >= 200 && status < 300)) return finishFail('The database call zella_prepare_sms returned ' + status + '.');\nif (b.allowed !== true) return finishSkip(String(b.reason || 'not_allowed').slice(0, 60));\nif (b.live === true && !b.from) return finishFail('sender_number_not_set');\n\n// what is logged and sent (sms-decide-result.js, shared with sms-task-decide.js)\nconst ids = { reminder_id: plan.reminder_id };\nconst dedupeKey = 'reminder:' + plan.reminder_id;\nreturn {\n  json: {\n    ...ids,\n    live: b.live === true,\n    from: b.from || null,\n    to: b.to,\n    text: b.body,\n    finish: null,\n    log: {\n      p_business_id: plan.business_id,\n      p_customer_id: plan.customer_id,\n      p_to: b.to,\n      p_from: b.from || '',\n      p_body: b.body,\n      p_dedupe_key: dedupeKey,\n      p_status: b.live === true ? 'queued' : 'dry_run',\n      // the work envelope's claim token (F-06, TEN-13) rides in this call only: the database checks it to hold or skip\n      // this claimed item at the dispatch boundary and removes it before anything is stored (owner ruling on #736)\n      p_meta: { ...ids, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true,\n        ...(plan.envelope && plan.envelope.p_claim_token ? { claim_token: plan.envelope.p_claim_token } : {}) },\n    },\n  },\n};\n"
+        "jsCode": "// Zella Voice - SMS Sender: read the answer from \"prepare\" and decide what happens to this reminder.\n// Either it goes on to be logged (and maybe sent), or it is finished here: skipped with a reason, or failed.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst finishSkip = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: plan.reminder_id, p_reason: reason } } } });\nconst finishFail = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_complete_reminder', body: { p_reminder_id: plan.reminder_id, p_ok: false, p_error: reason } } } });\n\nif (!(status >= 200 && status < 300)) return finishFail('The database call zella_prepare_sms' + (status ? ' returned ' + status : ' gave no answer') + '.');\nif (b.allowed !== true) return finishSkip(String(b.reason || 'not_allowed').slice(0, 60));\nif (b.live === true && !b.from) return finishFail('sender_number_not_set');\n\n// what is logged and sent (sms-decide-result.js, shared with sms-task-decide.js)\nconst ids = { reminder_id: plan.reminder_id };\nconst dedupeKey = 'reminder:' + plan.reminder_id;\nreturn {\n  json: {\n    ...ids,\n    live: b.live === true,\n    from: b.from || null,\n    to: b.to,\n    text: b.body,\n    finish: null,\n    log: {\n      p_business_id: plan.business_id,\n      p_customer_id: plan.customer_id,\n      p_to: b.to,\n      p_from: b.from || '',\n      p_body: b.body,\n      p_dedupe_key: dedupeKey,\n      p_status: b.live === true ? 'queued' : 'dry_run',\n      // the work envelope's claim token (F-06, TEN-13) rides in this call only: the database checks it to hold or skip\n      // this claimed item at the dispatch boundary and removes it before anything is stored (owner ruling on #736)\n      p_meta: { ...ids, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true,\n        ...(plan.envelope && plan.envelope.p_claim_token ? { claim_token: plan.envelope.p_claim_token } : {}) },\n    },\n  },\n};\n"
       },
       "id": "a26b9b74-779f-41b0-8b15-7fe84ca0f28e",
       "name": "Decide",
@@ -215,12 +230,13 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - SMS Sender: after the message is logged, decide whether to really send.\n// A repeat of the same reminder is never sent twice. In dry-run nothing is sent.\nconst d = $('Decide').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst done = (rpc, body) => ({ json: { reminder_id: d.reminder_id, finish: { rpc, body } } });\n\nif (!(status >= 200 && status < 300)) {\n  return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: false, p_error: 'The database call zella_log_outbound_sms returned ' + status + '.' });\n}\nif (b.duplicate === true) {\n  if (b.status === 'sent' || b.status === 'delivered') return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: true });\n  // logged by an earlier try whose result was never recorded (the run stopped): it may have gone out, so it is held (ARC-4)\n  if (b.status === 'queued') return done('zella_hold_reminder', { p_reminder_id: d.reminder_id, p_reason: 'An earlier try was logged but its result was never recorded; the text may have been sent.' });\n  return done('zella_skip_reminder', { p_reminder_id: d.reminder_id, p_reason: 'duplicate_suppressed' });\n}\nif (d.live !== true) return done('zella_skip_reminder', { p_reminder_id: d.reminder_id, p_reason: 'dry_run: no text was sent' });\n\nreturn { json: { reminder_id: d.reminder_id, message_id: b.id, finish: null, telnyx: { from: d.from, to: d.to, text: d.text, type: 'SMS' } } };\n"
+        "jsCode": "// Zella Voice - SMS Sender: after the message is logged, decide whether to really send.\n// A repeat of the same reminder is never sent twice. In dry-run nothing is sent.\nconst d = $('Decide').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst done = (rpc, body) => ({ json: { reminder_id: d.reminder_id, finish: { rpc, body } } });\n\nif (!(status >= 200 && status < 300)) {\n  return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: false, p_error: 'The database call zella_log_outbound_sms' + (status ? ' returned ' + status : ' gave no answer') + '.' });\n}\nif (b.duplicate === true) {\n  if (b.status === 'sent' || b.status === 'delivered') return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: true });\n  // logged by an earlier try whose result was never recorded (the run stopped): it may have gone out, so it is held (ARC-4)\n  if (b.status === 'queued') return done('zella_hold_reminder', { p_reminder_id: d.reminder_id, p_reason: 'An earlier try was logged but its result was never recorded; the text may have been sent.' });\n  // opted out or cancelled since it was prepared (sql/zella_opt_out_at_send.sql): never sent, and the database has finished it\n  const why = b.status === 'blocked' && typeof b.reason === 'string' && /^[a-z_]{1,40}$/.test(b.reason) ? b.reason : 'duplicate_suppressed';\n  return done('zella_skip_reminder', { p_reminder_id: d.reminder_id, p_reason: why });\n}\nif (d.live !== true) return done('zella_skip_reminder', { p_reminder_id: d.reminder_id, p_reason: 'dry_run: no text was sent' });\n\nreturn { json: { reminder_id: d.reminder_id, message_id: b.id, finish: null, telnyx: { from: d.from, to: d.to, text: d.text, type: 'SMS' } } };\n"
       },
       "id": "3389b79f-e885-4824-82a9-7506f5e23600",
       "name": "After log",
@@ -373,7 +389,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -422,12 +439,13 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Zella Voice - every queue that has moved to the work envelope (SMS Sender, Email Sender, Follow-up Texts): read every\n// finish answer once the finishes ran (OBS-1, AUT-4). CLAIM_LOST (a stale, replayed or replaced claim; the database\n// changed nothing) is counted and stops there: no retry, no alert per item. A refused finish (TENANT_MISMATCH above all)\n// never stops the run: with executionOrder v1 this box runs once per branch that reaches Finish, so a throw here would\n// stop the branches still to come and leave their items claimed. Instead it hands one urgent platform alert to the next\n// step (AUT-9, OBS-2). Only error codes are named, never details (SEC-14, PRV-7).\nconst items = $input.all();\nconst counts = {};\nconst refused = [];\nfor (const item of items) {\n  const status = Number(item.json.statusCode);\n  const b = item.json.body;\n  if (status >= 200 && status < 300) {\n    const k = b === 'CLAIM_LOST' ? 'claim_lost'\n      : (typeof b === 'string' && /^[a-z_]{1,30}$/.test(b) ? b\n      : (b && typeof b === 'object' && 'requeued' in b ? (b.ok === true ? 'paced' : 'not_paced') : 'unknown'));   // zella_business_email_paced\n    counts[k] = (counts[k] || 0) + 1;\n    continue;\n  }\n  const m = b && typeof b === 'object' && typeof b.message === 'string' ? b.message.match(/^([A-Z][A-Z_]{2,40})(:|$)/) : null;\n  refused.push(m ? m[1] : 'database error ' + (status || 'no answer'));\n}\nconst codes = [...new Set(refused)];\nconst wf = 'Zella Voice - SMS Sender';\nconst alert = refused.length ? {\n  p_kind: 'workflow_failed',\n  p_title: 'Automation finish refused: ' + wf,\n  p_severity: 'urgent',\n  p_detail: 'The database refused ' + refused.length + ' of ' + items.length + ' finishes (' + codes.join(', ') + '). Nothing changed for those items. Check the work envelope.',\n  p_dedupe_key: wf + '|finish refused',\n  p_meta: { workflow: wf, refused: codes },\n} : null;\nreturn [{ json: { outcome: refused.length ? 'refused' : 'ok', finished: items.length, counts, refused: codes, alert } }];\n"
+        "jsCode": "// Zella Voice - every queue that has moved to the work envelope (SMS Sender, Email Sender, Follow-up Texts): read every\n// finish answer once the finishes ran (OBS-1, AUT-4). CLAIM_LOST (a stale, replayed or replaced claim; the database\n// changed nothing) is counted and stops there: no retry, no alert per item. A refused finish (TENANT_MISMATCH above all)\n// never stops the run: with executionOrder v1 this box runs once per branch that reaches Finish, so a throw here would\n// stop the branches still to come and leave their items claimed. Instead it hands one urgent platform alert to the next\n// step (AUT-9, OBS-2). Only error codes are named, never details (SEC-14, PRV-7).\nconst items = $input.all();\nconst counts = {};\nconst refused = [];\nlet lost = 0;   // no answer at all: it may have been recorded. If not, the item stays claimed and the sweep takes it up again\nfor (const item of items) {\n  const status = Number(item.json.statusCode);\n  const b = item.json.body;\n  if (status >= 200 && status < 300) {\n    const k = b === 'CLAIM_LOST' ? 'claim_lost'\n      : (typeof b === 'string' && /^[a-z_]{1,30}$/.test(b) ? b\n      : (b && typeof b === 'object' && 'requeued' in b ? (b.ok === true ? 'paced' : 'not_paced') : 'unknown'));   // zella_business_email_paced\n    counts[k] = (counts[k] || 0) + 1;\n    continue;\n  }\n  if (!(status >= 100)) { lost++; continue; }\n  const m = b && typeof b === 'object' && typeof b.message === 'string' ? b.message.match(/^([A-Z][A-Z_]{2,40})(:|$)/) : null;\n  refused.push(m ? m[1] : 'database error ' + status);\n}\nconst codes = [...new Set(refused)];\nconst wf = 'Zella Voice - SMS Sender';\nconst alert = refused.length || lost ? {\n  p_kind: 'workflow_failed',\n  p_title: (refused.length ? 'Automation finish refused: ' : 'Automation finish not confirmed: ') + wf,\n  p_severity: 'urgent',\n  p_detail: [refused.length ? 'The database refused ' + refused.length + ' of ' + items.length + ' finishes (' + codes.join(', ') + '). Nothing changed for those items. Check the work envelope.' : '',\n    lost ? lost + ' of ' + items.length + ' finishes got no answer, so they may or may not be recorded. An item left open is picked up again by itself, and what may have been sent is held, not sent twice.' : ''].filter(Boolean).join(' '),\n  p_dedupe_key: wf + (refused.length ? '|finish refused' : '|finish not confirmed'),\n  p_meta: { workflow: wf, refused: codes },\n} : null;\nreturn [{ json: { outcome: refused.length ? 'refused' : lost ? 'unanswered' : 'ok', finished: items.length, counts, refused: codes, alert } }];\n"
       },
       "id": "5c86c223-ab6b-4757-8297-f2748511f507",
       "name": "Check finish",
@@ -518,6 +536,18 @@
     },
     "Claim reminders": {
       "main": [
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One at a time": {
+      "main": [
+        [],
         [
           {
             "node": "Plan",
@@ -710,6 +740,11 @@
         [
           {
             "node": "Check finish",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "One at a time",
             "type": "main",
             "index": 0
           }

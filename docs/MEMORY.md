@@ -95,7 +95,7 @@ history.
 | Domains | `zellavoice.com` (main) and `zellaai.in` (spare), DNS at GoDaddy |
 | Planned hosting | Cloudflare Pages: `app.zellavoice.com` (CRM) and `admin.zellavoice.com` |
 | Email | People's inboxes at GoDaddy; automatic email through Resend (domain verified 30 Oct); Supabase sign-in email through Resend SMTP |
-| Isolated test database | Postgres 16 on socket `/var/lib/postgresql/zella-sec`, port 55433. It stops when the worker restarts; start it again with `pg_ctl` (see `tests/lib`). |
+| Isolated test databases | Two servers on this machine only. **PostgreSQL 17.6, production's version:** socket `/var/lib/postgresql/zella-sec17`, port 55434; `tests/lib/pg17/setup.sh` installs, makes and starts it. **PostgreSQL 16:** socket `/var/lib/postgresql/zella-sec`, port 55433, the scripts' default; its start command is in `tests/README.md`. Both use `max_locks_per_transaction` 256. Both stop when the worker restarts. How to use them: `tests/README.md`. |
 
 ## 3. What is live in production (12 Nov 2026)
 
@@ -1434,6 +1434,10 @@ most often needed:
   2026): "This customer previously asked not to be called, so we have not called them.", its own sentence after the
   enquiry's summary, on both forms (`zella_form_not_called_note`). Built in `sql/zella_form_lead_match.sql` (built,
   not applied).
+- **D-133, ending support access and reads in flight (owner, 5 Dec 2026; PR #274):** End it now applies to every support
+  read that starts after it commits; a read already past its check when the end commits finishes its one page (at most
+  50 rows). `zella_support_access_read` keeps reading the grant without a lock (no FOR SHARE), the same boundary the
+  rulebook uses for sends (Part 12). Recorded in `sql/zella_support_access_admin_end.sql` and `docs/ARCHITECTURE.md`.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

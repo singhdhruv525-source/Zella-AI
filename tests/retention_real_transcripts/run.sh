@@ -10,12 +10,13 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; N=zella_retention_real_transcripts
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" $N   # just before the file, then production now with nothing applied
 DB=zretreal_$$; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zretreal_tpl_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; for d in "$DB" "${DB}_x"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ZPG_TEMPLATE" template || exit 1
 PG=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtA -v ON_ERROR_STOP=1); P=("${PG[@]}" -d "$DB")
 trap '"${PG[@]}" -d postgres -c "drop database if exists ${DB}_x with (force)" -c "drop database if exists $DB with (force)" > /dev/null 2>&1
       [ "$ZPG_TEMPLATE" != "zretreal_tpl_$$" ] || "${PG[@]}" -d postgres -c "drop database if exists $ZPG_TEMPLATE" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" $(grep -qE "^$N( |$)" "$REPO/sql/MANIFEST" && echo "--until $N") > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 is() { [ "$2" = "$3" ] && ok "$1" || bad "$1: got '$2', expected '$3'"; }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1; }
@@ -68,7 +69,7 @@ RUN=$(q "insert into public.retention_purge_runs (data_class, requested_by, requ
     from public.calls where external_call_id in ('mark-1', 'mark-2', 'mark-3', 'real-5') returning id" | head -1)
 
 # ---------- apply ----------
-if [ "${BEFORE:-0}" != 1 ]; then
+if [ "${BEFORE:-0}" != 1 ] && ! zown_now; then
   S0=$(fp)
   is "refused at any isolation but read committed" "$( (echo "set default_transaction_isolation = 'repeatable read';"; cat "$F") | "${P[@]}" 2>&1 | err)" ISOLATION_REQUIRED
   q "create function public.zella_transcript_kept(p_transcript text) returns boolean language sql as 'select true'" > /dev/null; S=$(fp)
@@ -144,7 +145,7 @@ is "a second run does nothing" "$(run)" '{"vapi_queued": 0, "call_recordings": 0
 is "the new function is for the server only" "$(q "select string_agg(has_function_privilege(r, 'public.zella_transcript_kept(text)', 'execute')::text, ',' order by n) from unnest(array['anon', 'authenticated', 'service_role']) with ordinality u(r, n)")" "false,false,true"
 
 # ---------- the rollback's refusals ----------
-if [ "${BEFORE:-0}" != 1 ]; then
+if [ "${BEFORE:-0}" != 1 ] && ! zown_now; then
   q "create function public.zt_user() returns boolean language sql as 'select public.zella_transcript_kept(null)'" > /dev/null; S=$(fp)
   is "the rollback refuses while another function uses the new one" "$("${P[@]}" -f "$RB" 2>&1 | err)" ROLLBACK_DRIFT; is "and changes nothing" "$(fp)" "$S"
   q "drop function public.zt_user()" > /dev/null

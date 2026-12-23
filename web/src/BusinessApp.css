@@ -1077,6 +1077,10 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-thread-icon { width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; background: var(--ba-primary-soft); color: var(--ba-primary); }
 .ba-thread-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--ba-muted); font-size: 12px; }
 @media (max-width: 600px) { .ba-message-threads li { flex-wrap: wrap; } .ba-message-threads .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } }   /* the Messages list only */
+/* Sending failed: a reply that may have been sent shows its whole note, and on a phone its two buttons go under it */
+.ba-threads li.ba-failed-row small { white-space: normal; }
+@media (max-width: 600px) { .ba-failed-row { flex-wrap: wrap; } .ba-failed-row .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } }
+@media (pointer: coarse) { .ba-failed-row .ba-btn { min-height: 44px; } }   /* a touch screen of any width */
 
 .ba-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .ba-stack-1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
