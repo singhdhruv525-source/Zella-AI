@@ -352,6 +352,7 @@ Not found (no record anywhere).
 | [D-359](#d-359) | 22 Dec 2026 | Decided (built, not deployed) | Today becomes Home, in the approved layout; the AI model is never shown there | PRODUCT §8.1; ARCHITECTURE §18.4b |
 | [D-360](#d-360) | 22 Dec 2026 | Decided (built, not deployed) | Phones keep a bottom bar as well as the menu: Home, Calls, Messages, Calendar for every industry; Home's count is only what is urgent (a caller asking for a person, a late callback) | PRODUCT §8.9; `web/src/navigation/phoneTabs.js` |
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
+| [D-366](#d-366) | 23 Dec 2026 | Decided (built, not applied) | The admin chooses each industry's CRM dashboard and parts on a CRM tab of the industry's page | ARCHITECTURE §18.4a.7, REQ-ADM-17; `sql/zella_industry_crm_dashboard.sql` |
 
 ## Each decision
 
@@ -2804,6 +2805,14 @@ assigned to, the owner answered: "Allow unassigned too". Staff may finish such a
 lead; it does not become theirs. Work assigned to someone else stays closed to them, only managers, Admins and owners assign (D-91),
 and a callback nobody has still waits to be assigned. Widens D-231.
 _(23 Dec 2026; Decided; rules: TEN-9; [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open))_
+
+### D-366
+
+**23 Dec 2026. The admin chooses each industry's CRM dashboard and parts.** The owner: "ohk make sure our industry page in admin dashbord act
+according to that" (the UI Kit dashboards of D-354), then "yes" to "do you approve the CRM tab?", shown as a mock-up. The industry's page gets a CRM
+tab after Overview: the dashboard its CRM uses, the parts its businesses start with, and what a business of it sees. An admin with
+`platform.configure` changes them, with a reason; a business keeps anything it changed itself. Until a dashboard's layout is built the page says so
+and the CRM keeps today's Home.
 
 ## Needs a number or conflicts
 

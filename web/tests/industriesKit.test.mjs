@@ -40,7 +40,7 @@ test("addresses: /industries, /industries/<slug>, /industries/<slug>/<tab>; an u
   assert.deepEqual(readIndustryRoute("plumbing", "words"), { slug: "plumbing", tab: "words" });
   assert.deepEqual(readIndustryRoute("plumbing", "nope"), { slug: "plumbing", tab: "overview" });
   assert.deepEqual(readIndustryRoute(null, null), { slug: null, tab: "overview" });
-  assert.deepEqual(INDUSTRY_TABS.map(([k]) => k), ["overview", "words", "ai", "modules", "records", "automations", "look", "activity"]);
+  assert.deepEqual(INDUSTRY_TABS.map(([k]) => k), ["overview", "crm", "words", "ai", "modules", "records", "automations", "look", "activity"]);
 });
 
 test("the draft: only what the industry save sends, and a change is seen", () => {

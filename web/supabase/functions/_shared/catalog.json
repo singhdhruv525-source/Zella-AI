@@ -302,6 +302,8 @@
     "inbox.returned_to_ai": "Returned conversation to AI",
     "inbox.updated": "Updated conversation",
     "industry.created": "Created industry",
+    "industry.crm_dashboard_set": "Changed an industry's CRM dashboard",
+    "industry.crm_part_set": "Switched a part of an industry's CRM",
     "industry.deactivated": "Deactivated industry",
     "industry.greeting_rebrand_undone": "Restored an industry's earlier default greeting",
     "industry.greeting_rebranded": "Updated an industry's default greeting to say Zella Voice",
