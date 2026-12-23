@@ -1,0 +1,76 @@
+# Tables that hold no business's or customer's data, so deleting a business does nothing with them: <table> | <why>.
+# Every other table is filled and checked by run.sh. A new table that names no business and hangs from none of theirs
+# must be added here with its reason, or the suite fails. A table whose own file isn't applied yet ends with
+# '| not before sql/<file>.sql', so it may be there or not.
+admin_alert_prefs | Zella Voice's own staff, their access and their settings
+admin_mfa_permits | Zella Voice's own staff, their access and their settings
+platform_access_requests | Zella Voice's own staff, their access and their settings
+platform_admin_grants | Zella Voice's own staff, their access and their settings
+platform_admins | Zella Voice's own staff, their access and their settings
+platform_partner | Zella Voice's own staff, their access and their settings
+platform_role_permissions | Zella Voice's own staff, their access and their settings
+profiles | People's own profiles; one person may belong to several businesses (what happens to a former member's own account is an owner decision)
+ai_model_change_requests | The AI models Zella Voice offers and tests
+ai_model_choices | The AI models Zella Voice offers and tests
+ai_model_eval_runs | The AI models Zella Voice offers and tests
+assistant_sync_wakes | The platform's own switches, jobs and their runs, counts only
+billing_reconcile_runs | The platform's own switches, jobs and their runs, counts only
+live_switch_catalog | The platform's own switches, jobs and their runs, counts only
+n8n_dispatch_state | The platform's own switches, jobs and their runs, counts only
+offer_job_runs | The platform's own switches, jobs and their runs, counts only
+payment_stop_tables | The platform's own switches, jobs and their runs, counts only
+platform_alert_rules | The platform's own switches, jobs and their runs, counts only
+platform_report_runs | The platform's own switches, jobs and their runs, counts only
+platform_settings | The platform's own switches, jobs and their runs, counts only
+rollback_approvals | The platform's own switches, jobs and their runs, counts only
+scheduled_job_intents | The platform's own switches, jobs and their runs, counts only
+data_retention_policies | The platform's own switches, jobs and their runs, counts only
+billing_discount_policy | The price list, plans, packs and offers sold to every business
+billing_pack_catalog | The price list, plans, packs and offers sold to every business
+offer_rules | The price list, plans, packs and offers sold to every business
+offers | The price list, plans, packs and offers sold to every business
+plans | The price list, plans, packs and offers sold to every business
+pricing_addon_plans | The price list, plans, packs and offers sold to every business
+pricing_addons | The price list, plans, packs and offers sold to every business
+pricing_automation_pack_plans | The price list, plans, packs and offers sold to every business
+pricing_automation_packs | The price list, plans, packs and offers sold to every business
+pricing_automations | The price list, plans, packs and offers sold to every business
+pricing_catalog_versions | The price list, plans, packs and offers sold to every business
+pricing_overage | The price list, plans, packs and offers sold to every business
+pricing_plan_limits | The price list, plans, packs and offers sold to every business
+pricing_plans | The price list, plans, packs and offers sold to every business
+voice_pricing | The price list, plans, packs and offers sold to every business
+backup_20261104_presets | Industry set ups and presets shared by every business
+industries | Industry set ups and presets shared by every business
+industry_automation_defaults | Industry set ups and presets shared by every business
+industry_automation_presets | Industry set ups and presets shared by every business
+industry_configurations | Industry set ups and presets shared by every business
+industry_crm_presets | Industry set ups and presets shared by every business
+industry_message_policy | Industry set ups and presets shared by every business
+industry_modules | Industry set ups and presets shared by every business
+record_workflow_presets | Industry set ups and presets shared by every business
+help_article_versions | Zella Voice's published help and legal texts
+help_articles | Zella Voice's published help and legal texts
+legal_documents | Zella Voice's published help and legal texts
+platform_incident_updates | Status page incidents written by Zella Voice
+platform_incidents | Status page incidents written by Zella Voice
+provider_bills | What the providers cost Zella Voice and whether they answer
+provider_budgets | What the providers cost Zella Voice and whether they answer
+provider_health | What the providers cost Zella Voice and whether they answer
+rate_limits | Short lived counters and replay checks: a hash, a number range or a key, no message or name
+sms_range_counters | Short lived counters and replay checks: a hash, a number range or a key, no message or name
+sms_range_holds | Short lived counters and replay checks: a hash, a number range or a key, no message or name
+vapi_refusals | Short lived counters and replay checks: a hash, a number range or a key, no message or name
+vapi_request_receipts | Short lived counters and replay checks: a hash, a number range or a key, no message or name
+irs_ein_prefixes | Public reference data
+zella_admin_no_caller_numbers_record | What a migration changed, for its rollback: function and setting definitions
+zella_call_answered_readers_record | What a migration changed, for its rollback: function and setting definitions
+zella_call_answered_record | What a migration changed, for its rollback: function and setting definitions
+zella_call_attempts_cap_industry_backup | What a migration changed, for its rollback: function and setting definitions
+zella_db_small_fixes_record | What a migration changed, for its rollback: function and setting definitions
+zella_function_archive | What a migration changed, for its rollback: function and setting definitions
+zella_mfa_policy_gap_prior | What a migration changed, for its rollback: function and setting definitions
+zella_migration_settings | What a migration changed, for its rollback: function and setting definitions
+zella_migration_values | What a migration changed, for its rollback: function and setting definitions
+zella_same_business_links | What a migration changed, for its rollback: function and setting definitions
+admin_alert_email_sends | Alert digests emailed to Zella Voice's own admins; the text is cleared once the email is answered for | not before sql/zella_email_same_key.sql
