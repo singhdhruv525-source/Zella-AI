@@ -110,7 +110,7 @@ if [ -z "${ZER_PRE:-}" ]; then
 fi
 if [ -z "${ZER_PRE:-}" ]; then
   echo "---- the same from #728's version"
-  env -u ZER_DB -u ZPG_TEMPLATE ZER_PRE=tests/erase_customer_call_metadata/after_728.sql bash "$0" && ok "every check passes after #728 too" || bad "after #728 (above)"
+  env -u ZER_DB -u ZPG_TEMPLATE ZER_PRE=sql/rollback/zella_merge_keeps_opt_out_rollback.sql bash "$0" && ok "every check passes with #728 rolled back too" || bad "#728 rolled back (above)"
 fi
 echo "export_file_purge: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]; ZCLAIM_STATUS=$?
