@@ -1,0 +1,2 @@
+# Tenant isolation audit F-11 (22 Dec 2026). First of the tenant isolation fixes: the text binding writes to its table.
+sql: sql/zella_quarantined_events.sql
