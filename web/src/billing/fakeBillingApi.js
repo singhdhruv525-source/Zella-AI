@@ -11,6 +11,9 @@
 //   nocard     no card saved yet: Update card and buying a pack say there's no card to charge
 //   off        payments aren't switched on: no Pay now, no buying
 //   autopayoff Auto pay is off: invoices are emailed (held while email is off) and paid with Pay now
+//   renewalunpaid Auto pay is off and the renewal date (Nov 30) passed unpaid: the open bill is the NEW period's
+//              (Nov 30 to Dec 30, as the early bill G-03 lists it); the period end stays Nov 30, since only a paid plan bill
+//              moves it (sql/zella_payment_stop_renewal.sql); the subscription is active, not past due
 //   stripefail Stripe's form can't load: the error offers Stripe's secure page as the only fallback
 //   canada     as "", with a business address in Canada: Stripe's billing address fields in Canada's format
 //   addonfail  as "": the texts add on bought after the plan payment is declined ("Plan paid. 500 texts not added")
@@ -37,10 +40,11 @@ const day = (d) => new Date(Date.UTC(2026, 10, d)).toISOString();
 // schedule: when "Stripe's event" lands after an Auto pay change (a test passes its own to control it; review round 4)
 export function createFakeBillingApi({ scenario = "", delay = 120, schedule = (fn, ms) => setTimeout(fn, ms) } = {}) {
   const live = scenario !== "off";
+  const renewal = scenario === "renewalunpaid";
   const st = {
     invoices: [
       { id: OPEN, number: "ZV-0042", status: scenario === "paid" ? "paid" : "open", total_minor: 24900, amount_due_minor: scenario === "paid" ? 0 : 24900,
-        amount_paid_minor: scenario === "paid" ? 24900 : 0, currency: "usd", period_start: day(20), period_end: day(30) + "", hosted_invoice_url: "https://invoice.stripe.example/ZV-0042",
+        amount_paid_minor: scenario === "paid" ? 24900 : 0, currency: "usd", period_start: day(renewal ? 30 : 20), period_end: day(renewal ? 60 : 30) + "", hosted_invoice_url: "https://invoice.stripe.example/ZV-0042",
         invoice_pdf: scenario === "paid" ? "https://invoice.stripe.example/ZV-0042.pdf" : null, paid_at: scenario === "paid" ? day(21) : null, created_at: day(20) },
       { id: PAID, number: "ZV-0031", status: "paid", total_minor: 89800, amount_due_minor: 0, amount_paid_minor: 89800, currency: "usd",
         period_start: day(1), period_end: day(20), hosted_invoice_url: "https://invoice.stripe.example/ZV-0031", invoice_pdf: "https://invoice.stripe.example/ZV-0031.pdf",
@@ -48,7 +52,7 @@ export function createFakeBillingApi({ scenario = "", delay = 120, schedule = (f
     ],
     looks: 0, purchases: new Map(), cardUpdated: false, consents: [], invoiceAddons: new Map(),
     // Auto pay: what Stripe has (changed only by its event, a moment after the command) and the owner's latest choice
-    autopay: { on: scenario !== "autopayoff", desired: null, keys: new Set() },
+    autopay: { on: scenario !== "autopayoff" && !renewal, desired: null, keys: new Set() },
   };
   const autopayOut = () => ({ on: st.autopay.on, desired: st.autopay.desired ?? st.autopay.on, pending: st.autopay.desired !== null && st.autopay.desired !== st.autopay.on,
     days_until_due: st.autopay.on ? null : 3, current_period_end: day(30), email_live: false, has_card: scenario !== "nocard", subscribed: true, payments_live: live });
