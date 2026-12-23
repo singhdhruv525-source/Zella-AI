@@ -1110,7 +1110,7 @@ erDiagram
   businesses |o--o{ audit_logs : "audited in (null for platform actions and deleted businesses)"
 ```
 
-Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied. Every existing single-column link between two business-owned tables gets a composite same-business key next to it, NO ACTION, validated (`sql/zella_same_business_links.sql`, backend check 13 Dec 2026, applied 13 Dec 2026; 130 links, 0 crossing rows on production; links added by files applied after it need it run again); a new link needs its own composite key, and `tests/same_business_links` checks that every link has one.
+Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied. Every existing single-column link between two business-owned tables gets a composite same-business key next to it, NO ACTION, validated (`sql/zella_same_business_links.sql`, backend check 13 Dec 2026, applied 13 Dec 2026; 130 links, 0 crossing rows on production; links added by files applied after it need it run again); a new link needs its own composite key, and `tests/same_business_links` checks that every link has one. Two keys on one link must agree on deletes: the composite key takes the first key's rule (`ON DELETE CASCADE`, or `ON DELETE SET NULL (column)`), because Postgres fires them in the order of internal numbers that change with a restore (`sql/zella_fk_delete_order.sql`, built, not applied; check: `tests/fk_delete_order/depends.sql`).
 
 | Entity | Key fields | Notes |
 |---|---|---|
