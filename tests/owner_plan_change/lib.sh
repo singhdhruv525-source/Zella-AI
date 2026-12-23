@@ -55,3 +55,12 @@ opc_inv() {
   local lines="" p; for p in "$@"; do lines="$lines${lines:+,}{\"amount\":$(( total / $# )),\"pricing\":{\"price_details\":{\"price\":\"$p\"}}}"; done
   echo "{\"id\":\"$id\",\"object\":\"invoice\",\"status\":\"paid\",\"currency\":\"usd\",\"amount_paid\":$total,\"amount_due\":$total,\"total\":$total,\"customer\":\"cus_$n\",\"billing_reason\":\"subscription_update\",\"livemode\":false,\"parent\":{\"subscription_details\":{\"subscription\":\"sub_$n\"}},\"lines\":{\"data\":[$lines],\"has_more\":false}}"
 }
+# Stripe's answer to a schedule made from a subscription, in the shape the Stripe sandbox gave on 22 Dec 2026: its one phase holds what
+# the subscription bills now. Since sql/zella_stripe_schedule_phases.sql the next step is built from these phases, and an answer without
+# them is refused: the schedule is released and the change fails. opc_sched <price id of the plan in force>
+opc_sched() {
+  jq -cn --arg p "$1" '{object: "subscription_schedule", status: "active", phases: [{add_invoice_items: [], application_fee_percent: null,
+    automatic_tax: {disabled_reason: null, enabled: false, liability: null}, billing_cycle_anchor: null, billing_thresholds: null, collection_method: null, currency: "usd",
+    default_payment_method: null, default_tax_rates: [], description: null, discounts: [], start_date: 1797945489, end_date: 1800623889, invoice_settings: null,
+    items: [{billing_thresholds: null, discounts: [], metadata: {}, plan: $p, price: $p, quantity: 1, tax_rates: []}],
+    metadata: {}, on_behalf_of: null, proration_behavior: "create_prorations", transfer_data: null, trial_end: null}]}'; }
