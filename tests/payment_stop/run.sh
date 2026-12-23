@@ -12,6 +12,7 @@
 # again; drift refused both ways.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paystop_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 . "$REPO/tests/lib/own_state.sh" zella_payment_stop   # applied (sql/MANIFEST): the state before it, then production now
 # zella_payment_stop is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT

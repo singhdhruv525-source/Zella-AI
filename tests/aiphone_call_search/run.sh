@@ -4,6 +4,7 @@
 # something to search for; at most 31 days; matches by business name or the caller's last 4 digits across businesses;
 # never a transcript, summary, name or full number; paginated; every search audited without the full number; grants.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_callsearch}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # zella_call_search is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_call_search}
 . "$REPO/tests/lib/aiphone_fixtures.sh"

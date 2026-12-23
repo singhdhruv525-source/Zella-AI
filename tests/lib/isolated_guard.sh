@@ -8,6 +8,9 @@
 # script that sources this file, so the guard and every later psql call connect the same way.
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGHOST PGPORT PGDATABASE
 zella_require_isolated() {
+  # a shared template (build_live.sh's default names) is refused here for every script: most drop their database at the end.
+  # A 4th argument, "template", is for the few that build or copy one and never drop it
+  if [ "${4:-}" != template ] && { [ "$3" = zlive ] || [[ "$3" == zlive_icu_* ]]; }; then echo "REFUSED: $3 is the template other tests copy; choose another database name" >&2; return 1; fi
   local host=$1 port=$2 db=$3 data; local -r want=/var/lib/postgresql/zella-sec/data
   case "$host" in /*) ;; *) echo "REFUSED: $host is not a local socket directory; these tests run only on the isolated test server" >&2; return 1;; esac
   # a plain path and a plain number only: nothing a later command line could split into extra options (e.g. "/sock -h prod")
@@ -20,4 +23,15 @@ zella_require_isolated() {
   [ -n "$data" ] || { echo "REFUSED: the connection to $host:$port is not over a Unix socket" >&2; return 1; }
   [ "$data" = "$want" ] && return 0
   echo "REFUSED: the server at $host:$port keeps its data in '$data', not in the isolated test cluster ($want)" >&2; return 1
+}
+# zella_refuse_template <host> <port> <db>: for a script that drops its database at the end. False when <db> is a template
+# other tests copy: the one build_live.sh uses (ZPG_TEMPLATE, or its default name when that isn't set), any of its default
+# names, or a database carrying a template's fingerprint. Comparing with an unset ZPG_TEMPLATE alone let DB=zlive through,
+# and the script's exit then dropped the shared template (CodeAnt on #962)
+zella_refuse_template() {
+  local mark
+  if [ "$3" = "${ZPG_TEMPLATE:-zlive}" ] || [ "$3" = zlive ] || [[ "$3" == zlive_icu_* ]]; then echo "FAIL DB must not be the build template ($3)"; return 1; fi
+  mark=$(psql -X -h "$1" -p "$2" -U postgres -d postgres -qtAX -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$3'") || { echo "FAIL could not check whether $3 is a template"; return 1; }
+  [[ "$mark" =~ ^[0-9a-f]{12}$ ]] && { echo "FAIL $3 is a template of other tests; choose another name"; return 1; }
+  return 0
 }

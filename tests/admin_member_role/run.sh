@@ -9,6 +9,7 @@
 # status; rollback exact and twice, keeping every row; drift refused.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only (SEC-4).
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr7_memberrole_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 . "$REPO/tests/lib/own_state.sh" zella_admin_member_role   # applied (sql/MANIFEST): the state before it, then production now
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
 # the file is applied on production (8 Dec 2026, sql/MANIFEST): the base is production just before it

@@ -28,12 +28,12 @@ if [ "${1:-}" = --drop-states ]; then   # only databases with this prefix, a num
 fi
 DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" template || exit 1   # it may build a template in place
 #   ZPG_COLLATION=icu:<locale> (sql/baseline/restore.sh; default C) builds with that default collation, as production
 #   sorts text; its default template is then zlive_icu_<locale>, and the collation is part of the template's fingerprint.
 ZCOLL=${ZPG_COLLATION:-C}; ZTPL_DEFAULT=zlive
 [ "$ZCOLL" = C ] || ZTPL_DEFAULT="zlive_$(printf '%s' "$ZCOLL" | tr -c 'A-Za-z0-9' '_' | tr 'A-Z' 'a-z')"
-TPL=${ZPG_TEMPLATE:-$ZTPL_DEFAULT}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
+TPL=${ZPG_TEMPLATE:-$ZTPL_DEFAULT}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" template || exit 1
 # one run at a time per database: a lock file per name (held until this script ends) around every check, drop and
 # build, so a template still being rebuilt (stamped only at the end) is waited for, never dropped as a plain target.
 # Taken in name order, so two runs never wait on each other.
@@ -140,7 +140,8 @@ state() {
   drop "$db"
   if [ -n "$best" ]; then "${P[@]}" -d postgres -c "create database \"$db\" template \"$best\"" > /dev/null || { echo "build_live: copy of $best failed" >&2; return 1; }; zrec "$db" || return 1
   else
-    "$REPO/sql/baseline/restore.sh" "$db" > /dev/null 2>&1 || { zrec "$db"; echo "build_live: restore failed" >&2; return 1; }
+    # one restore at a time on this server: it grants the server's shared roles, and two at once fail ("tuple concurrently updated")
+    ZELLA_RESTORE_TEMPLATE=1 flock "$LOCKS/restore.lock" "$REPO/sql/baseline/restore.sh" "$db" > /dev/null 2>&1 || { zrec "$db"; echo "build_live: restore failed" >&2; return 1; }
     zrec "$db" || return 1
   fi
   [ "$best" = "$keep" ] && [ -n "$keep" ] && return 0

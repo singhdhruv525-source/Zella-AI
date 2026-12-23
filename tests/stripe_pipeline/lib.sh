@@ -20,7 +20,7 @@ ZF_MERGED=(zella_writing_cleanup zella_cancellations_scheduled zella_admin_permi
 # the default template, built the standard way (tests/lib/build_live.sh --until), kept while its inputs are unchanged
 zf_template() {
   [ "$TEMPLATE" = zstripe_base ] || return 0
-  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" template || exit 1
   local files want have
   files=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZF_REPO/sql/MANIFEST" | grep -v '^$' | sed '/^zella_writing_cleanup$/,$d')
   want=$(cat "$ZF_REPO"/sql/baseline/*.sql "$ZF_REPO/sql/MANIFEST" $(for f in $files; do echo "$ZF_REPO/sql/$f.sql"; done) | md5sum | cut -c1-12)
@@ -38,9 +38,11 @@ zf_build() {
   local db=$1; shift
   if [ -n "${ZF_OWN:-}" ]; then   # a suite that runs both parts: names of its own, never left behind
     [[ "$db" == *_$$ ]] || db=${db}_$$
+  fi
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1   # before any clean up is set: a refused name is never dropped
+  if [ -n "${ZF_OWN:-}" ]; then
     ZF_MADE="${ZF_MADE:-} $db ${db}_drift"; [ -n "$(trap -p EXIT)" ] || trap zf_drop EXIT
   fi
-  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1
   if zown_now; then
     "$ZF_REPO/tests/lib/build_live.sh" "$db" > /dev/null || { echo "FAIL building $db (production now)"; exit 1; }
     DB=$db; . "$ZF_REPO/tests/lib/now_helpers.sh"; zella_launch_industries; return

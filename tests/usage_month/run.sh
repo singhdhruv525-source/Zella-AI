@@ -9,6 +9,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$REPO/tests/lib/own_state.sh" zella_usage_month   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zum_$$_$RANDOM}   # a name of its own per run, so parallel runs never share one
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # the file is applied to production since 9 Dec 2026 (sql/MANIFEST, the max deploy set), so the copy is built as just
 # before it (--until; no template is built, but the name is checked, so a run-unique one)
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-${DB}_tpl}

@@ -120,7 +120,7 @@ kept_tables() { q "select coalesce(string_agg(relname, ',' order by relname), ''
 DB=$BASE
 # production's state: the template is built or refreshed by tests/lib/build_live.sh (under its own lock), then copied to
 # this run's database under the template's lock, as build_live.sh copies it
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" template || exit 1
 # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
 ZPG_TEMPLATE=zbmo_none_$$ "$REPO/tests/lib/build_live.sh" "$TPL" --until zella_message_caller_match || { bad "build production's state"; exit 1; }
 exec {tfd}> "$RLOCKS/$TPL.lock" && flock "$tfd" || { bad "lock the template"; exit 1; }

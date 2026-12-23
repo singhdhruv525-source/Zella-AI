@@ -69,3 +69,7 @@ production write.
   released_number_moves, renewal_checkouts_policy_initplan, reports, resend_lock_order, rollback_approvals,
   rollback_runner, rollback_security, scheduler_health_fix, setup, shared_number_stop, slotblocks, tables,
   texting_registration_email, texting_send_again, texting_sender, unsubscribe_limit, windows, workflows.
+- **A test can never drop the shared template** (CodeAnt on #962): 25 scripts set their clean up before checking the name they were
+  given, so `DB=zlive` dropped it even when refused. The name is checked first now, and `tests/lib/template_guard_test.sh` starts all
+  301 scripts with a decoy (20 seconds). Restores take turns, which ends "tuple concurrently updated" during that step.
+- **Lesson:** set a clean up only after the name it will drop has been accepted.

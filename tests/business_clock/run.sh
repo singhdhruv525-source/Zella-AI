@@ -14,6 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztzf_live}
 DB=${ZTEST_DB:-ztzf_business_clock}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # the base is production as it was just before this file (tests/lib/state_before.sh: the file is applied, so sql/MANIFEST
 # up to it, rebuilt; a pending file would get production now plus the pending files before it;
 # deploy queue repair, 15 Dec 2026: the files this suite once applied itself are in production since). base() builds it
