@@ -1,4 +1,4 @@
--- Exact rollback of sql/zella_text_unknown.sql: drops the seven functions it made, brings production's
+-- Exact rollback of sql/zella_text_unknown.sql: drops the seven functions and the index it made, brings production's
 -- zella_admin_messaging_overview, zella_message_policy_trg and zella_claim_staff_sms back from zella_function_archive, and production's
 -- followup_tasks_status_check and followup_tasks_one_per_appointment_idx. Refuses, changing nothing: UNKNOWN_TEXTS while
 -- a follow-up or a staff text is unknown (a person resolves those first; nothing recorded is deleted, DB-4), or a staff
@@ -45,7 +45,7 @@ begin
       ('public.zella_followup_reconcile(uuid,boolean,text)', '83db0d3b723e73aeacc2d401ecf5a28e'),
       ('public.zella_hold_staff_text(uuid,text)', 'a98a387670f3288aeb4f398eb8473605'),
       ('public.zella_staff_text_reconcile(uuid,boolean,text)', '6a40b639d3c0649b2d8207ca2de8a5f1'),
-      ('public.zella_staff_text_rate_limited(uuid,text)', '5e3432442af7832462094764af6be9b7'), ('public.zella_staff_texts_settle()', '04a9d206b3b2d0019bf8c5e8274ba33f')) v(sig, want) loop
+      ('public.zella_staff_text_rate_limited(uuid,text)', '5e3432442af7832462094764af6be9b7'), ('public.zella_staff_texts_settle()', 'd56558a87ff3b64c4189e933d6d62170')) v(sig, want) loop
     if to_regprocedure(e.sig) is not null and md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then
       raise exception 'ROLLBACK_DRIFT: % changed since', e.sig;
     end if;
@@ -84,4 +84,5 @@ drop function if exists public.zella_hold_staff_text(uuid,text);
 drop function if exists public.zella_staff_text_reconcile(uuid,boolean,text);
 drop function if exists public.zella_staff_text_rate_limited(uuid,text);
 drop function if exists public.zella_staff_texts_settle();
+drop index if exists public.sms_messages_rate_limited_idx;
 commit;
