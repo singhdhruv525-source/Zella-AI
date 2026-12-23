@@ -82,6 +82,8 @@ const REFUSALS: Record<string, [string, number]> = {
   INVALID_KIND: ["Choose buy or release.", 400],
   BUSINESS_NOT_FOUND: ["That business wasn't found.", 404],
   BUSINESS_CLOSED: ["That business is closed. Nothing was changed.", 409],
+  // sql/zella_business_purge_complete.sql: no number is asked for, approved or bought for a business on its way out
+  BUSINESS_BEING_DELETED: ["This business is being deleted, so no phone number can be ordered or bought for it. Nothing was bought. If the owner keeps the account, try again then.", 409],
   BUSINESS_NOT_AVAILABLE: ["That business is suspended. Nothing was changed; try again once it is back.", 409],
   ALREADY_OURS: ["Zella Voice already has this number.", 409],
   RELEASE_IN_USE: ["This number is still assigned in Zella Voice. Pause and release it on Numbers first.", 409],
@@ -247,9 +249,10 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const reason = text(fields.reason, 300);
     if (!approve) return { order: await rpc("zella_number_order_decide", { p_actor: userId, p_id: id, p_approve: false, p_reason: reason }) };
     await requireLive();
-    const { data: row, error } = await admin.from("number_orders").select("e164, status, decided_by").eq("id", id).maybeSingle();
+    const { data: row, error } = await admin.from("number_orders").select("e164, status, decided_by, error").eq("id", id).maybeSingle();
     if (error) throw error;
     if (!row) throw new InputError(REFUSALS.NOT_FOUND[0], 404);
+    if (row.status === "cancelled") throw new InputError(`This order was cancelled, so nothing was bought.${row.error ? ` ${row.error}` : ""}`, 409);
     if (text(fields.confirm, 20) !== row.e164) throw new InputError(`Type ${row.e164} to confirm.`);
     // an order this owner already approved whose claim didn't happen (the request stopped in between) resumes at the
     // claim: it isn't approved again, and an order already placing or waiting for a check is never sent again

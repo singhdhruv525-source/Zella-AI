@@ -1,3 +1,0 @@
-# #728 (D-247): the same rule for a callback to a caller not in the CRM.
-sql: sql/zella_consent_tie_callbacks.sql
-after: zella_consent_tie_opt_out

@@ -5,8 +5,10 @@ import { Banner, Card, Confirm, Field, LoadState, Pill, Table, useAsync, when } 
 import { exportState } from "../../businessLifecycle";
 
 // Settings > Data lifecycle > Whole business export (SET-DL-EXPORT). An admin requests an export of one business, a
-// Zella Voice owner other than the requester approves it, the worker writes it to a private bucket, and the requester
-// or an owner downloads it for 7 days through links that end with it. Every step is audited.
+// Zella Voice owner other than the requester approves it, and the worker writes it to a private bucket for 7 days.
+// The export is the business's own: Zella Voice staff never open or download it (owner decision, 4 Dec 2026), so this
+// panel has no download and the server has no download action.
+// The request, the decision and the result (ready or failed) are audited.
 
 const call = (action, payload) => callOwnerFunction(action, payload);
 
@@ -19,7 +21,6 @@ export default function BusinessExport({ me }) {
   const [notice, setNotice] = useState({ text: "", error: "" });
   const [asking, setAsking] = useState(false);
   const [deciding, setDeciding] = useState(null);   // { job, approve }
-  const [links, setLinks] = useState(null);
   const manage = Boolean(me?.permissions?.includes("businesses.manage"));
   const done = (text) => { setNotice({ text, error: "" }); state.reload(); };
   // the worker changes jobs in the background: while one is waiting or running, look again every 30 seconds
@@ -35,12 +36,8 @@ export default function BusinessExport({ me }) {
     : !found.loading && current && !Array.isArray(current.rows) ? "The business search isn't available right now." : "";
   const searchReady = !found.loading && !found.error && Array.isArray(current?.rows);
   const oops = (err) => setNotice({ text: "", error: err.message });
-  async function download(j) {
-    try { const r = await call("export_download", { id: j.id }); setLinks({ name: j.business_name, ...r }); }
-    catch (err) { oops(err); }
-  }
   return (
-    <Card title="Whole business export" sub="Everything a business has, as one file per table plus its stored files. An admin asks for it, a Zella Voice owner other than the person who asked approves it, and it can be downloaded for 7 days. Secret keys, recording links and, in sensitive industries, call transcripts are never included.">
+    <Card title="Whole business export" sub="Everything a business has, as one file per table plus its stored files. An admin asks for it, a Zella Voice owner other than the person who asked approves it, and it is kept for 7 days. The export belongs to the business: Zella Voice can't open or download it. Secret keys and recording links are never included, and in sensitive industries, call transcripts and call summaries are left out for now. Delivery to the business's owner isn't built yet, so for now nobody can download an export and a ready one expires unopened after 7 days.">
       <Banner tone="success">{notice.text}</Banner>
       <Banner tone="error">{notice.error}</Banner>
       <LoadState state={state}>{(s) => !s.available ? <p className="zs-muted">Business exports aren't installed on this database yet.</p> : (
@@ -69,7 +66,6 @@ export default function BusinessExport({ me }) {
                   <button type="button" className="zs-btn sm" onClick={() => setDeciding({ job: j, approve: true })}>Approve</button>
                   <button type="button" className="zs-btn sm danger-outline" onClick={() => setDeciding({ job: j, approve: false })}>Reject</button>
                 </>}
-                {j.status === "ready" && (j.mine || s.canDecide) && <button type="button" className="zs-btn sm" onClick={() => download(j)}>Download</button>}
               </span>
             )],
           ]} />
@@ -85,11 +81,6 @@ export default function BusinessExport({ me }) {
           confirmLabel={deciding.approve ? "Approve" : "Reject"} onClose={() => setDeciding(null)}
           onConfirm={async (reason) => { try { await call("export_decide", { id: deciding.job.id, approve: deciding.approve, reason }); done(deciding.approve ? "Approved. It is prepared in the background." : "Rejected."); } catch (err) { oops(err); } }}>
           <p>Asked for this reason: {deciding.job.request_reason}</p>
-        </Confirm>, document.body)}
-      {links && createPortal(
-        <Confirm title={`Export of ${links.name}`} confirmLabel="Done" onClose={() => setLinks(null)} onConfirm={() => true}>
-          <p>These links work until {when(links.expiresAt)}. Downloading is recorded in the audit log.</p>
-          <ul className="zs-link-list">{links.links.map((l) => <li key={l.path}><a href={l.url} target="_blank" rel="noopener noreferrer">{l.path.split("/").slice(1).join("/")}</a></li>)}</ul>
         </Confirm>, document.body)}
     </Card>
   );

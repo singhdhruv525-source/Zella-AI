@@ -1,3 +1,0 @@
-# #728: a bad stored merge link never breaks a website or Meta lead form. Uses the tie file's zella_evidence_uuid.
-sql: sql/zella_form_lead_merged_into.sql
-after: zella_consent_tie_opt_out
