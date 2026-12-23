@@ -4264,6 +4264,14 @@ flowchart LR
 The owner's decisions of 12 Nov 2026 (D-34, D-41) set the commercial policy below. Values marked **open** are listed in
 §23.2 and are not built until the owner decides them. Every amount is in **USD**, stored as integer cents (`BIL-7`).
 
+**Older columns that aren't integer cents (`DB-11`; checked 23 Dec 2026, on an isolated copy of production's structure).** They are
+legacy, not unused, so nothing may drop them yet: `payments.amount` (numeric, whole dollars) is written beside `amount_minor`, which is
+the amount that counts, by every function that records a payment, and is still read by the offers report (`zella_offer_report`) and
+the admin's payment list and revenue totals; `plans.price_monthly` and `plans.price_yearly` (numeric) are the old plan list's prices, still
+read by `zella_business_entitlements` and the admin's revenue totals and saved by its plan form, while every price charged comes from
+the price list in cents (`pricing_plans`, `business_plans`). New code uses only the cents. Dropping them means moving those readers first
+(`DB-6`). `voice_pricing.unit_cost` is numeric on purpose: it is a provider's rate for one unit, less than a cent, never an amount charged.
+
 ```mermaid
 flowchart LR
   ev[Call finalised · message sent ·<br/>AI used] --> led[(Usage ledger<br/>append-only, idempotent)]
@@ -6811,6 +6819,14 @@ The database enforces every cell; the UI only reflects it.
 | Billing history: see billing audit records (refunds, disputes, plan changes) (D-86); seeing them grants none of the billing actions above | ✓ | ✓ | ✓ | — | — |
 | Ownership transfer, business deletion, full export | ✓ | — | — | — | — |
 | Own profile (there is no notification preferences page, §28) | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+**How each cell is enforced (audit R1-2 and R1-3, 23 Dec 2026).** `zella_can_manage` lets an owner, Admin or manager through and is for daily work;
+`zella_can_change_settings` lets only an owner or Admin through and is for every row a manager may only read, or not see
+(`sql/zella_permission_matrix.sql`, **built, not applied**: until then a manager can still change the receptionist, voice, on call, templates,
+automations, hours, closed days, services and integrations, and staff and viewers can call seven report functions). The on call schedule is
+part of "transfer destinations": it decides who urgent after hours calls go to. `tests/permission_matrix/cases.txt` tries each action as each
+role. `tests/permission_matrix/writes.txt` places every function a signed-in person can write with in a row; a new one fails the suite until
+it is placed, and those no row clearly covers are listed there as questions for the owner.
 
 ## 28. Notification matrix
 

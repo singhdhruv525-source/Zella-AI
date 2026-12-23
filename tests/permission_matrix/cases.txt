@@ -1,0 +1,52 @@
+# Row of ARCHITECTURE section 27, who may (o owner, a Admin, m manager, s staff, v viewer; another business's owner never), what, and the
+# statement tried as each of them and undone. Tabs between the four. "read:" also counts nothing shown as refused.
+AI receptionist	oa	change the voice	select public.zella_business_voice_save('5c270000-0000-4000-8000-00000000a001', 'f786b574-daa5-4673-aa0c-cbe3e8534c02')
+AI receptionist	oamsv	read: see the voice	select public.zella_business_voice_get('5c270000-0000-4000-8000-00000000a001') is not null
+AI receptionist	oa	read: the voice says it can be changed	select public.zella_business_voice_get('5c270000-0000-4000-8000-00000000a001') ->> 'can_edit'
+AI receptionist	oa	save new receptionist instructions	select public.zella_save_agent_config_draft('5c270000-0000-4000-8000-00000000c001', '{"system_prompt": "You answer the phone."}')
+AI receptionist	oa	check a receptionist version	select public.zella_validate_agent_config('5c270000-0000-4000-8000-00000000c012')
+AI receptionist	oa	publish a receptionist version	select public.zella_publish_agent_config('5c270000-0000-4000-8000-00000000c013')
+AI receptionist	oa	restore an earlier receptionist version	select public.zella_rollback_agent_config('5c270000-0000-4000-8000-00000000c011')
+AI receptionist	oam	read: see the receptionist's settings	select public.zella_agent_config_current('5c270000-0000-4000-8000-00000000c001')
+AI receptionist	oa	add an on call time	select public.zella_on_call_save('5c270000-0000-4000-8000-00000000a001', jsonb_build_object('kind', 'weekly', 'staff_id', '5c270000-0000-4000-8000-00000000d001', 'weekday', 3, 'starts', '18:00', 'ends', '08:00'))
+AI receptionist	oa	remove an on call time	select public.zella_on_call_delete('5c270000-0000-4000-8000-00000000a001', '5c270000-0000-4000-8000-00000000d011')
+AI receptionist	oa	switch on call on	select public.zella_on_call_settings_save('5c270000-0000-4000-8000-00000000a001', true, 'after_hours')
+AI receptionist	oamsv	read: see on call	select public.zella_on_call_list('5c270000-0000-4000-8000-00000000a001') is not null
+AI receptionist	oa	read: on call says it can be changed	select public.zella_on_call_list('5c270000-0000-4000-8000-00000000a001') ->> 'can_edit'
+Templates and scripts	oa	save a template	select public.zella_save_template('5c270000-0000-4000-8000-00000000a001', 'appointment_reminder', 'sms', 'See you soon.', null, 'en')
+Automations and outreach	oa	switch an automation off	select public.zella_set_automation('5c270000-0000-4000-8000-00000000a001', '5c270000-0000-4000-8000-00000000e001', false, null)
+Automations and outreach	oa	change an automation's options	select public.zella_set_automation('5c270000-0000-4000-8000-00000000a001', '5c270000-0000-4000-8000-00000000e001', null, '{"notify_via": "email"}')
+Automations and outreach	oa	add the industry's automations	select public.zella_apply_industry_defaults('5c270000-0000-4000-8000-00000000a001')
+Automations and outreach	oa	add a suggestion	select public.zella_cross_sell_save('5c270000-0000-4000-8000-00000000a001', '{"after_service": "Color", "suggestion": "Gloss"}')
+Automations and outreach	oa	remove a suggestion	select public.zella_cross_sell_delete('5c270000-0000-4000-8000-00000000a001', '5c270000-0000-4000-8000-00000000e011')
+Automations and outreach	oamsv	read: see the suggestions	select public.zella_cross_sell_list('5c270000-0000-4000-8000-00000000a001') is not null
+Automations and outreach	oa	read: the suggestions say they can be changed	select public.zella_cross_sell_list('5c270000-0000-4000-8000-00000000a001') ->> 'can_edit'
+Hours, services, booking rules	oa	save opening hours	select public.zella_save_business_hours('5c270000-0000-4000-8000-00000000a001', '[{"weekday": 1, "opens": "09:00", "closes": "17:00"}]')
+Hours, services, booking rules	oa	add a closed day	select public.zella_add_business_closure('5c270000-0000-4000-8000-00000000a001', current_date + 60, current_date + 60, 'Training', null, null)
+Hours, services, booking rules	oa	remove a closed day	select public.zella_delete_business_closure('5c270000-0000-4000-8000-00000000e021')
+Hours, services, booking rules	oa	read: the hours say they can be changed	select public.zella_business_settings('5c270000-0000-4000-8000-00000000a001') ->> 'can_edit_hours'
+Hours, services, booking rules	oa	save services	select public.zella_business_services_save('5c270000-0000-4000-8000-00000000a001', '[{"name": "Haircut"}]')
+Hours, services, booking rules	oamsv	read: see services	select public.zella_business_services_get('5c270000-0000-4000-8000-00000000a001') is not null
+Hours, services, booking rules	oa	read: the services say they can be changed	select public.zella_business_services_get('5c270000-0000-4000-8000-00000000a001') ->> 'can_edit'
+Hours, services, booking rules	oa	save what services need	select public.zella_resource_needs_save('5c270000-0000-4000-8000-00000000a001', '[{"service": "Haircut", "kind": "chair", "quantity": 1}]')
+Lead sources, integrations	oa	switch an integration off	select public.zella_set_integration('5c270000-0000-4000-8000-00000000a001', '5c270000-0000-4000-8000-00000000f001', 'off')
+Lead sources, integrations	oa	switch the Meta flow	select public.zella_meta_set_flow('5c270000-0000-4000-8000-00000000a001', 'page-1', true)::text
+Lead sources, integrations	oa	change Meta settings	select public.zella_meta_settings('5c270000-0000-4000-8000-00000000a001', 'page-1', true, true, array['price'])::text
+Lead sources, integrations	oa	make a website form	select public.zella_create_website_form('5c270000-0000-4000-8000-00000000a001', 'Second', '{}')
+Lead sources, integrations	oa	change a website form	select public.zella_website_form_save('5c270000-0000-4000-8000-00000000f011', 'Site', '{}', true)
+Lead sources, integrations	oa	read: list website forms	select jsonb_array_length(public.zella_website_forms('5c270000-0000-4000-8000-00000000a001'))
+Lead sources, integrations	oa	read: see the Google leads status	select public.zella_google_lead_status('5c270000-0000-4000-8000-00000000a001') ->> 'has_key'
+Data-rights requests	oa	log a data request	select public.zella_log_data_rights_request('5c270000-0000-4000-8000-00000000a001', 'export', null, 'Pat', 'pat@example.test', null)
+Data-rights requests	oa	read: read data requests from the table	select count(*) from public.data_rights_requests where business_id = '5c270000-0000-4000-8000-00000000a001'
+Reports	oam	campaign report	select public.zella_campaign_report('5c270000-0000-4000-8000-00000000a001', now() - interval '30 days', now())::text
+Reports	oam	unanswered questions report	select public.zella_knowledge_gap_report('5c270000-0000-4000-8000-00000000a001', 30)::text
+Reports	oam	lead source report	select public.zella_lead_source_report('5c270000-0000-4000-8000-00000000a001', now() - interval '30 days', now())::text
+Reports	oam	performance review	select public.zella_performance_review('5c270000-0000-4000-8000-00000000a001', 7)::text
+Reports	oam	follow up results	select public.zella_workflow_effectiveness('5c270000-0000-4000-8000-00000000a001', 30)::text
+Reports	oam	message summary	select public.zella_message_summary('5c270000-0000-4000-8000-00000000a001', 30)::text
+Reports	oam	business numbers	select public.zella_business_metrics('5c270000-0000-4000-8000-00000000a001', now() - interval '30 days', now(), null)::text
+Reports	oam	reply speed	select public.zella_response_time_report('5c270000-0000-4000-8000-00000000a001', 30)::text
+Kept for managers	oam	tell callers a notice	select public.zella_set_live_notice('5c270000-0000-4000-8000-00000000a001', 'custom', 'We are running late today.', 2)
+Kept for managers	oam	set up a room	select public.zella_resource_save('5c270000-0000-4000-8000-00000000a001', null, 'Room 9', 'room', 1, 0, null, 0, true)
+Kept for managers	oam	add a bookable person	insert into public.staff_members (business_id, name) values ('5c270000-0000-4000-8000-00000000a001', 'Kim') returning 1
+Kept for managers	oams	add a lead	select public.zella_staff_add_lead('5c270000-0000-4000-8000-00000000a001', 'Pat', 'Tester', '+15555550188', null, 'manual', null)
