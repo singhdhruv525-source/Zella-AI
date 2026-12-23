@@ -4,7 +4,7 @@
 
 The payment stop, the invitation emails switch and the resend order are all in production now, so the gates below are met. Left, in this
 order, each with its own approval: `sql/zella_admin_staff_invite.sql`, `sql/zella_admin_staff_invite_manage.sql`, then
-`sql/zella_staff_joined_owners.sql`. The last goes after `sql/zella_invitation_keeps_role.sql` (pending), which refuses once it is applied.
+`sql/zella_staff_joined_owners.sql`. The last goes after `sql/zella_invitation_keeps_role.sql` (applied 23 Dec 2026).
 `sql/zella_date_cosmetics.sql` is applied, so step 4 below is done: both files count the 60 a day on the business's own day
 (`zella_rate_limit_day`), the counter the business app uses. No screen uses any of this yet: the People tab part needs the owner's
 approval of a mock-up.

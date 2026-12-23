@@ -10,7 +10,7 @@
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_staffjoined}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_staff_joined_owners.sql"; RB="$REPO/sql/rollback/zella_staff_joined_owners_rollback.sql"
-LIVE_V2=c448d01ee3f05993abc1bb5473594b1e   # production's zella_accept_staff_invitations_v2 today (23 Dec 2026)
+LIVE_V2=205dcae8f464882c9d41c3b21ac027aa   # production's zella_accept_staff_invitations_v2 since zella_invitation_keeps_role was applied (23 Dec 2026)
 md() { q "select md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure))"; }
 # people: the one active owner a business can have (ONE_OWNER_ONLY), a manager (O2, never told) and a former owner of A, an owner of B, a team admin of A, and the people invited
 O1=${U}a; O2=${U}b; OX=${U}c; OB=${U}d; TA=${U}e
