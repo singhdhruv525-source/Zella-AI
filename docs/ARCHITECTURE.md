@@ -5068,7 +5068,7 @@ record type definitions (REQ-IND-07).
 | REQ-CRM-25 | **Billing** | Plan and usage | plan, usage vs limits, invoices | change plan, payment portal, cancel | owner | §17 |
 | REQ-CRM-26 | **Support** | Get help | tickets | open, reply | owner/admin | — |
 | REQ-CRM-27 | **Spam protection** | Handle abuse | incidents, allow/block lists | confirm, allow, block | owner/admin | A27 |
-| REQ-CRM-28 | **Security log, data rights** | Oversight | sign-ins, privileged changes, requests | export, respond | owner | A30 |
+| REQ-CRM-28 | **Security log, data rights** | Oversight | sign-ins, privileged changes (ours shown as "Zella Voice", D-363), requests | export, respond | owner | A30 |
 
 ### 18.4 Unified customer timeline (REQ-CRM-30)
 
@@ -6479,7 +6479,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-181 | A Zella Voice admin may not move an existing business Admin down; only the business owner changes an Admin's role. Adds to D-173. | REQ-LC-06 |
 | D-182 | An upgrade's prorated difference is always paid. If Stripe permanently refuses the top-up bill, the upgrade is not granted: the business stays on its paid plan with service on, a person is alerted with the exact amount, and the upgrade completes once paid (D-161, `BIL-4`). | §17 |
 | D-183 | Only the business owner may deactivate a business Admin; Zella Voice admins can't (extends D-173, D-181). Its own small pull request, not built yet. | REQ-LC-06, §27 |
-| D-184 | A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions by Zella Voice staff; the full identity stays in Zella Voice's own audit. Not built yet. | §18, `TEN-6` |
+| D-184, D-363 | A business sees "Zella Voice", never a name, email or id, on every audit entry a Zella Voice person made; the full identity stays in Zella Voice's own audit. One rule (`zella_audit_person`, `zella_audit_by_zella`) for the Security log, a location's history, an automation's history (`zella_automation_history`) and the export; signed-in people read neither `audit_logs` nor `support_access_grants` directly. For someone who is both on the team and Zella Voice staff, the entry decides which they were. Built, not applied (`sql/zella_support_identity_hidden.sql`). | §18, `TEN-6` |
 | D-185 | A business's full data export holds only the business's own data, from an explicit list closed by default; Zella Voice's internal records about it (legal holds, internal alerts, billing quarantine, setup steps, staff audit entries) stay out unless counsel says otherwise; a test fails when a new table isn't classified. Audit finding F-18; not built yet. | §10.20, §20 |
 | D-186 | The model-name check (#279) blocks every new commit that contains an AI model name; commits dated before the cutoff, which can't be rewritten, get only a warning, and the owner squash-merges and removes the old line so it never reaches main (`REL-11`). | §21 |
 | D-188 | No backlog feature for invitations saved before launch; the owner turns everything on once production is complete. | REQ-LC-06 |

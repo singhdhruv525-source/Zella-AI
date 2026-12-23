@@ -202,7 +202,7 @@ Not found (no record anywhere).
 | [D-181](#d-181) | 5 Dec 2026 | Decided | Zella Voice admins can't move a business Admin down | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged) |
 | [D-182](#d-182) | 5 Dec 2026 | Decided | A failed top-up bill for an upgrade | not built; payments PR |
 | [D-183](#d-183) | 5 Dec 2026 | Decided | Only the business owner deactivates a business Admin | its own small PR, not built yet |
-| [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
+| [D-184](#d-184) | 5 Dec 2026 | Decided (words changed by D-363) | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | built with D-363, not applied |
 | [D-185](#d-185) | 5 Dec 2026 | Decided | A business export holds only the business's own data (F-18) | not built yet (audit finding F-18) |
 | [D-186](#d-186) | 5 Dec 2026 | Decided | The model-name check blocks new commits only | [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open) |
 | [D-187](#d-187) | 5 Dec 2026 | Decided (made exact by D-199) | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
@@ -348,6 +348,7 @@ Not found (no record anywhere).
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
 | [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
+| [D-363](#d-363) | 23 Dec 2026 | Decided (built, not applied) | A business sees "Zella Voice" on what our people did, never a name, email or id | `sql/zella_support_identity_hidden.sql` |
 
 ## Each decision
 
@@ -1085,7 +1086,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-184
 
-**Zella Voice staff shown as "Zella Voice admin" in a business's Security log.** A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions taken by Zella Voice staff. The full identity stays in Zella Voice's own audit. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, DB-13, PRV-1; not built yet)_
+**Zella Voice staff shown as "Zella Voice admin" in a business's Security log.** A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions taken by Zella Voice staff. The full identity stays in Zella Voice's own audit. D-363 changes the words to "Zella Voice" and covers every way a business reads its audit history. _(5 Dec 2026; Decided, words changed by D-363; rules: TEN-6, SUP-1, DB-13, PRV-1; built with D-363, not applied)_
 
 ### D-185
 
@@ -2773,6 +2774,18 @@ assigned to, the owner answered: "Allow unassigned too". Staff may finish such a
 lead; it does not become theirs. Work assigned to someone else stays closed to them, only managers, Admins and owners assign (D-91),
 and a callback nobody has still waits to be assigned. Widens D-231. D-357 to D-360 are recorded on the CRM base branch.
 _(23 Dec 2026; Decided; rules: TEN-9; [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open))_
+
+### D-363
+
+**A business sees "Zella Voice" on what our people did, never who (owner, 23 Dec 2026).** Asked to approve the Support access card and
+whether the list under it should keep showing the support person's email, the owner answered: "Approve and hide email". Every audit
+entry a Zella Voice person made, support access included, shows "Zella Voice" to the business, never a name, email or id: in Audit
+history, a location's history, an automation's history and the export, and by no direct read. The full identity stays in the audit
+record and Zella Voice admins still see it. Changes D-184's words ("Zella Voice admin").
+Our reading, for someone who is both on the business's team and Zella Voice staff: the entry decides. What they did as Zella Voice
+shows "Zella Voice"; what they did as a team member shows them, because the team already has their email and "Zella Voice" would tell
+the owner that we did what their own teammate did.
+_(23 Dec 2026; Decided; rules: TEN-6, SUP-1, PRV-1, DB-13; `sql/zella_support_identity_hidden.sql`, built, not applied)_
 
 ## Needs a number or conflicts
 
