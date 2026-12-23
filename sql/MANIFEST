@@ -457,3 +457,7 @@ zella_checkins_one_per_visit             # 23 Dec 2026, migration log 2026122317
 zella_stripe_cancel_with_schedule        # 23 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #954)
 zella_stripe_retry_hold                  # 23 Dec 2026, migration log 20261223192156 (owner approved, #955)
 zella_signup_addons_recorded             # 23 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #956)
+zella_business_purge_complete            # 23 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #958)
+zella_merge_opt_out_backfill             # 23 Dec 2026, migration log 20261223201140 (owner approved, #728)
+zella_fallback_number_required           # 23 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #681)
+zella_location_fallback_number           # 23 Dec 2026, migration log 20261223201637 (owner approved, #681)
