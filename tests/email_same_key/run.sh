@@ -92,6 +92,18 @@ has "never to another address than the one logged" "$(begin_ "$M3" '{"from": "a@
 has "another item's message is refused" "$(unsure 3 "$(id 2)" false)" MESSAGE_MISMATCH
 q "update public.email_messages set metadata = metadata || '{\"transport\": \"gmail\"}' where id = '$M3'" > /dev/null
 has "one tried through the business's mailbox has no key: held, never sent through Resend as well" "$(begin_ "$M3" "$(req s)")" '"state": "hold"'
+# the way each try goes is on its row, as the worker's own log call writes it: the second try never leaves by another path (CodeAnt on PR 950)
+for w in gmail outlook; do
+  k=$([ $w = gmail ] && echo 6 || echo 7); task $k; meta() { echo "{\"task_id\": \"$(id $k)\", \"transport\": \"$1\"}"; }
+  log "task:$(id $k)" "By mailbox" "" "" "$(meta $w)" > /dev/null; MK=$(mid "task:$(id $k)")
+  has "$w, never answered: the next run, now through Resend, is told it is still waiting" "$(log "task:$(id $k)" "By mailbox" "" "" "$(meta resend)")" '"status": "queued", "duplicate": true'
+  has "$w: and is held, with no key made for Resend" "$(begin_ "$MK" "$(req 'By mailbox')") $(q "select metadata ? 'send' from public.email_messages where id = '$MK'")" 'may have been sent."} f'
+  q "select public.zella_business_email_mailbox_refused('$MK', 'quota')" > /dev/null
+  has "$w: clearly refused, the fallback is a fresh email" "$(log "task:$(id $k)" "By fallback" "" "" "$(meta resend)")" '"duplicate": false'
+  has "$w: and it is sent through Resend, not held" "$(begin_ "$MK" "$(req 'By fallback')")" '"state": "send"'
+  q "select public.zella_update_outbound_email('$MK', 'failed', null, 'refused')" > /dev/null; log "task:$(id $k)" "By mailbox" "" "" "$(meta $w)" > /dev/null
+  has "$w after a refusal by Resend, never answered: held as well" "$(begin_ "$MK" "$(req 'By mailbox')")" '"state": "hold"'
+done
 is "a finished item's report changes nothing" "$(q "update public.followup_tasks set status = 'done' where id = '$(id 3)'"; unsure 3 "$M3" false)" not_in_progress
 
 # ---- reminders, with their work envelope ----
