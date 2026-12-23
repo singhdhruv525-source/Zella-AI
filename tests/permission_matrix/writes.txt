@@ -260,8 +260,8 @@ zella_spam_note | managers | Spam lists and review queue
 zella_spam_review | managers | Spam lists and review queue
 zella_call_mark_spam | managers | Spam lists and review queue | after zella_call_mark_spam
 zella_conversation_mark_spam | managers | Spam lists and review queue | after zella_crm_messages
-zella_saved_reply_save | managers | Inbox | after zella_crm_messages
-zella_saved_reply_remove | managers | Inbox | after zella_crm_messages
+zella_saved_reply_save | managers | Inbox; suggested messages; sending failed; reviews | after zella_crm_messages
+zella_saved_reply_remove | managers | Inbox; suggested messages; sending failed; reviews | after zella_crm_messages
 
 # No row names it: the notice callers hear (Tell callers), cleared or set for some hours
 zella_clear_live_notice | question | No row names it: the notice callers hear (Tell callers), cleared or set for some hours
