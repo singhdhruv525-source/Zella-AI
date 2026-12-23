@@ -4264,6 +4264,14 @@ flowchart LR
 The owner's decisions of 12 Nov 2026 (D-34, D-41) set the commercial policy below. Values marked **open** are listed in
 §23.2 and are not built until the owner decides them. Every amount is in **USD**, stored as integer cents (`BIL-7`).
 
+**Older columns that aren't integer cents (`DB-11`; checked 23 Dec 2026, on an isolated copy of production's structure).** They are
+legacy, not unused, so nothing may drop them yet: `payments.amount` (numeric, whole dollars) is written beside `amount_minor`, which is
+the amount that counts, by every function that records a payment, and is still read by the offers report (`zella_offer_report`) and
+the admin's payment list and revenue totals; `plans.price_monthly` and `plans.price_yearly` (numeric) are the old plan list's prices, still
+read by `zella_business_entitlements` and the admin's revenue totals and saved by its plan form, while every price charged comes from
+the price list in cents (`pricing_plans`, `business_plans`). New code uses only the cents. Dropping them means moving those readers first
+(`DB-6`). `voice_pricing.unit_cost` is numeric on purpose: it is a provider's rate for one unit, less than a cent, never an amount charged.
+
 ```mermaid
 flowchart LR
   ev[Call finalised · message sent ·<br/>AI used] --> led[(Usage ledger<br/>append-only, idempotent)]
@@ -6374,6 +6382,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Google profile sign-in details (D-90) | Only the business owner connects Google. The person signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google. One Google profile per business for now, one per location when Locations ships. On disconnect, approved but unposted replies wait and post only if the owner reconnects the same profile. The broader Google permission ("manage your Business Profile") is accepted, but the code only reads the profile and reviews and posts approved replies. Adds to D-87; this pull request changes no code | Google review profile (§23.1f), D-87, `AI-18`, `PRV-8`, `TEN-14` |
 | Who assigns work (D-91) | Staff can never assign or claim any record or job, ordinary or private. Only managers, admins and owners assign work. Staff can still work on, update and close what is assigned to them. Added to the §27 permission matrix (`TEN-9`); this pull request changes no code | §27, `TEN-9` |
 | Staff work only on their own items (6 Dec, D-231) | Staff work on, update and close only the records and jobs assigned to them personally, not their team's; §27's `A` means that | `TEN-9`, §27, D-91 |
+| Work nobody is assigned to (23 Dec, D-361) | Staff may finish a task, edit or close a record and close a lead that nobody is assigned to; doing so doesn't make it theirs. A callback nobody has still waits for a manager to assign it. Dispatch jobs aren't limited yet: a staff entry has no link to a sign-in | §27, `TEN-9`, D-231 |
 | Export download link (D-92) | The export email gives the business owner a one-click download link with no extra sign-in. The link opens a Zella Voice page with one "Download your export" button, so mail scanners can't download it. It is valid 7 days, for one business and one export, and stored only as a hash. The stored copy of the email has the link removed, so Zella Voice staff can never use it. Each download is audited. Refines D-88; this pull request changes no code | D-88, SET-DL-EXPORT, `SEC-16`, `SEC-20` |
 | Email actions (D-93) | Owners and admins end Zella Voice support access, stop a move of their own number (any time until it is completed; a new move needs new consent, given after the stop, D-234) and ask for their texting registration to be sent again (the Zella Voice team resubmits by hand). Impersonation is not built now. | §27, `docs/archive/plans/2026-12-04-email-actions.md` |
 | Costs hidden from businesses (D-94) | Business owners never see Zella Voice's costs or profit. Plan-save records holding them are hidden from every member of the business, owners included. Owners see their own plan and price in Billing. Extends D-72 and D-85; this pull request changes no code | D-72, D-85, §17.1a |
@@ -6761,7 +6770,7 @@ can never succeed, and a live location shows 9 of 10 checks done. The screens sh
 
 ## 27. Role and permission matrix (business roles)
 
-✓ = allowed · R = read only · A = only items assigned to them personally, not their team's (owner, 6 Dec 2026, D-231) · — = not allowed.
+✓ = allowed · R = read only · A = only items assigned to them personally, not their team's (owner, 6 Dec 2026, D-231); staff may also finish what nobody is assigned to (D-361, below) · — = not allowed.
 The database enforces every cell; the UI only reflects it.
 
 | Area / action | Owner | Admin | Manager | Staff | Viewer |
@@ -6772,15 +6781,19 @@ The database enforces every cell; the UI only reflects it.
 | Customers: export | ✓ | ✓ | — | — | — |
 | Customers: delete | ✓ | — | — | — | — |
 | Private record fields (access codes, member IDs) | ✓ | ✓ | ✓ | A | — |
+| Industry records: assign, claim, reassign or unassign, any record (owner decision D-91, 4 Dec 2026; built, not applied: `sql/zella_private_record_access.sql`) | ✓ | ✓ | ✓ | — (work on, update and close what is assigned to them) | — |
+| Assigned work that links to other records: add a link, change its date, or reopen it (same file; any linked record, since a private file can be added to it later) | ✓ | ✓ | ✓ | — (close, unlink, give a date only) | — |
 | Appointments: book, move, cancel | ✓ | ✓ | ✓ | ✓ | — |
 | Check-in and attendance | ✓ | ✓ | ✓ | ✓ | — |
 | Waitlist: manage | ✓ | ✓ | ✓ | ✓ | — |
 | Calls: view list and summaries | ✓ | ✓ | ✓ | ✓ | R (no summaries in regulated industries) |
 | Transcripts, voicemails, recordings | ✓ | ✓ | ✓ | only if the owner allows; never in regulated industries | — |
-| Callbacks: work, close | ✓ | ✓ | ✓ | A | — |
-| Callbacks and leads: assign to others | ✓ | ✓ | ✓ | — | — |
+| Callbacks: work, move, close (one nobody has is not theirs either; built, not applied: `sql/zella_staff_own_work.sql`) | ✓ | ✓ | ✓ | A | — |
+| Callbacks, leads and tasks: assign, claim or reassign (same file) | ✓ | ✓ | ✓ | — (a new task for themselves only) | — |
+| Leads: mark won or lost; tasks: finish (same file) | ✓ | ✓ | ✓ | theirs, or one nobody has | — |
 | Records and jobs, ordinary or private: assign or claim (D-91) | ✓ | ✓ | ✓ | — | — |
 | Records and jobs assigned to them: work on, update, close (D-91) | ✓ | ✓ | ✓ | A (D-91, D-231) | — |
+| Tasks and records nobody is assigned to: finish or edit; leads nobody is assigned to: close (D-361). Callbacks stay A | ✓ | ✓ | ✓ | ✓ | — |
 | Lead-call sequences: start, pause, stop | ✓ | ✓ | ✓ | A (pause/stop) | — |
 | Inbox: reply, take over from the AI, hand back | ✓ | ✓ | ✓ | ✓ | — |
 | Suggested messages: approve and send | ✓ | ✓ | ✓ | ✓ | — |
@@ -6806,6 +6819,14 @@ The database enforces every cell; the UI only reflects it.
 | Billing history: see billing audit records (refunds, disputes, plan changes) (D-86); seeing them grants none of the billing actions above | ✓ | ✓ | ✓ | — | — |
 | Ownership transfer, business deletion, full export | ✓ | — | — | — | — |
 | Own profile (there is no notification preferences page, §28) | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+**How each cell is enforced (audit R1-2 and R1-3, 23 Dec 2026).** `zella_can_manage` lets an owner, Admin or manager through and is for daily work;
+`zella_can_change_settings` lets only an owner or Admin through and is for every row a manager may only read, or not see
+(`sql/zella_permission_matrix.sql`, **built, not applied**: until then a manager can still change the receptionist, voice, on call, templates,
+automations, hours, closed days, services and integrations, and staff and viewers can call seven report functions). The on call schedule is
+part of "transfer destinations": it decides who urgent after hours calls go to. `tests/permission_matrix/cases.txt` tries each action as each
+role. `tests/permission_matrix/writes.txt` places every function a signed-in person can write with in a row; a new one fails the suite until
+it is placed, and those no row clearly covers are listed there as questions for the owner.
 
 ## 28. Notification matrix
 
@@ -6981,7 +7002,7 @@ no database rate limit yet, which SEC-6 asks for. Adding one is a production mig
 | `POST /links/{kind}` | customer pages (reschedule, waitlist, unsubscribe) | signed token |
 | `GET /oauth/{provider}/callback` | Google, Microsoft, Shopify | signed state |
 | `POST /billing/webhook` | payment provider | signature |
-| `POST /owner-onboarding` | the owner's onboarding screens (identity document upload) | the owner's session, checked by the database (`zella_owner_identity_upload_check`); the server key only signs the upload and records the file |
+| `POST /owner-onboarding` | the owner's onboarding screens (identity document upload) | the owner's session, checked by the database (`zella_owner_identity_upload_check`; for a new link `zella_owner_identity_upload_start`, 10 a day for each owner and business, `SEC-12`, built, not applied); the server key only signs the upload and records the file |
 | `POST /identity-webhook` | identity provider (Persona later) | HMAC signature over the raw body + timestamp + one event once; off by default (`IDENTITY_WEBHOOK_ENABLED`, and the database rule) |
 | `POST /invites`, `POST /provision` | web app | session + role / platform permission |
 | `POST /workers/{queue}` | scheduler wake-up to workers | shared secret + signed envelope |
