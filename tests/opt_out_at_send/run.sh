@@ -95,6 +95,12 @@ person 11 > /dev/null; task 111 11 quote_follow_up email in_progress > /dev/null
 has "an email is refused where it is logged" "$(mail 111 11 task)" opted_out; is "finished as opted out" "$(ts 111) $(msgs email_messages 11)" "skipped:opted_out:email 0"
 person 12 > /dev/null; rem 112 12 email sending > /dev/null; quiet "update public.customers set do_not_email = true where id = '$(id 12)'"
 has "an email reminder is refused too" "$(mail 112 12 reminder)" opted_out; is "its claim is finished by its token" "$(rs 112)" "skipped:opted_out:email"
+# as Follow-up Emails calls it: that queue has no work envelope yet (ARCHITECTURE, F-06), so its items have no token to give (CodeAnt on PR 968)
+person 91 > /dev/null; task 191 91 quote_follow_up email in_progress > /dev/null; quiet "update public.customers set do_not_email = true where id = '$(id 91)'"
+is "the claim for follow-up emails, its base included, makes no claim token" "$(q "select count(*) > 0 and not bool_or(prosrc ~ 'claim_token') from pg_proc where pronamespace = 'public'::regnamespace and proname ~ '^zella_claim_followup_emails'")" t
+is "a claimed follow-up email holds no claim token" "$(q "select claim_token_hash is null from public.followup_tasks where id = '$(id 191)'")" t
+has "with none given, the last check still refuses it" "$(q "select public.zella_log_outbound_email('$A', '$(id 91)', '$(EM 91)', 'hello@zella.example', 'Hello', 'text', '<p>text</p>', 'task:$(id 191)', 'queued', jsonb_build_object('task_id', '$(id 191)', 'transport', 'resend'))")" opted_out
+is "and finishes it, with nothing logged to send" "$(ts 191) $(msgs email_messages 91)" "skipped:opted_out:email 0"
 req() { echo "{\"from\": \"S <hello@zella.example>\", \"to\": [\"$(EM "$1")\"], \"subject\": \"Hello\", \"text\": \"text\", \"html\": \"<p>text</p>\"}"; }
 mid() { q "select id from public.email_messages where metadata ->> 'dedupe_key' = '$2:$(id "$1")'"; }
 person 13 > /dev/null; task 113 13 quote_follow_up email in_progress > /dev/null; mail 113 13 task > /dev/null; quiet "update public.customers set do_not_email = true where id = '$(id 13)'"
@@ -141,16 +147,21 @@ q "select public.zella_meta_send_token('$(id 61025)')" > /dev/null; is "do not c
 # ---- 4. two sessions: never both an opt-out and a text queued after it ----
 bg() { ( "${P[@]}" -c "$1" > "$W/$2" 2>&1 ) & }
 waiting() { local i; for i in $(seq 60); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")" -gt 0 ] && return 0; sleep 0.1; done; return 1; }
+# the other session has done its part and holds its locks (it sleeps before it commits); no fixed wait, the server is shared
+holding() { local i; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and wait_event = 'PgSleep'")" -gt 0 ] && return 0; sleep 0.1; done; echo "FAIL the other session never got its locks"; fails=$((fails + 1)); return 1; }
 person 31 > /dev/null; task 131 31 quote_follow_up sms in_progress > /dev/null
-bg "begin; select public.zella_handle_inbound_sms_keyword('$A', '$(PH 31)', 'STOP'); select pg_sleep(1.5); commit" stop; sleep 0.5
-has "STOP first, not yet saved: the text waits for it and is refused" "$(sms 131 31 task)" opted_out; wait
+bg "begin; select public.zella_handle_inbound_sms_keyword('$A', '$(PH 31)', 'STOP'); select pg_sleep(2); commit" stop; holding
+( sms 131 31 task > "$W/text" ) & is "STOP first, not yet saved: the text waits for it" "$(waiting && echo waits)" waits; wait
+has "and is refused" "$(cat "$W/text")" opted_out
 is "nothing went" "$(msgs sms_messages 31)" 0
 person 32 > /dev/null; person 33 "$A" "$(PH 32)" > /dev/null; task 133 33 quote_follow_up sms in_progress > /dev/null
-bg "begin; select public.zella_handle_inbound_sms_keyword('$A', '$(PH 32)', 'STOP'); select pg_sleep(1.5); commit" stop; sleep 0.5
-has "the same when the STOP is recorded on the other customer of that phone" "$(sms 133 33 task "$(PH 32)")" opted_out; wait
+bg "begin; select public.zella_handle_inbound_sms_keyword('$A', '$(PH 32)', 'STOP'); select pg_sleep(2); commit" stop; holding
+( sms 133 33 task "$(PH 32)" > "$W/text" ) & is "the same when the STOP is recorded on the other customer of that phone" "$(waiting && echo waits)" waits; wait
+has "and is refused too" "$(cat "$W/text")" opted_out
 person 34 > /dev/null; task 134 34 quote_follow_up sms in_progress > /dev/null
-bg "begin; select public.zella_log_outbound_sms('$A', '$(id 34)', '$(PH 34)', '+15555550100', 'Hello. Reply STOP to opt out.', 'task:$(id 134)', 'queued', jsonb_build_object('task_id', '$(id 134)', 'claim_token', 'tok')); select pg_sleep(1.2); commit" send; sleep 0.4
-t0=$(date +%s%N); has "the text first: the STOP waits a moment, then is recorded" "$(stop 34)" opted_out; took=$((($(date +%s%N) - t0) / 1000000)); wait
+bg "begin; select public.zella_log_outbound_sms('$A', '$(id 34)', '$(PH 34)', '+15555550100', 'Hello. Reply STOP to opt out.', 'task:$(id 134)', 'queued', jsonb_build_object('task_id', '$(id 134)', 'claim_token', 'tok')); select pg_sleep(1.2); commit" send; holding
+t0=$(date +%s%N); ( stop 34 > "$W/late"; echo $((($(date +%s%N) - t0) / 1000000)) > "$W/took" ) & is "the text first: the STOP waits a moment" "$(waiting && echo waits)" waits; wait
+has "then is recorded" "$(cat "$W/late")" opted_out; took=$(cat "$W/took")
 is "that text was handed over before the opt-out, the only one that may go" "$(q "select bool_and(m.created_at < c.recorded_at) from public.sms_messages m, public.contact_consents c where m.customer_id = '$(id 34)' and c.customer_id = '$(id 34)' and c.purpose = 'marketing'")" t
 is "the opt-out waited only for that one step" "$([ $took -lt 3000 ] && echo yes || echo "$took ms")" yes
 nocancel enable
@@ -199,7 +210,7 @@ is "and a new text is allowed again" "$(q "select public.zella_can_contact('$A',
 
 # ---- 6. no deadlock, and an opt-out is never refused ----
 person 71 "$A" "$(PH 71)" "" > /dev/null; task 171 71 quote_follow_up sms > /dev/null
-bg "begin; select 1 from public.followup_tasks where id = '$(id 171)' for update; select pg_sleep(1.5); commit" hold; sleep 0.4
+bg "begin; select 1 from public.followup_tasks where id = '$(id 171)' for update; select pg_sleep(1.5); commit" hold; holding
 t0=$(date +%s%N); has "a waiting item someone else holds doesn't hold the opt-out up" "$(stop 71)" opted_out; took=$((($(date +%s%N) - t0) / 1000000)); wait
 is "it is skipped, not waited for" "$([ $took -lt 1200 ] && echo yes || echo "$took ms")" yes
 quiet "update public.followup_tasks set status = 'in_progress', claimed_at = now(), claim_token_hash = encode(sha256('tok'), 'hex') where id = '$(id 171)'"; has "and the last step still refuses it" "$(sms 171 71 task)" opted_out
