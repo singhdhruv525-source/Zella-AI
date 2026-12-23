@@ -414,7 +414,7 @@ HTTP 36 and Brain tools 40 on both. n8n 386, voice-rules unit 19, lint, build: p
 
 The target, by default: if the caller says nothing for one minute, the receptionist says a polite goodbye and ends the
 call. The timing is not yet confirmed on a real call (see "Not confirmed" below). Before
-`sql/zella_silence_timeout.sql` (built, not applied), `zella_assistant_config` set no silence behaviour, so Vapi's
+`sql/zella_silence_timeout.sql` (applied by 30 Nov 2026), `zella_assistant_config` set no silence behaviour, so Vapi's
 default applied.
 
 **What Vapi supports** (checked 24 Nov 2026 in `@vapi-ai/server-sdk` 3.0.0, `dist/cjs/api/types`, the same source as

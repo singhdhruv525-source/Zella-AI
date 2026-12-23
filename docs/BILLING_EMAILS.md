@@ -304,5 +304,5 @@ set. **Go live item:** set `legal_postal_address` before `email_live` is switche
 **Emails queued while email was off are never sent (owner decision, 4 Dec 2026, "Don't send old ones").** While
 `email_live` is off, every email (billing ones included) finishes as a dry run when its claim runs. One still waiting
 when email is switched on is not sent either: it finishes as a dry run with the reason "Queued before email was
-switched on" (`sql/zella_email_switch_on_cutoff.sql`, built, not applied). Only emails created after the switch-on are
+switched on" (`sql/zella_email_switch_on_cutoff.sql`, applied 9 Dec 2026). Only emails created after the switch-on are
 sent.

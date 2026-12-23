@@ -29,7 +29,7 @@ limits kept.
 honored the business's choice, but with no 07:00–21:00 window, no daylight-saving handling and a flat 24 h fallback;
 `docs/archive/admin/TIMEZONE_AUDIT.md` section 1).
 
-**Built behind it (not applied):** `sql/zella_reminder_times.sql` with `sql/zella_customer_timezone.sql`; tests
+**Built behind it (applied 9 Dec 2026):** `sql/zella_reminder_times.sql` with `sql/zella_customer_timezone.sql`; tests
 `tests/timezones/run.sh`.
 
 **Settled by the owner (1 Dec 2026, `docs/admin/OWNER_DECISIONS.md`):** T1 at most 3 times (the screens and the edge
@@ -51,4 +51,4 @@ its time zone.
 **Proposed addition to `DB-10`:** "... ; usage months of a business without a subscription period are its own calendar
 month in its time zone; a subscription's period is the payment provider's."
 
-**Built behind it (not applied):** `sql/zella_usage_month.sql`; tests `tests/usage_month/run.sh`.
+**Built behind it (applied 9 Dec 2026):** `sql/zella_usage_month.sql`; tests `tests/usage_month/run.sh`.

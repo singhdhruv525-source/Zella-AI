@@ -4,7 +4,7 @@ ADMIN_GAPS #2 (texts went out from one platform number, and a STOP could not be 
 registration) and #29 (text pumping guard). Owner decisions D1 and D8 (`OWNER_DECISIONS.md`). Rules: `COM-1` to
 `COM-15`, `NN-3`, `NN-8`, `ARC-4`, `ARC-8`, `TEN-11`, `TEN-12`.
 
-Status: **built, not applied.** Nothing here has reached production, and nothing was sent (`NN-3`). Four migrations,
+Status: **applied 9 and 12 Dec 2026.** No text was sent by it (`NN-3`; `sms_live` decides). Four migrations,
 applied in this order, each with its own rollback (newest first to undo):
 
 | # | File | What it adds |
@@ -96,8 +96,8 @@ flowchart TD
   range guard applied, an item claimed with a work envelope only with its claim token from `p_meta`, `TEN-13`), and the
   answer is `{duplicate: true, status: 'blocked'}`, which every version of the n8n worker stops on. A text already
   logged under the same dedupe key is answered as before (never a second send).
-- **Destination at the dispatch boundary** (tenant isolation finding F-05, `sql/zella_dispatch_destination.sql`, built,
-  not applied, separate from these four files): whatever version of `zella_log_outbound_sms` is live, the table guard
+- **Destination at the dispatch boundary** (tenant isolation finding F-05, `sql/zella_dispatch_destination.sql`, applied
+  8 Dec 2026, separate from these four files): whatever version of `zella_log_outbound_sms` is live, the table guard
   `zella_dispatch_destination` refuses (`DESTINATION_MISMATCH`) a text to any number but the named customer's own, or,
   with no customer, an active member's of the business (team alerts). Nothing is logged or sent; the worker records a
   failure.
