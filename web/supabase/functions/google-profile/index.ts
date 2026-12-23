@@ -224,7 +224,9 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     // told to start the sign-in again (CodeAnt on #268)
     if (t.status === 0 || t.status >= 500) return json({ ok: false, error: "provider_unavailable", start_again: true }, 502);
     if (t.status < 200 || t.status > 299) return json({ ok: false, error: problem(t.body.error ?? "token_exchange_failed") }, 400);
-    if (typeof t.body.refresh_token !== "string" || typeof t.body.access_token !== "string") return json({ ok: false, error: "no_refresh_token" }, 400);
+    // no access token: Google's answer can't be used, whatever else it holds (CodeAnt nitpick on #268)
+    if (typeof t.body.access_token !== "string") return json({ ok: false, error: "provider_unavailable", start_again: true }, 502);
+    if (typeof t.body.refresh_token !== "string") return json({ ok: false, error: "no_refresh_token", start_again: true }, 400);
     if (!hasBusinessScope(t.body.scope)) return json({ ok: false, error: "scope_missing" }, 400);
     const id = googleIdentity(t.body.id_token, c.id);
     if ("error" in id) return json({ ok: false, error: id.error }, 400);

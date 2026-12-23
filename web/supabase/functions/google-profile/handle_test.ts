@@ -206,6 +206,16 @@ Deno.test("finish: no refresh token, nothing saved", mock(
     assertEquals([r.status, (await r.json()).error], [400, "no_refresh_token"]);
     assert(!calls.some((c) => c.url.endsWith("connection_save")));
   }));
+// CodeAnt nitpick on #268: an answer without the access token isn't "no lasting access"; the link is used up either way
+for (const refresh_token of [TOKEN.refresh_token, undefined]) {
+  Deno.test(`finish: no access token (${refresh_token ? "with" : "without"} a refresh token) is Google's unusable answer: start again, nothing saved`, mock(
+    (c) => c.url === "https://oauth2.googleapis.com/token" ? j({ ...TOKEN, access_token: undefined, refresh_token }) : null, async (calls) => {
+      const r = await post({ action: "finish", code: "CODE", state: await state() });
+      const body = await r.json();
+      assertEquals([r.status, body.error, body.start_again], [502, "provider_unavailable", true]);
+      assert(!calls.some((c) => c.url.endsWith("connection_save")));
+    }));
+}
 Deno.test("finish: Google's sign-in refusal comes back as a short name, never Google's text", mock(
   (c) => c.url === "https://oauth2.googleapis.com/token" ? j({ error: "invalid_grant", error_description: "Bad Request <secret detail>" }, 400) : null, async () => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
