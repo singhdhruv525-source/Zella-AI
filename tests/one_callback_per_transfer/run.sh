@@ -134,7 +134,7 @@ r=$(chain zella_tool_policy_shared); [ -z "$r" ] && [ "$(md)" = 9285ad0b3f7c8b23
 TP="$REPO/tests/tool_policy_shared/test.sql"; MUT=$(mktemp)
 awk '/the call.s one hand over callback may carry either/ && !d { print "  delete from public.callbacks where call_id = (select id from public.calls where external_call_id = '"'"'zt-call-a1'"'"') and reason = '"'"'needs_human'"'"';"; d = 1 } { print }' "$TP" > "$MUT"
 o1=$("${P[@]}" -d "$DB" -f "$TP" 2>&1); r1=$?; o2=$("${P[@]}" -d "$DB" -f "$MUT" 2>&1); r2=$?; rm -f "$MUT"
-[ $r1 = 0 ] && echo "$o1" | grep -q '^PASS one tool policy' && [ $r2 != 0 ] && echo "$o2" | grep -q 'no high priority callback for the transfer' \
+[ $r1 = 0 ] && grep -q '^PASS one tool policy' <<< "$o1" && [ $r2 != 0 ] && grep -q 'no high priority callback for the transfer' <<< "$o2" \
   && ok "without this file #235's test runs main's checks: passes, and fails when a1's needs_human callback is deleted (mutation)" \
   || bad "#235's test without this file: rc $r1 / mutated rc $r2: $(echo "$o2" | grep -m1 ERROR)"
 [[ "$(beh)" =~ ^[0-9]+\ passed,\ [1-9][0-9]*\ failed,\ exit\ [1-9] ]] && ok "without the file the behavior test fails ($(beh))" || bad "the behavior test passed without the file: $(beh)"
@@ -146,14 +146,14 @@ B=$(fp)
 A=$(fp)
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies twice, same state" || bad "second apply: $(err "$F")"
 [ "$(beh)" = "23 passed, 0 failed, exit 0" ] && ok "every behavior case passes (23)" || bad "behavior: $(beh)"
-out=$("${P[@]}" -d "$DB" -f "$REPO/tests/tool_policy_shared/test.sql" 2>&1) && echo "$out" | grep -q '^PASS one tool policy' \
+out=$("${P[@]}" -d "$DB" -f "$REPO/tests/tool_policy_shared/test.sql" 2>&1) && grep -q '^PASS one tool policy' <<< "$out" \
   && ok "#235's tool policy test passes with this file on top" || bad "tool policy test: $(echo "$out" | grep -m1 ERROR)"
 # #725's callback key with this file on top: its behavior file, on a copy with main's callback scheduling edit (which
 # it also needs; the copy is dropped right after)
 C=${MAIN}_c
 if "${P[@]}" -d postgres -c "create database \"$C\" template \"$MAIN\"" > /dev/null 2>&1; then mark "$C"; DB=$C
   r=$(chain zella_callback_scheduling_edit); out=$("${P[@]}" -d "$DB" -f "$REPO/tests/callback_customer/behavior.sql" 2>&1)
-  [ -z "$r" ] && echo "$out" | grep -qx 'ALL PASSED' && ok "#725's callback key holds with this file on top: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
+  [ -z "$r" ] && grep -qx 'ALL PASSED' <<< "$out" && ok "#725's callback key holds with this file on top: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
     || bad "#725 behavior with this file: [$r] $(echo "$out" | grep -m1 -oE 'FAILED: .*|ERROR: .*')"
   DB=$MAIN; dropmade "$C" || bad "cleanup of $C"
 else bad "#725 behavior: the copy $C could not be made (the check did not run)"; fi

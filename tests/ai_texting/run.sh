@@ -7,9 +7,10 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTEST_DB:-zt_ai_texting}
+. "$REPO/tests/lib/own_state.sh" zella_ai_texting   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_ai_texting || { echo "FAIL the pending files before this one"; exit 1; }
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\|WARNING\| *\^\)' | grep -v '^$' | tail -1; }
 # as <user> <sql>: signed in as that user (two step sign in done), role authenticated, rolled back afterwards
@@ -328,9 +329,11 @@ if [ "${BEFORE:-}" = 1 ]; then
   checks; echo "$passes passed, $fails failed (before the file: the checks must fail)"; [ $passes -le 8 ]; exit $?
 fi
 before=$(SNAP)
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
 after=$(SNAP)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(SNAP)" = "$after" ] && ok "a second run changes nothing (DB-2)" || bad "second run"
+fi
 t "the switch exists, off, in the switch list" "false 1" "$(q "select value::text from public.platform_settings where key = 'ai_texting_live'") $(q "select count(*) from public.live_switch_catalog where key = 'ai_texting_live'")"
 t "the API roles can't turn the switch on directly" SECOND_PERSON_REQUIRED "$(q "set role service_role; update public.platform_settings set value = 'true' where key = 'ai_texting_live'")"
 t "row security is on for both tables, with the two step sign in policy" 4 \
@@ -339,6 +342,7 @@ checks
 # the rollback (owner, 16 Dec 2026, D-314): AI replies off, the AI's parts removed, every text and conversation kept
 KEPT() { q "select (select count(*) from public.sms_messages) || ' ' || (select count(*) from public.conversations) || ' ' || (select count(*) from public.conversation_messages) || ' ' || (select count(*) from public.customers) || ' ' || (select count(*) from public.followup_tasks)"; }
 kept=$(KEPT)
+if ! zown_now; then
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "the rollback runs while AI texting is on and work items exist" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 t "every text, conversation, message, lead and task is kept" "$kept" "$(KEPT)"
 t "the AI's parts are gone: no claim, no switch, no keyword or wake trigger" "t 0 0" \
@@ -354,4 +358,5 @@ t "a saved Custom plan keeps its choice" t "$(q "select bool_or(ai_texting) from
 drift=$(SNAP)
 t "the rollback refuses a changed function, nothing changed" "ROLLBACK_DRIFT $drift" "$(q "$(cat "$RB")") $(SNAP)"
 t "the file refuses a changed function, nothing changed" "VERSION_MISMATCH $drift" "$(q "$(cat "$F")") $(SNAP)"
+fi
 echo "$passes passed, $fails failed"; [ $fails = 0 ]

@@ -4,7 +4,7 @@
 # the booking and the date, cancelling and moving need the confirmation code, three failed checks lock the call, an
 # email or phone for a known caller waits for the team; codes are unique, 6 characters without lookalikes, and in the
 # confirmation text; applies twice; the rollback restores all seven functions exactly; drift stops the file.
-. "$(dirname "$0")/lib.sh"; fresh_db caller_verification
+. "$(dirname "$0")/lib.sh"; fresh_db caller_verification zella_caller_verification
 SIGS="'public.zella_ai_tool(text,uuid,text,jsonb,text)','public.zella_ai_manage_booking(text,uuid,text,jsonb)','public.zella_brain_tool_defs()','public.zella_brain_prompt_base(uuid)','public.zella_claim_reminders(integer,text)','public.zella_prepare_sms(uuid,uuid,text,jsonb,text)','public.zella_prepare_email(uuid,uuid,text,jsonb,text)'"
 fp() { q "select string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s) from unnest(array[$SIGS]) s"; }
 before=$(fp)
@@ -19,6 +19,7 @@ js() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get('$
 st() { q "select status from public.appointments where id = '$1'"; }
 
 A0=$(mkappt Haircut 0); mkcall c0
+if zown_now; then q "update public.appointments set status = 'cancelled' where id = '$A0'" > /dev/null; else
 r=$(tool c0 find_my_appointments '{}'); [ "$(js status "$r")" = appointments ] && ok "before: caller ID alone lists the bookings (the gap)" || bad "before find: $r"
 r=$(tool c0 cancel_appointment "{\"appointment_id\":\"$A0\",\"confirmed\":\"true\"}"); [ "$(st $A0)" = cancelled ] && ok "before: caller ID alone cancels (the gap)" || bad "before cancel: $r"
 tool c0 update_caller '{"email":"attacker@evil.test"}' > /dev/null
@@ -28,6 +29,8 @@ q "update public.customers set email = 'dana@verify.test' where id = '$CUST'" > 
 out=$(apply "$REPO/sql/zella_caller_verification.sql") && ok "applies" || { bad "applies: $out"; finish; }
 out=$(apply "$REPO/sql/zella_caller_verification.sql") && ok "applies again" || bad "second apply: $out"
 [ "$(fp)" = "$(q "select string_agg(m, ',' order by s) from (values ('public.zella_ai_tool(text,uuid,text,jsonb,text)','292cb59edd14074f69b90a74572ac16b'),('public.zella_ai_manage_booking(text,uuid,text,jsonb)','4e44bde81572948e1df7dc516f1c8e14'),('public.zella_brain_tool_defs()','858008c205ec3271a00bf375852ac646'),('public.zella_brain_prompt_base(uuid)','7ab9163c4df52183697bd8108aa94d15'),('public.zella_claim_reminders(integer,text)','dc0b1d2db6e560936555f28172dabab7'),('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)','038dad2c92525376fbeaf5e4964766a0'),('public.zella_prepare_email(uuid,uuid,text,jsonb,text)','d0d67a384b0e6a3e270e613ca4af923c')) v(s, m)")" ] && ok "new fingerprints are the recorded ones" || bad "fingerprints"
+
+fi
 
 # codes
 [ "$(q "select count(*) from public.appointment_confirmation_codes where appointment_id = '$A0'")" = 1 ] && ok "an existing booking got a code" || bad "backfill"
@@ -102,6 +105,7 @@ B=$(q "select public.zella_code_sentence('appointment_confirmation', 'Hi, booked
 [ "$(q "select public.zella_confirmation_code_line('$A2')")" = " Your confirmation code is $C2." ] && ok "the reminder line starts with the code" || bad "line"
 grep -q "confirmation_code" <<< "$(q "select public.zella_brain_tool_defs()::text")" && ok "the tool definitions ask for the code" || bad "tool defs"
 
+if ! zown_now; then
 apply "$REPO/sql/rollback/zella_caller_verification_rollback.sql" > /dev/null && apply "$REPO/sql/rollback/zella_caller_verification_rollback.sql" > /dev/null && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "rollback restores all seven functions exactly" || bad "fingerprints after rollback"
 [ "$(q "select count(*) from public.appointment_confirmation_codes")" -ge 303 ] && [ "$(q "select count(*) from public.customer_pending_changes")" -ge 2 ] && ok "and keeps the codes and the contact change requests (no customer data deleted)" || bad "data lost"
@@ -113,7 +117,7 @@ out=$(apply "$REPO/sql/zella_caller_verification.sql"); [[ "$out" == *VERSION_MI
 # production's later zella_claim_reminders (with sql/zella_review_sql_fixes.sql's cannot_contact check, 24 Nov 2026):
 # the file accepts it, keeps the check in its own version, and the rollback restores it exactly
 [ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
-fresh_db caller_verification_prod
+fresh_db caller_verification_prod zella_caller_verification
 apply "$REPO/tests/security_fixes/prod_claim_reminders.sql" > /dev/null
 cr=$(q "select md5(pg_get_functiondef('public.zella_claim_reminders(integer,text)'::regprocedure))")
 [ "$cr" = 50d4d7b4d66a4653bbbbc3a094a15e3a ] && ok "the fixture is production's reminder function" || bad "fixture md5 $cr"
@@ -123,4 +127,5 @@ grep -qF "if (v_channel = 'sms' and not v_phone_ok) or (v_channel = 'email' and 
 [ "$(q "select md5(pg_get_functiondef('public.zella_claim_reminders(integer,text)'::regprocedure))")" = dc0b1d2db6e560936555f28172dabab7 ] && ok "its reminder function is this file's version" || bad "reminder md5"
 apply "$REPO/sql/rollback/zella_caller_verification_rollback.sql" > /dev/null
 [ "$(q "select md5(pg_get_functiondef('public.zella_claim_reminders(integer,text)'::regprocedure))")" = "$cr" ] && ok "the rollback restores production's reminder function exactly" || bad "rollback of prod reminders"
+fi
 finish
