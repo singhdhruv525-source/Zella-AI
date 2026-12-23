@@ -9,6 +9,12 @@ import {
 const SECRET = "local-link-secret-test-only-0123456789abcdef";
 const B = "c0000000-0000-4000-8000-000000000004", U = "a0000000-0000-4000-8000-000000000002", N = "nonce-value-0123456789";
 const enc = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// any text, correctly signed as this function signs
+async function signed(body: string, secret = SECRET) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+  return `${body}.${btoa(String.fromCharCode(...sig)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+}
 
 Deno.test("state: signed, names the business and person, expires after 5 minutes", async () => {
   const t = await signProfileState(SECRET, { b: B, u: U, n: N }, 1000);
@@ -24,6 +30,10 @@ Deno.test("state: an altered body, an extra part or another kind of state is ref
   assertEquals(await verifyProfileState(SECRET, `${changed}.${sig}`, 1000), null);
   assertEquals(await verifyProfileState(SECRET, `${t}.x`, 1000), null);
   assertEquals(await verifyProfileState(SECRET, "", 1000), null);
+  // correctly signed, so only its kind refuses it (CodeAnt nitpick on #268)
+  const of = (k?: string) => signed(enc({ k, b: B, u: U, n: N, exp: 2000 }));
+  assertEquals((await verifyProfileState(SECRET, await of("gprofile"), 1000))?.b, B);
+  for (const k of ["calendar", "gmail", "", undefined]) assertEquals(await verifyProfileState(SECRET, await of(k), 1000), null);
 });
 Deno.test("PKCE: the verifier comes from the server secret and the value, never stored; S256 challenge", async () => {
   const v = await pkceVerifier(SECRET, N);
@@ -126,15 +136,22 @@ Deno.test("database refusals become short names; anything else is try_again", ()
 });
 
 Deno.test("state: one over the size limit is refused before its signature is computed, even when correctly signed", async () => {
-  // a correctly signed state padded with an extra field: its size alone refuses it (CodeAnt nitpick on #268)
-  const body = enc({ k: "gprofile", b: B, u: U, n: N, exp: 2000, pad: "x".repeat(4000) });
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)))))
-    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  // correctly signed, so its size alone refuses it (CodeAnt nitpick on #268). A state is its body, a dot and a 43 letter
+  // signature; padded to exactly the limit it is accepted, one byte or one letter more is refused
+  const padded = (n: number) => enc({ k: "gprofile", b: B, u: U, n: N, exp: 2000, pad: "x".repeat(n) });
+  let pad = 0; while (padded(pad).length < MAX_STATE_LENGTH - 44) pad++;
+  const most = await signed(padded(pad)), over = await signed(padded(pad + 1)), letter = await signed(`${padded(pad)}A`);
+  assertEquals([most.length, letter.length], [MAX_STATE_LENGTH, MAX_STATE_LENGTH + 1]);
+  assert(over.length > MAX_STATE_LENGTH);
   const real = crypto.subtle.sign; let signs = 0;
   crypto.subtle.sign = ((...a: Parameters<typeof real>) => { signs++; return real.apply(crypto.subtle, a); }) as typeof real;
-  try { assertEquals(await verifyProfileState(SECRET, `${body}.${sig}`, 1000), null); } finally { crypto.subtle.sign = real; }
-  assertEquals(signs, 0);
+  try {
+    assertEquals(await verifyProfileState(SECRET, letter, 1000), null);
+    assertEquals(await verifyProfileState(SECRET, over, 1000), null);
+    assertEquals(signs, 0);
+    assertEquals((await verifyProfileState(SECRET, most, 1000))?.b, B);
+    assertEquals(signs, 1);
+  } finally { crypto.subtle.sign = real; }
   // an ordinary state is well under the limit
   assert((await signProfileState(SECRET, { b: B, u: U, n: "n".repeat(64) }, 1e10)).length <= MAX_STATE_LENGTH);
 });
