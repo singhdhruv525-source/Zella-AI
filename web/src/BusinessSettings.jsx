@@ -610,7 +610,7 @@ function Cancellation({ w, userId }) {
           ? <button type="button" className="zs-btn danger-outline" onClick={() => setOpen(true)}>Request cancellation</button>
           : <p className="zs-muted">Only the owner can request cancellation.</p>}
       </Card>
-      {open && <Confirm title="Request cancellation?" danger reason reasonText={typed} reasonLocked={unsure} errorText={failed}
+      {open && <Confirm title="Request cancellation?" danger reason reasonText={typed} reasonLocked={unsure} errorText={failed} onReason={setTyped}
         confirmLabel={unsure ? "Check again" : failed ? "Try again" : "Send request"} onClose={() => setOpen(false)} onConfirm={send}>
         The Zella Voice team will confirm the end date with you before anything stops.{unsure ? " Your last request may already have been sent, so we check that first." : ""}</Confirm>}
     </>
@@ -868,7 +868,8 @@ function HelpCenter() {
 
 function SupportTickets({ w, userId, kind = "support" }) {
   const state = useAsync(() => supabase.from("support_tickets").select("id, subject, status, priority, category, kind:metadata->>kind, created_at, resolved_at").eq("business_id", w.id).order("created_at", { ascending: false }).limit(50).then(orThrow), [w.id]);
-  // a request of this form that may have been sent, from an earlier visit to this page: shown again, locked
+  // a request of this form that may have been sent, from an earlier visit to this page: shown again, locked.
+  // By the page, not the Type chosen in it: the page has to find it before anyone has chosen one
   const name = `${userId}:${w.id}:${kind}`;
   const [held] = useState(() => heldRequest(name));
   const form = useForm({ kind, subject: "", description: "", urgent: false }, held && { values: held.typed, error: held.message });
