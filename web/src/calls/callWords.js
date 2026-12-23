@@ -3,7 +3,6 @@ import { formatDay, formatTime, todayInput } from "../businessTime.js";
 import { callResult } from "../copy/labels.js";
 import { addDays, nameOr } from "../home/homeReads.js";
 
-
 export const OUTCOMES = {
   resolved: "Resolved", booked: "Booked", callback_needed: "Callback needed", left_message: "Left a message",
   wrong_number: "Wrong number", spam: "Spam", other: "Other",
