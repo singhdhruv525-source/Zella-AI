@@ -4,6 +4,7 @@ import { Icon, Pill } from "./BusinessUI";
 import { formatDay, formatTime, timeAgo } from "./businessTime";
 import { friendly } from "./BusinessShared";
 import { humanize } from "./copy/labels";
+import { sendReason } from "./copy/sendReasons";
 
 // The messages Zella Voice sends for one booking: its confirmation and reminders (appointment_reminders) and its follow-ups
 // (followup_tasks: no-show, thank-you). Every line shows what really happened, as the sending workflows recorded it.
@@ -36,7 +37,7 @@ function outcome(row, status, oneWord) {
   }
   // held (ARC-4): never "Sent" or "Not sent", nobody knows yet
   if (row.status === "unknown") return { tone: "warning", icon: "schedule", text: "May have been sent: no answer came back. It won't be sent again until it's checked." };
-  if (row.status === "failed") return { tone: "danger", icon: "error", text: `Failed${reason ? `: ${words(reason)}` : ""}`, retry: true };
+  if (row.status === "failed") return { tone: "danger", icon: "error", text: `Failed: ${sendReason(reason)}`, retry: true };
   if (row.status === "cancelled") {
     return { tone: "neutral", icon: "block", text: reason === "replaced" ? `Replaced after the ${oneWord.toLowerCase()} changed` : `Not needed${reason ? `: ${words(reason)}` : ""}` };
   }
