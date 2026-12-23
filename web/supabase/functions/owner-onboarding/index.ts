@@ -2,10 +2,10 @@
 // for step 4 into the private "business-documents" bucket (docs/OWNER_ONBOARDING_CONTRACT.md section 5.8). Every other
 // step of the journey is a database function the owner calls with their own session (sql/zella_owner_onboarding.sql).
 //
-//   identity_upload_url      checks with the owner's own session (zella_owner_identity_upload_check: active owner of
-//                            THIS business, code verified session, on step 4, a kind they may send), then hands out
-//                            a signed upload link for a path this function chooses.
-//   identity_upload_confirm  checks again with the owner's session, confirms the stored file matches what was sent,
+//   identity_upload_url      checks with the owner's own session (zella_owner_identity_upload_start: active owner of
+//                            THIS business, code verified session, on step 4, a kind they may send, at most 10 a day,
+//                            SEC-12), then hands out a signed upload link for a path this function chooses.
+//   identity_upload_confirm  checks again with the owner's session (zella_owner_identity_upload_check: the same, not counted), confirms the stored file matches what was sent,
 //                            and records it with the server key (zella_owner_identity_document_add, which checks the
 //                            owner and the step again). The document then waits in the admin Verification queue.
 //
@@ -42,7 +42,9 @@ export async function route(req: Request): Promise<Response> {
   // sign-up functions instead of the owner's (sql/zella_signup_checklist.sql): the business is their own application's
   const signup = body.signup === true;
   if (signup && u.kind !== "owner_identity") return fail("INVALID_INPUT");
-  const checkFn = signup ? "zella_signup_identity_upload_check" : "zella_owner_identity_upload_check";
+  // an owner's upload is counted when the link is asked for, never when the file is confirmed (sql/zella_owner_identity_upload_limit.sql)
+  const checkFn = signup ? "zella_signup_identity_upload_check"
+    : action === "identity_upload_url" ? "zella_owner_identity_upload_start" : "zella_owner_identity_upload_check";
   const addFn = signup ? "zella_signup_identity_document_add" : "zella_owner_identity_document_add";
 
   const asServer = { apikey: server, Authorization: `Bearer ${server}` };

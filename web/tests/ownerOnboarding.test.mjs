@@ -135,6 +135,7 @@ test("error codes become the contract's words; raw codes never show", () => {
   assert.equal(errorWords({ code: "P0001", message: "NOT_ALLOWED" }), "Only the business owner can do this.");
   assert.equal(errorWords(Object.assign(new Error("STEP_LOCKED"), { code: "STEP_LOCKED" })), "Finish the earlier steps first.");
   assert.equal(errorWords({ code: "UPLOAD_NOT_ALLOWED", message: "We already have your documents." }), "We already have your documents.");
+  assert.equal(errorWords({ code: "UPLOAD_LIMIT", message: "UPLOAD_LIMIT" }), "You can upload up to 10 files in a day. Please try again tomorrow.");
   assert.equal(errorWords({ code: "NOTE_REQUIRED", message: "NOTE_REQUIRED", details: "too_long" }), "Keep the note under 1000 characters.");
   assert.equal(errorWords({ message: "SOME_NEW_CODE" }), "Something went wrong. Please try again.");
   assert.equal(errorWords({ message: "Failed to fetch" }), "We couldn't reach Zella Voice. Check your connection and try again.");
