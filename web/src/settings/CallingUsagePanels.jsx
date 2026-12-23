@@ -4,7 +4,7 @@ import { friendly } from "../BusinessShared";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, Table, useAsync, when, words } from "./SettingsKit";
 import { dayRangeOf, pickedRange, viewerZone, zoneName } from "../lib/time";
 import { useZoneDay } from "../lib/useZoneDay";
-import { notCountedWords, roundingWords, rowStatus } from "./callingUsage.js";
+import { countingLine, notCountedWords, roundingWords, rowStatus } from "./callingUsage.js";
 
 // Calling usage, read from the usage ledger (sql/zella_call_usage.sql). The database checks who may see what:
 // a business sees only its own records; admins need billing.view (and billing.manage to retry).
@@ -81,7 +81,7 @@ export function BusinessCallingUsage({ w }) {
         {!r.ok ? <Banner tone="warn">Choose a start date on or before the end date.</Banner> : (
           <LoadState state={summary}>{(s) => s && (
             <>
-              {s.counting && <p className="zs-muted">{roundingWords(s.counting)}, as your balance does. Not counted: {notCountedWords(s.counting).replace(/^./, (c) => c.toLowerCase())}.</p>}
+              {countingLine(s) && <p className="zs-muted">{countingLine(s)}</p>}
               <Facts rows={[["Calls counted", (s.totals?.calls ?? 0) - (s.totals?.calls_not_counted ?? 0)], ["Calls not counted", s.totals?.calls_not_counted ?? 0], ["Call time", secs(s.totals?.duration_seconds)], ["Usage", mins(s.totals?.usage_minutes)],
                 ["Corrections", s.totals?.adjustments?.count ? `${s.totals.adjustments.count} (${mins(s.totals.adjustments.minutes)})` : "None"],
                 ["Waiting to be counted", s.pending ? `${s.pending} ${s.pending === 1 ? "call" : "calls"}: the final length hasn't arrived yet` : "None"],
