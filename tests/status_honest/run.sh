@@ -9,10 +9,12 @@
 # version that isn't production's stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zstatushonest; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zstatushonest_$$}
+. "$REPO/tests/lib/own_state.sh" zella_status_honest   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 # production's version of the function comes from the writing cleanup applied on top of the template
@@ -30,11 +32,13 @@ job() { # active, minutes since the last run ended, status of that run
 q "delete from public.provider_health; delete from public.platform_alerts; delete from public.platform_incidents" > /dev/null
 unset_ provider_checks_live; set_ n8n_base_url '"https://n8n.example.test"'; unset_ n8n_dispatch_enabled; job false 600 succeeded
 
+if ! zown_now; then
 [ "$(overall)" = "operational" ] && ok "before: with nothing checked the page says everything is working (the bug)" || bad "before overall: $(overall)"
 [ "$(part automations)" = "operational" ] && ok "before: automations read Working with the dispatch job off and the switch unset (the bug)" || bad "before automations: $(part automations)"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_status_honest.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_status_honest.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_status_honest.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 [ "$(overall)" = "partial" ] && ok "nothing checked reads partial, never everything is working" || bad "nothing checked: $(overall)"
 [ "$(part automations)" = "unknown" ] && ok "automations with the job off and the switch unset read unknown" || bad "automations off: $(part automations)"
@@ -62,6 +66,7 @@ v=$("${P[@]}" -d $DB -c "set role anon; select public.zella_public_status() ? 'o
 [ "$v" = "t" ] && ok "anyone can still read it without signing in" || bad "anon: $v"
 v=$(q "select count(*) from jsonb_array_elements(public.zella_public_status() -> 'components')"); [ "$v" = "5" ] && ok "same five parts" || bad "parts: $v"
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_status_honest_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_status_honest_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "rollback restores the function and its grants exactly" || bad "after rollback: $(fp)"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_status_honest.sql" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
@@ -70,6 +75,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_status_honest_rollback.sql" 
 [[ "$out" == *"ROLLBACK_DRIFT"* ]] && ok "the rollback refuses a changed function" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_status_honest.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a version that isn't production's stops the file" || bad "drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

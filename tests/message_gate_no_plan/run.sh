@@ -41,7 +41,7 @@ refused() {  # $1 = file, $2 = what, $3 = statement that changes one function, $
   q "create schema zs; create table zs.saved as select f::text n, pg_get_functiondef(f) d from unnest(array[$GATE, $SMS]) f" > /dev/null
   q "$3" > /dev/null; local was; was=$(q "$FNS")
   out=$("${P[@]}" -d $DB -f "$1" 2>&1) && bad "$2 ran over an unknown version" \
-    || { echo "$out" | grep -q "$4" && ok "$2 refuses an unknown version ($4)" || bad "$2 refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+    || { grep -q "$4" <<< "$out" && ok "$2 refuses an unknown version ($4)" || bad "$2 refused for another reason: $(echo "$out" | grep -m1 ERROR)"; }
   [ "$(q "$FNS")" = "$was" ] && ok "that refused $2 changed nothing" || bad "that refused $2 changed a function"
   q "do \$\$ declare r record; begin for r in select d from zs.saved loop execute r.d; end loop; end \$\$; drop schema zs cascade" > /dev/null
 }

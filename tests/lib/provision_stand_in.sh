@@ -14,7 +14,9 @@ zella_start_provision_stand_in() {
   SUPABASE_URL=$B SUPABASE_ANON_KEY=sb_publishable_local_test_only ZELLA_SERVER_SECRET_KEY=sb_secret_local_test_only ZELLA_APP_URL=http://localhost:5160 \
     deno run -A --no-lock --config "$REPO/web/supabase/functions/owner-provision-business/deno.json" "$REPO/tests/browser/run-function.ts" owner-provision-business $FPORT > "$LOG/fn.log" 2>&1 &
   FPID=$!
-  trap 'kill $BPID $FPID 2>/dev/null; rm -rf "$LOG"' EXIT
+  # what the suite already does at its end (dropping its database) still runs, after the servers have let go of it
+  local before; before=$(trap -p EXIT); before=${before#trap -- }; before=${before% EXIT}; eval "ZPROV_BEFORE=${before:-''}"
+  trap 'kill $BPID $FPID 2>/dev/null; wait $BPID $FPID 2>/dev/null; rm -rf "$LOG"; eval "$ZPROV_BEFORE"' EXIT
   for _ in $(seq 60); do grep -q "on $FPORT" "$LOG/fn.log" 2>/dev/null && grep -q "stand-in" "$LOG/backend.log" 2>/dev/null && break; sleep 0.5; done
   ADMIN=$(token admin@zella.test); RO=$(token readonly@zella.test); OWNER=$(token owner@glow.test); ANON=sb_publishable_local_test_only
 }

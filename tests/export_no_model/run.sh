@@ -27,15 +27,16 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # tombstone in the transaction that checks the OID; CodeAnt on #283, run.sh:75), and a failed drop fails the run.
 # KEEP=1 keeps the run's databases for debugging (the library's cleanup and the drop before the summary both skip them).
 # tests/export_no_model/claim_test.sh checks all of this.
-DB=${DB:-zenm_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zenm_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/own_state.sh" zella_export_no_model   # applied (sql/MANIFEST): the state before it, then production now
+DB=${ZENM_DB:-zenm_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zenm_tpl_$$_$RANDOM}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 # a build that fails may already have made the database or the template: zclaim_build records them by OID either way,
 # so the cleanup drops them (CodeAnt nitpick on #283)
-zclaim_build || { echo "FAIL build"; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 # a template this run made but couldn't record would be left behind by a passing run (CodeAnt nitpick on #740)
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+! zown_now || [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_export_no_model.sql"; RB="$REPO/sql/rollback/zella_export_no_model_rollback.sql"
 RBRUN=("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q)
@@ -93,6 +94,7 @@ q "create schema if not exists znm_test;
 export_run() { q "select znm_test.export('$1', '$2')"; }
 has_model() { q "select count(*) from znm_test.out where run = '$1' and r::text like '%$M%'"; }
 
+if ! zown_now; then
 # before: the gap
 [ "$(q "select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure))")" = "$ORIG_ROWS" ] || { echo "FAIL the exporter is not production's version"; exit 1; }
 n=$(export_run before "$B")
@@ -187,12 +189,15 @@ rm -f "$XERR" "$XOUT" "$XOUT.rc"
 apply && ok "applies again (idempotent)" || bad "second apply"
 q "update public.business_export_jobs set status = 'failed' where id = '$AJ'" > /dev/null   # the approved export that copied nothing: ended (test data only)
 A1=$(q "select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure))")
-
+fi
 n2=$(export_run after "$B")
 [ "$(has_model after)" = "0" ] && [ "$n2" -gt 0 ] && ok "after: no exported table carries the model value ($n2 rows exported)" || bad "after: $(has_model after) rows carry it"
+if ! zown_now; then
 apply && [ "$(q "$NOW_STATE")" = "$A1/zella_export_platform_only(text)/1" ] && ok "a re-run doesn't wait for a ready export made under the new rule" || bad "re-run with a new rule export: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+fi
 [ "$(q "select count(*) from znm_test.out where run = 'after' and (r::text like '%secret-value%' or r::text like '%rec.example%' or r ? 'credentials' or r ? 'recording_url')")" = "0" ] \
   && [ "$(q "select count(*) from znm_test.out where run = 'after' and tbl = 'integrations' and r ->> 'provider' = 'test'")" = "1" ] && ok "secret columns and recording links stay out, as before (the integration row itself is there, with its provider)" || bad "existing exclusions"
+if ! zown_now; then
 # the three tables lose only those columns; every other table's rows are exactly as before
 diff=$(q "with w(tbl, col) as (values ('call_insights', 'model'), ('assistant_deliveries', 'problems'), ('agent_config_versions', 'sync_error')),
           b as (select tbl, r - coalesce((select array_agg(col) from w where w.tbl = o.tbl), '{}') r from znm_test.out o where run = 'before' and tbl <> 'audit_logs'),
@@ -200,6 +205,7 @@ diff=$(q "with w(tbl, col) as (values ('call_insights', 'model'), ('assistant_de
           select count(*) from ((select * from b except all select * from a) union all (select * from a except all select * from b)) x")
 [ "$diff" = "0" ] && ok "every other column and row of the export is unchanged ($(q "select count(*) from znm_test.out where run = 'after' and tbl <> 'audit_logs'") rows compared)" || bad "export changed: $diff rows differ"
 [ "$(q "select count(*) from (select r from znm_test.out where run = 'before' and tbl = 'audit_logs' except all select r from znm_test.out where run = 'after' and tbl = 'audit_logs') x")" = "0" ] && ok "audit rows: everything exported before is exported after" || bad "audit rows"
+fi
 keys=$(q "select string_agg(distinct tbl || ':' || (select string_agg(k, ',' order by k) from jsonb_object_keys(r) k), ' ') from znm_test.out where run = 'after' and tbl in ('call_insights', 'assistant_deliveries', 'agent_config_versions')")
 want=$(q "select string_agg(table_name || ':' || cols, ' ' order by table_name) from (select table_name, string_agg(column_name, ',' order by column_name) cols from information_schema.columns
           where table_schema = 'public' and table_name in ('call_insights', 'assistant_deliveries', 'agent_config_versions') and (table_name, column_name) not in (('call_insights', 'model'), ('assistant_deliveries', 'problems'), ('agent_config_versions', 'sync_error'))
@@ -227,8 +233,11 @@ export_run future "$B" > /dev/null
 # a column named exactly model is withheld by design (D-96: AI model names never leave the platform); in production's
 # structure the only one on a table with business_id is call_insights.model, the platform's own (CodeAnt nitpick on #283).
 # A business's own model (a car's, a boiler's) is a record field (crm_records.data); a named column such as car_model is withheld.
-[ "$(q "select string_agg(c.table_name, ',' order by c.table_name) from information_schema.columns c where c.table_schema = 'public' and c.column_name = 'model' and c.table_name not like 'znm%' and exists (select 1 from information_schema.columns b where b.table_schema = 'public' and b.table_name = c.table_name and b.column_name = 'business_id')")" = call_insights ] \
-  && ok "the only business table with a column named exactly model is call_insights (platform only)" || bad "tables with a model column: $(q "select string_agg(table_name, ',') from information_schema.columns where table_schema = 'public' and column_name = 'model'")"
+# (the second is each business's own AI model setting, sql/zella_business_ai_model.sql: withheld by the same rule)
+MODELS=business_ai_models,call_insights
+[ "$(q "select 'model' = any (public.zella_export_platform_only('business_ai_models'))")" = t ] && ok "business_ai_models.model never leaves in an export" || bad "business_ai_models.model is exported"
+[ "$(q "select string_agg(c.table_name, ',' order by c.table_name) from information_schema.columns c where c.table_schema = 'public' and c.column_name = 'model' and c.table_name not like 'znm%' and exists (select 1 from information_schema.columns b where b.table_schema = 'public' and b.table_name = c.table_name and b.column_name = 'business_id')")" = "$MODELS" ] \
+  && ok "the business tables with a column named exactly model are the platform's own: $MODELS" || bad "tables with a model column: $(q "select string_agg(table_name, ',') from information_schema.columns where table_schema = 'public' and column_name = 'model'")"
 q "drop table public.znm_future_notes" > /dev/null
 # tripwire for later changes, over today's exported tables only (zella_export_tables()): each column whose name mentions
 # model or llm must be one zella_export_platform_only withholds. Only a name where model is part of another word
@@ -241,6 +250,7 @@ g=$(q "select (has_function_privilege('authenticated', 'public.zella_export_plat
 [ "$g" = "false" ] && ok "only the server may call the new function" || bad "grants: $g"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_export_no_model' and definition_md5 = '$ORIG_ROWS'")" = "1" ] && ok "the exporter's production version is archived" || bad "archive"
 
+if ! zown_now; then
 # the rollback refuses while an export is running (it reads tables one at a time, so a changed exporter mid-export would
 # mix the two rules in one export; CodeAnt P2 on #283), changing nothing
 RJ2=$(q "select public.zella_export_request('$O', '${U}1', 'Test export running at rollback')"); q "select public.zella_export_decide('$RJ2', '${U}2', true, null)" > /dev/null
@@ -287,6 +297,7 @@ q "alter function public.zella_export_rows_aside(uuid,uuid,text,text,integer) re
 q "create or replace function public.zella_export_rows(p_id uuid, p_token uuid, p_table text, p_after text, p_limit integer) returns jsonb language sql security definer set search_path = public as \$f\$ select null::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed exporter stops the file" || bad "drift: $out"
 out=$("${RBRUN[@]}" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ -n "$(q "select to_regprocedure('public.zella_export_platform_only(text)')")" ] && ok "and stops the rollback, changing nothing" || bad "rollback drift: $out"
+fi
 # the run's own databases are dropped before the summary, under the claim, so a drop that fails, or a database replaced
 # under the name and kept, is counted (the exit cleanup then finds nothing left to drop). KEEP=1 keeps them for
 # debugging, as the library's cleanup does (CodeAnt nitpick on #283: these drops used to ignore it)
@@ -296,7 +307,7 @@ else
   ZALIVE=0; zclaim_alive && ZALIVE=1
   [ "$ZALIVE" = 1 ] || zclaim_fail "the session holding this run's name claims ended before cleanup; only databases with a recorded OID are dropped"
   zclaim_drop "$DB" "$ZCLAIM_DB_OID" "$ZALIVE"
-  [ "$ZCLAIM_TPL_NEW" = 1 ] && zclaim_drop "$ZPG_TEMPLATE" "$ZCLAIM_TPL_OID" "$ZALIVE"
+  zown_now && [ "$ZCLAIM_TPL_NEW" = 1 ] && zclaim_drop "$ZPG_TEMPLATE" "$ZCLAIM_TPL_OID" "$ZALIVE"
 fi
 [ -s "$ZCLAIM_FAILS" ] && bad "cleanup: a database this run made could not be dropped, or its name was kept"
 echo; echo "$passes passed, $fails failed"

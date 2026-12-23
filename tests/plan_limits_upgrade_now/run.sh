@@ -5,9 +5,11 @@
 # old plan's limits stay until renewal. Then: apply cycle; after a paid Nova to Apex upgrade the three limits are Apex's;
 # before payment, for a downgrade and for a cancelled change they are unchanged; another business is unaffected; the
 # answer keeps its exact shape.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../owner_plan_change/lib.sh"
-OPC_DB=${OPC_DB:-zopc_t_limits}
-opc_build "$OPC_DB" zella_plan_change_on_effect
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_plan_limits_upgrade_now   # applied (sql/MANIFEST): the state before it, then production now
+. "$HERE/../owner_plan_change/lib.sh"
+OPC_DB=${OPC_DB:-zopc_t_limits_$$}
+opc_build "$OPC_DB"
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 lim() { q "select (l ->> 'team_members') || ',' || (l ->> 'phone_numbers') || ',' || (l ->> 'locations') from public.zella_plan_limits('$1') l"; }
 keys() { q "select string_agg(k, ',' order by k) from jsonb_object_keys(public.zella_plan_limits('$1')) k"; }
@@ -25,10 +27,12 @@ A=$(apexv)
 # ---- before the file: the old plan's limits stay after a paid upgrade (the reported gap) ----------------------------
 read -r b0 v0 <<< "$(opc_biz "Limits Before" LB)"; u0=$(owner_of "$b0"); n0=$(lim "$b0"); shape=$(keys "$b0")
 c0=$(paid_up "$b0" LB "$u0")
+if ! zown_now; then
 [ "$(q "select status from public.billing_plan_changes where id = '$c0'")" = "applied" ] && [ "$(lim "$b0")" = "$n0" ] \
   && ok "before: a paid upgrade leaves seats, numbers and locations on the old plan until renewal ($n0)" || bad "before: $(lim "$b0") vs $n0"
 
 zf_cycle zella_plan_limits_upgrade_now zella_plan_limits_upgrade_now_rollback 'public.zella_plan_limits(uuid)'
+fi
 
 # ---- after: a paid upgrade raises them at once ------------------------------------------------------------------------
 [ "$(lim "$b0")" = "$A" ] && ok "after a paid Nova to Apex upgrade: seats, numbers and locations are Apex's ($A)" || bad "after paid: $(lim "$b0") vs $A"
@@ -61,8 +65,11 @@ read -r b5 v5 <<< "$(opc_biz "Limits Admin Saved" LA)"; n5=$(lim "$b5")
 q "insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash)
    values ('$b5', 2, 'apex', 'monthly', $(opc_price apex), 0, 1750, 1750, 5000, 1000, 3, 3, array['en'], 'limits-admin-2', 'x')" > /dev/null
 [ "$(lim "$b5")" = "$n5" ] && ok "a version saved without a paid upgrade keeps the period-start rule" || bad "admin saved: $(lim "$b5")"
+if ! zown_now; then
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_plan_change_on_effect_rollback.sql" 2>&1)
 [[ "$out" == *ROLLBACK_ORDER* ]] && [ "$(lim "$b0")" = "$A" ] && ok "the plan change rollback refuses while this file is applied (order kept)" || bad "order: $(echo "$out" | grep -m1 ERROR)"
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_plan_limits_upgrade_now_rollback.sql" 2>&1)
 [ -z "$(echo "$out" | grep ERROR)" ] && [ "$(lim "$b0")" = "$n0" ] && ok "the rollback (no data of its own) restores the period-start rule" || bad "rollback with data: $(echo "$out" | grep -m1 ERROR)"
+fi
+
 echo "$fails failed"; [ "$fails" = 0 ]
