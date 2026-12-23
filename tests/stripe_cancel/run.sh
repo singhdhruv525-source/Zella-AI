@@ -5,14 +5,18 @@
 # "Continue my plan" (zella_owner_continue_plan) syncs too; an older send that landed last is resent with a new attempt
 # key; a subscription event that disagrees with the latest choice, with nothing waiting, resends it; a trial is
 # cancelled at once; the period end event records the cancellation; nothing is queued for a business without Stripe.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_cancel   # applied (sql/MANIFEST): the state before it, then production now
+ZF_OWN=1; . "$HERE/../stripe_pipeline/lib.sh"
 zf_build zlf_t_cancel zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout zella_stripe_renewals zella_stripe_packs zella_stripe_refunds
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 b=$(zf_business "Cancel One"); u=$(owner_of "$b"); plan=$(zf_plan "$b" 29900 0); zf_active "$b" "$plan" 29900 C1
 setc() { q "update public.businesses set cancel_at = $1 where id = '$b'" > /dev/null; }
+if ! zown_now; then
 setc "now() + interval '1 day'"
 [ "$(q "select count(*) from public.billing_outbox")" = "0" ] && ok "before: scheduling a cancellation told Stripe nothing" || bad "before"
 setc null
+fi
 zf_cycle zella_stripe_cancel zella_stripe_cancel_rollback 'public.zella_stripe_cancel_sync(uuid,integer)' '^zella_stripe_(cancel|after_cancel|on_customer_subscription_updated)'
 waiting() { q "select string_agg(idempotency_key || '=' || coalesce(body ->> 'cancel_at_period_end', method), ',' order by created_at) from public.billing_outbox where kind = 'cancel' and status = 'pending'"; }
 setc "now() + interval '1 day'"

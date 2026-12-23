@@ -136,6 +136,13 @@ function Editor({ agent, base, readOnly, onSaved }) {
     <form className="ba-panel" onSubmit={readOnly ? (e) => e.preventDefault() : saveAndCheck}>
       <div className="ba-panel-head"><div className="ba-panel-title"><div><h2>What your AI receptionist says and does</h2><p>Changes are saved as a new version and checked before they can go live.</p></div></div></div>
       <div className="ba-panel-body">
+        {/* outside the fieldset, which is disabled for a manager: anyone who sees this may check again */}
+        {checkNotice && (
+          <div className="ba-banner ba-check-notice" role="status" aria-live="polite">
+            <span><strong>{checkNotice.title}.</strong> {checkNotice.text}</span>
+            <button type="button" className="ba-btn sm" onClick={retryEmergencyPolicy} disabled={checkNotice.busy} aria-busy={checkNotice.busy || undefined}>{checkNotice.button}</button>
+          </div>
+        )}
         <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}><div className="ba-form-grid">
           <Field label="Instructions" hint="How to greet callers, what to offer, what never to say. At least 20 characters. Never paste passwords or keys here." full>
             <textarea rows={8} value={form.system_prompt} onChange={set("system_prompt")} maxLength={20000} />
@@ -156,12 +163,6 @@ function Editor({ agent, base, readOnly, onSaved }) {
           )}
           {/* AI-4 (owner, 4 Dec 2026): said only when the server says so (zella_emergencies_always_on) */}
           {emergencyPolicy === "always" && <p className="ba-muted full">Emergencies are always treated as urgent: the call is flagged and the owners are alerted at once.</p>}
-          {checkNotice && (
-            <div className="ba-banner full ba-check-notice" role="status" aria-live="polite">
-              <span><strong>{checkNotice.title}.</strong> {checkNotice.text}</span>
-              <button type="button" className="ba-btn sm" onClick={retryEmergencyPolicy} disabled={checkNotice.busy} aria-busy={checkNotice.busy || undefined}>{checkNotice.button}</button>
-            </div>
-          )}
           {emergencyPolicy === null && <p className="ba-muted full">Checking how emergencies are handled…</p>}
           {form.transfer_enabled && (
             <fieldset className="ba-fieldset full">

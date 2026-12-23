@@ -198,7 +198,7 @@ CAT=$(as 5 "select public.zella_admin_pricing_catalog()")
   && ok "catalog read: extra numbers up to 2, 5 and 10" || bad "addon read"
 [ "$(echo "$CAT" | jq -c '.automations.packs[1] | [.code, .addon_code, .plans.core, .plans.nova, (.automations | length)]')" = '["follow_up_plus","follow_up_plus_pack","add_on","included",6]' ] \
   && ok "catalog read: a pack's automations and inclusion per plan" || bad "pack read: $(echo "$CAT" | jq -c '.automations.packs[1]')"
-echo "$CAT" | grep -qiE 'cost|margin|profit|vendor' && bad "the catalog answer names a cost" || ok "the catalog answer holds customer prices and limits only"
+grep -qiE 'cost|margin|profit|vendor' <<< "$CAT" && bad "the catalog answer names a cost" || ok "the catalog answer holds customer prices and limits only"
 for who in 4 3 2; do [ "$(as $who "select public.zella_admin_pricing_catalog()")" = NOT_ALLOWED ] || bad "catalog read by user $who"; done && ok "catalog read refused to a non admin, a business owner and an admin without billing.view"
 [ "$(as 5 "select public.zella_admin_pricing_catalog()" aal1)" = MFA_REQUIRED ] && ok "catalog read needs a two step sign in" || bad "catalog aal1"
 

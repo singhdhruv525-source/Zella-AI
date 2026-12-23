@@ -34,6 +34,8 @@ function outcome(row, status, oneWord) {
     if (status && row.channel === "email" && !status.emails) return { tone: "neutral", icon: "schedule", text: `Due ${when}. Email isn't connected yet, so it won't go out.` };
     return { tone: "info", icon: "schedule", text: `Due ${when}` };
   }
+  // held (ARC-4): never "Sent" or "Not sent", nobody knows yet
+  if (row.status === "unknown") return { tone: "warning", icon: "schedule", text: "May have been sent: no answer came back. It won't be sent again until it's checked." };
   if (row.status === "failed") return { tone: "danger", icon: "error", text: `Failed${reason ? `: ${words(reason)}` : ""}`, retry: true };
   if (row.status === "cancelled") {
     return { tone: "neutral", icon: "block", text: reason === "replaced" ? `Replaced after the ${oneWord.toLowerCase()} changed` : `Not needed${reason ? `: ${words(reason)}` : ""}` };
