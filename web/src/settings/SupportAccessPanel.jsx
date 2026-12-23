@@ -18,7 +18,7 @@ async function loadGrants(businessId) {
 }
 
 const AREAS = { transcripts: "Call transcripts", contact_details: "Customer contact details" };
-const areaWords = (areas) => (Array.isArray(areas) && areas.length ? areas.map((a) => AREAS[a] ?? "Other").join(", ") : "None");
+const areaWords = (areas) => (Array.isArray(areas) && areas.length ? areas.map((a, i) => { const w = AREAS[a] ?? "Other"; return i ? w.toLowerCase() : w; }).join(", ") : "None");   // one sentence: only its first word has a capital
 
 export default function SupportAccessPanel({ w }) {
   const state = useAsync(() => loadGrants(w.id), [w.id]);
