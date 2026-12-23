@@ -247,6 +247,7 @@ export function ResourcesPage({ workspace, refreshKey, onNotice }) {
   const tz = workspace.timezone;
   const stopped = useStopped();   // the failed payment stop: nothing can be set up or booked (R12b)
   const canManage = MANAGERS.includes(workspace.role) && !stopped;
+  const canSetNeeds = canManage && workspace.role !== "manager";   // a booking rule: owner and Admin (ARCHITECTURE §27)
   const [day, setDay] = useState(() => todayInput(tz));
   const list = useLoad(async () => {
     const [res, needs] = await Promise.all([
@@ -272,7 +273,7 @@ export function ResourcesPage({ workspace, refreshKey, onNotice }) {
     <>
       <PageHead crumb="Workspace / Resources" title="Resources" sub="Rooms, chairs, bays, equipment and spaces that bookings use. Zella Voice never books one twice at the same time, and keeps the gap you set after each booking.">
         {canManage && <button type="button" className="ba-btn primary" onClick={() => setEditing("new")}><Icon name="add" size="sm" />Add a resource</button>}
-        {canManage && <button type="button" className="ba-btn" onClick={() => setNeedsOpen(true)}>What services need</button>}
+        {canSetNeeds && <button type="button" className="ba-btn" onClick={() => setNeedsOpen(true)}>What services need</button>}
       </PageHead>
       {problem && <p className="ba-error" role="alert">{problem}</p>}
       {!canManage && <p className="ba-muted">{stopped ? PAYMENT_STOP_READ_ONLY : "You can view resources. Owners, admins and managers set them up."}</p>}

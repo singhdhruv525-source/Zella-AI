@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Zella Voice: an end-of-call report that arrives while the customer's erasure runs is thrown away (D-232, PRV-5).
-# Usage: late_race.sh <db>, on a database already built with sql/zella_erase_customer_call_metadata.sql applied
+# Usage: late_race.sh <db> [404 | 500 | not_ended | ended], on a database already built with sql/zella_erase_customer_call_metadata.sql applied
 # (isolated test server only, QA-1; called by run.sh after its guard). Session A erases the customer and keeps its
 # transaction open; session B delivers the call's end-of-call report meanwhile. B reads the call under its row lock, so
-# it waits for A's commit, then finds the call marked erased and writes nothing. Prints "RACE_OK" or "RACE_FAIL <why>".
+# it waits for A's commit, then finds the call marked erased and writes nothing. With a second argument, B is instead
+# reconciliation (zella_reconcile_call), whose worker read the call before the erasure and now has that answer from the
+# provider: gone, an error, not ended yet, or the ended call. It writes nothing either (CodeAnt on #690). Prints "RACE_OK" or "RACE_FAIL <why>".
 # Synchronized on the locks themselves, never on timing: A holds its erasure open until B is seen waiting on a lock in
 # pg_locks (the activity snapshot cleared before every look); B starts only once A is in that loop. Each look is limited to this run's database and run-unique application
 # names. If neither happens within 10 seconds, A stops with RACE_TIMEOUT and the test fails. Fake values (SEC-4).
 set -uo pipefail
-DB=$1
+DB=$1; KIND=${2:-report}
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 AAPP="zr_late_race_a_$$_$RANDOM"; BAPP="zr_late_race_b_$$_$RANDOM"; EXT="late-race-$$-$RANDOM"
 ALOG=$(mktemp); BLOG=$(mktemp); trap 'rm -f "$ALOG" "$BLOG"' EXIT
@@ -43,11 +45,24 @@ n=0; until [ "$("${P[@]}" -c "select count(*) from pg_stat_activity where datnam
   kill -0 "$apid" 2> /dev/null || { wait "$apid"; echo "RACE_FAIL the erasure ended early: $(cat "$ALOG")"; exit 1; }
   "${P[@]}" -c "select pg_sleep(0.05)" > /dev/null; done
 # B: the provider's end-of-call report, with the caller's words and a call back request
-PGAPPNAME=$BAPP "${P[@]}" -c "select public.zella_record_inbound_call('$EXT', '+15555550199', null, '+15555550160', now() - interval '5 minutes', now(), 300,
-  'customer-ended-call', 'RACESECRET summary', 'https://example.com/RACESECRET.mp3', 'RACESECRET transcript', true)" > "$BLOG" 2>&1 &
+case $KIND in
+  404) Q="select public.zella_reconcile_call('$EXT', 404, null)" ;;
+  500) Q="select public.zella_reconcile_call('$EXT', 500, null)" ;;
+  not_ended) Q="select public.zella_reconcile_call('$EXT', 200, jsonb_build_object('id', '$EXT', 'status', 'in-progress'))" ;;
+  ended) Q="select public.zella_reconcile_call('$EXT', 200, jsonb_build_object('id', '$EXT', 'status', 'ended', 'endedReason', 'customer-ended-call', 'startedAt', now() - interval '5 minutes', 'endedAt', now(), 'cost', 0.5,
+    'customer', jsonb_build_object('number', '+15555550160'), 'summary', 'RACESECRET summary', 'transcript', 'RACESECRET transcript'))" ;;
+  report) Q="select public.zella_record_inbound_call('$EXT', '+15555550199', null, '+15555550160', now() - interval '5 minutes', now(), 300,
+  'customer-ended-call', 'RACESECRET summary', 'https://example.com/RACESECRET.mp3', 'RACESECRET transcript', true)" ;;
+  *) echo "RACE_FAIL unknown kind $KIND"; exit 1 ;;
+esac
+PGAPPNAME=$BAPP "${P[@]}" -c "$Q" > "$BLOG" 2>&1 &
 bpid=$!
 wait "$apid"; wait "$bpid"
 grep -qx 'a 0' "$ALOG" || { echo "RACE_FAIL the erasure: $(cat "$ALOG")"; exit 1; }
 row=$("${P[@]}" -c "select coalesce(transcript, '') || ' | ' || coalesce(summary, '') || ' | ' || coalesce(from_number, '') || ' | ' || coalesce(recording_url, '') from public.calls where id = '$call'")
 cbs=$("${P[@]}" -c "select count(*) from public.callbacks where business_id = '$biz' and (summary ~ 'RACESECRET' or contact_number ~ '5555550160')")
+if [ "$KIND" != report ]; then   # the call's metadata is exactly what the erasure left, and the answer is 'ignored'
+  meta=$("${P[@]}" -c "select (metadata = jsonb_build_object('awaiting_report', 'true', 'provider_status_rank', 3, 'reconcile_attempts', 6, 'reconcile_status', 'erased', 'erased', true))::text || ' ' || metadata::text from public.calls where id = '$call'")
+  [[ "$meta" == true* && "$(cat "$BLOG")" == ignored ]] || { echo "RACE_FAIL $KIND: ${meta#* }; reconciliation answered: $(cat "$BLOG")"; exit 1; }
+fi
 [[ -n "$row" && "$row" != *RACESECRET* && "$row" != *5555550160* && "$cbs" = 0 ]] && echo RACE_OK || echo "RACE_FAIL $row; callbacks $cbs; report: $(cat "$BLOG")"

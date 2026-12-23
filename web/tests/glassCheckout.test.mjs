@@ -3,7 +3,7 @@
 //   cd web && node --test tests/glassCheckout.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRM_DELAYS_MS, ERROR_WORDS, PENDING_EVERY_MS, WORDS, cardWords, failureKind, formatMoney, fromServer, nextDelay, reduce } from "../src/billing/checkoutMachine.js";
+import { CONFIRM_DELAYS_MS, ERROR_WORDS, PENDING_EVERY_MS, WORDS, cardWords, failureKind, formatMoney, fromServer, nextDelay, reduce, refusedBody } from "../src/billing/checkoutMachine.js";
 import { STRIPE_JS_URL, checkKeyMode, loadStripeJs } from "../src/billing/stripeEmbedded.js";
 
 const DASH = /[—–]|[A-Za-z]-[A-Za-z]/;
@@ -264,6 +264,10 @@ test("confirming: a definite refusal ends the wait as an error, a lost connectio
   assert.equal(reduce(confirming, { type: "FAIL", kind: "not_found" }).kind, "not_found");
   assert.equal(reduce(confirming, { type: "FAIL", kind: "server" }).state, "pending", "an unknown failure is never a failed payment");
   assert.equal(failureKind({ code: "NOT_ALLOWED" }), "refused");
+  // the renewal checkout's refusals show the server's words, never "Something went wrong on our side"
+  for (const code of ["PLAN_CHANGE_OPEN", "EXTRAS_KEEP_INTERVAL", "CHECKOUT_CLOSED", "PAY_INVOICE", "NOT_OFFERED", "ADDON_NOT_OFFERED", "ADDON_INCLUDED", "ADDON_ACTIVE"]) assert.equal(failureKind({ code }), "refused", code);
+  assert.equal(refusedBody("Cancel it first. You weren't charged."), "Cancel it first. You weren't charged.");
+  assert.equal(refusedBody("Too many attempts."), "Too many attempts. You weren't charged.");
   const now = Date.parse("2026-11-27T12:00:00Z");
   assert.equal(expiredWhileConfirming({ status: "waiting", reason: "checkout_not_started", checkout: { expires_at: "2026-11-27T11:00:00Z" } }, now), true);
   assert.equal(expiredWhileConfirming({ status: "waiting", reason: "checkout_open", checkout: { expires_at: "2026-11-27T13:00:00Z" } }, now), false);
