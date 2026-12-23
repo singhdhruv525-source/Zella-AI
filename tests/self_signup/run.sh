@@ -21,7 +21,9 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${DB:-zss_run_$$}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zss_live_tpl}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# sql/zella_self_signup.sql is applied (sql/MANIFEST): the copy is production just before it, so the file
+# still applies, rolls back and applies again here; no later file is in it.
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_self_signup > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
@@ -257,7 +259,7 @@ q "update public.platform_settings set value = 'false'::jsonb where key = 'self_
 r=$("${P[@]}" -f "$RB" 2>&1); [[ "$r" == *ROLLBACK_IN_USE* ]] && ok "and while applications exist (kept, DB-4)" || bad "rollback apps: $r"
 before=$(q "select count(*) from pg_proc where proname like 'zella\_signup\_%'")
 fresh=zss_rb_$$; "${P[@]}" -c "select 1" > /dev/null
-psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $fresh" -c "create database $fresh template $ZPG_TEMPLATE" > /dev/null
+"$REPO/tests/lib/build_live.sh" "$fresh" --until zella_self_signup > /dev/null || { echo "FAIL build (unused copy)"; exit 1; }
 PF=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$fresh")
 shape() { "${PF[@]}" -c "select md5(string_agg(x, ',' order by x)) from (select a.attname || format_type(a.atttypid, a.atttypmod) x from pg_attribute a where a.attrelid = 'public.businesses'::regclass and a.attnum > 0 and not a.attisdropped union all select tgname from pg_trigger where tgrelid = 'public.businesses'::regclass union all select conname from pg_constraint where conrelid = 'public.businesses'::regclass union all select key from public.platform_settings union all select key from public.live_switch_catalog union all select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' union all select attname || coalesce(array_to_string(attacl, ','), '') from pg_attribute where attrelid = 'public.businesses'::regclass and attnum > 0 and not attisdropped) s"; }
 s0=$(shape)

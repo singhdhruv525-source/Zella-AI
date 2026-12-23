@@ -3,7 +3,7 @@
 # production). Test data only; Stripe is never called: its answers are recorded as the worker records them, in the shape
 # the sandbox gave on 22 Dec 2026. A subscription with a schedule attached refuses every cancelling change, so:
 #   1. cancelling releases the schedule first and is sent only once Stripe confirms the release
-#   2. a paid renewal's schedule is never released: a person is asked, once
+#   2. a paid renewal's schedule is not released before its period starts: a person is asked, once
 #   3. an unknown answer is held with one alert, and nothing is sent after it
 #   4. changing one's mind while the release is on its way ends in the last choice
 #   5. a plan that is cancelling can't be switched (Stripe would quietly take the cancelling off)

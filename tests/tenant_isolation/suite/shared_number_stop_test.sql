@@ -2,7 +2,11 @@
 -- Owner decision D-178 (NN-8): a STOP to the shared texting number, routed for Business A, opts the sender out of texts
 -- from A and from B (both texted them in the last 90 days), never from C (its text was 91 days ago). Only texts; no
 -- signed-in member of any business can run the router or read its routing rows.
-insert into public.platform_settings (key, value) values ('sms_from_number', '"+15555550199"') on conflict (key) do update set value = excluded.value;
+-- the sender number is changed only by a Zella Voice owner, with a reason (sql/zella_sender_setting_rules.sql): a fake one here
+insert into auth.users (id, email, email_confirmed_at) values ('7e000000-0000-4000-8000-0000000000f1', 'zv-owner@example.com', now());
+insert into auth.identities (id, user_id, provider, email, identity_data) values (gen_random_uuid(), '7e000000-0000-4000-8000-0000000000f1', 'email', 'zv-owner@example.com', '{"email":"zv-owner@example.com","email_verified":true}');
+insert into public.platform_admins (user_id, role, is_active) values ('7e000000-0000-4000-8000-0000000000f1', 'zella_owner', true);
+select public.zella_admin_sender_setting_save('7e000000-0000-4000-8000-0000000000f1', 'sms_from_number', '+15555550199', 'three business suite test number') is not null;
 -- each business's earlier text went to its own customer with that number (an outgoing text must name its customer or
 -- go to a member: sql/zella_dispatch_destination.sql, F-05)
 insert into public.customers (id, business_id, first_name, phone)

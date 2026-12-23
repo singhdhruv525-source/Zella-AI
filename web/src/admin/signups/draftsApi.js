@@ -19,3 +19,6 @@ export const removeDraft = (id, reason, version) => call("zella_admin_signup_dra
 // staff notes: read with businesses.view, added with support.manage; never shown to the business
 export const listNotes = (id) => call("zella_admin_signup_notes", { p_id: id });
 export const addNote = (id, body) => call("zella_admin_signup_note_add", { p_id: id, p_body: body });
+// setting up after approval (sql/zella_signup_provision.sql, D-351): read with businesses.view, Try again with businesses.manage
+export const getProvision = (id) => call("zella_admin_signup_provision", { p_app: id });
+export const retryProvision = (id, step) => call("zella_admin_signup_provision_retry", { p_app: id, p_step: step });

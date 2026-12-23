@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self sign-up part 3, payment (sql/zella_signup_checkout.sql; ARCHITECTURE §10.21 step 8, D-329, D-323, D-321), on an
-# ISOLATED copy of production's schema (tests/lib/build_live.sh plus the pending files it needs, in deploy order), never
+# ISOLATED copy of production's schema (tests/lib/build_live.sh --until this file), never
 # production (QA-1). Made up people, businesses and Stripe ids only (SEC-4); nothing reaches Stripe.
 # BEFORE=1 runs the same checks against a file that changes nothing, to show they fail without it.
 # Checks: the switches (self_signup_live, payments_live); only the caller's own REVIEWED application (not before, not a
@@ -20,14 +20,13 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${DB:-zsc_run_$$}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zsc_live_tpl}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# sql/zella_signup_checkout.sql is applied (sql/MANIFEST): the copy is production just before it, so the file
+# still applies, rolls back and applies again here; no later file is in it.
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_signup_checkout > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
 # the pending files this one needs, as a deploy applies them
-for f in zella_renewal_checkout zella_autopay_consent zella_self_signup; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL prerequisite $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
-done
 F="$REPO/sql/zella_signup_checkout.sql"; RB="$REPO/sql/rollback/zella_signup_checkout_rollback.sql"
 if [ "${BEFORE:-}" = 1 ]; then T=$(mktemp); printf 'begin;\ncommit;\n' > "$T"; F="$T"; RB="$T"; fi
 pick() { local o; o=$(cat); if grep -q 'ERROR:' <<< "$o"; then grep -m1 'ERROR:' <<< "$o" | sed -E 's/^.*ERROR: +([A-Z_]+)([: ].*)?$/\1/; s/^.*ERROR: +(.*)$/\1/'; else grep -v '^$' <<< "$o" | tail -1; fi; }

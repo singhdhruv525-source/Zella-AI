@@ -123,9 +123,10 @@ export function readCheckout(raw) {
       .map(([tier, v]) => [tier, { status: ["renewing", "included", "ending"].includes(v?.status) ? v.status : "ending",
         monthly: isCents(v?.monthly_minor) ? v.monthly_minor : null, quantity: Number.isInteger(v?.quantity) && v.quantity > 0 ? v.quantity : 1 }])) }));
   // the add-ons and extras billed with the plan (sql/zella_stripe_schedule_phases.sql): already in each choice's total,
-  // so they are only listed, never added again
+  // so they are only listed, never added again. The same code can come more than once (from sign-up, and per price of the
+  // extras bought since), so each row has a key of its own
   const otherItems = (Array.isArray(raw.other_items) ? raw.other_items : []).filter((i) => i && typeof i.code === "string" && isCents(i.amount_minor))
-    .map((i) => { const n = Number.isInteger(i.quantity) && i.quantity > 1 ? i.quantity : 1, name = plainName(i.name) || "Add on"; return { code: i.code, name: n > 1 ? `${name} (${n})` : name, minor: i.amount_minor, quantity: n, icon: ADDON_WORDS[i.code]?.icon ?? "add_circle" }; });
+    .map((i, at) => { const n = Number.isInteger(i.quantity) && i.quantity > 1 ? i.quantity : 1, name = plainName(i.name) || "Add on"; return { key: `billed:${at}:${i.code}`, code: i.code, name: n > 1 ? `${name} (${n})` : name, minor: i.amount_minor, quantity: n, icon: ADDON_WORDS[i.code]?.icon ?? "add_circle" }; });
   return { ...base, kind: raw.kind === "resume" ? "resume" : "renew", since: raw.since ?? null, custom, owned, running, otherItems,
     plans: custom ? plans.filter((p) => p.tier === "custom") : plans.filter((p) => p.tier !== "custom"), addons, current };
 }
@@ -217,7 +218,7 @@ export function summaryOf(c, choice, quote = null) {
   const q = x.exact ? null : quoteFor(quote, choice);
   const planPart = q ? q.total_minor : x.totalMinor;
   const totalMinor = planPart + lines.reduce((n, l) => n + l.minor, 0);
-  const others = (c.otherItems ?? []).map((i) => ({ code: `billed:${i.code}`, name: i.name, minor: i.minor, running: true }));   // in planPart already
+  const others = (c.otherItems ?? []).map((i) => ({ code: i.key, name: i.name, minor: i.minor, running: true }));   // in planPart already
   const cur = c.plans.find((p) => p.tier === c.current.tier);
   return { plan, planMinor, lines: [...others, ...lines], stops, nowIncluded, ending, totalMinor, change: changeOf(c, plan), unit: choice.interval === "yearly" ? "/yr" : "/mo",
     starts: x.starts, startsAt: x.startsAt, dueAt: x.dueAt, creditMinor: q ? q.unused_credit_minor : x.creditMinor, creditDays: q ? 0 : x.creditDays,
