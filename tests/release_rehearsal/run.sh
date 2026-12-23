@@ -241,6 +241,9 @@ finish() {
   # the security suite's copies are dropped by the suite itself, each only if it is the very database it made (its own
   # list, on exit too); nothing here drops a database by name pattern, which could be another run's (CodeAnt P2 on #284)
   rm -rf "$TMP"
+  # which server this was: production runs 17, so a rehearsal for a release runs on 17 (QA-5)
+  local v; v=$("${P[@]}" -d postgres -c "select 'PostgreSQL ' || current_setting('server_version')" 2> /dev/null) && [ -n "$v" ] || v="server version unknown"
+  echo "server: $v"
   if [ $bad = 1 ]; then echo "RESULT: FAILED (cleanup: a database this run made is still there)"; exit 1; fi
   echo "RESULT: ${FINAL:-FAILED}"   # exactly one RESULT line on every exit, a refusal before any result too
   exit $rc
@@ -262,7 +265,7 @@ if [ "$BASE" = production ]; then
   [ -n "$w_oid" ] && made "$WORK"
   [ $code = 0 ] || { fail "base: the baseline plus MANIFEST does not build: $(grep -m1 -E 'ERROR|failed' "$TMP/base.log")"; result; exit 1; }
   mine=$("${P[@]}" -d "$WORK" -f "$REPO/sql/live/fingerprint.sql" | awk -F'|' '{print $1 " " substr($2, 1, 8)}')
-  have=$("${P[@]}" -d "$WORK" -c "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()")
+  have=$("${P[@]}" -d "$WORK" -c "select case when datlocprovider = 'i' then 'icu:' || coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale') else datcollate end from pg_database d where datname = current_database()")
   [ "$COLL" = C ] || echo "NOTE ZPG_COLLATION=$COLL: the base sorts text by that collation, as production does"
   if zella_collation_matches "$COLL" "$have"; then pass "base: collation $COLL"; else fail "base: the collation is '$have', not $COLL"; result; exit 1; fi
   if [ "$mine" = "$(grep -v '^#' "$REPO/sql/live/production.fingerprint")" ]; then pass "base: production's structure (fingerprint matches sql/live/production.fingerprint)"

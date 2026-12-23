@@ -37,7 +37,10 @@ TPL=${ZPG_TEMPLATE:-$ZTPL_DEFAULT}; zella_require_isolated "$ZPG_HOST" "$ZPG_POR
 # one run at a time per database: a lock file per name (held until this script ends) around every check, drop and
 # build, so a template still being rebuilt (stamped only at the end) is waited for, never dropped as a plain target.
 # Taken in name order, so two runs never wait on each other.
-LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
+# Names and roles belong to one server, so each server has its own locks (16 keeps the folder it always had)
+MAJOR=$("${P[@]}" -d postgres -c "select current_setting('server_version_num')::int / 10000") || exit 1
+ZLOCKS=/tmp/zella-build-live-locks; [ "$MAJOR" = 16 ] || ZLOCKS=$ZLOCKS-$MAJOR
+LOCKS=${ZPG_LOCK_DIR:-$ZLOCKS}; mkdir -p "$LOCKS" || exit 1
 for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
   exec {fd}> "$LOCKS/$n.lock" && flock "$fd" || { echo "build_live: could not lock $n" >&2; exit 1; }
 done
