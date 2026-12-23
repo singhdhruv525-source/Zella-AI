@@ -82,7 +82,10 @@ do $$ begin
             'zella_export_claim', 'zella_export_progress', 'zella_export_finish', 'zella_export_pause', 'zella_export_tables', 'zella_export_request',
             'zella_export_decide')) = 9, 'an export function is missing: name it here again';
   assert not exists (select 1 from pg_proc p, unnest(array['anon', 'authenticated']) r
-                      where p.pronamespace = 'public'::regnamespace and p.proname like 'zella\_export\_%' and p.proname <> 'zella_export_customer_data'
+                      where p.pronamespace = 'public'::regnamespace and p.proname like 'zella\_export\_%'
+                         -- (the last two are the storage policy's own check of D-88: they say only whether the caller may open an export they
+                         -- asked for themselves as the business's owner, tests/export_owner_delivery/cases.sql)
+                         and p.proname not in ('zella_export_customer_data', 'zella_export_may_open', 'zella_export_object_ok')
                         and has_function_privilege(r, p.oid, 'execute')), 'a signed-in or anonymous role can call an export function';
   -- the one storage policy that may name the bucket is D-88's: read only, for the owner who asked
   -- (sql/zella_export_owner_delivery.sql); no other policy names it
