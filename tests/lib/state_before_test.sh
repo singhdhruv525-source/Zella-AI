@@ -6,13 +6,13 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 fails=0; ok() { echo "PASS state_before: $*"; }; bad() { echo "FAIL state_before: $*"; fails=$((fails + 1)); }
 out=$(ZPG_HOST=db.example.invalid ZPG_PORT=5432 "$HERE/state_before.sh" zstate_test zella_business_clock 2>&1) \
-  && bad "a network host was accepted" || { echo "$out" | grep -q '^REFUSED' && ok "a network host is refused" || bad "network host: $(echo "$out" | head -1)"; }
-export ZPG_HOST=/var/lib/postgresql/zella-sec ZPG_PORT=55433
+  && bad "a network host was accepted" || { grep -q '^REFUSED' <<< "$out" && ok "a network host is refused" || bad "network host: $(echo "$out" | head -1)"; }
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 out=$("$HERE/state_before.sh" Production_DB zella_business_clock 2>&1) \
-  && bad "a database that is not a test one was accepted" || { echo "$out" | grep -q '^REFUSED' && ok "a database that is not a test one is refused" || bad "not a test db: $(echo "$out" | head -1)"; }
+  && bad "a database that is not a test one was accepted" || { grep -q '^REFUSED' <<< "$out" && ok "a database that is not a test one is refused" || bad "not a test db: $(echo "$out" | head -1)"; }
 for name in zella_no_such_file "zella_business_clock;x" ".*"; do
   out=$("$HERE/state_before.sh" zstate_test_$$ "$name" 2>&1) && bad "'$name' was accepted" \
-    || { echo "$out" | grep -q "does not exist" && ok "'$name' (no such file) is refused" || bad "'$name': $(echo "$out" | head -1)"; }
+    || { grep -q "does not exist" <<< "$out" && ok "'$name' (no such file) is refused" || bad "'$name': $(echo "$out" | head -1)"; }
 done
 # the lookup in sql/MANIFEST gives the same answer every time: "sed | grep -q" under pipefail did not (grep stops reading
 # early, sed is cut off, and a file that IS applied read as "not pending" about one time in four, 22 Dec 2026)

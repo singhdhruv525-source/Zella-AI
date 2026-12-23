@@ -42,13 +42,11 @@ const [worker = 0, workers = 1] = process.argv.slice(2).map(Number);
     await p.fill('input[type="password"]', "Test-pass-1");
     await p.click('button[type="submit"]');
     await p.waitForTimeout(3000);
-    // expand every sidebar group and parent, then read it
+    // read the menu: each group's label and items
     const sidebar = await p.evaluate(async () => {
-      for (const b of document.querySelectorAll('.ba-sidebar .ba-nav-section [aria-expanded="false"]')) b.click();
-      await new Promise((r) => setTimeout(r, 300));
-      return [...document.querySelectorAll(".ba-sidebar .ba-nav-section")].map((s) => ({
-        group: s.querySelector(".ba-nav-group")?.innerText.trim() ?? "",
-        items: [...s.querySelectorAll(".ba-nav-item")].map((i) => i.innerText.replace(/\s+/g, " ").replace(/expand_(more|less)/g, "").trim()),
+      return [...document.querySelectorAll('[data-sidebar="group"]')].map((s) => ({
+        group: s.querySelector('[data-sidebar="group-label"]')?.innerText.trim() ?? "",
+        items: [...s.querySelectorAll('[data-sidebar="menu-button"] > span:last-child')].map((i) => i.innerText.replace(/\s+/g, " ").trim()),
       }));
     });
     const result = { slug: biz.slug, business: biz.id, sidebar, pages: [] };
@@ -59,7 +57,8 @@ const [worker = 0, workers = 1] = process.argv.slice(2).map(Number);
       await p.goto(APP + route, { timeout: 15000 }).catch((e) => process.env.DEBUG && console.log('goto failed', e.message.slice(0, 80)));
       if (process.env.DEBUG) console.log('loaded', Date.now());
       const t0 = Date.now();
-      while (Date.now() - t0 < 6000 && await p.evaluate(() => /Loading|Checking/.test(document.querySelector(".ba-main, main")?.innerText?.slice(0, 2000) ?? "")).catch(() => false)) await p.waitForTimeout(250);
+      // the page is there once its title shows and nothing says Loading; a page that never gets a title is reported below
+      while (Date.now() - t0 < 15000 && await p.evaluate(() => { const m = document.querySelector(".ba-main, main"); return !m?.querySelector("h1")?.innerText || /Loading|Checking/.test(m.innerText.slice(0, 2000)); }).catch(() => true)) await p.waitForTimeout(250);
       await p.waitForTimeout(500);
       const info = await p.evaluate(() => {
         const main = document.querySelector(".ba-main, main") ?? document.body;
@@ -80,7 +79,7 @@ const [worker = 0, workers = 1] = process.argv.slice(2).map(Number);
       const axe = await p.evaluate(async () => (window.axe ? (await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa"] }, resultTypes: ["violations"] })).violations.map((v) => v.id) : null)).catch(() => ["axe-failed"]);
       result.pages.push({ route, ...info, errors: [...errors], failed: [...failed], axe });
       if (["/app/today", `/app/records/${biz.types[0]}`, "/app/customers"].includes(route)) await p.screenshot({ path: path.join(OUT, `${biz.slug}-${route.split("/").pop()}.png`) });
-      console.log(`${info.crashed || errors.length ? "CHECK" : "ok   "} ${biz.slug} ${route} [${info.title}]${failed.length ? ` failed=${failed.length}` : ""}${axe?.length ? ` axe=${axe}` : ""}`);
+      console.log(`${info.crashed || (!info.title && !info.notAvailable) || errors.length ? "CHECK" : "ok   "} ${biz.slug} ${route} [${info.title}]${failed.length ? ` failed=${failed.length}` : ""}${axe?.length ? ` axe=${axe}` : ""}`);
     }
     fs.writeFileSync(path.join(OUT, `${biz.slug}.json`), JSON.stringify(result, null, 1));
     await ctx.close();

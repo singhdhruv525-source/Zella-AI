@@ -48,7 +48,7 @@ async function open(browser, email, { business, block = [], fail = () => false }
   sql(`insert into message_templates (business_id, key, channel, body) values ('${B1}', 'zz_test_greeting', 'sms', 'Hi from Glow Salon'), ('${B2}', 'zz_test_greeting', 'sms', 'Hi from the clinic')`);
   {
     const { ctx, page, errors } = await open(browser, "owner@glow.test", { business: B1 });
-    await page.goto(APP + "/app/settings/messages/templates"); await page.waitForTimeout(2500);
+    await page.goto(APP + "/app/settings/messages/templates"); await page.locator("tr", { hasText: "Zz test greeting" }).first().waitFor({ timeout: 15000 }).catch(() => {});
     const rows = await page.locator("tr", { hasText: "Zz test greeting" }).allInnerTexts();
     check("templates: one row for the shared key, the viewed business's own", rows.length === 1 && /Yours/.test(rows[0]) && /Yes/.test(rows[0]), JSON.stringify(rows));
     await page.locator("tr", { hasText: "Zz test greeting" }).getByRole("button", { name: "Preview" }).click();
@@ -61,8 +61,9 @@ async function open(browser, email, { business, block = [], fail = () => false }
   // 2. Customer search stays in the business
   {
     const { ctx, page } = await open(browser, "owner@glow.test", { business: B1 });
-    await page.goto(APP + "/app/callbacks"); await page.waitForTimeout(2000);
+    await page.goto(APP + "/app/callbacks");
     const add = page.getByRole("button", { name: /New callback|Add callback|Schedule a callback/i }).first();
+    await add.waitFor({ timeout: 15000 }).catch(() => {});
     if (await add.count()) {
       await add.click(); await page.waitForTimeout(500);
       await page.getByPlaceholder("Start typing…").first().fill("Maya");
@@ -125,7 +126,7 @@ async function open(browser, email, { business, block = [], fail = () => false }
   {
     const { ctx, page, errors } = await open(browser, "owner@glow.test", { business: B1 });
     check("automations data has a confirmation saved as a single number", sql(`select jsonb_typeof(trigger_config->'hours_before') from automations where business_id = '${B1}' and trigger_type = 'appointment_confirmation' limit 1`) === "number");
-    await page.goto(APP + "/app/automations"); await page.waitForTimeout(2500);
+    await page.goto(APP + "/app/automations"); await page.locator("main").getByText(/1 day before|24 hours before/i).first().waitFor({ timeout: 15000 }).catch(() => {});
     const text = await page.locator("main").innerText().catch(() => "");
     check("automations page opens (no error screen)", !/Something went wrong on this page/.test(text) && errors.length === 0, errors.join("; ").slice(0, 160));
     check("and describes the confirmation timing", /1 day before|24 hours before/i.test(text));

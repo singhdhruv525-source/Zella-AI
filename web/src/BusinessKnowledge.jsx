@@ -164,7 +164,7 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
   return (
     <>
       <PageHead
-        crumb="AI and automation / Knowledge base"
+        crumb="Ava and growth / Knowledge base"
         title="Knowledge base"
         sub="What your AI receptionist is allowed to say. It only uses an answer once it shows Ready."
       >

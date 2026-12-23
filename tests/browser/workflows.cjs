@@ -56,7 +56,7 @@ async function open(browser, email, width = 1280) {
 }
 
 async function openRecord(page, typeKey, title) {
-  await page.goto(`${APP}/app/records/${typeKey}`); await page.waitForSelector("text=Show");
+  await page.goto(`${APP}/app/records/${typeKey}`); await page.getByRole("main").getByText("Show", { exact: true }).first().waitFor();
   const all = page.locator("select:has(option[value=closed])");
   if (await all.count()) await all.selectOption("all");
   await page.locator(`text=${title}`).first().click();

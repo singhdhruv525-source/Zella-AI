@@ -350,7 +350,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
 
   return (
     <>
-      <PageHead crumb="Calls and messages / Inbox" title="Inbox"
+      <PageHead crumb="Messages / Inbox" title="Inbox"
         sub={unreadCount ? `${plural(unreadCount, "conversation")} unread.` : "Every call, text and email in one place."} />
       <Notice error={list.status === "failed" ? null : listError} onRetry={reload} />
       {problems && <div className="ba-banner" role="status" data-partial="inbox"><span>{problems}</span><button type="button" className="ba-btn sm" onClick={retrySupport}>Try again</button></div>}

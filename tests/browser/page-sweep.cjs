@@ -41,6 +41,7 @@ async function session(b, { role = "owner", mode = "empty", admin = null, width 
     const fn = u.includes("/rpc/") ? u.split("/rpc/")[1].split("?")[0] : null;
     // what is needed to open the app at all always answers
     if (fn === "zella_my_workspaces") return r.fulfill({ json: [ws(B1, "Glow Salon"), ws(B2, "Glow Downtown")] });
+    if (fn === "zella_web_crm") return r.fulfill({ json: { web_crm: true } });   // the plan has the web CRM (D-307)
     if (fn === "zella_workspace_navigation") return r.fulfill({ json: NAV });
     if (fn === "zella_admin_role") return r.fulfill({ json: admin?.role ?? null });
     if (fn?.startsWith("zella_accept")) return r.fulfill({ json: fn.endsWith("v2") ? { accepted: 0, needs_email_link: 0, errors: [] } : 0 });
@@ -88,8 +89,8 @@ async function settingsLinks(p, prefix) {
 
 async function crm(b, report) {
   const nav = await import(path.join(__dirname, "../../web/src/navigation/navConfig.js"));
-  const flat = (items) => items.flatMap((i) => i.children ? flat(i.children) : [i]);
-  const all = flat(nav.NAV_ITEMS ?? nav.ITEMS ?? []).filter((i) => i.page && !i.page.startsWith("rec:"));
+  // each menu item holds its pages (navConfig.js); a page's own gates are on the page
+  const all = nav.NAV_ITEMS.flatMap((i) => i.pages).filter((i) => i.page && !i.page.startsWith("rec:"));
   const pages = [...new Map(all.map((i) => [i.page, i])).values()];
   for (const role of ["owner", "admin", "manager", "staff", "viewer"]) {
     for (const mode of ["empty", "error"]) {
@@ -112,12 +113,12 @@ async function crm(b, report) {
       // switching business keeps the page and loads the other business
       if (mode === "empty") {
         await visit(p, errors, "/app/calendar");
-        const sw = p.locator(".ba-switcher-btn");
+        const sw = p.getByRole("button", { name: /Switch business/ });
         if (await sw.count()) {
-          await sw.click(); await p.locator('.ba-menu-item:has-text("Glow Downtown")').click().catch(() => {});
+          await sw.click(); await p.getByRole("menuitem", { name: /Glow Downtown/ }).click().catch(() => {});
           await p.waitForTimeout(900);
           report.push({ app: "crm", role, mode, page: "switch-business", url: p.url(), crash: errors.join(" | ") || null,
-            switched: /Glow Downtown/.test(await p.locator(".ba-switcher-btn").innerText()), stayed: new URL(p.url()).pathname === "/app/calendar" });
+            switched: /Glow Downtown/.test(await p.getByRole("button", { name: /Switch business/ }).getAttribute("aria-label")), stayed: new URL(p.url()).pathname === "/app/calendar" });
         }
       }
       await ctx.close();
