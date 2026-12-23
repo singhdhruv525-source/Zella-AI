@@ -39,7 +39,10 @@ do $$ declare v_bare text; begin
         and position('( SELECT auth.uid()' in qual) > 0) <> 6 then
     raise exception 'not all six policies exist and read auth.uid() once'; end if;
   select string_agg(c.conrelid::regclass || '.' || c.conname, ', ' order by c.conrelid::regclass::text, c.conname) into v_bare from pg_constraint c join pg_class cl on cl.oid = c.conrelid where c.contype = 'f' and cl.relnamespace = 'public'::regnamespace and cl.relkind in ('r', 'p') and c.conparentid = 0
-              and not exists (select 1 from pg_index x where x.indrelid = c.conrelid and x.indpred is null and x.indisvalid and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey
+              and not exists (select 1 from pg_index x where x.indrelid = c.conrelid and x.indisvalid
+                                -- a partial index serves a key only when its whole condition is that one of the key's own columns is not null (tests/db_index_brand_fixes)
+                                and (x.indpred is null or pg_get_expr(x.indpred, x.indrelid) in (select format('(%I IS NOT NULL)', a.attname) from pg_attribute a where a.attrelid = c.conrelid and a.attnum = any (c.conkey)))
+                                and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey
                                 and (x.indkey::int2[])[0:array_length(c.conkey, 1) - 1] <@ c.conkey);
   if v_bare is not null then raise exception 'foreign keys without an index (DB-15): %', v_bare; end if;
   if has_table_privilege('authenticated', 'public.zella_db_small_fixes_record', 'select') then raise exception 'record table readable'; end if;

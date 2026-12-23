@@ -35,6 +35,8 @@ function world(status: string, opts: { sendFails?: boolean; extra?: Partial<Fini
     openDays: () => Promise.resolve(opts.openDays ?? 5),
     planSaved: () => Promise.resolve(opts.plan ?? true),
     fallbackNumber: () => Promise.resolve(opts.fallback === undefined ? "+15550103000" : opts.fallback),
+    // the database's rule, asked again right before the email: the same saved number unless a test says otherwise
+    fallbackAtSend: () => Promise.resolve(opts.fallback === undefined ? "+15550103000" : opts.fallback),
     appUrlSet: () => opts.appUrl ?? true,
     // as the real claim: status sent, last_error cleared, updated_at now
     claim: (_id) => { const ok = ["pending", "failed", "expired"].includes(st.inv.status); if (ok) { st.inv.status = "sent"; st.inv.last_error = null; st.inv.updated_at = "2026-11-04T12:00:00.000Z"; } return Promise.resolve(ok); },
@@ -256,4 +258,33 @@ Deno.test("switched off at the final check: a failed invitation keeps its status
   const w = world("failed", { lastError: "smtp down", extra: { emailGate: () => { asks++; return Promise.resolve({ live: asks === 1 }); } } });
   await finishSetupWith(w.deps);
   assertEquals([w.st.inv.status, w.st.inv.last_error, w.st.inv.updated_at, w.st.emails], ["failed", "smtp down", "2026-11-01T09:00:00.000Z", 0]);
+});
+
+// CodeAnt on #681 (903d3e47): the claim is committed before the email, which releases the fallback lock, so a Zella
+// Voice number registered meanwhile (or a changed setup answer) can make the fallback number invalid. It is asked again,
+// by the database's rule, right before the email: no longer valid, or unreadable, the claim is given back as it was,
+// nothing is emailed and nothing is turned on.
+import { FALLBACK_AT_SEND, FALLBACK_CHECK_FAILED } from "./owner_invite.ts";
+Deno.test("D-228: finish: the fallback number is asked again after the claim, right before the email", async () => {
+  const order: string[] = [];
+  const w = world("pending", { extra: {
+    emailGate: () => { order.push("gate"); return Promise.resolve({ live: true }); },
+    claim: () => { order.push("claim"); w.st.inv.status = "sent"; return Promise.resolve(true); },
+    fallbackAtSend: () => { order.push("fallback"); return Promise.resolve("+15550103000"); },
+    sendInvite: () => { order.push("email"); w.st.emails++; return Promise.resolve({ userId: "u1" }); },
+  } });
+  const r = await finishSetupWith(w.deps);
+  assertEquals([r.completed, w.st.emails, order], [true, 1, ["gate", "claim", "gate", "fallback", "email"]]);
+});
+Deno.test("D-228: finish: the fallback number turned invalid after the claim: claim given back, nothing emailed or turned on", async () => {
+  const w = world("pending", { extra: { fallbackAtSend: () => Promise.resolve(null) } });
+  const e = await rejects(finishSetupWith(w.deps));
+  assertEquals([e?.status, e?.message], [409, FALLBACK_AT_SEND]);
+  assertEquals([w.st.emails, w.st.activated, w.st.inv.status, w.st.inv.updated_at], [0, 0, "pending", "2026-11-01T09:00:00.000Z"]);
+});
+Deno.test("D-228: finish: the fallback number can't be read right before the email: claim given back, nothing emailed", async () => {
+  const w = world("failed", { lastError: "smtp down", extra: { fallbackAtSend: () => Promise.reject(new Error("connection lost")) } });
+  const e = await rejects(finishSetupWith(w.deps));
+  assertEquals([e?.status, e?.message], [503, FALLBACK_CHECK_FAILED]);
+  assertEquals([w.st.emails, w.st.activated, w.st.inv.status, w.st.inv.last_error], [0, 0, "failed", "smtp down"]);
 });
