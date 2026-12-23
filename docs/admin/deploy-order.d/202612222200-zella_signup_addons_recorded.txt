@@ -1,4 +1,0 @@
-# An add-on paid for at sign-up switches on, and stopping it stops its Stripe bill (22 Dec 2026). Before self_signup_live is
-# turned on: without it a new customer pays for add-ons that do nothing.
-sql: sql/zella_signup_addons_recorded.sql
-after: zella_stripe_retry_hold
