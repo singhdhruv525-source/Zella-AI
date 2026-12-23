@@ -11,7 +11,7 @@ fails=0
 expect() {   # expect <accept|refuse> <calls expected> <label> <host> <port> <db>
   local want=$1 calls=$2 label=$3; shift 3
   : > "$CALLS_FILE"
-  if zella_require_isolated "$@" 2>/dev/null; then got=accept; else got=refuse; fi
+  if zella_require_isolated "$@" > /dev/null 2>&1; then got=accept; else got=refuse; fi
   CALLS=$(wc -l < "$CALLS_FILE" | tr -d " ")
   if [ "$got" = "$want" ] && [ "$CALLS" = "$calls" ]; then echo "PASS guard: $label"; else echo "FAIL guard: $label (got $got after $CALLS server calls)"; fails=$((fails + 1)); fi
 }

@@ -10,10 +10,12 @@
 #   BEFORE=1   runs behavior.sql on production as it is: it must fail (the gaps).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zti_fixes_$$}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" zella_quarantined_events   # the nine are applied (23 Dec 2026): the state before them, then production now
+DB=${DB:-zti_fixes_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "$1" 2>&1; }
@@ -39,6 +41,7 @@ drift() { [ "$1" != index ] || { q "create index if not exists table_events_tabl
 }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"; psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
 declare -A BEFORE_MD
+if ! zown_now; then
 for f in "${FILES[@]}"; do
   BEFORE_MD[$f]=$(dump); fn=${FN[$f]}
   if [ "$f" != zella_tenant_link_arrays ]; then   # (that one is new)
@@ -52,6 +55,7 @@ for f in "${FILES[@]}"; do
   a=$(dump); out=$(ap $f) && [ "$(dump)" = "$a" ] && [ "$a" != "${BEFORE_MD[$f]}" ] && ok "$f: refuses drift and other isolation levels, applies, applies again unchanged" \
     || bad "$f second apply: $(echo "$out" | grep -m1 ERROR)"
 done
+fi
 
 out=$(behavior); echo "$out" | grep -E '^(PASS|FAIL)'
 echo "$out" | grep -q ERROR && bad "behavior.sql stopped: $(echo "$out" | grep -m1 ERROR)"
@@ -71,6 +75,7 @@ r=$(q "select coalesce(string_agg(t, ','), 'none') from unnest(public.zella_expo
 [ "$(q "select schedule || ' ' || command from cron.job where jobname = 'zella_quarantine_sweep'")" = "29 4 * * * select public.zella_quarantine_sweep()" ] && ok "the daily deletion of old kept events is scheduled" || bad "no sweep job"
 
 # rollbacks, last first
+if ! zown_now; then
 q "insert into public.quarantined_events (provider, event_type, raw_ref, reason) values ('telnyx', 'message.received', 'zti', 'unknown_number')" > /dev/null
 for ((i = ${#FILES[@]} - 1; i >= 0; i--)); do
   f=${FILES[$i]}
@@ -87,4 +92,5 @@ for ((i = ${#FILES[@]} - 1; i >= 0; i--)); do
 done
 [ "$(q "select count(*) from cron.job where jobname = 'zella_quarantine_sweep'")" = 0 ] && ok "the rollback removes the daily job" || bad "job left"
 [ "$(q "select count(*) from public.zella_function_archive where migration in ($(printf "'%s'," "${FILES[@]}" | sed 's/,$//'))")" = 0 ] && ok "no archived copy is left behind" || bad "archive rows left"
+fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

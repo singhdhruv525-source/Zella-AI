@@ -454,6 +454,7 @@ insert into public.appointments (id, business_id, title, status, start_time, end
 -- the write guard (zz_tenant_links) refuses such a link today; it is set aside inside this test's own transaction (rolled
 -- back) to stand for a row that got past it, which is the case this defense is for
 alter table public.appointment_reminders disable trigger zz_tenant_links;
+alter table public.appointment_reminders drop constraint if exists appointment_reminders_customer_id_fkey_same_biz;   -- and the key added since (23 Dec 2026)
 insert into public.appointment_reminders (id, business_id, appointment_id, customer_id, kind, channel, hours_before, due_at, status) values
   ('d6770000-0000-0000-0000-0000000004f5', 'd6770000-0000-0000-0000-000000000010', 'd6770000-0000-0000-0000-0000000000f5', 'd6770000-0000-0000-0000-0000000003f1', 'reminder', 'sms', 95, now() + interval '1 day', 'cancelled');
 do $$ begin
