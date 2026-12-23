@@ -1,7 +1,8 @@
 # Indexes for newer foreign keys, and the brand in two review notices (22 Dec 2026)
 
 Two files, each with the owner's approval (NN-4), in any order with each other and with every other pending file. No data changes and
-nothing waits for them.
+nothing in the database waits for them. The brand file has the earlier key (12:25), so that it goes before `zella_send_unknown`, whose
+steps publish the Review Replies workflow that calls both functions.
 
 1. Apply `sql/zella_fk_indexes_2.sql` at read committed. It blocks writes to 14 small tables for milliseconds, never reads, and
    waits at most 3 seconds for a lock (then nothing has changed: run it again). If the tables have grown a lot since 22 Dec 2026,
