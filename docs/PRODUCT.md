@@ -238,7 +238,8 @@ The receptionist's tools (one server-checked gateway, `zella_ai_tool`, makes eve
 
 Greeting and name, voice, call handling rules (when to transfer, when to take a message), escalation
 triggers, things the receptionist must never do, industry safety lines, after-hours behaviour, on-call rota,
-knowledge, and which tools are switched off. Owners, admins and managers change these in Settings > AI receptionist;
+knowledge, and which tools are switched off. Owners and admins change these in Settings > AI receptionist and managers can see them (§8.7;
+`sql/zella_permission_matrix.sql`, built, not applied: until then the database still lets a manager change them);
 Zella Voice staff can change them from the admin. **Languages are not to be a setting** (owner, D-251, 7 Dec 2026, not built yet): the
 receptionist is to follow each customer's language, English or Spanish. The Settings > Languages page and the admin
 Languages card described below were built before D-251 (applied in production: `sql/zella_admin_languages.sql`) and
@@ -316,7 +317,7 @@ Automations, Waitlist, Team access invitations), and a figure that didn't load o
 | **Leads** | Every new lead with source, stage, owner and qualification answers; Pipeline view; server-side paging. | Built |
 | **Customers** (named by the industry) | One record per person with a timeline of every call, message, booking and note; duplicates flagged for review and merge; relationships (parent, guardian) with what each may do; consent and contact preferences; data export and erasure. Search finds a phone number typed raw or as shown ("(202) 555 0123", with or without the leading 1). | Built |
 | **Money** | Charges and recorded payments, balances, quotes. Records only: no card number ever touches Zella Voice (`NN-9`). | Built |
-| **Business operations** (named by the industry) | The industry's own records (pets, vehicles, matters, policies, jobs, ...) with private fields, files, approvals, milestones, inspections, exceptions and credits. "Customize records" lets leads add fields within the industry's bounds. | Built |
+| **Business operations** (named by the industry) | The industry's own records (pets, vehicles, matters, policies, jobs, ...) with private fields, files, approvals, milestones, inspections, exceptions and credits. Only owners, admins and managers assign records (owner decision D-91, 4 Dec 2026): staff never assign or claim one, ordinary or private, and see who has a record as text; they work on, update and close what is assigned to them. Once it is applied, staff get private details only on work an owner, admin or manager gives them, and can't widen what that work reaches: no new link on it, and no new date or reopening while it links to other records (built, not applied: `sql/zella_private_record_access.sql`; the record screen shows such a date read-only to staff, with the reason). Work staff assigned to themselves before then keeps its assignment and its access until a manager reviews it (`docs/admin/deploy-steps/202612230100-private-record-access.md` step 1 counts them first). "Customize records" lets leads add fields within the industry's bounds. | Built |
 
 Counts and names read as words (owner, 25 Nov 2026): a list's count uses each record kind's own plural ("4 events and
 catering"), report counts agree with their number ("1 arrival", "1 no show"), the Spam protection chart shows days as
@@ -376,7 +377,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 |---|---|---|
 | Owner | Everything, including billing, ownership transfer, deletion, data export | — |
 | Admin | Settings, team (not owners or other admins unless the owner allows), automations, integrations, receptionist | Billing, ownership, deletion |
-| Manager | Daily operations, money records, approvals, transcripts (unless the industry forbids), reports | Settings, team, integrations |
+| Manager | Daily operations, money records, approvals, transcripts (unless the industry forbids), reports; sees the receptionist, automations, hours and services without changing them | Settings, team, integrations, website forms, exports, customers' data requests |
 | Staff | Assigned and team work: calls, callbacks, bookings, messages, records | Money settings, other staff's private data, transcripts unless the owner allows |
 | Viewer | Read only; no amounts; no transcripts | Any change |
 
@@ -1136,6 +1137,7 @@ of the paid period with no refund for the rest; data is deleted 30 days after ca
 - the add-ons as a compact list: a switch per row, the price on the right, and what the plan already includes on one line. The add-ons that keep running start switched on and are charged in the renewal as their own lines (D-331); switched off, a row says "Stops on <date>". One the new plan includes says "Now included in <plan>", and one the new plan doesn't sell is listed as ending;
 - packs, each bought on its own page;
 - a summary from the server's answer for each choice. An upgrade starts today, shows "Unused days of <plan>" taken off and the new due date; the same plan and a smaller one start on the renewal date. On a phone it is a bar at the bottom.
+- the add-ons from sign-up and the extra locations and numbers billed with the plan, listed and in the total (built, not applied, 22 Dec 2026, `sql/zella_stripe_schedule_phases.sql`); while there are any, the other billing interval isn't offered;
 
 Pay opens the usual Stripe card form. An earlier checkout still closing is asked again a few times, then said in words with Try again. "Paid" shows only when the server confirms.
 

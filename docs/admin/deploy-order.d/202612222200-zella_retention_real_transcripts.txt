@@ -1,5 +1,0 @@
-# The retention run removes real transcripts only and never the same call twice (PRV-4). Nothing else pending touches these
-# functions, so its place is free; it must be applied before retention_purge_enabled is turned on.
-sql: sql/zella_retention_real_transcripts.sql
-after: zella_vapi_recording_30_days
-after: zella_recording_per_plan

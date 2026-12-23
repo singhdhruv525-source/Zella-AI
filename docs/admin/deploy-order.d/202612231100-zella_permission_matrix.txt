@@ -1,0 +1,3 @@
+# Managers read the settings an owner or Admin changes, and only owners, Admins and managers read reports (section 27, TEN-9). It changes
+# only role checks and nothing else pending touches these functions, so its place is free.
+sql: sql/zella_permission_matrix.sql
