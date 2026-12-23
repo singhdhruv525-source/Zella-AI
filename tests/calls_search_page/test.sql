@@ -45,6 +45,11 @@ select pg_temp.is('what they asked', pg_temp.ids(public.zella_calls_search_page(
 select pg_temp.is('a number, however it is written', pg_temp.ids(public.zella_calls_search_page(:A, p_search => '(555) 555-0101')) || ' ' || pg_temp.ids(public.zella_calls_search_page(:A, p_search => '1 555 555 0101')), 'd1 d1');
 select pg_temp.is('fewer than four digits never search numbers', public.zella_calls_search_page(:A, p_search => '555') ->> 'total', '0');
 select pg_temp.is('the transcript is searched on the Transcripts tab only', pg_temp.ids(public.zella_calls_search_page(:A, p_transcripts_only => true, p_search => 'zebra')) || '|' || pg_temp.ids(public.zella_calls_search_page(:A, p_search => 'zebra')), 'd1|');
+reset role;
+insert into public.calls (id, business_id, customer_id, direction, status, from_number, to_number, created_at, summary) values ('ca110000-0000-4000-8000-0000000000d4', :A, 'ca110000-0000-4000-8000-0000000000c1', 'outbound', 'completed', '+15555550199', '+15555550101', '2026-01-04 12:00+00', 'Called back');
+set local role authenticated;
+select pg_temp.is('outgoing: only the calls made to customers', pg_temp.ids(public.zella_calls_search_page(:A, 'outgoing')) || '|' || (public.zella_calls_search_page(:A, 'outgoing') ->> 'total'), 'd4|1');
+reset role; delete from public.calls where id = 'ca110000-0000-4000-8000-0000000000d4'; set local role authenticated;
 select pg_temp.is('days: from the first moment, up to but not the last', pg_temp.ids(public.zella_calls_search_page(:A, 'missed', p_from => '2026-12-10 05:00+00', p_to => '2026-12-11 05:00+00')) || '|' || pg_temp.ids(public.zella_calls_search_page(:A, 'missed', p_from => '2026-12-09 05:00+00', p_to => '2026-12-10 05:00+00')), 'd2|');
 select pg_temp.is('missed calls waiting are counted whatever is searched', public.zella_calls_search_page(:A, p_search => 'zoe') ->> 'missed_open', '1');
 do $$ declare c jsonb; r jsonb; seen text[] := '{}'; n int := 0; begin

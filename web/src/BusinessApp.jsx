@@ -19,6 +19,7 @@ import { RecordSettingsPage, RecordsPage, useRecordTypes } from "./BusinessRecor
 import { NotificationsBell, TasksPage, WaitlistPage } from "./BusinessWork";
 import { CallsSection } from "./calls/CallsHub";
 import { CALL_PAGES } from "./calls/callsHub";
+import { useCallsTodo } from "./calls/useCallsTodo";
 import { InboxPage } from "./BusinessInbox";
 import { CheckInsPage } from "./BusinessCheckIns";
 import { TablesPage } from "./BusinessTables";
@@ -374,8 +375,10 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const signals = useCrmSignals(workspace, { enabled: !navPreview, attention, refreshKey });
   // the menu's counts beside the waiting callers: Home counts only what is urgent (owner, 22 Dec 2026)
   const counts = useMenuCounts(workspace, { enabled: !navPreview, refreshKey });
-  const badges = { urgent: attention + (counts.callbacks ?? 0), attention, messages: counts.messages ?? 0 };
-  const strip = phone && current.key !== "attention" ? crmStrip(attention, signals.oldest) : null;
+  // who waits on Calls: its To do list and the number beside Calls are one answer (D-367)
+  const callsTodo = useCallsTodo(workspace, { enabled: !navPreview && nav.status === "ready", refreshKey: `${refreshKey}|${attention}`, canCalls: canGo("calls") });
+  const badges = { urgent: attention + (counts.callbacks ?? 0), attention, calls: callsTodo.rows?.length ?? 0, messages: counts.messages ?? 0 };
+  const strip = phone && !CALL_PAGES.includes(current.key) ? crmStrip(attention, signals.oldest) : null;
   const canLead = workspace.role !== "viewer" && !stopped;
   const walkIn = canBook && todayConfig(nav.data?.industry?.slug).walkIn
     ? { key: "walkin", label: nav.data?.industry?.slug === "restaurant" ? "Seat a walk in" : "Add a walk in", icon: "directions_walk", onClick: () => openBooking({ walkIn: true }) } : null;
@@ -450,8 +453,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "customers" && <CustomersPage workspace={workspace} query={search} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "calendar" && <CalendarPage workspace={workspace} industry={nav.data?.industry?.slug} stopped={stopped} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {CALL_PAGES.includes(key) && (
-        <CallsSection page={key} workspace={workspace} base={base} can={canGo} attention={attention} lateCallbacks={counts.callbacks} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
-          onChanged={countAttention} onBook={canBook ? (customer) => openBooking({ customer }) : undefined} />
+        <CallsSection page={key} workspace={workspace} base={base} can={canGo} todo={callsTodo} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
+          onChanged={() => { countAttention(); callsTodo.reload(); }} onBook={canBook ? (customer) => openBooking({ customer }) : undefined} />
       )}
       {key === "messages" && <MessagesPage workspace={workspace} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "receptionist" && <ReceptionistPage workspace={workspace} paymentStop={paymentStop} onNotice={setNotice} onReload={onReload} />}
@@ -566,7 +569,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
               <button type="button" className="ba-btn sm" onClick={countAttention}>Try again</button>
             </div>
           )}
-          {/* the Calls pages have the count on their own tab */}
+          {/* the Calls page lists them itself */}
           {attention > 0 && ![...CALL_PAGES, "today"].includes(current.key) && !phone && (
             <div className="ba-banner alert" role="alert">
               <span><strong>{attention === 1 ? "1 caller needs" : `${attention} callers need`} a person.</strong> Your AI receptionist handed them over.</span>

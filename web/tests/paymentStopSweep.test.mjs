@@ -14,18 +14,18 @@ test("the shell shares the stop with every page", () => {
   assert.match(src("BusinessApp.jsx"), /<PaymentStopped\.Provider value=\{stopped\}>/);
 });
 
-test("Callbacks: no Add callback, no Called or round check, no change in the details; Call stays a phone link", () => {
-  const f = src("BusinessCallbacks.jsx");
-  const page = between(f, "export function CallbacksPage");
-  assert.match(page, /const stopped = useStopped\(\);/);
-  assert.match(page, /\{!stopped && workspace\.role !== "viewer" && <Button[^\n]*Add callback/);
-  assert.match(page, /stopped \? <p className="pn-hint">\{PAYMENT_STOP_READ_ONLY\}<\/p>/);
-  assert.match(page, /const writable = !closed && !stopped && mayWorkOn\(workspace, c\.assigned_to\);/);
-  assert.match(page, /\{writable && <button type="button" className="pn-check"/);
-  assert.match(page, /writable && \{ key: "called"/);
-  assert.match(page, /if \(stopped \|\| !mayWorkOn\([^\n]*\) return;/, "Call doesn't try to record a try the database refuses");
-  assert.match(page, /\{!closed && !stopped && mayWorkOn\(workspace, c\.assigned_to\) && <Button [^\n]*onClick=\{\(\) => setOpen\(\{ cb: c, finishing: true \}\)\}>Mark contacted/);
-  const detail = between(f, "function CallbackDetail", "const TABS");
+test("Calls: no Add callback, no button that changes a call or a callback, no change in the details; Call stays a phone link", () => {
+  const f = src("BusinessCallbacks.jsx"), hub = src("calls/CallsHub.jsx"), view = src("calls/CallView.jsx");
+  assert.match(hub, /stopped = useStopped\(\);/);
+  assert.match(hub, /!stopped && workspace\.role !== "viewer" && <Button[^\n]*Add callback/);
+  assert.match(view, /const stopped = useStopped\(\);/);
+  assert.match(view, /const canWrite = workspace\.role !== "viewer" && !stopped;/);
+  assert.match(view, /\{stopped && workspace\.role !== "viewer" && <p className=\{MUTED\}>\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
+  assert.match(view, /const mayNext = next && canWrite && mayWorkOn\(workspace, next\.assigned_to\);/);
+  assert.match(view, /const calling = \(\) => \{ if \(mayNext && /, "Call doesn't try to record a try the database refuses");
+  assert.match(view, /mayNext \? \["cb", "check", "Mark handled"/);
+  assert.match(view, /const callNow = [^\n]*href=\{`tel:\$\{number\}`\}/);
+  const detail = between(f, "function CallbackDetail");
   assert.match(detail, /const stopped = useStopped\(\);/);
   assert.match(detail, /\{!closed && stopped && <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
   assert.match(detail, /\{!closed && !stopped && mine && \(/);

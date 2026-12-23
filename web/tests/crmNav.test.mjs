@@ -93,14 +93,14 @@ test("old addresses still work: every page key the app knew is still known and d
   const known = new Set([...app.match(/const KNOWN_PAGES = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]));
   for (const page of Object.keys(BEFORE).filter((p) => !p.startsWith("settings/"))) {
     assert.ok(known.has(page), `${page} is a known address`);
-    // the four pages of Calls are one page with tabs (tests/callsHub.test.mjs)
+    // the four pages of Calls are one page (tests/callsHub.test.mjs)
     if (CALL_PAGES.includes(page)) assert.match(app, /\{CALL_PAGES\.includes\(key\) && \(\s*<CallsSection page=\{key\}/, `${page} is drawn`);
     else assert.match(app, new RegExp(`key === "${page}"`), `${page} is drawn`);
   }
   assert.match(app, /if \(!rest\.length\) return \{ key: "today"/, "/app opens Home");
 });
 
-test("the menu badges: Home counts only what is urgent, Calls who is waiting, Messages what waits for a reply", () => {
+test("the menu badges: Home counts only what is urgent, Calls its To do list, Messages what waits for a reply", () => {
   const badges = Object.fromEntries(NAV_ITEMS.filter((i) => i.badge).map((i) => [i.id, i.badge]));
-  assert.deepEqual(badges, { home: "urgent", calls: "attention", messages: "messages" });
+  assert.deepEqual(badges, { home: "urgent", calls: "calls", messages: "messages" });
 });

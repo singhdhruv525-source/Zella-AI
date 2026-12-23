@@ -28,8 +28,11 @@ test("the reason is said in words, without an id", () => {
 
 test("every place that assigns or closes asks first, and a refusal has words", () => {
   const cb = src("../src/BusinessCallbacks.jsx"), leads = src("../src/BusinessLeads.jsx"), work = src("../src/BusinessWork.jsx");
-  assert.match(cb, /if \(stopped \|\| !mayWorkOn\(workspace, cb\.assigned_to\)\) return;/, "Call now never marks someone else's callback");
-  assert.match(cb, /const writable = !closed && !stopped && mayWorkOn/);
+  const view = src("../src/calls/CallView.jsx");
+  assert.match(view, /const mayNext = next && canWrite && mayWorkOn\(workspace, next\.assigned_to\);/);
+  assert.match(view, /const calling = \(\) => \{ if \(mayNext && /, "Call now never marks someone else's callback");
+  assert.match(cb, /const mine = mayWorkOn\(workspace, cb\.assigned_to\);/);
+  assert.match(cb, /\{!closed && !stopped && mine && \(/);
   assert.match(cb, /canAssignWork\(workspace\.role\) && <><h3/);
   assert.match(leads, /canAssignWork\(workspace\.role\) && roster\.list\.length > 0/);
   assert.match(leads, /canAssignWork\(workspace\.role\) \? \(/);
