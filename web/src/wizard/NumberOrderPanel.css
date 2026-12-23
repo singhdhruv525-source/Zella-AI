@@ -1,0 +1,37 @@
+/* A business's own Zella Voice number (NumberOrderPanel.jsx): the steps, the free numbers to pick from. Tokens only (UX-13). */
+.nop { display: flex; flex-direction: column; gap: var(--zella-space-4); min-width: 0; }
+.nop-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.nop-step { position: relative; display: flex; gap: var(--zella-space-3); align-items: flex-start; font-size: var(--zella-text-sm); padding-bottom: var(--zella-space-5); }
+.nop-step:last-child { padding-bottom: 0; }
+/* the line joining one step to the next: midnight once done */
+.nop-step:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 30px; bottom: 2px; width: 2px; background: var(--zella-border); }
+.nop-done:not(:last-child)::before { background: var(--zella-primary); }
+.nop-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--zella-radius-full); border: 1px solid var(--zella-border-strong); background: var(--zella-card); color: var(--text-muted); font-size: var(--zella-text-xs); font-weight: 600; }
+.nop-done .nop-mark { border-color: var(--zella-primary); background: var(--zella-primary); color: var(--zella-on-primary); }
+.nop-current .nop-mark { border: 2px solid var(--zella-live); color: var(--zella-text); }
+.nop-attention .nop-mark { border-color: var(--zella-warning); background: var(--zella-warning); color: var(--zella-on-primary); }
+.nop-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 3px; }
+.nop-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--zella-space-2); }
+.nop-pick { display: flex; flex-direction: column; gap: var(--zella-space-3); min-width: 0; }
+.nop-area input { width: 6rem; }
+.nop-list { border: 1px solid var(--zella-border); border-radius: var(--zella-radius-control); padding: 0; margin: 0; min-width: 0; }
+.nop-list legend { font-size: var(--zella-text-sm); font-weight: 600; padding: 0 var(--zella-space-2); }
+.nop-option { display: flex; align-items: center; gap: var(--zella-space-3); min-height: 44px; padding: var(--zella-space-2) var(--zella-space-3); border-top: 1px solid var(--zella-border); cursor: pointer; font-size: var(--zella-text-sm); }
+.nop-option:first-of-type { border-top: 0; }
+.nop-option > span:nth-child(2) { flex: 1; min-width: 0; }
+.nop-option.selected { background: var(--zella-subtle); }
+.nop-option input { accent-color: var(--zella-live); width: 16px; height: 16px; }
+.nop-said-ok { color: var(--zella-success); font-size: var(--zella-text-sm); }
+.nop-ask { align-self: flex-start; }
+@media (max-width: 640px) { .nop-ask { align-self: stretch; } }
+
+/* How to turn on forwarding (step 3, Call forwarding); tokens only, as above (the nearest token for each size) */
+.fwd { display: grid; gap: var(--zella-space-3); }
+.fwd-carrier { max-width: calc(var(--zella-space-8) * 10); }
+.fwd-steps { margin: 0; padding-left: var(--zella-space-5); display: grid; gap: var(--zella-space-3); }
+.fwd-steps > li { display: grid; gap: var(--zella-space-1); }
+.fwd-steps > li > span { color: var(--text-secondary); font-size: var(--zella-text-base); }
+.fwd-codes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--zella-space-2); }
+.fwd-code { display: inline-flex; align-items: center; gap: var(--zella-space-2); }
+.fwd-code code { font-family: var(--zella-font-mono); font-size: var(--zella-text-md); padding: var(--zella-space-1) var(--zella-space-2); border: 1px solid var(--zella-border); border-radius: var(--radius-md); background: var(--bg-surface-alt); color: var(--text-primary); }
+.fwd-copy { min-height: var(--zella-space-8); padding: 0 var(--zella-space-3); }

@@ -11,9 +11,16 @@
 #   tests/brand_name_full/run.sh      (env ZPG_HOST ZPG_PORT DB ZPG_TEMPLATE)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
+# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
+# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
+if [ -z "${ZBASE:-}" ]; then
+  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
+fi
+UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_brand_name_full}; DB2=${DB}_p
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL could not build the copy"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" "${UNTIL[@]}" > /dev/null || { echo "FAIL could not build the copy"; exit 1; }
 A=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 trap '"${A[@]}" -d postgres -c "drop database if exists $DB" -c "drop database if exists $DB2" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_brand_name_full.sql"; RB="$REPO/sql/rollback/zella_brand_name_full_rollback.sql"
@@ -70,8 +77,9 @@ rollback > /dev/null && rollback > /dev/null
 "${A[@]}" -d "$DB" -f "$F" > /dev/null && [ "$(q "$BARE")" = "$LEFT" ] && ok "applies again after the rollback" || bad "reapply"
 
 # on the versions the built, not applied files leave
+if [ "$ZBASE" = today ]; then echo "NOTE not run on today's production: the second copy (the pending files' versions) needs files that refuse there (stale base, D-258); it runs on the before base"; else
 "${A[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null
-"$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null || { bad "could not build the second copy"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB2" "${UNTIL[@]}" > /dev/null || { bad "could not build the second copy"; exit 1; }
 for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock zella_transfer_numbers_us; do
   "${A[@]}" -d "$DB2" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "could not apply sql/$f.sql to the second copy"; exit 1; }
 done
@@ -84,6 +92,7 @@ before2=$(fp "$DB2")
   && ok "on the pending versions: applies twice, patches zella_config_migration_apply, leaves the 3 already fixed alone, no bare \"Zella\" left" \
   || bad "pending: $(q "$BARE" "$DB2") $(q "select count(*) from public.zella_function_archive where migration = 'zella_brand_name_full'" "$DB2")"
 rollback "$DB2" > /dev/null && [ "$(fp "$DB2")" = "$before2" ] && ok "on the pending versions the rollback restores everything exactly" || bad "pending rollback"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -1,5 +1,5 @@
 -- Exact rollback of sql/zella_checkins_one_per_visit.sql (D-104): zella_set_message_policy, zella_message_policy_for and
--- zella_message_policy_trg come back from zella_function_archive exactly as production had them (after_visit 'all'
+-- zella_message_policy_trg come back from zella_function_archive exactly as the file found them (after_visit 'all'
 -- accepted again, and the per customer window only), zella_industry_act (its check-in queued with no visit),
 -- zella_decide_draft, zella_record_status_touches_trg (a work order's check-in with no visit) and
 -- zella_admin_message_retry_check (production's version or sql/zella_brand_name_full.sql's, whichever this file
@@ -29,11 +29,13 @@ declare a record; f regprocedure := to_regprocedure('public.zella_checkin_retry_
   rc_pairs constant jsonb := jsonb_build_object('3d1d6c387b073960130a38f48c49aa31', '32cfeadf6bb5e98e1ae4cfdd8269a524', '1c96546827e051508638022a1a65234c', 'f3f534eaecb1e36985c93e7376727bd6');
   -- the retry trigger as this file creates it, and that it is on (tgenabled O)
   want_trigger constant text := 'CREATE TRIGGER zella_checkin_retry BEFORE UPDATE OF status ON public.followup_tasks FOR EACH ROW WHEN (((old.status = ''failed''::text) AND (new.status = ''pending''::text))) EXECUTE FUNCTION zella_checkin_retry_trg()|O';
+  -- sql/zella_text_unknown.sql's version of the policy trigger (#950), which this file edits too
+  c_unknown constant text := '2674d2f58c42e96a38b9cae86f45e92a';
   -- each function: this file's version (mine) and production's, which the archive must hold whole (orig)
   mine constant jsonb := jsonb_build_object(
     'public.zella_set_message_policy(uuid,jsonb)', '40f96c7d75ab54dfadfbe4fa12adad40',
     'public.zella_message_policy_for(uuid)', '7d18a3a1bf6afe61bb55a30cf6adcffa',
-    'public.zella_message_policy_trg()', 'caa9a0d8645599515d3955600369e130',
+    'public.zella_message_policy_trg()', 'f66667ed375a76652fe3862a74743249',
     'public.zella_industry_act(uuid,jsonb,uuid,uuid,text,text,uuid)', 'f74dc27f2fdfa7d8146e5cac9df31361',
     'public.zella_decide_draft(uuid,boolean,text)', 'fbc5e5cb88180e385d982e66936af8b4',
     'public.zella_record_status_touches_trg()', '35265294d5198af3f620da3d8eda38b9');
@@ -53,7 +55,7 @@ begin
   if (to_regprocedure('public.zella_is_visit_checkin(text,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_is_visit_checkin(text,jsonb)'))) <> 'f54d469fc3f541544cbbf7ba253c372c')
      or (to_regprocedure('public.zella_checkin_visit_taken(uuid,uuid,uuid,uuid)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_checkin_visit_taken(uuid,uuid,uuid,uuid)'))) <> '4528b90e1a43347ce778741a661e3ac7') then
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_checkin_visit_taken(uuid,uuid,uuid,uuid)'))) <> '9c663a793444509e0030e583488d92e6') then
     raise exception 'ROLLBACK_DRIFT: zella_is_visit_checkin or zella_checkin_visit_taken has changed since zella_checkins_one_per_visit';
   end if;
   -- the retry check: one of the two versions this file edits already (nothing to do for it, and no archive row), or one
@@ -96,11 +98,11 @@ begin
       select definition, definition_md5 into adef, amd5 from public.zella_function_archive
        where migration = 'zella_checkins_one_per_visit' and signature = a.sig;
     end if;
-    if cur = orig ->> a.sig then
+    if cur = orig ->> a.sig or (a.sig = 'public.zella_message_policy_trg()' and cur = c_unknown) then
       if adef is not null then raise exception 'ROLLBACK_DRIFT: % is production''s version but an archive row is left', a.sig; end if;
     elsif cur = mine ->> a.sig then
       if adef is null then raise exception 'ROLLBACK_ARCHIVE_MISSING: % has no archived version to put back', a.sig; end if;
-      if amd5 is distinct from orig ->> a.sig or md5(adef) <> orig ->> a.sig then
+      if (amd5 is distinct from orig ->> a.sig and not (a.sig = 'public.zella_message_policy_trg()' and amd5 = c_unknown)) or md5(adef) is distinct from amd5 then
         raise exception 'ROLLBACK_DRIFT: the archived % is not production''s version', a.sig;
       end if;
     else

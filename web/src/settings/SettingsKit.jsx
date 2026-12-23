@@ -2,6 +2,8 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { formatInstant, screenZone } from "../lib/time.js";
 import { useDialogFocus } from "../useDialogFocus";
 import { addLeaveGuard } from "../router";
+import { ZellaLoader } from "../ui/ZellaLoader";
+import { EmptyState } from "../ui/EmptyState";
 import { Icon } from "../BusinessUI";
 import { humanize } from "../copy/labels";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
@@ -61,12 +63,12 @@ export function Banner({ tone = "", children }) {
   return <div className={`zs-banner ${tone}`} role={tone === "error" ? "alert" : "status"}>{children}</div>;
 }
 
-export function Empty({ title, children }) {
-  return <div className="zs-empty-box">{title && <strong>{title}</strong>}{children && <span>{children}</span>}</div>;
+export function Empty({ title, children, icon = "inbox", action }) {
+  return <EmptyState compact icon={icon} title={title} action={action}>{children}</EmptyState>;
 }
 
-export function Loading() {
-  return <p className="zs-muted" aria-busy="true">Loading…</p>;
+export function Loading({ text, page = false }) {
+  return <ZellaLoader size={page ? "page" : "inline"} label={text} />;
 }
 
 // Shown where a setting needs something that doesn't exist yet. Says exactly

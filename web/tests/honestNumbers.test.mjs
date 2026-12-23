@@ -20,7 +20,8 @@ test("Sent: only messages the provider accepted (sent or delivered), never every
   assert.equal(sentCount({ outbound: 2, sent: 0, failed: 2 }), 0);
   assert.equal(sentCount({ outbound: 5, accepted: 3 }), 3);
   assert.equal(sentCount({ outbound: 5 }), null);
-  const page = src("admin/MessagingPage.jsx");
+  // the Messaging page in the UI Kit (owner, 20 Dec 2026): its overview tiles
+  const page = src("admin/messaging/OverviewTab.jsx");
   assert.doesNotMatch(page, /label="Sent" value=\{num\(o\.(sms|email)\.outbound\)\}/);
   assert.match(page, /label="Sent" value=\{num\(sentCount\(o\.sms\)\)\}/);
   assert.match(page, /label="Sent" value=\{num\(sentCount\(o\.email\)\)\}/);

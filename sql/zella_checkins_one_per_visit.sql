@@ -12,7 +12,9 @@
 --                             a saved 'all' or an industry default can't raise it); the app's read shows what happens.
 --   zella_message_policy_trg  a check-in is held back (skipped, outcome 'policy', the same reason as before) when the
 --                             same visit (appointment) already had one, pending, in progress or done, at any time; the
---                             per customer window (check_in_hours) still applies on top. It no longer reads
+--                             per customer window (check_in_hours) still applies on top. A check-in whose text may have
+--                             gone ('unknown', sql/zella_text_unknown.sql, #950) counts as one. Production's version or
+--                             that file's: both end as the same function, so that file goes first (it refuses after this one). It no longer reads
 --                             after_visit, so no saved value can turn the rule off. It first takes a lock per
 --                             customer (pg_advisory_xact_lock), so two check-ins written at the same moment are
 --                             decided one after the other and the second sees the first (DB-8).
@@ -64,11 +66,11 @@
 --   'zella_decide_draft', 'zella_record_status_touches_trg', 'zella_admin_message_retry_check', 'zella_checkin_retry_trg',
 --   'zella_is_visit_checkin', 'zella_checkin_visit_taken');
 --   expected after it: zella_set_message_policy 40f96c7d75ab54dfadfbe4fa12adad40, zella_message_policy_for
---   7d18a3a1bf6afe61bb55a30cf6adcffa, zella_message_policy_trg caa9a0d8645599515d3955600369e130,
+--   7d18a3a1bf6afe61bb55a30cf6adcffa, zella_message_policy_trg f66667ed375a76652fe3862a74743249,
 --   zella_industry_act f74dc27f2fdfa7d8146e5cac9df31361, zella_decide_draft fbc5e5cb88180e385d982e66936af8b4,
 --   zella_record_status_touches_trg 35265294d5198af3f620da3d8eda38b9, zella_admin_message_retry_check 32cfeadf6bb5e98e1ae4cfdd8269a524 (f3f534eaecb1e36985c93e7376727bd6 after
 --   sql/zella_brand_name_full.sql), zella_checkin_retry_trg bf88bef20726165bdf01856401d3052c, zella_is_visit_checkin f54d469fc3f541544cbbf7ba253c372c,
---   zella_checkin_visit_taken 4528b90e1a43347ce778741a661e3ac7; and message_drafts.review_request exists.
+--   zella_checkin_visit_taken 9c663a793444509e0030e583488d92e6; and message_drafts.review_request exists.
 -- TESTS: tests/checkins_one_per_visit/run.sh. ROLLBACK: sql/rollback/zella_checkins_one_per_visit_rollback.sql.
 -- LOCKS: share row exclusive on followup_tasks until commit, waiting at most 2 seconds for it (lock_timeout); the
 --   retry trigger is made with CREATE OR REPLACE TRIGGER under that same lock, never access exclusive, so a re-run
@@ -89,6 +91,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare
   r record; d text; n text;
+  c_unknown constant text := '2674d2f58c42e96a38b9cae86f45e92a';
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   for r in select * from (values
@@ -101,14 +104,14 @@ begin
      $n$jsonb_typeof(setup_data -> 'message_policy') = 'object'), '{}'::jsonb)
          || '{"after_visit":"one"}'::jsonb   /* zella_checkins_one_per_visit: the COM-4 ceiling, applied last */ $n$,
      null, null),
-    ('public.zella_message_policy_trg()', '9ac287b6881bfee997e0fd97eef428dc', 'caa9a0d8645599515d3955600369e130',
+    ('public.zella_message_policy_trg()', '9ac287b6881bfee997e0fd97eef428dc', 'f66667ed375a76652fe3862a74743249',
      $o$elsif v_checkin and p ->> 'after_visit' = 'one' and exists (
           select 1 from public.followup_tasks f
            where f.customer_id = new.customer_id and f.business_id = new.business_id and f.status in ('pending', 'in_progress', 'done')
              and f.created_at > now() - make_interval(hours => greatest(12, least(168, coalesce((p ->> 'check_in_hours')::int, 36))))$o$,
      $n$elsif v_checkin and exists (   /* zella_checkins_one_per_visit: one per visit (COM-4), whatever the saved setting */
           select 1 from public.followup_tasks f
-           where f.customer_id = new.customer_id and f.business_id = new.business_id and f.status in ('pending', 'in_progress', 'done')
+           where f.customer_id = new.customer_id and f.business_id = new.business_id and f.status in ('pending', 'in_progress', 'done', 'unknown')
              and (f.created_at > now() - make_interval(hours => greatest(12, least(168, coalesce((p ->> 'check_in_hours')::int, 36))))
                   or (new.appointment_id is not null and f.appointment_id = new.appointment_id))$n$,
      $o$  if new.kind = 'welcome_new_customer' and p ->> 'welcome' = 'off' then$o$,
@@ -157,6 +160,11 @@ $n$),
   loop
     if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
     d := pg_get_functiondef(r.sig::regprocedure);
+    -- sql/zella_text_unknown.sql's version of the policy trigger (#950; it already counts 'unknown') gives the same result
+    if r.sig = 'public.zella_message_policy_trg()' and (md5(d) = c_unknown or (md5(d) = r.target_md5 and exists (select 1
+         from public.zella_function_archive a where a.migration = 'zella_checkins_one_per_visit' and a.signature = r.sig and a.definition_md5 = c_unknown))) then
+      r.source_md5 := c_unknown; r.old_text := replace(r.old_text, $q$'done')$q$, $q$'done', 'unknown')$q$);
+    end if;
     if md5(d) = r.target_md5 then
       -- a re-run: the archived original must be the paired one, whole (its stored md5 and the md5 of its text both
       -- production's), or the rollback could not put it back
@@ -225,7 +233,7 @@ do $$ begin
                 and (t.appointment_id is null
                      or exists (select 1 from public.followup_tasks f
                                  where f.business_id = t.business_id and f.customer_id = t.customer_id and f.appointment_id = t.appointment_id
-                                   and f.id <> t.id and f.status in ('pending', 'in_progress', 'done')
+                                   and f.id <> t.id and f.status in ('pending', 'in_progress', 'done', 'unknown')
                                    and (f.kind in ('feedback_request', 'post_appointment_follow_up', 'service_completed')
                                         or (f.kind = 'record_status_update' and coalesce(f.vars ->> 'record_title', '') = 'your visit' and not coalesce((f.vars ->> 'review')::boolean, false)))))) then
     raise exception 'CHECKINS_QUEUED: a check-in queued before this file is pending with no visit, or beside another check-in for its visit; apply this file once it has gone or a person has ended it (nothing changed)';
@@ -240,7 +248,7 @@ do $$ begin
   if (to_regprocedure('public.zella_is_visit_checkin(text,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_is_visit_checkin(text,jsonb)'))) <> 'f54d469fc3f541544cbbf7ba253c372c')
      or (to_regprocedure('public.zella_checkin_visit_taken(uuid,uuid,uuid,uuid)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_checkin_visit_taken(uuid,uuid,uuid,uuid)'))) <> '4528b90e1a43347ce778741a661e3ac7') then
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_checkin_visit_taken(uuid,uuid,uuid,uuid)'))) <> '9c663a793444509e0030e583488d92e6') then
     raise exception 'VERSION_MISMATCH: zella_is_visit_checkin or zella_checkin_visit_taken exists and is not this file''s version';
   end if;
 end $$;
@@ -253,7 +261,7 @@ create or replace function public.zella_checkin_visit_taken(p_business uuid, p_c
 language sql stable set search_path = '' as $f$
   select exists (select 1 from public.followup_tasks f
                   where f.business_id = p_business and f.customer_id = p_customer and f.appointment_id = p_appointment
-                    and f.id <> p_task and f.status in ('pending', 'in_progress', 'done') and public.zella_is_visit_checkin(f.kind, f.vars))
+                    and f.id <> p_task and f.status in ('pending', 'in_progress', 'done', 'unknown') and public.zella_is_visit_checkin(f.kind, f.vars))
 $f$;
 revoke all on function public.zella_is_visit_checkin(text, jsonb) from public, anon, authenticated, service_role;
 revoke all on function public.zella_checkin_visit_taken(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;

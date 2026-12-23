@@ -22,6 +22,7 @@ export async function checkOutcome(res, fileName) {
   }
   let answer = null;
   try { answer = await res.error.context?.json?.(); } catch { /* not JSON */ }
+  if (answer?.error === "rate_limited") return { state: "waiting", message: `${fileName} is uploaded, but files were checked too often just now. Wait a minute, then use Check again.` };
   if (answer?.status === "rejected") return { state: "rejected", message: `${fileName} wasn't added: ${answer.reason ?? "it didn't pass the file check"}.` };
   if (answer?.error && FILE_ERRORS[answer.error]) {
     // the check refused it outright: nothing is waiting any more except an upload that never arrived

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Tenant isolation proof cases (docs/TENANT_ISOLATION_AUDIT.md) on an ISOLATED copy of production's structure
+# Tenant isolation proof cases (docs/archive/TENANT_ISOLATION_AUDIT.md) on an ISOLATED copy of production's structure
 # (tests/lib/build_live.sh), never production. Prints PASS or KNOWN FAIL per finding; exits 1 while any finding is
 # open. KNOWN FAILURES: not part of green CI until every finding is fixed.
 #   tests/tenant_isolation/run.sh            ZTI_DB (default zti_proof_<pid>, one per run) is built, used and dropped by
 #                                            exact name, also when the run stops early; runs given the same ZTI_DB take
 #                                            turns (a lock held for the whole run). tests/tenant_isolation/run_lock_test.sh
 #                                            proves it.
+#   ZTI_FILES="sql/a.sql sql/b.sql"          built files applied first, in this order, to show what they close (default
+#                                            none: production as it is)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTI_DB:-zti_proof_$$}   # one database per run, so two runs never share or drop each other's
@@ -21,6 +23,9 @@ exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL coul
   && { echo "FAIL ZTI_DB $DB is a template of other tests; choose another name"; exit 1; }
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+for f in ${ZTI_FILES:-}; do
+  psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB" -f "$(cd "$REPO" && realpath "$f")" > /dev/null || { echo "FAIL apply $f"; exit 1; }
+done
 out=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB" -f "$HERE/proof_test.sql" 2>&1); code=$?
 psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null
 echo "$out" | grep -E '^(PASS|KNOWN FAIL)|ERROR'

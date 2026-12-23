@@ -79,7 +79,8 @@ test("Spam & abuse recalculates its start at the business's midnight", () => {
 });
 
 test("date editors keep the zone their fields were filled in: the hint names it and the save reads it", () => {
-  const s = src("settings/AdminPanels.jsx");
+  // Settings in the UI Kit (owner, 20 Dec 2026): maintenance in kit/PlatformSection.jsx, legal in kit/LegalSection.jsx
+  const s = src("settings/kit/PlatformSection.jsx") + src("settings/kit/LegalSection.jsx");
   assert.doesNotMatch(s, /const (localInput|fromLocal|fromLocalKeeping) = \([^)]*\) => [^;]*viewerZone\(\)/, "no helper reads the zone at save time");
   assert.match(s, /const zone = viewerZone\(\);\s*return \{ zone, message: initial\.message \?\? "", starts: localInput\(initial\.starts_at, zone\), ends: localInput\(initial\.ends_at, zone\) \};/);
   // a field nobody changed saves the stored instant (a repeated-hour time never moves on an unrelated save)
@@ -89,8 +90,8 @@ test("date editors keep the zone their fields were filled in: the hint names it 
   assert.match(s, /effectiveAt: fromLocalKeeping\(rest\.effectiveAt, zone, original\)/);
   assert.match(s, /effectiveAt: localInput\(x\.effective_at, zone\), original: x\.effective_at/);
   assert.doesNotMatch(s, /yourClock\(\)/);
-  // the voice price editor moved to AI and phone, Providers (owner decision AP1): the same rule there
-  const p = src("admin/aiphone/ProvidersView.jsx");
+  // the voice price editor moved to the Providers page (owner, 16 Dec 2026): the same rule there
+  const p = src("admin/ProvidersVoice.jsx");
   assert.match(p, /const \[zone\] = useState\(viewerZone\);/);
   assert.match(p, /effectiveFrom: f\.effectiveFrom \? fromZoneInput\(f\.effectiveFrom, zone\) : null/);
   assert.match(p, /zoneName\(zone\)/);
@@ -112,7 +113,7 @@ test("PR #191 review: zone-dependent screens follow the zone they were opened in
   assert.match(mine, /applyOwnZone\(startedBy, await signedIn\(\), z\)/, "a late save applies only for the account that made it");
   assert.doesNotMatch(mine, /setViewerZone\(z \|\| null\)/);
 
-  const reports = src("OffersPage.jsx");
+  const reports = src("admin/plansKit/OffersTabs.jsx");
   assert.match(reports, /dayRangeOf\(from, to, zone\)/);
   assert.match(reports, /\}, \[from, to, zone, seq\]\);/, "a new zone is a new report request");
   assert.match(reports, /pickedRange\(today, 30, picked\)/);
@@ -136,7 +137,7 @@ test("PR #191 review: the table panel can seat or move a reservation just past m
 });
 
 test("PR #191 review: the offers report keeps only the newest answer and marks older figures while it reloads", () => {
-  const s = src("OffersPage.jsx");
+  const s = src("admin/plansKit/OffersTabs.jsx");
   assert.match(s, /const t = seq\.ticket\(\);[\s\S]*if \(seq\.isLatest\(t\)\) setReport\(\{ data: next, key: `\$\{from\}\|\$\{to\}\|\$\{zone\}` \}\);/);
   assert.match(s, /const stale = Boolean\(data\) && \(loading \|\| report\.key !== key\);/);
   assert.match(s, /disabled=\{stale \|\| !data\?\.by_offer\?\.length\}/, "no CSV of figures for other dates");

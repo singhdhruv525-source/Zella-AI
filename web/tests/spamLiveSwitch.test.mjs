@@ -16,8 +16,10 @@ test("no button or pop-up switches on live spam alerts from this page", () => {
 
 test("people who could ask get a link to AI and phone > Switches, with the second person's approval in words", () => {
   assert.match(src, /import \{ navigate \} from "\.\/router";/);
-  assert.match(src, /\{canSave && \(info\.live\n\s+\? <button type="button" className="owner-secondary-button" disabled=\{busy\} onClick=\{\(\) => save\(\{ live: false \}, "Spam Response switched off\."\)\}>Switch off<\/button>/);
-  assert.match(src, /<a href="\/ai-phone\/switches" className="owner-secondary-button" onClick=\{\(e\) => \{ e\.preventDefault\(\); navigate\("\/ai-phone\/switches"\); \}\}>Ask to switch on<\/a>/);
+  // the kit page (owner approved mock-up, 20 Dec 2026): Switch off stays here, for people who may save; switching on is
+  // a link to AI and phone > Switches, never a save
+  assert.match(src, /\{canSave && \(info\.live\n\s+\? <Button type="button" variant="outline" className=\{TAP\} disabled=\{busy\} onClick=\{\(\) => save\(\{ live: false \}, "Spam Response switched off\."\)\}>Switch off<\/Button>/);
+  assert.match(src, /<a href="\/ai-phone\/switches" onClick=\{\(e\) => \{ e\.preventDefault\(\); navigate\("\/ai-phone\/switches"\); \}\}>Ask to switch on<\/a>/);
   assert.match(src, /Turning this on needs a second person&apos;s approval\. Ask for it in AI and phone &gt; Switches\./);
   assert.doesNotMatch(src, /[–—·]|\be\.g\.|\bZella\b(?! Voice)/);
 });

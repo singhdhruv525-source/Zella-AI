@@ -301,9 +301,9 @@ select 'PASS a work order''s service completed check-in names its booking, and t
 
 -- 15. Zella Voice's admin retry check says no when the visit has had another check-in since (CodeAnt nitpick on #285):
 -- the screen doesn't offer Retry that the database would then refuse (section 9's failed check-in, 039)
-insert into public.sms_messages (id, business_id, direction, status, metadata) values
-  ('c1000000-0000-0000-0000-000000000045', 'c1000000-0000-0000-0000-000000000010', 'outbound', 'failed',
-   jsonb_build_object('task_id', 'c1000000-0000-0000-0000-000000000039'));
+insert into public.sms_messages (id, business_id, direction, status, customer_id, to_number, metadata)
+  select 'c1000000-0000-0000-0000-000000000045', t.business_id, 'outbound', 'failed', t.customer_id, c.phone, jsonb_build_object('task_id', t.id)
+    from public.followup_tasks t join public.customers c on c.id = t.customer_id where t.id = 'c1000000-0000-0000-0000-000000000039';
 do $$ declare r jsonb := public.zella_admin_message_retry_check('sms', 'c1000000-0000-0000-0000-000000000045'); begin
   assert r ->> 'ok' = 'false' and r ->> 'why' = 'They already had a check in after their visit.',
     'the retry check refuses a failed check-in whose visit had another check-in since: ' || r::text;

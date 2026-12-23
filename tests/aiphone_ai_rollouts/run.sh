@@ -6,6 +6,8 @@
 # a regression holds it with an alert; after 48 hours it waits for the owner again; nothing changes any setting;
 # grants; rollback refuses while a rollout is open, then keeps every row.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_rollouts}
+# zella_ai_rollouts is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_ai_rollouts}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_ai_rollouts.sql"; RB="$REPO/sql/rollback/zella_ai_rollouts_rollback.sql"
 state() { q "select (select count(*) from pg_proc where proname like 'zella_ai_rollout%') || '/' || (to_regclass('public.ai_change_rollouts') is not null)"; }

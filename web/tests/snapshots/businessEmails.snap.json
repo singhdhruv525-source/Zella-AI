@@ -559,9 +559,9 @@
  },
  "D1": {
   "subject": "Payment of $1,134.40 didn't go through",
-  "preheader": "Your bank said there was not enough money available. We will try again on Jan 2, 2027. Your AI receptionist keeps answering calls while you sort it out.",
-  "text": "Zella Voice, Harbor Hair Studio\nPayment failed\n\nYour payment didn't go through\n\nYour bank said there was not enough money available. We will try again on Jan 2, 2027. Your AI receptionist keeps answering calls while you sort it out.\n* Amount due: $1,134.40\n* Card: Visa ending 4242\n\nWhat happens next\n* Done: Payment didn't go through, Today (Declined)\n* Now: We try again, Jan 2, 2027 (Next)\n\nPaying now stops all of this: Pay with the button below or in the app at Settings > Billing. Both open the same secure Stripe page, so you can't pay twice.\n\nPay now: https://app.example.com/pay\nUpdate card: https://app.example.com/pay\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "17a1f114a9868050c40123f44d6f3bc02421ef44e0db056746832b84db5ed57d"
+  "preheader": "Your bank said there was not enough money available. We will try again on Jan 2, 2027.",
+  "text": "Zella Voice, Harbor Hair Studio\nPayment failed\n\nYour payment didn't go through\n\nYour bank said there was not enough money available. We will try again on Jan 2, 2027.\n* Amount due: $1,134.40\n* Card: Visa ending 4242\n\nWhat happens next\n* Done: Payment didn't go through, Today (Declined)\n* Now: We try again, Jan 2, 2027 (Next)\n\nPaying now stops all of this: Pay with the button below or in the app at Settings > Billing. Both open the same secure Stripe page, so you can't pay twice.\n\nPay now: https://app.example.com/pay\nUpdate card: https://app.example.com/pay\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "0120cbed4ddb3b9412b8254fc794707efce3fc76fa041e369b4e4831794efe06"
  },
  "D2": {
   "subject": "Your bank needs you to confirm a payment",
@@ -583,15 +583,15 @@
  },
  "D3": {
   "subject": "Payment attempt 2 failed",
-  "preheader": "Your bank said there was not enough money available. Your AI receptionist pauses on Jan 5, 2027 unless the invoice is paid.",
-  "text": "Zella Voice, Harbor Hair Studio\nPayment failed\n\nWe still couldn't take the payment\n\nYour bank said there was not enough money available. Your AI receptionist pauses on Jan 5, 2027 unless the invoice is paid.\n* Pauses on: Jan 5, 2027\n\nPay now: https://app.example.com/pay\nUpdate card: https://app.example.com/pay\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "a8a917c07a7f196ca42b2cdbe23fce211460d64a61387dc6741c250e6d4e3ada"
+  "preheader": "Your bank said there was not enough money available. We will try your card again on Jan 2, 2027.",
+  "text": "Zella Voice, Harbor Hair Studio\nPayment failed\n\nWe still couldn't take the payment\n\nYour bank said there was not enough money available. We will try your card again on Jan 2, 2027.\n\nPay now: https://app.example.com/pay\nUpdate card: https://app.example.com/pay\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "59db1da8a90a701e35ae2d414f321ae6280608be34530577a9bbfad5965546c5"
  },
  "D4": {
-  "subject": "Final notice: your service pauses tomorrow",
-  "preheader": "Unless $1,134.40 is paid today, calls go to (312) 555 0100 from tomorrow and your AI receptionist stops answering.",
-  "text": "Zella Voice, Harbor Hair Studio\nFinal notice\n\nYour service pauses tomorrow\n\nUnless $1,134.40 is paid today, calls go to (312) 555 0100 from tomorrow and your AI receptionist stops answering.\n\nPay now: https://app.example.com/pay\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "1d7c624d93fb8a2f32569d1df60860550f1c2f08e1a08a3f242b2e394e71d3cb"
+  "subject": "Final notice: the last try on your card is tomorrow",
+  "preheader": "Unless $1,134.40 is paid today, we try your card one last time tomorrow.",
+  "text": "Zella Voice, Harbor Hair Studio\nFinal notice\n\nThe last try on your card is tomorrow\n\nUnless $1,134.40 is paid today, we try your card one last time tomorrow.\n\nPay now: https://app.example.com/pay\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "1fb928c4e1419e77b2d3ca056a6c866e1dea354953d5e7cfb46efe798ee21aeb"
  },
  "D5": {
   "subject": "Your service is paused: payment overdue",

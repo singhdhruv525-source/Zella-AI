@@ -1,6 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { endSessionsAfterChange, endsSessions, SESSIONS_NOT_ENDED } from "./access.ts";
+import { accessRole } from "./owner_flag.ts";
 
 const owner = { role: "zella_owner", is_active: true };
 const support = { role: "support_admin", is_active: true };
@@ -220,6 +221,31 @@ Deno.test("audit filters: checked, a malformed one refused, the end date covers 
   }
 });
 
+Deno.test("system changes: hidden unless asked for, by the switch or by choosing that action (owner, 20 Dec 2026)", () => {
+  // the filter: true shows them, left out or false hides them, anything else is refused
+  assertEquals(auditFilters({ system: true }, InputError), { system: true });
+  assertEquals(auditFilters({ system: false }, InputError), {});
+  assertEquals(auditFilters({ system: null }, InputError), {});
+  for (const bad of [{ system: "true" }, { system: 1 }, { system: ["x"] }]) {
+    let threw = false;
+    try { auditFilters(bad, InputError); } catch (e) { threw = e instanceof InputError; }
+    assertEquals(threw, true, JSON.stringify(bad));
+  }
+  const query = (f: Record<string, unknown>) => {
+    const calls: unknown[][] = [];
+    const q: Record<string, (...a: unknown[]) => unknown> = {};
+    for (const m of ["order", "eq", "neq", "ilike", "gte", "lt", "or", "not"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+    applyAuditFilters(q, f, null, "zella_owner");
+    return calls.filter(([m]) => m === "not");
+  };
+  const hidden = [["not", "action", "in", "(privileged_insert,privileged_update,privileged_delete)"]];
+  assertEquals(query({}), hidden);
+  assertEquals(query({ search: "privileged" }), hidden);   // a search alone never brings them back
+  assertEquals(query({ system: true }), []);
+  assertEquals(query({ auditAction: "privileged_update" }), []);   // choosing that action shows it
+  assertEquals(query({ auditAction: "admin.updated" }), hidden);
+});
+
 Deno.test("the audit cursor keeps the exact time and id, and refuses anything else", () => {
   const row = { created_at: "2026-11-16T14:00:00.123456+00:00", id: U };
   assertEquals(auditCursor(nextAuditCursor(row)), { at: "2026-11-16T14:00:00.123456+00:00", id: U });
@@ -229,12 +255,14 @@ Deno.test("the audit cursor keeps the exact time and id, and refuses anything el
 Deno.test("filters and the cursor become the query: newest first, ties ordered by id", () => {
   const calls: unknown[] = [];
   const q: Record<string, (...a: unknown[]) => unknown> = {};
-  for (const m of ["order", "eq", "ilike", "gte", "lt", "or"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+  for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "not"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
   applyAuditFilters(q, { businessId: B, actorId: U, auditAction: "admin.updated", search: "ignored", from: "2026-11-01T00:00:00.000Z", to: "2026-11-17T00:00:00.000Z", entityType: "platform_admin", entityId: U },
-    { at: "2026-11-16T14:00:00.123456+00:00", id: U });
+    { at: "2026-11-16T14:00:00.123456+00:00", id: U }, "zella_owner");
   assertEquals(calls, [
     ["order", "created_at", { ascending: false }], ["order", "id", { ascending: false }],
-    ["eq", "business_id", B], ["eq", "user_id", U], ["eq", "action", "admin.updated"], ["eq", "entity_type", "platform_admin"], ["eq", "entity_id", U],
+    ["eq", "business_id", B], ["eq", "user_id", U], ["eq", "action", "admin.updated"],
+    ["not", "action", "in", "(privileged_insert,privileged_update,privileged_delete)"],
+    ["eq", "entity_type", "platform_admin"], ["eq", "entity_id", U],
     ["gte", "created_at", "2026-11-01T00:00:00.000Z"], ["lt", "created_at", "2026-11-17T00:00:00.000Z"],
     ["or", `created_at.lt."2026-11-16T14:00:00.123456+00:00",and(created_at.eq."2026-11-16T14:00:00.123456+00:00",id.lt.${U})`],
   ]);
@@ -252,22 +280,27 @@ Deno.test("CSV cells: formulas are defused, quotes and line breaks are quoted, o
 });
 
 // a fake audit_logs of n rows, newest first, served through the query builder the export uses
-function exportFake(n: number) {
-  const all = Array.from({ length: n }, (_, i) => ({ id: `00000000-0000-0000-0000-${String(n - i).padStart(12, "0")}`, action: i % 2 ? "admin.updated" : "=evil()",
+function exportFake(n: number, actionOf: (i: number) => string = (i) => (i % 2 ? "admin.updated" : "=evil()")) {
+  const all = Array.from({ length: n }, (_, i) => ({ id: `00000000-0000-0000-0000-${String(n - i).padStart(12, "0")}`, action: actionOf(i),
     business_id: null, user_id: null, entity_type: "x", entity_id: null, old_data: null, new_data: { n: i }, ip_address: "203.0.113.1", user_agent: "UA", created_at: "2026-11-16T10:00:00.000001+00:00" }));
   let reads = 0;
   const admin = {
     from: () => {
       let after: string | null = null, lim = 1000;
       const where: [string, unknown][] = [];
+      const not: [string, unknown][] = [];
       const q: Record<string, unknown> = {};
       for (const m of ["select", "order", "ilike", "gte", "lt"]) q[m] = () => q;
       q.eq = (k: string, v: unknown) => { where.push([k, v]); return q; };   // filters really filter
+      q.neq = (k: string, v: unknown) => { not.push([k, v]); return q; };
+      // "not in (a,b)": each value left out
+      q.not = (k: string, op: string, list: string) => { if (op === "in") for (const v of list.replace(/^\(|\)$/g, "").split(",")) not.push([k, v]); return q; };
       q.or = (s: string) => { after = /id\.lt\.([0-9a-f-]{36})/.exec(s)?.[1] ?? null; return q; };
       q.limit = (l: number) => { lim = l; return q; };
       q.then = (res: (v: unknown) => void) => {
         reads++;
-        const rows = all.filter((r) => where.every(([k, v]) => (r as Record<string, unknown>)[k] === v));
+        const rows = all.filter((r) => where.every(([k, v]) => (r as Record<string, unknown>)[k] === v)
+          && not.every(([k, v]) => (r as Record<string, unknown>)[k] !== v));
         const start = after ? rows.findIndex((r) => r.id === after) + 1 : 0;
         res({ data: rows.slice(start, start + lim), error: null });
       };
@@ -305,6 +338,18 @@ Deno.test("audit export: every row once, defused, capped at 10,000 and said so, 
   const entry = accessHandlers(exportFake(1).admin, {}, "me", kit, "zella_owner").audited.audit_export(small as unknown as Record<string, unknown>);
   assertEquals(entry, { action: "audit.exported", entity_type: "audit_logs", new_data: { filters: { auditAction: "admin.updated" }, rows: 1250, truncated: false } });
   assertEquals(actionText("admin.updated"), "Changed platform admin access");
+});
+
+Deno.test("audit export: system changes follow the same switch as the list, and the audit row says which", async () => {
+  const fake = () => exportFake(6, (i) => (i % 3 === 0 ? "privileged_update" : "admin.updated")).admin;
+  const hidden = (await accessHandlers(fake(), {}, "me", kit, "zella_owner").handlers.audit_export()) as { rows: number; csv: string; filters: unknown };
+  assertEquals(hidden.rows, 4);
+  assertEquals(hidden.csv.includes("privileged_update"), false);
+  assertEquals(hidden.filters, {});
+  const shown = (await accessHandlers(fake(), { system: true }, "me", kit, "zella_owner").handlers.audit_export()) as { rows: number; filters: unknown };
+  assertEquals(shown.rows, 6);
+  const entry = accessHandlers(fake(), {}, "me", kit, "zella_owner").audited.audit_export(shown as unknown as Record<string, unknown>);
+  assertEquals((entry as { new_data: { filters: unknown } }).new_data.filters, { system: true });
 });
 
 import { businessHoursBetween, dayStart, SUPPORT_HOURS_DEFAULT, supportHours, ticketTiming } from "./access.ts";
@@ -373,4 +418,88 @@ Deno.test("adminInvite checks readiness before inviteUserByEmail and reports a s
   const fn = src.slice(src.indexOf("async function adminInvite"), src.indexOf("export const ACCESS_REFUSALS"));
   assertEquals(fn.indexOf("accessChangesReady(") > 0 && fn.indexOf("accessChangesReady(") < fn.indexOf("inviteUserByEmail("), true);
   assertEquals(fn.includes("inviteSaveFailed(invited"), true);
+});
+
+// D-72 (owner, 4 Dec 2026): billing.plan_saved rows hold prices and Zella Voice's costs; only a Zella Voice owner reads
+// them on the admin pages. Every other admin role, and a missing role, never gets them (the rows are left out).
+Deno.test("audit rows: plan save rows are left out of the query for every role but a Zella Voice owner", () => {
+  const run = (role: string | null) => {
+    const calls: unknown[][] = [];
+    const q: Record<string, (...a: unknown[]) => unknown> = {};
+    for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq", "not"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+    applyAuditFilters(q, {}, null, role);
+    return calls.filter((c) => c[0] === "neq");
+  };
+  assertEquals(run("zella_owner"), [], "a Zella Voice owner reads every row");
+  for (const role of ["super_admin", "platform_operations", "billing_admin", "support_admin", "security_admin", "read_only_admin", null, ""]) {
+    assertEquals(run(role), [["neq", "action", "billing.plan_saved"]], `role ${role}`);
+  }
+});
+
+Deno.test("audit export: a super admin's file has no plan save row; the owner's has it", async () => {
+  // deno-lint-ignore no-explicit-any
+  const rows: any[] = [
+    { id: "9", action: "billing.plan_saved", business_id: null, user_id: null, created_at: "2026-12-04T10:00:00Z", old_data: { price_cents: 4900 }, new_data: { estimate: { margin_percent: 25 } } },
+    { id: "8", action: "business.suspended", business_id: null, user_id: null, created_at: "2026-12-04T09:00:00Z", old_data: null, new_data: { reason: "x" } },
+  ];
+  const fileFor = async (role: string) => {
+    const admin = {
+      from(_t: string) {
+        const f: unknown[][] = [];
+        // deno-lint-ignore no-explicit-any
+        const c: any = { select: () => c, then: (res: (v: unknown) => unknown) =>
+          res({ data: rows.filter((r) => !f.some((x) => x[0] === "neq" && r[x[1] as string] === x[2])), error: null }) };
+        for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq", "limit", "in", "not"]) c[m] = (...a: unknown[]) => (f.push([m, ...a]), c);
+        return c;
+      },
+      auth: { admin: { getUserById: () => Promise.resolve({ data: { user: null } }) } },
+    } as unknown as SupabaseClient;
+    const kit = { InputError: class extends Error { constructor(m: string) { super(m); } }, requireId: (v: unknown) => String(v) };
+    // deno-lint-ignore no-explicit-any
+    const out: any = await accessHandlers(admin, {}, "u", kit, role).handlers.audit_export();
+    return JSON.stringify(out);
+  };
+  const superFile = await fileFor("super_admin");
+  assertEquals(superFile.includes("billing.plan_saved") || superFile.includes("4900") || superFile.includes("margin_percent"), false, superFile);
+  assertEquals(superFile.includes("business.suspended"), true);
+  const ownerFile = await fileFor("zella_owner");
+  assertEquals(ownerFile.includes("billing.plan_saved") && ownerFile.includes("4900"), true, ownerFile);
+});
+
+// D-80 (owner, 4 Dec 2026): the partner is a Zella Voice owner too. index.ts passes ownerRole (owner_flag.ts accessRole),
+// so the partner reads plan save rows and an owner role the database doesn't count as an owner reads none (fails closed).
+Deno.test("audit rows: either Zella Voice owner reads plan save rows; an owner role the database refuses reads none", () => {
+  const neq = (role: string | null) => {
+    const calls: unknown[][] = [];
+    const q: Record<string, (...a: unknown[]) => unknown> = {};
+    for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq", "not"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+    applyAuditFilters(q, {}, null, role);
+    return calls.filter((c) => c[0] === "neq");
+  };
+  assertEquals(neq(accessRole("platform_operations", true)), [], "the partner");
+  assertEquals(neq(accessRole("zella_owner", true)), [], "the owner");
+  assertEquals(neq(accessRole("zella_owner", false)), [["neq", "action", "billing.plan_saved"]], "owner role without the database's flag");
+  assertEquals(neq(accessRole("billing_admin", false)), [["neq", "action", "billing.plan_saved"]], "another admin");
+});
+
+import { actorName, AUTOMATIC_ACTOR } from "./access.ts";
+Deno.test("an automatic approval is shown as Approved automatically, never as the person who switched it on (D-356)", () => {
+  const automatic = { user_id: "u1", new_data: { actor: "zella_voice_automatic_approval", actor_name: "Zella Voice automatic approval", enabled_by: "u1" } };
+  assertEquals(actorName(automatic, "owner@example.test"), AUTOMATIC_ACTOR);
+  assertEquals(actorName({ ...automatic, user_id: null }, null), AUTOMATIC_ACTOR);
+  assertEquals(AUTOMATIC_ACTOR, "Approved automatically (Zella Voice automatic approval)");
+  assertEquals(actorName({ user_id: "u1", new_data: { by: "hand" } }, "owner@example.test"), "owner@example.test");
+  assertEquals(actorName({ user_id: "u1", new_data: null }, null), null);
+  // the export says the same; the id column and the detail keep who is accountable
+});
+Deno.test("the audit export names an automatic approval, and keeps the id of who switched it on", async () => {
+  const row = { id: "a1", created_at: "2026-12-22T10:00:00Z", action: "setup.saved", business_id: null, user_id: "11111111-1111-4111-8111-111111111111", entity_type: "business", entity_id: null,
+    old_data: null, new_data: { actor: "zella_voice_automatic_approval", enabled_by: "11111111-1111-4111-8111-111111111111" }, ip_address: null, user_agent: null };
+  // deno-lint-ignore no-explicit-any
+  const q: any = new Proxy({}, { get: (_t, k) => k === "then" ? (ok: (v: unknown) => void) => ok({ data: [row], error: null }) : () => q });
+  const admin = { from: () => q, auth: { admin: { getUserById: () => Promise.resolve({ data: { user: { email: "owner@example.test" } } }) } } } as unknown as SupabaseClient;
+  const out = (await accessHandlers(admin, {}, "me", kit, "zella_owner").handlers.audit_export()) as { csv: string };
+  assertEquals(out.csv.includes("Approved automatically (Zella Voice automatic approval)"), true);
+  assertEquals(out.csv.includes("owner@example.test"), false);
+  assertEquals(out.csv.includes(row.user_id), true);
 });

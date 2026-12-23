@@ -10,27 +10,34 @@
 # function stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlg_number_orders}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlg_number_orders}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+# sql/zella_number_orders.sql is applied (sql/MANIFEST): the copy is production just before it (tests/lib/build_live.sh),
+# so the file still applies, rolls back and applies again here; no later file is in it.
+# NOW=1: the behaviour checks only, on production now plus every pending file (the state after the next deploy), so a
+# later change to the number order functions is caught too; the apply and rollback checks need the state before the file.
+if [ -n "${NOW:-}" ]; then
+  "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null && "$REPO/tests/lib/pending_until.sh" "$DB" --all || { echo "FAIL build"; exit 1; }
+else
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_number_orders > /dev/null || { echo "FAIL build"; exit 1; }
+fi
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "set client_min_messages = warning" -c "$1"; }
-# production's functions: the writing cleanup, then the merged migrations not applied yet (docs/SCHEMA_STATUS.md)
-for f in zella_writing_cleanup zella_cancellations_scheduled zella_admin_permissions zella_admin_mfa zella_support_notes zella_status_honest zella_retry_event_safe; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f"; exit 1; }
-done
 OWNER=e2000000-0000-0000-0000-000000000001; OWNER2=e2000000-0000-0000-0000-000000000002; OPS=e2000000-0000-0000-0000-000000000003
 RO=e2000000-0000-0000-0000-000000000004; MEMBER=e2000000-0000-0000-0000-000000000005; SUPER=e2000000-0000-0000-0000-000000000006
 BIZ=e2000000-0000-0000-0000-0000000000b1
-q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@orders.test', now()), ('$OWNER2', 'owner2@orders.test', now()),
-     ('$OPS', 'ops@orders.test', now()), ('$RO', 'readonly@orders.test', now()), ('$MEMBER', 'member@orders.test', now()), ('$SUPER', 'super@orders.test', now());
+q "insert into auth.users (id, email, email_confirmed_at, invited_at) values ('$OWNER', 'owner@orders.test', now(), now()), ('$OWNER2', 'owner2@orders.test', now(), now()),
+     ('$OPS', 'ops@orders.test', now(), now()), ('$RO', 'readonly@orders.test', now(), now()), ('$MEMBER', 'member@orders.test', now(), now()), ('$SUPER', 'super@orders.test', now(), now());
    insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$OWNER2', 'zella_owner'), ('$OPS', 'platform_operations'),
      ('$RO', 'read_only_admin'), ('$SUPER', 'super_admin');
    insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'telephony.manage'), ('platform_operations', 'businesses.view'),
      ('read_only_admin', 'businesses.view') on conflict do nothing;
    insert into public.businesses (id, name) values ('$BIZ', 'Orders Test Business');
    insert into public.business_phone_numbers (business_id, e164) values ('$BIZ', '+15550100001')" > /dev/null || exit 1
+# since 15 Dec 2026 a business with an active main number is approved for another only as a replacement
+# (tests/number_orders_per_business/run.sh); here the number it has is paused, so an ordinary first purchase is walked through
+[ -z "${NOW:-}" ] || q "update public.business_phone_numbers set status = 'paused' where e164 = '+15550100001'" > /dev/null
 # one statement as the server (service role): the first line of output, or the error
 srv() { "${P[@]}" -d $DB -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | head -1; }
 # one statement as a signed in person (or anonymous with an empty id)
@@ -40,11 +47,13 @@ K1=f2000000-0000-0000-0000-000000000001; K2=f2000000-0000-0000-0000-000000000002
 req() { srv "select public.zella_number_order_request('$1', '$2', '$3', ${4:-null}, null, '$5', '$6') ->> '${7:-status}'"; }
 audits() { q "select count(*) from public.audit_logs where action like 'telephony.number_order_%'"; }
 
+if [ -z "${NOW:-}" ]; then
 v=$(q "select to_regclass('public.number_orders') is null and to_regprocedure('public.zella_number_order_request(uuid,text,text,uuid,text,text,uuid)') is null")
 [ "$v" = "t" ] && ok "before: there is nowhere to record who asked for a number or who approved the spend (the gap)" || bad "before: $v"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_number_orders.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_number_orders.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_number_orders.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 [ "$(q "select value::text from public.platform_settings where key = 'number_orders_enabled'")" = "false" ] && ok "number orders start switched off" || bad "switch"
 
 # request
@@ -130,6 +139,7 @@ res() { srv "select public.zella_number_order_resolve('$1', '$ID5', '$2', '$3', 
 [ "$(q "select error from public.number_orders where id = '$ID5'")" = "Recorded after a check: Checked at Telnyx: released" ] && ok "the order shows what the owner recorded, not the old provider message" || bad "resolve message"
 q "insert into public.business_phone_numbers (business_id, e164) values ('$BIZ', '+15550100005')" > /dev/null && ok "once the release is finished the number can be given out again" || bad "assign after release"
 
+if [ -z "${NOW:-}" ]; then
 # rollback
 q "update public.number_orders set status = 'needs_check' where id = '$ID4'" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_number_orders_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "the rollback refuses while an order needs a check at Telnyx" || bad "rollback in flight: $out"
@@ -145,6 +155,7 @@ v=$(q "select to_regclass('public.number_orders') is not null and exists (select
 q "create or replace function public.zella_number_order_claim(p_actor uuid, p_id uuid) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_number_orders_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "the rollback refuses a changed function" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_number_orders.sql" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

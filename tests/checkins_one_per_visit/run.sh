@@ -299,22 +299,35 @@ q3 "delete from public.followup_tasks where business_id = 'c3000000-0000-0000-00
     delete from public.customers where business_id = 'c3000000-0000-0000-0000-000000000010';
     delete from public.businesses where id = 'c3000000-0000-0000-0000-000000000010'"
 echo "PASS check-ins queued before the file with no visit, or beside another for their visit, stop it (CHECKINS_QUEUED) and nothing changes; with none it applies, and a re-run never waits"
-# the admin retry check on sql/zella_brand_name_full.sql's version too (CodeAnt nitpick on #285): that file is earlier
-# in the deploy order and changes the same function, so this file accepts its version (1c965468) as well as
-# production's, edits it to its own pinned result, passes the behavior checks on it, and its rollback gives that version
-# back exactly
+# the admin retry check: production has sql/zella_brand_name_full.sql's version (1c965468) since it was applied; this file
+# makes it f3f534ea and the rollback gives it back
 rcmd5() { "${P[@]}" -c "select md5(pg_get_functiondef('public.zella_admin_message_retry_check(text,uuid)'::regprocedure))"; }
+[ "$(rcmd5)" = f3f534eaecb1e36985c93e7376727bd6 ] || { echo "FAIL the retry check is not the pinned result: $(rcmd5)"; exit 1; }
 rollback > /dev/null
-[ "$(rcmd5)" = 3d1d6c387b073960130a38f48c49aa31 ] || { echo "FAIL the rollback did not give production's retry check back"; exit 1; }
-"${P[@]}" -f "$REPO/sql/zella_brand_name_full.sql" > /dev/null || { echo "FAIL could not apply sql/zella_brand_name_full.sql on production's state"; exit 1; }
-[ "$(rcmd5)" = 1c96546827e051508638022a1a65234c ] || { echo "FAIL sql/zella_brand_name_full.sql did not leave its retry check"; exit 1; }
-"${P[@]}" -f "$F" > /dev/null || { echo "FAIL the file refused sql/zella_brand_name_full.sql's retry check"; exit 1; }
-[ "$(rcmd5)" = f3f534eaecb1e36985c93e7376727bd6 ] || { echo "FAIL the retry check on the brand version is not the pinned result: $(rcmd5)"; exit 1; }
-"${P[@]}" -f "$F" > /dev/null && [ "$(rcmd5)" = f3f534eaecb1e36985c93e7376727bd6 ] || { echo "FAIL a re-run on the brand version changed something"; exit 1; }
-"${P[@]}" -f "$T" > /dev/null || { echo "FAIL the behavior checks failed on the brand version of the retry check"; exit 1; }
+[ "$(rcmd5)" = 1c96546827e051508638022a1a65234c ] || { echo "FAIL the rollback did not give production's retry check back: $(rcmd5)"; exit 1; }
+echo "PASS the retry check on production's version ends at its pinned result, and the rollback gives production's back"
+# the policy trigger as sql/zella_text_unknown.sql (#950) leaves it: that file goes first (it refuses this one's version).
+# The same result, twice; a check-in whose text may have gone counts as the visit's; the rollback gives that version back
+trgmd5() { "${P[@]}" -c "select md5(pg_get_functiondef($TRG))"; }
+"${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef($TRG), \$q\$f.status in ('pending', 'in_progress', 'done')\$q\$, \$q\$f.status in ('pending', 'in_progress', 'done', 'unknown')\$q\$); end \$\$" > /dev/null
+[ "$(trgmd5)" = 2674d2f58c42e96a38b9cae86f45e92a ] || { echo "FAIL fixture: not #950's trigger: $(trgmd5)"; exit 1; }
+unk_fp=$(fp)
+"${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = "$after_fns" ] && "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file on #950's policy trigger: $(trgmd5)"; exit 1; }
+"${P[@]}" -f "$T" > /dev/null || { echo "FAIL the behavior checks failed on #950's version"; exit 1; }
+u=$("${P[@]}" -c "begin; alter table public.followup_tasks drop constraint followup_tasks_status_check;
+  insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('c4000000-0000-0000-0000-000000000010', 'Unknown', 'UTC', true, 'active');
+  insert into public.customers (id, business_id, first_name, phone) values ('c4000000-0000-0000-0000-000000000011', 'c4000000-0000-0000-0000-000000000010', 'Ida', '+15555550109');
+  insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values ('c4000000-0000-0000-0000-000000000012', 'c4000000-0000-0000-0000-000000000010', 'c4000000-0000-0000-0000-000000000011', 'Visit', now() - interval '9 days', now() - interval '9 days' + interval '1 hour', 'completed');
+  insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at) values ('c4000000-0000-0000-0000-000000000031', 'c4000000-0000-0000-0000-000000000010', 'c4000000-0000-0000-0000-000000000011', 'c4000000-0000-0000-0000-000000000012', 'feedback_request', 'sms', now());
+  update public.followup_tasks set status = 'unknown', created_at = now() - interval '8 days' where id = 'c4000000-0000-0000-0000-000000000031';
+  insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at) values ('c4000000-0000-0000-0000-000000000032', 'c4000000-0000-0000-0000-000000000010', 'c4000000-0000-0000-0000-000000000011', 'c4000000-0000-0000-0000-000000000012', 'post_appointment_follow_up', 'sms', now());
+  select 'got ' || status || ' ' || public.zella_checkin_visit_taken('c4000000-0000-0000-0000-000000000010', 'c4000000-0000-0000-0000-000000000011', 'c4000000-0000-0000-0000-000000000012', id) from public.followup_tasks where id = 'c4000000-0000-0000-0000-000000000032'; rollback" | grep '^got')
+[ "$u" = "got skipped true" ] || { echo "FAIL a check-in whose text may have gone doesn't count: $u"; exit 1; }
 rollback > /dev/null; rollback > /dev/null
-[ "$(rcmd5)" = 1c96546827e051508638022a1a65234c ] || { echo "FAIL the rollback did not give sql/zella_brand_name_full.sql's retry check back: $(rcmd5)"; exit 1; }
-echo "PASS on sql/zella_brand_name_full.sql's retry check, the file applies (twice) to its pinned result, the behavior checks pass, and the rollback (twice) gives that version back"
+[ "$(trgmd5)" = 2674d2f58c42e96a38b9cae86f45e92a ] && [ "$(fp)" = "$unk_fp" ] || { echo "FAIL the rollback did not give #950's trigger back"; exit 1; }
+"${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef($TRG), \$q\$'done', 'unknown')\$q\$, \$q\$'done')\$q\$); end \$\$" > /dev/null
+[ "$(fns)" = "$before_fns" ] || { echo "FAIL could not put production's trigger back"; exit 1; }
+echo "PASS on the policy trigger sql/zella_text_unknown.sql leaves, the same result (twice), a check-in whose text may have gone counts as the visit's, and the rollback gives that version back"
 # the column message_drafts.review_request (review of bb880ca0): the rollback drops it only when this file created it.
 # One that was already there (a boolean) is used and kept by the rollback; one of another type stops the file
 # (VERSION_MISMATCH), changing nothing

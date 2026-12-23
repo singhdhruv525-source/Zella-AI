@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { EMAILS, GROUPS, renderEmail } from "../emails/businessEmails";
+import { EMAILS, GROUPS, emailType, renderEmail } from "../emails/businessEmails";
 import { DataTable, ErrorNote, Facts, Filters, PAGE, Pager, Panel, Pill, Search, Select, friendlyError, rpc, useLoad, useOptions, useToast, when } from "./adminOps";
 import { ReasonConfirm } from "../ui/ConfirmPopup";
 import { Popup } from "../ui/Popup";
@@ -24,7 +24,7 @@ export default function BusinessEmails({ onOpenBusiness }) {
 
   const list = useMemo(() => {
     const words = q.trim().toLowerCase();
-    return EMAILS.filter((x) => (!group || x.group === group) && (!kind || (kind === "mandatory") === x.mandatory)
+    return EMAILS.filter((x) => (!group || x.group === group) && (!kind || kind === (x.retired ? "retired" : x.mandatory ? "mandatory" : "optional"))
       && (!words || `${x.code} ${x.name} ${x.when}`.toLowerCase().includes(words)));
   }, [q, group, kind]);
   const current = list.find((x) => x.code === code) ?? list[0];
@@ -32,11 +32,11 @@ export default function BusinessEmails({ onOpenBusiness }) {
 
   return (
     <>
-      <Panel title="Emails to businesses" description={`All ${EMAILS.length} emails Zella Voice will send to a business's owner, billing contacts and team, shown with made up sample values. Wording lives in web/src/emails/businessEmails.js. No sender is connected yet, so nothing on this page is sent.`}>
+      <Panel title="Emails to businesses" description={`All ${EMAILS.length} emails Zella Voice will send to a business's owner, billing contacts and team, shown with made up sample values. No sender is connected yet, so nothing on this page is sent.`}>
         <Filters>
           <Search value={q} onChange={onSearch} placeholder="Code, name or when" />
           <Select label="Group" value={group} onChange={setGroup} options={GROUPS} />
-          <Select label="Type" value={kind} onChange={setKind} options={[["mandatory", "Always sent"], ["optional", "Can be switched off"]]} />
+          <Select label="Type" value={kind} onChange={setKind} options={[["mandatory", "Always sent"], ["optional", "Can be switched off"], ["retired", "Retired, never sent"]]} />
         </Filters>
         {!list.length ? <p className="op-muted">No emails match.</p> : (
           <div className="be-layout">
@@ -48,7 +48,7 @@ export default function BusinessEmails({ onOpenBusiness }) {
                     {list.filter((x) => x.group === g).map((x) => (
                       <li key={x.code}>
                         <button type="button" className={x.code === current.code ? "active" : ""} aria-current={x.code === current.code ? "true" : undefined} onClick={() => setCode(x.code)}>
-                          <code>{x.code}</code> <span>{x.name}</span>
+                          <span>{x.name}</span>
                         </button>
                       </li>
                     ))}
@@ -61,7 +61,7 @@ export default function BusinessEmails({ onOpenBusiness }) {
                 <div><dt>Subject</dt><dd>{shown.subject}</dd></div>
                 <div><dt>Preview line</dt><dd>{shown.preheader}</dd></div>
                 <div><dt>Sent when</dt><dd>{current.when}</dd></div>
-                <div><dt>Type</dt><dd>{current.mandatory ? <Pill tone="info">Always sent</Pill> : <Pill>Can be switched off</Pill>}</dd></div>
+                <div><dt>Type</dt><dd>{current.mandatory && !current.retired ? <Pill tone="info">{emailType(current)}</Pill> : <Pill>{emailType(current)}</Pill>}</dd></div>
               </dl>
               <div className="be-views" role="group" aria-label="Preview size">
                 {[["desktop", "Desktop"], ["mobile", "Phone"], ["text", "Plain text"]].map(([k, l]) => (
@@ -90,7 +90,7 @@ function Outbox({ onOpenBusiness }) {
   const missing = log.errorCode === "PGRST202";   // the function isn't there: the outbox migration isn't applied yet
   return (
     <Panel title="Sent to businesses" description="The platform outbox, once it is installed. No sender is connected yet, so nothing leaves; while email sending is off, queued emails are marked test mode. Once a sender is connected, each email is sent at most once and one that keeps failing is held for a person, who can release it to try again or discard it.">
-      {missing ? <p className="op-muted" title="Needs sql/zella_platform_emails.sql applied">The email outbox isn't switched on yet.</p> : (
+      {missing ? <p className="op-muted">The email outbox isn't switched on yet.</p> : (
         <>
           <Filters>
             <Select label="Business" value={f.business} onChange={set("business")} disabled={!options.data}
@@ -104,7 +104,7 @@ function Outbox({ onOpenBusiness }) {
           {!log.loading && !log.error && !log.data ? <p className="op-muted" role="status">The outbox didn't answer with any data. Not available right now.</p> : (
           <DataTable error={log.error} loading={log.loading} rows={log.data?.rows} empty="No emails to businesses yet." onRow={(r) => setOpen(r.id)}
             columns={[
-              ["When", (r) => when(r.created_at)], ["Business", (r) => r.business_name], ["Email", (r) => <span><code>{r.code}</code> {r.subject}</span>],
+              ["When", (r) => when(r.created_at)], ["Business", (r) => r.business_name], ["Email", (r) => r.subject],
               ["To", (r) => r.to_email], ["Status", (r) => statusPill(r.status)],
               ["Tries", (r) => r.attempts], ["Problem", (r) => r.last_error ?? ""],
             ]} />)}
@@ -142,7 +142,7 @@ function EmailDrawer({ id, onClose, onChanged, onOpenBusiness }) {
           <Facts rows={[
             ["Business", e.business_name], ["To", [e.to_email, ...(e.cc ?? [])].join(", ")], ["Status", statusPill(e.status)],
             ["Tries", e.attempts], ["Problem", e.last_error], ["Queued", when(e.created_at)], e.sent_at && ["Sent", when(e.sent_at)],
-            ["Type", e.mandatory ? "Always sent" : "Can be switched off"],
+            ["Type", emailType({ mandatory: e.mandatory, retired: EMAILS.find((x) => x.code === e.code)?.retired })],
           ]} />
           <div className="ic-actions">
             {onOpenBusiness && <button type="button" className="owner-secondary-button" onClick={() => { onClose(); onOpenBusiness(e.business_id); }}>Open business</button>}
