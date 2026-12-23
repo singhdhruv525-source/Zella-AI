@@ -45,14 +45,15 @@ test("values are escaped and links must be https", () => {
   assert.throws(() => renderEmail("Z9"), /UNKNOWN_EMAIL/);
 });
 
-test("email colours match the design tokens", () => {
-  const tokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
-  const root = tokens.slice(tokens.indexOf(":root"), tokens.indexOf("}", tokens.indexOf(":root")));
-  const token = (n) => root.match(new RegExp(`--zella-${n}:\\s*(#[0-9A-Fa-f]{6})`))?.[1]?.toUpperCase();
+// The emails are their own templates (owner, 13 Dec 2026: the sign-in and customer pages moved to the Zella Voice
+// palette, the emails were not touched). They keep the standard palette tokens.css had until then, pinned here value
+// by value so they still can't drift; moving them to the Zella Voice palette is its own change.
+const STANDARD = { "bg": "#F7F4EF", "card": "#FFFFFF", "subtle": "#F3EEE7", "primary": "#70452F", "primary-soft": "#F1E7DE", "text": "#252321", "text-2": "#4A4540", "text-faint": "#6C6660", "border": "#E9E2D9", "success": "#1F7A45", "success-bg": "#DDF4E5", "info": "#2F5F96", "info-bg": "#E3EEFA", "warning": "#8A5A00", "warning-bg": "#FFF0D5", "danger": "#B3362B", "danger-bg": "#FCE6E3" };
+test("email colours keep the standard palette, value by value", () => {
   const map = { bg: "bg", card: "card", subtle: "subtle", primary: "primary", primarySoft: "primary-soft", text: "text", text2: "text-2",
     faint: "text-faint", border: "border", success: "success", successBg: "success-bg", info: "info", infoBg: "info-bg",
     warning: "warning", warningBg: "warning-bg", danger: "danger", dangerBg: "danger-bg" };
-  for (const [k, n] of Object.entries(map)) assert.equal(EMAIL_COLORS[k].toUpperCase(), token(n), `${k} vs --zella-${n}`);
+  for (const [k, n] of Object.entries(map)) assert.equal(EMAIL_COLORS[k].toUpperCase(), STANDARD[n], `${k} vs the standard --zella-${n}`);
 });
 
 test("facts come from the data passed in, in the HTML and the plain text", () => {
@@ -122,4 +123,17 @@ test("C1 and B1 say what happens with auto-debit off; F3 shows the business-loca
   // a pack granted at 03:00 UTC on Jan 1 was bought on Dec 31 in Los Angeles: the date the database wrote is shown
   const f3 = renderEmail("F3", { business: "Glow Studio", role: "owner", packQuantity: "100", packUnit: "minutes", packPrice: "$29.00", hasCard: true, card: "4242", cardBrand: "Visa", addedBy: "you", date: "Dec 31, 2026" }, { strict: true });
   assert.match(f3.text, /Dec 31, 2026/);
+});
+
+// CodeAnt on #699: a retired email (D5, D-63) is never shown as "Always sent": it has its own type, and every other
+// email keeps "Always sent" or "Can be switched off"
+test("a retired email has its own type, never Always sent", async () => {
+  const { emailType } = await import("../src/emails/businessEmails.js");
+  const d5 = EMAILS.find((e) => e.code === "D5");
+  assert.equal(d5.retired, true);
+  assert.equal(emailType(d5), "Retired, never sent");
+  assert.equal(emailType(EMAILS.find((e) => e.code === "D1")), "Always sent");
+  assert.deepEqual(EMAILS.filter((e) => e.retired).map((e) => e.code), ["D5"]);
+  const opt = EMAILS.find((e) => !e.mandatory && !e.retired);
+  if (opt) assert.equal(emailType(opt), "Can be switched off");
 });

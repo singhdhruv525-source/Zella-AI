@@ -16,7 +16,8 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${DB:-zella_fixc}
 # never the shared template: build_live.sh would hand it back as it is, and this suite would change it (review 6182355085)
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_live_switches.sql"; RB="$REPO/sql/rollback/zella_live_switches_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }

@@ -1,37 +1,40 @@
-import { useEffect, useState } from "react";
-import { payableBillListed, paymentStopBanner } from "./paymentStop";
+import { paymentStopBanner } from "./paymentStop";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Icon } from "./BusinessUI";
 
-// One banner, in the shell's banner pattern (ba-banner alert): words first, one primary action for owners (UX-7).
-// A failed read is a neutral notice, or the last answer marked out of date, each with Try again (CodeAnt on #683).
-// An owner's fresh unpaid renewal reads the invoices (the existing zella_owner_invoices read, loadInvoices) to offer Pay
-// now only with a payable plan bill listed (coordinator's option A on #691); a failed read is not known.
-export function PaymentStopBanner({ role, stop, onGo, onRetry, loadInvoices }) {
-  const wants = role === "owner" && stop?.paused === true && stop?.reason === "renewal_unpaid" && !stop?.stale && !stop?.unknown;
-  // { since, value }: the answer for this stop only (an older stop's answer is never used)
-  const [bill, setBill] = useState({ since: undefined, value: null });
-  // read again with each read of the stop (the shell polls it), so a bill listed later is found; the last answer stays
-  // shown meanwhile, and a failed read is not known
-  useEffect(() => {
-    if (!wants || !loadInvoices) return undefined;
-    let live = true;
-    const since = stop?.since;
-    Promise.resolve().then(loadInvoices).then((rows) => { if (live) setBill({ since, value: payableBillListed(rows) }); },
-      () => { if (live) setBill({ since, value: null }); });
-    return () => { live = false; };
-  }, [wants, stop]); // eslint-disable-line react-hooks/exhaustive-deps
-  const billPayable = bill.since === stop?.since ? bill.value : null;
-  const b = paymentStopBanner(role, stop, { billPayable: wants ? billPayable : null });
+// The failed payment stop banner (R12e), in the owner's shadcn UI Kit: Alert and Button, tokens only, 44px targets on
+// touch. Words first, one primary action for owners (UX-7). A failed read is a neutral notice, or the last answer marked
+// out of date, each with Try again (CodeAnt on #683). The words come from paymentStopBanner (paymentStop.js).
+const TONE = {
+  alert: "tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)] tw:text-[var(--zella-danger)]",
+  notice: "tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]",
+  neutral: "",
+};
+export function PaymentStopBanner({ role, stop, onGo, onRetry }) {
+  const b = paymentStopBanner(role, stop);
   if (!b) return null;
+  const kind = b.tone === "neutral" ? "neutral" : role === "owner" || role === "admin" ? "alert" : "notice";
   return (
-    <div className={b.tone === "neutral" ? "ba-banner" : "ba-banner alert"} role={b.tone === "neutral" ? "status" : "alert"}
-      data-payment-stop={b.tone === "neutral" ? "unknown" : role === "owner" || role === "admin" ? "manage" : "notice"}>
-      <span>
-        {b.kicker && <><span className="ba-kicker">{b.kicker}</span>{" "}</>}
-        <strong>{b.title}</strong>{b.body && <> {b.body}</>}
-        {b.stale && <span className="ba-stale"> {b.stale}</span>}
-      </span>
-      {b.action && <button type="button" className="ba-btn primary sm" onClick={() => onGo(b.page)}>{b.action}</button>}
-      {b.retry && <button type="button" className="ba-btn sm" onClick={onRetry}>Try again</button>}
-    </div>
+    <Alert className={`tw:mb-4 ${TONE[kind]}`} role={b.tone === "neutral" ? "status" : "alert"}
+      data-payment-stop={b.tone === "neutral" ? "unknown" : kind === "alert" ? "manage" : "notice"}>
+      <Icon name={b.tone === "neutral" ? "info" : "error"} size="sm" />
+      <AlertTitle className="tw:line-clamp-none tw:whitespace-normal">
+        {b.kicker && <span className="tw:mr-1 tw:text-xs tw:font-semibold tw:uppercase tw:tracking-wide">{b.kicker}</span>}
+        {b.title}
+      </AlertTitle>
+      {(b.body || b.stale || b.action || b.retry) && (
+        <AlertDescription className="tw:text-[var(--zella-text)]">
+          {b.body && <p>{b.body}</p>}
+          {b.stale && <p className="ba-stale">{b.stale}</p>}
+          {(b.action || b.retry) && (
+            <div className="tw:mt-1 tw:flex tw:flex-wrap tw:gap-2">
+              {b.action && <Button type="button" className="tw:h-[var(--zella-tap-min)]" onClick={() => onGo(b.page)}>{b.action}</Button>}
+              {b.retry && <Button type="button" variant="outline" className="tw:h-[var(--zella-tap-min)]" onClick={onRetry}>Try again</Button>}
+            </div>
+          )}
+        </AlertDescription>
+      )}
+    </Alert>
   );
 }

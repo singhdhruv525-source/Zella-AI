@@ -36,6 +36,9 @@ const FETCH_PATH: Record<string, (id: string) => string> = {
   customer: (id) => `/v1/customers/${id}`,
 };
 
+// the PaymentIntent events a sign-up hold needs its latest charge for
+const HOLD_EVENTS = new Set(["payment_intent.amount_capturable_updated", "payment_intent.succeeded"]);
+
 type OutboxRow = { id: string; method: "POST" | "DELETE"; path: string; body: Json; idempotency_key: string; attempts: number };
 
 // A step that may fail without stopping the run: the failure is logged by step name (never a secret or a body).
@@ -77,8 +80,11 @@ export async function fetchEventObject(stripe: StripeClient, ev: EventRow): Prom
   const path = FETCH_PATH[ev.object_type];
   if (!path) throw new Error(`no fetch for ${ev.object_type}`);
   // subscriptions come with their saved payment method, so the billing emails can name the card (brand and last 4 only)
+  // a sign-up's card hold (sql/zella_signup_hold.sql, D-340): the PaymentIntent with its latest charge, for Stripe's
+  // capture_before, the fraud check's risk level and the card's country (never the card number)
   const obj = await stripe.get(path(ev.object_id), ev.object_type === "invoice" ? { expand: ["payments"] }
-    : ev.object_type === "subscription" ? { expand: ["default_payment_method"] } : undefined);
+    : ev.object_type === "subscription" ? { expand: ["default_payment_method"] }
+    : ev.object_type === "payment_intent" && HOLD_EVENTS.has(ev.type) ? { expand: ["latest_charge"] } : undefined);
   // a failed payment: the bank's own reason (Stripe's decline code), so the email never guesses why
   if (ev.type === "invoice.payment_failed" || ev.type === "invoice.payment_action_required") {
     const pays = ((obj as Json).payments as { data?: Json[] } | undefined)?.data ?? [];

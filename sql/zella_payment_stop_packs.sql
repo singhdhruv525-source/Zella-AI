@@ -1,11 +1,14 @@
 -- Zella Voice: the failed payment stop: no add-on pack purchase and no auto reload while a business is paused for
 -- non-payment (owner decision D-210, 5 Dec 2026, which makes D-206 a server rule; D-123, D-125, D-137; rules BIL-6,
--- NN-6, UX-3, DB-3).
--- Purpose: Zella Voice is prepaid, so while a business is paused the only payments are the plan bill or a plan chosen to
--- continue with (D-216). Hiding the Buy button is not enough (UX-3, "hidden is not forbidden"). Until now the server
--- refused a pack only when the subscription was not 'active', which misses the renewal_unpaid stop (#691, D-137): with
--- automatic payment off the subscription stays 'active' after the renewal moment, so a pack could be bought, and auto
--- reload could buy one, whenever a billing period was open. This file asks the one check, zella_payment_stop, instead:
+-- NN-6, UX-3, DB-3). Rebuilt from #691 on production's state; the owner asked for it on its own, 20 Dec 2026.
+-- Purpose: Zella Voice is prepaid, so while a business is paused the only payment is the way back (the plan, D-216 and
+-- D-217, or the renewal checkout, D-218), never a pack. Hiding the Buy button is not enough (UX-3, "hidden is not
+-- forbidden"). Until now the server refused a pack only when the subscription was not 'active', which misses the
+-- renewal_unpaid stop (sql/zella_payment_stop_renewal.sql, D-137): with automatic payment off the subscription stays
+-- 'active' after the renewal moment, so a pack could be bought, and auto reload could buy one, whenever a billing period
+-- was open. This file asks the one check, zella_payment_stop, instead. Applied before the renewal stop it changes only
+-- the answer for a past_due or paused business (PAYMENT_REQUIRED instead of NO_ACTIVE_PLAN, counted); once the renewal
+-- stop is applied it is what keeps an unrenewed business from buying packs:
 --   1. zella_owner_pack_buy(business, pack, key) (the purchase itself; the owner reaches it through the five argument
 --      version, which calls it, so the add-on agreed with Pay now is covered too): refused with PAYMENT_REQUIRED, before
 --      anything is recorded or sent to Stripe, while the stop is enforced, for every reason (renewal_unpaid, past_due,
@@ -17,21 +20,20 @@
 -- its own count rolls back with it; the record still shows the stop. Each check reads the row's own
 -- business only (TEN-3). Paying the plan bill ends the stop, and with it these refusals, at once.
 -- Each function changes by one exact text change (archived first). Accepted versions (DB-3), each to its own result:
---   zella_owner_pack_buy(uuid,text,text): sql/zella_stripe_packs.sql's (ce968b09..., applied) or
---     sql/zella_stripe_owner_pay.sql's (d10a9c76...).
---   zella_billing_maybe_reload(uuid,text): sql/zella_stripe_packs.sql's (b6b17e57..., applied) or
---     sql/zella_money_dates.sql's (1b77c1b9...).
+--   zella_owner_pack_buy(uuid,text,text): sql/zella_stripe_owner_pay.sql's (d10a9c76..., production's on 20 Dec 2026)
+--     or sql/zella_stripe_packs.sql's (ce968b09...).
+--   zella_billing_maybe_reload(uuid,text): sql/zella_money_dates.sql's (1b77c1b9..., production's on 20 Dec 2026) or
+--     sql/zella_stripe_packs.sql's (b6b17e57...).
 -- Any other version: VERSION_MISMATCH and nothing changes. An archived copy already there must be the live original, and
 -- this file's version needs the archived original it was made from, whole (CodeAnt on #691), otherwise VERSION_MISMATCH.
 -- Who can do what after it: unchanged (the three argument
 -- purchase and auto reload stay server only; the owner's five argument purchase as before).
--- Order: after sql/zella_payment_stop_renewal.sql (R12f; that file already needs owner-pay, so the purchase is
--- owner-pay's version then). sql/zella_money_dates.sql, if it is still not applied, goes before this file: applied after
--- it, money_dates would find a version of zella_billing_maybe_reload it was not written for and refuse.
+-- Order: needs nothing pending; owner-pay and money_dates are applied (sql/MANIFEST), so it can be applied now, before
+-- or after sql/zella_payment_stop_renewal.sql.
 -- Dependencies: sql/zella_payment_stop.sql (R12a: zella_payment_stop, zella_payment_stop_note) and
--- sql/zella_live_switches.sql (the archive). Read committed only, under the zella_schema_change lock and then the
+-- sql/zella_live_switches.sql (the archive), all applied. Read committed only, under the zella_schema_change lock and then the
 -- zella_billing_chain lock. Safe to run twice (DB-2).
--- Verify: tests/payment_stop_renewal/run.sh. Rollback: sql/rollback/zella_payment_stop_packs_rollback.sql (exact;
+-- Verify: tests/payment_stop_packs/run.sh (alone) and tests/payment_stop_renewal/run.sh (with the renewal stop). Rollback: sql/rollback/zella_payment_stop_packs_rollback.sql (exact;
 -- refuses while payment_stop_live is on). Needs the owner's approval before it is applied to production (NN-4).
 begin;
 do $$ begin   -- read committed only: a statement after the locks below sees what the session before it committed

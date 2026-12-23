@@ -11,6 +11,7 @@ import {
 } from "../src/admin/plans.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+import { headLine } from "../src/admin/plansKit/plansKit.js";
 
 test("money from integer minor units, exactly, with its currency", () => {
   assert.equal(moneyText(1999, "USD"), "$19.99");
@@ -138,21 +139,21 @@ test("a refused save says nothing changed; a lost answer claims neither", () => 
 });
 
 test("the desks: plans_page and offers_page first, today's reads as the fallback, guarded editors", () => {
-  const p = src("PlansPage.jsx");
-  assert.match(p, /callOwnerFunction\("plans_page"/);
-  assert.match(p, /isUnknownAction\(/);
-  assert.match(p, /callOwnerFunction\("business_plans_list"/);
-  assert.match(p, /callOwnerFunction\("plan_save", editing\)/);
-  assert.match(p, /addLeaveGuard\(/);
-  assert.match(p, /canEditCatalog && \(/);
-  const o = src("OffersPage.jsx");
-  assert.match(o, /callOwnerFunction\("offers_page"/);
-  assert.match(o, /rpc\("zella_offers_list"\)/);
+  // the Plans and offers page in the UI Kit (admin/plansKit, owner, 20 Dec 2026): plans_page and offers_page, and an
+  // action this server hasn't got is "not on this server", never an error or an empty list (io.js maybe). The shared
+  // plans editor (plan_save) is gone: plans come only from the published price list (owner, 20 Dec 2026).
+  const page = src("admin/plansKit/PlansOffersPage.jsx"), tabs = src("admin/plansKit/PlansTabs.jsx"), io = src("admin/plansKit/io.js");
+  assert.match(tabs, /maybe\("plans_page"/);
+  assert.match(page, /maybe\("offers_page"/);
+  assert.match(io, /isUnknownAction\(e\)/);
+  assert.doesNotMatch(page + tabs, /plan_save/);
+  const offers = src("admin/plansKit/OffersTabs.jsx"), o = src("OffersPage.jsx");
+  assert.match(offers, /addLeaveGuard\(/);
   assert.match(o, /addLeaveGuard\(/);
   // applying an offer to a business asks a second time (SEC-18)
   assert.match(o, /confirmApply/);
-  // no floating point money on either page
-  assert.doesNotMatch(o, /cents \/ 100/);
+  // no floating point money
+  assert.doesNotMatch(o + offers, /cents \/ 100/);
   assert.doesNotMatch(src("businessPlans.js"), /cents \/ 100/);
 });
 
@@ -189,9 +190,9 @@ test("BIL-5: usage at 80% and 100% from this period's balances, in words and who
 });
 
 test("BIL-1: offer actions show only to a Zella Voice owner (the server refuses others too)", () => {
-  const o = src("OffersPage.jsx");
-  assert.match(o, /isOwner && \(/);
-  assert.match(o, /const mayChange = isOwner/);
+  assert.match(src("admin/plansKit/OffersTabs.jsx"), /isOwner && <Button className=\{TAP\} onClick=\{\(\) => onNew\(true\)\}>/);
+  assert.match(src("admin/plansKit/PlansOffersPage.jsx"), /isOwner && tab === "offers" && !newOffer && !openOffer && <Button/);
+  assert.match(src("OffersPage.jsx"), /const mayChange = isOwner/);
 });
 
 // UX and content review (supervisor, 1 Dec 2026): one page "Plans and offers", M1 to M10
@@ -199,11 +200,13 @@ import { blankOffer, offerReady } from "../src/admin/plans.js";
 import { ADMIN_SECTIONS } from "../src/navigation/adminSections.js";
 
 test("one page, Plans and offers, with a Plans area and an Offers area", () => {
-  assert.ok(ADMIN_SECTIONS.some((s) => s.key === "Plans and offers" && s.pages.join() === "Plans & subscriptions,Offers & promotions"));
+  // one screen with seven tabs (owner, 20 Dec 2026): /plans and /offers both open it, with no row of links on top
+  assert.ok(ADMIN_SECTIONS.some((s) => s.key === "Plans and offers" && s.pages.join() === "Plans & subscriptions,Offers & promotions" && s.oneScreen === true));
   const d = src("OwnerDashboard.jsx");
   assert.match(d, /path: "\/plans", title: "Plans"/);
   assert.match(d, /path: "\/offers", title: "Offers"/);
-  for (const f of ["PlansPage.jsx", "OffersPage.jsx"]) assert.match(src(f), /<h1 className="sp-bpage-title">Plans and offers<\/h1>/, f);
+  assert.match(d, /activePage === "Plans & subscriptions" \|\| activePage === "Offers & promotions" \? \(\s*<PlansOffersPage/);
+  assert.match(src("admin/plansKit/PlansOffersPage.jsx"), />Plans and offers<\/h1>/);
   // one payments line, the same words in both areas
   assert.match(src("admin/plans.js"), /Payments are off\. Nothing is charged, and every amount here is what a business would pay\./);
 });
@@ -244,19 +247,20 @@ test("M4 to M6: no locations in the plan step's review, the real setup fee, the 
   assert.doesNotMatch(p, /num\("Locations"/);
   assert.doesNotMatch(p, /Users, numbers, locations/);
   assert.match(p, /trialDays/);
-  const page = src("PlansPage.jsx");
-  assert.doesNotMatch(page, /setupFeeCents: 0/);
-  assert.match(page, /money\(v\.setup_fee_cents, /);
+  // the plan cards show the price list's own setup fee (planCards), never a made up 0
+  assert.match(src("admin/plansKit/PlansTabs.jsx"), /c\.setup \? `Setup \$\{c\.setup\}` : ""/);
+  // Custom shows no setup fee: its price is agreed per business (D-318, #896)
+  assert.match(src("admin/plansHome.js"), /setup: !from && isAmount\(p\.setup_fee\) \? amountText\(p\.setup_fee, \{ whole: true \}\) : ""/);
 });
 
 test("M7, M8: reports say payments are off instead of $0.00; offer settings have an empty state that teaches", () => {
-  const o = src("OffersPage.jsx");
+  const o = src("admin/plansKit/OffersTabs.jsx");
   assert.match(o, /Payments are off, so there's nothing to report yet\./);
   assert.match(o, /No offer settings found\. Nothing was changed\. Reload, and if this stays empty, report it\./);
 });
 
 test("M9: one money formatter from minor units and currency, one empty word, no hard dollar sign", () => {
-  for (const f of ["PlanStep.jsx", "OffersPage.jsx", "businessPlans.js", "PlansPage.jsx"]) {
+  for (const f of ["PlanStep.jsx", "OffersPage.jsx", "businessPlans.js", "admin/plansKit/PlansTabs.jsx", "admin/plansKit/OffersTabs.jsx", "admin/plansKit/PlansOffersPage.jsx"]) {
     const s = src(f);
     assert.doesNotMatch(s, /\/ 100\)/, f);
     assert.doesNotMatch(s, /`\$\$\{/, f);
@@ -267,7 +271,8 @@ test("M9: one money formatter from minor units and currency, one empty word, no 
 test("M10: selection is a soft tint and New offer is the house primary button", () => {
   const css = readFileSync(new URL("../src/PlansPage.css", import.meta.url), "utf8");
   assert.match(css, /\.pd-desk \.pd-row\[aria-current="true"\] \{[^}]*var\(--zella-primary-soft\)/);
-  assert.match(src("OffersPage.jsx"), /className="owner-primary-button" onClick=\{\(\) => setEditing\(\{\}\)\}/);
+  // New offer is the kit's primary button (the default variant), in the head and in the empty state
+  assert.match(src("admin/plansKit/PlansOffersPage.jsx"), /<Button className=\{TAP\} onClick=\{\(\) => setNewOffer\(true\)\}>/);
 });
 
 test("the CSV gets plain amounts in the currency's own minor units (JPY has none)", async () => {
@@ -277,8 +282,10 @@ test("the CSV gets plain amounts in the currency's own minor units (JPY has none
   assert.equal(decimalText(30000, "JPY"), "30000");
   assert.equal(decimalText(-5, "USD"), "-0.05");
   assert.equal(decimalText(null, "USD"), "");
-  assert.doesNotMatch(src("OffersPage.jsx"), /toFixed\(2\)/);
-  assert.match(src("OffersPage.jsx"), /zella-voice-offers-/);
+  const o = src("admin/plansKit/OffersTabs.jsx");
+  assert.doesNotMatch(o, /toFixed\(2\)/);
+  assert.match(o, /zella-voice-offers-/);
+  assert.match(o, /decimalText\(r\.gross_paid_cents, cur\)/);
 });
 
 // the backend contract (docs/admin/PLANS_BACKEND.md, branch claude/plans-backend)
@@ -348,11 +355,10 @@ test("owner only and one discount a year, in words", () => {
 });
 
 test("on a phone the detail takes focus once when it opens, not on every render", () => {
-  for (const f of ["PlansPage.jsx", "OffersPage.jsx"]) assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
-  // the offer's own page keeps its title focus; the chosen plan opens in a side panel (the pop-up system), which moves
-  // focus in once when it opens (useDialogFocus runs its effect once, with no dependencies)
+  for (const f of ["OffersPage.jsx", "admin/plansKit/OffersTabs.jsx"]) assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
+  // an opened offer moves focus to its title once, when it opens
+  assert.match(src("admin/plansKit/OffersTabs.jsx"), /useEffect\(\(\) => \{ head\.current\?\.focus\(\); \}, \[\]\);/);
   assert.match(src("OffersPage.jsx"), /useEffect\(\(\) => \{ if \(phone\) titleRef\.current\?\.focus\(\); \}, \[phone\]\);/);
-  assert.match(src("PlansPage.jsx"), /<Popup size="narrow" tint="apex" icon="sell" title=\{row\.name\} onClose=\{onBack\}/);
   assert.match(src("useDialogFocus.js"), /focus\?\.\(\);\n[\s\S]*?\n {2}\}, \[\]\);/);
 });
 
@@ -362,14 +368,11 @@ test("the payments note says on or off only when the server said so; otherwise i
   assert.equal(paymentsNote(undefined), PAYMENTS_UNKNOWN);
   assert.equal(paymentsNote(null), PAYMENTS_UNKNOWN);
   assert.doesNotMatch(PAYMENTS_UNKNOWN, /off|on\b/i);
-  assert.match(readFileSync(new URL("../src/PlansPage.jsx", import.meta.url), "utf8"), /paymentsNote\(answer\?\.payments\)/);
+  // the page's head says on or off only from the server's word (headLine); anything else isn't shown
+  assert.equal(headLine({ version: "v11", payments: "on" }), "Price list v11. Payments are on.");
+  assert.equal(headLine({ payments: undefined }), "Payments status isn't shown.");
 });
 
-test("a business's saved plan versions keep the server's newest first order: Latest is the newest version", () => {
-  const page = src("PlansPage.jsx");
-  assert.doesNotMatch(page, /\[\.\.\.versions\]\.reverse\(\)/, "zella_admin_plan_get already returns the newest version first");
-  assert.match(page, /\{versions\.map\(\(v, i\) => \(/);
-});
 
 // review fixes (PR #172)
 import { keyedAnswer, paymentsState, readAllOffers, readOfferRules } from "../src/admin/plans.js";
@@ -405,8 +408,8 @@ test("payments: on and off only from the server's true or false; anything else i
   assert.equal(paymentsState(false), "off");
   assert.equal(paymentsState(undefined), "unknown");
   assert.equal(paymentsState(null), "unknown");
-  const o = src("OffersPage.jsx");
-  assert.doesNotMatch(o, /caps\.billing === true/);
+  const o = src("admin/plansKit/PlansOffersPage.jsx");
+  assert.doesNotMatch(o, /billing === true/);
   assert.match(o, /<ReportsTab payments=\{payments\} \/>/);
 });
 
@@ -422,7 +425,8 @@ test("a paged desk shows rows only from the answer to the read it asked for", ()
   assert.equal(keyedAnswer(alpha, "0|beta|all"), null);
   assert.equal(keyedAnswer(alpha, "0|alpha|all"), alpha);
   assert.equal(keyedAnswer(null, "x"), null);
-  assert.doesNotMatch(src("PlansPage.jsx"), /current \|\| state === "stale"/);
+  // the page's reads: an answer to a refresh that a newer one overtook is dropped
+  assert.match(src("admin/plansKit/PlansOffersPage.jsx"), /if \(mine !== request\.current\) return;/);
 });
 
 test("offers desk: a refused change survives the detail's reload; a new business needs a new confirmation", () => {
@@ -431,21 +435,10 @@ test("offers desk: a refused change survives the detail's reload; a new business
   assert.match(o, /setData\(d\); setReadError\(""\);/);
   assert.doesNotMatch(o, /setData\(d\); setError\(""\);/);
   assert.match(o, /setApplyTo\(e\.target\.value\); setConfirmApply\(false\);/);
-  // only the latest refresh switches to the older read
-  assert.match(o, /if \(mine !== request\.current\) return;\s*legacy\.current = true;/);
   // the settings read clears its own error once it works
-  assert.match(o, /setData\(readOfferRules\(await rpc\("zella_offer_rules_list"\)\)\); setLoadError\(""\);/);
+  assert.match(src("admin/plansKit/OffersTabs.jsx"), /setData\(readOfferRules\(await rpc\("zella_offer_rules_list"\)\)\); setLoadError\(""\);/);
 });
 
-test("plans desk: no other plan opens while a save is in flight; Refresh reads the open panel again", () => {
-  const p = src("PlansPage.jsx");
-  assert.match(p, /const startEdit = \(plan\) => \{\s*\/\/[^\n]*\n\s*if \(busy\) return;/);
-  assert.match(p, /aria-label=\{`Edit \$\{p\.name\}`\} disabled=\{busy\}/);
-  assert.match(p, /\}, \[business, attempt, generation\]\);/);
-  // a shared plan applies only through a subscription; no plan and no subscription is no plan-based limit
-  assert.doesNotMatch(p, /apply only to a business with no plan of its own/);
-  assert.doesNotMatch(p, /limits for businesses without a plan of their own/);
-});
 
 // review fixes, second pass (PR #172)
 import { offerViews } from "../src/admin/plans.js";
@@ -468,21 +461,19 @@ test("offers past 1,000 are reached a view at a time with Previous and Next", as
   assert.equal(past.offers[0].id, "o2300");
   // 1,000 or fewer: no Previous and Next
   assert.equal(offerViews({ total: 1000, from: 0, viewSize: 1000 }), null);
-  const o = src("OffersPage.jsx");
-  assert.match(o, /readAllOffers\([^\n]*\{ view \}\)/);
-  assert.match(o, /onClick=\{\(\) => setView\(views\.next\)\}>Next</);
+  assert.match(src("admin/plansKit/PlansOffersPage.jsx"), /readAllOffers\([^\n]*\{ view \}\)/);
+  assert.match(src("admin/plansKit/OffersTabs.jsx"), /onClick=\{\(\) => onView\(views\.next\)\}>Next</);
 });
 
 test("after a failed refresh, payments are not known on every tab, never the last on or off", () => {
   assert.equal(paymentsState(true, { stale: true }), "unknown");
   assert.equal(paymentsState(false, { stale: true }), "unknown");
   assert.equal(paymentsState(false, { stale: false }), "off");
-  const o = src("OffersPage.jsx");
-  assert.match(o, /const payments = paymentsState\(caps\.billing, \{ stale: Boolean\(error\) \}\);/);
-  // one state for the payments line, Reports and the offer's charges note
+  const o = src("admin/plansKit/PlansOffersPage.jsx");
+  assert.match(o, /paymentsState\(offers\.value\?\.capabilities\?\.billing, \{ stale: offers\.state === "stale" \}\)/);
+  // one state for the head, Reports and the offer's charges note
   assert.match(o, /<ReportsTab payments=\{payments\} \/>/);
-  assert.match(o, /canManage=\{canManageBilling\} payments=\{payments\}/);
-  assert.doesNotMatch(o, /paymentsState\(caps\?\.billing\)/);
+  assert.match(src("admin/plansKit/OffersTabs.jsx"), /canManage=\{canManage\} payments=\{payments\}/);
 });
 
 // owner decision on PR #177 (3 Dec 2026): discounts are only recorded today, so giving an offer always says so,

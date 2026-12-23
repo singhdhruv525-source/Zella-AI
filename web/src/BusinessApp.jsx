@@ -1,4 +1,5 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
+import { ZellaLoader } from "./ui/ZellaLoader";
 import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
@@ -28,7 +29,6 @@ import {
 } from "./BusinessMore";
 import { DockToggle } from "./navigation/DockToggle";
 import { PaymentStopBanner } from "./PaymentStopBanner";
-import { realBillingApi } from "./billing/billingApi";
 import { retryPaymentStop, usePaymentStop } from "./usePaymentStop";
 import "./BusinessApp.css";
 import SpamPage from "./SpamPage";
@@ -41,6 +41,7 @@ import { maintenanceText, usePlatformInfo } from "./platformInfo";
 import "./CrmMotion.css";
 import { warm } from "./zellaVoice";
 import { latestOnly, workspaceList, workspaceScreen } from "./crm/workspaceScreen";
+import { APP_ONLY_WORDS, readWebCrm } from "./lib/webCrm";
 import BusinessToday from "./BusinessToday";
 import { MoneyPage } from "./BusinessMoney";
 import { AddLeadModal, BookAppointmentModal } from "./BusinessForms";
@@ -91,6 +92,11 @@ function readPage(path, base) {
   if (rest[0] === "settings" && rest[1] === "billing" && (rest[2] === "pay" || rest[2] === "pack") && rest[3]) {
     return { key: "settings", section: "billing", sub: "invoices", pay: { kind: rest[2], id: rest[3] }, extra: rest.length > 4 };
   }
+  // Renew plan (D-217, D-218; owner approved the screen 21 Dec 2026): its own page in the CRM shell, where the renewal
+  // reminder and the paused banner's Renew plan button lead
+  if (rest[0] === "settings" && rest[1] === "billing" && rest[2] === "renew") {
+    return { key: "settings", section: "billing", sub: "plan", renew: true, extra: rest.length > 3 };
+  }
   if (rest[0] === "settings") return { key: "settings", section: rest[1] ?? null, sub: rest[2] ?? null, extra: rest.length > 3 };
   return { key: rest[0], section: null, sub: null, extra: rest.length > 1 };
 }
@@ -123,6 +129,51 @@ function Blocked({ workspace, onSignOut, signOutError }) {
   );
 }
 
+// The web CRM by plan (REQ-MOB-01a, D-307): asks the server (zella_web_crm) before the workspace opens. A plan without
+// the web CRM (Core) gets the app words instead; another business this person belongs to can still be opened. Decided
+// by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app.
+function WebCrmGate({ workspace, workspaces, onSwitch, onSignOut, signOutError, children }) {
+  const [answer, setAnswer] = useState({ id: null, access: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    readWebCrm(supabase, workspace.id).then((access) => { if (live) setAnswer({ id: workspace.id, access }); });
+    return () => { live = false; };
+  }, [workspace.id, attempt]);
+  const access = answer.id === workspace.id ? answer.access : "loading";
+  // the refusal replaces the workspace (or the loading words): its heading takes focus so it is read out
+  const heading = useRef(null);
+  useEffect(() => { if (access !== "loading") heading.current?.focus(); }, [access]);
+  if (access === "loading") return <Loading text="Opening your workspace…" />;
+  if (access === "open" || access === "not_built") return children;
+  const others = workspaces.filter((w) => w.id !== workspace.id);
+  const appOnly = access === "app_only";
+  return (
+    <main className="ba-auth">
+      <section className="ba-auth-card">
+        <div className="ba-brand">
+          <div className="ba-logo">Z</div>
+          <div className="ba-brand-name">Zella Voice</div>
+        </div>
+        <div className="ba-eyebrow">{workspace.name}</div>
+        <h1 ref={heading} tabIndex={-1}>{appOnly ? APP_ONLY_WORDS.title : "We couldn't open your workspace"}</h1>
+        {appOnly ? (
+          <>
+            <p className="ba-auth-description">{APP_ONLY_WORDS.refusal} {APP_ONLY_WORDS.download}</p>
+            <p className="ba-auth-description">{APP_ONLY_WORDS.upgrade}</p>
+          </>
+        ) : (
+          <p className="ba-auth-description">We couldn't check which plan this business is on. Check your connection and try again.</p>
+        )}
+        {!appOnly && <button type="button" className="ba-btn primary block" onClick={() => { setAnswer({ id: null, access: "loading" }); setAttempt((n) => n + 1); }}>Try again</button>}
+        {others.map((w) => <button key={w.id} type="button" className="ba-btn block" onClick={() => onSwitch(w.id)}>Open {w.name}</button>)}
+        <button type="button" className="ba-btn block" onClick={onSignOut}>Sign out</button>
+        {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
+      </section>
+    </main>
+  );
+}
+
 /**
  * Render the business workspace, configured navigation, page content, and shared dialogs.
  * Refresh the waiting-caller count on entry, refresh requests, and every minute;
@@ -146,12 +197,14 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const [modal, setModal] = useState(null);
   // A walk-in is a booking that starts now; the form opens on today's date and the current time.
   const [bookInitial, setBookInitial] = useState(null);
+  const [todayDay, setTodayDay] = useState(null);   // the day Today is showing, so the phone's New booking books on it
   const openBooking = (opts) => {
     if (opts?.walkIn) {
       const [date, time] = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
         .format(new Date()).split(", ");
       setBookInitial({ date, time });
-    } else setBookInitial(opts?.record ? { record: opts.record, customer: opts.customer } : null);
+    } else if (opts?.date) setBookInitial({ date: opts.date });   // a booking for the day being looked at (Today's chosen day)
+    else setBookInitial(opts?.record ? { record: opts.record, customer: opts.customer } : null);
     setModal("book");
   };
   const [refreshKey, setRefreshKey] = useState(0);
@@ -210,8 +263,14 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     setBusy(true);
     setError("");
     try {
-      const { error: rpcError } = await supabase.rpc("zella_owner_continue_plan", { p_business_id: workspace.id });
+      const { data: kept, error: rpcError } = await supabase.rpc("zella_owner_continue_plan", { p_business_id: workspace.id });
       if (rpcError) throw rpcError;
+      // false: nothing was scheduled any more (continued elsewhere meanwhile); never say it continued when it didn't
+      if (kept !== true) {
+        setError("Nothing changed: your plan has no scheduled end any more.");
+        await onReload();
+        return;
+      }
       setNotice("Your plan will continue. Thanks for staying with Zella Voice.");
       await onReload();
     } catch (err) {
@@ -306,7 +365,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     ? { key: "walkin", label: nav.data?.industry?.slug === "restaurant" ? "Seat a walk in" : "Add a walk in", icon: "directions_walk", onClick: () => openBooking({ walkIn: true }) } : null;
   // P10: one main action per page, in the thumb zone
   const action = !phone ? null
-    : ["today", "calendar"].includes(current.key) && canBook ? { label: `New ${term("appointment").toLowerCase()}`, icon: "add", onClick: () => openBooking() }
+    : ["today", "calendar"].includes(current.key) && canBook ? { label: `New ${term("appointment").toLowerCase()}`, icon: "add", onClick: () => openBooking(current.key === "today" && todayDay ? { date: todayDay } : undefined) }
       : current.key === "today" && canLead ? { label: "Add lead", icon: "person_add", onClick: () => setModal("lead") }
         : current.key === "tables" && walkIn ? walkIn
           : current.key === "tasks" && canLead ? { label: "New task", icon: "add_task", onClick: () => setModal("task") }
@@ -348,6 +407,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     <>
       {key === "today" && (
         <BusinessToday
+          onDayChange={setTodayDay}
           refresh={`${refreshKey}:${todayBump}`}
           onTaskDone={signals.refresh}
           workspace={workspace}
@@ -409,7 +469,10 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "settings" && route.pay && (
         <Suspense fallback={<Loading text="Loading…" />}><BillingPayRoute workspace={workspace} kind={route.pay.kind} id={route.pay.id} base={base} /></Suspense>
       )}
-      {key === "settings" && !route.pay && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={route.section} sub={route.sub} onGo={setPage} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
+      {key === "settings" && route.renew && (
+        <Suspense fallback={<Loading text="Loading…" />}><RenewPlanPage workspace={workspace} onGo={setPage} /></Suspense>
+      )}
+      {key === "settings" && !route.pay && !route.renew && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={route.section} sub={route.sub} onGo={setPage} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
     </>
   );
 
@@ -430,7 +493,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         </div>
 
         <div className="ba-sidebar-foot">
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} onTest={() => setModal("test-voice")} />
+          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => setModal("test-voice")} />
         </div>
       </aside>}
 
@@ -441,7 +504,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           {nav.status === "ready"
             ? <SidebarNav groups={groups} isActive={isActive} onOpen={(item) => { setNavOpenAt(null); openItem(item); }} badges={{ attention }} />
             : <SidebarState status={nav.status} error={nav.error} onRetry={nav.retry} />}
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} onTest={() => { setNavOpenAt(null); setModal("test-voice"); }} />
+          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => { setNavOpenAt(null); setModal("test-voice"); }} />
           <PanelAccount name={myName || email} detail={workspace.role} initials={(myName || email || "?").split(/[\s@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("")}
             rows={[
               { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate(`${base}/settings/me/profile`); } },
@@ -524,7 +587,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
           <ErrorBoundary resetKey={`${workspace.id}:${path}`}>
           {maintenance && <div className="ba-banner" role="status"><span>{maintenance}</span></div>}
-          <PaymentStopBanner role={workspace.role} stop={paymentStop} onGo={setPage} onRetry={retryPaymentStop} loadInvoices={() => realBillingApi.invoices(workspace.id)} />
+          <PaymentStopBanner role={workspace.role} stop={paymentStop} onGo={setPage} onRetry={retryPaymentStop} />
           {workspace.cancel_at && !workspace.cancelled_at && (
             <div className="ba-banner">
               <span>
@@ -564,7 +627,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
               </button>
             </div>
           )}
-          {error && <div className="ba-banner error">{error}</div>}
+          {error && <div className="ba-banner error" role="alert">{error}</div>}
           <InviteBanner status={invites} email={email} onRetry={onReload} />
           {workspace.role === "owner" && (
             // if the banner's code can't load, say so without blocking the CRM (a new page load fetches it again)
@@ -623,7 +686,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {modal === "lead" && <AddLeadModal workspace={workspace} term={term} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "live-notice" && <LiveNoticeModal workspace={workspace} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); setNotice(m); setRefreshKey((k) => k + 1); }} />}
       {modal === "book" && <BookAppointmentModal workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
-      {modal === "test-voice" && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
+      {modal === "test-voice" && !stopped && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
       {modal === "task" && <NewTaskModal workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
 
       {phone && (
@@ -663,7 +726,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
 function Loading({ text }) {
   return (
     <main className="ba-auth">
-      <p className="ba-muted">{text}</p>
+      <ZellaLoader size="page" label={text} />
     </main>
   );
 }
@@ -882,6 +945,7 @@ function BusinessHome() {
   if (workspace.cancelled_at || workspace.suspended_at) return <Blocked workspace={workspace} onSignOut={signOut} signOutError={signOutError} />;
 
   return (
+    <WebCrmGate workspace={workspace} workspaces={workspaces} onSwitch={setSelectedId} onSignOut={signOut} signOutError={signOutError}>
     <Workspace
       key={workspace.id}
       workspace={workspace}
@@ -895,6 +959,7 @@ function BusinessHome() {
       onReload={loadWorkspaces}
       invites={invites}
     />
+    </WebCrmGate>
   );
 }
 
@@ -968,6 +1033,7 @@ const OwnerOnboarding = lazy(() => import("./onboarding/OwnerOnboarding"));
 const PayPage = lazy(() => import("./billing/PayPage"));
 // Paying an invoice or buying a pack: its own page inside the CRM shell (owner, 27 Nov 2026), loaded when opened.
 const BillingPayRoute = lazy(() => import("./billing/BillingPayRoute"));
+const RenewPlanPage = lazy(() => import("./billing/RenewPlanPage.jsx"));
 // For an owner who left the journey part way: a way back to the same step. Shows nothing until the server says so.
 const OnboardingResumeBanner = lazy(() => import("./onboarding/ResumeBanner"));
 

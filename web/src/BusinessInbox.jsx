@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { Field, Icon, Pill, initials, personName } from "./BusinessUI";
+import { Field, Icon, Pill, avatarHue, initials, personName } from "./BusinessUI";
+import { ZellaLoader } from "./ui/ZellaLoader.jsx";
+import { EmptyState } from "./ui/EmptyState.jsx";
 import { formatDay, formatTime, timeAgoLabel, todayInput, zonedDateTime } from "./businessTime";
 import { Empty, Notice, PageHead, Pager, Segment, clock, explain, loadPeople, plural, useLoad, callResult, isAnswered } from "./BusinessShared";
 import { useServerPages } from "./crm/paging";
@@ -8,6 +10,9 @@ import { inboxItem, replyBlock, supportProblems, threadFrom } from "./crm/inbox"
 import { recordingAllowed } from "./BusinessCalls";
 import { EscalationControls, Transcript, isOpenEscalation } from "./BusinessProfile";
 import { Assignee, useRoster } from "./BusinessLeads";
+import ManageMenu from "./business/ManageMenu";
+import { ChipSelect } from "./ui/ChipSelect.jsx";
+import "./business/businessDetail.css";
 import { useStopped } from "./paymentStopContext";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
@@ -40,7 +45,7 @@ function Bubble({ m, tz }) {
  * Message reads fall back to provider records when no conversation messages are available;
  * failures of all message sources show a retry notice, and note failures use an empty list.
  */
-function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation }) {
+function ConversationPane({ item, person, personStatus, workspace, roster, integrations, onChanged, onListChanged, onNotice, onOpenPerson, onBack, onRetrySupport, conversationReady, conversationError, onRetryConversation }) {
   const tz = workspace.timezone;
   const c = item.convo;
   const stopped = useStopped();   // the failed payment stop: no reply, assignment or note can be saved (R12b)
@@ -60,9 +65,14 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
     return threadFrom({ msgs, notes, sms, mail });
   }, [c.id]);
 
-  // Opening a conversation reads it.
+  // Opening a conversation reads it. Mark unread waits for this read, so it can never land after and undo it. If the read
+  // lands after you switched away, only the list is read again (its unread count), never the old conversation's details.
+  const opening = useRef(null);
   useEffect(() => {
-    if (isUnread(c)) supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(() => onChanged());
+    let live = true;
+    // never while stopped: the database refuses the write, so no "couldn't mark read" error either (CodeAnt on #888)
+    if (isUnread(c) && !stopped) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else if (live) onChanged(); else onListChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.id]);
 
@@ -70,7 +80,9 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
     if (!conversationReady) return false;
     setBusy(key);
     setError("");
-    const { error: failure } = await work();
+    // a thrown failure (no network) is a failure too, so the actions never stay locked
+    let failure;
+    try { ({ error: failure } = await work()); } catch (e) { failure = e; }
     if (failure) setBusy("");
     if (failure) { setError(explain(failure)); return false; }
     if (message) onNotice(message);
@@ -98,51 +110,69 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   };
   const name = personName(person) ?? "Unknown contact";
   const [icon, channelName] = CHANNEL[channel] ?? CHANNEL.other;
+  // Contact buttons open the person's own phone or mail app, and only where they have not opted out (NN-8).
+  // ...and only once this person's preferences have loaded: while they load or fail, an older copy may predate an opt out
+  const fresh = personStatus === "ok";
+  const canCall = fresh && Boolean(person?.phone) && !person.do_not_contact && !person.do_not_call;
+  const canText = fresh && Boolean(person?.phone) && !person.do_not_contact && !person.do_not_sms;
+  const canEmail = fresh && Boolean(person?.email) && !person.do_not_contact && !person.do_not_email;
+  const locked = Boolean(busy) || !conversationReady || stopped;   // stopped: the database refuses these writes (R12b)
+  // unread means a customer message newer than the last read, so Mark unread only works where the customer wrote
+  const more = [
+    ...(c.last_inbound_at && !isUnread(c) ? [{ key: "unread", label: "Mark unread", detail: "Show it as new in the list again", run: () => run("unread", async () => { await opening.current; return supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }); }, "Marked unread.") }] : []),
+    ...(person ? [{ key: "profile", label: "Open profile", detail: `See everything about ${name}`, run: () => onOpenPerson(person.id) }] : []),
+  ];
 
   return (
     <div className="ba-inbox-pane">
       <header className="ba-inbox-head">
         <button type="button" className="ba-btn sm ba-inbox-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Back</button>
-        <div>
-          <strong>{person ? <button type="button" className="ba-namebtn strong" onClick={() => onOpenPerson(person.id)}>{name}</button> : name}</strong>
-          <small><Icon name={icon} size="sm" />{channelName}{c.subject ? `, ${c.subject}` : ""}</small>
+        <div className="ba-inbox-person">
+          <span className={`ba-avatar ${avatarHue(name)}`} aria-hidden="true">{person ? initials(name) : <Icon name="person" size="sm" />}</span>
+          <div>
+            <strong>{person ? <button type="button" className="ba-namebtn strong" onClick={() => onOpenPerson(person.id)}>{name}</button> : name}</strong>
+            <small><Icon name={icon} size="sm" />{channelName}{c.subject ? `, ${c.subject}` : ""}</small>
+          </div>
         </div>
-        <div className="ba-kn-head">
-          {c.ai_handled ? <Pill tone="indigo">Your AI receptionist is handling this</Pill> : <Pill tone="warning">A person is handling this</Pill>}
-          {!stopped && <button type="button" className="ba-btn sm" disabled={Boolean(busy) || !conversationReady}
-            onClick={() => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? "You took over from the AI receptionist." : "Handed back to the AI receptionist.")}>
-            {c.ai_handled ? "Take over" : "Hand back to AI receptionist"}
-          </button>}
+        <div className="ba-inbox-actions">
+          {canCall && <a className="ba-btn sm ba-icon-btn" href={`tel:${person.phone}`} aria-label={`Call ${name}`} title="Call"><Icon name="call" size="sm" /></a>}
+          {canText && <a className="ba-btn sm ba-icon-btn" href={`sms:${person.phone}`} aria-label={`Text ${name}`} title="Text"><Icon name="sms" size="sm" /></a>}
+          {canEmail && <a className="ba-btn sm ba-icon-btn" href={`mailto:${person.email}`} aria-label={`Email ${name}`} title="Email"><Icon name="mail" size="sm" /></a>}
+          {!stopped && more.length > 0 && <ManageMenu icon id={`convo-more-${c.id}`} label={`More actions for ${name}`} disabled={locked} items={more} />}
         </div>
       </header>
+      <div className="ba-inbox-handling">
+        {c.status === "closed" ? <Pill>Closed</Pill>
+          : c.ai_handled ? <Pill tone="indigo">Your AI receptionist is handling this</Pill>
+          : c.handover_at ? <span title={`${formatDay(c.handover_at, tz)}, ${formatTime(c.handover_at, tz)}`}><Pill tone="warning">A person took over</Pill></span>
+          : <Pill>Your team replies to this one</Pill>}
+        {!stopped && <button type="button" className="ba-btn sm" disabled={locked}
+          onClick={() => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? "You took over from the AI receptionist." : c.handover_at ? "Handed back to the AI receptionist." : "Handed to the AI receptionist.")}>
+          {c.ai_handled ? "Take over" : c.handover_at ? "Hand back to AI receptionist" : "Hand to AI receptionist"}
+        </button>}
+      </div>
       {!conversationReady && <Notice error={conversationError || "Checking conversation status…"} onRetry={onRetryConversation} />}
       {error && <p className="ba-error" role="alert">{error}</p>}
       {threadError && <Notice error={`Couldn't load this conversation's messages. ${threadError}`} onRetry={reload} />}
       {data?.partial && <Notice error={data.notesFailed ? "Some messages or internal notes couldn't be loaded." : "Some messages couldn't be loaded."} onRetry={reload} />}
 
-      <div className="ba-inbox-controls">
-        <label className="ba-select"><span>Assigned to</span>
-          <select value={c.assigned_to ?? ""} disabled={Boolean(busy) || !conversationReady || stopped} onChange={(e) => update(e.target.value ? { p_assign_to: e.target.value } : { p_unassign: true }, "Assignment saved.")}>
-            <option value="">Unassigned</option>
-            {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-          </select>
-        </label>
-        <label className="ba-select"><span>Priority</span>
-          <select value={c.priority ?? "normal"} disabled={Boolean(busy) || !conversationReady || stopped} onChange={(e) => update({ p_priority: e.target.value }, "Priority saved.")}>
-            <option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option>
-          </select>
-        </label>
-        <label className="ba-select"><span>Status</span>
-          <select value={c.status} disabled={Boolean(busy) || !conversationReady || stopped} onChange={(e) => update({ p_status: e.target.value }, "Status saved.")}>
-            <option value="open">Open</option><option value="pending">Waiting on them</option><option value="closed">Closed</option>
-          </select>
-        </label>
-        {!stopped && <button type="button" className="ba-btn sm" disabled={Boolean(busy) || !conversationReady}
-          onClick={() => run("unread", () => supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }), "Marked unread.")}>Mark unread</button>}
+      <div className="ba-inbox-props">
+        <ChipSelect label="Assigned to" value={c.assigned_to ?? ""} disabled={locked} missing="Team member"
+          lead={c.assigned_to && roster.nameOf[c.assigned_to] ? <span className={`ba-avatar sm ${avatarHue(roster.nameOf[c.assigned_to])}`}>{initials(roster.nameOf[c.assigned_to])}</span> : <Icon name="person_add" size="sm" />}
+          options={[["", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]}
+          onChange={(v) => update(v ? { p_assign_to: v } : { p_unassign: true }, "Assignment saved.")} />
+        <ChipSelect label="Priority" value={c.priority ?? "normal"} disabled={locked}
+          tone={c.priority === "urgent" ? "danger" : c.priority === "high" ? "warning" : ""} lead={<Icon name="flag" size="sm" />}
+          options={[["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]]}
+          onChange={(v) => update({ p_priority: v }, "Priority saved.")} />
+        <ChipSelect label="Status" value={c.status} disabled={locked}
+          tone={c.status === "open" ? "info" : c.status === "pending" ? "warning" : "success"} lead={<span className="zv-chip-dot" />}
+          options={[["open", "Open"], ["pending", "Waiting on them"], ["closed", "Closed"]]}
+          onChange={(v) => update({ p_status: v }, "Status saved.")} />
       </div>
 
       <div className="ba-thread">
-        {threadError && !data ? <p className="ba-muted">Messages unavailable.</p> : !data ? <p className="ba-muted">Loading…</p>
+        {threadError && !data ? <p className="ba-muted">Messages unavailable.</p> : !data ? <ZellaLoader />
           : !data.messages.length ? <p className="ba-muted">{data.partial ? "No messages to display." : "No messages yet."}</p> : data.messages.map((m) => <Bubble key={m.id} m={m} tz={tz} />)}
       </div>
 
@@ -179,7 +209,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
  * Retain the list row while details load or fail, and offer a retry for detail failures.
  * Scheduled callback times are interpreted in the workspace timezone.
  */
-function CallPane({ item, person, workspace, onChanged, onNotice, onOpenPerson, onBack }) {
+function CallPane({ item, person, personStatus, workspace, onChanged, onNotice, onOpenPerson, onBack }) {
   const tz = workspace.timezone;
   // the list row has no transcript or recording link; the opened call is read in full, under calls_view's rules
   const full = useLoad(async () => {
@@ -193,6 +223,9 @@ function CallPane({ item, person, workspace, onChanged, onNotice, onOpenPerson, 
   const [error, setError] = useState("");
   const missed = call.status === "missed";
   const phone = person?.phone ?? call.from_number;
+  // Call, like the conversation pane, only once the caller's preferences loaded and they have not opted out (NN-8)
+  const callerCanCall = Boolean(phone) && personStatus === "ok" && !person?.do_not_contact && !person?.do_not_call;
+  const stopped = useStopped();   // the failed payment stop: no callback can be scheduled (R12b; CodeAnt on #888)
 
   async function schedule(event) {
     event.preventDefault();
@@ -220,13 +253,13 @@ function CallPane({ item, person, workspace, onChanged, onNotice, onOpenPerson, 
         </div>
         <div className="ba-kn-head">
           {isOpenEscalation(call) && <Pill tone="danger">Needs a person</Pill>}
-          {phone && <a className="ba-btn sm" href={`tel:${phone}`}><Icon name="call" size="sm" />Call</a>}
-          <button type="button" className="ba-btn sm" onClick={() => setCb({ date: todayInput(tz), time: "10:00" })}>Schedule callback</button>
+          {callerCanCall && <a className="ba-btn sm" href={`tel:${phone}`}><Icon name="call" size="sm" />Call</a>}
+          {!stopped && <button type="button" className="ba-btn sm" onClick={() => setCb({ date: todayInput(tz), time: "10:00" })}>Schedule callback</button>}
           {person && <button type="button" className="ba-btn sm" onClick={() => onOpenPerson(person.id)}>Open profile</button>}
         </div>
       </header>
       {error && <p className="ba-error" role="alert">{error}</p>}
-      {cb && (
+      {cb && !stopped && (
         <form className="ba-form-grid ba-finish" onSubmit={schedule}>
           <Field label="Day"><input type="date" min={todayInput(tz)} value={cb.date} onChange={(e) => setCb({ ...cb, date: e.target.value })} required /></Field>
           <Field label="Time"><input type="time" value={cb.time} onChange={(e) => setCb({ ...cb, time: e.target.value })} required /></Field>
@@ -234,7 +267,7 @@ function CallPane({ item, person, workspace, onChanged, onNotice, onOpenPerson, 
         </form>
       )}
       {full.error && <Notice error={`Couldn't load this call's summary and transcript. ${full.error}`} onRetry={full.reload} />}
-      {isOpenEscalation(call) && <EscalationControls call={call} onChanged={onChanged} onNotice={onNotice} />}
+      {!stopped && isOpenEscalation(call) && <EscalationControls call={call} onChanged={onChanged} onNotice={onNotice} />}
       {call.summary && <section><h3 className="ba-sub">Summary</h3><p className="ba-item-text">{call.summary}</p></section>}
       {call.recording_url && recordingAllowed(call) && <section><h3 className="ba-sub">Recording</h3><audio controls preload="none" src={call.recording_url} style={{ width: "100%" }} /></section>}
       {(call.transcript || !["owner", "admin", "manager"].includes(workspace.role)) && <section><h3 className="ba-sub">Transcript</h3><Transcript transcript={call.transcript} role={workspace.role} /></section>}
@@ -319,7 +352,7 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
     <>
       <PageHead crumb="Calls and messages / Inbox" title="Inbox"
         sub={unreadCount ? `${plural(unreadCount, "conversation")} unread.` : "Every call, text and email in one place."} />
-      <Notice error={listError} onRetry={reload} />
+      <Notice error={list.status === "failed" ? null : listError} onRetry={reload} />
       {problems && <div className="ba-banner" role="status" data-partial="inbox"><span>{problems}</span><button type="button" className="ba-btn sm" onClick={retrySupport}>Try again</button></div>}
       <div className="ba-inbox-filters">
         <Segment label="Inbox filter" value={filter} onChange={setFilter}
@@ -327,8 +360,15 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
       </div>
       <div className={`ba-inbox ${current ? "has-open" : ""}`}>
         <aside className="ba-inbox-list" aria-label="Conversations">
-          {list.loading && !list.data ? <p className="ba-muted ba-pad">Loading…</p> : list.status === "failed" ? <p className="ba-muted ba-pad">The inbox couldn't be loaded.</p> : !items.length ? (
-            <div className="ba-pad"><Empty title="Nothing here">{filter === "all" ? "Calls and messages appear as soon as your phone line and messaging are live." : "No conversations match this filter."}</Empty></div>
+          {list.loading && !list.data ? <ZellaLoader /> : list.status === "failed" ? (
+            <div className="ba-pad"><Empty icon="error" alert title="The inbox didn't load" action={<button type="button" className="ba-btn sm" onClick={reload}>Try again</button>}>Nothing was changed.</Empty></div>
+          ) : !items.length ? (
+            <div className="ba-pad">
+              <Empty icon={filter === "all" ? "forum" : "filter_alt_off"} title={filter === "all" ? "No conversations yet" : "No matches"}
+                action={filter === "all" ? null : <button type="button" className="ba-btn sm" onClick={() => setFilter("all")}>Show all</button>}>
+                {filter === "all" ? "Calls, texts and emails appear here as soon as your phone line and messaging are live." : "Nothing in the inbox matches this filter."}
+              </Empty>
+            </div>
           ) : items.map((i) => {
             const p = peopleMap[i.customer_id];
             const isCall = i.kind === "call";
@@ -340,13 +380,15 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
             const snippet = !isCall && previews.data ? previews.data[i.convo.id] : undefined;
             return (
               <button key={i.key} type="button" className={`ba-inbox-row ${selected?.key === i.key ? "active" : ""} ${unread ? "unread" : ""}`} onClick={() => setSelected(i)}>
-                <span className={`ba-thread-icon ${missed ? "bad" : ""}`}><Icon name={missed ? "phone_missed" : (CHANNEL[ch] ?? CHANNEL.other)[0]} size="sm" /></span>
+                <span className="ba-inbox-who" aria-hidden="true">
+                  <span className={`ba-avatar sm ${avatarHue(label)}`}>{p ? initials(label) : <Icon name="person" size="sm" />}</span>
+                  <span className={`ba-inbox-badge ${missed ? "bad" : ""}`}><Icon name={missed ? "phone_missed" : (CHANNEL[ch] ?? CHANNEL.other)[0]} size="sm" /></span>
+                </span>
                 <span className="ba-inbox-text">
-                  <span className="ba-inbox-line"><strong>{label}</strong><time title={`${formatDay(i.at, tz)} ${formatTime(i.at, tz)}`}>{timeAgoLabel(i.at)}</time></span>
-                  <small>{isCall ? (missed ? "Missed call" : i.call.summary || (isAnswered(i.call.status) ? `${i.call.ai_handled ? "AI receptionist answered" : "Team answered"}, ${clock(i.call.duration_seconds)}` : `Call ${callResult(i.call.status).label.toLowerCase()}`))
+                  <span className="ba-inbox-line"><strong><span className="zv-visually-hidden">{(CHANNEL[ch] ?? CHANNEL.other)[1]}, </span>{label}</strong>{unread && <i className="ba-dot ba-inbox-unread" role="img" aria-label="Unread" />}<time title={`${formatDay(i.at, tz)} ${formatTime(i.at, tz)}`}>{timeAgoLabel(i.at)}</time></span>
+                  <small>{isCall ? (missed ? "Missed call" : i.call.summary || (isAnswered(i.call) ? `${i.call.ai_handled ? "AI receptionist answered" : "Team answered"}, ${clock(i.call.duration_seconds)}` : `Call ${callResult(i.call).label.toLowerCase()}`))
                     : snippet || (previews.error ? "Preview unavailable" : i.convo.subject || `${(CHANNEL[ch] ?? CHANNEL.other)[1]} conversation`)}</small>
                   <span className="ba-inbox-tags">
-                    {unread && <i className="ba-dot" aria-label="Unread" />}
                     {needsHuman(i) && <Pill tone="danger">Needs a person</Pill>}
                     {priority && priority !== "normal" && <Pill tone={PRIORITY_TONE[priority]}>{priority === "urgent" ? "Urgent" : "High"}</Pill>}
                     {!isCall && i.convo.ai_handled && <Pill tone="indigo">AI receptionist</Pill>}
@@ -362,11 +404,11 @@ export function InboxPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
           )}
         </aside>
         <section className="ba-inbox-detail">
-          {!current ? <div className="ba-pad"><Empty title="Choose a conversation">Select one on the left to read it, reply, assign it or add a note.</Empty></div>
+          {!current ? <div className="ba-inbox-choose"><EmptyState icon="forum" title="Choose a conversation">Select one on the left to read it, reply, assign it or add a note.</EmptyState></div>
             : current.kind === "call"
-              ? <CallPane key={current.key} item={current} person={person} workspace={workspace} onChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} />
+              ? <CallPane key={current.key} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} onChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} />
               : <ConversationPane key={current.key} item={current} person={person} personStatus={current.customer_id ? personStatus : "ok"} workspace={workspace} roster={roster} integrations={integrations}
-                conversationReady={conversationReady} conversationError={conversation.error} onRetryConversation={conversation.reload} onChanged={refreshConversation} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} onRetrySupport={retrySupport} />}
+                conversationReady={conversationReady} conversationError={conversation.error} onRetryConversation={conversation.reload} onChanged={refreshConversation} onListChanged={reload} onNotice={onNotice} onOpenPerson={onOpenPerson} onBack={() => setSelected(null)} onRetrySupport={retrySupport} />}
         </section>
       </div>
     </>

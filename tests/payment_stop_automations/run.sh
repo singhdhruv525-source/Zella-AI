@@ -35,6 +35,9 @@ zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds 
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
 [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_automations.sql"; RB="$REPO/sql/rollback/zella_payment_stop_automations_rollback.sql"
+# BEFORE=1 (rebuild on production's state, 20 Dec 2026): run the same checks with a file that changes nothing, to show
+# they fail without sql/zella_payment_stop_automations.sql
+if [ "${BEFORE:-0}" = 1 ]; then F=$(mktemp); printf 'begin;\ncommit;\n' > "$F"; fi
 . "$REPO/tests/lib/lock_proof.sh"
 LS=176ea134ef1067b01619d89c5ff4decd
 # CodeAnt on #682 (P2): the live switch controls ask the stored message only state, never the payment stop

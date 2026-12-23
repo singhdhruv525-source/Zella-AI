@@ -6,3 +6,5 @@ export type CallEventPlan = {
 };
 export function eventTime(ts: unknown): string | null;
 export function planCallEvent(message: unknown): CallEventPlan;
+export function callerSpoke(...holders: unknown[]): boolean | null;
+export function planCallCost(message: unknown): Record<string, unknown> | null;

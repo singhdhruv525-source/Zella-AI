@@ -1,52 +1,56 @@
--- Zella Voice: the payment stop on the renewal date with automatic payment off (owner decisions D-137, D-136 and D-142
--- of 5 Dec 2026; docs/PAYMENTS_ARCHITECTURE.md A8, A17 G-01 and G-04; rules ARC-7, NN-6, NN-11, BIL-6, UX-1).
--- Purpose: with automatic payment off, Stripe issues the renewal invoice and keeps the subscription active until its
--- due date, so service kept running for days on an unpaid bill. The owner decided service stops ON the renewal date
--- while the new plan bill is unpaid, and is back on the moment it's paid (D-137, D-136). This file adds that to the one
--- check, so every part of the stop (calls, automations, writes, the banner and the notice) follows it:
---   1. zella_payment_stop(business) (R12a's version, archived first): also stopped, reason renewal_unpaid, since the
---      renewal moment, when the subscription is Stripe's, active or renewal_due, with automatic payment off
---      (metadata collection_method send_invoice, as Stripe reported it), not cancelling at period end, and now() is at
---      or past current_period_end. In our Stripe path only a PAID plan bill moves current_period_end (the Checkout grant
---      and the renewal grant, sql/zella_stripe_checkout.sql and sql/zella_stripe_renewals.sql), so the renewal moment
---      passing means the new plan bill is unpaid, whenever Stripe's invoice events arrive. Paying moves the period and
---      ends the stop at once. Automatic payment on is unchanged: it stops only when the charge fails (past_due, D-142).
---      When Stripe later marks that unpaid renewal bill past due (past_due or paused_nonpayment), it is the same stop:
---      reason renewal_unpaid, since the renewal moment, so no second notice says a payment failed (NN-11). A bill past
---      due inside the period (the renewal moment not reached) stays past_due, and so does one cancelling at period end
---      (CodeAnt on #691). A still-unpaid grace_period subscription (the old daily zella_apply_payment_policy job's step
---      after 7 days past due) is the past_due stop, as in R12a (CodeAnt on #671), and the notice job finds it.
---      Automatic payment turned back ON after the renewal moment never lifts it (D-153): Stripe doesn't charge the
---      renewal bill it already issued, so the stop holds until that bill is paid. This is read from the owner's audited
---      change (billing.autopay_changed, on, at or after current_period_end; zella_owner_autopay_set is the only path
---      that turns it on). Turned on before the renewal moment it is the charge window (D-142). Charging the open bill
---      at once when auto pay is turned back on (D-153, G-28) is its own pull request.
---      A trial, a dispute (suspended_dispute), a non-Stripe subscription or a mode Stripe hasn't reported (Checkout
---      charges automatically) is not stopped by this rule. The 7-day early bill (D-138, G-03) is not built yet: when it
---      is, its file extends this check so a business whose early bill for the next period is paid is not stopped in
---      the gap before Stripe's $0 renewal invoice is paid.
+-- Zella Voice: the payment stop on the renewal date with automatic payment off (owner decisions D-137 as changed by
+-- D-218, D-136, D-142 and D-153 of 5 Dec 2026, restated by the owner on 20 Dec 2026; docs/PAYMENTS_ARCHITECTURE.md
+-- A8, A17 G-01 and G-04; rules ARC-7, NN-6, NN-11, BIL-6, UX-1). Rebuilt from #691 on production's state (20 Dec 2026).
+-- Purpose: Zella Voice is prepaid. With automatic payment off, from 7 days before renewal the owner can renew early
+-- through the renewal checkout (D-217, D-218: the same plan or an upgrade, Custom included, add-ons, and an emailed link);
+-- if it isn't completed by the renewal date, service is off until it is (owner, 20 Dec 2026). There is no separate plan
+-- bill (D-218), so nothing here or on screen says "bill". This file adds that to the one check, so every part of the stop
+-- (calls, automations, writes, the banner and the notice) follows it:
+--   1. zella_payment_stop(business) (R12a's version, production adab91fd..., archived first): also stopped, reason
+--      renewal_unpaid, since the renewal moment, when the subscription is Stripe's, active or renewal_due, with
+--      automatic payment off (metadata collection_method send_invoice, as Stripe's customer.subscription.updated handler
+--      records it), not cancelling at period end, and now() is at or past current_period_end. The renewal checkout, once
+--      completed, moves current_period_end to the end of the period it paid for (its contract, below), so the renewal
+--      moment passing means it wasn't completed in time; completing it ends the stop at once. Automatic payment on is
+--      unchanged: it stops only when the charge fails (past_due, D-142). When Stripe later marks that unrenewed period
+--      past due (past_due or paused_nonpayment), it is the same stop: reason renewal_unpaid, since the renewal moment, so
+--      no second notice says a payment failed (NN-11). Past due inside the period, or cancelling at period end, stays
+--      past_due (CodeAnt on #691; also once the period end passes: past due before the renewal moment is never
+--      reclassified, CodeAnt on #891); a still-unpaid grace_period subscription is the past_due stop, as in R12a, and
+--      so, like past_due, keeps renewal_unpaid when it follows an unrenewed period (the old daily job's step 7 days
+--      after past_due: the same stop, its reason and start unchanged, never a second notice; CodeAnt on #891).
+--      Automatic payment turned back ON after the renewal moment never lifts it (D-153): only completing the renewal
+--      ends it. Read from the owner's audited change (billing.autopay_changed, on, at or after current_period_end;
+--      zella_owner_autopay_set is the only path that turns it on). Turned on before the renewal moment it is the charge
+--      window (D-142). A trial, a dispute (suspended_dispute), a non-Stripe subscription or a mode Stripe hasn't
+--      reported is not stopped by this rule.
 --   2. payment_stop_events.reason accepts renewal_unpaid.
---   3. zella_payment_stop_notify_due (R12e's version, archived first): also looks at Stripe subscriptions with
---      automatic payment off whose renewal moment passed (the one check still decides), keyed on that moment, and
---      (and, D-153, those with auto pay turned back on after it: subscriptions_payment_stop_autopay_idx) and
---      the words say the plan bill is unpaid and service stopped on the renewal date, never that a payment failed
---      (NN-11). It reads each start the way the one check gives it and skips rows the check rejects (cancelling at
---      period end), so they can't fill its batch. subscriptions_payment_stop_renewal_idx is the index it reads (DB-15).
---   4. zella_payment_stop_state (R12d's version, archived first) also answers renewal_unpaid as the reason while
---      paused (past_due and paused_nonpayment as R12d), to the business's owners and admins only (D-152).
+--   3. zella_payment_stop_notify_due (R12e's version, our #683 rebuild b87469d5..., archived first): also looks at Stripe
+--      subscriptions with automatic payment off whose renewal moment passed (the one check still decides), keyed on that
+--      moment (and, D-153, those with auto pay turned back on after it: subscriptions_payment_stop_autopay_idx). Its
+--      words say the plan renewal wasn't paid and the receptionist stopped answering on the renewal date, never that a
+--      payment failed (NN-11) and never "bill" (D-218); the owner's notification opens the renewal checkout
+--      (settings/billing/renew), everyone else's nothing. subscriptions_payment_stop_renewal_idx is the index it reads.
+--   4. zella_payment_stop_state (R12d's version, our #682 rebuild c4312b3f..., archived first) also answers the reason
+--      while paused, to the business's owners and admins only (D-152), so the banner can choose its words.
+-- The renewal checkout must exist first (owner, 20 Dec 2026: no stop without a way back). The checkout is its own pull
+-- request (D-217, D-218), not built yet. This file refuses (CHECKOUT_MISSING, nothing changed) until its entry point
+-- public.zella_owner_renewal_checkout(uuid) exists; the checkout's pull request creates that function (or changes the
+-- name here, since this file is not applied). Its contract, which this check relies on: from 7 days before renewal it
+-- offers the same plan or an upgrade (Custom included) and add-ons for the next period; completing it (Stripe confirms
+-- the payment) moves subscriptions.current_period_end to the end of the period it paid for, in the same transaction
+-- that records the payment, so the stop ends at once and never starts for a renewal paid in time.
 -- Who can do what after it: unchanged. zella_payment_stop and the job are server only (SEC-7); zella_payment_stop_state
 -- stays for the business's active members and Zella Voice admins (TEN-3).
--- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_payment_stop_automations.sql (R12d) and
--- sql/zella_payment_stop_notice.sql (R12e), built, not applied; and sql/zella_stripe_owner_pay.sql (the billing chain),
--- whose customer.subscription.updated handler is the only writer of the subscription's collection_method, which this
--- file reads. With an older handler auto pay off would never be recorded, so it would never stop: the file refuses
--- (VERSION_MISMATCH) unless the handler is exactly owner-pay's or extra_line_money_rules' version, both of which write
--- it (CodeAnt on #691). Version guard (DB-3): each function is exactly the
--- version those files make (archived first) or this file's, otherwise VERSION_MISMATCH and nothing changes; an
--- archived copy already there must be the live original, and this file's version needs its archived original, whole
--- (CodeAnt on #691), otherwise VERSION_MISMATCH. Read
--- committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe to run twice. Gives up
--- after a 2 second wait for payment_stop_events or subscriptions (lock_timeout, AI-12), changing nothing.
+-- Dependencies: sql/zella_payment_stop.sql (R12a, applied), sql/zella_payment_stop_automations.sql (R12d) and
+-- sql/zella_payment_stop_notice.sql (R12e), built, not applied; Stripe's customer.subscription.updated handler, which
+-- records collection_method: exactly production's version (f3cc69be..., 20 Dec 2026) or owner-pay's or
+-- extra_line_money_rules' (both write it), otherwise VERSION_MISMATCH (CodeAnt on #691); and the renewal checkout above.
+-- Version guard (DB-3): each function is exactly the version those files make (archived first) or this file's, otherwise
+-- VERSION_MISMATCH and nothing changes; an archived copy already there must be the live original, and this file's
+-- version needs its archived original, whole (CodeAnt on #691). Read committed only, under the zella_schema_change lock
+-- and then the zella_billing_chain lock. Safe to run twice. Gives up after a 2 second wait for payment_stop_events or
+-- subscriptions (lock_timeout, AI-12), changing nothing.
 -- Verify: tests/payment_stop_renewal/run.sh. Rollback: sql/rollback/zella_payment_stop_renewal_rollback.sql (exact; it
 -- goes before R12e's, R12d's and R12a's rollbacks, which refuse while this file is applied).
 -- Needs the owner's approval before it is applied to production (NN-4); payment_stop_live stays off (D-125).
@@ -61,21 +65,25 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text; a_txt text; a_md5 text; v_have boolean;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "699b943a413a4783e8f48f276e889137"],
-    "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "58caf63d258fa7e1e82cfab78257e709"],
+    "public.zella_payment_stop(uuid)": ["adab91fd1a350efda09b86933f21437d", "36a01986d367e6cae1eb0b62d7be2f29"],
+    "public.zella_payment_stop_notify_due(integer)": ["b87469d5717dcb1d1265743fb8e05b95", "ed2d075206a9c46faa875a6495781c72"],
     "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';
 begin
+  -- no stop without a way back (owner, 20 Dec 2026; D-217, D-218): the renewal checkout's entry point must be there
+  if to_regprocedure('public.zella_owner_renewal_checkout(uuid)') is null or to_regclass('public.renewal_checkouts') is null then
+    raise exception 'CHECKOUT_MISSING: apply the renewal checkout (D-217, D-218) first: public.zella_owner_renewal_checkout(uuid) is missing, so an owner whose renewal passed would have no way to turn service back on';
+  end if;
   if to_regclass('public.payment_stop_events') is null or to_regclass('public.zella_function_archive') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_payment_stop.sql, sql/zella_payment_stop_automations.sql and sql/zella_payment_stop_notice.sql first';
   end if;
   -- the one writer of collection_method (CodeAnt on #691): Stripe's customer.subscription.updated handler, exactly as
-  -- sql/zella_stripe_owner_pay.sql (9042c946...) or sql/zella_extra_line_money_rules.sql (e6430626...) makes it, both
-  -- of which write it to the subscription's metadata. Any other version fails closed, even one that mentions it
+  -- production has it (f3cc69be..., read 20 Dec 2026), or as sql/zella_stripe_owner_pay.sql (9042c946...) or
+  -- sql/zella_extra_line_money_rules.sql (e6430626...) makes it, all of which write it to the subscription's metadata. Any other version fails closed, even one that mentions it
   -- (CodeAnt round 2 on #691); a later file that changes the handler adds its md5 here.
   if to_regprocedure('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)') is null
      or md5(pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure))
-        not in ('9042c946437586ef1d83865854cb3221', 'e64306267ea6a37c57961973e2575d95') then
+        not in ('f3cc69be3959cba672e57684a2108ff6', '9042c946437586ef1d83865854cb3221', 'e64306267ea6a37c57961973e2575d95') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first (its customer.subscription.updated handler records collection_method, which this file reads)';
   end if;
   for s in select jsonb_object_keys(known) loop
@@ -123,30 +131,37 @@ alter table public.payment_stop_events add constraint payment_stop_events_reason
 -- 1. the one check (D-123, D-137, D-142)
 create or replace function public.zella_payment_stop(p_business uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare s public.subscriptions; v_reason text; v_since timestamptz; v_renewal boolean;
+declare s public.subscriptions; v_reason text; v_since timestamptz; v_renewal boolean; v_paid boolean;
 begin
   select * into s from public.subscriptions x where x.business_id = p_business;
-  /* zella_payment_stop_renewal (D-137): automatic payment off and the renewal moment passed with the new plan bill
-     unpaid; only a paid plan bill moves current_period_end. G-03 (the 7-day early bill, D-138) extends this so a paid
-     early bill for the period starting at current_period_end is not stopped. */
+  -- D-327 (owner, 20 Dec 2026): a renewal checkout of this subscription that is paid and covers now is a paid renewal,
+  -- whatever Stripe's status or period says yet (its events can arrive late, a past_due included), so a paid business is
+  -- never stopped, in any branch below (CodeAnt on #904)
+  v_paid := s.id is not null and exists (select 1 from public.renewal_checkouts rc where rc.subscription_id = s.id and rc.status = 'paid'
+                                           and rc.period_start <= now() and rc.period_end > now());
+  /* zella_payment_stop_renewal (D-137, D-218): automatic payment off and the renewal moment passed without the renewal
+     checkout completed; completing it moves current_period_end to the end of the period it paid for, which ends this. */
   v_renewal := coalesce(s.provider = 'stripe'
         -- cancelling at period end is never a renewal stop, also once Stripe marks it past due (CodeAnt on #691)
         and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false)
         and (s.metadata ->> 'collection_method' = 'send_invoice'
              -- D-153: the owner turning automatic payment back on after the renewal moment never lifts the stop by
-             -- itself. Stripe doesn't charge the renewal bill already issued, so it stays stopped until that bill is paid
-             -- (which moves the period). Turned on before the renewal moment it is the charge window (D-142).
+             -- itself; only completing the renewal (which moves the period) does. Turned on before the renewal moment it
+             -- is the charge window (D-142).
              or (s.metadata ->> 'collection_method' = 'charge_automatically'
                  and exists (select 1 from public.audit_logs a where a.entity_type = 'subscription' and a.entity_id = s.id
                                and a.business_id = p_business and a.action = 'billing.autopay_changed'
                                and coalesce((a.new_data ->> 'autopay')::boolean, false) and a.created_at >= s.current_period_end)))
         and s.current_period_end is not null and now() >= s.current_period_end, false);
   -- grace_period: the old daily policy job's step after 7 days past due, still unpaid: the past_due stop (CodeAnt on #671)
-  if s.status in ('past_due', 'paused_nonpayment', 'grace_period') then
+  if v_paid then
+    null;   -- D-327: paid, never stopped
+  elsif s.status in ('past_due', 'paused_nonpayment', 'grace_period') then
     v_reason := case when s.status = 'grace_period' then 'past_due' else s.status end; v_since := coalesce(s.past_due_since, s.status_changed_at);
-    -- Stripe marking that unpaid renewal bill past due later is the same stop, so it keeps its reason and start (never
-    -- a second, "payment failed" notice, NN-11)
-    if v_renewal then v_reason := 'renewal_unpaid'; v_since := s.current_period_end; end if;
+    -- Stripe marking that unrenewed period past due later is the same stop, so it keeps its reason and start (never a
+    -- second, "payment failed" notice, NN-11). Only when it went past due at or after the renewal moment: past due
+    -- inside the period stays that past_due stop, its reason and start unchanged (CodeAnt on #891)
+    if v_renewal and (v_since is null or v_since >= s.current_period_end) then v_reason := 'renewal_unpaid'; v_since := s.current_period_end; end if;
   elsif v_renewal and s.status in ('active', 'renewal_due') and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false) then
     v_reason := 'renewal_unpaid'; v_since := s.current_period_end;
   end if;
@@ -182,6 +197,8 @@ begin
                                                       and exists (select 1 from public.audit_logs a where a.entity_type = 'subscription' and a.entity_id = s.id
                                                                     and a.business_id = s.business_id and a.action = 'billing.autopay_changed'
                                                                     and coalesce((a.new_data ->> 'autopay')::boolean, false) and a.created_at >= s.current_period_end)))
+                                             -- as the check: only past due at or after the renewal moment is the unpaid renewal (CodeAnt on #891)
+                                             and (coalesce(s.past_due_since, s.status_changed_at) is null or coalesce(s.past_due_since, s.status_changed_at) >= s.current_period_end)
                                         then s.current_period_end else coalesce(s.past_due_since, s.status_changed_at) end as since
                from public.subscriptions s
               where s.status in ('past_due', 'paused_nonpayment', 'grace_period')   -- grace_period: still unpaid
@@ -217,15 +234,19 @@ begin
       for m in select bm.user_id, bm.role from public.business_members bm
                 where bm.business_id = r.business_id and bm.status = 'active' and bm.role in ('owner', 'admin') loop
         -- one row per person: in the app, and the existing urgent email and text alerts (no amounts or personal data);
-        -- an unpaid renewal bill never says a payment failed (NN-11)
+        -- an unrenewed plan never says a payment failed (NN-11) and never says "bill" (D-218); the owner's opens the
+        -- renewal checkout
         perform public.zella_notify(r.business_id, 'payment_stopped',
-          case when v_renewal then 'Your plan bill is unpaid. Calls are being forwarded to your own phone.'
+          case when v_renewal then 'Your plan renewal wasn''t paid. Calls are being forwarded to your own phone.'
                else 'Your plan payment failed. Calls are being forwarded to your own phone.' end,
-          case when v_renewal then 'Your AI receptionist stopped answering on your renewal date and automations are paused until the bill is paid. '
-               else 'Your AI receptionist has stopped answering and automations are paused until the payment is made. ' end
-            || case when m.role = 'owner' then 'Pay now on the Billing page to turn everything back on.'
-                    else 'An owner can pay on the Billing page to turn everything back on.' end,
-          'urgent', case when m.role = 'owner' then 'settings/billing/invoices' end, null, m.user_id);
+          case when v_renewal then 'Your AI receptionist stopped answering on your renewal date and automations are paused. '
+                 || case when m.role = 'owner' then 'Renew your plan on the Billing page to turn everything back on.'
+                         else 'An owner can renew the plan on the Billing page to turn everything back on.' end
+               else 'Your AI receptionist has stopped answering and automations are paused until the payment is made. '
+                 || case when m.role = 'owner' then 'Pay now on the Billing page to turn everything back on.'
+                         else 'An owner can pay on the Billing page to turn everything back on.' end end,
+          'urgent', case when m.role = 'owner' then case when v_renewal then 'settings/billing/renew' else 'settings/billing/invoices' end end,
+          null, m.user_id);
         v_told := v_told + 1;
       end loop;
       update public.payment_stop_notices set recipients = v_told

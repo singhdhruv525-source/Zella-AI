@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChipSelect } from "./ui/ChipSelect.jsx";
 import { DATA_RIGHTS_ROLES, PersonDataRights } from "./BusinessDataRights";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
@@ -131,7 +132,7 @@ export function CallCard({ call, tz, role, defaultOpen, onChanged, onNotice }) {
         </div>
         <div className="ba-item-meta">
           {flagged && <Pill tone="danger">Needs a person</Pill>}
-          <Pill tone={callResult(call.status).tone}>{callResult(call.status).label}</Pill>
+          <Pill tone={callResult(call).tone}>{callResult(call).label}</Pill>
           <span>{call.ai_handled ? "AI receptionist" : "Team"}, {clock(call.duration_seconds)}</span>
           <Icon name={open ? "expand_less" : "expand_more"} size="sm" />
         </div>
@@ -342,12 +343,8 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
             </div>
             <div className="ba-inbox-controls">
               {roster.list.length > 0 && (
-                <label className="ba-select"><span>Assigned to</span>
-                  <select value={person.assigned_to ?? ""} disabled={busy} onChange={(e) => assignTo(e.target.value)}>
-                    <option value="">Unassigned</option>
-                    {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-                  </select>
-                </label>
+                <ChipSelect label="Assigned to" value={person.assigned_to ?? ""} disabled={busy} missing="Team member" onChange={assignTo} lead={<Icon name="person" size="sm" />}
+                  options={[["", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]} />
               )}
               {usualProvider && <span className="ba-muted">Usually sees {usualProvider}</span>}
             </div>
@@ -400,7 +397,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
                       <span className="ba-tl-dot"><Icon size="sm" name={e.kind === "srv-text" ? "sms" : e.kind === "srv-email" ? "mail" : e.kind === "srv-change" ? "edit" : e.kind === "call" ? "call" : e.kind === "appt" ? "event" : e.kind === "convo" ? "chat" : e.kind === "follow" || e.kind === "cb" ? "phone_callback" : e.kind === "task" ? "task_alt" : "person_add"} /></span>
                       <div>
                         <strong>
-                          {e.kind === "call" && `${e.call.status === "missed" ? "Missed call" : !isAnswered(e.call.status) ? `Call: ${callResult(e.call.status).label.toLowerCase()}` : e.call.ai_handled ? "Call answered by the AI receptionist" : "Call answered by the team"}`}
+                          {e.kind === "call" && `${e.call.status === "missed" ? "Missed call" : !isAnswered(e.call) ? `Call: ${callResult(e.call).label.toLowerCase()}` : e.call.ai_handled ? "Call answered by the AI receptionist" : "Call answered by the team"}`}
                           {e.kind === "appt" && `${e.appt.title}, ${APPT_LABEL[e.appt.status] ?? e.appt.status}${e.appt.attendance_note || e.appt.cancel_reason ? ` (${e.appt.attendance_note || e.appt.cancel_reason})` : ""}`}
                           {e.kind === "convo" && `${e.convo.channel ? humanize(e.convo.channel) : "Message"} conversation${e.convo.subject ? `: ${e.convo.subject}` : ""}`}
                           {e.kind === "follow" && followLabel(e.follow, data.stop)}

@@ -22,9 +22,14 @@
 --   subscriptions_payment_stop_idx: the stopped subscriptions the job looks at (DB-15).
 -- Who can do what after it: only the server runs the function and reads the record; signed in people and signed out
 -- callers can't (SEC-7). The record has row security on and no policies (TEN-2).
--- Dependencies: sql/zella_payment_stop.sql (R12a). The banner that goes with it reads zella_payment_stop_state
--- (sql/zella_payment_stop_automations.sql, R12d). Apply after both and after D-131 (sql/zella_fallback_number_required.sql),
--- so "forwarded to your own phone" is always true. Version guard (DB-3): the function absent or exactly this file's
+-- Dependencies: sql/zella_payment_stop.sql (R12a, applied). The banner that goes with it reads zella_payment_stop_state
+-- (sql/zella_payment_stop_automations.sql, R12d, pending: this file is ordered after it). Rebuilt on production's state
+-- (#683, 20 Dec 2026): zella_payment_stop is production's adab91fd... (guarded below), zella_notify(8 arguments) is
+-- production's b8220d3a..., subscriptions, business_members and staff_notifications have every column used here, the
+-- table, index, function and job name are free on production, and pg_cron 1.6.4 has cron.alter_job. Applying it is safe
+-- on its own (the job is off, nothing is sent while payment_stop_live is off). Switching the job and payment_stop_live on
+-- waits for D-131 (a fallback number required by the database, #681, not built yet), so "forwarded to your own phone"
+-- is always true. Version guard (DB-3): the function absent or exactly this file's
 -- version, else VERSION_MISMATCH and nothing changes. Nothing existing is replaced. Read committed only, under the
 -- zella_schema_change lock. Safe to run twice. Gives up after a 2 second wait for subscriptions or businesses
 -- (lock_timeout, AI-12), changing nothing.

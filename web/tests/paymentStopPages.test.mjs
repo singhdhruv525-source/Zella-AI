@@ -22,10 +22,12 @@ test("Calendar: every write control is gated while stopped", () => {
   assert.match(cal, /const canEdit = !stopped && WRITE_ROLES\.includes\(workspace\.role\);/);
   assert.match(cal, /\{canEdit && <button[^\n]*setBlocking\(true\)/, "Block time");
   assert.match(cal, /\{canEdit && <button[^\n]*setBooking\(\{ date: a\.dateStr/, "New appointment");
+  assert.match(cal, /action=\{canEdit && <button[^\n]*setBooking\(\{ date: a\.dateStr/, "the empty calendar's New appointment");
   assert.match(cal, /onBook=\{canEdit \? bookAt : undefined\} onMove=\{canEdit \? dropAppt : undefined\}/, "empty time and drag");
   assert.match(cal, /<BookingPanel[\s\S]*?stopped=\{stopped\}/);
   assert.match(cal, /<BlockDetail[^\n]*canEdit=\{canEdit\}/);
-  assert.match(cal, /canEdit \? "Click an empty time to book one, or let your AI receptionist fill the calendar\." : stopped \? PAYMENT_STOP_READ_ONLY : `Your role can view \$\{term\("appointments"\)\.toLowerCase\(\)\} but not change them\.`/);
+  // the empty calendar says why it offers no booking (main's Empty, with a month view, since #683)
+  assert.match(cal, /\{!canEdit \? \(stopped \? PAYMENT_STOP_READ_ONLY : `Your role can view \$\{term\("appointments"\)\.toLowerCase\(\)\} but not change them\.`\)/);
 });
 
 // CodeAnt nitpick on #683 (BusinessPages.jsx:357): viewers never write (TEN-9), so the calendar's write controls follow

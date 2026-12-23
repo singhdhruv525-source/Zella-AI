@@ -20,6 +20,12 @@ export const ERRORS: Record<string, { status: number; words: string }> = {
   BUSINESS_NOT_AVAILABLE: { status: 409, words: "This workspace is paused. Contact Zella Voice support." },
   INVALID_INPUT: { status: 400, words: "That didn't work. Reload the page and try again." },
   TOO_LARGE: { status: 413, words: "That request was too large." },
+  // self sign-up (sql/zella_signup_checklist.sql)
+  SELF_SIGNUP_OFF: { status: 409, words: "Signups are paused right now. Try again later." },
+  NO_APPLICATION: { status: 404, words: "We couldn't find your signup. Sign in again." },
+  STEP_NOT_READY: { status: 409, words: "Finish payment first." },
+  ALREADY_SUBMITTED: { status: 409, words: "Your business is already with Zella Voice for review." },
+  RATE_LIMITED: { status: 429, words: "That's a lot of tries. Wait a minute and try again." },
   SERVER_ERROR: { status: 500, words: "Something went wrong on our side. Try again in a minute." },
 };
 

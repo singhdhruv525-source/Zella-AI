@@ -28,7 +28,9 @@
 -- else VERSION_MISMATCH and nothing changes. Who can do what after it: unchanged (the two claims server only; Send again
 -- for the business's owners, admins and managers).
 -- Dependencies: sql/zella_payment_stop.sql (R12a: zella_payment_stop_note), sql/zella_live_switches.sql (the archive),
--- sql/zella_meta.sql and sql/zella_reviews.sql (applied). Read committed only, under the zella_schema_change lock.
+-- sql/zella_meta.sql and sql/zella_reviews.sql (applied), sql/zella_payment_stop_writes.sql and
+-- sql/zella_payment_stop_automations.sql (pending, both before it in docs/admin/deploy-order.d). Production's three
+-- functions are exactly the versions guarded below (read only, 20 Dec 2026). Read committed only, under the zella_schema_change lock.
 -- Safe to run twice (DB-2).
 -- Verify: tests/payment_stop_sends/run.sh. Rollback: sql/rollback/zella_payment_stop_sends_rollback.sql (exact; refuses
 -- while payment_stop_live is on). Needs the owner's approval before it is applied to production (NN-4).

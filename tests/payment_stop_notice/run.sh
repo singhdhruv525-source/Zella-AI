@@ -30,6 +30,9 @@ zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds 
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
 [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_notice.sql"; RB="$REPO/sql/rollback/zella_payment_stop_notice_rollback.sql"
+# BEFORE=1 (rebuild on production's state, 20 Dec 2026): run the same checks with a file that changes nothing, to show
+# they fail without sql/zella_payment_stop_notice.sql (tests that fail first)
+if [ "${BEFORE:-0}" = 1 ]; then F=$(mktemp); printf 'begin;\ncommit;\n' > "$F"; fi
 FN='zella_payment_stop_notify_due(integer)'
 fn() { q "select count(*) from pg_proc where oid = to_regprocedure('public.$FN')"; }
 md() { q "select md5(pg_get_functiondef('public.$FN'::regprocedure))"; }
@@ -97,8 +100,10 @@ due > /dev/null
 [ "$(notes "$A" "user_id = '$ADM' and body like '%An owner can pay%' and body not like '%Pay now%'")" = 1 ] && ok "the admin's says an owner can pay (the pay page is the owner's)" || bad "admin note"
 [ "$(notes "$A" "(title || body) ~ '[[:digit:]\$]'")" = 0 ] && [ "$(notes "$A" "title like '%forwarded to your own phone%' and body like '%automations are paused%'")" = 2 ] \
   && ok "says calls are forwarded and automations paused; no amounts, numbers or personal data (UX-24)" || bad "words $(q "select title || ' / ' || body from public.staff_notifications where business_id = '$A' limit 1")"
-[ "$(notes "$A" "user_id = '$OWN' and sms_status = 'pending'")/$(notes "$A" "user_id = '$ADM' and sms_status is null")/$(notes "$A" "delivery_status = 'pending'")" = "1/1/2" ] \
-  && ok "the existing urgent channels: email for each, a text only for who turned text alerts on" || bad "channels"
+# the text follows the existing urgent rules: queued for whoever turned text alerts on, or recorded as a dry run while
+# texting is off for Zella Voice (production since #683: sms_status dry_run, sms_reason sms_live_off); none for the rest
+[ "$(notes "$A" "user_id = '$OWN' and sms_status in ('pending', 'dry_run')")/$(notes "$A" "user_id = '$ADM' and sms_status is null")/$(notes "$A" "delivery_status = 'pending'")" = "1/1/2" ] \
+  && ok "the existing urgent channels: email for each, a text only for who turned text alerts on" || bad "channels $(q "select string_agg(coalesce(sms_status,'null') || '/' || coalesce(sms_reason,'null') || '/' || coalesce(delivery_status,'null'), ', ' order by user_id) from public.staff_notifications where business_id = '$A' and kind = 'payment_stopped'")"
 [ "$("${P[@]}" -c "set request.jwt.claims to '{\"sub\": \"$STF\", \"role\": \"authenticated\"}'" -c "set role authenticated" -c "select count(*) from public.staff_notifications where kind = 'payment_stopped'")" = 0 ] \
   && [ "$("${P[@]}" -c "set request.jwt.claims to '{\"sub\": \"$OWN\", \"role\": \"authenticated\"}'" -c "set role authenticated" -c "select count(*) from public.staff_notifications where kind = 'payment_stopped'")" = 1 ] \
   && ok "in the app the owner sees one, a staff member none" || bad "rls"
@@ -196,6 +201,9 @@ OUT=$(lk_try "$RB"); lk_end rollback; lk_kill "$LK_HOLD" "$LK_RUN"
   && ok "with a call's read of its business held open, the rollback (dropping the empty record) gives up with a lock timeout within seconds, changing nothing (AI-12)" \
   || bad "rollback lock wait (businesses): $(lk_report "$HELD" "$OUT")"
 nocron_cycle "$F" "$RB" && [ "$(fn)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_notices') is null")" = t ] && ok "applies and rolls back without pg_cron; an empty record is dropped" || bad "nocron"
+# the release rehearsal on #894 (QA-5): run again once the empty record is dropped, the rollback still changes nothing
+# and succeeds (safe to run twice), never "relation payment_stop_notices does not exist"
+RB2=$("${P[@]}" -f "$RB" 2>&1); [ $? = 0 ] && [ "$(fn)" = 0 ] && ok "rollback again after the record was dropped: succeeds, changing nothing" || bad "rb after drop: $(grep -m1 ERROR <<< "$RB2")"
 "${P[@]}" -f "$F" > /dev/null 2>&1
 q "do \$\$ begin execute replace(pg_get_functiondef('public.$FN'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"

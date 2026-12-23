@@ -6,7 +6,7 @@
 -- it on waits (ROLLBACK_REQUEST_WAITING), under the switch's own lock, so the switch never reports enforcement this part
 -- no longer gives; its row is read FOR SHARE (the race found in #682). Gives up after a 2 second lock wait
 -- (lock_timeout, AI-12), changing nothing. Read committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe
--- to run twice. Verify: tests/payment_stop_renewal/run.sh.
+-- to run twice. Verify: tests/payment_stop_packs/run.sh and tests/payment_stop_renewal/run.sh.
 -- An archived text runs only when it is the paired original, whole (its stored md5 and the md5 of its definition both
 -- the version it was made from), otherwise ROLLBACK_DRIFT; this file's version installed with its archived original gone
 -- is ROLLBACK_ARCHIVE_MISSING, also when the archive table itself is missing. Every check runs before anything is
@@ -59,6 +59,12 @@ begin
     for s in select jsonb_object_keys(made) loop
       if to_regprocedure(s) is not null and made -> s ? md5(pg_get_functiondef(s::regprocedure)) then
         raise exception 'ROLLBACK_ARCHIVE_MISSING: zella_function_archive is missing, so the archived % is too; nothing was changed', s;
+      end if;
+      -- missing, or neither this file's result nor a version it was made from: drift, as with the archive there (CodeAnt
+      -- on #891), never a quiet success
+      if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
+      if not exists (select 1 from jsonb_each_text(made -> s) x where x.value = md5(pg_get_functiondef(s::regprocedure))) then
+        raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_payment_stop_packs.sql made', s;
       end if;
     end loop;
     return;

@@ -5,6 +5,10 @@
 import { useState } from "react";
 import { callOwnerFunction } from "./api";
 import { searchRows } from "./addonsRules.js";
+import { phoneShown } from "./teamStep.js";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 
 export default function NumberPicker({ need, chosen, onChange, disabled = false }) {
   const [area, setArea] = useState("");
@@ -25,33 +29,39 @@ export default function NumberPicker({ need, chosen, onChange, disabled = false 
     } finally { setBusy(false); }
   }
   const left = need - chosen.length;
+  // kit parts (owner, 16 Dec 2026, the Add ons step's layout A); numbers are shown the US way, (512) 555 0100
   return (
-    <div className="po-card po-picker" role="group" aria-labelledby="po-pick-title">
-      <h3 id="po-pick-title">Choose {need} {need === 1 ? "number" : "numbers"}</h3>
-      <p className="po-muted po-mb">Becomes a number request. Someone else approves it before anything is bought.</p>
-      <div className="po-codeline">
-        <span className="po-inp"><input value={area} disabled={disabled} onChange={(e) => setArea(e.target.value)} inputMode="numeric" maxLength={3} aria-label="Area code" /></span>
-        <button type="button" className="owner-secondary-button" onClick={search} disabled={busy || disabled}>Search</button>
+    <div className="tw:mb-3 tw:flex tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:p-4" role="group" aria-labelledby="po-pick-title">
+      <div>
+        <h4 id="po-pick-title" className="tw:m-0 tw:text-sm tw:font-semibold">Choose {need} {need === 1 ? "number" : "numbers"}</h4>
+        <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Becomes a number request. Someone else approves it before anything is bought.</p>
       </div>
-      {say && <p className="po-muted po-mt" role="status">{say}</p>}
+      <div className="tw:flex tw:gap-2">
+        <Input value={area} disabled={disabled} onChange={(e) => setArea(e.target.value)} inputMode="numeric" maxLength={3} aria-label="Area code" placeholder="Area code" className="tw:w-32" />
+        <Button type="button" variant="outline" onClick={search} disabled={busy || disabled}>Search</Button>
+      </div>
+      {say && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground" role="status">{say}</p>}
       {chosen.length > 0 && (
-        <ul className="po-does po-mt">
-          {chosen.map((n) => <li key={n}><span>{n} <button type="button" className="po-link" disabled={disabled} onClick={() => onChange(chosen.filter((x) => x !== n))}>Remove</button></span></li>)}
-        </ul>
+        <ItemGroup className="tw:gap-0">
+          {chosen.map((n) => (
+            <Item key={n} size="sm" className="tw:rounded-none tw:border-x-0 tw:border-t-0 tw:border-b-border tw:px-0 tw:last:border-b-0">
+              <ItemContent><ItemTitle>{phoneShown(n)}</ItemTitle><ItemDescription>Chosen</ItemDescription></ItemContent>
+              <ItemActions><Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(chosen.filter((x) => x !== n))}>Remove</Button></ItemActions>
+            </Item>
+          ))}
+        </ItemGroup>
       )}
       {found?.length > 0 && left > 0 && (
-        <div className="po-rows po-mt">
+        <ItemGroup className="tw:gap-0">
           {found.filter((n) => !chosen.includes(n.e164)).slice(0, 10).map((n) => (
-            <div key={n.e164} className="po-row">
-              <span className="po-badge" aria-hidden="true">#</span>
-              <span><b>{n.e164}</b><small>{n.region || "United States"}</small></span>
-              <span className="po-st" />
-              <button type="button" className="owner-secondary-button" disabled={disabled} onClick={() => onChange([...chosen, n.e164])}>Choose</button>
-            </div>
+            <Item key={n.e164} size="sm" className="tw:rounded-none tw:border-x-0 tw:border-t-0 tw:border-b-border tw:px-0 tw:last:border-b-0">
+              <ItemContent><ItemTitle>{phoneShown(n.e164)}</ItemTitle><ItemDescription>{n.region || "United States"}</ItemDescription></ItemContent>
+              <ItemActions><Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => onChange([...chosen, n.e164])}>Choose</Button></ItemActions>
+            </Item>
           ))}
-        </div>
+        </ItemGroup>
       )}
-      <p className={`po-mt ${left > 0 ? "po-error" : "po-muted"}`}>{left > 0 ? `${left} more to choose.` : "Every extra number has a number."}</p>
+      <p className={`tw:m-0 tw:text-sm ${left > 0 ? "tw:text-destructive" : "tw:text-muted-foreground"}`}>{left > 0 ? `${left} more to choose.` : "Every extra number has a number."}</p>
     </div>
   );
 }

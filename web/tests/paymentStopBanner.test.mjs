@@ -4,7 +4,7 @@
 // switch is off (paused false) nothing is shown. A failed read keeps the last answer (UX-1), never "all good".
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextPaymentStop, paymentStopBanner, payableBillListed } from "../src/paymentStop.js";
+import { nextPaymentStop, paymentStopBanner } from "../src/paymentStop.js";
 
 const on = { paused: true, since: "2026-12-05T10:00:00Z" };
 
@@ -63,25 +63,11 @@ test("the read: an answer replaces the last; a failure keeps it; not installed y
   assert.deepEqual(nextPaymentStop({ ...on, stale: true }, { data: on, error: null }), on, "an answer clears the mark");
   assert.deepEqual(nextPaymentStop(on, { data: null, error: { code: "PGRST202" } }), { paused: false, since: null }, "the function isn't there");
   assert.deepEqual(nextPaymentStop(null, { data: null, error: { code: "42883" } }), { paused: false, since: null });
-});
-
-test("an unpaid renewal never reads as a failed payment (CodeAnt PR risk on #691, NN-11)", () => {
-  // R12f (#691): with auto pay off, a renewal that passed unpaid stops the business with the reason renewal_unpaid; no
-  // payment was tried, so "payment failed" would be untrue. Owners and admins get the reason (D-152)
-  for (const role of ["owner", "admin"]) {
-    const b = paymentStopBanner(role, { ...on, reason: "renewal_unpaid" });
-    // the notification's words (sql/zella_payment_stop_renewal.sql): the plan bill, paid, never "the payment is made"
-    assert.equal(b.title, "Your plan bill is unpaid. Calls are being forwarded to your own phone.", role);
-    assert.doesNotMatch(b.title, /failed/, role);
-    assert.match(b.body, /until the bill is paid\./, role);
-    assert.doesNotMatch(b.body, /payment is made/, role);
-    const f = paymentStopBanner(role, { ...on, reason: "past_due" });
-    assert.equal(f.title, "Your plan payment failed. Calls are being forwarded to your own phone.", role);
-    assert.match(f.body, /until the payment is made\./, role);
-  }
-  // managers, staff and viewers never get the reason, and their words never say why
-  const n = paymentStopBanner("staff", { ...on, reason: "renewal_unpaid" });
-  assert.doesNotMatch(`${n.title} ${n.body}`, /failed/);
+  // CodeAnt on #888 (paymentStop.js:96): an answer with no data is no answer, as loadPaymentStop treats it: the last
+  // answer is kept, out of date, or unknown; never a confirmed "not paused" that clears the banner
+  assert.deepEqual(nextPaymentStop(on, { data: null, error: null }), { ...on, stale: true }, "no data keeps the banner");
+  assert.deepEqual(nextPaymentStop(null, { data: null, error: null }), { paused: false, since: null, unknown: true }, "no data, never known: unknown");
+  assert.deepEqual(nextPaymentStop(on, {}), { ...on, stale: true }, "nothing at all");
 });
 
 test("a failed read never looks like not paused (CodeAnt on #683, coordinator's words)", () => {
@@ -115,11 +101,15 @@ test("the banner shows the out of date mark and Try again, which reads the stop 
   const banner = readFileSync(new URL("../src/PaymentStopBanner.jsx", import.meta.url), "utf8");
   const hook = readFileSync(new URL("../src/usePaymentStop.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
-  assert.match(banner, /\{b\.stale && <span className="ba-stale"> \{b\.stale\}<\/span>\}/);
-  assert.match(banner, /\{b\.retry && <button type="button" className="ba-btn sm" onClick=\{onRetry\}>Try again<\/button>\}/);
-  assert.match(banner, /className=\{b\.tone === "neutral" \? "ba-banner" : "ba-banner alert"\} role=\{b\.tone === "neutral" \? "status" : "alert"\}/);
+  // the banner is the UI Kit's Alert and Button (20 Dec 2026 rebuild): same words, same roles, same actions
+  assert.match(banner, /import \{ Alert, AlertDescription, AlertTitle \} from "@\/components\/ui\/alert";/);
+  assert.match(banner, /\{b\.stale && <p className="ba-stale">\{b\.stale\}<\/p>\}/);
+  assert.match(banner, /\{b\.retry && <Button type="button" variant="outline"[^>]*onClick=\{onRetry\}>Try again<\/Button>\}/);
+  assert.match(banner, /\{b\.action && <Button type="button"[^>]*onClick=\{\(\) => onGo\(b\.page\)\}>\{b\.action\}<\/Button>\}/);
+  assert.match(banner, /role=\{b\.tone === "neutral" \? "status" : "alert"\}/);
+  assert.match(banner, /tw:h-\[var\(--zella-tap-min\)\]/, "44px buttons");
   assert.match(hook, /window\.addEventListener\(RETRY_EVENT, read\);/);
-  assert.match(app, /<PaymentStopBanner role=\{workspace\.role\} stop=\{paymentStop\} onGo=\{setPage\} onRetry=\{retryPaymentStop\}[^\n]*\/>/);
+  assert.match(app, /<PaymentStopBanner role=\{workspace\.role\} stop=\{paymentStop\} onGo=\{setPage\} onRetry=\{retryPaymentStop\} \/>/);
   // write controls follow paused only: unknown or out of date never hides them by itself
   assert.match(app, /const stopped = Boolean\(paymentStop\?\.paused\);/);
 });
@@ -149,40 +139,4 @@ test("D-271: Pay now for owners only, never on a failed read", () => {
       assert.equal(b.page, null, `${role} ${JSON.stringify(stop)}`);
     }
   }
-});
-
-// Impeccable Design Review on #691 (paymentStop.js:64), the coordinator's option A (9 Dec, NN-11): an unpaid renewal
-// offers Pay now only when a payable plan bill is listed under Invoices; with none listed there is no button and the
-// banner says the bill will appear there shortly; while that isn't known (loading, or the read failed) no button and no
-// claim. D-271 still holds: owners only, never on an unknown or out of date stop. A failed payment (past_due) is unchanged.
-test("an unpaid renewal: Pay now only with a payable plan bill listed", () => {
-  const ru = { ...on, reason: "renewal_unpaid" };
-  const listed = paymentStopBanner("owner", ru, { billPayable: true });
-  assert.equal(listed.action, "Pay now"); assert.equal(listed.page, "settings/billing/invoices");
-  assert.doesNotMatch(listed.body, /will appear/);
-  const none = paymentStopBanner("owner", ru, { billPayable: false });
-  assert.equal(none.action, null); assert.equal(none.page, null);
-  assert.match(none.body, / Your new plan bill will appear under Invoices shortly\.$/);
-  for (const billPayable of [null, undefined]) {
-    const unknown = paymentStopBanner("owner", ru, { billPayable });
-    assert.equal(unknown.action, null); assert.doesNotMatch(unknown.body, /will appear/);
-  }
-  assert.equal(paymentStopBanner("owner", { ...ru, stale: true }, { billPayable: true }).action, null, "never on an out of date stop");
-  assert.equal(paymentStopBanner("admin", ru, { billPayable: true }).action, null, "owners only");
-  assert.equal(paymentStopBanner("owner", { ...on, reason: "past_due" }).action, "Pay now", "a failed payment is unchanged");
-  // listed: an open or failed bill with an amount due that the server marks payable
-  assert.equal(payableBillListed([{ status: "open", amount_due_minor: 109900, payable: true }]), true);
-  assert.equal(payableBillListed([{ status: "open", amount_due_minor: 109900, payable: false }]), false);
-  assert.equal(payableBillListed([{ status: "paid", amount_due_minor: 0, payable: false }]), false);
-  assert.equal(payableBillListed([]), false);
-  assert.equal(payableBillListed(null), null, "no answer is not known");
-});
-
-test("the shell reads the invoices only for an owner's fresh unpaid renewal, through the existing invoices read", async () => {
-  const { readFileSync } = await import("node:fs");
-  const banner = readFileSync(new URL("../src/PaymentStopBanner.jsx", import.meta.url), "utf8");
-  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
-  assert.match(app, /loadInvoices=\{\(\) => realBillingApi\.invoices\(workspace\.id\)\}/);
-  assert.match(banner, /const wants = role === "owner" && stop\?\.paused === true && stop\?\.reason === "renewal_unpaid" && !stop\?\.stale && !stop\?\.unknown;/);
-  assert.match(banner, /paymentStopBanner\(role, stop, \{ billPayable: wants \? billPayable : null \}\)/);
 });

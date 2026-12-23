@@ -78,6 +78,7 @@ async function open(browser, look, viewport, url, { video = null, role = "owner"
       const fn = u.pathname.includes("/rpc/") ? u.pathname.split("/rpc/")[1] : null;
       if (fn === "zella_my_workspaces") return route.fulfill({ json: [workspace(role)] });
       if (fn === "zella_workspace_navigation") return route.fulfill({ json: NAV(role) });
+      if (fn === "zella_web_crm") return route.fulfill({ json: { web_crm: true } });   // the web CRM is on this plan (D-307)
       // the server's payment stop (#683); a function answers each read afresh ("error" fails it), so a test can change it
       const st = typeof stop === "function" ? stop() : stop;
       if (fn === "zella_payment_stop_state" && st === "error") return route.fulfill({ status: 500, json: { code: "XX000", message: "stand in failure" } });

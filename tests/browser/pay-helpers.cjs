@@ -1,14 +1,11 @@
-// Shared by the glass checkout browser tests (stripe-pay-screen.cjs, crm-payments.cjs): every Zella Voice look, the
+// Shared by the glass checkout browser tests (stripe-pay-screen.cjs, crm-payments.cjs): the Zella Voice look (the one
+// look since D-283; the Classic and Glass entries were removed with those looks), the
 // widths, AA contrast measured from rendered pixels (so glass, blur and pictures count), axe on the page card, and the
 // small page probes. Local only.
 const zlib = require("zlib");
 
 const LOOKS = [
   { name: "zella", pref: null },
-  { name: "classic", pref: { theme: "classic", background: "plain", dim: 35, matchPicture: false } },
-  { name: "glass", pref: { theme: "glass", background: "plain", dim: 35, matchPicture: false } },
-  { name: "glass-picture-match", pref: { theme: "glass", background: "lounge", dim: 35, matchPicture: true } },
-  { name: "glass-picture-nomatch", pref: { theme: "glass", background: "aurora", dim: 35, matchPicture: false } },
 ];
 const WIDTHS = [{ name: "1440", viewport: { width: 1440, height: 900 } }, { name: "390", viewport: { width: 390, height: 844 } }];
 

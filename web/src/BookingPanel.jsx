@@ -135,7 +135,7 @@ export function BookingPanel({ workspace, industry, stopped = false, appt, perso
     (async () => {
       if (!appt.customer_id) { if (live) setActivity({ calls: [], convos: [] }); return; }
       const [calls, convos] = await Promise.all([
-        supabase.from("calls_view").select("id, status, ai_handled, created_at, summary, outcome, duration_seconds").eq("business_id", workspace.id)
+        supabase.from("calls_view").select("id, status, answered, ai_handled, created_at, summary, outcome, duration_seconds").eq("business_id", workspace.id)
           .eq("customer_id", appt.customer_id).order("created_at", { ascending: false }).limit(4),
         supabase.from("conversations").select("id, channel, subject, status, last_message_at, ai_handled").eq("business_id", workspace.id)
           .eq("customer_id", appt.customer_id).order("last_message_at", { ascending: false, nullsFirst: false }).limit(4),
@@ -291,7 +291,7 @@ export function BookingPanel({ workspace, industry, stopped = false, appt, perso
             <ul className="bp-feed">
               {(activity?.calls ?? []).map((c) => (
                 <li key={`c${c.id}`}><Icon name={c.status === "missed" ? "phone_missed" : "call"} size="sm" />
-                  <span>{c.status === "missed" ? "Missed call" : !isAnswered(c.status) ? `Call: ${callResult(c.status).label.toLowerCase()}` : c.ai_handled ? "Call answered by your AI receptionist" : "Call"}{c.summary ? `: ${c.summary.slice(0, 80)}` : ""}</span><time>{timeAgoLabel(c.created_at)}</time></li>
+                  <span>{c.status === "missed" ? "Missed call" : !isAnswered(c) ? `Call: ${callResult(c).label.toLowerCase()}` : c.ai_handled ? "Call answered by your AI receptionist" : "Call"}{c.summary ? `: ${c.summary.slice(0, 80)}` : ""}</span><time>{timeAgoLabel(c.created_at)}</time></li>
               ))}
               {(activity?.convos ?? []).map((c) => (
                 <li key={`m${c.id}`}><Icon name={c.channel === "email" ? "mail" : "sms"} size="sm" />

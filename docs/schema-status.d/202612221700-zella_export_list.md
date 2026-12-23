@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_export_list.sql` | **Built, not applied.** A business's export holds only its own data, from a list closed by default (audit F-18, owner decision D-185): `zella_export_tables` is an explicit list, `zella_export_left_out` says why every other table stays out, staff audit entries and three internal columns are left out, and a partition is no longer exported next to its table (audit entries, notifications and automation runs went out twice). Version guarded, exact rollback, originals in `zella_function_archive` where a function changes. Tests `tests/tenant_isolation_fixes/run.sh` (isolated only). | No |

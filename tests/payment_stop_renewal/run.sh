@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# The payment stop on the renewal date with automatic payment off (owner decisions D-137, D-136, D-142 of 5 Dec 2026;
-# docs/PAYMENTS_ARCHITECTURE.md A8, A17 G-01 and G-04), sql/zella_payment_stop_renewal.sql: the one check
-# zella_payment_stop also answers stopped (reason renewal_unpaid, since the renewal moment) for a Stripe subscription
-# with automatic payment off (collection_method send_invoice) whose renewal moment has passed while the new plan bill is
-# unpaid. Only a paid plan bill moves current_period_end (the Checkout and renewal grants), so the period end passing is
-# the bill being unpaid. Automatic payment on is unchanged: it stops only when the charge fails (D-142).
+# The payment stop on the renewal date with automatic payment off (owner decisions D-137 as changed by D-218, D-136,
+# D-142, D-153; restated by the owner 20 Dec 2026; rebuilt from #691 on production's state),
+# sql/zella_payment_stop_renewal.sql: the one check zella_payment_stop also answers stopped (reason renewal_unpaid, since
+# the renewal moment) for a Stripe subscription with automatic payment off (collection_method send_invoice) whose renewal
+# moment has passed without the renewal checkout completed (completing it moves current_period_end). Automatic payment
+# on is unchanged: it stops only when the charge fails (D-142). The file refuses (CHECKOUT_MISSING) until the renewal
+# checkout's entry point exists (no stop without a way back); this suite then stands one in, a stub, to test the rest.
+# BEFORE=1 runs the same checks with a file that changes nothing, to show they fail without the change.
 # Checks: before (the defect: not stopped); refuses repeatable read; applies, twice; off and past the renewal: stopped at
 # once (active and renewal_due), not before the renewal moment; on, a mode not reported yet, cancelling at period end,
 # trial, suspended_dispute, a non-Stripe subscription: not stopped; auto pay on stops only on the failed charge (G-04);
@@ -45,6 +47,7 @@ zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds 
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
 [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_renewal.sql"; RB="$REPO/sql/rollback/zella_payment_stop_renewal_rollback.sql"
+if [ "${BEFORE:-0}" = 1 ]; then F=$(mktemp); printf 'begin;\ncommit;\n' > "$F"; fi
 # Lock proofs (AI-12; CodeAnt on #679): a session with a run-unique application name holds its locks in an open
 # transaction, fed through a FIFO so it stays open without any sleep; every wait reads pg_locks after
 # pg_stat_clear_snapshot(), only for this run's own application names, for 20 seconds at most
@@ -96,9 +99,20 @@ switch false
 as_member() { "${P[@]}" -c "set role authenticated" -c "select set_config('request.jwt.claims', '{\"sub\": \"$1\", \"role\": \"authenticated\"}', false)" -c "$2" 2>&1 | grep -v '^CONTEXT\|^PL/pgSQL\|^SQL ' | tail -1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/'; }
 
 # ---- before: the defect (D-137)
-[ "$(stop "$A" stopped)" = false ] && ok "before: auto pay off, renewal passed, bill unpaid: not stopped (the defect)" || bad "before $(stop "$A" stopped)"
+[ "$(stop "$A" stopped)" = false ] && ok "before: auto pay off, renewal passed, not renewed: not stopped (the defect)" || bad "before $(stop "$A" stopped)"
 [ -f "$F" ] || { bad "sql/zella_payment_stop_renewal.sql does not exist yet"; finish; exit 1; }
 FP0=$(fp)
+# owner, 20 Dec 2026: no stop without a way back. Until the renewal checkout (D-217, D-218) is applied, the file refuses
+# (CHECKOUT_MISSING), changing nothing; then a stub stands in for the checkout's entry point for the rest of the suite
+[ "$(q "select to_regprocedure('public.zella_owner_renewal_checkout(uuid)') is null")" = t ] || bad "the checkout's entry point is already there"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *CHECKOUT_MISSING* ]] && [ "$(fp)" = "$FP0" ] \
+  && ok "refuses while the renewal checkout is missing (CHECKOUT_MISSING), changing nothing" || bad "checkout gate: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+q "create function public.zella_owner_renewal_checkout(uuid) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null || bad "checkout stub"
+# the entry point alone isn't enough: the stop reads the checkouts (D-327), so the file still refuses without their table
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *CHECKOUT_MISSING* ]] && [ "$(fp)" = "$FP0" ] && ok "refuses while the checkouts' table is missing too (D-327)" || bad "table gate: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+# a stand in for sql/zella_renewal_checkout.sql's table: only the columns the stop reads
+q "create table public.renewal_checkouts (id uuid primary key default gen_random_uuid(), subscription_id uuid not null, status text not null,
+     period_start timestamptz not null, period_end timestamptz not null)" > /dev/null || bad "checkouts stub"
 # CodeAnt on #691 (P1): the stop reads collection_method, which only the owner-pay handler records. With an older handler
 # (the one owner-pay archived) the file refuses, changing nothing, so auto pay off can't silently never stop
 CSU='public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'
@@ -202,7 +216,11 @@ switch true
 # ---- the notice job
 N=$(srv "select public.zella_payment_stop_notify_due(50)")
 T=$(q "select title || ' ' || coalesce(body, '') from public.staff_notifications where business_id = '$A' and kind = 'payment_stopped' and user_id = '$OWN'")
-[ -n "$T" ] && [[ "$T" == *"unpaid"* ]] && [[ "$T" != *"payment failed"* ]] && ok "the notice job finds the unpaid renewal and says the bill is unpaid, not that a payment failed" || bad "notice: $T ($N)"
+[ -n "$T" ] && [[ "$T" == *"renewal wasn't paid"* ]] && [[ "$T" == *"Renew your plan"* ]] && [[ "$T" != *"payment failed"* ]] && [[ "$T" != *bill* ]] \
+  && ok "the notice job finds the unrenewed plan and says the renewal wasn't paid: never that a payment failed, never a bill (D-218)" || bad "notice: $T ($N)"
+[ "$(q "select page_key from public.staff_notifications where business_id = '$A' and kind = 'payment_stopped' and user_id = '$OWN'")" = settings/billing/renew ] \
+  && [ "$(q "select count(*) from public.staff_notifications where business_id = '$A' and kind = 'payment_stopped' and user_id = '$OWN' and title || coalesce(body, '') ~* 'bill[^i]'")" = 0 ] \
+  && ok "the owner's notification opens the renewal checkout (settings/billing/renew)" || bad "notice link $(q "select page_key from public.staff_notifications where business_id = '$A' and kind = 'payment_stopped' and user_id = '$OWN'")"
 [ "$(q "select count(*) from public.payment_stop_notices where business_id = '$A' and mode = 'sent' and stop_since = (select current_period_end from public.subscriptions where business_id = '$A')")" = 1 ] \
   && ok "one notice for this stop, keyed on the renewal moment" || bad "notice row"
 C1=$(q "select count(*) from public.staff_notifications where business_id = '$A' and kind = 'payment_stopped'")
@@ -223,14 +241,69 @@ srv "select public.zella_payment_stop_notify_due(1)" > /dev/null
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$B10'" > /dev/null
 [ "$(stop "$B10" reason)" = renewal_unpaid ] && [ "$(q "select (public.zella_payment_stop('$B10') ->> 'since')::timestamptz = current_period_end from public.subscriptions where business_id = '$B10'")" = t ] \
   && ok "auto pay off, the unpaid renewal turned past_due by Stripe: still renewal_unpaid since the renewal moment" || bad "B10 $(stop "$B10" reason)"
+# CodeAnt on #891: 7 days on, the old daily job moves that past_due subscription to grace_period. It is the same unpaid
+# renewal, so it keeps renewal_unpaid since the renewal moment, as past_due does; turning to past_due since it went past
+# due would change the stop's reason and start mid-stop and send a second, "payment failed" notice (NN-11)
+NG0=$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")
+# (it went past due after the renewal moment, as it does when the renewal isn't paid: past_due_since after the period end)
+q "update public.subscriptions set status = 'grace_period', past_due_since = current_period_end + interval '1 minute' where business_id = '$B10'" > /dev/null
+srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
+[ "$(stop "$B10" stopped)/$(stop "$B10" reason)" = "true/renewal_unpaid" ] \
+  && [ "$(q "select (public.zella_payment_stop('$B10') ->> 'since')::timestamptz = current_period_end from public.subscriptions where business_id = '$B10'")" = t ] \
+  && [ "$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")" = "$NG0" ] \
+  && ok "the unpaid renewal moved on to grace_period by the old daily job: still renewal_unpaid since the renewal moment, no second notice" \
+  || bad "B10 grace_period $(stop "$B10" reason) notices $NG0/$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")"
+q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$B10'" > /dev/null
+# CodeAnt on #891 (second pass): auto pay off, but it went past due INSIDE the period (past_due_since before the period
+# end, a charge of something else that failed): a past_due stop that started then. When the period end then passes it
+# stays past_due since it went past due; reclassifying it as renewal_unpaid would change its reason and start mid-stop
+BI=ca000000-0000-0000-0000-0000000000f9; mk $BI 'Test Inside Salon' 0195
+sub "$BI" past_due stripe send_invoice '-1 day'
+q "update public.subscriptions set past_due_since = current_period_end - interval '2 days' where business_id = '$BI'" > /dev/null
+[ "$(stop "$BI" stopped)/$(stop "$BI" reason)" = "true/past_due" ] \
+  && [ "$(q "select (public.zella_payment_stop('$BI') ->> 'since')::timestamptz = past_due_since from public.subscriptions where business_id = '$BI'")" = t ] \
+  && ok "auto pay off, past due inside the period: after the period end it stays past_due since it went past due (never reclassified mid-stop)" \
+  || bad "inside the period: $(stop "$BI" reason)"
+q "update public.subscriptions set status = 'grace_period' where business_id = '$BI'" > /dev/null
+[ "$(stop "$BI" reason)" = past_due ] && ok "and moved on to grace_period: still past_due" || bad "inside grace: $(stop "$BI" reason)"
+# CodeAnt on #891 (third pass): the notice job picks its candidates with the same rule, so once that stop is told it is
+# never picked again (a candidate start the check doesn't give would be picked every run, taking a place in the batch)
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BI', '$OWN', 'owner', 'active')" > /dev/null
+srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
+BN=ca000000-0000-0000-0000-0000000000f8; mk $BN 'Test Newer Salon' 0194
+sub "$BN" past_due stripe charge_automatically '20 days'
+q "update public.subscriptions set past_due_since = now() where business_id = '$BN'" > /dev/null
+srv "select public.zella_payment_stop_notify_due(1)" > /dev/null
+[ "$(q "select count(*) from public.payment_stop_notices where business_id = '$BI'")/$(q "select count(*) from public.payment_stop_notices where business_id = '$BN'")" = "1/1" ] \
+  && ok "the notice job: a stop past due inside the period, once told, never takes a place in a later batch (one notice, the next business told)" \
+  || bad "notice candidate: BI $(q "select count(*) from public.payment_stop_notices where business_id = '$BI'") BN $(q "select count(*) from public.payment_stop_notices where business_id = '$BN'")"
 srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
 [ "$(q "select count(*) from public.staff_notifications where business_id = '$B10' and kind = 'payment_stopped'")/$(q "select count(*) from public.staff_notifications where business_id = '$B10' and title like '%payment failed%'")" = "1/0" ] \
   && [ "$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")" = 1 ] && ok "no second notice, and never 'payment failed', for that stop" || bad "B10 second notice"
 q "update public.subscriptions set status = 'past_due', past_due_since = now(), current_period_end = now() + interval '20 days' where business_id = '$B10'" > /dev/null
 [ "$(stop "$B10" reason)" = past_due ] && ok "auto pay off, a bill past due inside the period (not the renewal): past_due as before" || bad "B10 mid $(stop "$B10" reason)"
-# ---- paying ends it at once (the renewal grant moves the period)
+# ---- D-327 (owner, 20 Dec 2026): a paid renewal checkout covering now is a paid renewal, even before Stripe's period
+# moves (its event can be late); a waiting, failed or ended one is not
+SA=$(q "select id from public.subscriptions where business_id = '$A'")
+q "insert into public.renewal_checkouts (subscription_id, status, period_start, period_end) values ('$SA', 'pending', now() - interval '10 minutes', now() + interval '30 days')" > /dev/null
+[ "$(stop "$A" reason)" = renewal_unpaid ] && ok "a renewal checkout not paid yet: still stopped" || bad "pending checkout $(stop "$A" reason)"
+q "update public.renewal_checkouts set status = 'paid', period_start = now() - interval '40 days', period_end = now() - interval '10 minutes' where subscription_id = '$SA'" > /dev/null
+[ "$(stop "$A" reason)" = renewal_unpaid ] && ok "a paid checkout whose period has ended: still stopped" || bad "ended checkout $(stop "$A" reason)"
+q "update public.renewal_checkouts set status = 'paid', period_start = now() - interval '10 minutes', period_end = now() + interval '30 days' where subscription_id = '$SA'" > /dev/null
+[ "$(stop "$A" stopped)" = false ] && ok "a paid checkout covering now, Stripe's period not moved yet: not stopped (D-327)" || bad "paid checkout $(stop "$A")"
+# in every branch (CodeAnt on #904): Stripe's past_due arriving late, inside the old period or after it, or the old
+# policy's grace_period or paused_nonpayment, never stops a business whose covering checkout is paid
+SAVE=$(q "select status || '|' || coalesce(past_due_since::text, '') from public.subscriptions where business_id = '$A'")
+for st in "past_due|now() - interval '3 days'" "past_due|now() - interval '1 minute'" "grace_period|now() - interval '8 days'" "paused_nonpayment|now() - interval '2 days'"; do
+  q "update public.subscriptions set status = '${st%%|*}', past_due_since = ${st#*|} where business_id = '$A'" > /dev/null
+  [ "$(stop "$A" stopped)" = false ] && ok "a paid checkout covering now, Stripe says ${st%%|*} (since ${st#*|}): not stopped (D-327)" || bad "paid checkout, ${st%%|*}: $(stop "$A")"
+done
+q "update public.subscriptions set status = '${SAVE%%|*}', past_due_since = nullif('${SAVE#*|}', '')::timestamptz where business_id = '$A'" > /dev/null
+q "delete from public.renewal_checkouts where subscription_id = '$SA'" > /dev/null
+[ "$(stop "$A" reason)" = renewal_unpaid ] && ok "without it, the same unpaid renewal is stopped again" || bad "after delete $(stop "$A" reason)"
+# ---- renewing ends it at once (the completed checkout moves the period)
 q "update public.subscriptions set current_period_start = current_period_end, current_period_end = current_period_end + interval '30 days' where business_id = '$A'" > /dev/null
-[ "$(stop "$A" stopped)" = false ] && ok "paid: the period moves and the stop ends at once (D-136)" || bad "paid"
+[ "$(stop "$A" stopped)" = false ] && ok "renewed: the period moves and the stop ends at once (D-136, D-218)" || bad "paid"
 
 # ---- server only
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_payment_stop('$A')" 2>&1)" == *"permission denied"* ]] && ok "a signed in session can't run the check (SEC-7)" || bad "auth"
@@ -336,6 +409,17 @@ pfp() { q "select md5(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,
 switch true
 q "begin; select public.zella_payment_stop('$BP'); rollback" > /dev/null
 [ "$(stop "$BP" reason)/$(stop "$BP" enforced)" = "renewal_unpaid/true" ] && ok "packs: the business is paused (renewal_unpaid, enforced)" || bad "packs setup $(stop "$BP" reason)"
+# sql/zella_payment_stop_packs.sql is applied on production since 21 Dec 2026 (sql/MANIFEST, #907), so the build holds it:
+# its own exact rollback takes the database back to the state before it (refused on any drift), so every check below
+# runs on the state the file was written for, unchanged; when the build does not hold it, nothing is rolled back
+if [ -n "$(q "select 1 from public.zella_function_archive where migration = 'zella_payment_stop_packs' limit 1")" ]; then
+  switch false   # the rollback refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON), as a real rollback would
+  "${P[@]}" -f "$PRB" > /dev/null 2>&1 \
+    && [ -z "$(q "select 1 from public.zella_function_archive where migration = 'zella_payment_stop_packs' limit 1")" ] \
+    && ok "(set up) packs is applied in the build (sql/MANIFEST): its exact rollback returns to the state before it" \
+    || { bad "(set up) packs rollback to the state before it: $("${P[@]}" -f "$PRB" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+  switch true
+fi
 # the defect, in a transaction rolled back: the paused owner's purchase and an auto reload both queue a Stripe charge
 [ "$(q "begin; select set_config('request.jwt.claims', '{\"sub\": \"$PO\", \"role\": \"authenticated\", \"aal\": \"aal2\"}', true);
         select public.zella_owner_pack_buy('$BP', 'minutes_100', 'packs-before-0001') ->> 'status'; rollback" | grep -v '^{' | tail -1)" = pending ] \
@@ -470,6 +554,14 @@ q "alter table public.zella_function_archive rename to zpl2_hidden_archive" > /d
 PAM=$("${P[@]}" -f "$PRB" 2>&1); PAMRC=$?
 q "alter table public.zpl2_hidden_archive rename to zella_function_archive" > /dev/null
 [ "$PAMRC" = 0 ] && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback with no archive table and nothing of its own installed: succeeds, changing nothing" || bad "packs no archive, rolled back: $PAMRC $(grep -m1 ERROR <<< "$PAM")"
+# CodeAnt on #891: with no archive table, a function that is neither this file's result nor a version it was made from
+# (changed by hand) is ROLLBACK_DRIFT, as with the archive there, never a quiet success
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,text)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
+q "alter table public.zella_function_archive rename to zpl2_hidden_archive" > /dev/null
+PAD=$("${P[@]}" -f "$PRB" 2>&1)
+q "alter table public.zpl2_hidden_archive rename to zella_function_archive" > /dev/null
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,text)'::regprocedure), 'begin  ', 'begin'); end \$\$" > /dev/null
+[[ "$PAD" == *ROLLBACK_DRIFT* ]] && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback with no archive table and a function changed by hand: ROLLBACK_DRIFT, changing nothing" || bad "packs no archive, drift: $(grep -m1 ERROR <<< "$PAD")"
 switch true
 
 # ---- rollback

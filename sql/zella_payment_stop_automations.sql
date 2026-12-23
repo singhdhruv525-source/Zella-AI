@@ -29,8 +29,10 @@
 -- stop is not "in message only" for them.
 -- Who can do what after it: zella_message_only stays server only; zella_payment_stop_state is for signed in members of
 -- that business (NOT_ALLOWED otherwise, TEN-3) and admins.
--- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_live_switches.sql and sql/zella_platform_approvers.sql
--- (built, not applied). Read committed only,
+-- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_live_switches.sql and sql/zella_platform_approvers.sql,
+-- all applied (sql/MANIFEST). Rebuilt on production's state, 20 Dec 2026: production's zella_message_only,
+-- zella_payment_stop, zella_payment_stop_note and the two live switch controls are exactly the versions guarded below
+-- (read only), so no guard changed. Read committed only,
 -- under the zella_schema_change lock. Safe to run twice.
 -- Verify: tests/payment_stop_automations/run.sh. Rollback: sql/rollback/zella_payment_stop_automations_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4).

@@ -2,7 +2,7 @@
    CRM polish (owner approved 25 Nov 2026, 26 changes, "yes to whole CRM").
    Only the business CRM: every rule starts with html:root:has(.ba-root), so the admin dashboard (.owner-app) never
    changes, and popups the CRM opens outside its root are covered too. Loaded last (main.jsx), after motion.css, so
-   these refine the shared files without editing their admin rules. Glass, the dock and the picture palette stay.
+   these refine the shared files without editing their admin rules. The dock stays.
    Motion: one easing curve cubic-bezier(0.22, 1, 0.36, 1); 150ms for hover and press, 200ms for menus,
    400ms for things that enter. Nothing lifts, bounces, springs, shines or ripples.
    ========================================================= */
@@ -81,20 +81,7 @@ html:root:has(.ba-root) .ba-page-head h1 { letter-spacing: 0; }
 html:root:has(.ba-root) .ba-nav-group { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 
 /* ---------- Details ---------- */
-/* 20. "You are here": the thin accent bar on the selected sidebar item in every CRM theme, the dock included (the
-   Zella Voice theme already has its coral bar). */
-html:not([data-zella-theme="zella"]):root:has(.ba-root) .ba-sidebar .ba-nav-item.active { box-shadow: inset 3px 0 0 var(--zella-primary); }
+/* 20. "You are here": the selected sidebar item carries the Zella Voice look's coral bar (zella-theme.css). */
 
-/* 16. Glass: the floating sidebar and top bar corners on the 4px grid, nearer the cards (the dock stays a pill). */
-@media (min-width: 761px) {
-  html[data-zella-theme="glass"]:root:has(.ba-root) .ba-sidebar { border-radius: 20px; }
-  html[data-zella-theme="glass"]:root:has(.ba-root) .ba-header { border-radius: 16px; }
-}
-
-/* 13. Glass with the "Plain" background: a flat warm dark colour instead of the purple haze (pictures unchanged). */
-html[data-zella-theme="glass"]:root:has(.ba-root) body::before {
-  background: var(--zella-wallpaper, none) center / cover no-repeat, var(--zella-glass-base, #1b1613);
-}
-
-/* 11. The top guests mark in the text colour (Glass gave it its own gold). */
+/* 11. The top guests mark in the text colour. */
 html:root:has(.ba-root) .td-list li .td-star { color: var(--zella-text-secondary); }

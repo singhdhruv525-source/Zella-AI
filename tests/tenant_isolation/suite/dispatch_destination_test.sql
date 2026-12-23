@@ -7,6 +7,10 @@ select ('7e000000-0000-4000-8000-0000000000' || b || '1')::uuid, '+1555555012' |
 on conflict (id) do update set phone = excluded.phone;
 update public.customers set email = 'customer-' || right(id::text, 1) || '@example.com' where business_id in
   ('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-00000000000b', '7e000000-0000-4000-8000-00000000000c');
+-- a live text also needs an approved registration (sql/zella_texting_registration.sql); without one it is held before the
+-- destination is looked at, and this test would prove nothing
+insert into public.texting_registrations (business_id, status, approved_at)
+select ('7e000000-0000-4000-8000-00000000000' || b)::uuid, 'approved', now() from unnest(array['a', 'b', 'c']) b;
 set local role service_role;
 do $$ declare r jsonb; v_to text; v_cust uuid; v_biz uuid; t record; begin
   -- A's event with B's or C's customer destination, and A's customer under B: refused, dry run and live
@@ -19,7 +23,7 @@ do $$ declare r jsonb; v_to text; v_cust uuid; v_biz uuid; t record; begin
     v_cust := case when t.cust is null then null else ('7e000000-0000-4000-8000-0000000000c' || t.cust)::uuid end;
     begin
       if t.ch = 'sms' then
-        r := public.zella_log_outbound_sms(v_biz, v_cust, t.dest, null, 'suite', 'suite-' || md5(t::text), t.st, '{}');
+        r := public.zella_log_outbound_sms(v_biz, v_cust, t.dest, '+1555555011' || (ascii(t.biz) - 96), 'suite. Reply STOP to opt out.', 'suite-' || md5(t::text), t.st, '{}');
       else
         r := public.zella_log_outbound_email(v_biz, v_cust, t.dest, null, 's', 'suite', null, 'suite-' || md5(t::text), t.st, '{}');
       end if;
@@ -29,7 +33,7 @@ do $$ declare r jsonb; v_to text; v_cust uuid; v_biz uuid; t record; begin
   -- each business's own customer and own owner: logged
   for t in select b from unnest(array['a', 'b', 'c']) b loop
     v_biz := ('7e000000-0000-4000-8000-00000000000' || t.b)::uuid;
-    r := public.zella_log_outbound_sms(v_biz, ('7e000000-0000-4000-8000-0000000000c' || t.b)::uuid, '+1555555010' || (ascii(t.b) - 96), null, 'suite', 'suite-own-sms-' || t.b, 'queued', '{}');
+    r := public.zella_log_outbound_sms(v_biz, ('7e000000-0000-4000-8000-0000000000c' || t.b)::uuid, '+1555555010' || (ascii(t.b) - 96), '+1555555011' || (ascii(t.b) - 96), 'suite. Reply STOP to opt out.', 'suite-own-sms-' || t.b, 'queued', '{}');
     assert r ->> 'duplicate' = 'false', 'own customer text of ' || t.b;
     r := public.zella_log_outbound_email(v_biz, ('7e000000-0000-4000-8000-0000000000c' || t.b)::uuid, 'customer-' || t.b || '@example.com', null, 's', 'suite', null, 'suite-own-email-' || t.b, 'dry_run', '{}');
     assert r ->> 'duplicate' = 'false', 'own customer email of ' || t.b;
@@ -51,7 +55,8 @@ do $$ declare r jsonb; st text; begin
   end loop;
 end $$;
 -- A's customer says STOP to A: A may not text them; B and C customers are untouched (NN-8, per business)
-select public.zella_handle_inbound_sms_keyword('7e000000-0000-4000-8000-00000000000a', '+15555550101', 'STOP');
+-- (through the path bound to the number it was sent to, F-07)
+select public.zella_receive_inbound_sms('+15555550111', '+15555550101', 'STOP', 'suite-stop-a');
 reset role;
 do $$ begin
   assert not public.zella_can_contact('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'sms', 'transactional'), 'A''s customer opted out of A';

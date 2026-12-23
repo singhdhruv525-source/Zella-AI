@@ -3,6 +3,7 @@
 // and served on 5190. No real service is reached. Usage: node tests/browser/admin-top-tabs.cjs [shots]
 const { chromium } = require("/opt/node22/lib/node_modules/playwright");
 const fs = require("fs");
+const path = require("path");
 const APP = "http://localhost:5190", BACKEND = "http://localhost:54341";
 const BIZ = "920d95e4-b23c-41a5-8752-7814da1e5af4";
 const SUSPENDED = "9b219193-9a94-47fe-afc5-6059e7407a1b";   // suspended for an overdue payment in the isolated copy
@@ -113,7 +114,7 @@ const views = [];   // [file, path-or-fn] for screenshots
     const labels = await p.locator('[role=tablist][aria-label="Business sections"] .zt-group-name').allTextContents();
     check("business page: three groups with their names", groups === 3 && labels.join("|") === "Run it|Set up|Money and support", labels.join("|"));
     const tabNames = await p.locator('[role=tablist][aria-label="Business sections"] [role=tab]').evaluateAll((els) => els.map((e) => e.firstElementChild.firstChild.textContent));
-    check("business page: tab names unchanged", tabNames.join("|").includes("Phone & integrations") && tabNames.includes("Locations"), `${tabNames.length} tabs: ${tabNames.join(", ")}`);
+    check("business page: tab names unchanged", tabNames.join("|").includes("Phone and integrations") && tabNames.includes("Locations"), `${tabNames.length} tabs: ${tabNames.join(", ")}`);
     check("business page: the tabs run across", (await p.locator('[role=tablist][aria-label="Business sections"]').getAttribute("aria-orientation")) === "horizontal");
     const width = await p.evaluate(() => { const t = document.querySelector('[role="tabpanel"]:not([hidden])').getBoundingClientRect().width; const c = document.querySelector(".owner-content").getBoundingClientRect().width; return [Math.round(t), Math.round(c)]; });
     check("business page: the section gets the full content width", width[0] >= width[1] - 70, `${width[0]} of ${width[1]} px`);
@@ -328,13 +329,14 @@ const views = [];   // [file, path-or-fn] for screenshots
       ["11-billing-records", "/plans", "#pd-view-home", false, async (p) => { await p.locator("#pd-view-businesses").click(); await p.waitForTimeout(1200); await p.locator(".pd-payments-records > summary").click(); await p.waitForTimeout(1200); await p.locator(".pd-payments-records").scrollIntoViewIfNeeded(); }],
     ];
     let count = 0;
+    // the Glass "dark" look is gone (D-283): captures of it from earlier runs are removed, never left looking current
+    fs.mkdirSync(SHOTS, { recursive: true });
+    for (const f of fs.readdirSync(SHOTS)) if (f.endsWith("-dark.png")) fs.unlinkSync(path.join(SHOTS, f));
     for (const [w, h] of [[1440, 900], [375, 812]]) {
       const { ctx, p } = await open(b, w, h);
-      for (const theme of ["light", "dark"]) {
-        if (theme === "dark") await p.evaluate(() => { document.documentElement.dataset.zellaTheme = "glass"; });
+      for (const theme of ["light"]) {   // the Zella Voice look only (the Glass "dark" look was removed, D-283)
         for (const [name, path, sel, scrolled, then] of screens) {
           await go(p, path, sel);
-          if (theme === "dark") { await p.evaluate(() => { document.documentElement.dataset.zellaTheme = "glass"; }); await p.waitForTimeout(300); }
           if (then) await then(p);
           if (name !== "11-billing-records") await scrollTo(p, 0);
           await p.screenshot({ path: `${SHOTS}/${name}-${w}-top-${theme}.png` }); count++;

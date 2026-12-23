@@ -1,3 +1,5 @@
+import { formatDate } from "./lib/format.js";
+
 // The failed payment stop (sql/zella_payment_stop_automations.sql, R12d). While a business is paused for a failed plan
 // payment, its texts, emails, callbacks and follow-up calls are skipped with the outcome message_only. Such an item
 // skipped since the pause started reads "Paused: plan payment needed"; every other message_only skip keeps today's
@@ -6,7 +8,9 @@ export const PAYMENT_PAUSED = "Paused: plan payment needed";
 
 export function pausedForPayment(item, stop) {
   if (item?.outcome !== "message_only" || !stop?.paused || !stop.since) return false;
-  const at = item.completed_at ?? item.updated_at;
+  // a callback skipped by the stop has no completed_at: its last change stands for the skip time only while it still
+  // needs a person (CodeAnt on #887); once staff pick it up, assign or reschedule it, updated_at is their change
+  const at = item.completed_at ?? (item.status === "needs_review" ? item.updated_at : null);
   return Boolean(at) && new Date(at).getTime() >= new Date(stop.since).getTime();
 }
 
@@ -53,17 +57,7 @@ const OUT_OF_DATE = "We couldn't check the payment status just now, so this may 
 // stop: null before the first answer (nothing shown); unknown: no answer could be read; stale: the last answer, kept
 // after a failed read. A failed read never reads as "not paused" (CodeAnt on #683): with no paused answer to keep it is
 // a neutral notice with Try again, and it never hides a write control by itself (those follow paused only).
-// A payable plan bill listed under Invoices (zella_owner_invoices' rows): an open or failed bill with an amount due that
-// the server marks payable. No answer is not known (null), never "none listed".
-export function payableBillListed(invoices) {
-  if (!Array.isArray(invoices)) return null;
-  return invoices.some((i) => Number(i?.amount_due_minor) > 0 && ["open", "payment_failed"].includes(i?.status) && i?.payable === true);
-}
-const BILL_SOON = " Your new plan bill will appear under Invoices shortly.";
-// billPayable (owner's unpaid renewal only): true, a payable plan bill is listed; false, none is; null, not known. An
-// unpaid renewal offers Pay now only with one listed, says it will appear when none is, and claims nothing while it
-// isn't known (Impeccable Design Review on #691; coordinator's option A, NN-11).
-export function paymentStopBanner(role, stop, { billPayable = null } = {}) {
+export function paymentStopBanner(role, stop) {
   if (!stop) return null;
   if (!stop.paused) {
     return stop.unknown || stop.stale
@@ -71,24 +65,34 @@ export function paymentStopBanner(role, stop, { billPayable = null } = {}) {
       : null;
   }
   const mark = stop.stale ? { stale: OUT_OF_DATE, retry: true } : {};
-  const renewal = stop.reason === "renewal_unpaid";
-  const renewalNoBill = renewal && !stop.stale && billPayable === false;
-  const payNow = role === "owner" && !stop.stale && (!renewal || billPayable === true);
+  // D-137 as changed by D-218 (owner, 20 Dec 2026): with automatic payment off, the renewal wasn't completed by the
+  // renewal date. Prepaid, with no separate plan bill, so never "bill" and never a failed payment (NN-11); the owner's
+  // one action opens the renewal checkout (settings/billing/renew), never Invoices. The reason comes only to owners and
+  // admins (D-152); everyone else gets the short notice below.
+  if ((role === "owner" || role === "admin") && stop.reason === "renewal_unpaid") {
+    const on = stop.since ? ` on ${formatDate(stop.since)}` : "";
+    return {
+      kicker: "Action needed",
+      title: "Your plan renewal wasn't paid. Calls are being forwarded to your own phone.",
+      body: `Your AI receptionist stopped answering${on} and automations are paused. `
+        + (role === "owner" ? "Renew your plan to turn it back on. " : "")
+        + `${PAYMENT_STOP_READ_ONLY} Opt outs, billing, support and exports still work.`
+        + (role === "admin" ? " An owner can renew the plan on the Billing page." : ""),
+      // owners only, and only on a fresh answer (D-271)
+      action: role === "owner" && !stop.stale ? "Renew plan" : null,
+      page: role === "owner" && !stop.stale ? "settings/billing/renew" : null,
+      ...mark,
+    };
+  }
   if (role === "owner" || role === "admin") {
     return {
       kicker: "Action needed",
-      // R12f (#691): a renewal that passed unpaid with auto pay off (reason renewal_unpaid) was never charged, so it
-      // never reads as a failed payment (CodeAnt PR risk on #691, NN-11); the same words as its notification
-      title: stop.reason === "renewal_unpaid"
-        ? "Your plan bill is unpaid. Calls are being forwarded to your own phone."
-        : "Your plan payment failed. Calls are being forwarded to your own phone.",
-      body: `Your AI receptionist has stopped answering and automations are paused until ${stop.reason === "renewal_unpaid" ? "the bill is paid" : "the payment is made"}. ${PAYMENT_STOP_READ_ONLY} Opt outs, billing, support and exports still work.`
-        + (role === "admin" ? " An owner can pay on the Billing page." : "")
-        + (role === "owner" && renewalNoBill ? BILL_SOON : ""),
-      // Pay now for owners only, and only on a fresh answer: a failed read never offers it (D-271); an unpaid renewal
-      // only with a payable plan bill listed
-      action: payNow ? "Pay now" : null,
-      page: payNow ? "settings/billing/invoices" : null,
+      title: "Your plan payment failed. Calls are being forwarded to your own phone.",
+      body: `Your AI receptionist has stopped answering and automations are paused until the payment is made. ${PAYMENT_STOP_READ_ONLY} Opt outs, billing, support and exports still work.`
+        + (role === "admin" ? " An owner can pay on the Billing page." : ""),
+      // Pay now for owners only, and only on a fresh answer: a failed read never offers it (D-271)
+      action: role === "owner" && !stop.stale ? "Pay now" : null,
+      page: role === "owner" && !stop.stale ? "settings/billing/invoices" : null,
       ...mark,
     };
   }
@@ -107,10 +111,9 @@ export function paymentStopBanner(role, stop, { billPayable = null } = {}) {
 // marked out of date (never "all good" on a failure, UX-1); never known is unknown. The function not installed yet means
 // no stop can be enforced.
 export function nextPaymentStop(prev, { data, error } = {}) {
-  if (error) {
-    if (PAYMENT_STOP_NOT_INSTALLED.has(error.code)) return { paused: false, since: null };
-    // the last answer, marked out of date; with none, unknown (CodeAnt on #683)
-    return prev ? { ...prev, stale: true } : { paused: false, since: null, unknown: true };
-  }
-  return data ?? { paused: false, since: null };
+  if (error && PAYMENT_STOP_NOT_INSTALLED.has(error.code)) return { paused: false, since: null };
+  // a failure, or an answer with no data (no answer, as loadPaymentStop treats it; CodeAnt on #888): the last answer,
+  // marked out of date; with none, unknown (CodeAnt on #683)
+  if (error || data == null) return prev ? { ...prev, stale: true } : { paused: false, since: null, unknown: true };
+  return data;
 }

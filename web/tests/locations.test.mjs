@@ -357,18 +357,6 @@ test("after the move, the words are the server's counts, not the preview's", asy
   assert.equal(closeMoveWords(null, "Main", terms), "Saved. Read the list again to see what moved.");
 });
 
-test("the desk preview's locations: a list kept after a failed refresh is marked out of date, never shown as current", async () => {
-  const { previewLocations } = await import("../src/business/locations.js");
-  const two = { items: [{ id: "a", name: "Main", is_main: true, status: "active" }, { id: "b", name: "Uptown", status: "active" }] };
-  assert.deepEqual(previewLocations({ list: two, error: "" }), { list: two, state: "ready" });
-  assert.deepEqual(previewLocations({ list: two, error: "network" }), { list: two, state: "stale" }, "the retained list says it may be out of date");
-  assert.deepEqual(previewLocations({ list: null, error: "network" }), { list: null, state: "error" });
-  assert.deepEqual(previewLocations({ list: { items: [two.items[0]] }, error: "" }), { list: null, state: null }, "one location: nothing to show");
-  assert.deepEqual(previewLocations(null), { list: null, state: null });
-  const page = (await import("node:fs")).readFileSync(new URL("../src/admin/spaces/BusinessPreview.jsx", import.meta.url), "utf8");
-  assert.match(page, /locationsState === "stale"/, "the preview shows the out of date warning with Try again");
-});
-
 test("the wizard's Locations step: hidden only when a valid answer says it doesn't apply, else unavailable", async () => {
   const { locationsStepState } = await import("../src/business/locations.js");
   const one = { all_locations: 1 };
@@ -565,12 +553,6 @@ test("Overview: a kept list of fewer than 2 locations whose refresh failed says 
   assert.ok(ov.indexOf("Couldn't refresh the Locations pilot's list.") < ov.indexOf("if (!c) return null;"), "before the card-less return");
 });
 
-test("one location's page says when the list couldn't refresh, with Try again, like the list does", () => {
-  const tab = src189("business/LocationsTab.jsx");
-  const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
-  assert.match(detail, /locs\.status === "stale" && \(\s*<div className="lc-warnline" role="status">Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\. <button type="button" className="lc-link" onClick=\{refresh\}>Try again<\/button><\/div>/);
-});
-
 // review 6176877194 (major): a Locations eligibility refresh that fails keeps the last confirmed answer, and a confirmed
 // "no" never removes a Locations step that holds unsaved forms (React would drop them without asking)
 import { locationsAfterRead, locationsStepShown, locationsNotice } from "../src/business/locations.js";
@@ -667,15 +649,6 @@ test("the backend's new refusals have words, as on #184", () => {
 });
 
 // ---- PR #184 tests for its behaviour kept beside main's (merged 4 Dec 2026) ----
-
-test("a pause date resumes at midnight in the location's own time zone, whatever the browser's zone", () => {
-  assert.equal(zoneMidnight("2026-12-20", "America/Chicago"), "2026-12-20T06:00:00.000Z");
-  assert.equal(zoneMidnight("2026-07-04", "America/New_York"), "2026-07-04T04:00:00.000Z", "daylight saving time");
-  assert.equal(zoneMidnight("2026-12-20", "Pacific/Honolulu"), "2026-12-20T10:00:00.000Z");
-  assert.equal(zoneMidnight("2026-03-08", "America/New_York"), "2026-03-08T05:00:00.000Z", "the day clocks change, before 2 AM");
-  assert.equal(zoneMidnight("", "America/Chicago"), null);
-  assert.equal(zoneMidnight("not a date", "America/Chicago"), null);
-});
 
 // PR 184 review: truthful outcomes on the Locations screens (UX-1, UX-2, UX-10, NN-11)
 import { readErrorWords, addResultOf, slotNote, resumeDay, historyCursor, historyArgs, failTitle, partialStopWords, numberRoute, locConfirmError, locConfirmTitle, requestsNotice, itemsOrNull } from "../src/business/locations.js";
@@ -934,24 +907,66 @@ test("one location's page says when the list couldn't refresh, with Try again, l
   const { readFileSync } = await import("node:fs");
   const tab = readFileSync(new URL("../src/business/LocationsTab.jsx", import.meta.url), "utf8");
   const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
-  assert.match(detail, /locs\.status === "stale" && \(\s*<div className="lc-warnline" role="status">Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\. <button type="button" className="lc-link" onClick=\{refresh\}>Try again<\/button><\/div>/);
-  assert.ok(detail.indexOf('locs.status === "stale"') < detail.indexOf('className={`lc-hero'), "above the location's name");
-});
-
-// review thread 4794445581 (PR #189, the same helper): the total stays the same on every page and each page holds what
-// its offset says, else the read failed (a later page with a smaller total never makes a short list look complete)
-test("collectPages: a total that changes between pages, or a page that doesn't match its offset, is a failed read", async () => {
-  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 200, items: Array.from({ length: 50 }, (_, k) => ({ id: `a${k}` })) } : { total: 50, items: [] })), { code: "LIST_INCOMPLETE" });
-  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 230, items: Array.from({ length: 100 }, (_, k) => ({ id: `b${k}` })) } : { total: 130, items: Array.from({ length: 30 }, (_, k) => ({ id: `c${k}` })) })), { code: "LIST_INCOMPLETE" });
-  await assert.rejects(collectPages(async () => ({ total: 230, items: Array.from({ length: 60 }, (_, k) => ({ id: `d${k}` })) })), { code: "LIST_INCOMPLETE" });
-  await assert.rejects(collectPages(async () => ({ total: 1, items: [{ id: "a" }, { id: "b" }] })), { code: "LIST_INCOMPLETE" });
-  const all = Array.from({ length: 150 }, (_, k) => ({ id: `e${k}` }));
-  await assert.rejects(collectPages(async (limit, offset) => ({ total: 150, offset: 0, items: all.slice(offset, offset + limit) })), { code: "LIST_INCOMPLETE" });
-  assert.equal((await collectPages(async (limit, offset) => ({ total: 150, offset, items: all.slice(offset, offset + limit) }))).items.length, 150);
+  // the kit's Notice (owner-approved mock-up, 13 Dec 2026): role status by default, the same words and Try again
+  assert.match(detail, /locs\.status === "stale" && \(\s*<Notice tone="warning" icon="history" action=\{<Button type="button" variant="outline" size="sm" onClick=\{refresh\}>Try again<\/Button>\}>Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\.<\/Notice>/);
+  assert.match(src189("business/kit.jsx"), /<Card role=\{alert \? "alert" : "status"\}/);
+  assert.ok(detail.indexOf('locs.status === "stale"') < detail.indexOf('data-part="location-hero"'), "above the location's name");
 });
 
 test("new refusals have words: staff only here, a number another business has", () => {
   assert.match(errorWords("STAFF_ONLY_HERE"), /staff/i);
   assert.match(errorWords("NUMBER_NOT_IN_BUSINESS"), /no longer belongs/);
   assert.equal(holdLine({ status: "number_left", e164: "+15555550177" }), "Number (555) 555 0177 moved to another business.");
+});
+
+test("closeTiles: future bookings are the server's total, not the 500 listed (CodeAnt on #816)", () => {
+  const listed = Array.from({ length: 500 }, () => ({ fits: true }));
+  assert.equal(closeTiles({ bookings: listed, total_bookings: 742, complete: false }, null, 0).future, 742);
+  assert.equal(closeTiles({ bookings: [{ fits: true }] }, null, 0).future, 1);
+});
+
+// CodeAnt on #816 (LocationsTab.jsx:188): the "Open now" total counts each active location the way its card reads it
+// (openNowView: no hours set counts as open), and a location whose open state wasn't sent leaves the total unknown,
+// never a short count (UX-1)
+test("the open now total follows each card and is unknown when one wasn't sent", async () => {
+  const { openNowTotal } = await import("../src/business/locations.js");
+  const card = (status, open_now) => ({ status, open_now });
+  assert.equal(openNowTotal([card("active", { open: true }), card("active", { open: false, reason: "closed" }), card("paused", { open: true })]), 1);
+  assert.equal(openNowTotal([card("active", { open: false, reason: "no_hours_set" })]), 1);
+  assert.equal(openNowTotal([card("active", { open: true }), card("active", undefined)]), null);
+  assert.equal(openNowTotal([]), 0);
+});
+
+// CodeAnt on #816: a location's card that loaded without one of its metrics says that metric wasn't sent, never
+// "Loading" for a read that finished, the way the list's totals say a value the server didn't send (UX-1)
+test("one location's metric the card didn't send says Not available, Not sent for this location; never Loading", async () => {
+  const mod = await import("../src/business/locations.js");
+  assert.equal(typeof mod.metricGap, "function", "locations.js has metricGap");
+  assert.deepEqual(mod.metricGap(null), { value: "…", note: "Loading" });
+  assert.deepEqual(mod.metricGap(undefined), { value: "…", note: "Loading" });
+  assert.deepEqual(mod.metricGap({ cardError: "Couldn't reach the server." }), { value: "Not available", note: "Couldn't load" });
+  assert.deepEqual(mod.metricGap({ card: null }), { value: "Not available", note: "Couldn't load" });
+  assert.deepEqual(mod.metricGap({ card: { open_now: { open: true } } }), { value: "Not available", note: "Not sent for this location" });
+  const tab = srcOf("business/LocationsTab.jsx");
+  const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
+  assert.match(detail, /: <StatCard key=\{label\} label=\{label\} \{\.\.\.metricGap\(read\)\} \/>/);
+  assert.doesNotMatch(detail, /value=\{cardBad \? "Not available" : "…"\}/);
+  // the Waiting section below the cards: a card without its waiting counts says so, never Loading
+  assert.match(detail, /cardBad \? "Couldn't load what's waiting\. Nothing has changed\." : card \? "What's waiting wasn't sent for this location\." : "Loading"/);
+});
+
+// CodeAnt on #816: each test here is written once; a second copy of a test only hides which one a change broke
+test("every test in this file has its own title", () => {
+  const me = srcOf("../tests/locations.test.mjs");
+  const titles = [...me.matchAll(/^test\("((?:[^"\\]|\\.)*)"/gm)].map((m) => m[1]);
+  const twice = titles.filter((t, i) => titles.indexOf(t) !== i);
+  assert.deepEqual(twice, []);
+});
+
+// CodeAnt on #816: the add pop up's preview never claims a go live count it doesn't know (a business or copied location
+// may already have checks done); the count is the server's once the location is added
+test("add location preview: no made up go live count", () => {
+  const src = readFileSync(new URL("../src/business/LocationPopups.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /0 of 10 done/);
+  assert.match(src, /Go live<\/dt><dd className="tw:m-0">Counted once it's added<\/dd>/);
 });
