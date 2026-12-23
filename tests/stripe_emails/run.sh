@@ -4,13 +4,17 @@
 # drift refused; each billing moment decides one notice with a key on the business object (never twice, however many
 # events); renewal (3 days, and 7 for yearly) and trial ending notices come from the sweep, once; nothing while payments
 # are off; the worker's claim gives the owners as recipients; signed in users can't touch any of it.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_emails   # applied (sql/MANIFEST): the state before it, then production now
+ZF_OWN=1; . "$HERE/../stripe_pipeline/lib.sh"
 zf_build zlf_t_emails zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout zella_stripe_renewals zella_stripe_packs zella_stripe_refunds zella_stripe_cancel zella_stripe_invoices zella_stripe_disputes
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 b=$(zf_business "Email One"); u=$(owner_of "$b"); plan=$(zf_plan "$b" 29900 0); zf_active "$b" "$plan" 29900 E1
 ins() { q "insert into public.billing_invoices (business_id, stripe_invoice_id, kind, status, number, total_minor, amount_due_minor, amount_paid_minor, livemode) values ('$b', '$1', '$2', '$3', 'ZV-$1', 29900, 29900, 0, false)" > /dev/null; }
+if ! zown_now; then
 ins in_E0 renewal paid
 [ "$(q "select count(*) from public.platform_emails")" = "0" ] && ok "before: a paid invoice queued no email" || bad "before"
+fi
 q "delete from public.billing_invoices" > /dev/null
 zf_cycle zella_stripe_emails zella_stripe_emails_rollback 'public.zella_billing_email_claim(integer)' '^zella_(usd_text|billing_email)'
 codes() { q "select string_agg(code, ',' order by created_at, code) from public.billing_email_intents"; }
@@ -36,5 +40,7 @@ r=$(q "select jsonb_array_length(recipients) || ',' || (recipients -> 0 ->> 'use
 [ "$r" = "1,$u" ] && ok "the worker's claim gives the business's owner as the recipient" || bad "claim: $r"
 [ "$(q "select count(*) from public.zella_billing_email_claim(50)")" = "0" ] && ok "a claimed notice isn't claimed twice" || bad "claim twice"
 [ "$(as_user "$u" aal2 "select count(*) from public.billing_email_intents" 2>&1 | grep -c 'permission denied')$(as_user "$u" aal2 "select public.zella_billing_email_sweep()" 2>&1 | grep -c 'permission denied')" = "11" ] && ok "signed in users can't read the notices or run the sweep" || bad "auth"
+if ! zown_now; then   # (a rollback is never run on production now: later files changed the same functions)
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_stripe_emails_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while notices wait" || bad "rollback data"
+fi
 echo "$fails failed"; [ "$fails" = 0 ]

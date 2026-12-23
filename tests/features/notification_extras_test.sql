@@ -4,18 +4,23 @@ delete from public.staff_notifications; delete from public.zella_milestones; del
 delete from public.on_call_settings; delete from public.business_members; delete from public.profiles; delete from public.reviews; delete from public.callbacks; delete from public.crm_tasks;
 delete from public.platform_alerts; delete from public.platform_admins; delete from public.ai_tool_calls;
 -- the one-time switch-on already ran when the file was applied; these rows are inserted after it
-insert into profiles (id, first_name, last_name, phone) values ('0aaaaaaa-0000-4000-8000-000000000001', 'Olivia', 'Owner', null), ('0aaaaaaa-0000-4000-8000-000000000002', 'Sam', 'Rivera', '+1 (555) 020-0001');
+insert into profiles (id, first_name, last_name, phone) values ('0aaaaaaa-0000-4000-8000-000000000001', 'Olivia', 'Owner', null), ('0aaaaaaa-0000-4000-8000-000000000002', 'Sam', 'Rivera', '+1 (202) 555-0201');
 insert into business_members (business_id, user_id, role, status, sms_alerts) values
   ('aaaaaaaa-0000-4000-8000-000000000001', '0aaaaaaa-0000-4000-8000-000000000001', 'owner', 'active', false),
   ('aaaaaaaa-0000-4000-8000-000000000001', '0aaaaaaa-0000-4000-8000-000000000002', 'staff', 'active', true);
-insert into staff_members (id, business_id, name, phone, is_active) values ('5aaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'Sam Rivera', '+15550200001', true);
+insert into staff_members (id, business_id, name, phone, is_active) values ('5aaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'Sam Rivera', '+12025550201', true);
 
 do $$
 declare A uuid := 'aaaaaaaa-0000-4000-8000-000000000001'; n int;
 begin
   -- calls answered by the AI: 1st and 100th are celebrated once each
-  insert into calls (business_id, direction, status, ai_handled, started_at) select A, 'inbound', 'completed', true, now() - g * interval '1 minute' from generate_series(1, 100) g;
+  insert into calls (business_id, direction, status, ai_handled, started_at, ended_at, duration_seconds, caller_spoke) select A, 'inbound', 'completed', true, now() - g * interval '1 minute', now() - g * interval '1 minute' + interval '50 seconds', 50, true from generate_series(1, 100) g;
   insert into ai_tool_calls (business_id, tool, status, verified) values (A, 'book_appointment', 'done', true), (A, 'book_appointment', 'done', false);
+  -- a caller who said nothing is not an answered call (D-286): it never makes up a hundred
+  update calls set caller_spoke = false where id = (select id from calls where business_id = A limit 1);
+  perform zella_check_milestones();
+  assert not exists (select 1 from staff_notifications where title = 'Your AI receptionist has answered 100 calls'), '99 answered calls';
+  update calls set caller_spoke = true where business_id = A and caller_spoke is false;
   perform zella_check_milestones();
   perform zella_check_milestones();
   assert (select count(*) from staff_notifications where business_id = A and kind = 'milestone') = 3, (select string_agg(title, ' | ') from staff_notifications);
@@ -32,8 +37,10 @@ begin
   insert into on_call_shifts (business_id, staff_id, kind, starts_at, ends_at) values (A, '5aaaaaaa-0000-4000-8000-000000000001', 'cover', now() + interval '30 minutes', now() + interval '10 hours');
   perform zella_on_call_reminders(); perform zella_on_call_reminders();
   assert (select count(*) from staff_notifications where kind = 'on_call_starting' and user_id is null) = 1;
-  assert (select sms_status from staff_notifications where kind = 'on_call_starting' and user_id = '0aaaaaaa-0000-4000-8000-000000000002') = 'pending';
-  raise notice 'PASS the team is told once who is on call; Sam (matched by phone) gets their own reminder, marked for a text because Sam opted in';
+  assert (select sms_status from staff_notifications where kind = 'on_call_starting' and user_id = '0aaaaaaa-0000-4000-8000-000000000002') = 'dry_run';
+  -- (texting is off: recorded at once as a dry run with the reason, never left waiting)
+  assert (select sms_reason from staff_notifications where kind = 'on_call_starting' and user_id = '0aaaaaaa-0000-4000-8000-000000000002') = zella_staff_sms_off_reason();
+  raise notice 'PASS the team is told once who is on call; Sam (matched by phone) gets their own reminder, marked for a text because Sam opted in (a dry run while texting is off)';
   update business_members set sms_alerts = false where user_id = '0aaaaaaa-0000-4000-8000-000000000002';
   delete from staff_notifications where kind = 'on_call_starting'; delete from on_call_reminders_sent;
   perform zella_on_call_reminders();
@@ -45,11 +52,13 @@ begin
   assert (select count(*) from staff_notifications where kind = 'on_call_starting') = 0;
   raise notice 'PASS no reminders while the rota is switched off';
 
-  -- an urgent alert is still texted as before
+  -- an urgent alert is still texted, except an emergency: that goes by email and in the app, never by text (owner, 4 Dec 2026)
   update business_members set sms_alerts = true where user_id = '0aaaaaaa-0000-4000-8000-000000000002';
   perform zella_notify(A, 'emergency_call', 'Emergency', null, 'urgent', 'calls', null, '0aaaaaaa-0000-4000-8000-000000000002');
-  assert (select sms_status from staff_notifications where kind = 'emergency_call') = 'pending';
-  raise notice 'PASS urgent alerts are still marked for a text exactly as before';
+  assert exists (select 1 from staff_notifications where kind = 'emergency_call') and (select sms_status from staff_notifications where kind = 'emergency_call') is null, 'an emergency was marked for a text';
+  perform zella_notify(A, 'low_review', 'Urgent review', null, 'urgent', 'reviews', null, '0aaaaaaa-0000-4000-8000-000000000002');
+  assert (select sms_status from staff_notifications where title = 'Urgent review') = 'dry_run';
+  raise notice 'PASS urgent alerts are still marked for a text (a dry run while texting is off); an emergency never is';
 end $$;
 
 -- the Monday nudge: 9:15 am on Monday 2 November 2026 in New York
@@ -93,7 +102,7 @@ begin
   update business_members set sms_alerts = true where user_id = '0aaaaaaa-0000-4000-8000-000000000002';
   perform zella_save_my_profile('Sam', 'Rivera', null);
   assert (select sms_alerts from business_members where user_id = '0aaaaaaa-0000-4000-8000-000000000002'), 'removing the number switched alerts off';
-  perform zella_save_my_profile('Sam', 'Rivera', '+15550200001');
+  perform zella_save_my_profile('Sam', 'Rivera', '+12025550201');
   perform set_config('request.jwt.claim.sub', '', true);
   raise notice 'PASS removing a phone number no longer switches alerts off for good; adding it back resumes them';
 end $$;

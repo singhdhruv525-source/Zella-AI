@@ -38,7 +38,7 @@ must() { # code, label, expected people, date fact, date pattern [, expected cou
   d=$(fact "$code" "$key" "$BA"); txt=$(render "$code" "$BA")
   [ "$(n "$code" "$BA")" = "$cnt" ] && ok "$code: $label queues one email per event" || bad "$code count $(n "$code" "$BA")"
   [ "$(q "select coalesce(string_agg(p ->> 'user_id', ',' order by p ->> 'user_id'), '') from (select people from public.billing_email_intents where code = '$code' and business_id = '$BA' order by created_at desc limit 1) i, jsonb_array_elements(i.people) p")" = "$want" ] && ok "$code: to this business's right people only" || bad "$code people $(people "$code" "$BA") want $want"
-  echo "$d" | grep -Eqx "$pat" && grep -qF "$d" <<< "$txt" && ! grep -q '^ERROR' <<< "$txt" \
+  grep -Eqx "$pat" <<< "$d" && grep -qF "$d" <<< "$txt" && ! grep -q '^ERROR' <<< "$txt" \
     && ok "$code: renders strictly, with \"$d\" on the business's clock" || bad "$code date \"$d\" / $(head -c 200 <<< "$txt")"
   [ "$(n "$code" "$BB")" = 0 ] && ok "$code: the other business gets none" || bad "$code other business"
 }

@@ -86,7 +86,7 @@ OV2=$(book "${U}02" "$BA" Over3 "$SA" 20 '{"allow_overlap":true}')
 R=$(q "begin; alter table public.appointments disable trigger zella_appointment_conflict_guard;
   update public.appointments set start_time = start_time - interval '20 hours', end_time = end_time - interval '20 hours' where id = '$OV2' returning id;
   alter table public.appointments enable trigger zella_appointment_conflict_guard; commit;" 2>&1)
-echo "$R" | grep -qE 'SLOT_TAKEN|exclusion constraint|conflicting key' && [ "$(q "select count(*) from public.appointments where id = '$OV2' and start_time = $T0 + interval '40 hours'")" = 1 ] \
+grep -qE 'SLOT_TAKEN|exclusion constraint|conflicting key' <<< "$R" && [ "$(q "select count(*) from public.appointments where id = '$OV2' and start_time = $T0 + interval '40 hours'")" = 1 ] \
   && ok "and below that guard the reservation exclusion refuses it as well: the stale use gives no exemption" || bad "stale exemption: $(echo "$R" | grep -m1 -E 'ERROR|^[0-9a-f-]{36}$')"
 [ "$(q "select count(*) || '|' || count(superseded_at) from public.book_anyway_uses where appointment_id = '$OV2'")" = "1|1" ] && ok "the old use is kept, marked superseded" || bad "superseded"
 # an owner suspended while turning it on: the check waits for the suspension and refuses (the member row is locked)

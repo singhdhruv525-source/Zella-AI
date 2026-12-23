@@ -9,9 +9,11 @@
 #   BEFORE=1 tests/provider_checks_more/run.sh   the behaviour checks without the file (they must fail)
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zt_provider_checks_more}
+. "$REPO/tests/lib/own_state.sh" zella_provider_checks_more   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+trap 'for d in "$DB"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
@@ -29,8 +31,10 @@ REC="'public.zella_record_provider_check(text,boolean,text)'::regprocedure"; CLA
 FP="select md5(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), ''), ',' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace = 'public'::regnamespace"
 ARCH="select count(*) from public.zella_function_archive where migration = 'zella_provider_checks_more'"
 one() { q "$1" | tail -1; }
+if ! zown_now; then
 [ "$(one "select md5(pg_get_functiondef($REC)) || '/' || md5(pg_get_functiondef($CLAIM))")" = "a1e326e19d39c53ea4d742e913afd203/42a5d0a4d4b45d42336e8e1865c33dac" ] \
   && ok "the copy has production's two functions" || bad "the copy's functions differ from production's"
+fi
 q "insert into public.platform_settings (key, value) values ('provider_checks_live', 'true'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null
 
 checks() {
@@ -66,13 +70,16 @@ checks() {
 }
 if [ "${BEFORE:-}" = 1 ]; then checks; echo "$passes passed, $fails failed (before the file: the checks of new behaviour must fail)"; [ "$fails" -gt 0 ]; exit $?; fi
 before=$(one "$FP")
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 after=$(one "$FP")
 [ "$(one "select md5(pg_get_functiondef($REC)) || '/' || md5(pg_get_functiondef($CLAIM))")" = "24b0012d34c008cd332d64cd2a6a2a68/76b861f076df11ff157d51748e5b1161" ] \
   && ok "both functions are this file's version" || bad "new md5s"
 [ "$(one "$ARCH")" = 2 ] && ok "both old versions are archived" || bad "archive"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(one "$FP")" = "$after" ] && ok "a second run changes nothing (DB-2)" || bad "second run"
+fi
 checks
+if ! zown_now; then
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(one "$FP")" = "$before" ] && [ "$(one "$ARCH")" = 0 ] \
   && ok "the rollback puts every public function and grant back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 [ "$(one "select count(*) from public.provider_bills")" = 2 ] && ok "the rollback keeps the bills (DB-4)" || bad "bills kept"
@@ -86,4 +93,5 @@ drift=$(one "$FP")
 "${P[@]}" -f "$RB" > /dev/null 2>&1; "${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_provider_checks_more'" > /dev/null
 [ "$(q "$(cat "$F")" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -m1 -E '^[A-Z_]+$')" = VERSION_MISMATCH ] && [ "$(one "$FP")" = "$drift" ] \
   && ok "the file refuses a changed function (VERSION_MISMATCH), nothing changed" || bad "apply drift"
+fi
 finish
