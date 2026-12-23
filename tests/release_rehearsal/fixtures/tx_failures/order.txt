@@ -1,0 +1,7 @@
+# Fixture: deploy order
+zrrfx_first
+zrrfx_no_tx
+zrrfx_hidden_commit
+zrrfx_err_after
+zrrfx_body
+zrrfx_last

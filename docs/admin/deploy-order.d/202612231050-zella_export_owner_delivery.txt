@@ -1,0 +1,4 @@
+# #269 (D-88, D-92, D-175): a business's export goes only to its owner. After zella_export_list, whose list of tables an export leaves out
+# it adds its link table to. Apply it together with the owner's screens (not built yet): from then on only the owner can ask.
+sql: sql/zella_export_owner_delivery.sql
+after: zella_export_list

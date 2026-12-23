@@ -294,6 +294,7 @@ const hex = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("
 
 Deno.test("V6: the one-time link is made at send time; the database gets only its hash; the email carries it, the outbox never", async () => {
   const w = world({ due: [v6()] });
+  w.deps.linkSecret = "server-key";
   const rpc = w.deps.rpc;
   w.deps.rpc = (fn, args) => fn === "zella_export_link_mint"
     ? (w.calls.push({ fn, args }), Promise.resolve({ data: { job: "e5000000-0000-4000-8000-000000000001", business: "b1" }, error: null }))
@@ -319,6 +320,7 @@ Deno.test("V6: no app address, or the database refuses the link: nothing is sent
   for (const [appUrl, refuse] of [[null, false], ["https://app.example.com", true]] as const) {
     const w = world({ due: [v6()] });
     w.deps.appUrl = appUrl;
+    w.deps.linkSecret = "server-key";
     const rpc = w.deps.rpc;
     w.deps.rpc = (fn, args) => fn === "zella_export_link_mint"
       ? (w.calls.push({ fn, args }), Promise.resolve(refuse ? { data: null, error: { message: "NOT_READY" } } : { data: { job: "e5000000-0000-4000-8000-000000000001" }, error: null }))
@@ -333,4 +335,23 @@ Deno.test("an email without the placeholder is sent as stored (no link is made)"
   const w = world({ due: [v6({ code: "N1", html: "<p>Hi</p>", text_body: "Hi" })] });
   await runOnce(w.deps);
   assertEquals([w.sends.length, w.calls.some((c) => c.fn === "zella_export_link_mint")], [1, false]);
+});
+
+// CodeAnt P2 (#269): the outbox tries an email again under the same provider key, which refuses a changed email, so a retry
+// must carry the same link; another email, or another server key, gets another code
+Deno.test("V6: a retry of the same email is the same email; another email or another key has another code", async () => {
+  const send = async (id: string, secret: string | null) => {
+    const w = world({ due: [v6({ id })] });
+    w.deps.linkSecret = secret;
+    const rpc = w.deps.rpc;
+    w.deps.rpc = (fn, args) => fn === "zella_export_link_mint" ? Promise.resolve({ data: { job: "e5000000-0000-4000-8000-000000000001" }, error: null }) : rpc(fn, args);
+    await runOnce(w.deps);
+    return w.sends.map((x) => JSON.stringify(x));
+  };
+  const first = await send("em1", "server-key");
+  assertEquals(first.length, 1);
+  assertEquals(await send("em1", "server-key"), first);
+  assert((await send("em2", "server-key"))[0] !== first[0]);
+  assert((await send("em1", "other-key"))[0] !== first[0]);
+  assertEquals(await send("em1", null), [], "sent with a code anyone could work out");
 });

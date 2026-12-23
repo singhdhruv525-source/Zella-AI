@@ -8,6 +8,8 @@
 -- Messaging safety order (4 Dec 2026): zella_prepare_sms, zella_claim_callbacks and zella_claim_followup_calls come back
 -- as sql/zella_live_switches.sql's version (applied before this file), byte for byte, md5 checked after the restore; so
 -- roll this back before sql/rollback/zella_live_switches_rollback.sql, which refuses (ROLLBACK_DRIFT) while it sits on top.
+-- Owner decision D-258: where that file found #727's zella_prepare_sms (4724dbb5) or #725's zella_create_callback
+-- (da0bf254), that version comes back from zella_function_archive (md5 checked against its pair, and after the restore).
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
 -- project's schema change lock, before the version check, so the check reads what any earlier change committed (the
@@ -44,6 +46,12 @@ declare s text;
     "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "b2189a1192db5b1148e99993408e9c6f",
     "public.zella_skip_followup_task(uuid,text)": "717a5446e33c1bc17e07aa975c5a1106"
 }';
+  -- the pairs [found, result] of sql/zella_contact_window.sql on #727's zella_prepare_sms and #725's zella_create_callback
+  rebuilt constant jsonb := '{
+    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": ["4724dbb5adca331d7074fdfdd2b59f17", "57a87a76d551898afe5d6c8c6ade47e0"],
+    "public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)": ["da0bf254779526bd621399be81e823ed", "3a3e563f928e427288c628068d48d32d",
+                                                                                                                "9285ad0b3f7c8b23739b5e597fdc54fc", "8786da222d317e0da57ee11fd81ede69"]
+}';
   added constant jsonb := '{
     "public.zella_subject_time_zone(uuid,uuid)": "2807ee58552e0d33dd84c1eab7ed3663",
     "public.zella_contact_class(text,text)": "290ee35b01898286aa2339ff38ab1866",
@@ -54,6 +62,8 @@ declare s text;
 begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
+    -- owner decision D-258: #727's and #725's versions and that file's result on them, checked with the archive below
+    if md5(pg_get_functiondef(to_regprocedure(s))) in (select jsonb_array_elements_text(coalesce(rebuilt -> s, '[]'::jsonb))) then continue; end if;
     if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_next_call_time(timestamp with time zone,text,time without time zone,time without time zone)', 'e63a509d5e470897044aa65119b8ced3'), ('public.zella_claim_callbacks(integer)', '0852ba59a692af5bcaf267f21e2655ed'), ('public.zella_claim_followup_calls(integer,text[])', '7fb3dfcf27bb757119632a36cc8a5a4e'), ('public.zella_claim_followup_tasks(integer,text[])', '62c4fae4bb407e09eda7c875e92ddf1b'), ('public.zella_claim_followup_texts_base(integer,text[])', '32705f9a7db5640db270154141e95acd'), ('public.zella_claim_followup_emails_base(integer,text[])', 'ce80e97811a22937ea241bef660586a8'), ('public.zella_claim_reminders(integer,text)', 'cbe05693c4237422400b37b7abe4dff2'), ('public.zella_schedule_reminders(uuid,jsonb,text)', 'e4e668e44e1997f202be4e6ac86ed923'), ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)', 'f9221c13455723bc762b3f20587c5f17'), ('public.zella_record_callback_attempt(uuid,text,text,text,text)', 'c80bef3bd34071a67f5d4009a211dbac'), ('public.zella_reschedule_callback(uuid,timestamp with time zone)', '69b62a0abdb837a78d497dce20188534'), ('public.zella_update_callback(uuid,text,text,timestamp with time zone,uuid)', 'd878017a00481546093cb90b0667fa78'), ('public.zella_complete_followup_task(uuid,text,text,text,uuid,integer)', 'bb10e661454ffe7079fce5d0f0925846'), ('public.zella_handle_staff_unavailable(uuid,uuid,timestamp with time zone,timestamp with time zone,text)', '3a199b956dfd113dd55027ed257925c1'), ('public.zella_appointment_after()', '86add5aa810ddd4b8ec6dd796a3ef1f3'), ('public.zella_queue_no_show_followup()', 'f8220ae4e9a7bae694fdc7717a9397fd'), ('public.zella_queue_quote_followups()', '291b598defea46efe32881c0360f33d6'), ('public.zella_queue_lead_reactivation(integer)', '59e6ca6fcdb86322a33fc5105e25f602'), ('public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)', '9e45a6f120927b18227f9a531b3130a1'), ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', 'd4d29b8c4ae326b01873024e20180de1'), ('public.zella_skip_followup_task(uuid,text)', 'f663e9bb18c506febde05266dcaff389')) r(sig, before) where r.sig = s) then
       raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
@@ -69,6 +79,37 @@ begin
   if not (md5(pg_get_functiondef('public.zella_reminder_plan(timestamptz,timestamptz,numeric[],text,text)'::regprocedure)) in ('e0eec9bdb4461fac32b7ddc8772fa966', 'a9697681c08869ea6cca517d1fbb4ba0')) then
     raise exception 'ROLLBACK_DRIFT: zella_reminder_plan has changed since this migration';
   end if;
+end $$;
+
+-- owner decision D-258: where that file found #727's zella_prepare_sms or #725's zella_create_callback, the version it
+-- found comes back from zella_function_archive (md5 checked against its pair), not the full version below; one already
+-- back stays as it is. Put in place after the full versions below, then checked, all in this one transaction.
+create temp table zella_contact_window_back (sig text primary key, def text not null, want text not null) on commit drop;
+do $$
+declare r record; d text; a record; i integer;
+begin
+  -- exact pairs; "on top" names the file whose version on this file's own one is the same md5: with no archived copy of
+  -- the paired version, that file sits on top of this one and is rolled back first (the tenant review of #731)
+  for r in select * from (values
+      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', array['4724dbb5adca331d7074fdfdd2b59f17'], array['57a87a76d551898afe5d6c8c6ade47e0'],
+       array['sql/zella_sms_stop_line.sql']),
+      ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)', array['da0bf254779526bd621399be81e823ed', '9285ad0b3f7c8b23739b5e597fdc54fc'],
+       array['3a3e563f928e427288c628068d48d32d', '8786da222d317e0da57ee11fd81ede69'], array['sql/zella_callback_customer.sql', 'sql/zella_tool_policy_shared.sql'])
+    ) v(sig, found, result, on_top) loop
+    d := pg_get_functiondef(r.sig::regprocedure);
+    select * into a from public.zella_function_archive x where x.migration = 'zella_contact_window' and x.signature = r.sig;
+    i := array_position(r.result, md5(d));
+    if i is not null then
+      if a.definition is null or md5(a.definition) <> r.found[i] or a.definition_md5 <> r.found[i] then
+        raise exception 'ROLLBACK_DRIFT: roll back % first (% is its version on this file''s); nothing changed', r.on_top[i], r.sig;
+      end if;
+      insert into zella_contact_window_back values (r.sig, a.definition, r.found[i]);
+    elsif md5(d) = any (r.found) then
+      insert into zella_contact_window_back values (r.sig, d, md5(d));
+    elsif a.definition is not null then
+      raise exception 'ROLLBACK_DRIFT: % has changed since this migration', r.sig;
+    end if;
+  end loop;
 end $$;
 
 
@@ -1091,6 +1132,18 @@ drop function if exists public.zella_contact_no_time(uuid, uuid, uuid, text);
 drop function if exists public.zella_contact_class(text, text);
 drop function if exists public.zella_subject_time_zone(uuid, uuid);
 
+do $$   -- owner decision D-258: the versions that file found on #727 and #725 go back in place, checked
+declare r record;
+begin
+  for r in select * from zella_contact_window_back loop
+    execute r.def;
+    if md5(pg_get_functiondef(r.sig::regprocedure)) <> r.want then
+      raise exception 'ROLLBACK_DRIFT: % did not come back as the version that file found', r.sig;
+    end if;
+  end loop;
+  delete from public.zella_function_archive where migration = 'zella_contact_window';
+end $$;
+
 do $$   -- messaging safety order: the three functions sql/zella_live_switches.sql also changes are its version exactly
 declare s text;
   live_switches constant jsonb := '{
@@ -1100,7 +1153,8 @@ declare s text;
 }';
 begin
   for s in select jsonb_object_keys(live_switches) loop
-    if md5(pg_get_functiondef(to_regprocedure(s))) <> live_switches ->> s then
+    if md5(pg_get_functiondef(to_regprocedure(s))) <> live_switches ->> s
+       and not (s = 'public.zella_prepare_sms(uuid,uuid,text,jsonb,text)' and exists (select 1 from zella_contact_window_back b where b.sig = s)) then
       raise exception 'ROLLBACK_DRIFT: % did not come back as sql/zella_live_switches.sql''s version', s;
     end if;
   end loop;

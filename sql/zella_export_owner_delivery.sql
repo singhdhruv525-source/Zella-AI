@@ -2,8 +2,10 @@
 -- WHAT THE OWNER DECIDED:
 --   * Only the business's owner asks for an export. Business admins and every other role, and Zella Voice staff, can't
 --     (the server refuses them).
---   * A Zella Voice owner still approves that it runs. The approval shows only who asked and when, never the contents,
---     and that Zella Voice owner can never open or download the file.
+--   * No Zella Voice approval (D-175, 5 Dec 2026, replacing D-88's): it runs at once after the owner confirms with a fresh
+--     two step code (entered in the last 5 minutes), and the Zella Voice owners are told by an alert. They can never open or
+--     download the file. An owner with no authenticator is refused (TWO_STEP_REQUIRED). An old request a Zella Voice admin
+--     made that is still waiting for an approval is turned down by the owner's own request.
 --   * It goes only to the owner who asked: an email (V6, "Your data export is ready") with a link to the business's
 --     Data management page. Email stays behind its live switch: while email_live is off the email is a dry run
 --     (ARC-8, NN-3).
@@ -11,7 +13,8 @@
 --     on its way: sent, or queued while email is live and after it was switched on (UX-2). Every step is audited.
 -- THE EMAIL LINK (D-92, owner, 4 Dec 2026; SEC-16, SEC-20, D-84): the email carries a link that downloads with no
 -- sign in. It is a 64 character random code made by the sender (platform-emails) at the moment it sends, after the
--- outbox copy was stored: the database keeps only its SHA-256 (business_export_links, made by zella_export_link_mint),
+-- outbox copy was stored (the same code for a retry of the same email, so the provider never gets two different emails
+-- for one: CodeAnt on #269): the database keeps only its SHA-256 (business_export_links, made by zella_export_link_mint),
 -- and the stored copy in the outbox holds only a dead placeholder (https://export-link.zella-voice.invalid/), so no
 -- stored email, log or admin view holds a working link. The link opens a Zella Voice page with one "Download your
 -- export" button; the files are handed out only when the button is pressed (a POST to the export-link function, which
@@ -25,10 +28,15 @@
 --   * New, for the signed-in owner: zella_owner_export_request, zella_owner_exports, zella_owner_export_seen,
 --     zella_owner_export_files. New, server only: zella_export_unmailed, zella_export_mail_owner (the export worker),
 --     zella_export_link_mint (the email sender), zella_export_link_open (the export-link function).
---   * New table business_export_links (hashes only; server only: row security on, no policies, no grants).
+--   * New table business_export_links (hashes only; server only: row security on, no grants, only the restrictive two step
+--     rule every table has). Named in zella_export_left_out (sql/zella_export_list.sql, D-185), so no export holds it.
 --     zella_export_object_ok (the storage check). Storage policy business_exports_owner_select (read only, the bucket's
 --     only signed-in policy).
--- DEPENDS ON: sql/zella_business_export.sql and sql/zella_platform_emails.sql (both applied).
+-- NOT HERE: the owner's screens (asking with a code, the list, the notice, the page the email's link opens) wait for the owner's
+-- approved mock-up, so this file is applied together with them: from then on only the business's owner can ask. A cancelled
+-- business's automatic final export (D-176, D-196) is not built.
+-- DEPENDS ON: sql/zella_business_export.sql, sql/zella_platform_emails.sql and sql/zella_signup_approval.sql (all applied), and
+-- sql/zella_export_list.sql.
 -- VERSION GUARD (DB-3): zella_export_request must be production's (md5 f47b159a55dbc664012efcc5f31a91d3) or this file's;
 -- every new function and the policy must be absent or exactly this file's; otherwise VERSION_MISMATCH.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock.
@@ -48,6 +56,7 @@ declare sig constant text := 'public.zella_export_request(uuid,uuid,text)'; d te
 begin
   if to_regclass('public.business_export_jobs') is null or to_regprocedure(sig) is null
      or to_regprocedure('public.zella_queue_platform_email(uuid,text,text,text,text,text,text,boolean,uuid,text[])') is null
+     or to_regprocedure('public.zella_signup_fresh_code()') is null or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null
      or to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_has_role(uuid,text[])') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
@@ -65,14 +74,14 @@ do $$
 declare f record; d text;
 begin
   for f in select * from (values
-    ('public.zella_export_link_mint(uuid,text)', '4ebe9d3adb81869c533c8c16a1c980ab'),
+    ('public.zella_export_link_mint(uuid,text)', '9c01d6ceb2d53199e4e4643f6e41074a'),
     ('public.zella_export_link_open(uuid,text)', '8c0ebad4e9603b5d02967dffe0c86570'),
     ('public.zella_export_mail_owner(uuid,text,text,text)', 'bc066b6e282b0bd170b1ec21ea04a4fa'),
     ('public.zella_export_may_open(uuid)', '4d18e96082fa136c7390bc495fc0baea'),
     ('public.zella_export_object_ok(text)', '9675303ebf8f0f40f6429707b015ba89'),
     ('public.zella_export_unmailed(integer)', '5884ea490a06288073460ea22c5b92aa'),
     ('public.zella_owner_export_files(uuid)', 'ab1afca87589bbbc24b9caf90df45fdf'),
-    ('public.zella_owner_export_request(uuid)', '7bdd7c7146d420f756c03a1021024385'),
+    ('public.zella_owner_export_request(uuid)', 'de2ab572bddd2db8b2f2d98031c9612a'),
     ('public.zella_owner_export_seen(uuid)', '54510370639e0dcce03665abef2d19c6'),
     ('public.zella_owner_exports(uuid)', '34f2533f474d85a5831c05305d6de835')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
@@ -133,7 +142,7 @@ do $$ begin
   end if;
 end $$;
 
--- the owner asks (signed in, code verified when they have an authenticator)
+-- the owner asks, and confirms with a code from their authenticator entered in the last 5 minutes (D-175); it runs at once
 create or replace function public.zella_owner_export_request(p_business uuid)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare b businesses; v_id uuid;
@@ -141,16 +150,27 @@ begin
   if auth.uid() is null or not public.zella_mfa_satisfied() or not public.zella_has_role(p_business, array['owner']) then
     raise exception 'NOT_ALLOWED';
   end if;
+  if not exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified') then raise exception 'TWO_STEP_REQUIRED'; end if;
+  if not public.zella_signup_fresh_code() then raise exception 'FRESH_CODE_REQUIRED'; end if;
   select * into b from businesses where id = p_business for update;   -- one request at a time per business
   if b.id is null then raise exception 'NOT_FOUND'; end if;
-  if exists (select 1 from business_export_jobs where business_id = b.id and status in ('requested', 'approved', 'running')) then
+  if exists (select 1 from business_export_jobs where business_id = b.id and status in ('approved', 'running')) then
     raise exception 'EXPORT_OPEN';
   end if;
   if not public.zella_rate_limit('owner_export:' || b.id::text, 3, 86400) then raise exception 'RATE_LIMITED'; end if;
-  insert into business_export_jobs (business_id, business_name, requested_by, request_reason)
-  values (b.id, b.name, auth.uid(), 'Asked by the business owner') returning id into v_id;
+  -- a request from the old way (a Zella Voice admin's, waiting for an approval that is no longer given) makes room
+  with old as (
+    update business_export_jobs set status = 'rejected', decided_at = now(), decision_reason = 'Replaced by the business owner''s own request'
+     where business_id = b.id and status = 'requested' returning id)
   insert into audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
-  values (b.id, auth.uid(), 'export.requested', 'business_export', v_id, jsonb_build_object('by', 'business_owner'));
+  select b.id, auth.uid(), 'export.rejected', 'business_export', old.id, jsonb_build_object('reason', 'replaced_by_owner_request') from old;
+  insert into business_export_jobs (business_id, business_name, requested_by, request_reason, status, decided_at)
+  values (b.id, b.name, auth.uid(), 'Asked by the business owner', 'approved', now()) returning id into v_id;
+  insert into audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+  values (b.id, auth.uid(), 'export.requested', 'business_export', v_id, jsonb_build_object('by', 'business_owner', 'confirmed_with', 'two_step_code'));
+  perform public.zella_platform_alert('business_export_asked', 'A business''s owner asked for a copy of its data',
+    coalesce(b.name, 'A business') || ' gets it by email. Nothing to approve; Zella Voice can''t open it.', 'info', b.id, 'business_export_asked:' || v_id::text,
+    jsonb_build_object('export_id', v_id));
   return v_id;
 end $$;
 revoke execute on function public.zella_owner_export_request(uuid) from public, anon;
@@ -280,6 +300,12 @@ create table if not exists public.business_export_links (
 create index if not exists business_export_links_job_idx on public.business_export_links (job_id);
 create index if not exists business_export_links_business_idx on public.business_export_links (business_id);
 alter table public.business_export_links enable row level security;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'business_export_links' and policyname = 'zella_mfa_required') then
+    create policy zella_mfa_required on public.business_export_links as restrictive for all to authenticated
+      using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()));
+  end if;
+end $$;
 revoke all on public.business_export_links from public, anon, authenticated;
 comment on table public.business_export_links is 'D-92: the export email links, SHA-256 only (the code is never stored). Server only.';
 
@@ -298,7 +324,10 @@ begin
        and m.user_id = j.requested_by and m.status = 'active' and m.role = 'owner') then
     raise exception 'NOT_READY';
   end if;
-  insert into business_export_links (business_id, job_id, token_hash, expires_at) values (j.business_id, j.id, p_hash, v_until);
+  -- the same email sent again (its first try got no answer) carries the same code: its link just lasts 7 days from now
+  insert into business_export_links as k (business_id, job_id, token_hash, expires_at) values (j.business_id, j.id, p_hash, v_until)
+  on conflict (token_hash) do update set expires_at = excluded.expires_at where k.job_id = excluded.job_id;
+  if not found then raise exception 'INVALID_INPUT'; end if;
   update business_export_jobs set expires_at = greatest(expires_at, v_until) where id = j.id;
   return jsonb_build_object('job', j.id, 'business', j.business_id, 'expires_at', v_until);
 end $$;
@@ -330,4 +359,22 @@ begin
 end $$;
 revoke execute on function public.zella_export_link_open(uuid, text) from public, anon, authenticated;
 grant execute on function public.zella_export_link_open(uuid, text) to service_role;
+-- the link hashes are secrets, so a business's export leaves them out: named in sql/zella_export_list.sql's
+-- list of tables left out (D-185, F-18: every table with a business_id is in one of its two lists)
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_export_left_out()');
+  known constant jsonb := jsonb_build_object('5ccd91c7ae5c29c98d1f3147a3a3729c', '99e1f67b5e74632b79600f036950ddb3',
+    '54d8b9985e8ab4a8df3bd9e401f1c05b', '1f396ffce4e6d2db9559f41c7259276c');   -- as it is, or after sql/zella_export_file_purge.sql
+  d text; v text;
+begin
+  if f is null then raise exception 'VERSION_MISMATCH: public.zella_export_left_out() is missing (sql/zella_export_list.sql goes first)'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) x where x.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_export_left_out() is not a version this file was written for'; end if;
+  d := replace(d, $o$'business_email_mailbox_links',$o$, $n$'business_email_mailbox_links', 'business_export_links',$n$);
+  if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_export_left_out() definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_export_left_out() differs'; end if;
+end $zdo$;
 commit;

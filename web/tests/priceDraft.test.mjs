@@ -266,9 +266,10 @@ test("a queued save made stale by a newer edit is dropped, and never says Saved 
 });
 
 test("plans page: a price list draft stays mounted, hidden, while another tab shows, so it never reopens on an old catalog", () => {
-  const p = src("PlansPage.jsx");
-  assert.match(p, /\{\(view === "home" \|\| keepDraft\) && <div id=\{view === "home" \? "pd-view" : undefined\} role="tabpanel" aria-labelledby="pd-view-home" hidden=\{view !== "home"\}>/);
-  assert.match(p, /view === "home" \? null : view === "prices"/);
+  // the Plans and offers page in the UI Kit (owner, 20 Dec 2026): the Price list tab stays mounted while drafting
+  const p = src("admin/plansKit/PlansOffersPage.jsx");
+  assert.match(p, /\{\(tab === "price" \|\| drafting\) && \(\s*<div hidden=\{tab !== "price"\}><PriceListTab/);
+  assert.match(src("admin/plansKit/PlansTabs.jsx"), /useEffect\(\(\) => \{ onDraftChange\?\.\(Boolean\(draft\)\); \}, \[draft, onDraftChange\]\);/);
 });
 
 test("publication is bound to the review: its hash goes with the publish, and a stale review is refused in words", () => {

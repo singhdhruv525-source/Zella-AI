@@ -23,6 +23,9 @@ zf_template() {
   want=$(cat "$ZF_REPO"/sql/baseline/*.sql "$ZF_REPO/sql/MANIFEST" $(for f in $files; do echo "$ZF_REPO/sql/$f.sql"; done) | md5sum | cut -c1-12)
   have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TEMPLATE'")
   [ "$have" = "$want" ] && return 0
+  # this lane's own template, out of date: its mark (the inputs' md5 in its comment) is taken off first, since
+  # build_live refuses to rebuild a database marked as another test's template
+  [ -n "$have" ] && { "${P[@]}" -d postgres -c "comment on database $TEMPLATE is null" > /dev/null || exit 1; }
   "$ZF_REPO/tests/lib/build_live.sh" "$TEMPLATE" --until zella_writing_cleanup || { echo "FAIL building template $TEMPLATE"; exit 1; }
   "${P[@]}" -d postgres -c "comment on database $TEMPLATE is '$want'" > /dev/null
 }
@@ -37,7 +40,8 @@ zf_build() {
   DB=$db
 }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
-qe() { "${P[@]}" -d "$DB" -c "$1" 2>&1 | sed -nE 's/^ERROR: +([A-Za-z_]+:?).*/\1/p' | head -1; }   # the error code a statement raises
+# the error code a statement raises; a file run with \i prefixes it with "psql:<file>:<line>: "
+qe() { "${P[@]}" -d "$DB" -c "$1" 2>&1 | sed -nE 's/^(psql:[^ ]+ )?ERROR: +([A-Za-z_]+:?).*/\2/p' | head -1; }
 fp_owned() { q "select md5(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname ~ '$1'"; }
 zf_cycle() {
   local mig=$1 rb=$2 sig=$3 pat=${4:-^zella_}

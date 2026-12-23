@@ -25,6 +25,7 @@ export type Deps = {
   canSend: boolean;             // the provider key is set
   appUrl: string | null;        // ZELLA_APP_URL, for the button
   supportEmail: string | null;  // platform_settings.support_email
+  linkSecret?: string | null;   // the server key, for the export email's link code (never sent, stored or logged)
   legalAddress?: string | null; // platform_settings.legal_postal_address, the footer's postal address once set (AA30)
 };
 export type Stats = { notifications: number; queued: number; queueFailed: number; intentsQueued: number; intentsHeld: number; intentsFailed: number; sent: number; sendFailed: number; skippedSend: string | null; purgeSent?: number; purgeFailed?: number };
@@ -87,7 +88,9 @@ function fixedCode(e: unknown): string {
 }
 
 // D-92 (owner, 4 Dec 2026), D-84: the export email (V6) is stored with a dead placeholder where its link goes. As it is
-// sent, a 64 character random code is made here, only its SHA-256 goes to the database (zella_export_link_mint), and
+// sent, a 64 character code is made here from the server's key and the email's id (HMAC-SHA-256): nobody without the key
+// can work it out, and a retry of the same email is the same email, which the provider's idempotency key needs (CodeAnt on
+// #269: a new random code each try would be a changed email under the same key, refused by the provider). Then only its SHA-256 goes to the database (zella_export_link_mint), and
 // the link is put into this one send, in memory. The code is never written back, logged or returned, so no stored
 // email, log or admin view holds a working link. The link opens the app's /export page, which has a button; the job and
 // code ride in the fragment (#j=&t=), which never reaches the server's logs.
@@ -95,11 +98,17 @@ async function sha256Hex(s: string): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+async function hmacHex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(message)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 async function withExportLink(e: Json, body: Json, d: Deps): Promise<boolean> {
   const html = str(body.html), text = str(body.text);
   if (!html.includes(EXPORT_LINK_PLACEHOLDER) && !text.includes(EXPORT_LINK_PLACEHOLDER)) return true;   // not an export link email
   if (!/^https:\/\/[^\s/]+/.test(d.appUrl ?? "")) return false;
-  const code = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (!d.linkSecret || !str(e.id)) return false;
+  const code = await hmacHex(d.linkSecret, `zella-export-link:${str(e.id)}`);
   const minted = await d.rpc("zella_export_link_mint", { p_email: e.id, p_hash: await sha256Hex(code) });
   const job = (minted.data as Json | null)?.job;
   if (minted.error || typeof job !== "string" || !/^[0-9a-f-]{36}$/.test(job)) return false;

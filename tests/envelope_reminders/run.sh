@@ -7,6 +7,13 @@
 #   tests/envelope_reminders/run.sh        ZTEST_DB (default zt4_envelope) and ZTEST_DB_cw are dropped by exact name
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
+# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
+# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
+if [ -z "${ZBASE:-}" ]; then
+  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
+fi
+UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt4_live}
 DB=${ZTEST_DB:-zt4_envelope}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
@@ -19,8 +26,7 @@ fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 behavior() { { echo '\set ON_ERROR_STOP on'; echo 'begin;'; cat "$REPO/tests/tenant_isolation/suite/fixture.sql" "$REPO/tests/tenant_isolation/suite/work_envelope_reminders_test.sql"; echo 'rollback;'; } | "${P[@]}" -d "$1" -f - 2>&1 | grep -E '^PASS|ERROR' | head -1; }
 grants="select has_function_privilege('service_role', 'public.zella_claim_reminders(integer,text)', 'execute')"
-
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" "${UNTIL[@]}" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
 [ "$(err "$DB" "$M")" = "" ] && ok "applies twice (DB-2)" || bad "second apply"
@@ -52,9 +58,10 @@ case "$(behavior "$DB")" in PASS*) ok "behavior after reapply";; *) bad "behavio
 "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null
 
 # either order with sql/zella_contact_window.sql (not applied yet; it replaces the inner claim, which this file wraps)
+if [ "$ZBASE" = today ]; then echo "NOTE not run on today's production: the either-order check with the contact window needs files that refuse there (stale base, D-258); it runs on the before base"; else
 CW="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CW" || exit 1
 for order in "envelope first" "contact window first"; do
-  "$REPO/tests/lib/build_live.sh" "$CW" > /dev/null || { bad "build $CW"; continue; }
+  "$REPO/tests/lib/build_live.sh" "$CW" "${UNTIL[@]}" > /dev/null || { bad "build $CW"; continue; }
   pre=""; for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do
     [ "$(err "$CW" "$REPO/sql/$f.sql")" = "" ] || pre="$pre $f"; done
   if [ "$order" = "envelope first" ]; then a=$(err "$CW" "$M"); b=$(err "$CW" "$REPO/sql/zella_contact_window.sql")
@@ -64,4 +71,5 @@ for order in "envelope first" "contact window first"; do
   case "$(behavior "$CW")" in PASS*) ok "$order: behavior";; *) bad "$order: behavior: $(behavior "$CW")";; esac
   "${P[@]}" -d postgres -c "drop database if exists \"$CW\"" > /dev/null
 done
+fi
 echo "$passes passed, $fails failed"; [ $fails = 0 ]

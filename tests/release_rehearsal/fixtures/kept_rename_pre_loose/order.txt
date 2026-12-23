@@ -1,0 +1,8 @@
+# Fixture (the tenant specialist's probes H_polren and H_grantren on #284): tables that existed before the files, each
+# kept with a declared rename, whose apply added something naming the renamed column that the rollback leaves: an anon
+# policy, an anon column grant, an index. A pre-existing kept table is expected exactly as before the apply with only the
+# rename (QA-5, SEC-8), so each is reported
+zrrfx_krl_base
+zrrfx_krl_pol     keeps: zrrkrl_p; rename: zrrkrl_p.owner_id -> archived_owner_id; a rollback never deletes data (DB-4)
+zrrfx_krl_grant   keeps: zrrkrl_g; rename: zrrkrl_g.owner_id -> archived_owner_id; a rollback never deletes data (DB-4)
+zrrfx_krl_idx     keeps: zrrkrl_i; rename: zrrkrl_i.owner_id -> archived_owner_id; a rollback never deletes data (DB-4)

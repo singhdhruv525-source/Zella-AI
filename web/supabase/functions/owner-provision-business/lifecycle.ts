@@ -1,4 +1,4 @@
-// Admin dashboard: the business lifecycle (Lane B, docs/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
+// Admin dashboard: the business lifecycle (Lane B, docs/archive/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
 //
 // Every action runs after index.ts has checked the caller's sign in, platform role and the permission listed in
 // LIFECYCLE_PERMISSIONS. Actions that change something return what changed, and `audited` turns that into the audit
@@ -25,14 +25,13 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
   document_request: "businesses.manage",
   retry_step: "businesses.manage",
   // no export_request: only the business's owner asks, in the business app (D-88, owner, 4 Dec 2026)
-  export_decide: "businesses.manage",   // and the zella_owner role, never the requester (checked again in the database)
+  // no export_decide: an export needs no Zella Voice approval, it runs when the owner confirms with a code (D-175)
   export_status: "security.view",       // the Data lifecycle page's permission
   // no export_download: Zella Voice staff never open or download a business's export (owner decision, 4 Dec 2026)
 };
 
-// SET-DL-EXPORT defaults (owner can change): an admin requests, a Zella Voice owner other than the requester
-// approves, and the worker writes it to a private bucket where it is kept EXPORT_DAYS. The export is the business's
-// own: no admin action reads, lists or signs a link to its files (owner decision, 4 Dec 2026, PRV-3).
+// SET-DL-EXPORT: the business's owner asks and confirms with a fresh code (D-88, D-175), and the worker writes it to a
+// private bucket where it is kept EXPORT_DAYS. The export is the business's own: no admin action reads, lists or signs a link to its files (owner decision, 4 Dec 2026, PRV-3).
 export const EXPORT_DAYS = 7;
 // the reason zella_owner_export_request records (sql/zella_export_owner_delivery.sql): the business's owner asked
 const OWNER_ASKED = "Asked by the business owner";
@@ -183,6 +182,7 @@ export const SETUP_STEPS: Record<string, string> = {
   setup_save_business: "business", setup_save_owner: "owner", setup_save_operations: "operations", setup_save_team: "team",
   setup_save_terminology: "terminology", setup_save_modules: "modules", setup_save_receptionist: "receptionist",
   setup_save_integrations: "integrations", setup_save_spam: "spam", setup_save_automations: "automations",
+  setup_save_texting: "texting",   // step 3's texting registration (D-303; CodeAnt nitpick on #837)
   setup_finish: "finish",
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -438,7 +438,7 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     // the footer's legal line names the postal address once it is set (AA30), as every other email does
     const { data: la } = await admin.from("platform_settings").select("value").eq("key", "legal_postal_address").maybeSingle();
     const legalAddress = typeof (la as { value?: unknown } | null)?.value === "string" ? String((la as { value: string }).value).trim() : "";
-    const m = to ? renderEmail("S4", { business: String(b.name), role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
+    const m = to ? renderEmail("S4", { business: String(b.name), businessId, role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
       ...(legalAddress ? { legalAddress } : {}) } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
     // sql/zella_document_requests.sql: the wait check, the email and the audit row as one database step, one request at
     // a time per business. Before it is applied (PGRST202), the steps below run one by one.
@@ -490,26 +490,7 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     return { businessId, step, status: text(r.status, 20), added: Number(r.added) || 0, note: text(r.note, 300) || null };
   };
 
-  // SET-DL-EXPORT: request, approve or reject, list and download a whole business export.
-  const exportError = (error: { code?: string; message?: string }) => {
-    const m = error.message ?? "";
-    if (error.code === "PGRST202" || error.code === "42P01") return new InputError("Business exports aren't installed on this database yet.", 503);
-    if (m.includes("EXPORT_OPEN")) return new InputError("This business already has an export waiting or running.", 409);
-    if (m.includes("OWN_REQUEST")) return new InputError("Another Zella Voice owner has to approve your own request.", 403);
-    if (m.includes("NOT_ALLOWED")) return new InputError("Only a Zella Voice owner can approve or reject an export.", 403);
-    if (m.includes("NOT_REQUESTED")) return new InputError("This export was already decided.", 409);
-    if (m.includes("NOT_FOUND")) return new InputError("Not found", 404);
-    if (m.includes("REASON_REQUIRED")) return new InputError("Give a short reason (it goes in the audit log).");
-    return error as unknown as Error;
-  };
-  const exportDecide = async () => {
-    if (role !== "zella_owner") throw new InputError("Only a Zella Voice owner can approve or reject an export.", 403);
-    const id = kit.requireId(fields.id, "export");
-    if (typeof fields.approve !== "boolean") throw new InputError("Choose approve or reject.");
-    const { data, error } = await admin.rpc("zella_export_decide", { p_id: id, p_actor: userId, p_approve: fields.approve, p_reason: text(fields.reason, 300) || null });
-    if (error) throw exportError(error);
-    return { id, status: String(data) };
-  };
+  // SET-DL-EXPORT: the list only. Nobody here asks for, approves, opens or downloads a business's export (D-84, D-88, D-175)
   const exportStatus = async () => {
     const { data, error } = await admin.from("business_export_jobs")
       .select("id, business_id, business_name, status, requested_by, request_reason, decided_by, decided_at, decision_reason, progress, attempts, started_at, finished_at, expires_at, last_error, created_at")
@@ -529,7 +510,7 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
         progress: { tables: Array.isArray(p.tables_done) ? p.tables_done.length : 0, tablesTotal: Number(p.tables_total) || null,
         files: Number(p.files_done) || 0, filesTotal: Number(p.files_total) || null }, mine: j.requested_by === userId };
     });
-    return { available: true, jobs, days: EXPORT_DAYS, canDecide: role === "zella_owner" };
+    return { available: true, jobs, days: EXPORT_DAYS };
   };
   const handlers: Record<string, () => Promise<unknown>> = {
     setup_check_duplicates: checkDuplicates,
@@ -537,12 +518,10 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     documents_missing: documentsMissing,
     document_request: documentRequest,
     retry_step: retryStep,
-    export_decide: exportDecide,
     export_status: exportStatus,
   };
 
   // business_delete_draft and retry_step are audited by their database functions, in the same transaction.
-  // export_decide is audited by its database function.
   const audited: Record<string, (r: Json) => Json | null> = {   // null: already audited (no second row)
     // written by zella_request_documents itself, in the same transaction, once that migration is applied
     document_request: (r) => r.auditedInDatabase ? null : ({ action: "business.documents_requested", business_id: r.businessId, entity_type: "business", entity_id: r.businessId,

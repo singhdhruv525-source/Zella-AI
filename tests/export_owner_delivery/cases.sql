@@ -1,5 +1,6 @@
 -- Run by tests/export_owner_delivery/run.sh on an ISOLATED copy of production's database. Synthetic rows, rolled back.
--- D-88 (owner, 4 Dec 2026): only the business's owner asks; a Zella Voice owner approves but can never open the file;
+-- D-88, D-175 (owner, 4 and 5 Dec 2026): only the business's owner asks, with a fresh two step code; it runs at once with no
+-- Zella Voice approval, the Zella Voice owners are told, and they can never open the file;
 -- it goes only to the owner who asked, by email (dry run while email is off); "mailed" only once the email is really
 -- on its way; every step audited. No email is sent: the outbox is only written.
 begin;
@@ -55,24 +56,49 @@ begin
   assert not exists (select 1 from public.business_export_jobs where business_id = 'd2000000-0000-4000-8000-000000000001'), 'a refused request made a job';
 end $$;
 
+-- a code entered some minutes ago, in the sign in's own record (amr), as Supabase puts it there
+create function pg_temp.with_code(p uuid, p_age integer) returns void language sql as $$
+  select set_config('request.jwt.claims', jsonb_build_object('sub', p, 'role', 'authenticated', 'aal', 'aal2',
+    'amr', jsonb_build_array(jsonb_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint - p_age)))::text, true); $$;
 do $$
-declare r text;
+declare r text; ask constant text := $q$select public.zella_owner_export_request('d2000000-0000-4000-8000-000000000001')::text$q$; v_old uuid;
 begin
+  -- D-175: no authenticator, or no code in the last 5 minutes: refused, and nothing is made
   perform pg_temp.as_user('d1000000-0000-4000-8000-000000000001'); set local role authenticated;
-  r := pg_temp.try($q$select public.zella_owner_export_request('d2000000-0000-4000-8000-000000000001')::text$q$);
+  assert pg_temp.try(ask) = 'TWO_STEP_REQUIRED', 'an owner with no authenticator could ask';
+  reset role;
+  insert into auth.mfa_factors (user_id, status) values ('d1000000-0000-4000-8000-000000000001', 'verified');
+  perform pg_temp.as_user('d1000000-0000-4000-8000-000000000001'); set local role authenticated;
+  assert pg_temp.try(ask) = 'FRESH_CODE_REQUIRED', 'no code was asked for';
+  perform pg_temp.with_code('d1000000-0000-4000-8000-000000000001', 400);
+  assert pg_temp.try(ask) = 'FRESH_CODE_REQUIRED', 'an old code was taken';
+  reset role;
+  assert not exists (select 1 from public.business_export_jobs where business_id = 'd2000000-0000-4000-8000-000000000001'), 'a refused request made a job';
+  -- a request a Zella Voice admin made the old way, still waiting for an approval, makes room
+  insert into public.business_export_jobs (business_id, business_name, requested_by, request_reason, status)
+    values ('d2000000-0000-4000-8000-000000000001', 'Delivery A', 'd1000000-0000-4000-8000-000000000022', 'The old way', 'requested') returning id into v_old;
+  perform pg_temp.with_code('d1000000-0000-4000-8000-000000000001', 30); set local role authenticated;
+  r := pg_temp.try(ask);
   insert into t values ('job', r);
-  assert pg_temp.try($q$select public.zella_owner_export_request('d2000000-0000-4000-8000-000000000001')::text$q$) = 'EXPORT_OPEN', 'a second open export';
+  assert pg_temp.try(ask) = 'EXPORT_OPEN', 'a second open export';
   reset role;
   assert r ~ '^[0-9a-f-]{36}$', format('the owner could not ask: %s', r);
+  assert (select status = 'approved' and decided_by is null and requested_by = 'd1000000-0000-4000-8000-000000000001' from public.business_export_jobs where id = r::uuid),
+    'the export waits for somebody instead of running at once';
+  assert (select status from public.business_export_jobs where id = v_old) = 'rejected', 'the old request still waits';
   assert exists (select 1 from public.audit_logs where entity_id = r::uuid and action = 'export.requested'
                    and user_id = 'd1000000-0000-4000-8000-000000000001'), 'the request is not audited';
+  assert (select count(*) from public.platform_alerts where kind = 'business_export_asked' and business_id = 'd2000000-0000-4000-8000-000000000001') = 1,
+    'the Zella Voice owners are not told';
+  assert (select title || coalesce(detail, '') !~* 'owner-a|@' from public.platform_alerts where kind = 'business_export_asked'), 'the alert carries an address';
+  delete from auth.mfa_factors where user_id = 'd1000000-0000-4000-8000-000000000001';
 end $$;
 
--- 2. a Zella Voice owner approves (server only path); then the worker makes it ready (simulated) and its files exist
+-- 2. the worker takes it with no approval, and makes it ready (the rest simulated); its files exist
 do $$
 declare j uuid := (select v::uuid from t where k = 'job');
 begin
-  assert public.zella_export_decide(j, 'd1000000-0000-4000-8000-000000000021', true, null) = 'approved', 'approve';
+  assert public.zella_export_claim()::text like '%' || j || '%', 'the worker does not take it';
   update public.business_export_jobs set status = 'ready', finished_at = now(), expires_at = now() + interval '7 days',
          manifest_path = j || '/manifest.json', progress = jsonb_build_object('parts', jsonb_build_array(j || '/tables/calls/0001.json', 'elsewhere/x.json'))
    where id = j;
@@ -237,6 +263,9 @@ begin
   assert not exists (select 1 from public.business_export_links where token_hash = tok), 'the code itself is stored';
   assert pg_temp.try(format('select public.zella_export_link_mint(gen_random_uuid(), %L)::text', h)) = 'NOT_FOUND', 'minted for an unknown email';
   assert pg_temp.try($q$select public.zella_export_link_mint(gen_random_uuid(), 'nothex')::text$q$) = 'INVALID_INPUT', 'minted a bad hash';
+  -- the same email tried again carries the same code: still one link, 7 days from now; another export can't take it
+  perform public.zella_export_link_mint(e, h);
+  assert (select count(*) from public.business_export_links where job_id = j) = 1, 'a retry made a second link';
   -- the right link opens with no sign in; the download is audited with its time, never the code or its hash
   r := public.zella_export_link_open(j, h);
   assert r::text like '%' || j || '/manifest.json%' and r::text not like '%elsewhere%', format('open: %s', r);
@@ -249,6 +278,7 @@ begin
   insert into public.business_export_links (business_id, job_id, token_hash, expires_at) values ('d2000000-0000-4000-8000-000000000002', other_job, other_h, now() + interval '7 days');
   assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, other_h)) = 'LINK_INVALID', 'another business''s code opened this export';
   assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', other_job, h)) = 'LINK_INVALID', 'this code opened another business''s export';
+  assert pg_temp.try(format('select public.zella_export_link_mint(%L, %L)::text', e, other_h)) = 'INVALID_INPUT', 'a code of another export was taken over';
   -- an expired link fails
   update public.business_export_links set expires_at = now() - interval '1 minute' where job_id = j;
   assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_EXPIRED', 'an expired link opened';

@@ -1,0 +1,4 @@
+# Fixture: an older file whose rollback leaves its table behind, and a newer file that declares it keeps that table: the
+# newer file's keep never hides the older file's inexact rollback
+zrrfx_old
+zrrfx_new      keeps: zrrfx_old_t; a rollback never deletes data (DB-4)

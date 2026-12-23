@@ -65,6 +65,13 @@ export function readList(data) {
   };
 }
 
+// The Industry filter's choices: every industry with businesses (canceled ones counted, the count the filter returns)
+// and the chosen one always. The fallback reads (businesses_list, which sends the active industries and those in use, and
+// the older dashboard_data) send no count, so an industry without one always stays.
+export function filterIndustries(industries, chosen) {
+  return (industries ?? []).filter((i) => i.id === chosen || !Number.isInteger(i.businesses) || i.businesses > 0);
+}
+
 // The fallback: dashboard_data's unpaged list, shaped like businesses_list rows and filtered, sorted and paged here.
 // Plans, problems and last calls are unknown (undefined), so they read "Not available", never "none".
 export function legacyList(data, search, f, page) {
@@ -198,6 +205,9 @@ export function stageCell(b, resume = null) {
   const state = businessState(b);
   if (state.key === "cancelled" || state.key === "suspended") return { label: state.label, tone: state.tone, note: "" };
   const draft = state.key === "draft";
+  // an approved self signup is being set up by Zella Voice, not a draft waiting for the team (D-348); a cancel already
+  // set still says when (CodeAnt on PR 935, 5006253054)
+  if (draft && b.cameFrom === "self_signup") return { label: "Setting up", tone: "warning", note: state.cancelling ? `Cancels ${formatDate(b.cancel_at)}` : "" };
   const label = draft ? "Draft" : stageLabel(b.onboarding_status);
   const tone = draft ? "warning" : state.tone;
   if (state.cancelling) return { label, tone: "warning", note: `Cancels ${formatDate(b.cancel_at)}` };
@@ -212,6 +222,11 @@ export function planCell(plan, subscription) {
   if (!plan) return { label: "No plan", none: true, note: "", sub };
   const interval = { month: "Monthly", monthly: "Monthly", year: "Yearly", yearly: "Yearly", annual: "Yearly" }[plan.billing_interval] ?? "";
   return { label: planLabel(plan), note: interval, sub };
+}
+
+// The line under the plan: its billing interval and the subscription's state, in words ("Monthly, Active"), or "".
+export function planDetail(cell) {
+  return [cell?.note, cell?.sub].filter(Boolean).join(", ");
 }
 
 export const lastCallTitle = (at) => (at ? formatDateTime(at) : undefined);
@@ -240,7 +255,9 @@ export function ownerCell(owner) {
 // for a draft. Setup buttons need businesses.manage (the server checks again); a canceled business has none.
 export function rowActions(row, canManage) {
   const finished = row.setupDone ?? setupDone(row.onboarding_status);
-  const setup = canManage && row.stage !== "cancelled" ? (finished ? "Edit setup" : "Continue setup") : null;
+  // a suspended business's setup can't be finished (the server refuses it), so it offers no Continue setup
+  const blocked = row.stage === "cancelled" || (row.stage === "suspended" && !finished);
+  const setup = canManage && !blocked ? (finished ? "Edit setup" : "Continue setup") : null;
   return { main: setup && !finished ? "setup" : "view", setup };
 }
 
@@ -314,4 +331,12 @@ export function stageChipsNote(stats) {
 export function resumeFor(read, idsKey, id) {
   if (!read || read.key !== idsKey) return "loading";
   return read.byId?.[id] ?? "failed";
+}
+
+// Where a business came from (D-348, sql/zella_admin_businesses_signups.sql): its own signup, approved, or created by
+// the Zella Voice team. null when the server doesn't say (an older list): the column is then left out.
+export function cameFromWords(b) {
+  if (b?.cameFrom === "self_signup") return "Self signup";
+  if (b?.cameFrom === "team") return "Created by Zella Voice";
+  return null;
 }

@@ -13,6 +13,8 @@ DB=zpr_export_owner_$$   # one database per run, dropped at the end
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null
+# the file adds its table to the list of tables an export leaves out (sql/zella_export_list.sql, not applied yet)
+[ "$(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAc "select to_regprocedure('public.zella_export_left_out()') is null")" = f ] || psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qX -v ON_ERROR_STOP=1 -f "$REPO/sql/zella_export_list.sql" > /dev/null
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off)
 MIG="$REPO/sql/zella_export_owner_delivery.sql"
 RB="$REPO/sql/rollback/zella_export_owner_delivery_rollback.sql"
@@ -64,7 +66,7 @@ ok "the file refuses a changed zella_export_request and a different function und
 ok "the file applies twice with the same result; the worker's functions are server only and the owner's need a sign in"
 
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null
-ok "cases: (D-92) the email link: stored copy has no usable code, a hash only, server only, opens with no sign in and is audited without the code, a wrong or another business's code fails, an expired link fails, it stops for a gone export or a former owner; only the owner asks (admin, manager, staff, viewer, another business, Zella Voice owner and super admin refused; the admin path says OWNER_ONLY); a Zella Voice owner approves; one V6 email to the owner who asked, audited; mailed only when sent or queued with email live, never a dry run; only that owner closes the pop-up; only that owner opens the files (never a Zella Voice owner, another business, the other owner, an admin or staff), audited; an expired export and a former owner fail"
+ok "cases: (D-92) the email link: stored copy has no usable code, a hash only, server only, opens with no sign in and is audited without the code, a wrong or another business's code fails, an expired link fails, it stops for a gone export or a former owner; only the owner asks (admin, manager, staff, viewer, another business, Zella Voice owner and super admin refused; the admin path says OWNER_ONLY); no Zella Voice approval, a fresh code instead (D-175); one V6 email to the owner who asked, audited; mailed only when sent or queued with email live, never a dry run; only that owner closes the pop-up; only that owner opens the files (never a Zella Voice owner, another business, the other owner, an admin or staff), audited; an expired export and a former owner fail"
 
 "${P[@]}" -c "alter function public.zella_owner_exports(uuid) volatile" > /dev/null
 drift=$(state)

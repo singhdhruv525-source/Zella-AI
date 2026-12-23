@@ -47,7 +47,8 @@ LS="$REPO/sql/zella_live_switches.sql"; LSRB="$REPO/sql/rollback/zella_live_swit
 CW="$REPO/sql/zella_contact_window.sql"; CWRB="$REPO/sql/rollback/zella_contact_window_rollback.sql"
 TS="$REPO/sql/zella_texting_sender.sql"; TSRB="$REPO/sql/rollback/zella_texting_sender_rollback.sql"
 build() {
-  "$REPO/tests/lib/build_live.sh" "$DB" || { bad "build"; finish; }
+  # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || { bad "build"; finish; }
   # what each file needs first: contact window's (PR #168), live switches' (admin access safety) and the texting
   # sender's (texting registration)
   for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_texting_registration; do

@@ -7,8 +7,12 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=zt_admin_industry_reads
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+# run-unique names (the database and build_live.sh's template), claimed for the whole run (tests/lib/name_claim.sh,
+# #740): concurrent runs never share or drop each other's database; only what this run made is dropped (CodeAnt on #750)
+ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zt_admin_industry_reads_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_admin_industry_reads_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"; zclaim_init "$DB" "$ZPG_TEMPLATE"
+# the state just before sql/zella_industry_identity.sql (applied 9 Dec 2026, sql/MANIFEST), which this suite applies itself
+zclaim_build --until zella_industry_identity || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -48,7 +52,10 @@ q "insert into public.calls (business_id, direction, status, created_at, answere
    ('$B','inbound','completed', now(), now())) v" > /dev/null
 # attention: a document to review on Dent A, a failed text on Salon C, a platform incident (no business), a refund on nobody's industry
 q "insert into public.business_verification_documents (business_id, kind, file_path, file_name, mime_type, size_bytes, status) values ('$A','business_registration','r/1.pdf','1.pdf','application/pdf',1,'pending_review')" > /dev/null
-q "insert into public.sms_messages (business_id, direction, status, created_at) values ('$C','outbound','failed', now())" > /dev/null
+# the failed text names its customer and goes to the customer's own number: since card 08 (sql/zella_dispatch_destination.sql,
+# applied 8 Dec) an outgoing text with no customer must go to an active member, so a bare row is refused
+q "with c as (insert into public.customers (business_id, first_name, phone) values ('$C', 'Casey', '+15555550188') returning business_id, id, phone)
+   insert into public.sms_messages (business_id, customer_id, to_number, direction, status, created_at) select c.business_id, c.id, c.phone, 'outbound', 'failed', now() from c" > /dev/null
 q "insert into public.platform_incidents (title, status) values ('Platform wide', 'open')" > /dev/null
 q "update public.businesses set onboarding_status = 'failed' where id = '$B'" > /dev/null
 
@@ -91,4 +98,4 @@ echo "$H20" | grep -qv "customer.updated" && ! echo "$H20" | grep -q "call.answe
 q "create or replace function public.zella_admin_happening_now(p_limit integer default 8) returns jsonb language sql as \$\$ select '[]'::jsonb \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(fns)" = 3 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
-echo "$fails failed"; [ $fails -eq 0 ]
+echo "$fails failed"; ZCLAIM_STATUS=$fails; [ $fails -eq 0 ]

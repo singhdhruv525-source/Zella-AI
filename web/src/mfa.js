@@ -3,6 +3,7 @@ import { latestOnly } from "./crm/workspaceScreen.js";
 import { supabase } from "./supabase";
 import { gateState } from "./mfaGate.js";
 import { pendingFactorAction } from "./mfaPending.js";
+import { authErrorIs } from "./authCodes.js";
 
 // Two step sign in with an authenticator app (Supabase Auth TOTP factors).
 // After the password, people who set it up must enter a 6-digit code before
@@ -43,6 +44,10 @@ export function useMfaGate(session) {
 }
 
 
+const MFA_OFF = "Two step sign in isn't switched on for this Zella Voice project yet (Supabase, Authentication, multi factor).";
+// Auth's own words, with its code kept for the screen that shows them (authErrors.js)
+const asSaid = (error) => Object.assign(new Error(error.message), { code: error.code });
+
 // Checks a code against the given authenticator, or, when none is given, against each of the person's verified
 // authenticators in turn, so a code from any of their apps works (not only the first one set up).
 export async function verifyMfaCode(code, factorId = null) {
@@ -57,9 +62,10 @@ export async function verifyMfaCode(code, factorId = null) {
     const { error: verifyError } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code: clean });
     if (!verifyError) return;
     lastError = verifyError;
-    if (!/invalid|expired/i.test(verifyError.message)) break;   // only a wrong code tries the next app
+    if (!authErrorIs(verifyError, "wrongMfaCode")) break;   // only a wrong code tries the next app
   }
-  throw new Error(/invalid|expired/i.test(lastError.message) ? "That code didn't work. Codes change every 30 seconds; try the newest one." : lastError.message);
+  if (authErrorIs(lastError, "wrongMfaCode")) throw new Error("That code didn't work. Codes change every 30 seconds; try the newest one.");
+  throw authErrorIs(lastError, "mfaOff") ? new Error(MFA_OFF) : asSaid(lastError);
 }
 
 export async function mfaStatus() {
@@ -78,7 +84,7 @@ export async function startMfaEnrollment(existingCode = null) {
   const { data } = await supabase.auth.mfa.listFactors();
   for (const f of data?.all ?? []) if (f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
   const { data: enrolled, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: `Authenticator ${new Date().toISOString().slice(0, 19).replace("T", " ")}` });   // unique per person: Supabase refuses two with the same name
-  if (error) throw new Error(/disabled|not enabled/i.test(error.message) ? "Two step sign in isn't switched on for this Zella Voice project yet (Supabase, Authentication, multi factor)." : error.message);
+  if (error) throw authErrorIs(error, "mfaOff") ? new Error(MFA_OFF) : asSaid(error);
   if (existingCode !== null) await adminAction("me_mfa_authorize_add", { factorId: enrolled.id });
   return { factorId: enrolled.id, qr: enrolled.totp.qr_code, secret: enrolled.totp.secret };
 }
@@ -105,15 +111,17 @@ export async function finishMfaEnrollment(factorId, code) {
   if (error) {
     // A refused code turned nothing on, but an earlier attempt that ended without a clear answer may have: the id is
     // dropped only when no attempt for it may have turned it on. Any other failure is remembered as such an attempt.
-    if (!/invalid|expired/i.test(error.message)) markMaybeOn(owner, factorId);
+    const wrongCode = authErrorIs(error, "wrongMfaCode");
+    if (!wrongCode) markMaybeOn(owner, factorId);
     else if (!pending().some((p) => p.factorId === factorId && p.userId === owner && p.maybeOn)) dropPending(owner, factorId);
     // An admin's extra authenticator is refused by the database once its permit (5 minutes after the code from the
-    // existing app) has run out; Supabase reports that as a database error, never with our words (UX-10).
-    const words = /invalid|expired/i.test(error.message) ? "That code didn't work. Try the newest one."
+    // existing app) has run out; Supabase reports that as a database error, never with our words (UX-10), and its code
+    // (unexpected_failure) covers every server fault, so this one is told by its message.
+    const words = wrongCode ? "That code didn't work. Try the newest one."
       : admin !== false && /ADMIN_MFA_ADD_REQUIRES_FRESH_CODE|database error|internal/i.test(error.message)
         ? "The new authenticator wasn't turned on. If you started more than 5 minutes ago, start again with a new code from your existing authenticator app."
-        : error.message;
-    throw Object.assign(new Error(words), { maybeOn: !/invalid|expired/i.test(error.message) });
+        : authErrorIs(error, "mfaOff") ? MFA_OFF : null;
+    throw Object.assign(words ? new Error(words) : asSaid(error), { maybeOn: !wrongCode });
   }
   if (admin !== false) await recordAdminMfaAdded(factorId, owner);
 }
@@ -204,7 +212,7 @@ export async function removeMfaFactor(factorId, { admin = false, code } = {}) {
     return;
   }
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
-  if (error) throw new Error(/aal2/i.test(error.message) ? "Sign in with your code first, then remove it." : error.message);
+  if (error) throw authErrorIs(error, "needsMfaCode") ? new Error("Sign in with your code first, then remove it.") : asSaid(error);
 }
 
 // Admins change their password through the server after a new code (audited as admin.password_changed);

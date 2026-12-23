@@ -36,7 +36,8 @@
 -- sql/zella_admin_access_safety.sql and sql/zella_live_switches.sql, or already this file's, otherwise
 -- VERSION_MISMATCH; each is archived first (zella_function_archive). No switch changes when this file runs.
 -- Needs sql/zella_admin_access_safety.sql and sql/zella_live_switches.sql. Verify: tests/platform_approvers/run.sh.
--- Rollback: sql/rollback/zella_platform_approvers_rollback.sql. Safe to run twice.
+-- Rollback: sql/rollback/zella_platform_approvers_rollback.sql, only after a Zella Voice owner approved it (owner decision
+-- D-119, sql/zella_rollback_approvals.sql). Safe to run twice.
 begin;
 
 do $$

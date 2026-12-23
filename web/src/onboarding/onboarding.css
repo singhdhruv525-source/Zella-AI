@@ -2,7 +2,7 @@
    Owner onboarding journey (/welcome/setup). Phone first: one
    column with a 16px gutter, a wider card from 760px. Colours,
    type, spacing and radii come only from styles/tokens.css, so
-   the Classic look and the Glass (dark) look both follow.
+   the page follows the Zella Voice look.
    ========================================================= */
 
 .ba-root.zob { display: block; min-height: 100vh; }
@@ -17,7 +17,7 @@
   background: var(--zella-card);
 }
 .zob-brand { display: flex; align-items: center; min-width: 0; }
-/* the official logo (navigation/SidebarBrand.jsx, white on Glass), with the business name under it */
+/* the official logo (navigation/SidebarBrand.jsx), with the business name under it */
 .zob-brand .zv-brand { --zv-h: 26px; --zv-pt: 0px; --zv-px: 0px; --zv-pb: 0px; gap: 4px; }
 .zob-brand .zv-brand-logo { width: var(--zv-w); }
 .zob-brand .zv-brand-caption {
@@ -350,12 +350,4 @@ html:has(.ba-root) .ba-root.zob.zob :is(.zob-section, .zob-plan) h2 { font-famil
   .zob-page h1 { font-size: var(--zella-text-page); }
   .zob-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .zob-plan .zob-allowances { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-/* ---------- Glass (the dark look): frosted, like the rest of the CRM ---------- */
-html[data-zella-theme="glass"]:has(.ba-root) .zob-top { background: var(--zella-sidebar); }
-html[data-zella-theme="glass"]:has(.ba-root) :is(.zob-card, .zob-top) {
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-edge), var(--zella-shadow-md);
 }

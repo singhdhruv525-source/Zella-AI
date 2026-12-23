@@ -1,0 +1,6 @@
+# Fixture (the tenant specialist's probe G on #284): a table that existed before the file, which the file loosens (row
+# security off, a grant to anon) and declares kept. Kept means restored as it was before the apply (QA-5, DB-4, SEC-8),
+# so the loosening is reported; so is an allow-everything policy the file adds to another such table
+zrrfx_kpw_base
+zrrfx_kpw_loose   keeps: zrrkpw_t; a rollback never deletes data (DB-4)
+zrrfx_kpw_pol     keeps: zrrkpw_p; a rollback never deletes data (DB-4)

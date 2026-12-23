@@ -46,3 +46,34 @@ export function businessHoursText(h) {
   const n = Math.round(h * 10) / 10;
   return `${n} business ${n === 1 ? "hour" : "hours"}`;
 }
+
+// Audit logs (owner approved kit mock-up, 20 Dec 2026): the record type filter is a list in words, never a raw table
+// name. A plural name is the table the database's own audit trigger records (a system record, hidden unless "Show
+// system changes" is on); a singular name is a record an admin action names.
+export const RECORD_TYPES = [
+  ["business", "Business"], ["business_invitation", "Invitation"], ["ai_agent", "AI receptionist"], ["industry", "Industry"],
+  ["platform_setting", "Platform setting"], ["platform_admin", "Zella Voice admin"], ["mfa_factor", "Authenticator"],
+  ["pricing_catalog", "Price list"], ["scheduled_job", "Scheduled job"], ["user", "Person"], ["audit_logs", "Audit log export"],
+  ["businesses", "Business (system record)"], ["platform_settings", "Platform setting (system record)"],
+  ["automations", "Automations (system record)"], ["ai_agents", "AI receptionist (system record)"],
+  ["business_modules", "Modules (system record)"],
+];
+const RECORD_WORDS = Object.fromEntries(RECORD_TYPES);
+// A record type in words; one not in the list is spelled out from its name (never shown raw with underscores).
+export function recordTypeLabel(type) {
+  if (!type) return "";
+  if (Object.hasOwn(RECORD_WORDS, type)) return RECORD_WORDS[type];
+  const t = String(type).replace(/_/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+// The automatic records the database's audit trigger writes (privileged_insert, _update, _delete): they name the
+// table and fields, never the values.
+export const isSystemRecord = (action) => /^privileged_(insert|update|delete)$/.test(String(action ?? ""));
+// Who made an audit entry, one rule for the whole entry panel: a person when the entry has one (a system record can,
+// from zella_request_actor), the database otherwise; and whether the database's audit trigger wrote it (a system record)
+// An automatic approval (D-356) shows the words the server sends for it, whether or not its row has a person.
+export const entryWho = (log) => ({ person: Boolean(log?.user_id) || log?.new_data?.actor === "zella_voice_automatic_approval", recordedByDatabase: isSystemRecord(log?.action) });
+// How many filters are on, for the phone's Filters button (the system switch counts when it is on).
+export function filtersOn(f) {
+  return Object.entries(f ?? {}).filter(([k, v]) => (k === "system" ? v === true : typeof v === "string" ? v.trim() : v)).length;
+}

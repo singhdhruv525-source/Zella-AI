@@ -1,4 +1,4 @@
-# Owner's 28-industry spec against what Zella has (5 November 2026)
+# Owner's 28-industry spec against what Zella Voice has (5 November 2026)
 
 This compares the owner's spec (pasted 5 Nov) with the code on `main` at commit `1ace366`. That covers the industry
 work in `docs/INDUSTRY_WORK_2026-11-04.md`, which is **built and tested but not yet applied to production**.

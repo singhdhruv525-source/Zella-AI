@@ -1,0 +1,3 @@
+# Fixture: a rollback that gives a function back with the same body but another owner
+zrrfx_fn
+zrrfx_fn2

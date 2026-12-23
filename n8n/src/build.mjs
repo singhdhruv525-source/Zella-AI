@@ -221,8 +221,10 @@ const mailboxConnections = (send) => ({
 
 // The same safe pipeline serves reminders and follow-up texts. Only the claim step and the small
 // Code files differ (which id, which template, how the result is reported back).
-function smsFlow(name, { claim, claimName, finishName, files, runName, email = false, envelope = null }) {
+function smsFlow(name, { claim, claimName, finishName, files, runName, email = false, envelope = null, holdOnNoAnswer = false }) {
   const C = claimName;
+  // holdOnNoAnswer (reminder texts, ARC-4): a Telnyx request that fails goes to After send, which holds the reminder
+  const hold = !email && holdOnNoAnswer;
   // Text and email use the same pipeline; only the database functions and the final send box differ.
   const k = email
     ? { is: 'Is an email', prep: 'Prepare email', send: 'Send via Resend', prepFn: 'zella_prepare_email', logFn: 'zella_log_outbound_email', updFn: 'zella_update_outbound_email', field: 'resend' }
@@ -233,11 +235,13 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
         sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.resend) }}',
         options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
       })
-    : node(k.send, 'n8n-nodes-base.httpRequest', 4.2, [2400, -100], {
+    : { ...node(k.send, 'n8n-nodes-base.httpRequest', 4.2, [2400, -100], {
         method: 'POST', url: 'https://api.telnyx.com/v2/messages', authentication: 'none',
         sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.telnyx) }}',
         options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-      });
+      }),
+        // a request that fails (a timeout: no answer at all) goes to After send too, which holds the reminder (ARC-4)
+        ...(hold ? { onError: 'continueErrorOutput' } : {}) };
   return wf(name, [
     runTrigger(runName),
     claim(C, [240, 200]),
@@ -251,11 +255,14 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     ifBool('Send for real', [2160, 0], '={{ !$json.finish }}'),
     sendNode,
     code('After send', [2640, -100], files.afterSend),
+    // text only: no answer from Telnyx holds the reminder as 'unknown' through the envelope finish (zella_hold_reminder),
+    // with no message update (ARC-4); the database raises the alert
+    ...(!hold ? [] : [ifBool('Provider answered', [2760, -100], '={{ !$json.hold }}')]),
     rpcNode('Update message', [2880, -100], k.updFn, '={{ JSON.stringify($json.update) }}', { full: true }),
     code('Restore result', [3120, -100], 'sms-restore.js'),
     envelope ? envelopeFinishNode(finishName, [3360, 200], envelope) : finishNode(finishName, [3360, 200]),
     ...(envelope ? [
-      codeAll('Check finish', [3600, 200], 'reminder-finish-check.js', { WORKFLOW: name }),
+      codeAll('Check finish', [3600, 200], 'work-finish-check.js', { WORKFLOW: name }),
       ifBool('Finish refused', [3840, 200], '={{ !!$json.alert }}'),
       // the same platform alert Failure Alert raises; a delivery failure never stops the run (the other branches)
       { ...rpcNode('Raise refusal alert', [4080, 100], 'zella_platform_alert', '={{ JSON.stringify($json.alert) }}'),
@@ -273,8 +280,11 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     'Log message': { main: [[link('After log')]] },
     'After log': { main: [[link('Send for real')]] },
     'Send for real': { main: [[link(k.send)], [link(finishName)]] },
-    [k.send]: { main: [[link('After send')]] },
-    'After send': { main: [[link('Update message')]] },
+    [k.send]: { main: hold ? [[link('After send')], [link('After send')]] : [[link('After send')]] },
+    ...(!hold ? { 'After send': { main: [[link('Update message')]] } } : {
+      'After send': { main: [[link('Provider answered')]] },
+      'Provider answered': { main: [[link('Update message')], [link(finishName)]] },
+    }),
     'Update message': { main: [[link('Restore result')]] },
     'Restore result': { main: [[link(finishName)]] },
     ...(envelope ? { [finishName]: { main: [[link('Check finish')]] }, 'Check finish': { main: [[link('Finish refused')]] }, 'Finish refused': { main: [[link('Raise refusal alert')], []] } } : {}),
@@ -285,7 +295,8 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
 // The completions that take the reminder work envelope (sql/zella_envelope_reminders.sql).
 const REMINDER_COMPLETIONS = ['zella_complete_reminder', 'zella_skip_reminder'];
 const smsSender = smsFlow('Zella Voice - SMS Sender', {
-  runName: 'sms-sender', claimName: 'Claim reminders', finishName: 'Finish reminder', envelope: REMINDER_COMPLETIONS,
+  // the text sender also holds a reminder whose provider gave no answer (zella_hold_reminder, sql/zella_reminder_unknown.sql)
+  runName: 'sms-sender', holdOnNoAnswer: true, claimName: 'Claim reminders', finishName: 'Finish reminder', envelope: [...REMINDER_COMPLETIONS, 'zella_hold_reminder'],
   claim: (n, pos) => rpcNode(n, pos, 'zella_claim_reminders_enveloped', '={{ JSON.stringify({ p_limit: 20 }) }}'),
   files: { plan: 'sms-plan.js', decide: 'sms-decide.js', afterLog: 'sms-after-log.js', afterSend: 'sms-after-send.js' },
 });
@@ -348,8 +359,8 @@ const followupEmails = smsFlow('Zella Voice - Follow-up Emails', {
 // Follow-up texts: no-show, post-visit, quote and reactivation. Text tasks only, so call tasks are
 // never picked up here. (Waitlist offers need reply handling and are not included yet.)
 const followupSender = smsFlow('Zella Voice - Follow-up Texts', {
-  runName: 'followup-texts', claimName: 'Claim follow-ups', finishName: 'Finish follow-up',
-  claim: (n, pos) => rpcNode(n, pos, 'zella_claim_followup_texts', `={{ JSON.stringify({ p_limit: 20, p_kinds: ${JSON.stringify(FOLLOWUP_KINDS)} }) }}`),
+  runName: 'followup-texts', claimName: 'Claim follow-ups', finishName: 'Finish follow-up', envelope: ['zella_complete_followup_task', 'zella_skip_followup_task'],
+  claim: (n, pos) => rpcNode(n, pos, 'zella_claim_followup_texts_enveloped', `={{ JSON.stringify({ p_limit: 20, p_kinds: ${JSON.stringify(FOLLOWUP_KINDS)} }) }}`),
   files: { plan: 'sms-task-plan.js', decide: 'sms-task-decide.js', afterLog: 'sms-task-after-log.js', afterSend: 'sms-task-after-send.js' },
 });
 
@@ -396,12 +407,18 @@ const callResults = secureVapi(wf('Zella Voice - Call Results', [
   rpcNode('Record inbound call', [960, 320], 'zella_record_inbound_call', '={{ JSON.stringify($json.inbound) }}', { full: true }),
   ifBool('Is a status update', [960, 520], '={{ !!$json.status }}'),
   rpcNode('Record call status', [1200, 520], 'zella_record_call_status', '={{ JSON.stringify($json.status) }}', { full: true }),
+  // the call's cost (CST-1), after the record: zella_record_call_cost answers unknown_call before the call row exists
+  ifBool('Has a cost', [1200, 200], "={{ !!$('Plan').item.json.cost }}"),
+  rpcNode('Record call cost', [1440, 200], 'zella_record_call_cost', "={{ JSON.stringify($('Plan').item.json.cost) }}", { full: true }),
 ], {
   'Vapi report': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Is a call result')]] },
   'Is a call result': { main: [[link('Record call result')], [link('Is an inbound call')]] },
   'Is an inbound call': { main: [[link('Record inbound call')], [link('Is a status update')]] },
   'Is a status update': { main: [[link('Record call status')], []] },
+  'Record call result': { main: [[link('Has a cost')]] },
+  'Record inbound call': { main: [[link('Has a cost')]] },
+  'Has a cost': { main: [[link('Record call cost')], []] },
 }), 'Vapi report', false);
 
 // Knowledge: (1) publish knowledge an owner added or changed, (2) draft answers for questions the assistant could not
@@ -630,6 +647,11 @@ const microsoftToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.http
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
 }, { credentials: { httpCustomAuth: { id: '', name: 'Zella Microsoft calendar client' } } });
 const googleAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.body.access_token }}' }] } };
+// after a step in between (the D-120 check), the access token is read from the token step itself
+const tokenOkAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }] } };
+// a change or delete of a verified event applies only to the version verified (D-120; CodeAnt on #605)
+const verifiedAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" },
+  { name: 'If-Match', value: "={{ $('Verify event').item.json.etag }}" }] } };
 const calendarSync = wf('Zella Voice - Calendar Sync', [
   runTrigger('calendar-sync'),
   rpcNode('Claim sync items', [240, 100], 'zella_claim_calendar_sync', '={{ JSON.stringify({ p_limit: 10 }) }}'),
@@ -639,6 +661,14 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   googleToken('Get Google token', [960, 0], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
   microsoftToken('Get Microsoft token', [960, -120], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
   ifBool('Token ok', [1200, 0], '={{ !!$json.body && !!$json.body.access_token }}'),
+  // D-120: a stored event is read back from the connected calendar and verified before it is changed or deleted
+  ifBool('Needs verify', [1320, -60], "={{ !!$('Plan sync').item.json.verify_url }}"),
+  node('Get stored event', 'n8n-nodes-base.httpRequest', 4.2, [1380, -200], {
+    method: 'GET', url: "={{ $('Plan sync').item.json.verify_url }}", authentication: 'none', ...tokenOkAuthHeader,
+    options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+  }, { onError: 'continueRegularOutput' }),
+  code('Verify event', [1420, -320], 'calendar-sync-verify.js'),
+  ifBool('Verified', [1430, -440], "={{ $json.verify === 'ok' }}"),
   ifBool('Is delete', [1440, -60], "={{ $('Plan sync').item.json.google.method === 'DELETE' }}"),
   ifBool('Needs lookup', [1500, -200], "={{ !!$('Plan sync').item.json.lookup_url }}"),
   node('Find existing event', 'n8n-nodes-base.httpRequest', 4.2, [1560, -300], {
@@ -648,6 +678,15 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   }, { onError: 'continueRegularOutput' }),
   code('Resolve event', [1680, -300], 'calendar-sync-resolve.js'),
   ifBool('Lookup succeeded', [1740, -400], '={{ !!$json.google }}'),
+  // a found event is patched at the version the lookup read (If-Match); a create has no precondition (CodeAnt on #605)
+  ifBool('Reconciled is update', [1770, -360], "={{ $json.google.method === 'PATCH' }}"),
+  node('Reconciled update', 'n8n-nodes-base.httpRequest', 4.2, [1800, -420], {
+    method: 'PATCH', url: '={{ $json.google.url }}', authentication: 'none',
+    sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" },
+      { name: 'If-Match', value: '={{ $json.google.etag }}' }] },
+    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.google.body) }}',
+    options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+  }),
   node('Reconciled call', 'n8n-nodes-base.httpRequest', 4.2, [1800, -300], {
     method: '={{ $json.google.method }}', url: '={{ $json.google.url }}', authentication: 'none',
     sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }] },
@@ -656,13 +695,13 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   }),
   node('Google call', 'n8n-nodes-base.httpRequest', 4.2, [1680, -140], {
     method: "={{ $('Plan sync').item.json.google.method }}", url: "={{ $('Plan sync').item.json.google.url }}", authentication: 'none',
-    ...googleAuthHeader,
+    ...verifiedAuthHeader,
     sendBody: true, specifyBody: 'json',
     jsonBody: "={{ JSON.stringify($('Plan sync').item.json.google.body) }}",
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }),
   node('Google delete', 'n8n-nodes-base.httpRequest', 4.2, [1680, 20], {
-    method: 'DELETE', url: "={{ $('Plan sync').item.json.google.url }}", authentication: 'none', ...googleAuthHeader,
+    method: 'DELETE', url: "={{ $('Plan sync').item.json.google.url }}", authentication: 'none', ...verifiedAuthHeader,
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }),
   code('Read result', [1680, 100], 'calendar-sync-after.js'),
@@ -696,12 +735,18 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Is Outlook': { main: [[link('Get Microsoft token')], [link('Get Google token')]] },
   'Get Google token': { main: [[link('Token ok')]] },
   'Get Microsoft token': { main: [[link('Token ok')]] },
-  'Token ok': { main: [[link('Is delete')], [link('Read result')]] },
+  'Token ok': { main: [[link('Needs verify')], [link('Read result')]] },
+  'Needs verify': { main: [[link('Get stored event')], [link('Is delete')]] },
+  'Get stored event': { main: [[link('Verify event')]] },
+  'Verify event': { main: [[link('Verified')]] },
+  'Verified': { main: [[link('Is delete')], [link('Read result')]] },
   'Is delete': { main: [[link('Google delete')], [link('Needs lookup')]] },
   'Needs lookup': { main: [[link('Find existing event')], [link('Google call')]] },
   'Find existing event': { main: [[link('Resolve event')]] },
   'Resolve event': { main: [[link('Lookup succeeded')]] },
-  'Lookup succeeded': { main: [[link('Reconciled call')], [link('Read result')]] },
+  'Lookup succeeded': { main: [[link('Reconciled is update')], [link('Read result')]] },
+  'Reconciled is update': { main: [[link('Reconciled update')], [link('Reconciled call')]] },
+  'Reconciled update': { main: [[link('Read result')]] },
   'Reconciled call': { main: [[link('Read result')]] },
   'Google delete': { main: [[link('Read result')]] },
   'Google call': { main: [[link('Read result')]] },
@@ -724,10 +769,12 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
 
 // ------------------------------------------------------------------ Connection Tests
 // Every few hours (when provider_checks_live is true) the dispatcher wakes this workflow. It makes one cheap read-only call to
-// each provider (Telnyx, Vapi, Resend) and records only whether it worked. The three boxes ship with NO credential, for
+// each provider (Telnyx, Vapi, Resend, Anthropic) and records only whether it worked. The four boxes ship with NO credential, for
 // the same reason as the sender boxes: add each provider's key by hand when going live.
-const checkBox = (name, position, url) => node(name, 'n8n-nodes-base.httpRequest', 4.2, position, {
+// headers: plain, non secret headers the call needs beside the key (Anthropic's API version).
+const checkBox = (name, position, url, headers) => node(name, 'n8n-nodes-base.httpRequest', 4.2, position, {
   method: 'GET', url, authentication: 'none',
+  ...(headers ? { sendHeaders: true, headerParameters: { parameters: headers } } : {}),
   options: { timeout: 10000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
 });
 const connectionTests = wf('Zella Voice - Connection Tests', [
@@ -740,19 +787,24 @@ const connectionTests = wf('Zella Voice - Connection Tests', [
   checkBox('Check Vapi', [1200, 200], 'https://api.vapi.ai/assistant?limit=1'),
   ifBool('Is Resend', [1200, 420], "={{ $json.provider === 'resend' }}"),
   checkBox('Check Resend', [1440, 340], 'https://api.resend.com/domains'),
-  code('Read result', [1680, 200], 'provider-check-after.js'),
-  ifBool('Has result', [1920, 200], '={{ !!$json.record }}'),
-  rpcNode('Record check', [2160, 200], 'zella_record_provider_check', '={{ JSON.stringify($json.record) }}', { full: true }),
+  ifBool('Is Anthropic', [1440, 540], "={{ $json.provider === 'anthropic' }}"),
+  // the n8n credential "Anthropic" (x-api-key) is added by hand when going live, like the others
+  checkBox('Check Anthropic', [1680, 460], 'https://api.anthropic.com/v1/models?limit=1', [{ name: 'anthropic-version', value: '2023-06-01' }]),
+  code('Read result', [1920, 200], 'provider-check-after.js'),
+  ifBool('Has result', [2160, 200], '={{ !!$json.record }}'),
+  rpcNode('Record check', [2400, 200], 'zella_record_provider_check', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim checks')]] },
   'Claim checks': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Is Telnyx')]] },
   'Is Telnyx': { main: [[link('Check Telnyx')], [link('Is Vapi')]] },
   'Is Vapi': { main: [[link('Check Vapi')], [link('Is Resend')]] },
-  'Is Resend': { main: [[link('Check Resend')], []] },
+  'Is Resend': { main: [[link('Check Resend')], [link('Is Anthropic')]] },
+  'Is Anthropic': { main: [[link('Check Anthropic')], []] },
   'Check Telnyx': { main: [[link('Read result')]] },
   'Check Vapi': { main: [[link('Read result')]] },
   'Check Resend': { main: [[link('Read result')]] },
+  'Check Anthropic': { main: [[link('Read result')]] },
   'Read result': { main: [[link('Has result')]] },
   'Has result': { main: [[link('Record check')], []] },
 });
@@ -831,8 +883,10 @@ const metaSender = wf('Zella Voice - Meta Sender', [
   code('Plan', [480, 200], 'meta-send-plan.js'),
   ifBool('Is a reply', [720, 200], '={{ !$json.skip }}'),
   node('Get token', 'n8n-nodes-base.httpRequest', 4.2, [960, 100], {
-    method: 'POST', url: `${SUPABASE}/rest/v1/rpc/zella_meta_token`, authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
-    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify({ p_page_id: $json.page_id }) }}',
+    // the token for this claimed reply only while it is still being sent and its customer was not erased (D-232,
+    // sql/zella_erase_customer_everything.sql): an erased customer's reply gets no token, so it is never sent
+    method: 'POST', url: `${SUPABASE}/rest/v1/rpc/zella_meta_send_token`, authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
+    sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify({ p_id: $json.id }) }}',
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }, { credentials: SUPABASE_CRED }),
   code('Build request', [1200, 100], 'meta-send-request.js'),
@@ -1141,6 +1195,51 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   'Read result': { main: [[link('Save result')]] },
 });
 writeFileSync(join(out, 'zella-review-replies.json'), JSON.stringify(reviewReplies, null, 2) + '\n');
+
+// ------------------------------------------------------------------ AI Text Replies (two way AI texting, D-313, D-314)
+// Woken by the database the moment a customer's text is queued (zella_kick_ai_text_replies, sql/zella_ai_texting.sql),
+// with a once a minute safety net; its own queue, apart from reminders. It claims up to 10 texts, asks the AI once,
+// calls at most one booking tool through the database (bound to the text's business and number), asks once more with
+// the result, and reports. The database decides everything and sends the text through the same path as a typed reply;
+// while ai_texting_live or sms_live is off the claim records a dry run and nothing is texted. The two AI boxes ship
+// with no credential (add the Anthropic key by hand, header x-api-key), as the review replies.
+const askAI = (name, pos) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
+  method: 'POST', url: 'https://api.anthropic.com/v1/messages', authentication: 'none',
+  sendHeaders: true, headerParameters: { parameters: [{ name: 'anthropic-version', value: '2023-06-01' }] },
+  sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.request) }}',
+  options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+});
+const aiTextReplies = wf('Zella Voice - AI Text Replies', [
+  runTrigger('ai-text-replies'),
+  // one text per run: its 4 minute lease covers the AI (60 s), a tool (30 s) and the AI again (60 s); the database
+  // starts one run per waiting text (zella_dispatch_ai_text_replies, CodeAnt on #851)
+  rpcNode('Claim texts', [240, 200], 'zella_ai_text_claim', '={{ JSON.stringify({ p_limit: 1 }) }}'),
+  codeAll('Split texts', [480, 200], 'ai-text-split.js'),
+  code('Plan reply', [720, 200], 'ai-text-plan.js'),
+  ifBool('Has request', [960, 200], '={{ !!$json.request }}'),
+  askAI('Ask AI', [1200, 100]),
+  code('Read answer', [1440, 100], 'ai-text-read.js'),
+  ifBool('Needs tool', [1680, 100], '={{ !!$json.toolCall }}'),
+  rpcNode('Use tool', [1920, 0], 'zella_ai_text_tool', '={{ JSON.stringify($json.toolCall) }}', { full: true }),
+  code('Plan final', [2160, 0], 'ai-text-followup.js'),
+  askAI('Ask AI again', [2400, 0]),
+  code('Read final', [2640, 0], 'ai-text-read.js', { FINAL: 'true' }),
+  rpcNode('Report', [2880, 200], 'zella_ai_text_report', '={{ JSON.stringify($json.report) }}', { full: true }),
+], {
+  'Run now': { main: [[link('Claim texts')]] },
+  'Claim texts': { main: [[link('Split texts')]] },
+  'Split texts': { main: [[link('Plan reply')]] },
+  'Plan reply': { main: [[link('Has request')]] },
+  'Has request': { main: [[link('Ask AI')], [link('Report')]] },
+  'Ask AI': { main: [[link('Read answer')]] },
+  'Read answer': { main: [[link('Needs tool')]] },
+  'Needs tool': { main: [[link('Use tool')], [link('Report')]] },
+  'Use tool': { main: [[link('Plan final')]] },
+  'Plan final': { main: [[link('Ask AI again')]] },
+  'Ask AI again': { main: [[link('Read final')]] },
+  'Read final': { main: [[link('Report')]] },
+}, NO_SAVED_RUNS);
+writeFileSync(join(out, 'zella-ai-text-replies.json'), JSON.stringify(aiTextReplies, null, 2) + '\n');
 
 writeFileSync(join(out, 'zella-sms-sender.json'), JSON.stringify(smsSender, null, 2) + '\n');
 writeFileSync(join(out, 'zella-email-sender.json'), JSON.stringify(emailSender, null, 2) + '\n');

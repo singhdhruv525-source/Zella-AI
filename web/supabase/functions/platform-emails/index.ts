@@ -4,6 +4,7 @@
 // Needs: ZELLA_SERVER_SECRET_KEY (server key, as voice-rules), RESEND_API_KEY to send (without it nothing is sent),
 // ZELLA_APP_URL for the button in each email (optional).
 import { createClient } from "@supabase/supabase-js";
+import { fetchWithTimeout } from "../_shared/timeout_fetch.ts";
 import { runOnce } from "./logic.ts";
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
@@ -13,7 +14,7 @@ Deno.serve(async (req: Request) => {
   const url = Deno.env.get("SUPABASE_URL");
   const key = Deno.env.get("ZELLA_SERVER_SECRET_KEY");
   if (!url || !key) return json({ error: "Not configured" }, 500);
-  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetchWithTimeout() } });
   const secret = req.headers.get("x-zella-secret") ?? "";
   const check = await db.rpc("zella_platform_emails_check", { p_secret: secret.slice(0, 200) });
   if (check.error) return json({ error: "Unavailable" }, 503);
@@ -39,6 +40,7 @@ Deno.serve(async (req: Request) => {
     from: await setting("email_from_address"),
     canSend: resendKey.length > 0,
     appUrl: Deno.env.get("ZELLA_APP_URL") ?? null,
+    linkSecret: key,
     supportEmail: await setting("support_email"),
     legalAddress: await setting("legal_postal_address"),
   });

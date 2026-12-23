@@ -21,7 +21,13 @@ export const CONCURRENCY = 6;
 export const workflowLabel = (name: string) => name.replace(/^Zella(\s+Voice)?\s*[-:]\s*/i, "").replace(/[-‐–—]+/g, " ").replace(/\s+/g, " ").trim();
 const isZella = (name: unknown) => typeof name === "string" && /^zella/i.test(name.trim());
 
-export async function n8nStatus(env: (name: string) => string | undefined, fetchImpl: FetchLike = fetch): Promise<N8nStatus> {
+// the whole check's time: past it, the run histories not yet read are said as unread (CodeAnt on #862)
+export const N8N_DEADLINE_MS = 20000;
+const UNREAD = Object.freeze({ status: "unread", startedAt: null, stoppedAt: null });
+
+export async function n8nStatus(env: (name: string) => string | undefined, fetchImpl: FetchLike = fetch,
+  { deadlineMs = N8N_DEADLINE_MS }: { deadlineMs?: number } = {}): Promise<N8nStatus> {
+  const started = Date.now();
   const key = env("N8N_API_KEY")?.trim();
   const base = env("N8N_API_URL")?.trim().replace(/\/+$/, "");
   if (!key || !base) return { configured: false };
@@ -57,8 +63,11 @@ export async function n8nStatus(env: (name: string) => string | undefined, fetch
     } while (cursor);
     const zella = all.filter((w) => isZella(w?.name));
     // each Zella Voice workflow's own latest execution, so a busy other workflow can't hide it
+    // one workflow's history that can't be read is said as unread, never a failed n8n (CodeAnt on #862)
     const lastOf = async (id: string): Promise<N8nWorkflow["lastExecution"]> => {
-      const { data } = await get(`executions?workflowId=${encodeURIComponent(id)}&limit=1`);
+      if (Date.now() - started >= deadlineMs) { complete = false; return { ...UNREAD }; }
+      let data: Record<string, unknown>[];
+      try { ({ data } = await get(`executions?workflowId=${encodeURIComponent(id)}&limit=1`)); } catch { return { ...UNREAD }; }
       const e = data[0];
       if (!e) return null;
       const status = typeof e.status === "string" ? e.status : e.finished === true ? "success" : e.stoppedAt ? "error" : "running";

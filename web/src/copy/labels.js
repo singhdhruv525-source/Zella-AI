@@ -96,13 +96,21 @@ export function humanize(value) {
   return text.replace(/^./, (c) => c.toUpperCase());
 }
 
-// What a call's result is called, from calls.status. Only "missed" counts as missed and only answered or completed
-// calls count as answered; a call that failed to connect or is still ringing is never shown as answered.
-export function callResult(status) {
-  if (status === "missed") return { label: "Missed", tone: "danger" };
-  if (status === "failed") return { label: "Didn't connect", tone: "danger" };
-  if (status === "initiated" || status === "ringing") return { label: "In progress", tone: "info" };
-  if (status === "answered" || status === "completed") return { label: "Answered", tone: "success" };
-  return { label: status ? humanize(status) : "Unknown", tone: "" };
+// What a call's result is called (D-286). Takes the call (calls_view's row, or a list row built from it). "Answered"
+// comes only from the server's answered flag (calls_view.answered, the database's one definition, zella_call_answered):
+// a person took it, or the AI really handled it. The status alone never says so: "answered" only means the AI picked up
+// and the call is still going, and "completed" includes a caller who hung up during the greeting. A completed call the
+// definition doesn't count is "Not answered"; one whose flag wasn't loaded is "Ended", never "Answered" (UX-1).
+export function callResult(call) {
+  const c = typeof call === "string" ? { status: call } : call || {};
+  if (c.status === "missed") return { label: "Missed", tone: "danger" };
+  if (c.status === "failed") return { label: "Didn't connect", tone: "danger" };
+  if (c.status === "initiated" || c.status === "ringing" || c.status === "answered") return { label: "In progress", tone: "info" };
+  if (c.status === "completed") {
+    if (c.answered === true) return { label: "Answered", tone: "success" };
+    return c.answered === false ? { label: "Not answered", tone: "" } : { label: "Ended", tone: "" };
+  }
+  return { label: c.status ? humanize(c.status) : "Unknown", tone: "" };
 }
-export const isAnswered = (status) => status === "answered" || status === "completed";
+// Only the server's flag: a call without it (or a bare status) is never counted as answered.
+export const isAnswered = (call) => call !== null && typeof call === "object" && call.answered === true;

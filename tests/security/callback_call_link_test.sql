@@ -16,7 +16,8 @@ begin
   execute p_sql;
   raise exception 'Expected TENANT_MISMATCH: %', p_what;
 exception when check_violation then
-  if sqlerrm not like 'TENANT_MISMATCH: call_id %' then raise; end if;
+  -- the constraint's message, or the same refusal (23514) made earlier by the writer itself (sql/zella_emergency_callback_late_failure.sql)
+  if left(sqlerrm, length('TENANT_MISMATCH: call_id ')) <> 'TENANT_MISMATCH: call_id ' and sqlerrm <> 'TENANT_MISMATCH: the call is not one of this business''s' then raise; end if;
 end $$;
 
 -- the writer, the failure report and direct table writes, as the server role that may call them
@@ -47,24 +48,49 @@ begin
     null, null, 'cf000000-0000-0000-0000-0000000000a1', null, 'system', null);
   assert (select call_id from public.callbacks where id = v_a) = 'cf000000-0000-0000-0000-0000000000a1', 'A''s callback keeps A''s call';
   -- a callback with no call still works
+  -- from staff, so a later request for this number reaches its live callback (since #725 a request with no call that
+  -- staff didn't enter stays a callback of its own)
   v_none := public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550121', 'requested', 'normal', 'B with no call',
-    null, null, null, null, 'system', null);
+    null, null, null, null, 'staff', null);
   assert (select call_id is null from public.callbacks where id = v_none), 'a callback with no call is created';
   -- B's own call on B's callback works
   v_b := public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550103', 'requested', 'normal', 'B with its own call',
     null, null, 'cf000000-0000-0000-0000-0000000000b1', null, 'system', null);
   assert (select call_id from public.callbacks where id = v_b) = 'cf000000-0000-0000-0000-0000000000b1', 'B''s callback keeps B''s call';
-  -- the upsert branch: a second request for B's open callback with no call reuses it and keeps B's call
+  -- the upsert branch: a second request for B's open callback with no call reuses it and keeps B's call. It comes from
+  -- staff: since #725 (sql/zella_callback_customer.sql, applied 7 Dec 2026, owner's answers of 6 Dec 2026) a request
+  -- with no call that staff didn't enter stays a callback of its own, while a number staff typed in still merges, so this
+  -- reaches the upsert branch before and after #725
   v_again := public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550103', 'requested', 'normal', null,
-    null, null, null, null, 'system', null);
+    null, null, null, null, 'staff', null);
   assert v_again = v_b and (select call_id from public.callbacks where id = v_b) = 'cf000000-0000-0000-0000-0000000000b1',
     'the reused open callback keeps its call';
 end $$;
 
--- the ON CONFLICT DO UPDATE branch: B's existing open callback (no call yet) and A's call id is refused, and the row is unchanged
+-- the upsert of B's existing open callback (no call yet) with A's call id is refused, and the row is unchanged. Both
+-- requests come from staff, so this request's key is that callback's: the same request with no call merges into it
+-- (checked, then undone). With A's call the guard's BEFORE INSERT check refuses the proposed row before PostgreSQL looks
+-- for the conflict, so the ON CONFLICT DO UPDATE branch is never reached here; that branch is checked below with the
+-- guard switched off, where the foreign key refuses it (CodeAnt on #737)
+do $$
+declare v_live uuid := (select id from public.callbacks where business_id = 'cf000000-0000-0000-0000-00000000000b' and contact_number = '+15555550121');
+  v uuid;
+begin
+  begin
+    v := public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550121', 'requested', 'normal', 'probe', null, null, null, null, 'staff', null);
+    assert v = v_live, 'the staff request for +15555550121 reaches B''s live callback (the ON CONFLICT path)';
+    raise exception using errcode = 'P0001', message = 'ZELLA_PROBE_UNDO';
+  exception when raise_exception then
+    if sqlerrm <> 'ZELLA_PROBE_UNDO' then raise; end if;
+  end;
+end $$;
 select pg_temp.expect_mismatch($q$select public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550121', 'requested',
-  'normal', 'upsert with A''s call', null, null, 'cf000000-0000-0000-0000-0000000000a1', null, 'system', null)$q$,
+  'normal', 'upsert with A''s call', null, null, 'cf000000-0000-0000-0000-0000000000a1', null, 'staff', null)$q$,
   'create_callback upsert of B''s open callback with A''s call');
+do $$ begin
+  assert (select call_id is null and summary = 'B with no call' from public.callbacks
+           where business_id = 'cf000000-0000-0000-0000-00000000000b' and contact_number = '+15555550121'), 'B''s open callback is unchanged';
+end $$;
 -- direct updates: moving a call link or a business across the boundary
 select pg_temp.expect_mismatch($q$update public.callbacks set call_id = 'cf000000-0000-0000-0000-0000000000a1'
   where business_id = 'cf000000-0000-0000-0000-00000000000b' and contact_number = '+15555550121'$q$, 'direct update of B''s call link to A''s call');
@@ -81,7 +107,29 @@ begin
     insert into public.callbacks (business_id, call_id, reason, priority, status, contact_number)
     values ('cf000000-0000-0000-0000-00000000000b', 'cf000000-0000-0000-0000-0000000000a2', 'other', 'normal', 'scheduled', '+15555550131');
     raise exception 'Expected the foreign key to refuse B''s callback with A''s call';
-  exception when foreign_key_violation then null;
+  exception when foreign_key_violation then if sqlerrm not like '%"callbacks_business_call_fkey"%' then raise; end if;
+  end;
+  -- the ON CONFLICT DO UPDATE branch itself: with no BEFORE INSERT check in the way, B's upsert with A's call reaches
+  -- the update of B's open callback (call_id from the proposed row) and the foreign key refuses it
+  begin
+    perform public.zella_create_callback('cf000000-0000-0000-0000-00000000000b', '+15555550121', 'requested', 'normal',
+      'upsert with A''s call, guard off', null, null, 'cf000000-0000-0000-0000-0000000000a2', null, 'staff', null);
+    raise exception 'Expected the foreign key to refuse the upsert of B''s callback with A''s call';
+  exception when foreign_key_violation then if sqlerrm not like '%"callbacks_business_call_fkey"%' then raise; end if;
+    -- or the writer's own check refuses it first (23514, sql/zella_emergency_callback_late_failure.sql): refused either way
+    when check_violation then if sqlerrm <> 'TENANT_MISMATCH: the call is not one of this business''s' then raise; end if;
+  end;
+  -- so the update branch is also reached without the writer: an upsert written directly, conflicting with B's open
+  -- callback (its own id), sets A's call on it; only the foreign key can refuse it here
+  begin
+    insert into public.callbacks (id, business_id, call_id, reason, priority, status, contact_number)
+    select c.id, c.business_id, 'cf000000-0000-0000-0000-0000000000a2', c.reason, c.priority, c.status, c.contact_number
+      from public.callbacks c
+     where c.business_id = 'cf000000-0000-0000-0000-00000000000b' and c.contact_number = '+15555550121'
+    on conflict (id) do update set call_id = excluded.call_id;
+    if not found then raise exception 'B''s open callback for +15555550121 is missing, so the update branch was not reached'; end if;
+    raise exception 'Expected the foreign key to refuse the update branch of B''s upsert with A''s call';
+  exception when foreign_key_violation then if sqlerrm not like '%"callbacks_business_call_fkey"%' then raise; end if;
   end;
 end $$;
 alter table public.callbacks enable trigger zz_tenant_call_link;
@@ -118,4 +166,4 @@ begin
     'anon and authenticated cannot call the guard';
 end $$;
 rollback;
-select 'PASS a callback links only to a call of its own business: B''s callback with A''s call is refused (TENANT_MISMATCH) by the writer, its upsert and direct writes, and the failure report writes none; the foreign key holds without the trigger; the same business and no call still work';
+select 'PASS a callback links only to a call of its own business: B''s callback with A''s call is refused (TENANT_MISMATCH) by the writer, its upsert and direct writes, and the failure report writes none; the foreign key holds without the trigger, the upsert''s update branch included; the same business and no call still work';

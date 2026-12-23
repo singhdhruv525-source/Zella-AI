@@ -1,6 +1,6 @@
 /* The pop-up system (owner decision MA3, the approved mock-up of 2 Dec 2026): one header band, one step tracker, one
    footer and one set of visual parts for every admin pop-up. Values come only from the tokens in styles/tokens.css
-   (UX-13); the pop-up's own names below just point at them. Dark: the admin's dark look (Glass) re-points the tints. */
+   (UX-13); the pop-up's own names below just point at them. */
 
 /* the variables also serve the parts used on a full page (.zp-parts: the Close location flow) */
 .zp-layer, .zp-parts {
@@ -19,14 +19,6 @@
 .zp-layer {
   position: fixed; inset: 0; z-index: 1000; background: var(--zella-scrim); font-family: var(--zella-font); color: var(--zp-ink);
   font-size: var(--zella-text-base); line-height: var(--zella-leading); text-align: left;
-}
-/* dark: the plan tints in their deep versions, the surface nearly solid so text over text stays readable */
-html[data-zella-theme="glass"] :is(.zp-layer, .zp-parts) {
-  --zp-surf: var(--zella-pop-surface); --zp-alt: var(--zella-pop-alt);
-  --zp-core: var(--zella-pop-core-tint); --zp-core-d: var(--zella-pop-core-deep); --zp-core-k: var(--zella-pop-core-ink);
-  --zp-nova: var(--zella-pop-nova-tint); --zp-nova-d: var(--zella-pop-nova-deep); --zp-nova-k: var(--zella-pop-nova-ink);
-  --zp-apex: var(--zella-pop-apex-tint); --zp-apex-d: var(--zella-pop-apex-deep); --zp-apex-k: var(--zella-pop-apex-ink);
-  --zp-cust: var(--zella-pop-custom-tint); --zp-cust-d: var(--zella-pop-custom-deep); --zp-cust-k: var(--zella-pop-custom-ink);
 }
 .zp-layer *, .zp-layer *::before, .zp-layer *::after, .zp-parts * { box-sizing: border-box; min-width: 0; }
 :is(.zp-layer, .zp-parts) .ba-icon { font-size: 18px; }

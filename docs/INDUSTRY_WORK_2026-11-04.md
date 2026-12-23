@@ -6,7 +6,7 @@ This implements `docs/INDUSTRY_CRM_NEEDS_2026-11-04.md` for all 28 industries.
 - Built and tested on the isolated copy only.
 - **Nothing here is applied to production yet.** Every migration below needs your approval.
 - No production data was changed. No messages, calls or charges were made.
-- None of this is a claim of legal or regulatory compliance (HIPAA, FINRA, state pesticide rules and so on). It gives the records and controls those rules need; meeting them is still the business's and Zella's job.
+- None of this is a claim of legal or regulatory compliance (HIPAA, FINRA, state pesticide rules and so on). It gives the records and controls those rules need; meeting them is still the business's and Zella Voice's job.
 
 Commits on `main`:
 - `7267b5a`: privacy, capabilities
@@ -282,7 +282,9 @@ Problems the checks found, all fixed before the run above:
 - PL/pgSQL `CASE` inside an `IF`.
 - The journey's own re-run collisions.
 
-## 6. Screenshots (`docs/industry-screens/`, 2× scale, synthetic test businesses)
+## 6. Screenshots (2× scale, synthetic test businesses)
+
+The screenshots were removed on 9 Dec 2026 and are in git history (`docs/industry-screens/`); the list says what each showed.
 
 1. `01-ecommerce-today.png`: no booking, Calendar, Check-ins or Waitlist; Open work first; Money in the menu.
 2. `02-plumbing-today.png`, `03-dental-today.png`: trades without check-ins; dental with the front desk.
@@ -305,7 +307,7 @@ Problems the checks found, all fixed before the run above:
    - Confirm that's the policy you want.
 4. **Which industries count as "sensitive"?** I chose seven. Should spa (health intake) or fitness be added?
 5. **Order lookup.** E-commerce order status needs a store connection (Shopify or WooCommerce). This is a new integration, so it needs your approval and a provider decision. Until then the AI records cases and never invents status.
-6. **Payments.** Money records what the team took. Taking real payments (deposit links, card on file, no-show fees) needs a payment provider integration and your separate approval. Zella stores no card data either way.
+6. **Payments.** Money records what the team took. Taking real payments (deposit links, card on file, no-show fees) needs a payment provider integration and your separate approval. Zella Voice stores no card data either way.
 7. **Childcare room-based access.** "Staff see only their own room's children" isn't built. Today staff see private child details only for children assigned to them. Room assignment needs a room on staff members.
 8. **Retention rules** for pesticide records, legal deadlines and recordings vary by state and country. The records support them, but nothing deletes on a schedule. Tell me the periods you want enforced.
 9. **Still open from before:**

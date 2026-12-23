@@ -27,11 +27,10 @@ test("the card names both transcripts and summaries as left out for now, never a
   assert.doesNotMatch(panel, /call transcripts are never included/);
 });
 
-// #258 said delivery to the business's owner wasn't built yet. #269 builds it (D-88), so the card must no longer say
-// nobody can download an export; it says the owner asks and it is mailed to them (UX-1). The code comment's "Every step
-// is audited" is true here: requested, approved, ready, mailed, notice seen and each download are audit rows.
-test("with D-88 built, the card says the owner asks and it is mailed to them, not that nobody can download it", () => {
-  assert.doesNotMatch(panel, /isn't built yet/);
-  assert.match(panel, /Only the business's owner asks for it, in their app\..*then it's mailed to that owner and kept for 7 days\./);
-  assert.match(panel, /Every step is audited\./);
+// D-88, D-175: nobody at Zella Voice asks for or approves an export, and the card doesn't promise the owner a screen that
+// isn't there yet (UX-1)
+test("the card has no request, approve or reject, and says asking isn't available yet", () => {
+  assert.doesNotMatch(panel, /export_request|export_decide|>Approve<|>Reject<|Request export/);
+  assert.match(panel, /Only the business's owner can ask for it, and it goes only to them\./);
+  assert.match(panel, /Asking for one from the business's app isn't available yet\./);
 });

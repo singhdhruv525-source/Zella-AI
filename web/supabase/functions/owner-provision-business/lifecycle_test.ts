@@ -236,7 +236,7 @@ function tables(data: Record<string, unknown>, rpc: (fn: string, args: Record<st
   return { admin, calls };
 }
 
-Deno.test("documents_missing lists drafts and live businesses that miss a required document, with the last request", async () => {
+Deno.test("documents_missing lists drafts and live businesses that miss the photo ID (a registration is optional, D-296), with the last request", async () => {
   const { admin } = tables({
     business_verification_documents: [
       { business_id: A, kind: "business_registration", status: "verified" }, { business_id: A, kind: "owner_identity", status: "pending_review" },
@@ -251,12 +251,12 @@ Deno.test("documents_missing lists drafts and live businesses that miss a requir
   });
   const r = await lifecycleHandlers(admin, {}, kit).handlers.documents_missing() as { rows: Record<string, unknown>[]; cooldownHours: number };
   assertEquals(r.rows.map((x) => [x.name, x.live, x.missing, x.last_requested_at]), [
-    ["Live Co", true, ["business_registration", "owner_identity"], daysAgo(2)],
-    ["Draft Co", false, ["business_registration", "owner_identity"], null],
+    ["Live Co", true, ["owner_identity"], daysAgo(2)],
+    ["Draft Co", false, ["owner_identity"], null],
   ]);
   assertEquals(r.cooldownHours, 24);
   const none = tables({ business_verification_documents: { code: "42P01", message: "relation does not exist" } });
-  assertEquals(await lifecycleHandlers(none.admin, {}, kit).handlers.documents_missing(), { available: false, rows: [], required: ["business_registration", "owner_identity"] });
+  assertEquals(await lifecycleHandlers(none.admin, {}, kit).handlers.documents_missing(), { available: false, rows: [], required: ["owner_identity"] });
 });
 
 // before sql/zella_document_requests.sql: the database answers that zella_request_documents isn't there
@@ -268,7 +268,7 @@ Deno.test("document_request queues S4 to the owner and is audited; it waits out 
   const { admin, calls } = tables(base, beforeAtomic(() => ({ data: "email-1", error: null })));
   const h = lifecycleHandlers(admin, { businessId: A }, kit);
   const r = await h.handlers.document_request() as Record<string, unknown>;
-  assertEquals([r.email, r.emailId, r.to, r.missing], ["queued", "email-1", "o…@draft.test", ["business_registration", "owner_identity"]]);
+  assertEquals([r.email, r.emailId, r.to, r.missing], ["queued", "email-1", "o…@draft.test", ["owner_identity"]]);
   const q = calls.find((c) => c.fn === "zella_queue_platform_email")!.args!;
   assertEquals([q.p_code, q.p_to, q.p_mandatory, String(q.p_dedupe_key).startsWith(`email:S4:${A}:`)], ["S4", "owner@draft.test", true, true]);
   assertEquals(String(q.p_html).includes("Draft Co"), true);
@@ -325,7 +325,7 @@ Deno.test("document_request with sql/zella_document_requests.sql: one database s
   const r = await h.handlers.document_request() as Record<string, unknown>;
   assertEquals([r.email, r.emailId, r.to, r.auditedInDatabase], ["queued", "e9", "o…@draft.test", true]);
   const call = calls.find((c) => c.fn === "zella_request_documents")!.args!;
-  assertEquals([call.p_business, call.p_actor, call.p_to, call.p_missing, call.p_cooldown_hours, String(call.p_html).includes("Draft Co")], [A, "admin-1", "owner@draft.test", ["business_registration", "owner_identity"], 24, true]);
+  assertEquals([call.p_business, call.p_actor, call.p_to, call.p_missing, call.p_cooldown_hours, String(call.p_html).includes("Draft Co")], [A, "admin-1", "owner@draft.test", ["owner_identity"], 24, true]);
   assertEquals(calls.some((c) => c.fn === "zella_queue_platform_email"), false, "queued by the database step itself");
   assertEquals(h.audited.document_request(r), null, "audited in the same transaction, never twice");
   const soon = tables(base, () => ({ data: null, error: { code: "P0001", message: "TOO_SOON", details: "2026-11-19 00:10" } }));
@@ -505,25 +505,13 @@ Deno.test("retry_step: only internal steps, with the admin as actor; database an
   await assertRejects(() => lifecycleHandlers(ok, { businessId: "x", step: "modules" }, kit).handlers.retry_step(), InputError, "valid business");
 });
 
-// SET-DL-EXPORT: the request and approve actions
-// D-88 (owner, 4 Dec 2026): only the business's owner asks for an export, in the business app; no Zella Voice admin
-// can ask from here. A Zella Voice owner still decides, and the decision shows only who asked and when.
-Deno.test("export_decide: only a Zella Voice owner decides; no admin can ask for an export here (D-88)", async () => {
-  assertEquals("export_request" in LIFECYCLE_PERMISSIONS, false, "export_request must not be an admin action");
-  for (const role of ["zella_owner", "super_admin", "support_admin", null]) {
-    assertEquals("export_request" in lifecycleHandlers(rpcAdmin(() => ({ data: null, error: null }), []), {}, kit, "u", role).handlers, false, String(role));
-  }
-  const ok = rpcAdmin(() => ({ data: "approved", error: null }), []);
-  for (const role of ["super_admin", "support_admin", null]) {
-    const c: Call[] = [];
-    const err = await assertRejects(() => lifecycleHandlers(rpcAdmin(() => ({ data: "approved", error: null }), c), { id: B, approve: true }, kit, "u", role).handlers.export_decide(), InputError);
-    assertEquals([(err as InputError).status, c.length], [403, 0]);
-  }
-  assertEquals(await lifecycleHandlers(ok, { id: B, approve: true }, kit, "owner-2", "zella_owner").handlers.export_decide(), { id: B, status: "approved" });
-  await assertRejects(() => lifecycleHandlers(ok, { id: B, approve: "yes" }, kit, "owner-2", "zella_owner").handlers.export_decide(), InputError, "approve or reject");
-  for (const [message, status] of [["OWN_REQUEST", 403], ["NOT_REQUESTED", 409], ["REASON_REQUIRED", 400]] as const) {
-    const bad = rpcAdmin(() => ({ data: null, error: { message } }), []);
-    assertEquals(((await assertRejects(lifecycleHandlers(bad, { id: B, approve: false, reason: "r" }, kit, "u", "zella_owner").handlers.export_decide, InputError)) as InputError).status, status);
+// D-88, D-175: only the business's owner asks for an export, in the business app, and nobody here approves it
+Deno.test("exports: no Zella Voice admin can ask for one or decide on one", () => {
+  for (const name of ["export_request", "export_decide"]) {
+    assertEquals(name in LIFECYCLE_PERMISSIONS, false, `${name} must not be an admin action`);
+    for (const role of ["zella_owner", "super_admin", "support_admin", null]) {
+      assertEquals(name in lifecycleHandlers(rpcAdmin(() => ({ data: null, error: null }), []), {}, kit, "u", role).handlers, false, `${name} ${role}`);
+    }
   }
 });
 
@@ -654,4 +642,15 @@ Deno.test("exportFailureText reads file errors with or without a path", async ()
   assertEquals(exportFailureText("file read failed"), "A stored file couldn't be read.");
   assertEquals(exportFailureText("file upload failed"), "A stored file couldn't be copied.");
   assertEquals(exportFailureText("file read failed (404): b1/x.jpg"), "A stored file couldn't be read (404).");
+});
+
+// CodeAnt nitpick on #837: the texting registration save is a setup step too, so a failed save shows in provisioning
+// failure tracking like the others
+Deno.test("trackSetup records the texting registration save as its own step", async () => {
+  const ok = trackAdmin(null, { db: true });
+  await trackSetup(ok.admin, "setup_save_texting", { businessId: A }, async () => ({ businessId: A, requestStatus: "draft" }));
+  assertEquals(ok.log, ["begin:texting", "end:texting:done"]);
+  const bad = trackAdmin(null, { db: true });
+  await assertRejects(() => trackSetup(bad.admin, "setup_save_texting", { businessId: A }, async () => { throw new Error("database down"); }));
+  assertEquals(bad.log, ["begin:texting", "end:texting:failed"]);
 });

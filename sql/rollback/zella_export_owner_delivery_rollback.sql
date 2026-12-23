@@ -24,14 +24,14 @@ begin
   end if;
   -- check everything before changing anything
   for f in select * from (values
-    ('public.zella_export_link_mint(uuid,text)', '4ebe9d3adb81869c533c8c16a1c980ab'),
+    ('public.zella_export_link_mint(uuid,text)', '9c01d6ceb2d53199e4e4643f6e41074a'),
     ('public.zella_export_link_open(uuid,text)', '8c0ebad4e9603b5d02967dffe0c86570'),
     ('public.zella_export_mail_owner(uuid,text,text,text)', 'bc066b6e282b0bd170b1ec21ea04a4fa'),
     ('public.zella_export_may_open(uuid)', '4d18e96082fa136c7390bc495fc0baea'),
     ('public.zella_export_object_ok(text)', '9675303ebf8f0f40f6429707b015ba89'),
     ('public.zella_export_unmailed(integer)', '5884ea490a06288073460ea22c5b92aa'),
     ('public.zella_owner_export_files(uuid)', 'ab1afca87589bbbc24b9caf90df45fdf'),
-    ('public.zella_owner_export_request(uuid)', '7bdd7c7146d420f756c03a1021024385'),
+    ('public.zella_owner_export_request(uuid)', 'de2ab572bddd2db8b2f2d98031c9612a'),
     ('public.zella_owner_export_seen(uuid)', '54510370639e0dcce03665abef2d19c6'),
     ('public.zella_owner_exports(uuid)', '34f2533f474d85a5831c05305d6de835')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
@@ -67,4 +67,22 @@ begin
   end if;
   delete from public.zella_function_archive where migration = 'zella_export_owner_delivery' and signature = sig;
 end $$;
+-- the link table leaves zella_export_left_out's list again
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_export_left_out()');
+  known constant jsonb := jsonb_build_object('99e1f67b5e74632b79600f036950ddb3', '5ccd91c7ae5c29c98d1f3147a3a3729c',
+    '1f396ffce4e6d2db9559f41c7259276c', '54d8b9985e8ab4a8df3bd9e401f1c05b');
+  d text; v text;
+begin
+  if to_regclass('public.business_export_links') is not null then return; end if;   -- kept with its records: it stays named
+  if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_export_left_out() is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) x where x.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'ROLLBACK_DRIFT: public.zella_export_left_out() is not a version this file was written for'; end if;
+  d := replace(d, $o$'business_email_mailbox_links', 'business_export_links',$o$, $n$'business_email_mailbox_links',$n$);
+  if md5(d) <> known ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_export_left_out() definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_export_left_out() differs'; end if;
+end $zdo$;
 commit;

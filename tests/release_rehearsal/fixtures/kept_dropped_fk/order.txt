@@ -1,0 +1,4 @@
+# Fixture (the backend specialist's kfx variant on #284): a kept table whose apply adds its foreign key and policy behind
+# an existence guard, and whose rollback drops both. Each is reported as missing after the rollback
+zrrfx_kdf_a
+zrrfx_kdf_b      keeps: zrrkdf_child; a rollback never deletes data (DB-4)

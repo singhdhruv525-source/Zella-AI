@@ -6,12 +6,25 @@
 #                                    check on reminder times, re-planning on time zone changes, the claim-time check
 # Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4).
 #   tests/timezones/run.sh            apply, roll back, apply again, then every behavior check
-#   BEFORE=1 tests/timezones/run.sh   the behavior checks against production's current state (they should fail)
+#   BEFORE=1 tests/timezones/run.sh   the behavior checks without the apply and rollback parts (both files are in
+#                                     production since 9 Dec 2026, so on the today base they now pass)
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
+# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
+# Both files are applied (sql/MANIFEST, 9 Dec 2026), so (deploy queue repair, 15 Dec 2026):
+#   before  applies, rolls back and applies them again on the state they were written for, and the T4 recalculation of
+#           reminders already waiting when they are applied (both need a database without them)
+#   today   checks production holds them and refuses a re-run it wasn't written for, then runs every behavior check on
+#           production as it was up to sql/zella_business_clock.sql (tests/lib/state_before.sh: sql/MANIFEST up to
+#           it, rebuilt), the state they now live in. sql/zella_business_clock.sql was rebased onto production and refuses on "before"
+if [ -z "${ZBASE:-}" ]; then
+  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
+fi
+UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zella_tz}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+"$REPO/tests/lib/build_live.sh" $DB "${UNTIL[@]}" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\)' | head -1; }
 fails=0; passes=0
@@ -31,7 +44,16 @@ TRG="select count(*) from pg_trigger where not tgisinternal and tgname in ('zell
 state() { echo "$(q "$NEW")/$(q "$COL")/$(q "$TRG")"; }
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
 
-if [ "${BEFORE:-}" != 1 ]; then
+if [ "${BEFORE:-}" != 1 ] && [ "$ZBASE" = today ]; then
+  # production holds both files; a re-run of the reminder file refuses (VERSION_MISMATCH: later applied files changed
+  # zella_claim_reminders since) and changes nothing (DB-3); the customer time zone file runs again unchanged (DB-2)
+  live=$(q "$FNS")
+  [ "$(state)" = 10/1/4 ] && ok "production holds both migrations (10 functions, 1 column, 4 triggers)" || bad "production state: $(state)"
+  [[ "$("${P[@]}" -f "$R" 2>&1)" == *"VERSION_MISMATCH: public.zella_claim_reminders(integer,text)"* ]] && [ "$(state)" = 10/1/4 ] && [ "$(q "$FNS")" = "$live" ] \
+    && ok "a re-run of the reminder migration on production refuses (VERSION_MISMATCH), changing nothing" || bad "re-run on production: $(state)"
+  run "$C" && [ "$(state)" = 10/1/4 ] && [ "$(q "$FNS")" = "$live" ] && ok "the customer time zone migration runs again on production, unchanged (DB-2)" || bad "customer time zone re-run: $(state)"
+fi
+if [ "${BEFORE:-}" != 1 ] && [ "$ZBASE" = before ]; then
   before=$(q "$FNS")
   [ "$(state)" = 0/0/0 ] || bad "a clean database to start with: $(state)"
   run "$C" && run "$R" && [ "$(state)" = 10/1/4 ] && ok "both migrations apply (10 functions, 1 column, 4 triggers)" \
@@ -46,25 +68,40 @@ if [ "${BEFORE:-}" != 1 ]; then
   "${P[@]}" -c "create or replace function public.zella_resync_reminders(p_business_id uuid) returns integer language sql as 'select 0'" > /dev/null
   run "$C"
   ! run "$R" && [ "$(q "$NEW")" = 2 ] && ok "a drifted zella_resync_reminders stops the reminder migration (VERSION_MISMATCH), nothing changed" || bad "drift not refused: $(q "$NEW")"
-  run "$CRB"; "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  run "$CRB"; "$REPO/tests/lib/build_live.sh" $DB "${UNTIL[@]}" || exit 1
   run "$C" && run "$R" && [ "$(state)" = 10/1/4 ] && [ "$(q "$FNS")" = "$after" ] && ok "applies again after the rollback" || bad "re-apply"
   # the customer time zone rollback keeps the column (and its values) once one is stored
   "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null || { bad "fixture"; exit 1; }
   q "update public.customers set timezone = 'America/Chicago' where id = 'f2000000-0000-0000-0000-000000000001'" > /dev/null
   run "$RRB" && run "$CRB" && [ "$(q "$COL")" = 1 ] && [ "$(q "select timezone from public.customers where id = 'f2000000-0000-0000-0000-000000000001'")" = America/Chicago ] \
     && ok "the customer time zone rollback keeps a stored time zone, with its value (never deletes data)" || bad "rollback lost a stored time zone"
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+  "$REPO/tests/lib/build_live.sh" $DB "${UNTIL[@]}" || exit 1
   run "$C" && run "$R" || { bad "final apply"; exit 1; }
 fi
-# this branch's later pending migrations (owner decisions AA20-AA22, 2 Dec 2026): reminders keep 07:00-21:00 on the
-# business's clock with the customer's night check on top, and a time that can't fit is kept as skipped
-for f in zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
-  run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
-done
-"${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; echo "$passes passed, $fails failed"; exit 1; }
-
+# the test businesses, customers and appointments (tests/timezones/fixture.sql) and the booking helpers, used by the
+# behavior checks (today) and by T4 (before)
 B=f1000000-0000-0000-0000-00000000000; K=f2000000-0000-0000-0000-00000000000; A=f3000000-0000-0000-0000-0000000000
 TZS=(x America/New_York America/Chicago America/Denver America/Phoenix America/Los_Angeles America/Anchorage Pacific/Honolulu)
+NY=America/New_York
+# book <n: appointment> <business digit> <customer digit> <local start> (bookings far ahead start as requests: confirmed here)
+book() { q "insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status)
+  values ('${A}$1', '${B}$2', '${K}$3', 'Cut', timestamp '$4' at time zone '${TZS[$2]}', (timestamp '$4' at time zone '${TZS[$2]}') + interval '1 hour', 'scheduled');
+  update public.appointments set booking_state = 'confirmed' where id = '${A}$1' and booking_state <> 'confirmed'; select 'ok'"; }
+# pending <n> <zone>: the waiting reminders of an appointment, "hours@local", earliest first
+pending() { q "select coalesce(string_agg(rtrim(to_char(hours_before, 'FM990.99'), '.') || '@' || to_char(due_at at time zone '$2', 'YYYY-MM-DD HH24:MI'), ',' order by due_at), '-')
+  from public.appointment_reminders where appointment_id = '${A}$1' and kind = 'reminder' and status = 'pending'"; }
+setrem() { q "update public.automations set trigger_config = '$2' where business_id = '${B}$1' and trigger_type = 'appointment_reminder' returning 'ok'"; }
+
+# the later migrations (owner decisions AA20-AA22, 2 Dec 2026): reminders keep 07:00-21:00 on the business's clock with
+# the customer's night check on top, and a time that can't fit is kept as skipped. sql/zella_usage_month.sql,
+# sql/zella_admin_access_safety.sql, sql/zella_live_switches.sql and sql/zella_contact_window.sql are in production;
+# sql/zella_business_clock.sql is applied too (and refuses on "before", where the behavior checks no longer run)
+if [ "$ZBASE" = before ]; then
+  echo "NOTE the behavior checks run on the today base (production up to sql/zella_business_clock.sql); here only T4 follows"
+else
+"$REPO/tests/lib/state_before.sh" $DB zella_tool_policy_shared || { bad "the state up to sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }
+"${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; echo "$passes passed, $fails failed"; exit 1; }
+
 
 # ---- the plan itself: zella_reminder_plan(start, now, offsets, business tz, recipient tz), with a fixed "now"
 # plan <start local> <now local> <offsets: '{24,2}' or null> <business tz> [recipient tz]: "hours@local time" in the
@@ -73,7 +110,6 @@ plan() { local rtz=${5:-$4}
   q "select coalesce(string_agg(rtrim(to_char(hours_before, 'FM990.99'), '.') || '@' || to_char(due_at at time zone '$rtz', 'YYYY-MM-DD HH24:MI'), ',' order by due_at), '-')
        from public.zella_reminder_plan(timestamp '$1' at time zone '$4', timestamp '$2' at time zone '$4', $([ "$3" = null ] && echo 'null::numeric[]' || echo "'$3'::numeric[]"), '$4', $([ -n "${5:-}" ] && echo "'$5'" || echo null))
       where skipped is null"; }   # the reminders that go (a time that can't fit comes back as skipped, AA22: tests/contact_window)
-NY=America/New_York
 [ "$(plan '2027-01-12 10:00' '2027-01-05 10:00' '{24,2}' $NY)" = "24@2027-01-11 10:00,2@2027-01-12 08:00" ] && ok "plan: the business's 24 h and 2 h, inside the window, unchanged" || bad "plan basic: $(plan '2027-01-12 10:00' '2027-01-05 10:00' '{24,2}' $NY)"
 [ "$(plan '2027-01-12 09:00' '2027-01-05 10:00' '{4}' $NY)" = "4@2027-01-11 20:00" ] && ok "plan: 4 h before a 9:00 visit (5:00) moves earlier to 20:00 the evening before" || bad "plan early: $(plan '2027-01-12 09:00' '2027-01-05 10:00' '{4}' $NY)"
 [ "$(plan '2027-01-12 22:30' '2027-01-05 10:00' '{1}' $NY)" = "1@2027-01-12 20:00" ] && ok "plan: 1 h before a 22:30 visit (21:30) moves earlier to 20:00 the same evening" || bad "plan late: $(plan '2027-01-12 22:30' '2027-01-05 10:00' '{1}' $NY)"
@@ -110,14 +146,6 @@ t "plan, fall back: that 20:00 EDT is 00:00 UTC (the offset of the evening befor
 # ---- the database scheduler, through real bookings (now() is the server's clock). Visits are in 2038: it has 2027's
 # calendar and daylight saving days (14 Mar, 7 Nov) and stays ahead of now() for years. The plan checks above pass
 # their own now and stay in 2027.
-# book <n: appointment> <business digit> <customer digit> <local start> (bookings far ahead start as requests: confirmed here)
-book() { q "insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status)
-  values ('${A}$1', '${B}$2', '${K}$3', 'Cut', timestamp '$4' at time zone '${TZS[$2]}', (timestamp '$4' at time zone '${TZS[$2]}') + interval '1 hour', 'scheduled');
-  update public.appointments set booking_state = 'confirmed' where id = '${A}$1' and booking_state <> 'confirmed'; select 'ok'"; }
-# pending <n> <zone>: the waiting reminders of an appointment, "hours@local", earliest first
-pending() { q "select coalesce(string_agg(rtrim(to_char(hours_before, 'FM990.99'), '.') || '@' || to_char(due_at at time zone '$2', 'YYYY-MM-DD HH24:MI'), ',' order by due_at), '-')
-  from public.appointment_reminders where appointment_id = '${A}$1' and kind = 'reminder' and status = 'pending'"; }
-setrem() { q "update public.automations set trigger_config = '$2' where business_id = '${B}$1' and trigger_type = 'appointment_reminder' returning 'ok'"; }
 
 for n in 1 2 3 4 5 6 7; do z=${TZS[$n]}
   book 0$n $n $n '2038-01-12 10:00' > /dev/null
@@ -231,9 +259,12 @@ t "claim: a late reminder at night for a visit before 07:00 is skipped with a re
   "select status || '/' || error from public.appointment_reminders where appointment_id = '${A}72' and reason = 'late'" "skipped/no_time_before_visit"
 case ",$CLAIM," in *",$(q "select id from public.appointment_reminders where appointment_id = '${A}71' and reason = 'late'"),"*) bad "the night reminder was handed to the sender";; *) ok "the sender was never given the night reminders";; esac
 
-# ---- reminders already waiting when the migration is applied are recalculated (owner decision T4), once
-if [ "${BEFORE:-}" != 1 ]; then
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
+fi   # end of the behavior checks (today base)
+
+# ---- reminders already waiting when the migration is applied are recalculated (owner decision T4), once (before base:
+# the copy without the two files)
+if [ "${BEFORE:-}" != 1 ] && [ "$ZBASE" = before ]; then
+  "$REPO/tests/lib/build_live.sh" $DB "${UNTIL[@]}" || exit 1
   "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "T4 fixture"; exit 1; }
   setrem 1 '{"hours_before": [4], "channel": "sms"}' > /dev/null
   book 81 1 1 '2038-01-13 09:00' > /dev/null      # production's code queues it at 5:00

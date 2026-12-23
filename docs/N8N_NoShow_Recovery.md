@@ -1,6 +1,6 @@
 # No-show recovery call — n8n + Vapi setup
 
-What it does: when a customer is marked no-show, Zella phones them to offer a new time.
+What it does: when a customer is marked no-show, Zella Voice phones them to offer a new time.
 No answer → one more try about 2 hours later (inside calling hours). Two tries total, then it stops and the team sees it in the CRM.
 
 Needs: the "No-show follow-up" automation active for the business, a live phone line (Telnyx), that business's Vapi assistant, and n8n connected.

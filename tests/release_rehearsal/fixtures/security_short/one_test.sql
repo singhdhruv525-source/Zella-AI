@@ -1,0 +1,1 @@
+-- Fixture: a stand-in test file (counted, never run).

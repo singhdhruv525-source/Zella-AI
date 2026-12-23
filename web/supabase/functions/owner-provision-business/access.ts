@@ -93,10 +93,24 @@ export const AUDIT_EXPORT_ROLES = ["zella_owner", "super_admin"];
 export const AUDIT_EXPORT_MAX_ROWS = 10_000;
 export const AUDIT_COLUMNS = "id, action, business_id, user_id, entity_type, entity_id, old_data, new_data, ip_address, user_agent, created_at";
 
+// D-356: what the screens and the export say for a row an automatic signup approval wrote (sql/zella_signup_provision.sql
+// adds the label; nobody can give it to themselves). The row keeps who switched it on: user_id and new_data.enabled_by.
+export const AUTOMATIC_ACTOR = "Approved automatically (Zella Voice automatic approval)";
+export function actorName(row: { user_id?: unknown; new_data?: unknown }, email: string | null | undefined): string | null {
+  const detail = row.new_data as { actor?: unknown } | null | undefined;
+  return detail && typeof detail === "object" && detail.actor === "zella_voice_automatic_approval" ? AUTOMATIC_ACTOR : email ?? null;
+}
+
 export type AuditFilters = {
   businessId?: string; auditAction?: string; search?: string; actorId?: string; from?: string; to?: string;
-  entityType?: string; entityId?: string; timeZone?: string;
+  entityType?: string; entityId?: string; timeZone?: string; system?: boolean;
 };
+
+// The automatic records the database's own audit trigger writes (zella_audit_privileged: "privileged_" and the
+// operation). They name the table and the fields that changed, never the values (owner, 20 Dec 2026: hidden from the
+// list and the export unless "Show system changes" is on, or that action is chosen). Nothing is deleted.
+export const SYSTEM_ACTIONS = ["privileged_insert", "privileged_update", "privileged_delete"] as const;
+export const isSystemAction = (a: unknown) => typeof a === "string" && (SYSTEM_ACTIONS as readonly string[]).includes(a);
 
 const day = (v: unknown) => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
@@ -125,6 +139,10 @@ export function auditFilters(fields: Json, InputError: new (m: string, s?: numbe
   const entityType = str("entityType");
   if (entityType) { if (!ENTITY_TYPE.test(entityType)) throw new InputError("The record type is not valid"); f.entityType = entityType; }
   f.entityId = id("entityId", "The record id");
+  // true shows the automatic records too; left out, null or false hides them; anything else is refused
+  const system = fields.system;
+  if (system !== undefined && system !== null && typeof system !== "boolean") throw new InputError("A filter is not valid");
+  if (system === true) f.system = true;
   // The dates are days in the admin's own time zone (the page shows times in it), so a day covers the same hours on
   // the page, in the filter and in the export. Without a valid zone, UTC.
   const tzIn = str("timeZone");
@@ -159,13 +177,24 @@ export function auditCursor(v: unknown): { at: string; id: string } | null {
 }
 export const nextAuditCursor = (row: { created_at: string; id: string }) => `${row.created_at}|${row.id}`;
 
+// D-72 (owner, 4 Dec 2026): a plan save row (billing.plan_saved) holds the plan's prices and Zella Voice's costs, so on
+// the admin pages only a Zella Voice owner reads it. For every other role, or no role, the rows are left out of the
+// query itself, so pages, cursors and exports stay complete for what that admin may see (fails closed).
+export const PLAN_SNAPSHOT_ACTION = "billing.plan_saved";
+export const seesPlanSnapshots = (role: string | null | undefined) => role === "zella_owner";
 // deno-lint-ignore no-explicit-any
-export function applyAuditFilters(query: any, f: AuditFilters, cursor: { at: string; id: string } | null) {
-  let q = query.order("created_at", { ascending: false }).order("id", { ascending: false });
+const withoutPlanSnapshots = (query: any, role: string | null | undefined) =>
+  seesPlanSnapshots(role) ? query : query.neq("action", PLAN_SNAPSHOT_ACTION);
+
+// deno-lint-ignore no-explicit-any
+export function applyAuditFilters(query: any, f: AuditFilters, cursor: { at: string; id: string } | null, role: string | null | undefined) {
+  let q = withoutPlanSnapshots(query.order("created_at", { ascending: false }).order("id", { ascending: false }), role);
   if (f.businessId) q = q.eq("business_id", f.businessId);
   if (f.actorId) q = q.eq("user_id", f.actorId);
   if (f.auditAction) q = q.eq("action", f.auditAction);
   else if (f.search) q = q.ilike("action", `%${f.search}%`);
+  // the automatic records stay out unless asked for (the switch, or choosing one of those actions)
+  if (!f.system && !isSystemAction(f.auditAction)) q = q.not("action", "in", `(${SYSTEM_ACTIONS.join(",")})`);
   if (f.entityType) q = q.eq("entity_type", f.entityType);
   if (f.entityId) q = q.eq("entity_id", f.entityId);
   if (f.from) q = q.gte("created_at", f.from);
@@ -229,7 +258,7 @@ export function accessHandlers(admin: SupabaseClient, fields: Json, userId: stri
       let cursor: { at: string; id: string } | null = null;
       while (rows.length < AUDIT_EXPORT_MAX_ROWS) {
         const size = Math.min(1000, AUDIT_EXPORT_MAX_ROWS - rows.length);
-        const { data, error } = await applyAuditFilters(admin.from("audit_logs").select(AUDIT_COLUMNS), filters, cursor).limit(size);
+        const { data, error } = await applyAuditFilters(admin.from("audit_logs").select(AUDIT_COLUMNS), filters, cursor, role).limit(size);
         if (error) throw error;
         rows.push(...(data ?? []));
         if ((data ?? []).length < size) break;
@@ -239,7 +268,7 @@ export function accessHandlers(admin: SupabaseClient, fields: Json, userId: stri
       let truncated = false;
       if (rows.length >= AUDIT_EXPORT_MAX_ROWS) {
         const last = rows[rows.length - 1];
-        const { data, error } = await applyAuditFilters(admin.from("audit_logs").select("id"), filters, { at: last.created_at, id: last.id }).limit(1);
+        const { data, error } = await applyAuditFilters(admin.from("audit_logs").select("id"), filters, { at: last.created_at, id: last.id }, role).limit(1);
         if (error) throw error;   // never call the file complete when the check didn't run
         truncated = (data ?? []).length > 0;
       }
@@ -255,7 +284,7 @@ export function accessHandlers(admin: SupabaseClient, fields: Json, userId: stri
       }
       const lines = [csvRow(["When (UTC)", "Action", "Action name", "Business", "Business id", "By", "By id", "Record type", "Record id", "IP address", "Browser", "Before", "After"])];
       for (const r of rows) {
-        lines.push(csvRow([r.created_at, actionText(r.action), r.action, r.business_id ? names[r.business_id] ?? "" : "", r.business_id, r.user_id ? emails[r.user_id] ?? "" : "",
+        lines.push(csvRow([r.created_at, actionText(r.action), r.action, r.business_id ? names[r.business_id] ?? "" : "", r.business_id, actorName(r, r.user_id ? emails[r.user_id] : null) ?? "",
           r.user_id, r.entity_type, r.entity_id, r.ip_address, r.user_agent, r.old_data, r.new_data]));
       }
       const stamp = new Date().toISOString().slice(0, 10);

@@ -8,6 +8,13 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)   # an array: each value stays one argument
 DB="$1"; shift
+# never its own template: the copy below would drop zfull and then copy it from itself (CodeAnt, PR #606)
+[ "$DB" = zfull ] && { echo "build: zfull is the template this script keeps; choose another target database" >&2; exit 1; }
+# nor a shared template or reference database that other suites copy from: the target is dropped below (CodeAnt on #606)
+case "$DB" in
+  zbase|zprod3|zstg|zdocs|zvoice|zlive|zcar_main|*_live|*_live_tpl|*_tpl)
+    echo "build: $DB is a shared template other tests copy from; choose another target database" >&2; exit 1;;
+esac
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # live fix files production has (zella_platform_roles_fix is NOT live: it is pending, see docs/DEPLOYMENT_MANIFEST_2026-11-05.md)
 LIVE=(zella_invitation_hardening zella_billing_hardening zella_mfa_enforcement zella_platform_alerts_policy_fix)
