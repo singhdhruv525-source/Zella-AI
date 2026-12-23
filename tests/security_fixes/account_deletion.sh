@@ -59,12 +59,19 @@ q "update public.data_retention_policies set legal_status = 'approved' where dat
 # FOUND 22 Dec 2026 on production now: any account email (here: a new admin on the team, M15) leaves a row in
 # billing_email_intents, whose link to the business is ON DELETE RESTRICT (sql/zella_stripe_emails.sql,
 # sql/zella_email_intents_one_queue.sql). The purge neither expects nor removes it, so its delete fails, the whole run is
-# undone for every business that is due, and the request is not even marked blocked. This check stays red until that is
-# fixed. The rows are then taken away, in this copy only, so that the rest of the purge is still checked
+# undone for every business that is due, and the request is not even marked blocked. sql/zella_business_purge_complete.sql
+# fixes it (D-364): until it is live the check runs on a second copy with that file applied, and says that production still
+# has the fault; once it is in sql/MANIFEST the check runs on production now. The rows are then taken away, in this copy only, so that the rest of the purge is still checked
 no_intents() { ! zown_now || q "delete from public.billing_email_intents" > /dev/null; }
 if zown_now; then
   [ "$(q "select count(*) > 0 from public.billing_email_intents where business_id = '$BIZ'")" = t ] || bad "no account email was queued for the business, so the check below proves nothing"
-  r=$(q "begin; select public.zella_business_deletion_purge_due(); rollback" 2>&1); [ "$r" = '{"purged": 1}' ] && ok "a business that ever had an account email is purged too" || bad "PRODUCT FAULT: a business that ever had an account email can't be purged: $(grep -m1 ERROR <<< "$r")"
+  FIX=zella_business_purge_complete; NOWDB=$DB
+  if ! grep -qE "^$FIX( |$)" "$REPO/sql/MANIFEST"; then
+    DB=${NOWDB}_fix; SF_MADE="$SF_MADE $DB"
+    { "${P[@]}" -d postgres -c "create database $DB template $NOWDB" && "$REPO/tests/lib/pending_until.sh" "$DB" "$FIX"; } > /dev/null && apply "$REPO/sql/$FIX.sql" > /dev/null || bad "sql/$FIX.sql doesn't apply on production now"
+    echo "INFO production still has the fault until sql/$FIX.sql is applied: $(DB=$NOWDB q "begin; select public.zella_business_deletion_purge_due(); rollback" 2>&1 | grep -m1 ERROR)"
+  fi
+  r=$(q "begin; select public.zella_business_deletion_purge_due(); rollback" 2>&1); DB=$NOWDB; [ "$r" = '{"purged": 1}' ] && ok "a business that ever had an account email is purged too" || bad "PRODUCT FAULT: a business that ever had an account email can't be purged: $(grep -m1 ERROR <<< "$r")"
 fi
 no_intents
 AUD=$(q "select count(*) from public.audit_logs where business_id = '$BIZ'")

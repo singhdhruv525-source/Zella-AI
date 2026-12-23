@@ -106,9 +106,28 @@ Deno.test("business_delete_draft passes the actor, removes only that business's 
   assertEquals((r as Record<string, unknown>).filesLeft, 2);
 });
 
+Deno.test("business_delete_draft removes its files in the other buckets too, only its own and only in known buckets", async () => {
+  const calls: Call[] = []; const removed: Removed = [];
+  const data = { ...okDelete.data, other_files: [`brand-assets/${BIZ}/logo.png`, `record-files/${BIZ}/r/1.pdf`, "brand-assets/other-business/logo.png", `voice-samples/${BIZ}/x.mp3`] };
+  const r = await lifecycleHandlers(deleteAdmin({ data, error: null }, calls, removed), deleteFields, kit, "actor", "zella_owner").handlers.business_delete_draft();
+  assertEquals(removed, [["business-documents", `${BIZ}/owner_identity/a.pdf`, `${BIZ}/x/b.png`], ["record-files", `${BIZ}/r/1.pdf`], ["brand-assets", `${BIZ}/logo.png`]]);
+  assertEquals(r, { businessId: BIZ, name: "Glow", deleted: true, filesRemoved: 4, filesLeft: 0 });
+  // storage refuses: everything left is counted
+  const left = await lifecycleHandlers(deleteAdmin({ data, error: null }, [], [], new Error("down")), deleteFields, kit, "actor", "zella_owner").handlers.business_delete_draft();
+  assertEquals((left as Record<string, unknown>).filesLeft, 4);
+});
+
 Deno.test("business_delete_draft explains why a business is not a draft, and keeps database errors", async () => {
   const cases: [string, number, string][] = [
     ["NOT_A_DRAFT: calls,phone_numbers", 409, "it has calls, it has phone numbers"],
+    ["NOT_A_DRAFT: legal_hold,billing", 409, "it is on a legal hold, it has billing records"],
+    ["NOT_A_DRAFT: email_code_unclassified,email_being_sent", 409, "it has an email of a kind Zella Voice hasn't placed yet (tell the Zella Voice developer), an email to it is being sent right now (try again in 10 minutes)"],
+    ["EMAIL_BEING_SENT", 409, "being sent right now, so nothing was deleted"],
+    ["NOT_A_DRAFT: number_being_bought,work_in_progress", 409, "a phone number is being bought for it (try again once the order is finished), Zella Voice is sending or saving something for it right now (try again in 45 minutes)"],
+    ["NOT_A_DRAFT: email_domain_being_removed", 409, "its email domain is still being removed at the email provider (try again tomorrow)"], ["EMAIL_DOMAIN_BEING_REMOVED", 409, "still being removed at the email provider, so nothing was deleted"],
+    ["NUMBER_BEING_BOUGHT", 409, "is being bought for this business, so nothing was deleted"], ["WORK_IN_PROGRESS", 409, "right now, so nothing was deleted"],
+    ["NOT_A_DRAFT: calls,legal_hold,purge_list_incomplete,assistant_active", 409, "it has calls, it is on a legal hold, Zella Voice stores a new kind of data that deleting a business doesn't cover yet (tell the Zella Voice developer), its receptionist still answers calls"],
+    ["PURGE_LIST_INCOMPLETE: new_table", 409, "nothing was deleted"],
     ["NAME_MISMATCH", 400, "doesn't match"], ["NOT_FOUND", 404, "not found"], ["NOT_ALLOWED", 403, "super admin"],
     ["BUSY: an invitation for this business is being accepted right now", 409, "Try again"],
   ];
