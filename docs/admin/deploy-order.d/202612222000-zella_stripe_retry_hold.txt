@@ -1,0 +1,4 @@
+# A Stripe command with no clear answer is held for a person (audit S2, 22 Dec 2026). payments_live is on, so it goes with the two
+# schedule files, right after them; the billing functions are deployed after it.
+sql: sql/zella_stripe_retry_hold.sql
+after: zella_stripe_cancel_with_schedule

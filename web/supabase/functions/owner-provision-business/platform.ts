@@ -199,6 +199,8 @@ export const ADDON_ERRORS: Record<string, [string, number]> = {
   INCLUDED_IN_PLAN: ["The business's plan already includes that add on. Nothing was changed.", 409],
   NOT_AVAILABLE_ON_PLAN: ["That add on isn't available on the business's plan. Nothing was changed.", 409],
   CONTRACT_PRICED: ["On the Custom plan that add on is priced in the contract. Nothing was changed.", 409],
+  ADDON_STRIPE_BILLED: ["This add on was paid for at sign up and Stripe bills it with the plan, so its quantity can't be changed. To stop it, set it to 0 on the business page. Nothing was changed.", 409],
+  ADDON_STOP_SENT: ["The plan is changing, so this add on can't be kept right now. Try again once the change is done. Nothing was changed.", 409],
   PACK_ONE_OFF: ["Usage packs are one time purchases, not monthly add ons. Grant or buy a pack instead. Nothing was changed.", 409],
   QUANTITY_LIMIT: ["That's more than the business's plan allows for that add on. Nothing was changed.", 409],
   AUTOMATION_LIMIT: ["Core allows up to 2 automation packs or 4 single automations. Nothing was changed.", 409],
