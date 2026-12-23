@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Self sign-up part 4, the checklist after payment (sql/zella_signup_checklist.sql; ARCHITECTURE §10.21 step 9, D-320,
-# D-321, D-332), on an ISOLATED copy of production's schema (tests/lib/build_live.sh plus the pending files it needs, in
-# deploy order), never production (QA-1). Made up people, businesses and numbers only (SEC-4).
+# D-321, D-332), on an ISOLATED copy of production's schema (tests/lib/build_live.sh --until this file), never production (QA-1). Made up people, businesses and numbers only (SEC-4).
 # BEFORE=1 runs the same checks against a file that changes nothing, to show they fail without it.
 # Checks: the switches (self_signup_live, setup_test_calls_live); only the caller's own PAID application (not before,
 # not after submitted); the ID photo (the upload check refuses another tenant's business, the server only record, the
@@ -16,13 +15,12 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${DB:-zsck_run_$$}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zsck_live_tpl}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# sql/zella_signup_checklist.sql is applied (sql/MANIFEST): the copy is production just before it, so the file
+# still applies, rolls back and applies again here; no later file is in it.
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_signup_checklist > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
-for f in zella_renewal_checkout zella_autopay_consent zella_self_signup zella_signup_checkout; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL prerequisite $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
-done
 F="$REPO/sql/zella_signup_checklist.sql"; RB="$REPO/sql/rollback/zella_signup_checklist_rollback.sql"
 if [ "${BEFORE:-}" = 1 ]; then T=$(mktemp); printf 'begin;\ncommit;\n' > "$T"; F="$T"; RB="$T"; fi
 pick() { local o; o=$(cat); if grep -q 'ERROR:' <<< "$o"; then grep -m1 'ERROR:' <<< "$o" | sed -E 's/^.*ERROR: +([A-Z_]+)([: ].*)?$/\1/; s/^.*ERROR: +(.*)$/\1/'; else grep -v '^$' <<< "$o" | tail -1; fi; }

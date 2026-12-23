@@ -31,7 +31,12 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-znpb_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+# sql/zella_number_orders_per_business.sql is applied (sql/MANIFEST): the copy is production just before it, so the file
+# still applies, rolls back and applies again here; no later file is in it.
+# NOW=1: the behaviour checks only, for the state after the next deploy: production now, the test's orders, then every
+# pending file (tests/lib/pending_until.sh) in the place of this file. The list must answer as production's does before.
+if [ -n "${NOW:-}" ]; then zclaim_build > /dev/null; else zclaim_build --until zella_number_orders_per_business > /dev/null; fi \
+  || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_number_orders_per_business.sql"; RB="$REPO/sql/rollback/zella_number_orders_per_business_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
@@ -110,6 +115,7 @@ mkopen() { q "insert into public.number_orders (kind, e164, business_id, idempot
 OD1=$(mkopen "$D" "+15125550901" "New business number" requested); OD2=$(mkopen "$D" "+15125550902" "New business number" requested)
 OF1=$(mkopen "$F" "+15125550903" "New business number" approved); OF2=$(mkopen "$F" "+15125550904" "New business number" approved)
 OGM=$(mkopen "$GB" "+15125550905" "New business number" requested); OGX=$(mkopen "$GB" "+15125550906" "Extra phone number add on" approved)
+if [ -z "${NOW:-}" ]; then
 # ---- before the file (the gaps: these must fail)
 before=0
 [ "$(has "$(ids "'$OPS', 50")" "$OA")" = yes ] || before=$((before + 1))
@@ -119,13 +125,22 @@ G2=$(req "$L" "+15125550601"); G3=$(req "$L" "+15125550602"); [ "$G3" = PHONE_NU
 [ "$before" = 4 ] && ok "before the file: the open purchase drops out of the list, no list per business, a second main purchase and one beyond the plan are accepted (the gaps)" \
   || bad "before ($before of 4 failed)"
 q "delete from public.number_orders where id in (select id from public.number_orders where e164 in ('+15125550402', '+15125550601', '+15125550602'))" > /dev/null
+else   # what the file did once for the purchases already there: a purpose for each
+  q "update public.number_orders set purpose = case when id in ('$OX', '$OGX') then 'extra' when id in ('$OLK', '$OLA') then 'location' else 'main' end where kind = 'purchase'" > /dev/null || bad "purposes"
+fi
 base=$(defs); rows_before=$(q "select count(*) from public.number_orders")
-all_before=$(srv "select md5(public.zella_number_orders_list('$OPS', 50)::text)")
+# (production's list has the purpose since this file; the signup number worker's file adds which orders were automatic)
+all_before=$(srv "select md5(public.zella_number_orders_list('$OPS', 50)::text)"); extra_keys="'purpose'"
+[ -n "${NOW:-}" ] && { all_before=$(srv "select md5(jsonb_agg(o - 'purpose' order by ord)::text) from jsonb_array_elements(public.zella_number_orders_list('$OPS', 50)) with ordinality x(o, ord)"); extra_keys="'purpose' - 'automatic'"; }
 
 # ---- apply twice
 applied=1
+if [ -n "${NOW:-}" ]; then
+  "$REPO/tests/lib/pending_until.sh" "$DB" --all && ok "every pending file applies" || { bad "the pending files"; applied=0; }
+else
 out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && ok "the file applies" || { bad "apply: $(echo "$out" | grep -m1 -E 'ERROR|No such file')"; applied=0; }
 d1=$(defs); out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && [ "$(defs)" = "$d1" ] && ok "the file applies again, changing nothing" || bad "second apply: $(echo "$out" | grep -m1 -E 'ERROR|No such file')"
+fi
 chk "only the new list and request remain (no second overloads)" \
   "$(q "select string_agg(oid::regprocedure::text, ',' order by proname) from pg_proc where proname in ('zella_number_orders_list', 'zella_number_order_request') and pronamespace = 'public'::regnamespace")" \
   "zella_number_order_request(uuid,text,text,uuid,text,text,uuid,text,boolean,text),zella_number_orders_list(uuid,integer,uuid)"
@@ -150,7 +165,7 @@ chk "the business's own fields as before, and what it is for" \
 
 # ---- no business: as before
 chk "without a business: the same 50 newest orders as before the file (with what each is for)" \
-  "$(srv "select md5(jsonb_agg(o - 'purpose' order by ord)::text) from jsonb_array_elements(public.zella_number_orders_list('$OPS', 50)) with ordinality x(o, ord)")" "$all_before"
+  "$(srv "select md5(jsonb_agg(o - $extra_keys order by ord)::text) from jsonb_array_elements(public.zella_number_orders_list('$OPS', 50)) with ordinality x(o, ord)")" "$all_before"
 chk "a null business is the same as none" "$(srv "select md5(public.zella_number_orders_list('$OPS', 50, null)::text) = md5(public.zella_number_orders_list('$OPS', 50)::text)")" t
 chk "without a business Alpha's order is still not among the 50 newest (unchanged)" "$(has "$(ids "'$OPS', 50")" "$OA")" no
 chk "the default limit is still 50" "$(srv "select jsonb_array_length(public.zella_number_orders_list('$OPS'))")" 50
@@ -373,7 +388,8 @@ chk "grants: the list and the request only for the server, the check for nobody,
   "$(q "select string_agg(coalesce(proacl::text, 'default'), ' ' order by proname) from pg_proc where proname in ('zella_number_orders_list', 'zella_number_order_request', 'zella_number_order_fits', 'zella_location_number_order') and pronamespace = 'public'::regnamespace")" \
   "{postgres=X/postgres,authenticated=X/postgres} {postgres=X/postgres} {postgres=X/postgres,service_role=X/postgres} {postgres=X/postgres,service_role=X/postgres}"
 
-if [ "$applied" = 1 ]; then
+if [ -n "${NOW:-}" ]; then :   # the rollback needs the state before the file
+elif [ "$applied" = 1 ]; then
   # ---- the rollback refuses what it can't do exactly
   pre=$(defs)
   out=$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)
