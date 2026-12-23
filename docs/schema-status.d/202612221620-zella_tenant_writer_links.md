@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_tenant_writer_links.sql` | **Built, not applied.** Server writer links, part 1 (audit F-04, F-09, F-15, F-16; first built 5 Dec 2026, rebuilt on today's production): the one link guard learns nine more kinds; it now checks `knowledge_gaps`, `knowledge_items`, `spam_list_entries`, `spam_incident_events`, `blocked_times.connection_id` and `callbacks.appointment_id`; seven foreign keys that include `business_id`. Version guarded, exact rollback, originals in `zella_function_archive` where a function changes. Tests `tests/tenant_isolation_fixes/run.sh` (isolated only). | Seven foreign keys with an index each; a unique index on `knowledge_gaps` and `calendar_connections`; no rows change |

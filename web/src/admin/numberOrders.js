@@ -46,6 +46,7 @@ export function testLineView(t, { owner = false } = {}) {
 // business, what happened to that business's messaging profile (owner-provision-business providers.ts,
 // messagingAfterPurchase; CodeAnt on #823). The order's outcome is never changed by it.
 export function orderDoneWords(r, said) {
+  if (r?.checking) return "Telnyx didn't confirm this purchase yet. Zella Voice is checking and won't buy it twice. This order shows the result, and the owners get an alert if a person has to look.";
   const m = r?.messaging;
   if (!m || typeof m !== "object") return said;
   if (m.numbers_error) return `${said} ${m.numbers_error}`;

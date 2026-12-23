@@ -13,7 +13,11 @@ export ZPG_TEMPLATE=${ZPG_TEMPLATE:-znoa_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+# sql/zella_number_order_assign.sql is applied (sql/MANIFEST): the copy is production just before it, so the file still
+# applies, rolls back and applies again here; no later file is in it.
+# NOW=1: the behaviour checks only, on production now plus every pending file (the state after the next deploy)
+if [ -n "${NOW:-}" ]; then zclaim_build > /dev/null && "$REPO/tests/lib/pending_until.sh" "$DB" --all; else zclaim_build --until zella_number_order_assign > /dev/null; fi \
+  || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_number_order_assign.sql"; RB="$REPO/sql/rollback/zella_number_order_assign_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
@@ -36,11 +40,13 @@ placing() { local k; k=$(printf 'f3000000-0000-4000-8000-%012d' "${1//[!0-9]/}")
 finish() { srv "select public.zella_number_order_finish('$OWNER2', '$1', '${2:-completed}', 'tx-order', 'tx-number', ${3:-"'vapi-$1'"}, null) ->> 'status'"; }
 assigned() { q "select coalesce(string_agg(business_id::text, ','), '') from public.business_phone_numbers where e164 = '$1'"; }
 
+if [ -z "${NOW:-}" ]; then
 # before: the gap
 o=$(placing '+15550190001' "'$BIZ'"); s=$(finish "$o")
 [ "$s|$(assigned '+15550190001')" = "completed|" ] && ok "before: a bought number stays unassigned (the gap)" || bad "before $s $(assigned '+15550190001')"
 
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies, and applies again" || bad "apply $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | tail -1)"
+fi
 F1=$(m5 'zella_number_order_finish(uuid,uuid,text,text,text,text,text)')
 
 o=$(placing '+15550190002' "'$BIZ'"); s=$(finish "$o")
@@ -49,6 +55,9 @@ o=$(placing '+15550190002' "'$BIZ'"); s=$(finish "$o")
 [ "$(q "select (assigned_number_id is not null)::text || '|' || coalesce(assign_error, '') from public.number_orders where id = '$o'")" = "true|" ] && ok "the order records the number it assigned" || bad "order record"
 [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_assigned' and business_id = '$BIZ' and new_data::text like '%+15550190002%'")" = 1 ] && ok "the assignment is audited on the business, once" || bad "audit"
 
+# since 15 Dec 2026 a business with an active main number is approved for another only as a replacement
+# (tests/number_orders_per_business/run.sh): the number it just got is paused, so each purchase below is a first one
+[ -z "${NOW:-}" ] || q "update public.business_phone_numbers set status = 'paused' where business_id = '$BIZ'" > /dev/null
 o=$(placing '+15550190003'); s=$(finish "$o")
 [ "$s|$(assigned '+15550190003')" = "completed|" ] && ok "a purchase for no business assigns nothing" || bad "no business $s"
 o=$(placing '+15550190004' "'$BIZ'"); s=$(finish "$o" failed)
@@ -73,6 +82,7 @@ s=$(finish "$o")
 v=$("${P[@]}" -d "$DB" -c "set role authenticated" -c "select public.zella_number_order_assign_bought('$OWNER2', '$o')" 2>&1 | tail -1)
 [[ "$v" == *"permission denied"* ]] && ok "signed in people can't call the assignment step" || bad "grant $v"
 
+if [ -z "${NOW:-}" ]; then
 # rollback refuses a changed assignment step (its drift is never dropped silently)
 q "create or replace function public.zella_number_order_assign_bought(p_actor uuid, p_id uuid) returns void language plpgsql security definer set search_path to 'public' as \$\$ begin null; end \$\$" > /dev/null
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *ROLLBACK_DRIFT* ]] && [ "$(m5 'zella_number_order_finish(uuid,uuid,text,text,text,text,text)')" = "$F1" ] \
@@ -91,6 +101,7 @@ v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *ROLLBACK_DRIFT* ]] && [ "$(m5
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1
 q "create or replace function public.zella_number_order_finish(p_actor uuid, p_id uuid, p_outcome text, p_order_id text, p_number_id text, p_vapi_id text, p_error text) returns jsonb language sql as \$\$ select null::jsonb \$\$" > /dev/null
 v=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && [ "$(q "select to_regprocedure('public.zella_number_order_assign_bought(uuid,uuid)') is null")" = t ] && ok "a changed function stops the file; nothing changes" || bad "mismatch $v"
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

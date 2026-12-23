@@ -1,0 +1,6 @@
+# Self sign-up step 6: the setting up of a business after approval (ARCHITECTURE §10.21.6, D-336, D-351). The runner
+# over signup_provision_jobs: the approved answers become the business through Create Business's own saves, then the
+# number, receptionist, link and go live steps, each behind its live switch. Needs the sign-up chain (the jobs table,
+# zella_signup_provision_start and zella_signup_job_step) and the drafts file (the admin signup page reads it).
+sql: sql/zella_signup_provision.sql
+after: zella_signup_drafts

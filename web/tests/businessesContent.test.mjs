@@ -80,8 +80,11 @@ test("internal words: the edge function's messages to these screens are plain", 
   assert.doesNotMatch(index, /reason: "n8n could not be reached"/);
   assert.doesNotMatch(index, /email\.reason = "ZELLA_LINK_SECRET/);
   assert.match(index, /reason: "Email sending isn't switched on yet\."/);
-  assert.match(edge("providers.ts"), /not linked to the AI receptionist yet because the voice connection for Telnyx numbers isn't set up/);
-  assert.doesNotMatch(edge("providers.ts"), /VAPI_TELNYX_CREDENTIAL_ID isn't set/);
+  // D-356: the purchase moved to _shared/telnyxNumbers.ts, shared by this function and signup-number-worker
+  const shared = edge("../_shared/telnyxNumbers.ts");
+  assert.match(edge("providers.ts"), /from "\.\.\/_shared\/telnyxNumbers\.ts"/);
+  assert.match(shared, /not linked to the AI receptionist yet because the voice connection for Telnyx numbers isn't set up/);
+  for (const f of [edge("providers.ts"), shared]) assert.doesNotMatch(f, /VAPI_TELNYX_CREDENTIAL_ID isn't set/);
   assert.doesNotMatch(edge("detail.ts"), /MEMBER_ADMIN_MISSING = "[^"]*sql\//);
   assert.doesNotMatch(edge("onboarding.ts"), /InputError\("[^"]*sql\//);
   assert.match(src("BusinessDetails.jsx"), /The owner wasn't emailed\. \$\{r\.emailError \? /);

@@ -11,7 +11,7 @@ import { PERMISSION_CATALOG, RESTRICTED_ROLES } from "./settings.ts";
 import { mask, maskText } from "./mask.ts";
 import { OPEN_OWNER_INVITATION, latestOwnerInvitation } from "./ownerInvitation.ts";
 import { missingColumn } from "./config.ts";
-import { PLAN_SNAPSHOT_ACTION, seesPlanSnapshots } from "./access.ts";
+import { actorName, PLAN_SNAPSHOT_ACTION, seesPlanSnapshots } from "./access.ts";
 import { MEMBER_SUPPORT_PERMISSION, type Member, reasonProblem, statusProblem } from "./member_support.ts";
 
 // What business_detail borrows from index.ts (passed in, so this module has no import cycle and can be tested).
@@ -601,7 +601,7 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
     callCount: callCountResult.count ?? 0,
     tickets: ticketsResult.data ?? [],
     activityAllowed,
-    activity: activityAllowed ? logs.map((l) => ({ ...l, actor: who[l.user_id]?.email ?? null })) : [],
+    activity: activityAllowed ? logs.map((l) => ({ ...l, actor: actorName(l, who[l.user_id]?.email) })) : [],
     supportAccess: activityAllowed ? await supportAccessList(admin, businessId) : [],
     permissions: [...can].sort(),
     signInFactsAllowed: signInFacts,
