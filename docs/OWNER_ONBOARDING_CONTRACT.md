@@ -338,7 +338,8 @@ Only while `identity.can_upload` is true, for a kind in `identity.upload_kinds`.
 Files: PDF, JPG, PNG, WEBP or HEIC, at most 10 MB. Errors (HTTP status, `code`): 401 `NOT_SIGNED_IN`; 403
 `NOT_ALLOWED`, `MFA_REQUIRED`; 404 `NOT_FOUND`; 409 `UPLOAD_NOT_ALLOWED`, `STEP_LOCKED`, `BUSINESS_NOT_AVAILABLE`;
 400 `INVALID_INPUT` (with plain words in `error`, for example "Upload a PDF, JPG, PNG, WEBP or HEIC file"); 413
-request too large; 500 `SERVER_ERROR`.
+request too large; 429 `UPLOAD_LIMIT` (the 11th upload link in a day, UTC, for this owner and business; confirming is never counted;
+`sql/zella_owner_identity_upload_limit.sql`, built, not applied); 500 `SERVER_ERROR`.
 
 ### 5.9 `zella_web_crm(p_business_id uuid)`: where setup sends the owner (D-307)
 
