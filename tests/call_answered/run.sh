@@ -14,7 +14,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # one run at a time per database, held from before the build to the end: a second run given the same DB waits, so it
 # never rebuilds the database under the first (CodeAnt on #805; the same lock as tests/tenant_isolation/run.sh)
-LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
+LOCKS=$(zella_lock_dir "$ZPG_HOST" "$ZPG_PORT") || exit 1; mkdir -p "$LOCKS" || exit 1
 exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL could not lock $DB for this run"; exit 1; }
 zella_refuse_template "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 export PGOPTIONS='-c client_min_messages=warning'

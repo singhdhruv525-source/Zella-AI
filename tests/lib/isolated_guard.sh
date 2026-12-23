@@ -22,7 +22,11 @@ zella_require_isolated() {
   data=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select case when inet_server_addr() is null then current_setting('data_directory') end" 2>/dev/null) \
     || { echo "REFUSED: could not confirm the server at $host:$port is the isolated test server" >&2; return 1; }
   [ -n "$data" ] || { echo "REFUSED: the connection to $host:$port is not over a Unix socket" >&2; return 1; }
-  [ "$data" = "$want" ] || [ "$data" = "$want17" ] && return 0
+  if [ "$data" = "$want" ] || [ "$data" = "$want17" ]; then
+    # any database carrying a template's fingerprint, whatever its name (zbill_live, zloc_live ...), unless asked for as one
+    [ "${4:-}" = template ] || zella_refuse_template "$host" "$port" "$db" || return 1
+    return 0
+  fi
   echo "REFUSED: the server at $host:$port keeps its data in '$data', not in an isolated test cluster ($want or $want17)" >&2; return 1
 }
 # zella_refuse_template <host> <port> <db>: for a script that drops its database at the end. False when <db> is a template
@@ -35,4 +39,11 @@ zella_refuse_template() {
   mark=$(psql -X -h "$1" -p "$2" -U postgres -d postgres -qtAX -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$3'") || { echo "FAIL could not check whether $3 is a template"; return 1; }
   [[ "$mark" =~ ^[0-9a-f]{12}$ ]] && { echo "FAIL $3 is a template of other tests; choose another name"; return 1; }
   return 0
+}
+# zella_lock_dir <host> <port>: the folder of lock files for that server's databases. Names and roles belong to one server, so
+# each has its own (16 keeps the folder it always had). ZPG_LOCK_DIR replaces it, for a test of the locks
+zella_lock_dir() {
+  local v; [ -z "${ZPG_LOCK_DIR:-}" ] || { echo "$ZPG_LOCK_DIR"; return 0; }
+  v=$(psql -X -h "$1" -p "$2" -U postgres -d postgres -qtAX -c "select current_setting('server_version_num')::int / 10000") && [ -n "$v" ] || { echo "REFUSED: could not read the server's version" >&2; return 1; }
+  if [ "$v" = 16 ]; then echo /tmp/zella-build-live-locks; else echo "/tmp/zella-build-live-locks-$v"; fi
 }
