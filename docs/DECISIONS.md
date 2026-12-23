@@ -721,7 +721,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-93
 
-**Actions promised in emails.** The business owner and admins may end a Zella Voice support access grant, stop a number move until Zella Voice completes it (new consent to try again), and ask for a failed texting registration to be resubmitted (by hand). Impersonation is not built now. Refined by D-234: consent for a new number move counts only if it is given after the stop. _(4 Dec 2026; Decided (refined by D-234); rules: SUP-2, COM-10; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_
+**Actions promised in emails.** The business owner and admins may end a Zella Voice support access grant, stop a number move until Zella Voice completes it (new consent to try again), and ask for a failed texting registration to be resubmitted (by hand). Impersonation is not built now. Refined by D-234: consent for a new number move counts only if it is given after the stop. _(4 Dec 2026; Decided (refined by D-234); rules: SUP-2, COM-10; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_ The owner approved the Support access card on Settings, Audit history from screenshots (23 Dec 2026, "Approve and hide email"; the email part is D-363, its own pull request).
 
 ### D-94
 

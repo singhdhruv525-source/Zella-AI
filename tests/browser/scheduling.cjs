@@ -15,14 +15,14 @@ const sql = (q) => execFileSync("psql", [...PG, q], { stdio: ["ignore", "pipe", 
 // database name, and a server whose data directory is exactly the throwaway cluster's (fixed; no setting widens it).
 // Runs before any other SQL.
 function requireIsolated() {
-  const [host, port, db] = [PG[1], PG[3], PG[7]], WANT = "/var/lib/postgresql/zella-sec/data";
+  const [host, port, db] = [PG[1], PG[3], PG[7]], WANT = ["/var/lib/postgresql/zella-sec/data", "/var/lib/postgresql/zella-sec17/data"];
   if (!host.startsWith("/")) throw new Error(`REFUSED: ${host} is not a local socket directory`);
   if (!/^z[a-z0-9_]{1,40}$/.test(db)) throw new Error(`REFUSED: '${db}' is not a test database name (z..., lower case)`);
   let data = "";
   try { data = execFileSync("psql", ["-h", host, "-p", port, "-U", "postgres", "-d", "postgres", "-AtqX", "-c", "select case when inet_server_addr() is null then current_setting('data_directory') end"], { stdio: ["ignore", "pipe", "pipe"], env: PSQL_ENV }).toString().trim(); }
   catch { throw new Error(`REFUSED: could not confirm the server at ${host}:${port} is the isolated test server`); }
   if (!data) throw new Error(`REFUSED: the connection to ${host}:${port} is not over a Unix socket`);
-  if (data !== WANT) throw new Error(`REFUSED: the server keeps its data in '${data}', not in the isolated test cluster (${WANT})`);
+  if (!WANT.includes(data)) throw new Error(`REFUSED: the server keeps its data in '${data}', not in an isolated test cluster (${WANT.join(" or ")})`);
 }
 
 const BIZ = "c0000000-0000-0000-0000-000000000014";        // Test HVAC (dispatch on), America/Chicago

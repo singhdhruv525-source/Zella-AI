@@ -49,7 +49,7 @@ fi
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # both copies have the collation asked for (ZPG_COLLATION, default C): a run never claims ICU it didn't have
 for d in "$DB" "$DB2"; do
-  coll=$("${P[@]}" -d "$d" -c "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()")
+  coll=$("${P[@]}" -d "$d" -c "select case when datlocprovider = 'i' then 'icu:' || coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale') else datcollate end from pg_database d where datname = current_database()")
   zella_collation_matches "${ZPG_COLLATION:-C}" "$coll" && ok "$d has the collation ${ZPG_COLLATION:-C}" || bad "$d has the collation '$coll', not ${ZPG_COLLATION:-C}"
 done
 q() { "${P[@]}" -d "${QDB:-$DB}" -c "$1"; }
