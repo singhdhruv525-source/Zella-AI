@@ -35,7 +35,7 @@ passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }
 # ownership first, before anything is dropped or disconnected: the names must be test names, none the template, none
 # reserved (the lock file per name that tests/lib/build_live.sh takes too, held until this run ends, so neither another
 # run nor another suite's build can use a name of this run), none there yet
-RLOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$RLOCKS" || exit 1
+RLOCKS=$(zella_lock_dir "$ZPG_HOST" "$ZPG_PORT") || exit 1; mkdir -p "$RLOCKS" || exit 1
 for d in "${NAMES[@]}"; do
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1
   [ "$d" != "$TPL" ] && [ "$d" != "$SHARED" ] || { echo "REFUSED: $d is the template database (${SHARED:-$TPL}); choose another ZT_DB" >&2; exit 1; }

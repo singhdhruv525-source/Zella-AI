@@ -4185,8 +4185,9 @@ boundary) with M11 (`sql/zella_email_texting_pause.sql`); ownership transfer (`s
 `ownership_transfers`, a code emailed to the owner, the new owner's acceptance, a 48 hour wait, then the old owner is an
 admin; the job `zella_ownership_transfer_complete_due` every 15 minutes) with M12 at every step; ticket-scoped support
 access (`sql/zella_support_access.sql`: `support_access_grants`, `support.manage`, read only, 2 hours, every view audited,
-the owner emailed with M13 and able to close it); and the outbox claim withdraws an M6 whose call was acknowledged
-meanwhile (AA34). M14 (impersonation) is not built (C5). M24 also follows the voice: a business's own voice
+the owner emailed with M13; owners and admins end it from Settings > Security and privacy > Audit history, D-93,
+`sql/zella_support_access_admin_end.sql`); and the outbox claim withdraws an M6 whose call was acknowledged
+meanwhile (AA34). M14 (impersonation) is not built (C5, D-93); its "End it now" button ends support access grants. M24 also follows the voice: a business's own voice
 (`business_voice`, by anyone) or a new platform default voice it inherits (`voice_tts_voice_id`), named by display
 names from `voice_tts_choices`, never an id (AI-19). M18 (owner decision AA29, `sql/zella_email_purge_notice.sql`): the
 purge queues one notice per owner in its own transaction, before the business is deleted, into
@@ -6646,7 +6647,9 @@ Zella Voice is built in phases. Each phase follows the same safety pattern:
   baseline plus `sql/MANIFEST` (every applied file, in production's order), and `tests/lib/live_check.sh` compares it
   with production's read-only fingerprint (`sql/live/production.fingerprint`); `--until <file>` gives the state just
   before one migration, for its apply and rollback rehearsal;
-- before a release, every pending migration together (QA-5): `tests/release_rehearsal/run.sh` reads the deploy order
+- before a release, every pending migration together (QA-5), **on PostgreSQL 17.6, the version production runs** (the second isolated
+  server, `tests/lib/pg17/setup.sh`; how to use each server: `tests/README.md`; the result names the server's version):
+  `tests/release_rehearsal/run.sh` reads the deploy order
   from `docs/admin/deploy-order.d/` (one file per pending migration, assembled by `scripts/deploy_order.mjs`; every pending file exactly once; applied files are in `sql/MANIFEST`, files from
   before the baseline in `docs/admin/before-baseline.txt`), builds production on its own isolated databases, applies
   each file in a read committed transaction and again (DB-2) (a file must be one transaction itself, begin first and
@@ -6763,6 +6766,7 @@ record is REQ-LOC-09, proposed in PR #178):
 | `sql/zella_texting_registration_send_again.sql` | D-93: owners and admins see what the carriers said on Messaging setup and ask Zella Voice to send the registration again (M10); the team resubmits by hand, no provider integration. Every member reads `zella_texting_customer_state` (active number and `sms_live`, yes or no) for the card's "Texts to customers" line |
 | `sql/zella_ownership_transfer.sql` | AA31: `ownership_transfers` (tenant owned; code hash, tries, the 48 hour wait), request, new code, confirm, accept, cancel, `zella_ownership_transfer_complete_due` (pg_cron, 15 minutes); M12 at every step; audited |
 | `sql/zella_support_access.sql` | AA32: `support_access_grants` (tenant owned, composite key to the business's ticket), open (`support.manage`), read (audited per view), close (owner or opener), list (owners and admins); M13 at once |
+| `sql/zella_support_access_admin_end.sql` | D-93: `zella_support_access_close` also accepts an active admin of the business that owns the grant; audit names the role; `zella_support_access_list` lists up to 51 grants still open (open first; the page shows 50 and says there are more, and each one ended brings the next in) with the 50 newest, so an open grant can always be ended (`SUP-2`) and the answer stays small. Ending applies to every support read that starts after it; a read already past its check finishes its one page (owner decision D-133, 5 Dec 2026). Business app: Support access card on Audit history with End it now (M14) |
 | `sql/zella_business_number_moves.sql` | D-93: the business sees and stops a move of its own number (owners and admins, until completed); a new move needs consent after the stop; M8's "Stop the move" |
 | `sql/zella_email_purge_notice.sql` | the data deletion notice (M18, AA29): `business_purge_notices` (the address only until the notice is finished, no business key), a trigger on `retention_purge_runs` (running, just before the purge's delete), `zella_purge_notice_claim` (dry run and erased while `email_live` is off) and `zella_purge_notice_finish` (sent or given up erases the address), both server only |
 | `sql/zella_email_switch_on_cutoff.sql` | emails queued before email was switched on are never sent (owner decision, 4 Dec 2026, "Don't send old ones"): a trigger on the `email_live` setting records the moment it is turned on (`email_live_on_at`, in the same change as the audited switch); `zella_claim_platform_emails` (replaced, archived first) finishes a row still queued and created before that moment as `dry_run`, "Queued before email was switched on"; rows created after are sent as before |

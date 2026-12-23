@@ -3,8 +3,7 @@
 # test, then rollback (nothing left behind, twice), then the migration again (twice). Never point this at production.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-HOST=/var/lib/postgresql/zella-sec; PORT=55433; DB=zpr_mfa_enrollment_$$
-export ZPG_HOST=$HOST ZPG_PORT=$PORT
+HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec}; PORT=${ZPG_PORT:-55433}; export ZPG_HOST=$HOST ZPG_PORT=$PORT; DB=zpr_mfa_enrollment_$$
 . "$REPO/tests/lib/own_state.sh" zella_admin_mfa_enrollment   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"
 zella_require_isolated "$HOST" "$PORT" "$DB"
