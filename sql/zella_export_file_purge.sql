@@ -63,6 +63,8 @@
 -- (-> 6adb7087b9482ce73792250bc1d508bd) or this file's (ORDER: right after sql/zella_erase_customer_other_refs.sql).
 -- Otherwise VERSION_MISMATCH and nothing changes. Runs at read committed only, after the schema change lock.
 -- Also zella_export_left_out (sql/zella_export_list.sql, which goes first): the queue is named there, so no export holds it.
+-- sql/zella_google_profile_sign_in.sql (#267) and sql/zella_export_owner_delivery.sql (#269) add their own entries to the same
+-- list: all three go in any order, each keeps the others' entries and rolls back to the list it met.
 -- SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: only the server (service_role) claims, dispatches and reports; nobody else can read the queue.
 -- VERIFY: select public.zella_export_files_purge_claim(1);   -- {"live": false, ...} until the owner turns it on
@@ -357,7 +359,8 @@ do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_export_left_out()');
   known constant jsonb := jsonb_build_object('5ccd91c7ae5c29c98d1f3147a3a3729c', '54d8b9985e8ab4a8df3bd9e401f1c05b',
-    '99e1f67b5e74632b79600f036950ddb3', '1f396ffce4e6d2db9559f41c7259276c');   -- as it is, or after sql/zella_export_owner_delivery.sql
+    '99e1f67b5e74632b79600f036950ddb3', '1f396ffce4e6d2db9559f41c7259276c',
+    'd9da95162b4eaafc473479e67ea216a1', '2eafec2a063e8797985d36dfe751f32b', '4e1474fad633b1a90b2790a0fc48496f', '6f736a8eca7d1ac2428de9605f6f6222');   -- as it is, after #269, after #267, after both
   d text; v text;
 begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_export_left_out() is missing (sql/zella_export_list.sql goes first)'; end if;

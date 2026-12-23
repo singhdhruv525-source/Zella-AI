@@ -91,6 +91,23 @@ out=$(q -f "$MIG" 2>&1); [[ "$out" == *"VERSION_MISMATCH: public.export_file_pur
   && ok "a table of the same name with another shape is refused (VERSION_MISMATCH), nothing changes" || bad "table guard: $(grep -m1 ERROR <<< "$out")"
 q -c "drop table public.export_file_purges" > /dev/null
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' q -f "$MIG" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refused outside read committed" || bad "isolation: $out"
+# the list of tables an export leaves out is also edited by sql/zella_google_profile_sign_in.sql (#267) and
+# sql/zella_export_owner_delivery.sql (#269), each its own entries: this file takes the list as it meets it, with either or
+# both, keeps their entries, and its rollback gives back exactly that (their real files are in the release rehearsal)
+if [ -z "${ZER_PRE:-}" ]; then
+  build || bad "build for the list of tables left out"
+  LO="public.zella_export_left_out()"; lomd() { q -c "select md5(pg_get_functiondef('$LO'::regprocedure))"; }
+  edit() { q -c "do \$x\$ declare d text := pg_get_functiondef('$LO'::regprocedure); begin if position(\$a\$$1\$a\$ in d) = 0 then raise exception 'TEST_FAIL no anchor'; end if; execute replace(d, \$a\$$1\$a\$, \$a\$$2\$a\$); end \$x\$" > /dev/null; }
+  G1="'google_lead_keys', "; G2="'google_lead_keys', 'google_profile_candidates', 'google_profile_connections', "; O1="'business_email_mailbox_links',"; O2="'business_email_mailbox_links', 'business_export_links',"
+  names() { q -c "select string_agg(table_name, ' ' order by table_name) from public.zella_export_left_out() where table_name in ('export_file_purges', 'google_profile_candidates', 'google_profile_connections', 'business_export_links')"; }
+  for c in "as it is||||export_file_purges" "after #267|$G1|$G2|||export_file_purges google_profile_candidates google_profile_connections" "after #269|||$O1|$O2|business_export_links export_file_purges" "after both|$G1|$G2|$O1|$O2|business_export_links export_file_purges google_profile_candidates google_profile_connections"; do
+    IFS='|' read -r label a1 a2 b1 b2 want <<< "$c"; [ "$label" != "as it is" ] || want=export_file_purges
+    base=$(lomd); [ -z "$a1" ] || edit "$a1" "$a2"; [ -z "$b1" ] || edit "$b1" "$b2"; met=$(lomd)
+    out=$(q -f "$MIG" 2>&1 && q -f "$MIG" 2>&1) && [ "$(names)" = "$want" ] && ok "the list $label: applies twice and keeps every entry ($want)" || bad "the list $label: $(names) $(grep -m1 ERROR <<< "$out")"
+    out=$(q -f "$RB" 2>&1 && q -f "$RB" 2>&1) && [ "$(lomd)" = "$met" ] && ok "the list $label: rolled back twice, exactly what it met" || bad "the list $label, rollback: $(grep -m1 ERROR <<< "$out")"
+    [ -z "$b1" ] || edit "$b2" "$b1"; [ -z "$a1" ] || edit "$a2" "$a1"; [ "$(lomd)" = "$base" ] || bad "the list $label: the test did not undo its own edit"
+  done
+fi
 if [ -z "${ZER_PRE:-}" ]; then
   echo "---- the same from #728's version"
   env -u ZER_DB -u ZPG_TEMPLATE ZER_PRE=tests/erase_customer_call_metadata/after_728.sql bash "$0" && ok "every check passes after #728 too" || bad "after #728 (above)"
