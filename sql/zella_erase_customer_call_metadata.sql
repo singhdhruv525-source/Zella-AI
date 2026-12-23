@@ -93,7 +93,7 @@
 --   25fc9e8fe9a4ccd6db286d193dc1769d (sql/zella_quarantined_events.sql's) -> a278daabcdd89449c3eacaff4f68accf.
 --   33307a72d828181ed858df33f67d4eda (that one after #728, sql/zella_merge_keeps_opt_out.sql) -> e41f3d8ba1385e7e376ba2392f088f36: its
 --   customer-structure lock and its wait stay as they are.
---   ORDER WITH #728: #728 first. It accepts main's versions only, so after this file it refuses (VERSION_MISMATCH, naming
+--   ORDER WITH #728: #728 first (applied 23 Dec 2026: production's version is 33307a72 now). It accepts main's versions only, so after this file it refuses (VERSION_MISMATCH, naming
 --   zella_erase_customer and a278daab) and changes nothing. This file can't be rolled back once a customer was erased, so
 --   if it ever goes first, #728 needs one more pair, a278daab -> e41f3d8b (the two edits commute), in its file and rollback.
 --   zella_erased_caller_call absent or this file's (b188342a8635a6d9e7cc4b7d57c4dba0).
