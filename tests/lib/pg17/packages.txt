@@ -1,0 +1,32 @@
+# PostgreSQL 17.6 and the libraries it needs, linux x86_64, from conda-forge: sha256 and address of each, as published in
+# the channel's index. tests/lib/pg17/setup.sh downloads and checks them. Change the version here only, all lines together.
+1dd3fffd892081df9726d7eb7e0dea6198962ba775bd88842135a4ddb4deb3c9 https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
+8c104262bf331b14478e36c6cedd63b558d4b7ff96f218742a91878353edeed1 https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda
+ee09ad7610c12c7008262d713416d0b58bf365bc38584dce48950025850bdf3f https://conda.anaconda.org/conda-forge/linux-64/cyrus-sasl-2.1.28-hd9c7081_0.conda
+71e750d509f5fa3421087ba88ef9a7b9be11c53174af3aa4d06aff4c18b38e8e https://conda.anaconda.org/conda-forge/linux-64/icu-75.1-he02047a_0.conda
+924dd82710e33c07decb8e767a6ff6c2aaad812c350c8b933def7d90dc5d3e36 https://conda.anaconda.org/conda-forge/linux-64/keyutils-1.6.3-hebe6cf0_2.conda
+99df692f7a8a5c27cd14b5fb1374ee55e756631b9c3d659ed3ee60830249b238 https://conda.anaconda.org/conda-forge/linux-64/krb5-1.21.3-h659f571_0.conda
+45301f14f4eb66da57cfaf2d265f3eeee73f8b07e99614ee3afc5b26eea91126 https://conda.anaconda.org/conda-forge/linux-64/libedit-3.1.20260512-pl5321h373387f_0.conda
+33ebbb8512f7df4586553b20f8b3639cb7c317eff04f77157a24d5c5d9b7f108 https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_10.conda
+00f1b7ccc55c427041791ccc86d1c4d812fa11ff0178c4753f06dd146d620c2a https://conda.anaconda.org/conda-forge/linux-64/libgcc-ng-16.2.0-h69a702a_10.conda
+8f10809bcc745bca927dabc57eac358045e22aa1382a07af40253d2c55b9dfd8 https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_10.conda
+f943117edb9cd4d9c61cc972eee5a34291dc55ea7a6e9e38da104995841cbcb6 https://conda.anaconda.org/conda-forge/linux-64/libiconv-1.18-h0cb94f2_3.conda
+1c8eed71afb44eb91bb021853327bf9ae32d42087cb099a2af129000b1cebabb https://conda.anaconda.org/conda-forge/linux-64/liblzma-5.8.5-h7cc23a3_0.conda
+e2abd4814b562672e7321e15bd0cf3450a18ab35d4e671eea169082125a278ab https://conda.anaconda.org/conda-forge/linux-64/libntlm-1.8-hebe6cf0_3.conda
+8a078b33f65c5521ae1ed9545ea21efdc46630ff618cdd01aa6a3e698149b27d https://conda.anaconda.org/conda-forge/linux-64/libpq-17.6-h3675c94_2.conda
+e1f2d7ab4cbb175629a609b0386d20db4ef0b7da3dcf2775c130fd0a994ddb44 https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-16.2.0-h934c35e_10.conda
+e77b462d4580267d3e2544fef6a1c1ca66eb8d631a52a04d6a954ec7696638ec https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-ng-16.2.0-hdf11a46_10.conda
+2f4cd67c89df1bb793a8c93a295426bffd105fe1381332dbf125b90a6ac2e107 https://conda.anaconda.org/conda-forge/linux-64/libxcrypt-4.5.2-hebe6cf0_0.conda
+71436e72a286ef8b57d6f4287626ff91991eb03c7bdbe835280521791efd1434 https://conda.anaconda.org/conda-forge/linux-64/libxml2-16-2.15.1-ha9997c6_0.conda
+ec0735ae56c3549149eebd7dc22c0bed91fd50c02eaa77ff418613ddda190aa8 https://conda.anaconda.org/conda-forge/linux-64/libxml2-2.15.1-h26afc86_0.conda
+0694760a3e62bdc659d90a14ae9c6e132b525a7900e59785b18a08bb52a5d7e5 https://conda.anaconda.org/conda-forge/linux-64/libxslt-1.1.43-h711ed8c_1.conda
+0b0ff174da9faea7d76cbb844cc6bc566a1bb2ab7a03d1d4d2959ea984d247c3 https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda
+b8c0e930183e6b7f83cd35ace102f2b8c2f0faae41dc05255dc72f247dfc556a https://conda.anaconda.org/conda-forge/linux-64/lz4-c-1.10.0-hee9eb32_2.conda
+5d46557214ed184381dafe835b7c94a474a1c3b307a08a250b1ea4779b44ffb3 https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.6-hdb14827_1.conda
+cb0b07db15e303e6f0a19646807715d28f1264c6350309a559702f4f34f37892 https://conda.anaconda.org/conda-forge/linux-64/openldap-2.6.10-he970967_0.conda
+9c1533f1cf784f0e250919c0c9762d0b0e6bc727a79290ffb7cea1ceca1d038c https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.5-h781a0a9_0.conda
+790d9eba47df6d4cbc4bee7409a9ef90e6ecb962650de41950af4b9fcfae77e7 https://conda.anaconda.org/conda-forge/linux-64/postgresql-17.6-hd2008fe_2.conda
+ccbf9d768e84148486f7145aafb4c2ded28c8ce507530b48df17a52a9167a9fb https://conda.anaconda.org/conda-forge/linux-64/readline-8.3-h45f7bd0_2.conda
+d781f43089eedbc35f08763512ab1e1547b87f5f538b2c3dcd34e6c25dea8c12 https://conda.anaconda.org/conda-forge/linux-64/tzcode-2026f-hebe6cf0_1.conda
+2b7ca858879f183ce2dcc65b300f48a0133d5430550f35b23d80d405a0788dbf https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
+47d682b9f6d6ec9eb1a6e6c3e75ea6273e899e78fb7fc59f81d39745009fbc60 https://conda.anaconda.org/conda-forge/linux-64/zstd-1.5.7-hb78ec9c_7.conda

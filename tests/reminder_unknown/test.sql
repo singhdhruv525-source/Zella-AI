@@ -153,17 +153,21 @@ begin
   end;
   raise notice 'PASS sent marks it sent; a reminder that is not unknown is refused (NOT_UNKNOWN)';
 end $$;
-  -- an email reminder can't be reconciled here: its log is email_messages, and its "not sent" would hit the same
-  -- duplicate trap (only the SMS Sender produces unknown today)
+-- an email reminder: refused by this file alone (its log is email_messages); since sql/zella_email_same_key.sql (applied 23 Dec 2026) it is
+-- resolved as a text is. Tried and undone, so what follows starts the same in both
 reset role;
-do $$ begin
+do $$ declare v_new boolean := (select prosrc like '%zella_email_same_key%' from pg_proc where oid = 'public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure);
+begin
   update public.appointment_reminders set status = 'unknown', channel = 'email' where id = 'd6770000-0000-0000-0000-000000000103';
   begin
-    perform public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000103', false, null);
-    raise exception 'FAIL an email reminder was reconciled';
-  exception when others then if sqlerrm not like 'CHANNEL_NOT_SUPPORTED%' then raise; end if;
+    perform public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000103', true, null);
+    if not v_new then raise exception 'FAIL an email reminder was reconciled'; end if;
+    if (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-000000000103') <> 'sent' then raise exception 'FAIL an email reminder marked sent is not sent'; end if;
+    raise exception 'zz_undo';
+  exception when others then
+    if sqlerrm <> 'zz_undo' and (v_new or sqlerrm not like 'CHANNEL_NOT_SUPPORTED%') then raise; end if;
   end;
-  raise notice 'PASS an email reminder is refused (CHANNEL_NOT_SUPPORTED)';
+  raise notice 'PASS an email reminder: %', case when v_new then 'an unknown one can be marked sent (zella_email_same_key)' else 'refused (CHANNEL_NOT_SUPPORTED)' end;
 end $$;
 reset role;
 -- "not sent" hours later: a reminder whose appointment has started meanwhile is never queued again, and the claim sends
@@ -382,7 +386,8 @@ end $$;
 -- (CodeAnt P2 on #677): the business switched its reminders from texts to email. The claim skips a waiting text
 -- reminder (channel_changed), unless the claim's own fallback explains it (the customer can't get email but can get
 -- texts); the reconcile never requeues an old text reminder either
-insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-00000000000c', 'Test Unknown L'), ('d6770000-0000-0000-0000-00000000000d', 'Test Unknown M');
+-- where it is midday now, like the others: with the default time zone these failed before 7 in the morning in New York
+insert into public.businesses (id, name, timezone) values ('d6770000-0000-0000-0000-00000000000c', 'Test Unknown L', (select day_tz from zt_tz)), ('d6770000-0000-0000-0000-00000000000d', 'Test Unknown M', (select day_tz from zt_tz));
 insert into public.customers (id, business_id, first_name, phone, email) values
   ('d6770000-0000-0000-0000-0000000003c1', 'd6770000-0000-0000-0000-00000000000c', 'Both', '+15555550161', 'both@example.com'),
   ('d6770000-0000-0000-0000-0000000003c2', 'd6770000-0000-0000-0000-00000000000c', 'Phone only', '+15555550162', null),
@@ -453,6 +458,7 @@ insert into public.appointments (id, business_id, title, status, start_time, end
 -- the write guard (zz_tenant_links) refuses such a link today; it is set aside inside this test's own transaction (rolled
 -- back) to stand for a row that got past it, which is the case this defense is for
 alter table public.appointment_reminders disable trigger zz_tenant_links;
+alter table public.appointment_reminders drop constraint if exists appointment_reminders_customer_id_fkey_same_biz;   -- and the key added since (23 Dec 2026)
 insert into public.appointment_reminders (id, business_id, appointment_id, customer_id, kind, channel, hours_before, due_at, status) values
   ('d6770000-0000-0000-0000-0000000004f5', 'd6770000-0000-0000-0000-000000000010', 'd6770000-0000-0000-0000-0000000000f5', 'd6770000-0000-0000-0000-0000000003f1', 'reminder', 'sms', 95, now() + interval '1 day', 'cancelled');
 do $$ begin

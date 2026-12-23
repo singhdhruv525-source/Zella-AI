@@ -19,7 +19,7 @@ const psql = async (db: string, text: string) => {
   return new TextDecoder().decode(out.stdout).trim();
 };
 const dir = await psql("postgres", "select case when inet_server_addr() is null then current_setting('data_directory') end");
-if (dir !== "/var/lib/postgresql/zella-sec/data") throw new Error("REFUSED: not the isolated test server");
+if (!["/var/lib/postgresql/zella-sec/data", "/var/lib/postgresql/zella-sec17/data"].includes(dir)) throw new Error("REFUSED: not the isolated test server");
 const sql = (text: string) => psql(DB, text);
 const lit = (v: unknown) => `$j$${JSON.stringify(v).replaceAll("$j$", "")}$j$::jsonb`;
 
