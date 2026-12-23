@@ -33,7 +33,7 @@ declare s text; d text; a_txt text; a_md5 text; v_have boolean; m constant text 
     "public.zella_stripe_grant_signup_capture(billing_events,jsonb,billing_stripe_links)": ["ff1def611d212df1c840b121bef6428b", "3823d2644aa112e3236efc6cd9bb6ddd"],
     "public.zella_stripe_after_signup_subscription(billing_outbox)": ["9d1fb05420fdc2de62bd370fb73af514", "7971b90062311d3838c43107206931a3"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["862950b5848204451a4823a0bee162ce", "ed3c1a776bb98a4cf765e0978f75f70a"],
-    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["4c48ef1b713513ce1af656df17f78822", "c69610c40bfdfde61ca1fdfca8902721"],
+    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["d4f0058bd7d79070309a254d47420a46", "5a5117ddf8049d6ccfea99754e6deaae"],
     "public.zella_renewal_stripe_items(uuid)": ["c795c205e006fb53c7e627d8b9493e45", "0875117eda0632a562d8ee6fae912d3c"],
     "public.zella_schedule_phases(uuid,jsonb,text,text,text,text,boolean)": ["ef61a82f0a0a8512828e2bf8f951245d", "3cf976699a62a8886b52598de0402522"],
     "public.zella_admin_business_addons_set(uuid,jsonb,text,text)": ["0cdd4ee32d8493802cf3e155e8686fff", "c0788e2e97fed043a9eec80d38065a5c"],
@@ -461,10 +461,10 @@ $a$,
   perform public.zella_addon_stripe_next(l.business_id);
   update public.billing_events set business_id = l.business_id, subscription_id = s.id where id = e.id;
 $b$);
-select pg_temp.zella_patch('public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)', '4c48ef1b713513ce1af656df17f78822',
-  $a$using r; end if;
+select pg_temp.zella_patch('public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)', 'd4f0058bd7d79070309a254d47420a46',
+  $a$zella_stripe_cancel_resume(r.business_id); end if;   -- a paid plan change moved on
     return 'sent';$a$,
-  $b$using r; end if;
+  $b$zella_stripe_cancel_resume(r.business_id); end if;   -- a paid plan change moved on
     perform public.zella_addon_stripe_next(r.business_id);
     return 'sent';$b$,
   $a$if public.zella_schedule_released_already(r) then return 'held'; end if;$a$,
@@ -570,7 +570,7 @@ declare s text;
     "public.zella_stripe_grant_signup_capture(billing_events,jsonb,billing_stripe_links)": "3823d2644aa112e3236efc6cd9bb6ddd",
     "public.zella_stripe_after_signup_subscription(billing_outbox)": "7971b90062311d3838c43107206931a3",
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": "ed3c1a776bb98a4cf765e0978f75f70a",
-    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "c69610c40bfdfde61ca1fdfca8902721",
+    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "5a5117ddf8049d6ccfea99754e6deaae",
     "public.zella_renewal_stripe_items(uuid)": "0875117eda0632a562d8ee6fae912d3c",
     "public.zella_schedule_phases(uuid,jsonb,text,text,text,text,boolean)": "3cf976699a62a8886b52598de0402522",
     "public.zella_admin_business_addons_set(uuid,jsonb,text,text)": "c0788e2e97fed043a9eec80d38065a5c",
