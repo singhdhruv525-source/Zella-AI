@@ -1,0 +1,3 @@
+# Fixture: a file that publishes a row with the time it ran (published_at = now(), as zella_pricing_v12 does); the
+# rollback drops it, so the apply after the rollback writes only another time: the rehearsal passes
+zrrfx_publish

@@ -14,7 +14,7 @@ scheduler or workflow was enabled, no message was sent and no call placed.
   `web/src/SettingsPage.jsx` (admin Billing > Calling usage).
 - Staging: `tests/voice-reliability/usage_test.sql` (new), production tables and the 11 live usage functions added to
   the staging layer (`phase4_tables.sql`, `phase4_md5.txt`), `run_all.sh` and `spam_compat.sh` updated.
-- Docs: `MINUTE_USAGE_AUDIT.md`, `MINUTE_USAGE_DESIGN.md`, `MINUTE_USAGE_AUTOMATIONS.md`, `MINUTE_USAGE_OPERATIONS.md`, this file.
+- Docs: `archive/MINUTE_USAGE_AUDIT.md`, `MINUTE_USAGE_DESIGN.md`, `MINUTE_USAGE_AUTOMATIONS.md`, `MINUTE_USAGE_OPERATIONS.md`, this file.
 
 ## Tests (all run on staging copies built from production's function bodies)
 

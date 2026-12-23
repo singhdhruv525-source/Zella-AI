@@ -33,7 +33,7 @@ export function googleCard(s, role, source, { listFailed = false } = {}) {
       why: role === "owner" ? null : OWNER_CHANGES, retry: true };
   }
   if (st === "connected" && verified) {
-    const when = s.live ? "Reviews are read every 6 hours." : "Reviews come in once the Zella Voice team switches Google reviews on.";
+    const when = s.live ? "Reviews are read every hour." : "Reviews come in once the Zella Voice team switches Google reviews on.";
     // the owner sees Disconnect (or nothing to explain); anyone else is told who can change it
     return { ...out("Connected", "success", `Linked to ${link.title ?? "your Google profile"}, signed in as ${s.google_email ?? "your Google account"}. ${when}`, "manage"),
       why: role === "owner" ? null : OWNER_CHANGES };
@@ -168,11 +168,19 @@ const NOT_POSTED = {
   other_profile: "Not posted: a different Google profile was connected",
   google_disconnected: "Not posted: Google was disconnected",
 };
+// the database's own words for the other endings (sql/zella_google_profile_sign_in.sql, zella_review_post_result), by how
+// they start. With no answer from Google the reply may be there, so it is never called not posted
+const LAST_TRY = [
+  [/^(No answer came back from Google|Google answered nothing)/, "No answer came back from Google, so the reply may be there. Check it on Google before you try again."],
+  [/^Zella Voice couldn't use this business's Google sign.in/, "Not posted: Zella Voice couldn't use your Google sign in. Try posting it again. If it keeps happening, disconnect Google and connect it again."],
+  [/^Zella Voice couldn't check the review/, "Not posted: we couldn't check the review on Google first. Try posting it again."],
+  [/^Google didn't give Zella Voice access/, "Not posted: Google didn't give Zella Voice access. Try posting it again."],
+];
 // only on a reply that failed: a reopened one keeps its old post_error in the database
 export function postNote(review) {
   const e = review?.post_error;
   if (!e || review?.status !== "failed") return null;
-  return NOT_POSTED[e] ?? "Not posted: Google didn't accept the reply. Try posting it again.";
+  return NOT_POSTED[e] ?? LAST_TRY.find(([start]) => start.test(e))?.[1] ?? "Not posted: Google didn't accept the reply. Try posting it again.";
 }
 
 // The approve button and its answer say what will really happen (owner review of #271, UX-2, NN-11). live: whether

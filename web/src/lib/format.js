@@ -1,11 +1,18 @@
-// One place for how numbers, times, phone numbers and time zones read on screen (docs/DESIGN_SYSTEM.md, Writing).
-// Each helper returns plain text, or "" when there is no value, so callers choose the empty word
-// (EmptyValue: "None", "Not set" or "Never").
+// One place for how numbers, times, phone numbers and time zones read on screen (docs/WRITING.md, Writing).
+// Each helper returns plain text, or "" when there is no value, so callers choose how an empty value shows: a value on
+// its own (a table cell, a fact row) is the small dash EMPTY (owner decision D-317, 20 Dec 2026; EmptyValue in
+// admin/adminOps.jsx draws it with a spoken name); a sentence keeps its own words ("Never checked", "No calls yet").
 
 import { formatCalendarDate, formatInstant, screenZone } from "./time.js";
 
 const LOCALE = "en-US";
 const empty = (v) => v === null || v === undefined || v === "";
+
+// An empty or not set value, shown alone (D-317): the en dash, U+2013. Never inside a sentence, and never for a value
+// that failed to load: a failed read says so in words, with Try again (UX-1), so a problem is never hidden behind it.
+export const EMPTY = "–";
+// text, or EMPTY when there is no value; for a value shown on its own, never in a sentence
+export const orDash = (text) => (empty(text) ? EMPTY : text);
 
 const countFormat = new Intl.NumberFormat(LOCALE);
 

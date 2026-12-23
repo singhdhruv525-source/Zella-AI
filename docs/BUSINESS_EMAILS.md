@@ -37,7 +37,8 @@ on the isolated database and **not applied**; no sender is connected and nothing
   fragment, and only its hash is stored (`business_email_mailbox_links`). It works once, for 7 days, only for that owner
   signed in; an invited owner is told to accept the invitation first. It says Zella Voice never sees the password or
   reads the mailbox, and that doing nothing is fine (customer emails keep coming from Zella Voice's address with the
-  business name).
+  business name). That last line goes with the fallback D-263 superseded (8 Dec 2026: "Don't send until connected"):
+  it is to be reworded in the build, since customer emails then wait until the business connects its email.
 - **Notices sent as N1** (a warning in the bell, emailed to the business's owners and admins through
   `zella_claim_notification_emails`, so held as test mode while `email_live` is off):
 
@@ -45,7 +46,7 @@ on the isolated database and **not applied**; no sender is connected and nothing
 |---|---|---|
 | `business_email_domain_pending` | Your email domain isn't verified yet | day 2 after an email domain was set up and is still not verified |
 | `business_email_domain_pending` | Your email domain still isn't verified | day 5 (or the first run after it, when the daily job was off), with the date it is removed |
-| `business_email_domain_removed` | Your email domain was removed from your setup | day 7, or when a Zella Voice admin removes it; customer emails keep coming from Zella Voice's address with the business name |
+| `business_email_domain_removed` | Your email domain was removed from your setup | day 7, or when a Zella Voice admin removes it; customer emails keep coming from Zella Voice's address with the business name (that wording goes with the fallback D-263 superseded; to be reworded in the build: customer emails stop until a domain or mailbox is connected) |
 | `business_email_daily_cap` | Your mailbox reached its daily sending limit | once a day, when a connected mailbox reaches its cap (80% of the provider's limit) or its provider refuses for its limit |
 | `business_email_reconnect` | Reconnect your mailbox to send from your own address | once a day, when the mailbox's sign in no longer works |
 

@@ -20,7 +20,7 @@ Results on 5 Nov 2026 (v1.78.0): all passed.
 On the older v1.69.6 image, the five functions with a `deno.lock` (continue-plan, owner-provision-business,
 reschedule-appointment, staff-invite, voice-rules) fail to start: "Unsupported lockfile version". Those lockfiles are
 version 5 (written by Deno 2.3 or later, committed 28 Oct). Deploy with a current Supabase CLI. The other four
-functions ran on both versions.
+functions ran on both versions. (Since 22 Dec 2026 document-link has a `deno.lock` too, so the same applies to it.)
 
 Not covered here: Supabase's hosted gateway (verify_jwt, request size limits, regional routing), real provider
 accounts (Google, Stripe, Vapi, Telnyx), and secrets as set on the hosted project.

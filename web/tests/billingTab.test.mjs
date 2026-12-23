@@ -195,7 +195,8 @@ test("the plan box: a plan read that failed says so with a retry; unknown permis
   assert.deepEqual(planInfoView({ denied: true }), { kind: "hidden" });
   assert.deepEqual(planInfoView({ stripe_managed: true }), { kind: "stripe" });
   assert.deepEqual(planInfoView({ can_edit: true }), { kind: "hidden" });
-  assert.deepEqual(planInfoView({ stripe_managed: false, can_edit: true }), { kind: "edit" });
+  // owner, 20 Dec 2026 (D-290): no admin plan change from this tab; before a subscription the plan is part of setup
+  assert.deepEqual(planInfoView({ stripe_managed: false, can_edit: true }), { kind: "setup" });
   assert.deepEqual(planInfoView({ stripe_managed: false, can_edit: false }), { kind: "hidden" });
 });
 

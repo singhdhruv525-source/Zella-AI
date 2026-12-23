@@ -26,11 +26,11 @@ test("an old typed link: not verified, connect to keep receiving reviews", () =>
   assert.deepEqual([c.badge, c.tone, c.action], ["Not verified", "warning", "connect"]);
   assert.equal(c.text, "Your Google profile was added by typing its numbers, so it isn't confirmed. Connect Google to keep receiving reviews.");
 });
-test("connected and linked: off until switched on, then read every 6 hours", () => {
+test("connected and linked: off until switched on, then read every hour", () => {
   const s = { ...base, status: "connected", google_email: "o***@example.com", link: { title: "Shop A", verification: "google_sign_in" } };
   assert.deepEqual(googleCard(s, "owner"), { badge: "Connected", tone: "success", action: "manage", why: null,
     text: "Linked to Shop A, signed in as o***@example.com. Reviews come in once the Zella Voice team switches Google reviews on." });
-  assert.equal(googleCard({ ...s, live: true }, "manager").text, "Linked to Shop A, signed in as o***@example.com. Reviews are read every 6 hours.");
+  assert.equal(googleCard({ ...s, live: true }, "manager").text, "Linked to Shop A, signed in as o***@example.com. Reviews are read every hour.");
   assert.equal(googleCard({ ...s, live: true }, "manager").action, null);
 });
 test("signed in, profile not chosen yet", () => {
@@ -88,6 +88,13 @@ test("a reply's last try, in words (D-90.3)", () => {
   assert.equal(postNote({ status: "failed", post_error: "google_disconnected" }), "Not posted: Google was disconnected");
   // UX review of #271 (M1): never the raw error to the business (SEC-14)
   assert.equal(postNote({ status: "failed", post_error: "Google answered 503" }), "Not posted: Google didn't accept the reply. Try posting it again.");
+  // the database's own endings: with no answer the reply may be on Google, so the page never says it wasn't posted
+  for (const e of ["No answer came back from Google. Check the reply on Google before you try again.", "Google answered nothing"]) {
+    assert.equal(postNote({ status: "failed", post_error: e }), "No answer came back from Google, so the reply may be there. Check it on Google before you try again.");
+  }
+  assert.match(postNote({ status: "failed", post_error: "Zella Voice couldn't use this business's Google sign-in to post it." }), /couldn't use your Google sign in/);
+  assert.match(postNote({ status: "failed", post_error: "Zella Voice couldn't check the review on Google before posting (it answered 503)." }), /^Not posted: we couldn't check the review/);
+  assert.match(postNote({ status: "failed", post_error: "Google didn't give Zella Voice access to post it (it answered 500)." }), /^Not posted: Google didn't give Zella Voice access/);
   assert.equal(postNote({ status: "failed", post_error: null }), null);
   // CodeAnt nitpick on #271: a reopened reply keeps its old post_error in the database; it isn't shown beside a new draft
   for (const status of ["drafted", "approved", "posting", "posted"]) assert.equal(postNote({ status, post_error: "google_disconnected" }), null, status);
@@ -173,10 +180,10 @@ test("approving: the button and its answer follow whether Google reviews are on 
     "Approved, but it won't be posted. This review came in before Google was connected, so post this reply on Google yourself.");
 });
 
-// CodeAnt on #271: after 5 failed reads the link stops, so the card never promises reviews every 6 hours
+// CodeAnt on #271: after 5 failed reads the link stops, so the card never promises reviews every hour
 test("connected, but Google stopped answering: the card says so", () => {
   const s = { ...base, status: "connected", live: true, google_email: "o***@example.com", link: { title: "Shop A", verification: "google_sign_in" } };
-  assert.equal(googleCard(s, "owner", { status: "active" }).text, "Linked to Shop A, signed in as o***@example.com. Reviews are read every 6 hours.");
+  assert.equal(googleCard(s, "owner", { status: "active" }).text, "Linked to Shop A, signed in as o***@example.com. Reviews are read every hour.");
   const c = googleCard(s, "owner", { status: "error" });
   assert.deepEqual([c.badge, c.tone, c.action], ["Stopped", "danger", "manage"]);
   assert.equal(c.text, "Linked to Shop A, but Google didn't answer 5 times in a row, so reviews aren't read and replies aren't posted. Disconnect, then connect Google again to start again.");
@@ -237,7 +244,7 @@ test("connected, but the reviews list didn't load: no claim that reviews are rea
   assert.equal(c.retry, true);
   assert.equal(c.badge, "Connected");
   assert.equal(googleCard(s, "owner", { status: "active" }).retry, undefined);
-  assert.match(googleCard(s, "owner", { status: "active" }).text, /Reviews are read every 6 hours\.$/);
+  assert.match(googleCard(s, "owner", { status: "active" }).text, /Reviews are read every hour\.$/);
 });
 test("the disconnect question says approved replies also need Google reviews switched on", async () => {
   const { disconnectQuestion } = await import("./googleProfile.js");

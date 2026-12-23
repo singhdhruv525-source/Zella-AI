@@ -1,5 +1,5 @@
 // Zella Voice - linking a business's Google Business Profile by its owner signing in to Google (owner decisions D-87
-// and D-90, 4 Dec 2026; plan docs/plans/2026-12-04-google-profile-sign-in.md; database sql/zella_google_profile_sign_in.sql).
+// and D-90, 4 Dec 2026; plan docs/archive/plans/2026-12-04-google-profile-sign-in.md; database sql/zella_google_profile_sign_in.sql).
 // Every POST is signed in; the person comes from their own sign-in (never the body, TEN-4), and the database decides
 // (ARC-2): who may connect and link is asked with the person's OWN token (so the two-step sign-in counts), the
 // server-only steps with the server key and the person from their sign-in.

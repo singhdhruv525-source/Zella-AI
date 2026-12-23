@@ -137,7 +137,7 @@ export function AdminCallingUsage() {
           <Card title="Usage records">
             <Table rows={d.records} empty="No usage in these dates." columns={[["When", (x) => when(x.occurred_at)], ["Business", (x) => x.business], ["Kind", (x) => words(x.kind)],
               ["Category", (x) => words(x.category)], ["Call time", (x) => secs(x.duration_seconds)], ["Billable", (x) => secs(x.billable_seconds)], ["Usage", (x) => mins(x.minutes)],
-              ["Provider call", (x) => <code>{x.provider_call_id}</code>], ["Recorded by", (x) => words(x.processed_by)]]} />
+              ["Recorded by", (x) => words(x.processed_by)]]} />
             <Pager page={page} total={(page + 1) * PAGE + (d.records.length === PAGE ? 1 : 0)} onPage={setPage} />
           </Card>
           <Card title="Processing issues and discrepancies" sub="Missing or implausible durations, failures and ledger mismatches. Nothing is estimated: these calls are not counted until fixed.">
@@ -155,7 +155,7 @@ export function AdminCallingUsage() {
             <Facts rows={[["Rounding", `${d.policy.increment_seconds === 1 ? "Exact seconds" : `${d.policy.increment_seconds} s steps`}, ${d.policy.rounding}`],
               ["Minimum per call", d.policy.minimum_billable_seconds ? `${d.policy.minimum_billable_seconds} s` : "None"],
               ["Calls not counted", d.policy.ignore_under_seconds ? `Shorter than ${d.policy.ignore_under_seconds} s` : "None"]]} />
-            <Table rowKey={(x) => `${x.at}${x.action}`} rows={d.audit} empty="No usage actions recorded yet." columns={[["When", (x) => when(x.at)], ["Action", (x) => words(x.action)], ["By", (x) => <code>{x.user_id}</code>]]} />
+            <Table rowKey={(x) => `${x.at}${x.action}`} rows={d.audit} empty="No usage actions recorded yet." columns={[["When", (x) => when(x.at)], ["Action", (x) => words(x.action)]]} />
           </Card>
         </>
       )}</LoadState>

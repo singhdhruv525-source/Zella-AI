@@ -1,34 +1,38 @@
-// The Verification desk (owner approved the mock-up, 1 Dec 2026, screen 2): the queue on the left, the chosen document
-// beside it, a checklist before Verify and a reason before Reject. Reads one page at a time with exact totals
-// (documents_page) and decides through document_decide, which refuses a decision when the document changed since the
-// admin saw it (STALE) and stores the checklist with the decision (sql/zella_admin_documents.sql). A server without
-// those functions gets the earlier screen, unchanged.
+// The Verification page (/verification), as the shadcn UI Kit's Orders page (owner approved mock-up, 13 Dec 2026:
+// /dev/mockups/verification-kit; it replaces the desk layout approved 1 Dec 2026, screen 2): the title, one card with the
+// four counts, then a card with the tabs, search, Filters and Refresh above the documents table, each row with Review.
+// The reads and the review flow are unchanged: one page at a time with exact totals (documents_page), decisions through
+// document_decide, which refuses a decision when the document changed since the admin saw it (STALE) and stores the
+// checklist with the decision (sql/zella_admin_documents.sql, applied 9 Dec 2026). Review opens the same document pop-up
+// as before. The earlier screen for a server without those functions is gone: every server has them now.
 import { useCallback, useEffect, useRef, useState } from "react";
 import "../OwnerPages.css";
-import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { Pill } from "../OwnerOverview";
 import { Icon } from "../BusinessUI";
 import { Popup, FootNote, Saving } from "../ui/Popup";
 import { Alert, CheckRow, DocSheet, Field, Fill, IconRow, IconRows, Tag, What } from "../ui/PopupParts";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Notice } from "@/components/zv/Notice.jsx";
+import { PageHeader } from "@/components/zv/PageHeader.jsx";
+import { StateView } from "@/components/zv/StateView.jsx";
 import { friendlyError } from "./adminOps";
 import { isUnknownAction } from "../businessList.js";
 import { documentRequestNotice } from "../businessLifecycle.js";
-import VerificationQueue from "../VerificationQueue";
 import MissingDocuments from "../MissingDocuments";
-import IndustryBadge from "./spaces/IndustryBadge.jsx";
-import { identityOf } from "./spaces/identity.js";
-import { useMedia } from "./spaces/media.js";
-import { CHECKS, ageTone, ageWords, checksComplete, decidedWords, decideError, deskState, kindLabel, listOutdated, outcomeUnknown, previewKind, sameBusiness } from "./verification.js";
+import { DocumentsTable, DocumentTabs, ListFooter, ListMessage, ListToolbar, Pager, VerificationStats } from "./VerificationKit.jsx";
+import {
+  CHECKS, checksComplete, decidedWords, decideError, deskState, emptyWords, fileSize, kindLabel, listFooter, listOutdated, matchesDocument,
+  outcomeUnknown, PAGE_SUMMARY, previewKind, reviewLabel, sameBusiness, statCells, statusBadge,
+} from "./verification.js";
 import { formatInstant, viewerZone } from "../lib/time";
 
-const TABS = [["pending_review", "Waiting"], ["rejected", "Rejected"], ["verified", "Verified"], ["all", "All"], ["missing", "Missing documents"]];
-const STATUS = { pending_review: ["warning", "Waiting for review"], verified: ["success", "Verified"], rejected: ["danger", "Rejected"] };
 const SIZE = 25;
+// a server without the desk's functions, said in words, never an empty list (UX-1); there is no earlier screen now
+const OUTDATED = "The Verification desk needs the latest Zella Voice update. Nothing was changed.";
 const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "");   // the viewer's zone, labelled (AA23)
-const kb = (n) => (typeof n === "number" ? `${Math.max(1, Math.round(n / 1024)).toLocaleString("en-US")} KB` : "");
 
-export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
+export default function VerificationDesk({ onOpenBusiness }) {
   const [status, setStatus] = useState("pending_review");
   const [page, setPage] = useState(0);
   // opened from a business's page with ?business=<id>: only that business, until Show all (BIZ-31)
@@ -39,6 +43,9 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
   const [chosenId, setChosenId] = useState(null);
   const [notice, setNotice] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  // search and the kind filter work on what is loaded: neither read searches on the server (said on screen)
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("");
   const request = useRef(0);
   const rowRefs = useRef(new Map());
   const focusRow = useRef(null);
@@ -51,13 +58,14 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
     try {
       const a = await callOwnerFunction("documents_page", { status: status === "missing" ? "pending_review" : status, page, size: SIZE, ...(business ? { businessId: business } : {}) });
       if (mine !== request.current) return;
+      // an edge function whose database lacks zella_admin_documents_page answers { available: false }
+      if (a?.available === false) { setAnswer(null); setError(OUTDATED); return; }
       setAnswer(a);
       setError(sameBusiness(a, business) ? "" : "This list couldn't be limited to one business. Use Show all.");
     } catch (e) {
       if (mine !== request.current) return;
-      // an older server doesn't know documents_page: it gets the earlier screen, not an error
-      if (isUnknownAction(e)) { setAnswer({ available: false }); setError(""); return; }
-      setError(friendlyError(e));
+      // a server without documents_page is said in words, never an empty list (UX-1); there is no earlier screen now
+      setError(isUnknownAction(e) ? OUTDATED : friendlyError(e));
     } finally {
       if (mine === request.current) setLoading(false);
     }
@@ -74,7 +82,6 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
 
   // an answer for another business (or for every business while one was asked for) is never shown as this one
   const answer = sameBusiness(reply, business) ? reply : null;
-  if (answer && answer.available === false) return <VerificationQueue onOpenBusiness={onOpenBusiness} onOpenSetup={onOpenSetup} />;
 
   // rows from the previous list can't be opened while the next one loads (M1)
   const asked = status === "missing" ? "pending_review" : status;
@@ -83,8 +90,11 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
   const state = deskState({ answer: current ? answer : null, error, loading });
   // nothing is opened until the admin chooses a document: opening one asks for a link, which is recorded
   const shown = rows.find((r) => r.id === chosenId) ?? null;
-  const totals = answer?.totals ?? {};
   const total = typeof answer?.total === "number" ? answer.total : null;
+  // the four numbers and the tab counts: the server's exact totals, for one business when one is asked for
+  const cells = statCells({ totals: answer?.totals, oldestPendingAt: answer?.oldestPendingAt });
+  const filtering = Boolean(query.trim() || kind);
+  const visible = rows.filter((r) => matchesDocument(r, { query, kind }));
   const choose = (id) => { setChosenId(id); setNotice(""); };
   const back = () => { focusRow.current = chosenId; setChosenId(null); };
   // a decision that closes the document: the page's notice, focused. While the document stays open, its pop-up shows
@@ -100,89 +110,78 @@ export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {
   };
   const refresh = () => { setRefreshKey((k) => k + 1); load(); };
   const pick = (key) => { setStatus(key); setPage(0); setChosenId(null); setNotice(""); };
-  const chipKeys = (e) => {
-    const i = TABS.findIndex(([k]) => k === status);
-    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    const n = (to + TABS.length) % TABS.length;
-    pick(TABS[n][0]);
-    e.currentTarget.querySelectorAll('[role="radio"]')[n]?.focus();
-  };
+  const clear = () => { setQuery(""); setKind(""); };
+  const missing = status === "missing";
 
   return (
-    <section className="owner-page sp-vdesk">
-      <div className="sp-bpage-head sp-vdesk-head">
-        <div className="sp-vdesk-title">
-          <h1 className="sp-bpage-title">Verification</h1>
-          {typeof totals.pending_review === "number" && <Pill tone={totals.pending_review ? "warning" : "success"}>{totals.pending_review.toLocaleString("en-US")} waiting</Pill>}
-          {answer?.oldestPendingAt && <span className="op-muted">Oldest waiting since {when(answer.oldestPendingAt)}</span>}
-        </div>
-        <button type="button" className="owner-secondary-button" onClick={refresh} disabled={loading}>{loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}</button>
-      </div>
+    <section className="owner-page zv tw:flex tw:flex-col">
+      <PageHeader title="Verification" summary={PAGE_SUMMARY} />
+      <div className="tw:flex tw:flex-col tw:gap-4">
+        {/* the one business filter, with Show all, on every list and also when the list failed, so it can always be cleared */}
+        {business && (
+          <Notice icon="filter_alt" action={<Button type="button" variant="outline" size="sm" onClick={showAll}>Show all</Button>}>
+            <span>{missing ? "The counts are for one business. Missing documents lists every business."
+              : answer && rows.length ? `Showing one business: ${rows[0].business_name}.` : "Showing one business."}</span>
+          </Notice>
+        )}
 
-      <div className="sp-stages" role="radiogroup" aria-label="Documents" onKeyDown={chipKeys}>
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" role="radio" aria-checked={status === key} tabIndex={status === key ? 0 : -1}
-            className={`sp-stage${status === key ? " is-on" : ""}`} onClick={() => pick(key)}>
-            <span>{label}</span>{typeof totals[key] === "number" && <b>{totals[key].toLocaleString("en-US")}</b>}
-          </button>
-        ))}
-      </div>
-      {/* the one business filter, with Show all, on every list and also when the list failed, so it can always be cleared */}
-      {business && (
-        <div className="ic-notice op-gap" role="status">
-          <span>{status === "missing" ? "The counts are for one business. Missing documents lists every business."
-            : answer && rows.length ? `Showing one business: ${rows[0].business_name}.` : "Showing one business."}</span>{" "}
-          <button type="button" className="owner-secondary-button op-small" onClick={showAll}>Show all</button>
-        </div>
-      )}
-      {notice && !shown && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
-      {error && <div className="owner-form-error op-gap" role="alert">{state === "stale" ? "The list couldn't be refreshed. It shows what was there before." : "Documents didn't load."} {error} <button type="button" className="op-link" onClick={load}>Try again</button></div>}
+        <VerificationStats cells={cells} loading={!answer && loading} />
 
-      {status === "missing" ? <MissingDocuments key={refreshKey} onOpenBusiness={onOpenBusiness} /> : (
-        <div className="sp-desk">
-          {(
-            <section className="sp-desk-list" aria-label="Documents">
-              {state === "loading" ? <div className="owner-empty-state" role="status" aria-busy="true"><strong>Loading documents…</strong></div>
-                : state === "error" ? <div className="owner-empty-state"><strong>Documents didn't load</strong><p>Nothing is shown until the list loads. Try again above.</p></div>
-                : !rows.length ? (
-                  <div className="owner-empty-state">
-                    <strong>{status === "pending_review" ? "Nothing is waiting for review" : "No documents here"}</strong>
-                    <p>{status === "pending_review" ? "Documents owners upload in setup appear here, oldest first." : "Choose another list above."}</p>
-                  </div>
-                ) : (
-                  <ul className="sp-blist" role="list">
-                    {rows.map((r) => {
-                      const [tone, label] = STATUS[r.status] ?? ["neutral", r.status];
-                      return (
-                        <li key={r.id}>
-                          <button type="button" className="sp-brow" ref={(el) => (el ? rowRefs.current.set(r.id, el) : rowRefs.current.delete(r.id))} aria-current={r.id === chosenId ? "true" : undefined} onClick={() => choose(r.id)}>
-                            <IndustryBadge identity={identityOf(r)} name={r.business_name} />
-                            <span className="sp-brow-text"><b>{r.business_name}</b><small>{kindLabel(r.kind)}, {r.industry_name ?? "No industry"}</small></span>
-                            {r.status === "pending_review" ? <Pill tone={ageTone(r.age_seconds)}>{ageWords(r.age_seconds)}</Pill> : <Pill tone={tone}>{label}</Pill>}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+        <Card className="zv tw:gap-0 tw:overflow-clip tw:py-0 tw:shadow-[var(--zella-shadow-md)]">
+          <ListToolbar tabs={<DocumentTabs status={status} totals={answer?.totals} onPick={pick} idBase="verif" />}
+            query={query} onQuery={setQuery} searchLabel={missing ? "Search businesses" : "Search this page"}
+            kind={kind} onKind={setKind} filterHint={missing ? "Shows the businesses still missing that kind." : "Filters the documents loaded on this page."}
+            onRefresh={refresh} loading={loading} />
+
+          <div id="verif-panel" role="tabpanel" tabIndex={0} aria-labelledby={`verif-tab-${status}`} className="tw:flex tw:min-w-0 tw:flex-col tw:border-t tw:border-border">
+            {((notice && !shown) || state === "stale" || (missing && error)) && (
+              <div className="tw:flex tw:flex-col tw:gap-3 tw:px-5 tw:py-4">
+                {notice && !shown && <Notice icon="info" tabIndex={-1} ref={noticeRef}>{notice}</Notice>}
+                {/* a refresh that failed keeps the rows it had, said to be out of date (UX-1) */}
+                {!missing && state === "stale" && (
+                  <Notice tone="warning" icon="history" role="alert"
+                    action={<Button type="button" variant="outline" size="sm" onClick={load} disabled={loading}>{loading ? "Trying again…" : "Try again"}</Button>}>
+                    <span>The list couldn&apos;t be refreshed. It shows what was there before. {error}</span>
+                  </Notice>
                 )}
-              {total !== null && total > SIZE && (
-                <div className="sp-desk-foot">
-                  <span>Showing {(answer.page * SIZE + 1).toLocaleString("en-US")} to {Math.min(total, (answer.page + 1) * SIZE).toLocaleString("en-US")} of {total.toLocaleString("en-US")}</span>
-                  <div className="bl-pager">
-                    <button type="button" className="owner-secondary-button sm" disabled={loading || answer.page === 0} onClick={() => setPage(answer.page - 1)}>Previous</button>
-                    <button type="button" className="owner-secondary-button sm" disabled={loading || (answer.page + 1) * SIZE >= total} onClick={() => setPage(answer.page + 1)}>Next</button>
-                  </div>
-                </div>
+                {/* Missing documents has its own list; the counts above it come from the documents read */}
+                {missing && error && (
+                  <Notice tone="warning" icon="history" role="alert"
+                    action={<Button type="button" variant="outline" size="sm" onClick={load} disabled={loading}>{loading ? "Trying again…" : "Try again"}</Button>}>
+                    <span>The counts didn&apos;t load. {error}</span>
+                  </Notice>
+                )}
+              </div>
+            )}
+
+            {missing ? <MissingDocuments key={refreshKey} onOpenBusiness={onOpenBusiness} query={query} kind={kind} onClear={clear} />
+              : state === "loading" ? <StateView state="loading" rows={5} />
+              : state === "error" ? <StateView state="error" title="Documents didn't load" detail={error || undefined} onRetry={load} retrying={loading} />
+              : !visible.length ? (
+                <ListMessage icon="inbox" {...emptyWords(status, filtering)}
+                  action={filtering ? <Button type="button" variant="outline" className="tw:mt-2" onClick={clear}>Clear search and filters</Button> : null} />
+              ) : (
+                <DocumentsTable rows={visible} status={status}
+                  renderAction={(r) => (
+                    <Button type="button" variant="outline" size="sm" ref={(el) => (el ? rowRefs.current.set(r.id, el) : rowRefs.current.delete(r.id))}
+                      aria-label={`${reviewLabel(r.status)} ${kindLabel(r.kind)} for ${r.business_name}`} onClick={() => choose(r.id)}>
+                      {reviewLabel(r.status)}
+                    </Button>
+                  )} />
               )}
-            </section>
-          )}
-          {shown && (
-            <DocumentPanel key={shown.id} doc={shown} onBack={back} onOpenBusiness={onOpenBusiness}
-              onDecided={decided} onUnsure={unsure} onNotice={tell} notice={notice} />
-          )}
-        </div>
+
+            {!missing && rows.length > 0 && (state === "ready" || state === "stale") && (
+              <ListFooter text={listFooter({ status, total, from: (answer.page ?? 0) * SIZE + 1, pageRows: rows.length, shown: visible.length, filtering })}>
+                {total !== null && total > SIZE && <Pager page={answer.page ?? 0} total={total} size={SIZE} disabled={loading} onPage={setPage} />}
+              </ListFooter>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {shown && (
+        <DocumentPanel key={shown.id} doc={shown} onBack={back} onOpenBusiness={onOpenBusiness}
+          onDecided={decided} onUnsure={unsure} onNotice={tell} notice={notice} />
       )}
     </section>
   );
@@ -260,9 +259,9 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
 
   const showAgain = kind === "image" ? retryImage : openFile;
   const cantShow = <Alert tone="d">The document can&apos;t be shown right now. Nothing was changed. <button type="button" className="zp-link" onClick={showAgain}>Try again</button></Alert>;
-  const [tone, word] = { pending_review: ["w", "Waiting"], verified: ["ok", "Verified"], rejected: ["d", "Rejected"] }[doc.status] ?? ["", STATUS[doc.status]?.[1] ?? "Unknown"];
+  const [tone, word] = { pending_review: ["w", "Waiting"], verified: ["ok", "Verified"], rejected: ["d", "Rejected"] }[doc.status] ?? ["", statusBadge(doc.status)[1]];
   const ticked = CHECKS.filter((c) => checks[c.key] === true).length;
-  const fileChip = [doc.file_name, doc.size_bytes ? kb(doc.size_bytes) : ""].filter(Boolean).join(", ");
+  const fileChip = [doc.file_name, fileSize(doc.size_bytes)].filter(Boolean).join(", ");
   return (
     <Popup size="narrow" tint="cust" icon="description" eyebrow={<span>Verification desk</span>} title={kindLabel(doc.kind)} busy={busy} onClose={onBack}
       sub={<><Tag tone={tone}>{word}</Tag><span>{doc.business_name}, uploaded {when(doc.created_at)}</span></>}
@@ -284,7 +283,7 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
         : view.error ? cantShow
         : kind === "image" ? <div className="zp-doc"><img className="zp-docimg" src={view.url} alt={`${kindLabel(doc.kind)} for ${doc.business_name}`} onError={() => setView({ url: "", error: "failed", loading: false })} />{fileChip && <Tag tone="plain">{fileChip}</Tag>}</div>
         : (
-          <DocSheet name={doc.file_name || kindLabel(doc.kind)} size={doc.size_bytes ? kb(doc.size_bytes) : ""}>
+          <DocSheet name={doc.file_name || kindLabel(doc.kind)} size={fileSize(doc.size_bytes)}>
             {view.url ? <><a className="zp-btn ghost sm" href={view.url} target="_blank" rel="noopener noreferrer">Open document</a><span className="zp-muted">Your browser blocked the new tab. This link works for one minute.</span></>
               : <><button type="button" className="zp-btn ghost sm" onClick={openFile}><Icon name="open_in_new" size="sm" />Open document</button><span className="zp-muted">It opens in a new tab. Each opening is recorded.</span></>}
           </DocSheet>
@@ -304,7 +303,7 @@ function DocumentPanel({ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNot
       ) : (
         <>
           <IconRows>
-            <IconRow icon="flag" label="Decision" value={STATUS[doc.status]?.[1] ?? doc.status} right={<Tag tone={tone}>{word}</Tag>} />
+            <IconRow icon="flag" label="Decision" value={statusBadge(doc.status)[1]} right={<Tag tone={tone}>{word}</Tag>} />
             {doc.reviewed_at && <IconRow icon="event" label="Decided" value={when(doc.reviewed_at)} />}
             {doc.review_note && <IconRow icon="chat" label="Reason" value={doc.review_note} />}
           </IconRows>
