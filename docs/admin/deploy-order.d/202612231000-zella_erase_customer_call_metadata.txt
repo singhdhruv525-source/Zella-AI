@@ -2,10 +2,9 @@
 # triggers read. After zella_erase_customer_everything (#686, applied), and after zella_quarantined_events (F-11), which accepts only
 # production's versions of two functions this file also changes, and after zella_staff_own_work (#255) for the same reason
 # (zella_record_callback_attempt): this file takes both that function's versions, #255 only production's.
-# After zella_merge_keeps_opt_out (#728) too: it refuses this file's zella_erase_customer, this file takes its version. Its own
-# earlier name keeps that order while both are pending; add "after: zella_merge_keeps_opt_out" once #728 is on main (an
-# after: may only name a file of this tree).
+# After zella_merge_keeps_opt_out (#728, on main) too: it refuses this file's zella_erase_customer, this file takes its version.
 sql: sql/zella_erase_customer_call_metadata.sql
 after: zella_erase_customer_everything
 after: zella_quarantined_events
 after: zella_staff_own_work
+after: zella_merge_keeps_opt_out

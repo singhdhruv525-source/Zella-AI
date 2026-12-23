@@ -37,9 +37,9 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 # | zella_export_rows before and after this file
 # (production has sql/zella_quarantined_events.sql and sql/zella_export_list.sql since 23 Dec 2026, so it is one case)
 cases=(
-  "production||a278daabcdd89449c3eacaff4f68accf 7b92ddf1dc7b981f1dca26a1c505794f|6f9bd54e71466fb35f0187bbaa44f068 312e5f24eccdeed2ddf58b03dfff7133"
-  "after #728|tests/erase_customer_call_metadata/after_728.sql|e41f3d8ba1385e7e376ba2392f088f36 7b92ddf1dc7b981f1dca26a1c505794f|6f9bd54e71466fb35f0187bbaa44f068 312e5f24eccdeed2ddf58b03dfff7133"
-  "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|a278daabcdd89449c3eacaff4f68accf 7b92ddf1dc7b981f1dca26a1c505794f|6f9bd54e71466fb35f0187bbaa44f068 312e5f24eccdeed2ddf58b03dfff7133"
+  "production||a278daabcdd89449c3eacaff4f68accf f5575f4fa9f8b20cbc0442d0d0318687|6f9bd54e71466fb35f0187bbaa44f068 312e5f24eccdeed2ddf58b03dfff7133"
+  "after #728|tests/erase_customer_call_metadata/after_728.sql|e41f3d8ba1385e7e376ba2392f088f36 f5575f4fa9f8b20cbc0442d0d0318687|6f9bd54e71466fb35f0187bbaa44f068 312e5f24eccdeed2ddf58b03dfff7133"
+  "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|a278daabcdd89449c3eacaff4f68accf f5575f4fa9f8b20cbc0442d0d0318687|6f9bd54e71466fb35f0187bbaa44f068 312e5f24eccdeed2ddf58b03dfff7133"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want rows <<< "$c"; want=$(echo $want); read -r rows_before rows_after <<< "$rows"

@@ -30,8 +30,8 @@
 --   The audit records hold no personal data.
 --   Not done here: deleting the files stored in the business-exports bucket; sql/zella_export_file_purge.sql (PR #700)
 --   deletes the files of every ended export once its switch is on.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 1's version c889313ac05197300e66e30705a5d2d5
--- (-> 7b92ddf1dc7b981f1dca26a1c505794f) or this file's, and zella_export_erasure_end absent or this file's
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 1's version 3b7350fa6dfc29742a76b5de62c8a3f1
+-- (-> f5575f4fa9f8b20cbc0442d0d0318687) or this file's, and zella_export_erasure_end absent or this file's
 -- (d2cd6678175e81c9123c373d541ac1ed), and zella_export_finish production's (323275293be575c3c43bb3a0982eff14 ->
 -- 77cae5be7336f6b4593b6e57b8c73be3) or this file's, and zella_export_rows production's (4adac74824a52691f0c50d87b4109dbb
 -- -> 2c71d4046478bb08a031a91c4257d9c7) or #283's (sql/zella_export_no_model.sql, c35c7bc3e6fccea14805b970a03dd3b1 ->
@@ -63,12 +63,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f')) k where k.value = v)) then
+  if not (jsonb_build_object('3b7350fa6dfc29742a76b5de62c8a3f1', 'f5575f4fa9f8b20cbc0442d0d0318687') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('3b7350fa6dfc29742a76b5de62c8a3f1', 'f5575f4fa9f8b20cbc0442d0d0318687')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f') ? v then
+  if jsonb_build_object('3b7350fa6dfc29742a76b5de62c8a3f1', 'f5575f4fa9f8b20cbc0442d0d0318687') ? v then
     if (length(d) - length(replace(d, $o$
 end
 $function$$o$, ''))) / length($o$
@@ -107,9 +107,9 @@ $function$$o$, $n$
      and exists (select 1 from public.business_export_tables t where t.job_id = j.id);
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('3b7350fa6dfc29742a76b5de62c8a3f1', 'f5575f4fa9f8b20cbc0442d0d0318687') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('3b7350fa6dfc29742a76b5de62c8a3f1', 'f5575f4fa9f8b20cbc0442d0d0318687') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 

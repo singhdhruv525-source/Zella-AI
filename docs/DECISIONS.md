@@ -232,7 +232,7 @@ Not found (no record anywhere).
 | [D-211](#d-211) | 5 Dec 2026 | Decided | An invitation sent before the pause can still be accepted | not built yet |
 | [D-212](#d-212) | 5 Dec 2026 | Decided | Cancelling invitations and disconnecting integrations while paused | not built yet |
 | [D-213](#d-213) | 5 Dec 2026 | Decided | The owner can change the fallback number while paused | not built yet |
-| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218) | No early-bill promise in the Auto pay off dialog yet | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
+| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218) | No early-bill promise in the Auto pay off dialog yet (replaced 8 Dec: keep a pay-early line, ship with the D-218 early checkout) | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
 | [D-215](#d-215) | 5 Dec 2026 | Decided | Social and review replies count as customer messages while paused | not built yet |
 | [D-216](#d-216) | 5 Dec 2026 | Decided (updated by D-217) | Choosing a plan to resume while paused | not built yet |
 | [D-217](#d-217) | 5 Dec 2026 | Decided | A paused business resumes through a prepaid checkout | its own PR after the payment-stop series; not built yet |
@@ -1206,7 +1206,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-214
 
-**No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. _(5 Dec 2026; Decided (changed by D-218); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+**No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. Replaced by the owner's final wording (8 Dec 2026, "but people can pay early as well"): the dialog keeps "You can pay for your next month from 7 days before your renewal date." ("your next year" on a yearly plan), and #702 merges and deploys only with or after the D-218 early checkout ("Pay for next month", the same prepaid checkout as D-217; owner, 8 Dec 2026), so the line never shows before paying early works. _(5 Dec 2026; Decided (changed by D-218; wording replaced 8 Dec 2026); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
 
 ### D-215
 
@@ -1278,7 +1278,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-232
 
-**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. How it is built (#690): a call that was not yet linked to anyone and whose report arrives while the customer is being erased is kept as an unknown caller's call: its transcript, summary, recording and number stay on the call, but it is never linked to the erased customer, and no callback, lead or last-contact time is made for them. The owner may choose to drop those details too. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698) (open))_
+**Late details for an erased customer are thrown away.** Late details for a customer who has already been erased (from late writers such as a provider report arriving after the erasure) are thrown away automatically; nothing about that customer comes back. The owner chose this. Refines D-139. How it is built (#690, changed 23 Dec 2026 after review): a call that is not yet linked to anyone, from a number only that customer has, is thrown away with them: its number and words go, its later status event or report is ignored, and it is not charged. Before, such a call kept its words as an unknown caller's, and a late event could call the erased person back. A number two customers share is never guessed, and a new call after the erasure is a new caller's. _(6 Dec 2026; Decided; rules: PRV-5, NN-11; [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698) (open))_
 
 ### D-233
 

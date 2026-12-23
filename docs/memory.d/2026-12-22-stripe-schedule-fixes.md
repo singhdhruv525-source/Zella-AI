@@ -12,9 +12,10 @@
   paid; the renewal checkout charged for the plan alone while Stripe billed the add-ons and extras too.
 - **Rule to confirm with the owner:** while a business has add-ons or extras billed through Stripe, the renewal page
   doesn't offer the other billing interval (monthly or yearly), because extras are sold monthly only.
-- **Still open, not in this file:** (1) an owner who cancels while a downgrade is scheduled: Stripe refuses
-  `cancel_at_period_end` on a scheduled subscription (sandbox), so the cancel is held with an alert and a person must
-  release the schedule. (2) Sign-up add-ons are billed by Stripe but never written to `business_addons`, and nothing lets
+- **Cancelling with a schedule attached** was refused by Stripe, so the owner went on being charged: fixed in its own file,
+  `sql/zella_stripe_cancel_with_schedule.sql` (built, not applied). The sandbox also showed that a schedule made on a
+  cancelling plan takes the cancelling off, so a switch is refused then.
+- **Still open:** Sign-up add-ons are billed by Stripe but never written to `business_addons`, and nothing lets
   the owner remove one.
 - **Lesson:** Stripe replaces a schedule's phases with what is sent. Build them from its answer, never from our rows, and
   prove the body in the sandbox through our own functions, not a copy of the body.
