@@ -6,7 +6,13 @@ Every database test runs on a throwaway server on this machine, never on product
 | Server | Use it for | Socket and port | Start it (also after a restart) |
 | --- | --- | --- | --- |
 | **PostgreSQL 17.6**, production's version | every release rehearsal (`QA-5`), and the full run of the suites | `/var/lib/postgresql/zella-sec17`, 55434 | `tests/lib/pg17/setup.sh` (as root; `--stop` stops it) |
-| PostgreSQL 16 | everyday work; the scripts' default | `/var/lib/postgresql/zella-sec`, 55433 | `pg_ctl` with `-D /var/lib/postgresql/zella-sec/data` |
+| PostgreSQL 16 | everyday work; the scripts' default | `/var/lib/postgresql/zella-sec`, 55433 | the command below |
+
+Start 16 (as root, on one line; it listens on its socket only):
+
+```bash
+su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/zella-sec/data -l /var/lib/postgresql/zella-sec/log.txt -o \"-p 55433 -k /var/lib/postgresql/zella-sec -c listen_addresses='' -c max_locks_per_transaction=256\" -w start"
+```
 
 Choose the server with two settings; without them a script uses 16:
 
@@ -21,6 +27,9 @@ JOBS=2 tests/run_all.sh                          # every suite, two at a time
 - **Setup:** PostgreSQL 17.6 comes from conda-forge into `/opt/zella-pg17`; `tests/lib/pg17/packages.txt` fixes every file's checksum. To follow
   a new production version, replace that list and `VERSION` in the script together, then move the old folder and cluster away.
 - **Nothing is shared between the two:** the server's version is part of every template's fingerprint, and each server has its own locks.
+- **Locks:** both servers run with `max_locks_per_transaction = 256` (9 MB more memory each: 143 to 152 MB). With the default, 64, several builds
+  at once ran out of shared memory. `show max_locks_per_transaction` gives the value in use; a change counts from the next start. Restart a
+  server only when nobody else is connected (`select count(*) from pg_stat_activity where backend_type = 'client backend'` says 1, yourself).
 - **Roles belong to a server, not a database.** A file that needs a role must find it on a new server too: add it to
   `sql/baseline/00_supabase_stubs.sql`, never only in one suite.
 - **Catalog names differ:** a database's ICU locale is `daticulocale` on 16 and `datlocale` on 17. Read such a column through `to_jsonb(row)`.

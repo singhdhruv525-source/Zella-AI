@@ -9,7 +9,7 @@
 # Paths are fixed, never settings: tests/lib/isolated_guard.sh accepts exactly this data directory. Isolated only (QA-1).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION=17.6 HOME17=/opt/zella-pg17 DIR=/var/lib/postgresql/zella-sec17 PORT=55434
+VERSION=17.6 HOME17=/opt/zella-pg17 DIR=/var/lib/postgresql/zella-sec17 PORT=55434 MAX_LOCKS=256
 MM=https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.3.3-0.tar.bz2
 MM_SHA=e7274528ceb9c20d048a428d6c22d7e02e268f8ffb762c4c365422347c8b8ba2
 [ "$(id -u)" = 0 ] || { echo "run it as root: the server runs as the postgres user" >&2; exit 1; }
@@ -42,9 +42,14 @@ if [ ! -f "$DIR/data/PG_VERSION" ]; then
   printf '%s\n' "listen_addresses = ''" "port = $PORT" "unix_socket_directories = '$DIR'" "timezone = 'Etc/UTC'" "log_timezone = 'Etc/UTC'" \
     "fsync = off" "full_page_writes = off" "synchronous_commit = off" "max_wal_size = 2GB" | as_pg tee -a "$DIR/data/postgresql.conf" > /dev/null
 fi
+# room for several builds at once: each takes hundreds of locks in one transaction, and with the default (64) they ran out of shared memory
+# together (23 Dec 2026). It costs 9 MB (143 to 152). An existing cluster gets it here too, and uses it from its next start
+grep -q "^max_locks_per_transaction = $MAX_LOCKS\$" "$DIR/data/postgresql.conf" || echo "max_locks_per_transaction = $MAX_LOCKS" | as_pg tee -a "$DIR/data/postgresql.conf" > /dev/null
 running || as_pg "$HOME17/bin/pg_ctl" -D "$DIR/data" -l "$DIR/log.txt" -w -t 240 start > /dev/null || { tail -5 "$DIR/log.txt" >&2; exit 1; }
 v=$(psql -X -h "$DIR" -p "$PORT" -U postgres -d postgres -qtAXc "select current_setting('server_version') || ' ' || current_setting('data_directory')")
 [ "$v" = "$VERSION $DIR/data" ] || { echo "unexpected server: $v" >&2; exit 1; }
 n=$(psql -X -h "$DIR" -p "$PORT" -U postgres -d postgres -qtAXc "select count(*) from pg_available_extensions where name in ('pgcrypto', 'uuid-ossp')" -c "select count(*) from pg_collation where collname = 'und-x-icu'" | tr '\n' ' ')
 [ "$n" = "2 1 " ] || { echo "pgcrypto, uuid-ossp or ICU is missing ($n)" >&2; exit 1; }
+[ "$(psql -X -h "$DIR" -p "$PORT" -U postgres -d postgres -qtAXc "show max_locks_per_transaction")" = "$MAX_LOCKS" ] \
+  || echo "NOTE: max_locks_per_transaction = $MAX_LOCKS counts from the next start: when nobody uses this server, run this with --stop and then again"
 echo "PostgreSQL $v is running. Use it with: export ZPG_HOST=$DIR ZPG_PORT=$PORT"

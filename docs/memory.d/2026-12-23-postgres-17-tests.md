@@ -8,3 +8,5 @@
   production, and after every restore or upgrade.
 - **Lessons:** a role made by one old test hid that a new server couldn't build production at all; a `pg_dump` older than the server prints nothing,
   and two empty dumps are equal; a test that needs daytime sets every business's time zone, not only the first ones.
+- **Out of shared memory:** several builds at once used up the lock table (`max_locks_per_transaction` 64). Both servers now have 256; 16 uses it from
+  its next start. A failed build always names its reason (`tests/lib/build_live_error_test.sh`): it used to look for `ERROR` only, and psql said `FATAL`.

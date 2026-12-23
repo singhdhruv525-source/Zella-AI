@@ -95,7 +95,7 @@ history.
 | Domains | `zellavoice.com` (main) and `zellaai.in` (spare), DNS at GoDaddy |
 | Planned hosting | Cloudflare Pages: `app.zellavoice.com` (CRM) and `admin.zellavoice.com` |
 | Email | People's inboxes at GoDaddy; automatic email through Resend (domain verified 30 Oct); Supabase sign-in email through Resend SMTP |
-| Isolated test databases | Two servers on this machine only. **PostgreSQL 17.6, production's version:** socket `/var/lib/postgresql/zella-sec17`, port 55434; `tests/lib/pg17/setup.sh` installs, makes and starts it. **PostgreSQL 16:** socket `/var/lib/postgresql/zella-sec`, port 55433, the scripts' default; start it with `pg_ctl`. Both stop when the worker restarts. How to use them: `tests/README.md`. |
+| Isolated test databases | Two servers on this machine only. **PostgreSQL 17.6, production's version:** socket `/var/lib/postgresql/zella-sec17`, port 55434; `tests/lib/pg17/setup.sh` installs, makes and starts it. **PostgreSQL 16:** socket `/var/lib/postgresql/zella-sec`, port 55433, the scripts' default; its start command is in `tests/README.md`. Both use `max_locks_per_transaction` 256. Both stop when the worker restarts. How to use them: `tests/README.md`. |
 
 ## 3. What is live in production (12 Nov 2026)
 
