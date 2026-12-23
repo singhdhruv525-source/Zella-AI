@@ -95,7 +95,7 @@ history.
 | Domains | `zellavoice.com` (main) and `zellaai.in` (spare), DNS at GoDaddy |
 | Planned hosting | Cloudflare Pages: `app.zellavoice.com` (CRM) and `admin.zellavoice.com` |
 | Email | People's inboxes at GoDaddy; automatic email through Resend (domain verified 30 Oct); Supabase sign-in email through Resend SMTP |
-| Isolated test database | Postgres 16 on socket `/var/lib/postgresql/zella-sec`, port 55433. It stops when the worker restarts; start it again with `pg_ctl` (see `tests/lib`). |
+| Isolated test databases | Two servers on this machine only. **PostgreSQL 17.6, production's version:** socket `/var/lib/postgresql/zella-sec17`, port 55434; `tests/lib/pg17/setup.sh` installs, makes and starts it. **PostgreSQL 16:** socket `/var/lib/postgresql/zella-sec`, port 55433, the scripts' default; its start command is in `tests/README.md`. Both use `max_locks_per_transaction` 256. Both stop when the worker restarts. How to use them: `tests/README.md`. |
 
 ## 3. What is live in production (12 Nov 2026)
 
@@ -1000,7 +1000,8 @@ most often needed:
   customer previously asked not to be called, so we have not called them." (D-255; #726); resolving an unknown
   reminder replans for the booking's current time (D-242; #677);
   every text carries the exact standard stop line, added at send time, and
-  template saves are never refused for it (D-245, D-250; #727); a merge never undoes an opt-out (D-247; #728); one vault
+  template saves are never refused for it (D-245, D-250; #727); a merge never undoes an opt-out (D-247; #728); merges made before #728 get the same carry through
+  a one-time backfill, applied only with the owner's approval after a backup (D-261; #728); one vault
   secret key for phone-derived hashes (D-249); language follows the customer, with no language setting and no
   per-language templates (D-251; `AI-22` and `BIL-8` rewrites proposed for the owner's approval); only voices that
   speak both English and Spanish are to be offered, with no business to move and the six one-language Cartesia voices
@@ -1228,6 +1229,33 @@ most often needed:
   built by a separate agent; recorded in `docs/SCHEMA_STATUS.md` once built). `docs/BACKEND_SCHEMA.md` shows only what
   is live: regenerated when a migration is applied to production, never for built but unapplied work; CLAUDE.md's
   "Keep them true" line is changed to say so in #214 (the owner merges). This settles CodeRabbit's recurring finding.
+- **Check-ins: at most 1 per visit (owner, 5 Dec 2026, PL7, D-104):** the message policy's "after every visit" choice
+  (`after_visit` = `all`) is removed and every business gets at most one after-visit check-in per visit, also when the
+  visit's check-ins are further apart than its `check_in_hours`, or written at the same moment (a lock per
+  customer, `DB-8`). An industry "after a visit" automation's check-in now carries its visit, so it counts too, also when a person approves it as a draft; a failed check-in can't be retried once its visit had another one.
+  An approved draft that asks for a review (its text carries the business's review link) stays a review request, as
+  outside draft mode, and never counts as the visit's check-in. This holds for a draft about something other than a
+  visit too: approved while the business has review requests off, it is skipped ("Review requests are off for this
+  business."), where before it went as a plain status update (backend review, 8 Dec 2026). Check-ins queued before the file with no visit, or beside
+  another for their visit, stop it (`CHECKINS_QUEUED`) until they have gone or a person ended them (8 Dec 2026,
+  CodeAnt). Saved values are not rewritten (`DB-5`); they have no
+  effect. Built in `sql/zella_checkins_one_per_visit.sql` (branch `claude/checkins-at-most-1-per-visit`), not applied;
+  the read only count of businesses that saved "all" is in `docs/admin/DEPLOY_ORDER.md`.
+  The file and its rollback wait at most 2 seconds for their lock on `followup_tasks`, as the other voice path files
+  (AI-12; it was 5, and the rollback had none); the queued check-ins scan under the lock stops after 2 seconds; the
+  retry trigger is made with `CREATE OR REPLACE TRIGGER`, so a re-run never takes an access exclusive lock (8 Dec
+  2026, tenant and backend reviews). Its test checks each timeout to within 2 to 4 seconds, with the lock holder
+  synchronized on `pg_locks` (it accepted up to 15 before, so a longer timeout passed), and refuses a stale template passed in
+  `ZPG_TEMPLATE` instead of letting `tests/lib/build_live.sh` rebuild it; its database names use the shared inline
+  claim, now `tests/lib/name_claim.sh` from main (`tests/checkins_one_per_visit/claim_test.sh`; 8 Dec 2026, CodeAnt
+  nitpicks). Then (8 Dec 2026, CodeAnt on #285): a work order's or job's "service completed" check-in names the booking
+  linked to it (`appointments.record_id`; before, it had no visit, so a later check-in for that booking went once the
+  customer window ended); a draft made from a message with the review link carries its own mark
+  (`message_drafts.review_request`), so a link changed or removed before approval no longer turns a review request
+  into a plain update that skips the review-request setting; and Zella Voice's admin retry check refuses a failed
+  check-in whose visit had another one since ("They already had a check in after their visit."), through the same
+  helpers as the trigger. The rollback drops the column only when the file created it (recorded in the archive, as
+  #727 does for its key); the drafts' marks are lost on rollback.
 - **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`
   unchanged); #217, #216, #206 and #208 closed by the owner. A legal hold always wins over provider recording deletion: a
   hold stops queued deletions at once and a deletion already in progress at the provider raises a team alert for a
@@ -1239,6 +1267,36 @@ most often needed:
   turned off by a business, always on for all (#228, `AI-4`, REQ-VOX-04a). #210 calendar fix: rework approved, the
   calendar link fields protected by a database check compatible with the Locations work; the live calendar workflow
   change is reviewed separately.
+- **Google profile sign-in (owner, 4 Dec 2026, D-87 and D-90):** plan approved (`docs/archive/plans/2026-12-04-google-profile-sign-in.md`,
+  #265). Only the business's owner connects Google; one profile per business until Locations; approved replies wait
+  while disconnected, post only to the same profile, and are marked "not posted" after **7 days**
+  (`google_reply_wait_days`, the owner's number, not a recommendation); the broader "manage your Business Profile"
+  permission is accepted, code limited to reading and approved replies (§39); the Google user must be an owner or
+  manager of a Google-verified profile. Built in four draft PRs, one at a time: database first
+  (`sql/zella_google_profile_sign_in.sql`). The 7 days run from the later of the disconnect and the reply's approval
+  (CodeAnt on #267, 8 Dec 2026): a reply approved during a long disconnect waits its own 7 days, never failed at the
+  next daily run; replies approved before the disconnect keep the owner's 7 days from the disconnect exactly. Flag to
+  the owner if the literal "7 days after the disconnect" was meant for every reply.
+- **Lesson (CodeAnt on #267, 8 Dec 2026):** a rollback that checks a live switch or "nobody used it" must lock what it
+  read to commit (the switch's row `for update`, the table in share row exclusive mode) before deciding; a lock some
+  other step happens to take (here `alter table oauth_states`) is not a fence. A notification swallowed after its audit
+  row is written is lost: record whether it went (`owner_told`), and let a re-run retry only the ones that did not.
+- **Google reviews picked up when they arrive (owner decision relayed 8 Dec 2026):** event based, through Google's
+  Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice). **Decided, not built**: it needs
+  Google Cloud set up and is its own build, not #270. Until then, and as the safety net afterwards, the hourly poll
+  (`zella_review_ingest_for` sets the next fetch an hour on; built on open PRs #267 and #270, off) picks them up;
+  `zella_review_fetch_now` (server only) is ready for the push handler, which must find the business from the verified
+  link's unique `(provider, location_id)`, never from anything in the notification's payload (tenant review of #270). The
+  owner's D-268 (event-based pickup through Pub/Sub) is that decision: decided, not built in #270; the hourly poll stays.
+  **D-267 (owner, 8 Dec 2026): the first import takes the newest 200 reviews (the 200 most recently updated)** and
+  stops there (4 pages of 50, no carry-on while nothing was read before; built and tested in #267 and #270). A regular fetch that fills its 4 pages before it
+  meets what was read carries on at once from where it stopped; a review Google lists late with an older update time can
+  still be missed (accepted), and with Google's offset-style page tokens a review deleted in the part already read during
+  a sweep can shift one unread review past the token (read when next updated). A page token Google refuses twice before a
+  sweep completes counts as a failed fetch, and only a completed sweep resets the failure count, so a refused resume
+  under a backlog that never completes still reaches the 5-failure stop and the owners are told. Before posting, the review is read again on Google and one with a reply is
+  not posted; a reply the owner makes in the few seconds before our post can still be posted over (Google has no
+  conditional post).
 - **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)
   first, then the rollover cap, the 90-day packs and the onboarding 90-day packs (#230); PR #233 implements it. Billing
   email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for
@@ -1480,6 +1538,10 @@ most often needed:
   2026): "This customer previously asked not to be called, so we have not called them.", its own sentence after the
   enquiry's summary, on both forms (`zella_form_not_called_note`). Built in `sql/zella_form_lead_match.sql` (built,
   not applied).
+- **D-133, ending support access and reads in flight (owner, 5 Dec 2026; PR #274):** End it now applies to every support
+  read that starts after it commits; a read already past its check when the end commits finishes its one page (at most
+  50 rows). `zella_support_access_read` keeps reading the grant without a lock (no FOR SHARE), the same boundary the
+  rulebook uses for sends (Part 12). Recorded in `sql/zella_support_access_admin_end.sql` and `docs/ARCHITECTURE.md`.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -2144,6 +2206,29 @@ most often needed:
   `more_horiz` menu (`ManageMenu icon`); the only active owner's row says "Only owner". Owner answers (5 Dec 2026): L1 always notify the
   business's owners in the app (kind `member_role_changed_by_zella_voice`); L2 at most Manager from the admin path
   and never an Admin moved down (`ADMIN_OWNER_ONLY`, REQ-LC-06, D-173, replaces D-115 here). `OPEN_INVITATION` refuses a change a pending invitation would undo.
+- **Staff invitations from the admin business page (#169 rebuild R8; D-113, D-115, D-145, D-150, D-151, D-173, owner,
+  5 Dec 2026):** manager, staff or viewer only (D-173: only the business owner makes someone an Admin,
+  `ADMIN_OWNER_ONLY`); `zella_admin_staff_invite`, `zella_admin_staff_invite_resend`, `zella_admin_staff_invite_cancel` and the
+  finalizer `zella_admin_staff_invite_finalize` (all server only, `businesses.manage` checked again, a reason, audited
+  without the email address, the audit rows say only `reason_given`: the reason text is in `staff_invitation_admin_reasons`,
+  which business members can't read; Zella Voice staff with `audit.view` read it through
+  `zella_admin_staff_invitation_reasons`, TEN-9, as #287 does); never someone already an owner or Admin of the business, whatever their status (`MEMBER_ROLE_PROTECTED`, checked
+  again by the finalizer and when an admin page invitation is accepted, D-115, D-173); Send again is one staff-invite request (`asPlatformAdmin`, `resend`, a reason): its reopening runs in
+  `zella_admin_staff_invite_resend` right before the email, so a switch turned off before it changes nothing (D-199 and
+  D-187 on the admin path; `INVITE_EMAILS_OFF`, no dry run recorded); the switch is read once more, recording nothing,
+  right before Auth, so an email never goes out while it is off (the step is the dispatch boundary: a switch-off before
+  it changes nothing, D-187; after it the reopening stays and the invitation shows saved, not emailed); the business app's limits (the plan's seats checked again when a failed or expired invitation is sent again, and
+  Cancel refuses a canceled business like Send again); the unique index `business_invitations_one_open_staff` (one
+  open staff invitation per business and email, for the business app's writes too); staff-invite's
+  `asPlatformAdmin` mode sends only through `zella_invite_email_gate`, and never an Admin invitation the business app made
+  (`ADMIN_OWNER_ONLY` before any email; the finalizer refuses it too, D-173); each active owner gets one in-app notice
+  (D-151: "A Zella Voice admin invited a new {role}. Open Team access to see who."; the notice doesn't repeat the
+  reason, which is kept in the audit row), and "joined your team" goes to each active owner when the invitation came from the admin page (its
+  `staff_invited` audit row, by `platform_admin`) or the inviter isn't on the team (`sql/zella_staff_joined_owners.sql`;
+  before, it went to the Zella Voice admin). The CRM's Team page reads the unique index's refusal as "already has an
+  invitation waiting", never as SQL (`SEC-14`). One name for the action:
+  "Send again" (docs/DESIGN_SYSTEM.md). D-150: invite and Send again refuse `PAUSED_FOR_PAYMENT` while the payment stop is enforced (a dry run is recorded), and the R8 files refuse to apply (`PAYMENT_STOP_MISSING`) until `sql/zella_payment_stop.sql` (#671) is applied. The admin path's staff-invite emails only an invitation made on the admin page (its `staff_invited` audit row by `platform_admin`; else `NOT_ADMIN_INVITATION`, and the admin finalizer checks it again) and only a pending one (just saved or reopened by the database, which holds the 10 minute wait and the limits; anything else is `RESEND_NEEDED`), asks whether the person is an owner or Admin of the business, whatever their status, before any email (`MEMBER_ROLE_PROTECTED`), and asks the payment stop again right before Auth (`PAUSED_FOR_PAYMENT`; unreadable: `PAYMENT_STOP_UNKNOWN`, nothing sent). Send again holds the business row before its seat check, and the seat check every invitation insert runs (`zella_team_capacity_trg`, the business app included) holds it too, so every writer takes a business's seats one at a time. The admin invite and Send again take the shared invitation counters before the business row, the business app's order, so the two paths can't deadlock. Send again refuses an Admin invitation the business app made (`ADMIN_OWNER_ONLY`, D-173), changing nothing. The seat line in the invite
+  pop-up waits for #688 (R5). Built, not applied.
 - **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each
   action go only to admins with `audit.view` (BIZ-04); caller numbers and connection account details are masked by
   default with the `zella_admin_mask` rule (`mask.ts`), the Spam page keeps its older rule for now (BIZ-22). The
@@ -2561,6 +2646,23 @@ applied or deployed.
   never rebases; merge commits only): a check that passed on its branch proves nothing once a shared harness it
   depends on has changed. `grep -rln 'ZELLA_NAME_CLAIMED' tests` should list only the
   library, `build_live.sh` and the claim tests (`tests/lib/name_claim_test.sh`, `tests/resend_lock_order/claim_test.sh`).
+
+- **A rule change must recheck the work already handed out (8 Dec 2026):** the claim marks a call `in_progress` and
+  the Outbound Calls workflow dials it with no second check, so #728's tie files would have left calls claimed under the
+  old consent lookup to be dialed or retried after the fix (CodeAnt on #728). Both files now lock the queue tables for
+  at most 2 seconds and cancel or requeue every `in_progress` call the new rule refuses. A check right before the Vapi
+  request, in the workflow itself, would close the last seconds-wide window; it is written down for the owner
+  (`docs/admin/DEPLOY_ORDER.md`, #728), not made. And a test that searches a function's text must strip its comments
+  first, or a comment that names the call passes it (CodeAnt on #728).
+
+- **A one-time data change must replay merges in order, and be timed at production's size (8 Dec 2026):** the first
+  merge backfill for #728 (D-261) judged each earlier merge alone, so a customer that absorbed two records lost the
+  first merge's opt-out at the second (it read a row the second merge moved as a later choice, and left out its own
+  earlier carry), and it scanned every moved row once per merge while holding every merged business's lock: 5 min 05 s
+  for 2,000 merges and 48,000 consent rows on the isolated copy. Rebuilt: each merge sees the earlier carries and
+  judges a moved row only at its own merge; the moved rows are read once into an indexed temporary table; only the
+  businesses with work are locked: 1.2 s for the same rows (`NN-8`, `AI-12`). Test chains of merges into one record,
+  and time any file that holds a voice-path lock at the sizing counts.
 
 ## 7. Where to look
 

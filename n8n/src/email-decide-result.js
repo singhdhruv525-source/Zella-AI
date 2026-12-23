@@ -27,7 +27,9 @@ return {
       p_body_html: b.body_html,
       p_dedupe_key: dedupeKey,
       p_status: b.live === true ? 'queued' : 'dry_run',
-      p_meta: { ...ids, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true, transport, sender_route: route },
+      p_meta: { ...ids, template_id: b.template_id, template_version: b.template_version, dry_run: b.live !== true, transport, sender_route: route,
+        // the claim token rides in this call only, as for texts: the database finishes a refused item with it and never stores it
+        ...(plan.envelope && plan.envelope.p_claim_token ? { claim_token: plan.envelope.p_claim_token } : {}) },
     },
   },
 };

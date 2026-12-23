@@ -4,7 +4,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadCode } from './load.mjs';
+import { loadCode, META_GRAPH } from './load.mjs';
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'workflows');
 mkdirSync(out, { recursive: true });
@@ -52,6 +52,14 @@ const ifBool = (name, position, expr) =>
     options: {},
   });
 const link = (to, index = 0) => ({ node: to, type: 'main', index });
+// One claimed item at a time, all the way to its finish (audit R4-1; NN-8, REQ-AUT-06). n8n runs each step for every item it
+// holds before the next step, so with 20 texts the database's last check on opt-outs ran for all 20 before the first was
+// sent. Through this loop it runs right before each one. Every way an item can end must lead back here, or the rest wait for
+// the next run. resetFrom: with two claims in one workflow, each claim starts the loop afresh (n8n's Reset option).
+const LOOP = 'One at a time';
+const oneAtATime = (position, resetFrom = null) => node(LOOP, 'n8n-nodes-base.splitInBatches', 3, position,
+  { batchSize: 1, options: resetFrom ? { reset: `={{ ${JSON.stringify(resetFrom)}.includes($prevNode.name) }}` } : {} });
+const loopTo = (first) => ({ [LOOP]: { main: [[], [link(first)]] } });
 // AUT-9 / AUT-10: every workflow reports unhandled failures to Zella Voice - Failure Alert (which raises a platform alert) and
 // keeps no data from successful runs, since nearly every workflow handles customer details. Failure Alert itself has
 // no error workflow (see below).
@@ -59,8 +67,14 @@ const link = (to, index = 0) => ({ node: to, type: 'main', index });
 const FAILURE_WORKFLOW_ID = id('Zella - Failure Alert');
 // workflows whose runs carry secrets or call content: no execution data is saved, failed or manual runs included
 const NO_SAVED_RUNS = { errorWorkflow: FAILURE_WORKFLOW_ID, saveDataSuccessExecution: 'none', saveDataErrorExecution: 'none', saveManualExecutions: false, saveExecutionProgress: false };
+// One item's lost connection never stops the others (CodeAnt on PR 951): in a workflow that claims work, a request box that gets
+// no answer goes on to the box that reads it, which never takes that for "done". Two kinds still stop, and n8n/test.mjs holds the
+// reasons: the claim itself (nothing to go on with), and AI Text Replies, which takes one text per run.
+const ONE_ITEM_RUNS = ['Zella Voice - AI Text Replies'];
+const goOn = (name, nodes) => (ONE_ITEM_RUNS.includes(name) || !nodes.some((n) => n.name.startsWith('Claim ')) ? nodes
+  : nodes.map((n) => (n.type === 'n8n-nodes-base.httpRequest' && !n.onError && !n.name.startsWith('Claim ') ? { ...n, onError: 'continueRegularOutput' } : n)));
 const wf = (name, nodes, connections, extraSettings = {}) => ({
-  name, nodes, connections, active: false,
+  name, nodes: goOn(name, nodes), connections, active: false,
   settings: { executionOrder: 'v1', executionTimeout: 300, errorWorkflow: FAILURE_WORKFLOW_ID, saveDataSuccessExecution: 'none', ...extraSettings }, pinData: {},
   meta: { templateCredsSetupCompleted: false },
 });
@@ -176,7 +190,35 @@ const envelopeFinishNode = (name, pos, completions) => rpcNode(name, pos, '',
 // app registration, kept in n8n credentials (Custom Auth: client_id and client_secret in the body), named here; the
 // send box itself ships with NO credential (the access token goes in its header). Because a token passes through
 // these runs, the email workflows keep no execution data (NO_SAVED_RUNS).
-const mailToken = (name, pos, provider) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
+// A token request that fails means nothing was sent: it goes on as token_failed and is tried again as before.
+// The branch after every token box (MS1): keep the provider's new sign in, if it sent one, and say so when that fails. It
+// sits above the token box, and n8n runs the upper branch first, so the token is kept before the send or sync goes on; no
+// failure in it stops the run. p: a word for its step names, unique in the workflow.
+const TOKEN_KEEP = {
+  mail: { p: 'mail', vars: { PLAN: 'Plan mailbox', ID_NODE: 'After log', ID_FIELD: 'message_id', KIND: 'mail' }, what: 'A business mailbox' },
+  sync: { p: 'sync', vars: { PLAN: 'Plan sync', ID_NODE: 'Plan sync', ID_FIELD: 'queue_id', KIND: 'calendar_queue' }, what: 'A business calendar' },
+  pull: { p: 'pull', vars: { PLAN: 'Plan pull', ID_NODE: 'Plan pull', ID_FIELD: 'connection_id', KIND: 'calendar' }, what: 'A business calendar' },
+  fetch: { p: 'fetch', file: 'review-token-new.js', vars: { PLAN: 'Plan fetch token', KIND: 'google_profile' }, what: 'A business Google profile' },
+  post: { p: 'post', file: 'review-token-new.js', vars: { PLAN: 'Plan post token', KIND: 'google_profile' }, what: 'A business Google profile' },
+};
+const tokenKeepNodes = ({ p, vars, what, file = 'token-new.js' }, [x, y]) => [
+  code('New ' + p + ' token', [x, y], file, vars),
+  ifBool('Keep ' + p + ' token', [x + 200, y], '={{ !!$json.save }}'),
+  { ...rpcNode('Save ' + p + ' token', [x + 400, y], '', '={{ JSON.stringify($json.save.body) }}', { full: true, urlExpr: `={{ '${SUPABASE}/rest/v1/rpc/' + $json.save.rpc }}` }),
+    retryOnFail: true, maxTries: 3, waitBetweenTries: 2000, onError: 'continueRegularOutput' },
+  code('Check ' + p + ' token', [x + 600, y], 'token-saved.js', { KIND: vars.KIND, WHAT: what }),
+  ifBool(p + ' token not kept', [x + 800, y], '={{ !!$json.alert }}'),
+  { ...rpcNode('Raise ' + p + ' token alert', [x + 1000, y], 'zella_platform_alert', '={{ JSON.stringify($json.alert) }}'),
+    retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' },
+];
+const tokenKeepConnections = ({ p }) => ({
+  ['New ' + p + ' token']: { main: [[link('Keep ' + p + ' token')]] },
+  ['Keep ' + p + ' token']: { main: [[link('Save ' + p + ' token')], []] },
+  ['Save ' + p + ' token']: { main: [[link('Check ' + p + ' token')]] },
+  ['Check ' + p + ' token']: { main: [[link(p + ' token not kept')]] },
+  [p + ' token not kept']: { main: [[link('Raise ' + p + ' token alert')], []] },
+});
+const mailToken = (name, pos, provider) => ({ ...node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
   method: 'POST', url: provider === 'outlook' ? 'https://login.microsoftonline.com/common/oauth2/v2.0/token' : 'https://oauth2.googleapis.com/token',
   authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
   sendHeaders: true, headerParameters: { parameters: [{ name: 'Content-Type', value: 'application/x-www-form-urlencoded' }] },
@@ -187,7 +229,7 @@ const mailToken = (name, pos, provider) => node(name, 'n8n-nodes-base.httpReques
     ...(provider === 'outlook' ? [{ name: 'scope', value: 'offline_access Mail.Send' }] : []),
   ] },
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-}, { credentials: { httpCustomAuth: { id: '', name: provider === 'outlook' ? 'Zella Microsoft mail client' : 'Zella Google mail client' } } });
+}, { credentials: { httpCustomAuth: { id: '', name: provider === 'outlook' ? 'Zella Microsoft mail client' : 'Zella Google mail client' } } }), onError: 'continueErrorOutput' });
 const mailboxNodes = (skip) => [
   ifBool('Is mailbox', [2280, -100], "={{ $json.transport === 'gmail' || $json.transport === 'outlook' }}"),
   // through Resend: the email and its key are frozen first (sql/zella_email_same_key.sql), so a retry is the same email
@@ -200,14 +242,16 @@ const mailboxNodes = (skip) => [
   ifBool('Mailbox is Outlook', [2760, -400], "={{ $json.provider === 'outlook' }}"),
   mailToken('Get Google mail token', [2880, -340], 'gmail'),
   mailToken('Get Microsoft mail token', [2880, -460], 'outlook'),
+  ...tokenKeepNodes(TOKEN_KEEP.mail, [2880, -700]),
   code('Build mailbox send', [3000, -400], 'mailbox-build.js'),
   ifBool('Can send', [3120, -400], '={{ !$json.mailbox_fail }}'),
-  node('Send via mailbox', 'n8n-nodes-base.httpRequest', 4.2, [3240, -400], {
+  // a mailbox has no retry key and we may not read its sent mail: no answer or a server error is held (ARC-4)
+  { ...node('Send via mailbox', 'n8n-nodes-base.httpRequest', 4.2, [3240, -400], {
     method: 'POST', url: '={{ $json.request.url }}', authentication: 'none',
     sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.access_token }}' }] },
     sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.request.body) }}',
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-  }),
+  }), onError: 'continueErrorOutput' },
 ];
 const mailboxConnections = (send) => ({
   'Send for real': { main: [[link('Is mailbox')], [link(send.finishName)]] },
@@ -219,11 +263,12 @@ const mailboxConnections = (send) => ({
   'Plan mailbox': { main: [[link('Mailbox key ok')]] },
   'Mailbox key ok': { main: [[link('Mailbox is Outlook')], [link('After send')]] },
   'Mailbox is Outlook': { main: [[link('Get Microsoft mail token')], [link('Get Google mail token')]] },
-  'Get Google mail token': { main: [[link('Build mailbox send')]] },
-  'Get Microsoft mail token': { main: [[link('Build mailbox send')]] },
+  'Get Google mail token': { main: [[link('New mail token'), link('Build mailbox send')], [link('Build mailbox send')]] },
+  'Get Microsoft mail token': { main: [[link('New mail token'), link('Build mailbox send')], [link('Build mailbox send')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.mail),
   'Build mailbox send': { main: [[link('Can send')]] },
   'Can send': { main: [[link('Send via mailbox')], [link('After send')]] },
-  'Send via mailbox': { main: [[link('After send')]] },
+  'Send via mailbox': { main: [[link('After send')], [link('After send')]] },
 });
 
 // The same safe pipeline serves reminders and follow-up texts. Only the claim step and the small
@@ -257,6 +302,7 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
   return wf(name, [
     runTrigger(runName),
     claim(C, [240, 200]),
+    oneAtATime([360, 200]),
     code('Plan', [480, 200], files.plan),
     ifBool(k.is, [720, 200], '={{ !$json.finish }}'),
     rpcNode(k.prep, [960, 100], k.prepFn, '={{ JSON.stringify($json.prepare) }}', { full: true }),
@@ -283,7 +329,8 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     ...(email ? mailboxNodes(envelope ? { SKIP_RPC: 'zella_skip_reminder', SKIP_ID: 'p_reminder_id' } : { SKIP_RPC: 'zella_skip_followup_task', SKIP_ID: 'p_task_id' }) : []),
   ], {
     'Run now': { main: [[link(C)]] },
-    [C]: { main: [[link('Plan')]] },
+    [C]: { main: [[link(LOOP)]] },
+    ...loopTo('Plan'),
     'Plan': { main: [[link(k.is)]] },
     [k.is]: { main: [[link(k.prep)], [link(finishName)]] },
     [k.prep]: { main: [[link('Decide')]] },
@@ -299,7 +346,8 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     }),
     'Update message': { main: [[link('Restore result')]] },
     'Restore result': { main: [[link(finishName)]] },
-    ...(envelope ? { [finishName]: { main: [[link('Check finish')]] }, 'Check finish': { main: [[link('Finish refused')]] }, 'Finish refused': { main: [[link('Raise refusal alert')], []] } } : {}),
+    [finishName]: { main: [[...(envelope ? [link('Check finish')] : []), link(LOOP)]] },   // the finish is read first, then the next item
+    ...(envelope ? { 'Check finish': { main: [[link('Finish refused')]] }, 'Finish refused': { main: [[link('Raise refusal alert')], []] } } : {}),
     ...(email ? mailboxConnections({ k: k.send, finishName }) : {}),
   }, email || envelope ? NO_SAVED_RUNS : {});
 }
@@ -380,29 +428,57 @@ const followupSender = smsFlow('Zella Voice - Follow-up Texts', {
 // Dry-run by default: until calls_live is true and Vapi is set up, nothing is dialled and the item is put back
 // for later. The Vapi box ships with NO credential, for the same reason as Telnyx and Resend. The result of a
 // call (answered, no answer, voicemail) arrives afterwards from Vapi's end-of-call report.
+// A call with no answer from Vapi may be ringing (ARC-4): each one is written down first (Register attempt), looked up by our
+// own id when nothing is known (Claim call checks), and never dialled again by itself (sql/zella_send_unknown.sql). The
+// lookup box ships with no credential too. Vapi's list carries other calls' words, so no run is kept.
 const outboundCalls = wf('Zella Voice - Outbound Calls', [
   runTrigger('outbound-calls'),
   rpcNode('Claim callback calls', [240, 100], 'zella_claim_callback_calls', '={{ JSON.stringify({ p_limit: 10 }) }}'),
   rpcNode('Claim follow-up calls', [240, 300], 'zella_claim_followup_calls', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+  oneAtATime([360, 200], ['Claim callback calls', 'Claim follow-up calls']),
   code('Plan', [480, 200], 'call-plan.js'),
   ifBool('Place call', [720, 200], '={{ !!$json.call }}'),
-  node('Start Vapi call', 'n8n-nodes-base.httpRequest', 4.2, [960, 100], {
+  rpcNode('Register attempt', [960, 0], 'zella_call_attempt_begin', '={{ JSON.stringify({ p_source: $json.source, p_id: $json.id, p_assistant_id: $json.call.assistantId, p_phone_number_id: $json.call.phoneNumberId }) }}', { full: true }),
+  code('Add attempt', [1200, 0], 'call-attempt.js'),
+  ifBool('Attempt written', [1440, 0], '={{ !!$json.attempt_id }}'),
+  { ...node('Start Vapi call', 'n8n-nodes-base.httpRequest', 4.2, [1680, 0], {
     method: 'POST', url: 'https://api.vapi.ai/call', authentication: 'none',
     sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.call) }}',
-    options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-  }),
-  code('After call', [1200, 100], 'call-after.js'),
-  rpcNode('Record call', [1440, 200], '', '={{ JSON.stringify($json.record.body) }}',
+    options: { timeout: 60000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+  }), onError: 'continueErrorOutput' },
+  code('After call', [1920, 0], 'call-after.js'),
+  rpcNode('Record attempt', [2160, 0], 'zella_call_attempt_result', '={{ JSON.stringify($json.record) }}', { full: true }),
+  rpcNode('Record call', [960, 300], '', '={{ JSON.stringify($json.record.body) }}',
     { full: true, urlExpr: `={{ '${SUPABASE}/rest/v1/rpc/' + $json.record.rpc }}` }),
+  rpcNode('Claim call checks', [240, 600], 'zella_call_attempts_to_check', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+  code('Plan check', [480, 600], 'call-check-plan.js'),
+  ifBool('Can look up', [720, 600], '={{ !$json.skip }}'),
+  { ...node('Look up call', 'n8n-nodes-base.httpRequest', 4.2, [960, 600], {
+    method: 'GET', url: '={{ $json.url }}', authentication: 'none',
+    options: { timeout: 30000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+  }), onError: 'continueErrorOutput' },
+  code('Read check', [1200, 600], 'call-check-read.js'),
+  rpcNode('Record check', [1440, 600], 'zella_call_attempt_checked', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
-  'Run now': { main: [[link('Claim callback calls'), link('Claim follow-up calls')]] },
-  'Claim callback calls': { main: [[link('Plan')]] },
-  'Claim follow-up calls': { main: [[link('Plan')]] },
+  'Run now': { main: [[link('Claim callback calls'), link('Claim follow-up calls'), link('Claim call checks')]] },
+  'Claim callback calls': { main: [[link(LOOP)]] },
+  'Claim follow-up calls': { main: [[link(LOOP)]] },
+  ...loopTo('Plan'),
   'Plan': { main: [[link('Place call')]] },
-  'Place call': { main: [[link('Start Vapi call')], [link('Record call')]] },
-  'Start Vapi call': { main: [[link('After call')]] },
-  'After call': { main: [[link('Record call')]] },
-});
+  'Place call': { main: [[link('Register attempt')], [link('Record call')]] },
+  'Register attempt': { main: [[link('Add attempt')]] },
+  'Add attempt': { main: [[link('Attempt written')]] },
+  'Attempt written': { main: [[link('Start Vapi call')], [link(LOOP)]] },
+  'Start Vapi call': { main: [[link('After call')], [link('After call')]] },
+  'After call': { main: [[link('Record attempt')]] },
+  'Record attempt': { main: [[link(LOOP)]] },
+  'Record call': { main: [[link(LOOP)]] },
+  'Claim call checks': { main: [[link('Plan check')]] },
+  'Plan check': { main: [[link('Can look up')]] },
+  'Can look up': { main: [[link('Look up call')], []] },
+  'Look up call': { main: [[link('Read check')], [link('Read check')]] },
+  'Read check': { main: [[link('Record check')]] },
+}, NO_SAVED_RUNS);
 
 // Call results: Vapi posts an end-of-call report when a call Zella Voice placed ends. Event-driven (runs only then).
 // Point the Vapi assistant's server URL at <n8n>/webhook/zella/vapi with the header X-Zella-Secret, and set its
@@ -644,7 +720,7 @@ const googleToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.httpReq
     { name: 'refresh_token', value: tokenExpr },
   ] },
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Google calendar client' } } });
+}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Google calendar client' } }, onError: 'continueErrorOutput' });
 // Outlook / Microsoft 365 through Microsoft Graph: the same flow with Microsoft's token box (client id and secret of the
 // Zella Voice app registration in Microsoft Entra ID, stored in a Custom Auth credential like Google's).
 const microsoftToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
@@ -657,7 +733,7 @@ const microsoftToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.http
     { name: 'scope', value: 'offline_access Calendars.ReadWrite' },
   ] },
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Microsoft calendar client' } } });
+}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Microsoft calendar client' } }, onError: 'continueErrorOutput' });
 const googleAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.body.access_token }}' }] } };
 // after a step in between (the D-120 check), the access token is read from the token step itself
 const tokenOkAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }] } };
@@ -672,6 +748,7 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   ifBool('Is Outlook', [840, 0], "={{ $('Plan sync').item.json.provider === 'outlook' }}"),
   googleToken('Get Google token', [960, 0], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
   microsoftToken('Get Microsoft token', [960, -120], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
+  ...tokenKeepNodes(TOKEN_KEEP.sync, [1200, -640]),
   ifBool('Token ok', [1200, 0], '={{ !!$json.body && !!$json.body.access_token }}'),
   // D-120: a stored event is read back from the connected calendar and verified before it is changed or deleted
   ifBool('Needs verify', [1320, -60], "={{ !!$('Plan sync').item.json.verify_url }}"),
@@ -724,6 +801,7 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   ifBool('Pull is Outlook', [600, 500], "={{ $json.provider === 'outlook' }}"),
   googleToken('Get pull token', [720, 500], "={{ $('Plan pull').item.json.token_form ? $('Plan pull').item.json.token_form.refresh_token : '' }}"),
   microsoftToken('Get Microsoft pull token', [720, 380], "={{ $('Plan pull').item.json.token_form ? $('Plan pull').item.json.token_form.refresh_token : '' }}"),
+  ...tokenKeepNodes(TOKEN_KEEP.pull, [960, 240]),
   ifBool('Pull token ok', [960, 500], '={{ !!$json.body && !!$json.body.access_token }}'),
   node('Pull page', 'n8n-nodes-base.code', 2, [1080, 400], { mode: 'runOnceForEachItem', jsCode: `if ($json.next_url) return { json: { ...$json, url: $json.next_url } };
 return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.access_token, pages: [], seen: [] } };` }),
@@ -745,8 +823,9 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Plan sync': { main: [[link('Needs Google')]] },
   'Needs Google': { main: [[link('Is Outlook')], [link('Read result')]] },
   'Is Outlook': { main: [[link('Get Microsoft token')], [link('Get Google token')]] },
-  'Get Google token': { main: [[link('Token ok')]] },
-  'Get Microsoft token': { main: [[link('Token ok')]] },
+  'Get Google token': { main: [[link('New sync token'), link('Token ok')], [link('Token ok')]] },
+  'Get Microsoft token': { main: [[link('New sync token'), link('Token ok')], [link('Token ok')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.sync),
   'Token ok': { main: [[link('Needs verify')], [link('Read result')]] },
   'Needs verify': { main: [[link('Get stored event')], [link('Is delete')]] },
   'Get stored event': { main: [[link('Verify event')]] },
@@ -767,8 +846,9 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Claim refreshes': { main: [[link('Plan pull')]] },
   'Plan pull': { main: [[link('Pull is Outlook')]] },
   'Pull is Outlook': { main: [[link('Get Microsoft pull token')], [link('Get pull token')]] },
-  'Get pull token': { main: [[link('Pull token ok')]] },
-  'Get Microsoft pull token': { main: [[link('Pull token ok')]] },
+  'Get pull token': { main: [[link('New pull token'), link('Pull token ok')], [link('Pull token ok')]] },
+  'Get Microsoft pull token': { main: [[link('New pull token'), link('Pull token ok')], [link('Pull token ok')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.pull),
   'Pull token ok': { main: [[link('Pull page')], [link('Map busy')]] },
   'Pull page': { main: [[link('List events')]] },
   'List events': { main: [[link('Map busy')]] },
@@ -892,35 +972,43 @@ const metaLeads = wf('Zella Voice - Meta Leads', [
 const metaSender = wf('Zella Voice - Meta Sender', [
   runTrigger('meta-sender'),
   rpcNode('Claim replies', [240, 200], 'zella_meta_claim_outbox', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+  oneAtATime([360, 200]),
   code('Plan', [480, 200], 'meta-send-plan.js'),
   ifBool('Is a reply', [720, 200], '={{ !$json.skip }}'),
   node('Get token', 'n8n-nodes-base.httpRequest', 4.2, [960, 100], {
-    // the token for this claimed reply only while it is still being sent and its customer was not erased (D-232,
-    // sql/zella_erase_customer_everything.sql): an erased customer's reply gets no token, so it is never sent
+    // the token for this claimed reply only while it is still being sent, its customer was not erased (D-232,
+    // sql/zella_erase_customer_everything.sql) and did not opt out (sql/zella_opt_out_at_send.sql, which cancels it)
     method: 'POST', url: `${SUPABASE}/rest/v1/rpc/zella_meta_send_token`, authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
     sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify({ p_id: $json.id }) }}',
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
   }, { credentials: SUPABASE_CRED }),
   code('Build request', [1200, 100], 'meta-send-request.js'),
   ifBool('Can send', [1440, 100], '={{ !$json.fail }}'),
-  node('Send reply', 'n8n-nodes-base.httpRequest', 4.2, [1680, 0], {
+  // no answer or a server error: the reply is held, never sent again by itself (ARC-4, zella_meta_send_unknown)
+  { ...node('Send reply', 'n8n-nodes-base.httpRequest', 4.2, [1680, 0], {
     method: 'POST', url: '={{ $json.url }}', authentication: 'none', sendHeaders: true,
     headerParameters: { parameters: [{ name: 'Authorization', value: '={{ $json.auth }}' }] },
     sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.body) }}',
     options: { timeout: 15000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-  }),
+  }), onError: 'continueErrorOutput' },
   code('Read result', [1920, 200], 'meta-send-after.js'),
+  ifBool('Provider answered', [2040, 200], '={{ !$json.hold }}'),
+  rpcNode('Hold reply', [2160, 400], 'zella_meta_send_unknown', '={{ JSON.stringify($json.hold) }}', { full: true }),
   rpcNode('Record send', [2160, 200], 'zella_meta_record_send', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim replies')]] },
-  'Claim replies': { main: [[link('Plan')]] },
+  'Claim replies': { main: [[link(LOOP)]] },
+  ...loopTo('Plan'),
   'Plan': { main: [[link('Is a reply')]] },
-  'Is a reply': { main: [[link('Get token')], []] },
+  'Is a reply': { main: [[link('Get token')], [link(LOOP)]] },
   'Get token': { main: [[link('Build request')]] },
   'Build request': { main: [[link('Can send')]] },
   'Can send': { main: [[link('Send reply')], [link('Read result')]] },
-  'Send reply': { main: [[link('Read result')]] },
-  'Read result': { main: [[link('Record send')]] },
+  'Send reply': { main: [[link('Read result')], [link('Read result')]] },
+  'Read result': { main: [[link('Provider answered')]] },
+  'Provider answered': { main: [[link('Record send')], [link('Hold reply')]] },
+  'Record send': { main: [[link(LOOP)]] },
+  'Hold reply': { main: [[link(LOOP)]] },
 }, { saveDataSuccessExecution: 'none', saveDataErrorExecution: 'none' });
 
 const metaHealth = wf('Zella Voice - Meta Health', [
@@ -935,7 +1023,7 @@ const metaHealth = wf('Zella Voice - Meta Health', [
   code('Read result', [1920, 200], 'meta-health-after.js'),
   rpcNode('Record check', [2160, 200], 'zella_meta_record_check', '={{ JSON.stringify($json.record) }}', { full: true }),
   ifBool('Has WhatsApp', [2400, 200], "={{ $('Read result').item.json.templates }}"),
-  graphGet('Get templates', [2640, 100], "={{ 'https://graph.facebook.com/v21.0/' + $('Build request').item.json.waba_id + '/message_templates?fields=name,language,status,category,components&limit=100' }}", "={{ $('Build request').item.json.auth }}"),
+  graphGet('Get templates', [2640, 100], "={{ '" + META_GRAPH.url + "' + $('Build request').item.json.waba_id + '/message_templates?fields=name,language,status,category,components&limit=100' }}", "={{ $('Build request').item.json.auth }}"),
   code('Map templates', [2880, 100], 'meta-templates-map.js'),
   ifBool('Has templates', [3120, 100], '={{ !!$json.record }}'),
   rpcNode('Record templates', [3360, 100], 'zella_meta_record_templates', '={{ JSON.stringify($json.record) }}', { full: true }),
@@ -1164,23 +1252,87 @@ const spamResponse = wf('Zella Voice - Spam Response', [
 });
 writeFileSync(join(out, 'zella-spam-response.json'), JSON.stringify(spamResponse, null, 2) + '\n');
 
-// Review replies: (1) read each connected Google Business Profile location's reviews every 6 hours, (2) AI rewrites of
+// Review replies: (1) read each connected Google Business Profile location's reviews every hour, the safety net (the owner
+// decided new reviews are picked up when they arrive, through Google's review notifications: decided, not built), from
+// the newest back only until reviews already read, at most 4 pages of 50 a fetch (a regular fetch that stops early
+// carries on at once), (2) AI rewrites of
 // the standard reply draft (only when review_ai_live is on), (3) post the replies an owner approved. Started by the
 // dispatcher only when something is waiting (nothing is claimed until reviews_live / review_ai_live are on).
-// The two Google boxes ship with NO credential: add the Google OAuth2 credential (scope business.manage) of the Google
-// account that manages the businesses' profiles by hand. The AI box ships with no credential either (Anthropic key).
-const googleBox = (name, pos, method, extra = {}) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
-  method, url: '={{ $json.url }}', authentication: 'none', ...extra,
+// Google (D-87, D-90; sql/zella_google_profile_sign_in.sql): each business's OWN Google sign-in, never a shared Zella
+// Voice login. For the one fetch or post it holds, the worker asks the database for that business's refresh token
+// (zella_google_profile_credentials), exchanges it for an access token with Zella Voice's own Google client (Custom Auth
+// credential "Zella Voice Google profile client": client_id and client_secret in the body), and sends that token in the
+// Google box's header; the Google boxes ship with NO credential. A refused sign-in (invalid_grant at the token
+// exchange, or a 401 from the Business Profile API with that fresh token, including the review read again just before posting) is reported
+// (zella_google_profile_refused, with the sign-in the token is from), which stops further claims and asks the owner to reconnect; a claimed reply is
+// given back with its attempt returned (zella_review_post_release), and a reply Google answered with a 401 is recorded as the attempt it was. Because a token passes through these runs, the workflow keeps no execution data.
+// The AI box ships with no credential either (Anthropic key).
+const googleBox = (name, pos, method, urlExpr, extra = {}) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
+  method, url: urlExpr, authentication: 'none',
+  sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.access_token }}' }] }, ...extra,
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
 });
+const profileToken = (name, pos, planToken) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
+  method: 'POST', url: 'https://oauth2.googleapis.com/token', authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
+  sendHeaders: true, headerParameters: { parameters: [{ name: 'Content-Type', value: 'application/x-www-form-urlencoded' }] },
+  sendBody: true, contentType: 'form-urlencoded',
+  bodyParameters: { parameters: [
+    { name: 'grant_type', value: 'refresh_token' },
+    { name: 'refresh_token', value: `={{ $('${planToken}').item.json.token_form.refresh_token }}` },
+  ] },
+  options: { timeout: 15000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Voice Google profile client' } }, onError: 'continueErrorOutput' });
+// the key, the token and the checks between them, for one branch (fetch or post)
+const profileSignIn = (label, plan, y) => [
+  { ...rpcNode(`Get ${label} key`, [840, y], 'zella_google_profile_credentials', '={{ JSON.stringify({ p_business_id: $json.business_id, p_claim: $json.claim }) }}', { full: true }),
+    onError: 'continueRegularOutput' },
+  code(`Plan ${label} token`, [960, y], 'review-token-plan.js', { PLAN: plan }),
+  ifBool(`${label[0].toUpperCase() + label.slice(1)} key ok`, [1080, y], '={{ !$json.key_fail }}'),
+  profileToken(`Get ${label} token`, [1200, y], `Plan ${label} token`),
+  code(`Read ${label} token`, [1320, y], 'review-token-read.js', { PLAN: plan }),
+  ifBool(`${label[0].toUpperCase() + label.slice(1)} token ok`, [1440, y], '={{ !$json.token_fail }}'),
+  ifBool(`${label[0].toUpperCase() + label.slice(1)} sign-in refused`, [1560, y + 120], "={{ $json.token_fail === 'sign_in' }}"),
+  // with the token that was refused: one renewed meanwhile makes the refusal say nothing (sql/zella_google_profile_token_kept.sql)
+  rpcNode(`Report ${label} refused`, [1680, y + 120], 'zella_google_profile_token_refused', `={{ JSON.stringify({ p_business_id: $json.business_id, p_sign_in: $('Plan ${label} token').item.json.sign_in, p_sent: $('Plan ${label} token').item.json.token_form.refresh_token }) }}`, { full: true }),
+];
+// a renewed sign-in is kept before the fetch or the post goes on, in a branch above it. Short limits, so the worst fetch still
+// fits its run: the old token goes on working and the next run brings another new one, so one lost save costs nothing
+const profileKeep = (label, y) => tokenKeepNodes(TOKEN_KEEP[label], [1200, y]).map((n) => (n.name === `Save ${label} token` ? { ...withLimit(n, 10000), maxTries: 2, waitBetweenTries: 1000 }
+  : n.name === `Raise ${label} token alert` ? { ...withLimit(n, 10000), retryOnFail: false } : n));
+// a 401 from the Business Profile API: the owner's access was withdrawn after the token was minted (CodeAnt on #270)
+const profileUnauthorized = (label, ifName, y) => [
+  ifBool(ifName, [1800, y], '={{ $json.statusCode === 401 }}'),
+  rpcNode(`Report ${label} unauthorized`, [1920, y + 120], 'zella_google_profile_refused',
+    `={{ JSON.stringify({ p_business_id: $('Plan ${label}').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan ${label} token').item.json.sign_in }) }}`, { full: true }),
+];
+// the fetch branch's calls, each with its own limit (seconds), and the locations a claim takes: the worst FETCH BRANCH
+// (every call at its limit, 4 pages each) is FETCH_LIMIT * (key + token + 4 * page + save) = 2 * (10 + 15 + 60 + 10) =
+// 190 s of the run's 300 s, or 252 s when Google renews both sign-ins and neither the save nor its alert is answered (31 s
+// each); it runs first, so what it read is saved (backend review of #270). This covers the fetch branch only. The draft and post branches run after it and can meet the 300 s cap; the post path is safe there: a reply
+// cut off before the final check is an unsent claim, claimed again after 15 minutes; one past the final check is never
+// claimed again and is failed after 15 minutes for the owner to check on Google, so no reply is ever posted twice (ARC-4)
+const FETCH_LIMIT = 2;
+const withLimit = (n, ms) => ({ ...n, parameters: { ...n.parameters, options: { ...n.parameters.options, timeout: ms } } });
 const reviewReplies = wf('Zella Voice - Review Replies', [
   runTrigger('review-replies'),
-  rpcNode('Claim locations', [240, 0], 'zella_review_claim_fetch', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+  rpcNode('Claim locations', [240, 0], 'zella_review_claim_fetch', `={{ JSON.stringify({ p_limit: ${FETCH_LIMIT} }) }}`),
   code('Plan fetch', [480, 0], 'review-fetch-plan.js'),
   ifBool('Can fetch', [720, 0], '={{ !$json.skip }}'),
-  googleBox('Get Google reviews', [960, -100], 'GET'),
-  code('Read reviews', [1200, -100], 'review-fetch-read.js'),
-  rpcNode('Save reviews', [1440, -100], 'zella_review_ingest', '={{ JSON.stringify($json.record) }}', { full: true }),
+  ...profileSignIn('fetch', 'Plan fetch', -100).map((n) => (n.name === 'Get fetch key' ? withLimit(n, 10000) : n)),
+  ...profileKeep('fetch', -340),
+  // page by page (CodeAnt on #270): the first page from the plan, with the access token just read; each next one from
+  // "Read reviews", up to 4 a fetch (review-fetch-read.js), as Calendar Sync's "Pull page" does
+  node('Reviews page', 'n8n-nodes-base.code', 2, [1560, -160], { mode: 'runOnceForEachItem', jsCode: `if ($json.next_url) return { json: { ...$json, url: $json.next_url } };
+return { json: { claim: $('Plan fetch').item.json.claim, url: $('Plan fetch').item.json.url, access_token: $json.access_token, pages: 0, items: [],
+  seen: $('Plan fetch').item.json.start_token ? [$('Plan fetch').item.json.start_token] : [] } };` }),
+  // a page that times out or fails goes on as a failed fetch (review-fetch-read.js), never a run cut short with nothing saved
+  { ...withLimit(googleBox('Get Google reviews', [1680, -100], 'GET', '={{ $json.url }}'), 15000), onError: 'continueRegularOutput' },
+  ...profileUnauthorized('fetch', 'Reviews unauthorized', -100),
+  code('Read reviews', [1920, -100], 'review-fetch-read.js'),
+  ifBool('More reviews', [2040, -160], '={{ !!$json.next_url }}'),
+  // only for the claim this fetch was made under, for the location it was made for (CodeAnt nitpick on #267); only reviews
+  // that name that location (tenant review of #270)
+  withLimit(rpcNode('Save reviews', [2160, -100], 'zella_review_ingest_for', '={{ JSON.stringify($json.record) }}', { full: true }), 10000),
   rpcNode('Claim drafts', [240, 300], 'zella_review_claim_ai', '={{ JSON.stringify({ p_limit: 5 }) }}'),
   code('Draft plan', [480, 300], 'review-draft-plan.js'),
   ifBool('Has request', [720, 300], '={{ !!$json.request }}'),
@@ -1195,16 +1347,65 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   rpcNode('Claim replies', [240, 600], 'zella_review_claim_posts', '={{ JSON.stringify({ p_limit: 10 }) }}'),
   code('Plan post', [480, 600], 'review-post-plan.js'),
   ifBool('Can post', [720, 600], '={{ !$json.skip }}'),
-  googleBox('Post reply on Google', [960, 500], 'PUT', { sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.body) }}' }),
-  code('Read result', [1200, 500], 'review-post-read.js'),
-  rpcNode('Save result', [1440, 500], 'zella_review_post_result', '={{ JSON.stringify($json.record) }}', { full: true }),
+  ...profileSignIn('post', 'Plan post', 600),
+  ...profileKeep('post', 330),
+  // the claim goes back with its attempt returned: nothing was sent to Google (also when the refusal was stale)
+  rpcNode('Release reply', [1920, 720], 'zella_review_post_release', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}", { full: true }),
+  // Google's token endpoint would not give an access token (not a refused sign-in): nothing was sent, so the attempt is
+  // recorded as failed for this claim (retried, failed after 5 with the owners told), never left in "posting" to be
+  // claimed again every 15 minutes; the result call needs the final check and would refuse it (CodeAnt on #270)
+  rpcNode('Record not sent', [1800, 840], 'zella_review_post_not_sent', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'token', p_status_code: Number.isInteger($('Get post token').item.json.statusCode) ? $('Get post token').item.json.statusCode : null }) }}", { full: true }),
+  // the database would not give the key (a missing Vault secret, an error each time): the attempt counts too, so a key
+  // that never comes ends after 5 with the owners told, never given back to be claimed again every minute (backend
+  // review of #270)
+  rpcNode('Record no key', [1200, 840], 'zella_review_post_not_sent', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'key', p_status_code: Number.isInteger($('Get post key').item.json.statusCode) ? $('Get post key').item.json.statusCode : null }) }}", { full: true }),
+  // the dispatch boundary (ARC-4, D-90): the database's last word just before Google, for this claim and the sign-in the
+  // access token is from (a token minted before a reconnect and relink never posts). Only its go posts; a refused check
+  // has already put the reply back to approved, and a failed one leaves an unsent claim that times out
+  // the review read again just before the final check, with the same token (owner P3 on #270): one that already has a
+  // reply is not posted; one that can't be read is not posted this time (a reply made in the seconds before our post
+  // can still be posted over: Google has no conditional post)
+  { ...withLimit(googleBox('Get review on Google', [1500, 420], 'GET', "={{ $('Plan post').item.json.review_url }}",
+      { headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }] } }), 15000),
+    onError: 'continueRegularOutput' },
+  code('Check review', [1520, 440], 'review-check-read.js'),
+  ifBool('Review clear', [1540, 460], "={{ $json.state === 'clear' }}"),
+  ifBool('Review replied', [1560, 800], "={{ $json.state === 'replied' }}"),
+  rpcNode('Record found reply', [1680, 760], 'zella_review_post_found_reply', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_name: $json.name, p_existing_reply: $json.existing_reply }) }}", { full: true }),
+  // a 401 when the review is read again, with the access token just minted: a refused sign-in, as for every other
+  // Business Profile 401 (reported "unauthorized", the owner asked to connect again), and the claim given back with its
+  // attempt returned: nothing was sent (CodeAnt on #270)
+  ifBool('Review unauthorized', [1600, 900], '={{ $json.status === 401 }}'),
+  rpcNode('Report review unauthorized', [1680, 960], 'zella_google_profile_refused', "={{ JSON.stringify({ p_business_id: $('Plan post').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan post token').item.json.sign_in }) }}", { full: true }),
+  rpcNode('Record review not read', [1680, 880], 'zella_review_post_not_sent', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_stage: 'review', p_status_code: $json.status }) }}", { full: true }),
+  rpcNode('Final check', [1560, 480], 'zella_review_post_begin', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim, p_sign_in: $('Plan post token').item.json.sign_in }) }}", { full: true }),
+  ifBool('Final check ok', [1620, 540], '={{ $json.statusCode === 200 && $json.body?.go === true }}'),
+  // no answer is recorded as no answer (a timeout never stops the run with the other replies in it): the next try reads
+  // the review on Google first, so a reply that did go out is found there and recorded as posted, never posted twice
+  { ...googleBox('Post reply on Google', [1680, 600], 'PUT', "={{ $('Plan post').item.json.url }}",
+    { sendBody: true, specifyBody: 'json', jsonBody: "={{ JSON.stringify($('Plan post').item.json.body) }}",
+      headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }] } }), onError: 'continueErrorOutput' },
+  ...profileUnauthorized('post', 'Reply unauthorized', 600),
+  code('Read result', [1920, 600], 'review-post-read.js'),
+  rpcNode('Save result', [2160, 600], 'zella_review_post_result_for', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim locations'), link('Claim drafts'), link('Claim replies')]] },
   'Claim locations': { main: [[link('Plan fetch')]] },
   'Plan fetch': { main: [[link('Can fetch')]] },
-  'Can fetch': { main: [[link('Get Google reviews')], []] },
-  'Get Google reviews': { main: [[link('Read reviews')]] },
-  'Read reviews': { main: [[link('Save reviews')]] },
+  'Can fetch': { main: [[link('Get fetch key')], []] },
+  'Get fetch key': { main: [[link('Plan fetch token')]] },
+  'Plan fetch token': { main: [[link('Fetch key ok')]] },
+  'Fetch key ok': { main: [[link('Get fetch token')], [link('Read reviews')]] },
+  'Get fetch token': { main: [[link('New fetch token'), link('Read fetch token')], [link('Read fetch token')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.fetch),
+  'Read fetch token': { main: [[link('Fetch token ok')]] },
+  'Fetch token ok': { main: [[link('Reviews page')], [link('Fetch sign-in refused')]] },
+  'Reviews page': { main: [[link('Get Google reviews')]] },
+  'Fetch sign-in refused': { main: [[link('Report fetch refused')], [link('Read reviews')]] },
+  'Get Google reviews': { main: [[link('Reviews unauthorized')]] },
+  'Reviews unauthorized': { main: [[link('Report fetch unauthorized')], [link('Read reviews')]] },
+  'Read reviews': { main: [[link('More reviews')]] },
+  'More reviews': { main: [[link('Reviews page')], [link('Save reviews')]] },
   'Claim drafts': { main: [[link('Draft plan')]] },
   'Draft plan': { main: [[link('Has request')]] },
   'Has request': { main: [[link('Ask AI')], []] },
@@ -1212,10 +1413,28 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   'Read draft': { main: [[link('Save draft')]] },
   'Claim replies': { main: [[link('Plan post')]] },
   'Plan post': { main: [[link('Can post')]] },
-  'Can post': { main: [[link('Post reply on Google')], []] },
-  'Post reply on Google': { main: [[link('Read result')]] },
+  'Can post': { main: [[link('Get post key')], []] },
+  'Get post key': { main: [[link('Plan post token')]] },
+  'Plan post token': { main: [[link('Post key ok')]] },
+  'Post key ok': { main: [[link('Get post token')], [link('Record no key')]] },
+  'Get post token': { main: [[link('New post token'), link('Read post token')], [link('Read post token')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.post),
+  'Read post token': { main: [[link('Post token ok')]] },
+  'Post token ok': { main: [[link('Get review on Google')], [link('Post sign-in refused')]] },
+  'Get review on Google': { main: [[link('Check review')]] },
+  'Check review': { main: [[link('Review clear')]] },
+  'Review clear': { main: [[link('Final check')], [link('Review replied')]] },
+  'Review replied': { main: [[link('Record found reply')], [link('Review unauthorized')]] },
+  'Review unauthorized': { main: [[link('Report review unauthorized')], [link('Record review not read')]] },
+  'Report review unauthorized': { main: [[link('Release reply')]] },
+  'Final check': { main: [[link('Final check ok')]] },
+  'Final check ok': { main: [[link('Post reply on Google')], []] },
+  'Post sign-in refused': { main: [[link('Report post refused')], [link('Record not sent')]] },
+  'Report post refused': { main: [[link('Release reply')]] },
+  'Post reply on Google': { main: [[link('Reply unauthorized')], [link('Read result')]] },
+  'Reply unauthorized': { main: [[link('Report post unauthorized'), link('Read result')], [link('Read result')]] },
   'Read result': { main: [[link('Save result')]] },
-});
+}, NO_SAVED_RUNS);
 writeFileSync(join(out, 'zella-review-replies.json'), JSON.stringify(reviewReplies, null, 2) + '\n');
 
 // ------------------------------------------------------------------ AI Text Replies (two way AI texting, D-313, D-314)

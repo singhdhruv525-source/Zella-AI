@@ -34,6 +34,7 @@ async function open(b, { lead = () => ({ json: { result: "created", customer_id:
     const fn = u.includes("/rpc/") ? u.split("/rpc/")[1].split("?")[0] : null;
     if (u.includes("/rest/v1/customers") && ["POST", "PATCH", "PUT", "DELETE"].includes(req.method())) log.customerWrites++;
     if (fn === "zella_my_workspaces") return r.fulfill({ json: [ws] });
+    if (fn === "zella_web_crm") return r.fulfill({ json: { web_crm: true } });   // the plan has the web CRM (D-307)
     if (fn === "zella_workspace_navigation") return r.fulfill({ json: NAV });
     if (fn === "zella_staff_add_lead") { log.lead++; if (leadDelay) await new Promise((res) => setTimeout(res, leadDelay)); const a = lead(); return r.fulfill({ status: a.status ?? 200, json: a.json }); }
     if (fn === "zella_remove_record_file") { log.removes++; return r.fulfill({ json: { id: WAITING.id, path: WAITING.path, status: "removed" } }); }
@@ -50,7 +51,8 @@ async function open(b, { lead = () => ({ json: { result: "created", customer_id:
 }
 
 async function openLead(p) {
-  await p.goto(BASE + "/app"); await p.waitForSelector("button[title='Add lead']"); await p.click("button[title='Add lead']");
+  await p.goto(BASE + "/app");
+  await p.getByRole("button", { name: "More actions" }).click(); await p.getByRole("menuitem", { name: "Add lead" }).click();   // Home's own buttons
   await p.waitForSelector("#ba-add-lead");
   await p.fill("#ba-add-lead input >> nth=0", "Jamie");
   await p.fill("#ba-add-lead input[type=email], #ba-add-lead input[inputmode=email]", "jamie@example.test").catch(async () => p.fill("#ba-add-lead input >> nth=3", "jamie@example.test"));

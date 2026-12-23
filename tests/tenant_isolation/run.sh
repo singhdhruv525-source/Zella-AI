@@ -15,7 +15,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # one run at a time per database, held from before the build until after the drop: a second run given the same ZTI_DB
 # waits, so it never rebuilds the database under the first, and the first's cleanup never drops the second's (CodeAnt
 # on #709). Its own lock file next to build_live's ($DB.run.lock), which build_live then takes as usual.
-LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
+LOCKS=$(zella_lock_dir "$ZPG_HOST" "$ZPG_PORT") || exit 1; mkdir -p "$LOCKS" || exit 1
 exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL could not lock $DB for this run"; exit 1; }
 # never a shared template: build_live builds a template in place and this script drops its database at the end
 [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ] && { echo "FAIL ZTI_DB must not be the build template ($DB)"; exit 1; }

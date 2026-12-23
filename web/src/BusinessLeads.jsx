@@ -197,7 +197,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
 
   return (
     <>
-      <PageHead crumb="CRM / Leads" title="Leads"
+      <PageHead crumb="Customers / Leads" title="Leads"
         sub={overdueCount ? `${overdueCount} ${overdueCount === 1 ? "lead is" : "leads are"} overdue for a follow up.` : "Everyone who reached out, by where they are and who is following up."}>
         <span className="ba-lead-head"><Segment label="Lead view" value={view} onChange={setView} options={[["list", "List"], ["pipeline", "Board"]]} /></span>
       </PageHead>

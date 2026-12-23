@@ -41,7 +41,7 @@ export function AttentionPage({ workspace, refreshKey, onNotice, onOpenPerson, o
   return (
     <>
       <PageHead
-        crumb="Calls and messages / Needs attention"
+        crumb="Calls / Needs attention"
         title="Needs attention"
         sub={open.length ? `${plural(open.length, "caller")} waiting for a person. Your AI receptionist handed these over.` : "Nothing is waiting. Anything your AI receptionist can't handle shows up here."}
       >
@@ -204,7 +204,7 @@ export function LeadSourcesPage({ workspace, refreshKey }) {
 
   return (
     <>
-      <PageHead crumb="Business growth / Lead sources" title="Lead sources" sub={`Where new ${term("customers").toLowerCase()} come from, and how many became bookings.`}>
+      <PageHead crumb="Reports / Lead sources" title="Lead sources" sub={`Where new ${term("customers").toLowerCase()} come from, and how many became bookings.`}>
         <Segment label="Date range" value={range} onChange={setRange} options={RANGES} />
       </PageHead>
       <Notice error={error} onRetry={reload} />
@@ -325,7 +325,7 @@ export function ReportsPage({ workspace, refreshKey }) {
   const peak = Math.max(1, ...(r?.perDay ?? []).map((d) => d.n));
   return (
     <>
-      <PageHead crumb="Business growth / Reports and analytics" title="Reports and analytics" sub={`How ${workspace.name} is doing. Every figure comes from your own records.`}>
+      <PageHead crumb="Reports / Reports and analytics" title="Reports and analytics" sub={`How ${workspace.name} is doing. Every figure comes from your own records.`}>
         <Segment label="Date range" value={range} onChange={setRange} options={RANGES} />
       </PageHead>
       <Notice error={error} onRetry={reload} />
@@ -550,15 +550,24 @@ function GoogleLeadsCard({ workspace, onNotice }) {
     return r.data;
   }, [workspace.id, canManage, version]);
   const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-lead`;
-  // a new key replaces the live one and the server doesn't ask, so nothing is offered until the status has been read
+  // a new key ends the live one, so nothing is offered until the status has been read
   const known = Boolean(status.data) && !status.loading && !status.error;
   async function create() {
     if (!known) return;
     if (status.data.has_key && !window.confirm("Make a new key? Lead forms using the old key stop sending until you paste the new one.")) return;
+    // the key this card shows, named by its created_at exactly as the server wrote it: any other key there now is left alone
+    // (sql/zella_google_lead_key_replace.sql). Before that file is applied there is only create, which replaces as before
+    const seen = status.data.has_key ? status.data.created_at : null;
     setBusy(true); setProblem("");
-    const r = await supabase.rpc("zella_google_lead_key_create", { p_business_id: workspace.id });
+    let r = seen ? await supabase.rpc("zella_google_lead_key_replace", { p_business_id: workspace.id, p_created_at: seen }) : {};
+    if (!seen || r.error?.code === "PGRST202") r = await supabase.rpc("zella_google_lead_key_create", { p_business_id: workspace.id });
     setBusy(false);
-    if (r.error) { setVersion((v) => v + 1); return setProblem(explain(r.error)); }   // a lost answer may have made one: read again
+    if (r.error) {
+      setVersion((v) => v + 1);   // a lost answer may have made one: read again
+      if (!/KEY_EXISTS|KEY_CHANGED/.test(r.error.message)) return setProblem(explain(r.error));
+      setFresh(null);   // a key shown here earlier isn't the live one any more
+      return setProblem("Your business got a new Google leads key after this page opened, so nothing was changed. Check who made it before you make another.");
+    }
     setFresh(r.data.key); setVersion((v) => v + 1);
   }
   async function revoke() {
@@ -609,7 +618,7 @@ export function IntegrationsPage({ workspace, refreshKey, onNotice }) {
   });
   return (
     <>
-      <PageHead crumb="Management / Integrations" title="Integrations"
+      <PageHead crumb="Settings / Integrations" title="Integrations"
         sub={canManage ? "Turn any connected service off, back on, or remove it." : "The services connected to your workspace."} />
       <Notice error={error} onRetry={reload} />
       <div className="ba-grid-2">

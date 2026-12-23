@@ -3,6 +3,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Meta's Graph API: the one place its version is written (audit M1). Meta keeps a version about two years, then sends calls to it
+// to the next one; ends is this one's last day (developers.facebook.com/docs/graph-api/changelog/versions, read 22 Dec 2026).
+// Before moving it, read every changelog entry in between for the calls we make: a lead's fields, /me, a page's or a
+// WhatsApp number's /messages, message_templates. The app's own version and each webhook field's version are set in Meta's app
+// settings (n8n/GO-LIVE.md). __META_GRAPH__ in a step's code becomes the address.
+export const META_GRAPH = { version: 'v25.0', ends: '2028-07-29', url: 'https://graph.facebook.com/v25.0/' };
+
 const here = dirname(fileURLToPath(import.meta.url));
 export const eventTypes = JSON.parse(readFileSync(join(here, 'events.json'), 'utf8'));
 
@@ -26,6 +33,7 @@ export function loadCode(file, vars = {}) {
   for (const [mark, file] of [['__EMAIL_UNSURE__', 'email-unsure.js'], ['__RESEND_UNSURE__', 'resend-unsure.js']]) {
     if (text.includes(mark)) text = text.replace(new RegExp(mark + '\\r?\\n'), () => readFileSync(join(here, file), 'utf8'));
   }
+  text = text.replaceAll('__META_GRAPH__', META_GRAPH.url);
   if (text.includes('__TELNYX_RESULT__')) text = text.replace(/__TELNYX_RESULT__\r?\n/, () => readFileSync(join(here, 'telnyx-result.js'), 'utf8'));
   for (const [k, v] of Object.entries(vars)) text = text.replaceAll('__' + k + '__', v);
   // the Decide steps' result, one copy for reminders and follow ups (ARC-7): the placeholder's line becomes the part;

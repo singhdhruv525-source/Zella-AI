@@ -1,10 +1,11 @@
--- Exact rollback of sql/zella_email_same_key.sql: drops the five functions it made, brings the four it replaced back from
--- zella_function_archive, and drops admin_alert_email_sends when it is empty (its rows are the record of what was sent, so
--- a used table stays, server only and with its two step policy: DB-4). Refuses, changing nothing: EMAIL_UNSURE while an
--- email or an alert digest is between tries (its key would be lost and it could go out twice); ROLLBACK_DRIFT when a
--- function is neither that file's version nor the one before, or the table's policy changed; ROLLBACK_ARCHIVE when an archived original is missing or altered.
--- Roll the four email workflows back first. Before sql/rollback/zella_text_unknown_rollback.sql.
--- Read committed only, under the zella_schema_change lock. Safe to run twice.
+-- Rollback of sql/zella_email_same_key.sql, exact except for one table that stays when it was used: drops the five
+-- functions it made, brings the four it replaced back from zella_function_archive, and drops admin_alert_email_sends
+-- when it is empty (its rows are the record of what was sent, so a used table stays, server only and with its two step
+-- policy: DB-4). Refuses, changing nothing: EMAIL_UNSURE while an email or an alert digest is between tries (its key
+-- would be lost and it could go out twice); ROLLBACK_DRIFT when a function is neither that file's version nor the one
+-- before, or the table's policy changed; ROLLBACK_ARCHIVE when an archived original is missing or altered. Roll the
+-- four email workflows back first. Before sql/rollback/zella_text_unknown_rollback.sql. Read committed only, under the
+-- zella_schema_change lock. Safe to run twice.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then

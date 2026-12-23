@@ -16,7 +16,7 @@ function requireIsolated(): Promise<void> {
   isolated ??= (async () => {
     const out = await psql("postgres", "select case when inet_server_addr() is null then current_setting('data_directory') end");
     const dir = new TextDecoder().decode(out.stdout).trim();
-    if (!out.success || dir !== "/var/lib/postgresql/zella-sec/data") throw new Error("REFUSED: not the isolated test server");
+    if (!out.success || !["/var/lib/postgresql/zella-sec/data", "/var/lib/postgresql/zella-sec17/data"].includes(dir)) throw new Error("REFUSED: not the isolated test server");
   })();
   return isolated;
 }

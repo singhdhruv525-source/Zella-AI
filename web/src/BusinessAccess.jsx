@@ -5,6 +5,7 @@ import { Field, Icon, Modal, Pill, initials } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, friendly, orThrow, plural, useLoad } from "./BusinessShared";
 import { MEMBER_ROLES, humanize } from "./copy/labels";
+import { byChannel, failedReason } from "./copy/sendReasons";
 import { INVITE_EMAILS_OFF_TEXT, emailsOffPopup, inviteOutcome, notEmailedYet } from "./copy/inviteOutcome";
 import { formatInstant } from "./lib/time";
 import { keepBrand } from "./ui/popupLogic";
@@ -19,6 +20,8 @@ const ERRORS = {
   ALREADY_A_MEMBER: "That person already has access.",
   MEMBER_ROLE_PROTECTED: "That person is an owner or admin here, and an invitation can't change their role. Change it from the team list.",
   ALREADY_INVITED: "That person already has an invitation waiting.",
+  // the database's one open invitation per email (sql/zella_admin_staff_invite.sql) when two invitations race
+  business_invitations_one_open_staff: "That person already has an invitation waiting.",
   TOO_MANY_INVITES: "Too many invitations were sent from this workspace in a short time. Try again later.",
   RESEND_TOO_SOON: "This invitation was sent a few minutes ago. Wait 10 minutes before sending it again.",
   ONLY_OWNER_CAN_INVITE_ADMIN: "Only the owner can invite an admin.",
@@ -74,7 +77,7 @@ export function ApprovalsPage({ workspace, refreshKey, onNotice }) {
 
   return (
     <>
-      <PageHead crumb="Team and staff / Approvals" title="Approvals" sub="Sensitive actions wait here until a second person says yes." />
+      <PageHead crumb="Team / Approvals" title="Approvals" sub="Sensitive actions wait here until a second person says yes." />
       <Notice error={error} onRetry={reload} />
       <section className="ba-panel">
         {loading || error || !data ? <p className="ba-muted">{loading ? "Loading…" : "Items unavailable"}</p> : !data.length ? (
@@ -266,7 +269,7 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
 
   return (
     <>
-      <PageHead crumb="Team and staff / Team access" title="Team access" sub="Who can sign in, what they can do, and who is waiting to join.">
+      <PageHead crumb="Team / Team access" title="Team access" sub="Who can sign in, what they can do, and who is waiting to join.">
         <button type="button" className="ba-btn" onClick={() => setModal({ kind: "handover" })}><Icon name="swap_horiz" size="sm" /><span>Hand over work</span></button>
         {canAdmin && <button type="button" className="ba-btn primary" onClick={() => setModal({ kind: "invite" })}><Icon name="person_add" size="sm" /><span>Invite someone</span></button>}
       </PageHead>
@@ -336,22 +339,32 @@ export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
   }, [workspace.id, refreshKey]);
   const rows = FAILED.flatMap(([key, kind, label]) => (data?.[key] ?? []).map((r) => ({ ...r, kind, label })));
 
-  // one request per row at a time: the row's Send again stays disabled until its own request ends (UX-4)
+  // one request per row at a time: both its buttons stay disabled until it ends, and only the pressed one says so (UX-4)
   const [sending, setSending] = useState(() => new Set());
   const flight = useRef(null);
   flight.current ??= inFlight(() => setSending(flight.current.ids()));
+  const againKey = (r) => `again-${r.kind}-${r.id}`;
+  const sentKey = (r) => `sent-${r.kind}-${r.id}`;
+  const busy = (r) => sending.has(againKey(r)) || sending.has(sentKey(r));
   async function retry(row) {
-    const key = `${row.kind}-${row.id}`;
-    const r = await flight.current.run(key, () => supabase.rpc("zella_retry_failed", { p_business_id: workspace.id, p_kind: row.kind, p_id: row.id }));
+    const r = await flight.current.run(againKey(row), () => supabase.rpc("zella_retry_failed", { p_business_id: workspace.id, p_kind: row.kind, p_id: row.id }), [sentKey(row)]);
     if (r.skipped) return;
     if (r.value.error) return onNotice(say(r.value.error));
     onNotice("Queued to send again. It goes out on the next sending run.");
     reload();
   }
+  // a social reply nobody answered for (sql/zella_send_unknown.sql): someone looks in the business's own inbox and says
+  async function markSent(row) {
+    const r = await flight.current.run(sentKey(row), () => supabase.rpc("zella_social_mark_sent", { p_business_id: workspace.id, p_id: row.id }), [againKey(row)]);
+    if (r.skipped) return;
+    if (r.value.error) return onNotice(say(r.value.error));
+    onNotice("Marked as sent. It won't be sent again.");
+    reload();
+  }
 
   return (
     <>
-      <PageHead crumb="Calls and messages / Sending failed" title="Sending failed" sub="Follow ups, appointment reminders and social messages that Zella Voice tried to send in the last 7 days but couldn't. Fix the cause first (for example, reconnect the account), then send again." />
+      <PageHead crumb="Messages / Sending failed" title="Sending failed" sub="Follow ups, appointment reminders and social messages that Zella Voice tried to send in the last 7 days but couldn't. Fix the cause first (for example, reconnect the account), then send again." />
       <Notice error={error} onRetry={reload} />
       <section className="ba-panel">
         {loading || error || !data ? <p className="ba-muted">{loading ? "Loading…" : "Failed messages unavailable"}</p> : !rows.length ? (
@@ -359,10 +372,10 @@ export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
         ) : (
           <ul className="ba-threads">
             {rows.map((r) => (
-              <li key={`${r.kind}-${r.id}`}>
+              <li key={`${r.kind}-${r.id}`} className="ba-failed-row">
                 <span className="ba-thread-icon"><Icon name="error" size="sm" /></span>
-                <div><strong>{r.label}{r.channel ? ` by ${humanize(r.channel).toLowerCase()}` : ""}</strong><small>{words(r.outcome || r.error || r.kind)}, {timeAgo(r.at || r.due_at)}</small></div>
-                <div className="ba-thread-meta"><button type="button" className="ba-btn sm" disabled={sending.has(`${r.kind}-${r.id}`)} onClick={() => retry(r)}>{sending.has(`${r.kind}-${r.id}`) ? "Sending again…" : "Send again"}</button></div>
+                <div><strong>{r.label}{byChannel(r.channel)}</strong><small>{failedReason(r)}. {timeAgo(r.at || r.due_at)}</small></div>
+                <div className="ba-thread-meta">{r.unknown && <button type="button" className="ba-btn sm" disabled={busy(r)} onClick={() => markSent(r)}>{sending.has(sentKey(r)) ? "Saving…" : "It was sent"}</button>}<button type="button" className="ba-btn sm" disabled={busy(r)} onClick={() => retry(r)}>{sending.has(againKey(r)) ? "Sending again…" : "Send again"}</button></div>
               </li>
             ))}
           </ul>
@@ -388,7 +401,7 @@ export function SecurityLogPage({ workspace, refreshKey }) {
   }, [workspace.id, refreshKey]);
   return (
     <>
-      <PageHead crumb="Team and staff / Security log" title="Security log" sub="Who changed what in this workspace, and when Zella Voice looked at its data. The last 100 entries." />
+      <PageHead crumb="Settings / Security log" title="Security log" sub="Who changed what in this workspace, and when Zella Voice looked at its data. The last 100 entries." />
       <Notice error={error} onRetry={reload} />
       <section className="ba-panel">
         {loading || error || !data ? <p className="ba-muted">{loading ? "Loading…" : "Items unavailable"}</p> : !data.length ? (

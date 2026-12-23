@@ -278,7 +278,7 @@ export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, trans
   return (
     <>
       <PageHead
-        crumb={transcriptsOnly ? "AI receptionist / Transcripts" : "Calls and messages / Calls"}
+        crumb={transcriptsOnly ? "Calls / Transcripts" : "Calls / All calls"}
         title={transcriptsOnly ? "Transcripts" : "Calls"}
         sub={transcriptsOnly ? "What callers said and how your AI receptionist answered." : missedOpen ? `${plural(missedOpen, "missed call")} still waiting for a follow up.` : "Every call, what came of it, and who is following up."}
       >

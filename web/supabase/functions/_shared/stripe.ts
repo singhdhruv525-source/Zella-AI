@@ -29,11 +29,19 @@ export class StripeError extends Error {
     message: string,
     readonly declineCode: string | null = null,
     readonly paymentIntent: string | null = null,
+    readonly shouldRetry: boolean | null = null,   // Stripe-Should-Retry: Stripe's own word on sending again (null: it gave none)
+    readonly replayed = false,                     // Idempotent-Replayed: a saved answer to an earlier send with this key
   ) { super(message); this.name = "StripeError"; }
-  // The outbox resends the SAME stored body with the SAME key only for these (§8: 429, 5xx, timeout).
+  // The outbox resends the SAME stored body with the SAME key only for these (§8: 429, a 5xx, no answer). A saved 5xx
+  // would only be answered again, and Stripe-Should-Retry: false says a resend can't help: both are held for a person
+  // (docs.stripe.com/error-low-level, audit S2). 429 and a key in use always wait: the command was not carried out yet.
   // idempotency_key_in_use: the first request with this key is still running at Stripe; the same key and body are sent
   // again later, and Stripe then answers with that first request's result.
-  get retryable(): boolean { return this.status === 0 || this.status === 429 || this.status >= 500 || this.code === "idempotency_key_in_use"; }
+  get retryable(): boolean {
+    if (this.status === 0 || this.status === 429 || this.code === "idempotency_key_in_use") return true;
+    if (this.shouldRetry === false || this.replayed || this.idempotencyConflict) return false;
+    return this.shouldRetry === true || this.status >= 500;
+  }
   // A key reused with a different body is a bug: held and alerted, never a new key automatically (§8.1 rule 4).
   get idempotencyConflict(): boolean { return this.type === "idempotency_error" && this.code !== "idempotency_key_in_use"; }
 }
@@ -124,13 +132,17 @@ export function stripeClient(opts: StripeClientOptions): StripeClient {
     } catch (e) {
       throw new StripeError(0, "network_error", null, e instanceof Error && e.name === "TimeoutError" ? "Stripe timed out" : "Stripe could not be reached");
     }
+    const said = res.headers.get("stripe-should-retry"), shouldRetry = said === "true" ? true : said === "false" ? false : null;
+    const replayed = res.headers.get("idempotent-replayed") === "true";
     let data: Json;
-    try { data = await res.json(); } catch { throw new StripeError(res.status || 502, "api_error", null, "Stripe answered with something that is not JSON"); }
+    try { data = await res.json(); } catch {
+      throw new StripeError(res.ok ? 502 : res.status, "api_error", null, "Stripe answered with something that is not JSON", null, null, res.ok ? null : shouldRetry, !res.ok && replayed);
+    }
     if (!res.ok) {
       const err = (data.error ?? {}) as Json;
       const pi = err.payment_intent as Json | undefined;
       throw new StripeError(res.status, String(err.type ?? "api_error"), (err.code as string) ?? null,
-        String(err.message ?? `Stripe answered ${res.status}`), (err.decline_code as string) ?? null, (pi?.id as string) ?? null);
+        String(err.message ?? `Stripe answered ${res.status}`), (err.decline_code as string) ?? null, (pi?.id as string) ?? null, shouldRetry, replayed);
     }
     if (typeof data.id !== "string" && data.object !== "list") throw new StripeError(502, "api_error", null, "Stripe answered without an object id");
     return data as StripeObject;

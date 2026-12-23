@@ -95,10 +95,10 @@ test("CodeAnt on #812: account saves of the sidebar run one at a time, and a sup
   assert.match(src, /if \(run !== saveRun\) return;   \/\/ replaced while it read: the newer change writes instead\n    const \{ error \} = await supabase\.auth\.updateUser/);
 });
 
-test("CodeAnt on #812: a sidebar save that failed says it may not have been saved, never that it wasn't", () => {
+test("CodeAnt on #812: an appearance save that failed says it may not have been saved, never that it wasn't", () => {
   const notice = readFileSync(new URL("../src/AppearanceSaveNotice.jsx", import.meta.url), "utf8");
   // the answer can be lost after the account was written
-  assert.match(notice, /Your sidebar changed on this device\. We couldn't confirm it was saved to your account \(\{save\.error\}\)\./);
+  assert.match(notice, /Your look changed on this device\. We couldn't confirm it was saved to your account \(\{save\.error\}\)\./);
   assert.doesNotMatch(notice, /it wasn't saved/);
 });
 

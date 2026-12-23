@@ -232,7 +232,7 @@ Not found (no record anywhere).
 | [D-211](#d-211) | 5 Dec 2026 | Decided | An invitation sent before the pause can still be accepted | not built yet |
 | [D-212](#d-212) | 5 Dec 2026 | Decided | Cancelling invitations and disconnecting integrations while paused | not built yet |
 | [D-213](#d-213) | 5 Dec 2026 | Decided | The owner can change the fallback number while paused | not built yet |
-| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218) | No early-bill promise in the Auto pay off dialog yet | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
+| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218) | No early-bill promise in the Auto pay off dialog yet (replaced 8 Dec: keep a pay-early line, ship with the D-218 early checkout) | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
 | [D-215](#d-215) | 5 Dec 2026 | Decided | Social and review replies count as customer messages while paused | not built yet |
 | [D-216](#d-216) | 5 Dec 2026 | Decided (updated by D-217) | Choosing a plan to resume while paused | not built yet |
 | [D-217](#d-217) | 5 Dec 2026 | Decided | A paused business resumes through a prepaid checkout | its own PR after the payment-stop series; not built yet |
@@ -342,12 +342,17 @@ Not found (no record anywhere).
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
 | [D-351](#d-351) | 22 Dec 2026 | Decided (built, not applied) | Setting up after approval runs Create Business's own saves with the signup's answers; the owner's answers: the day by day hours picker, the signup's approval buys the first number, the applicant is the owner at once, automations on from the start | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql` |
-| [D-352](#d-352) | 22 Dec 2026 | Decided (docs only, not built) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
-| [D-353](#d-353) | 22 Dec 2026 | Decided (docs only, not built) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
+| [D-352](#d-352) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
+| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
 | [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
+| [D-357](#d-357) | 22 Dec 2026 | Decided (built, not deployed) | The CRM base design is approved, with the UI Kit's Customize panel: each person picks the CRM's theme color, chart colors, font, scale, corners and layout for themselves only; the default stays Zella Voice's own look | DESIGN_SYSTEM §12; ARCHITECTURE §18.4b; `web/src/crmLook.js` |
+| [D-358](#d-358) | 22 Dec 2026 | Decided (built, not deployed) | The theme palettes are exactly the kit's; the nine lighter colors (orange, amber, yellow, lime, green, emerald, teal, cyan, sky) get dark button text | DESIGN_SYSTEM §12; `web/tests/crmThemes.test.mjs` |
+| [D-359](#d-359) | 22 Dec 2026 | Decided (built, not deployed) | Today becomes Home, in the approved layout; the AI model is never shown there | PRODUCT §8.1; ARCHITECTURE §18.4b |
+| [D-360](#d-360) | 22 Dec 2026 | Decided (built, not deployed) | Phones keep a bottom bar as well as the menu: Home, Calls, Messages, Calendar for every industry; Home's count is only what is urgent (a caller asking for a person, a late callback) | PRODUCT §8.9; `web/src/navigation/phoneTabs.js` |
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
+| [D-364](#d-364) | 23 Dec 2026 | Decided (built, not applied) | Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion | [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open) |
 
 ## Each decision
 
@@ -721,7 +726,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-93
 
-**Actions promised in emails.** The business owner and admins may end a Zella Voice support access grant, stop a number move until Zella Voice completes it (new consent to try again), and ask for a failed texting registration to be resubmitted (by hand). Impersonation is not built now. Refined by D-234: consent for a new number move counts only if it is given after the stop. _(4 Dec 2026; Decided (refined by D-234); rules: SUP-2, COM-10; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_
+**Actions promised in emails.** The business owner and admins may end a Zella Voice support access grant, stop a number move until Zella Voice completes it (new consent to try again), and ask for a failed texting registration to be resubmitted (by hand). Impersonation is not built now. Refined by D-234: consent for a new number move counts only if it is given after the stop. _(4 Dec 2026; Decided (refined by D-234); rules: SUP-2, COM-10; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_ The owner approved the Support access card on Settings, Audit history from screenshots (23 Dec 2026, "Approve and hide email"; the email part is D-363, its own pull request).
 
 ### D-94
 
@@ -1205,7 +1210,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-214
 
-**No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. _(5 Dec 2026; Decided (changed by D-218); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+**No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. Replaced by the owner's final wording (8 Dec 2026, "but people can pay early as well"): the dialog keeps "You can pay for your next month from 7 days before your renewal date." ("your next year" on a yearly plan), and #702 merges and deploys only with or after the D-218 early checkout ("Pay for next month", the same prepaid checkout as D-217; owner, 8 Dec 2026), so the line never shows before paying early works. _(5 Dec 2026; Decided (changed by D-218; wording replaced 8 Dec 2026); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
 
 ### D-215
 
@@ -2766,13 +2771,57 @@ close the two open points of D-351, the owner answered "do this as well". So:
   22 Dec 2026): a lookup only reads, so trying it again can never buy anything, and a short outage at Telnyx doesn't
   call a person. The waits are ours; Telnyx documents none.
 
+### D-357
+
+**The CRM base design and its Customize panel (owner, 22 Dec 2026).** The owner approved the common base every industry
+shares ("Approve CRM base"), with the UI Kit's own header and Customize panel ("Header will be like this and inside options
+as well"). Each choice is for the person who makes it, is kept on their sign in account and never touches the admin
+dashboard, sign in, sign up or customer pages. The default is Zella Voice's own look (D-283), unchanged. Dark mode is part
+of the panel but isn't offered until every CRM page is proved readable in it. DESIGN_SYSTEM §12, ARCHITECTURE §18.4b.
+
+### D-358
+
+**The kit's exact colors, with dark button text on nine of them (owner, 22 Dec 2026).** "Only the theme colour pallet
+should be exact": the 17 palettes are the kit's values. White text fails the contrast rule (`UX-16`) on orange, amber,
+yellow, lime, green, emerald, teal, cyan and sky, so the owner chose dark button text on those. Where a theme color is
+used as text, a darker shade of the same color is used. DESIGN_SYSTEM §12.
+
+### D-359
+
+**Home replaces Today (owner, 22 Dec 2026).** The approved layout: figures, Needs attention beside the receptionist, calls
+beside recent activity, today's bookings; the cards Today already had follow. Real data only. The AI model's name is
+shown only to the Zella Voice team (`AI-19`). PRODUCT §8.1.
+
+### D-360
+
+**Phone tabs and Home's count (owner, 22 Dec 2026).** Asked whether phones should have a bottom tab bar as well as the
+menu, the owner said yes: Home, Calls, Messages, Calendar, the same for every industry. This replaces the CRM tabs per
+industry of 25 Nov 2026 (the admin's bar is unchanged). Home's count is only what is urgent.
+
 ### D-361
 
 **Staff may finish work nobody is assigned to (owner, 23 Dec 2026).** Asked whether staff can finish a task or record that nobody is
 assigned to, the owner answered: "Allow unassigned too". Staff may finish such a task, edit or close such a record and close such a
 lead; it does not become theirs. Work assigned to someone else stays closed to them, only managers, Admins and owners assign (D-91),
-and a callback nobody has still waits to be assigned. Widens D-231. D-357 to D-360 are recorded on the CRM base branch.
+and a callback nobody has still waits to be assigned. Widens D-231.
 _(23 Dec 2026; Decided; rules: TEN-9; [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open))_
+
+### D-364
+
+**Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion (owner, 23 Dec 2026).**
+Asked "Do you approve the deletion rule, and can I push these 7 updates to GitHub?", with the rule shown, the owner answered:
+"approve". The rule, for the emails kept in `billing_email_intents`:
+- **Deleted with the business:** phone number, new admin, access, privacy, service and location emails (P1, P3 to P16, S7, M2 to M6,
+  M8 to M18, M21 to M25, M27).
+- **Kept, and they stop the deletion:** every billing notice (A to I and M1), "extra location requested" (P2, it shows a price) and the
+  texts and emails used notices (U1 to U4).
+- **A type nobody has placed** stops the deletion until it is placed.
+- **An email still waiting is never sent** once its business is deleted. One being sent makes the deletion stop and try again.
+
+Still open: how long billing records are kept after a deletion; until that is decided, a business with any can't be deleted.
+The list is `zella_business_purge_email_codes()`.
+_(23 Dec 2026; Decided; rules: PRV-4, REQ-PRV-01; [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open);
+`sql/zella_business_purge_complete.sql`, built, not applied)_
 
 ## Needs a number or conflicts
 

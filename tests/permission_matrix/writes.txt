@@ -62,6 +62,7 @@ zella_staff_locations_set | settings | Hours, services, booking rules, locations
 zella_calendar_disconnect | settings | Lead sources, integrations
 zella_create_website_form | settings | Lead sources, integrations
 zella_google_lead_key_create | settings | Lead sources, integrations
+zella_google_lead_key_replace | settings | Lead sources, integrations | after zella_google_lead_key_replace
 zella_google_lead_key_revoke | settings | Lead sources, integrations
 zella_meta_set_flow | settings | Lead sources, integrations
 zella_meta_settings | settings | Lead sources, integrations
@@ -319,6 +320,7 @@ zella_billing_overview_v1 | person | Only reads, though written as if it could c
 # Zella Voice admins only
 zella_business_model_save | person | Zella Voice admins only
 zella_extra_line_decide | person | Zella Voice admins only
+zella_followup_reconcile | person | Zella Voice admins only | after zella_text_unknown
 zella_incident_edit | person | Zella Voice admins only
 zella_incident_post_update | person | Zella Voice admins only
 zella_location_pilot_set | person | Zella Voice admins only
@@ -340,6 +342,7 @@ zella_set_business_size | person | Zella Voice admins only
 zella_set_incident_public | person | Zella Voice admins only
 zella_support_access_open | person | Zella Voice admins only
 zella_support_access_read | person | Zella Voice admins only
+zella_staff_text_reconcile | person | Zella Voice admins only | after zella_text_unknown
 
 # Business logo files
 storage brand_assets_delete | settings | Business logo files

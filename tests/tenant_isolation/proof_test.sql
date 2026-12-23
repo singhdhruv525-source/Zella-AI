@@ -335,6 +335,11 @@ insert into zti_f10_never values
   ('concurrent_call_limit_reasons', 'audit_log_id', 'audit_logs is split by month, so its only unique key includes created_at and none can be on (business_id, id)'),
   ('number_orders', 'assigned_number_id', 'a number can move to another business, and the order stays with the one that bought it'),
   ('support_chats', 'application_id', 'a chat keeps its business while its person''s next application has none yet; a guard is probed below instead');
+-- sql/zella_google_profile_sign_in.sql isn't applied yet: its column counts once the table is there (without it, it read as "gone")
+insert into zti_f10_never select 'google_profile_connections', 'sign_in_id', 'a random name for the sign in itself, not another row (sql/zella_google_profile_sign_in.sql)'
+  where to_regclass('public.google_profile_connections') is not null;
+-- made by a file that is built, not applied: listed only where its table is, or the check for stale entries would name it
+insert into zti_f10_never select 'outbound_call_attempts', 'source_id', 'names a callback or a task, told by source' where to_regclass('public.outbound_call_attempts') is not null;
 do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; v_probed text[] := '{}'; v_stale text; begin
   -- behavior probes for appointments' uuid[] links: B's resource, staff member and table, each on a new appointment of A
   insert into public.resources (id, business_id, name, kind) values ('7a000000-0000-4000-8000-0000000009cb', '7a000000-0000-4000-8000-00000000000b', 'zti B room', 'room');

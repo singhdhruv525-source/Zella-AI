@@ -347,7 +347,7 @@ q "update public.billing_extra_lines set status = 'ended', ends_at = now() - int
 if [ -z "${ZT_NO_FAKE:-}" ]; then
   FOUT=$(cd "$HERE" && NO_COLOR=1 ZX_DB=$DB ZX_STATE=$STATE deno test --no-lock --allow-net=127.0.0.1 --allow-env --allow-run=psql --allow-read fake_flow_test.ts 2>&1)
   echo "$FOUT" | grep -E '\.\.\. (ok|FAILED)' | sed 's/^/  fake: /'
-  echo "$FOUT" | grep -qE '^ok \| [0-9]+ passed \| 0 failed' && ok "the fake Stripe flow: $(echo "$FOUT" | grep -oE '[0-9]+ passed \| [0-9]+ failed' | tail -1)" \
+  grep -qE '^ok \| [0-9]+ passed \| 0 failed' <<< "$FOUT" && ok "the fake Stripe flow: $(echo "$FOUT" | grep -oE '[0-9]+ passed \| [0-9]+ failed' | tail -1)" \
     || bad "the fake Stripe flow: $(echo "$FOUT" | grep -E 'error|AssertionError|FAILED' | head -5)"
 fi
 

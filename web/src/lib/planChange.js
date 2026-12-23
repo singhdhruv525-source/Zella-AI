@@ -25,6 +25,7 @@ const REFUSED = {
   TIER_NOT_OFFERED: "That plan isn't offered any more. Nothing changed.",
   NO_ACTIVE_SUBSCRIPTION: "Your plan can be changed once your subscription is active. Nothing changed.",
   CHANGE_OPEN: "Another plan change is already open. Finish or cancel it first. Nothing changed.",
+  PLAN_CANCELLING: "Your plan is set to end. Keep your plan first, then switch. Nothing changed.",
   DOWNGRADE_SCHEDULED: "A switch to a smaller plan is already scheduled. Cancel it first. Nothing changed.",
   LINE_CHANGE_OPEN: "A change to an extra location or number is still open. Finish it first. Nothing changed.",
   LOCATION_COUNT_OVER_PLAN: "That plan allows fewer locations than you have open. Close locations first. Nothing changed.",
