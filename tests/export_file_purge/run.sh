@@ -28,7 +28,7 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 WANT="d982c04ffb9871bcf33f56aa5596ef98 df174344c35a0ec7209cec56cfe29de7 143f23365396b5f13a74d8e702e280be 8cdd814285fa1a4884375a68292c4a79"
 CASES="$REPO/tests/export_file_purge/review_cases.sql"; NOW="$REPO/tests/export_file_purge/erasure_now.sql"; REVIEW="$REPO/tests/export_file_purge/erasure_review.sql"
 # the erasure files this file stacks on (it changes zella_erase_customer_records, D-264); production already has the rest
-STACK="sql/zella_quarantined_events.sql sql/zella_export_list.sql sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
+STACK="sql/zella_staff_own_work.sql sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
 build() { zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null || return 1; done; }
 
 build || { bad "build"; exit 1; }
@@ -76,9 +76,9 @@ out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED"*"erased customer"* && "
   && ok "the rollback refuses while an erased customer's export recorded with the switch off still has stored files (ROLLBACK_BLOCKED)" || bad "rollback with recorded files: $(grep -m1 ERROR <<< "$out")"
 q -c "delete from storage.objects where bucket_id = 'business-exports' and name like '$k/%'" > /dev/null
 q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && [ "$(added)" = 0 ] && ok "rolls back everything it added, and again" || bad "rollback"
-[ "$(q -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure))")" = 9078024c1b40f9ba26c4cf63d10b618c ] \
+[ "$(q -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure))")" = 21e77c47176b2020938e375f9801005b ] \
   && [ "$(q -c "select md5(pg_get_functiondef('public.zella_export_left_out()'::regprocedure))")" = 5ccd91c7ae5c29c98d1f3147a3a3729c ] \
-  && ok "the rollback restores zella_export_left_out and zella_erase_customer_records exactly (D-139 follow up 4's 9078024c)" || bad "records after the rollback"
+  && ok "the rollback restores zella_export_left_out and zella_erase_customer_records exactly (D-139 follow up 4's 21e77c47)" || bad "records after the rollback"
 q -f "$MIG" > /dev/null && [ "$(md5s)" = "$WANT" ] && ok "applies again after the rollback" || bad "reapply"
 q -f "$RB" > /dev/null
 q -c "create function public.zella_export_files_purge_claim(p_limit integer default 20) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null

@@ -39,6 +39,15 @@ begin
   insert into public.automation_events (business_id, event_type, source, idempotency_key, payload)
     values (biz, 'form.submitted', 'website', 'evt-nested-' || who, jsonb_build_object('data', jsonb_build_object('customer_id', cust, 'text', m || ' form'))) returning id into x;
   insert into fx values ('automation_events', x, who, true);
+  -- the customer's id under another spelling, in a list, and in a notification's list (CodeAnt on #696)
+  insert into public.automation_events (business_id, event_type, source, idempotency_key, payload)
+    values (biz, 'form.submitted', 'website', 'evt-camel-' || who, jsonb_build_object('data', jsonb_build_object('customerId', cust, 'text', m || ' camel'))) returning id into x;
+  insert into fx values ('automation_events', x, who, true);
+  insert into public.automation_events (business_id, event_type, source, idempotency_key, payload)
+    values (biz, 'list.sent', 'website', 'evt-list-' || who, jsonb_build_object('customers', jsonb_build_array(cust), 'text', m || ' list')) returning id into x;
+  insert into fx values ('automation_events', x, who, true);
+  insert into public.notifications (business_id, type, title, message, metadata) values (biz, 'system', 'Listed ' || m, m, jsonb_build_object('ids', jsonb_build_array(cust), 'text', m)) returning id into x;
+  insert into fx values ('notifications', x, who, true);
   insert into public.automation_events (business_id, event_type, source, idempotency_key, payload, status)
     values (biz, 'sms.received', 'telnyx', 'evt-sms-' || who, jsonb_build_object('customer_id', cust, 'from', phone, 'text', m || ' hello', 'status', 'received'), 'received') returning id into ev;
   insert into fx values ('automation_events', ev, who, true);

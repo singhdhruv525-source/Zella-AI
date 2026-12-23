@@ -19,13 +19,14 @@ const people: Record<string, Response | (() => Response)> = {
   "Bearer staff-jwt": () => j({ code: "P0001", message: "NOT_ALLOWED", details: null }, 400),
   "Bearer aal1-jwt": () => j({ code: "P0001", message: "MFA_REQUIRED", details: null }, 400),
   "Bearer done-jwt": () => j({ code: "P0001", message: "UPLOAD_NOT_ALLOWED", details: null }, 400),
+  "Bearer eleventh-jwt": () => j({ code: "P0001", message: "UPLOAD_LIMIT", details: null }, 400),
   "Bearer expired-jwt": () => j({ code: "PGRST301", message: "JWT expired" }, 401),
 };
 let stored: { name: string; metadata: { size: number; mimetype: string } }[] = [];
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1]);
 let content: Uint8Array = JPEG;
 function backend(c: Call): Response {
-  if (c.url.endsWith("/rpc/zella_owner_identity_upload_check")) {
+  if (/\/rpc\/zella_owner_identity_upload_(start|check)$/.test(c.url)) {
     const who = people[c.headers.Authorization];
     return typeof who === "function" ? who() : j({ message: "JWT invalid" }, 401);
   }
@@ -62,11 +63,23 @@ Deno.test("the owner gets an upload link for a path the function chose, after th
   const out = await r.json();
   assertEquals(out.token, "signed-token");
   assert(new RegExp(`^${BIZ}/owner_identity/[0-9a-f-]{36}\\.jpg$`).test(out.path), out.path);
+  assert(calls[0].url.endsWith("/rpc/zella_owner_identity_upload_start"));   // the check that counts (10 a day)
   assertEquals(calls[0].headers.Authorization, "Bearer owner-jwt");   // the owner's own permissions
   assertEquals(calls[0].headers.apikey, "anon-key");
   assertEquals(JSON.parse(calls[0].body), { p_business_id: BIZ, p_kind: "owner_identity" });
   assertEquals(calls[1].headers.Authorization, "Bearer server-key");  // only the link itself needs the server key
   assertEquals(calls.length, 2);
+}));
+
+Deno.test("the 11th upload in a day is refused in plain words, before anything is stored", mock(async (calls) => {
+  const r = await send(upload, "Bearer eleventh-jwt");
+  assertEquals([r.status, await r.json()], [429, { error: "You can upload up to 10 files in a day. Please try again tomorrow.", code: "UPLOAD_LIMIT" }]);
+  assertEquals(touchedServer(calls), false);
+}));
+
+Deno.test("confirming a file asks the check that isn't counted, so the tenth file can be finished", mock(async (calls) => {
+  await send({ ...upload, action: "identity_upload_confirm", path: `${BIZ}/owner_identity/11111111-2222-4333-8444-555555555555.jpg` }, "Bearer owner-jwt");
+  assert(calls[0].url.endsWith("/rpc/zella_owner_identity_upload_check"));
 }));
 
 for (const [who, auth, status, code] of [
@@ -234,7 +247,7 @@ Deno.test("sign-up: only the ID photo, never another document kind", mock(async 
 
 Deno.test("sign-up: only a literal true switches to the sign-up check", mock(async (calls) => {
   await send({ ...upload, signup: "true" }, "Bearer owner-jwt");
-  assert(calls[0].url.endsWith("/rpc/zella_owner_identity_upload_check"));
+  assert(calls[0].url.endsWith("/rpc/zella_owner_identity_upload_start"));
 }));
 
 for (const [who, auth, status, code] of [

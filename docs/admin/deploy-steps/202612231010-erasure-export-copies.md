@@ -9,7 +9,10 @@ production's `zella_export_rows`. Then redeploy `business-export`, so it reports
   personal data. One that has copied nothing yet finishes as usual: it copies the customer already erased.
 - The file list never offers a record file whose row is removed or missing.
 - The stored files of an ended export stay until `sql/zella_export_file_purge.sql` (#700) is applied and its switch is on.
-- Check: the md5 of `pg_get_functiondef` is `a212e45aabb4b3e7b50ed4c1dae9a4f1` for `zella_erase_customer_records`, and for
+- **Links already sent keep working.** Ending an export stops new links; it doesn't revoke a file link sent before. Such a link stays
+  valid until #700's purge has deleted the files (`export_file_purge_live` on; it is off) or until it expires: today up to the rest of
+  the export's 7 days (the admin's download, removed by #258). How long the emailed link lasts waits for the owner (D-264).
+- Check: the md5 of `pg_get_functiondef` is `7b92ddf1dc7b981f1dca26a1c505794f` for `zella_erase_customer_records`, and for
   `zella_export_rows` `b70d20cf0b4e69e054c6c666cede5abe`, or `312e5f24eccdeed2ddf58b03dfff7133` after `zella_export_list.sql`.
 
 Rollback: `sql/rollback/zella_erase_customer_export_copies_rollback.sql`, before follow-up 1's and `zella_export_list`'s. It refuses

@@ -10,15 +10,16 @@
 --   - appointments.record_id and record_suggested_id, customer_charges.record_id, recurring_plans.record_id of another
 --     customer, pointing at one of the erased customer's records: set to null. Amounts, times and titles stay.
 --   - customer_relationships naming the customer as related_customer_id (NOT NULL, so it can't be emptied): revoked
---     (revoked_at, revoked_by, revoke_reason 'The related person was erased.'), note cleared. It then points at the
+--     (revoked_at, revoked_by, revoke_reason 'The related person was erased.'), note cleared. One already revoked keeps who
+--     revoked it and when; its reason, staff's free text, becomes '[removed]'. It then points at the
 --     erased, empty customer row; the permission it gave (pickup, book, approve) ends.
 --   - customer_consents.given_by_customer_id (NOT NULL) is kept (owner decision, 5 Dec 2026): the consent stays valid for
 --     the other customer and points at the erased, empty customer row, which holds no personal data; revoking another
 --     customer's consent would harm that customer.
 --   - ai_text_replies (sql/zella_ai_texting.sql, newer than follow up 3) of the customer: the handover note and the tool log
 --     cleared; one still waiting or being written is cancelled and its claim ended, so no reply goes out.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version 20a118e65431ef3fc750ccf5ffe7052f
--- (-> 9078024c1b40f9ba26c4cf63d10b618c) or this file's; otherwise VERSION_MISMATCH and nothing changes.
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version 6d530a85b61c04c850f4d0ce534a69f6
+-- (-> 21e77c47176b2020938e375f9801005b) or this file's; otherwise VERSION_MISMATCH and nothing changes.
 -- LATE WRITERS (D-232: late details for an erased customer are thrown away; CodeAnt on #698): zella_relationship_save,
 -- zella_create_charge, zella_recurring_save and zella_consent_record (the subject, their record, or the giver) refuse a customer who was erased, or a record of one, with
 -- CUSTOMER_ERASED. They call the new server internal zella_refuse_erased_customer (no grants), which takes the named
@@ -27,9 +28,9 @@
 -- permission and validity checks. Guards, by md5 (old -> new), or already this file's:
 --   zella_create_charge      production's 4881ffe5cc0f5d984242f1554be786e1 -> fd5428a3a409e6fc776f605428c58e13
 --   zella_recurring_save     production's 9bec358e98e7e20f808e4cc7169d1ea6 -> 870e5bcf42307ad620c5657ede7d1f36
---   zella_relationship_save  25a3ec16cea10f49733350d3e104ae51 -> 1f3a81840854be44ced785a500a4289f
+--   zella_relationship_save  25a3ec16cea10f49733350d3e104ae51 -> ce8668113ed81edd06d7a0ed8f460e68
 --                            or production's now (sql/zella_business_clock.sql, applied) 8cc289094b62717d1934743ddb43f81e
---                                                                -> c573452586a4037e8cede04d1aeebdcb
+--                                                                -> ec3bdba957628561669d70a175211bd5
 --   zella_consent_record     ec83704e5684ebb34ef43c53f7762ad2 -> b3b0f282d6d78ecfc5551bfb9076b571
 --                            or production's now 00674587a6bebf38a210c1e5a0e11e78 -> 0ed39fc2dd516700e2ca24dd97ccf8d8
 --   zella_recurring_generate production's 79323a7c672c83c695d3072b07ec4775 -> 351e8a982c1608b9e24e2acdfb45a682: it locks
@@ -51,8 +52,8 @@
 --   zella_consent_revoke     0f7b8718a92b9475b9935e1bde31de78 -> d1e1c02449837cbdcead7196ae2ea95f
 -- ORDER: right after sql/zella_erase_customer_unkeyed_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
--- WHO CAN DO WHAT AFTER: unchanged, except that nobody can link an erased customer again with those three writers
--- (CUSTOMER_ERASED); nobody can call zella_refuse_erased_customer directly.
+-- WHO CAN DO WHAT AFTER: unchanged, except that nobody can link an erased customer again with those four writers
+-- (zella_relationship_save, zella_create_charge, zella_recurring_save, zella_consent_record: CUSTOMER_ERASED); nobody can call zella_refuse_erased_customer directly.
 -- TESTS: tests/erase_customer_other_refs/run.sh (isolated local test database only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_other_refs_rollback.sql restores the ten functions it changed
 -- exactly and drops zella_refuse_erased_customer; run it before follow up 3's rollback. It refuses (ROLLBACK_BLOCKED) while
@@ -73,12 +74,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '9078024c1b40f9ba26c4cf63d10b618c') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '9078024c1b40f9ba26c4cf63d10b618c')) k where k.value = v)) then
+  if not (jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '21e77c47176b2020938e375f9801005b') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '21e77c47176b2020938e375f9801005b')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '9078024c1b40f9ba26c4cf63d10b618c') ? v then
+  if jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '21e77c47176b2020938e375f9801005b') ? v then
     if (length(d) - length(replace(d, $o$
 end
 $function$$o$, ''))) / length($o$
@@ -106,7 +107,8 @@ $function$$o$, $n$
   update public.recurring_plans set record_id = null
    where business_id = p_business_id and record_id = any (v_records) and customer_id is distinct from p_customer_id;
   update public.customer_relationships set note = null, revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, auth.uid()),
-         revoke_reason = 'The related person was erased.'
+         -- one ended before keeps who and when; its words, which can be about this customer, go (PRV-5)
+         revoke_reason = case when revoked_at is null then 'The related person was erased.' when revoke_reason is not null then '[removed]' end
    where business_id = p_business_id and related_customer_id = p_customer_id and customer_id is distinct from p_customer_id;
   -- the customer's own recurring plans end (is_active false, a plan's only end state), so zella_recurring_generate
   -- never plans a visit for them again (D-232); their past visits and appointments are handled above
@@ -121,14 +123,14 @@ $function$$o$, $n$
    where business_id = p_business_id and (customer_id = p_customer_id or conversation_id = any (v_convs));
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '9078024c1b40f9ba26c4cf63d10b618c') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '21e77c47176b2020938e375f9801005b') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', '9078024c1b40f9ba26c4cf63d10b618c') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '21e77c47176b2020938e375f9801005b') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 
--- Late writers (D-232: late details for an erased customer are thrown away). zella_relationship_save, zella_create_charge
--- and zella_recurring_save refuse a customer who was erased, or a record of one, with CUSTOMER_ERASED, after any wait
+-- Late writers (D-232: late details for an erased customer are thrown away). zella_relationship_save, zella_create_charge,
+-- zella_recurring_save and zella_consent_record refuse a customer who was erased, or a record of one, with CUSTOMER_ERASED, after any wait
 -- for an erasure under way (zella_refuse_erased_customer, below). The check runs after each writer's own permission and
 -- validity checks, so another business or role still gets NOT_ALLOWED or NOT_VALID and learns nothing.
 -- the helper: absent or exactly this file's version (no grants)
@@ -217,21 +219,25 @@ end $zdo$;
 do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone)');
-  known constant jsonb := jsonb_build_object('25a3ec16cea10f49733350d3e104ae51', '1f3a81840854be44ced785a500a4289f', '8cc289094b62717d1934743ddb43f81e', 'c573452586a4037e8cede04d1aeebdcb');
+  known constant jsonb := jsonb_build_object('25a3ec16cea10f49733350d3e104ae51', 'ce8668113ed81edd06d7a0ed8f460e68', '8cc289094b62717d1934743ddb43f81e', 'ec3bdba957628561669d70a175211bd5');
   d text; v text;
 begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone) is missing'; end if;
   d := pg_get_functiondef(f); v := md5(d);
   if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already done
   if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone) is not a version this file was written for'; end if;
-  if (length(d) - length(replace(d, $o$  if p_related_customer_id = p_customer_id then raise exception 'SAME_PERSON'; end if;
-$o$, ''))) / length($o$  if p_related_customer_id = p_customer_id then raise exception 'SAME_PERSON'; end if;
+  if (length(d) - length(replace(d, $o$  if p_id is null then
+    insert into public.customer_relationships (business_id, customer_id, record_id, related_customer_id, kind, permissions, valid_until, note, created_by)
+$o$, ''))) / length($o$  if p_id is null then
+    insert into public.customer_relationships (business_id, customer_id, record_id, related_customer_id, kind, permissions, valid_until, note, created_by)
 $o$) <> 1 then
     raise exception 'VERSION_MISMATCH: public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone): the text to change was not found exactly once';
   end if;
-  d := replace(d, $o$  if p_related_customer_id = p_customer_id then raise exception 'SAME_PERSON'; end if;
-$o$, $n$  if p_related_customer_id = p_customer_id then raise exception 'SAME_PERSON'; end if;
-  perform public.zella_refuse_erased_customer(p_business_id, array[p_customer_id, p_related_customer_id], array[p_record_id]);   -- D-232: after any wait
+  d := replace(d, $o$  if p_id is null then
+    insert into public.customer_relationships (business_id, customer_id, record_id, related_customer_id, kind, permissions, valid_until, note, created_by)
+$o$, $n$  perform public.zella_refuse_erased_customer(p_business_id, array[p_customer_id, p_related_customer_id], array[p_record_id]);   -- D-232: after its own checks and any wait
+  if p_id is null then
+    insert into public.customer_relationships (business_id, customer_id, record_id, related_customer_id, kind, permissions, valid_until, note, created_by)
 $n$);
   if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone) definition'; end if;
   execute d;

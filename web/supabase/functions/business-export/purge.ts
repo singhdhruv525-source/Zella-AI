@@ -20,6 +20,10 @@ export type PurgeDeps = {
 export type PurgeResult = { status: "off" | "ok" | "try_again"; due?: number; done: number; more?: number; failed: number; held?: number; unrecorded?: number; dispatch_failed?: number; error?: string };
 type Item = { job: string; token: string; paths: string[] };
 
+// inside the export's own folder: it starts there and no part of it is ".." (a climb out). A file name may hold dots
+// (report..2024.pdf): refusing those left the export unpurged for good (CodeAnt on #700)
+const inside = (job: string, path: string) => path.startsWith(`${job}/`) && !path.split(/[\\/]/).includes("..");
+
 export async function runPurge(d: PurgeDeps, limit = 10): Promise<PurgeResult> {
   // a call that throws (a fetch rejected) is an answer that never came: counted, never allowed to end the batch, so the
   // items still claimed are not left 'sending' until the 10 minute timeout (CodeAnt on #700)
@@ -32,7 +36,7 @@ export async function runPurge(d: PurgeDeps, limit = 10): Promise<PurgeResult> {
   for (const item of c.items ?? []) {
     const job = String(item.job), paths = (item.paths ?? []).map(String);
     let ok = true, error: string | null = null;
-    if (paths.some((p) => !p.startsWith(`${job}/`) || p.includes(".."))) { ok = false; error = "a path outside its export"; }
+    if (!paths.every((p) => inside(job, p))) { ok = false; error = "a path outside its export"; }
     else {
       // only on 'go'; otherwise nothing is deleted or reported (the database put a held item back; a claim left
       // unanswered counts as a failure when it times out)

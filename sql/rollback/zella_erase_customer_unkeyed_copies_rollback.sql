@@ -12,8 +12,12 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $zdo$ begin
   if to_regprocedure('public.zella_erase_redact_json(jsonb)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '5bf727ffb572621d3dcbab4b80dea26f' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '9130de92c69a64e0c851e566f93c1162' then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_redact_json(jsonb) changed';
+  end if;
+  if to_regprocedure('public.zella_erase_redact_json(jsonb,boolean,boolean)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb,boolean,boolean)'))) <> 'ab9fa091c063309aad52690b02795caa' then
+    raise exception 'ROLLBACK_DRIFT: public.zella_erase_redact_json(jsonb,boolean,boolean) changed';
   end if;
 end $zdo$;
 do $zdo$
@@ -22,12 +26,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1')) k where k.value = v)) then
+  if not (jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '7b92ddf1dc7b981f1dca26a1c505794f') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '7b92ddf1dc7b981f1dca26a1c505794f')) k where k.value = v)) then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ? v then
+  if jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '7b92ddf1dc7b981f1dca26a1c505794f') ? v then
     if (length(d) - length(replace(d, $o$  -- copies in tables with no customer key (D-139 follow up 3), done first, while the customer's Meta ids still exist:
   -- only rows that carry one of the customer's ids are touched; a row with no such id is never guessed at
   declare
@@ -67,15 +71,13 @@ begin
        and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
     update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
      where n.business_id = p_business_id
-       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
-       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
-                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+       -- an id at any depth, under any key or in a list; metadata that is not an object is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
      where e.business_id = p_business_id
-       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
-                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all));
     update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
            status = case when status in ('received', 'processing') then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
@@ -138,15 +140,13 @@ $o$, ''))) / length($o$  -- copies in tables with no customer key (D-139 follow 
        and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
     update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
      where n.business_id = p_business_id
-       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
-       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
-                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+       -- an id at any depth, under any key or in a list; metadata that is not an object is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
      where e.business_id = p_business_id
-       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
-                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all));
     update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
            status = case when status in ('received', 'processing') then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
@@ -210,15 +210,13 @@ $o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_reco
        and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
     update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
      where n.business_id = p_business_id
-       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
-       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
-                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+       -- an id at any depth, under any key or in a list; metadata that is not an object is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
      where e.business_id = p_business_id
-       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
-                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all));
     update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
            status = case when status in ('received', 'processing') then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
@@ -244,11 +242,11 @@ $o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_reco
   -- the customer's own rows
 $o$, $n$  -- the customer's own rows
 $n$);
-    if md5(d) <> jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '7b92ddf1dc7b981f1dca26a1c505794f') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('20a118e65431ef3fc750ccf5ffe7052f', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('6d530a85b61c04c850f4d0ce534a69f6', '7b92ddf1dc7b981f1dca26a1c505794f') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 set local client_min_messages = warning;
-drop function if exists public.zella_erase_redact_json(jsonb);
+drop function if exists public.zella_erase_redact_json(jsonb), public.zella_erase_redact_json(jsonb, boolean, boolean);
 commit;

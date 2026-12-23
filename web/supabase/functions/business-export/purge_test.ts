@@ -52,6 +52,24 @@ Deno.test("a path outside its own export is never deleted; the export is reporte
   assertEquals(w.results, [{ p_job: "job-a", p_token: "t1", p_ok: false, p_error: "a path outside its export" }]);
 });
 
+// CodeAnt on #700: the check refused every name with two dots in it, so an export holding one was never purged
+Deno.test("a file name with dots in it is deleted like any other", async () => {
+  const paths = ["job-a/files/record-files/b1/report..2024.pdf", "job-a/files/record-files/b1/..hidden", "job-a/files/record-files/b1/end..", "job-a/files/record-files/b1/a...b/x.jpg",
+    "job-a/files/record-files/b1/50%2E%2E.pdf", "job-a/files/record-files/b1/.../x.jpg"];
+  const w = world({ live: true, items: [{ job: "job-a", token: "t1", paths }] });
+  assertEquals((await runPurge(w.d)).done, 1);
+  assertEquals(w.removed, [paths]);
+});
+
+Deno.test("a path that climbs out of its export's folder is never deleted", async () => {
+  for (const p of ["job-a/../job-b/manifest.json", "job-a/files/../../job-b/x.pdf", "job-a/..", "job-a/files/..", "job-a/..\\job-b\\x.pdf", "job-a/files\\..\\..\\job-b", "../job-b/x.pdf", "job-ab/x.pdf", "/job-a/x.pdf", "job-a"]) {
+    const w = world({ live: true, items: [{ job: "job-a", token: "t1", paths: ["job-a/manifest.json", p] }] });
+    assertEquals((await runPurge(w.d)).failed, 1, p);
+    assertEquals(w.removed, [], p);
+    assertEquals(w.results, [{ p_job: "job-a", p_token: "t1", p_ok: false, p_error: "a path outside its export" }], p);
+  }
+});
+
 Deno.test("a storage failure is reported, so the database retries it later", async () => {
   const w = world({ live: true, items: [{ job: "job-a", token: "t1", paths: ["job-a/manifest.json"] }] }, { failRemove: true });
   assertEquals(await runPurge(w.d), { status: "ok", done: 0, more: 0, failed: 1, held: 0, unrecorded: 0, dispatch_failed: 0 });

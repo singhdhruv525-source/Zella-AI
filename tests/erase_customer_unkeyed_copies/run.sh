@@ -23,14 +23,15 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_redact_json') order by p.proname" \
+snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_redact_json') order by p.proname, p.pronargs" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
-md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_redact_json')" \
+md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname, p.pronargs) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_redact_json')" \
   || zclaim_fail "the functions' md5s could not be read"; }
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||0bb61f0be7e5e1dd13023d36e9647336 20a118e65431ef3fc750ccf5ffe7052f 5bf727ffb572621d3dcbab4b80dea26f"
+  "production||a278daabcdd89449c3eacaff4f68accf 6d530a85b61c04c850f4d0ce534a69f6 9130de92c69a64e0c851e566f93c1162 ab9fa091c063309aad52690b02795caa"
+  "after zella_staff_own_work|sql/zella_staff_own_work.sql|a278daabcdd89449c3eacaff4f68accf 6d530a85b61c04c850f4d0ce534a69f6 9130de92c69a64e0c851e566f93c1162 ab9fa091c063309aad52690b02795caa"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -44,7 +45,7 @@ for c in "${cases[@]}"; do
   # the uuid columns are compared as uuids, so their indexes can be used (staff_notifications and audit_logs entity_id)
   [ "$(q -c "select pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure) ~ 'entity_id::text'")" = f ] \
     && ok "$label: entity_id is compared as a uuid, never cast to text" || bad "$label: an entity_id is cast to text"
-  [ "$(q -c "select bool_or(has_function_privilege(r, 'public.zella_erase_redact_json(jsonb)', 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r")" = f ] && ok "$label: nobody but its owner can call zella_erase_redact_json" || bad "$label: redact grants"
+  [ "$(q -c "select bool_or(has_function_privilege(r, p.oid, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'zella_erase_redact_json'")" = f ] && ok "$label: nobody but its owner can call zella_erase_redact_json" || bad "$label: redact grants"
   out=$(q -f "$FLOW" 2>&1) && ok "$label: rows carrying the customer's ids are redacted (alerts, notifications, events, workflow runs, Meta events, usage problems, audit values); pending ones stopped; untied rows, other customer and business untouched; staff refused" || bad "$label: flow: $out"
   out=$(q -f "$EVERYTHING" 2>&1) && ok "$label: #686's erasure flow still passes" || bad "$label: #686 flow: $out"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
@@ -84,6 +85,21 @@ got=$(q -c "select public.zella_erase_redact_json(jsonb_build_object('birthdays_
               'birthplace_updated_at', '2026-12-01T10:00:00Z', 'rebirth_at', '2026-12-01T10:00:00Z', 'created_at', '2026-12-01T10:00:00Z', 'reborn_at', '2026-12-01T10:00:00Z'))")
 [ "$(q -c "select '$got'::jsonb = '{\"birthdays_at\": \"[removed]\", \"born_at\": \"[removed]\", \"birthplace_updated_at\": \"[removed]\", \"rebirth_at\": \"2026-12-01T10:00:00Z\", \"created_at\": \"2026-12-01T10:00:00Z\", \"reborn_at\": \"2026-12-01T10:00:00Z\"}'::jsonb")" = t ] \
   && ok "the birth word is a stem: birthdays_at, born_at and birthplace_updated_at are removed; rebirth_at, reborn_at and created_at kept" || bad "redact birth stem: $got"
+
+# CodeAnt on #696 (23 Dec): the person can be named only by a key around the id. What a key names counts for everything
+# inside it, at any depth, through lists and in any spelling; a neutral key around it keeps its ids and times
+redact() { # redact <what> <json> <the wanted json>
+  local g; g=$(q -c "select public.zella_erase_redact_json(\$j\$$2\$j\$::jsonb)" 2>&1)
+  [ "$(q -c "select \$j\$$g\$j\$::jsonb = \$j\$$3\$j\$::jsonb" 2>/dev/null)" = t ] && ok "redaction: $1" || bad "redaction, $1: $g"; }
+T1=2026-12-01T10:00:00Z R='"[removed]"'
+redact "an id inside a sender" "{\"sender\": {\"id\": \"$U1\"}}" "{\"sender\": {\"id\": $R}}"
+redact "deeper, and other ids of that person" "{\"from\": {\"user\": {\"id\": \"$U1\", \"account_id\": \"$U1\", \"seen_at\": \"$T1\"}}}" "{\"from\": {\"user\": {\"id\": $R, \"account_id\": $R, \"seen_at\": \"$T1\"}}}"
+redact "in a list, and a list in a list" "{\"participants\": [{\"id\": \"$U1\"}, [{\"x\": {\"id\": \"$U1\"}}], \"$U1\"]}" "{\"participants\": [{\"id\": $R}, [{\"x\": {\"id\": $R}}], $R]}"
+redact "any spelling of the key around it" "{\"messageSender\": {\"id\": \"$U1\"}, \"Sender\": {\"id\": \"$U1\"}, \"CONTACT-INFO\": {\"id\": \"$U1\"}, \"recipient1\": {\"id\": \"$U1\"}}" "{\"messageSender\": {\"id\": $R}, \"Sender\": {\"id\": $R}, \"CONTACT-INFO\": {\"id\": $R}, \"recipient1\": {\"id\": $R}}"
+redact "an object that says it is a person" "[{\"role\": \"caller\", \"id\": \"$U1\"}, {\"type\": \"Sender\", \"data\": {\"id\": \"$U1\"}}]" "[{\"role\": $R, \"id\": $R}, {\"type\": $R, \"data\": {\"id\": $R}}]"
+redact "a time inside a birth" "{\"birth\": {\"recorded_at\": \"2000-01-01T00:00:00Z\"}, \"dateOfBirth\": {\"x\": [{\"set_at\": \"2000-01-01T00:00:00Z\"}]}}" "{\"birth\": {\"recorded_at\": $R}, \"dateOfBirth\": {\"x\": [{\"set_at\": $R}]}}"
+redact "a detail used as a key" "{\"ana@example.com\": {\"id\": \"$U1\"}, \"+15555550100\": \"x\", \"$U1\": 1, \"Ana Lopez\": true}" "{\"[removed 1]\": $R, \"[removed 2]\": $R, \"[removed 3]\": {\"id\": \"$U1\"}, \"[removed 4]\": $R}"
+redact "neutral keys around keep ids and times" "{\"call\": {\"id\": \"$U1\", \"steps\": [{\"message_id\": \"$U1\", \"ended_at\": \"$T1\"}]}, \"history\": {\"id\": \"$U1\"}, \"type\": \"sms.received\", \"total\": {\"id\": \"$U1\"}}" "{\"call\": {\"id\": \"$U1\", \"steps\": [{\"message_id\": \"$U1\", \"ended_at\": \"$T1\"}]}, \"history\": {\"id\": \"$U1\"}, \"type\": $R, \"total\": {\"id\": \"$U1\"}}"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 zclaim_build > /dev/null || bad "build for the order check"

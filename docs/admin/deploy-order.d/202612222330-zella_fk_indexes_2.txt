@@ -1,0 +1,3 @@
+# Indexes for the foreign keys added since zella_db_small_fixes, and for the keys of zella_tenant_link_arrays (DB-15). It names columns
+# that all exist today, so it may go before or after any other pending file.
+sql: sql/zella_fk_indexes_2.sql
