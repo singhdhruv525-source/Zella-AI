@@ -256,6 +256,7 @@ zella_spam_list_add | managers | Spam lists and review queue
 zella_spam_list_remove | managers | Spam lists and review queue
 zella_spam_note | managers | Spam lists and review queue
 zella_spam_review | managers | Spam lists and review queue
+zella_call_mark_spam | managers | Spam lists and review queue | after zella_call_mark_spam
 
 # No row names it: the notice callers hear (Tell callers), cleared or set for some hours
 zella_clear_live_notice | question | No row names it: the notice callers hear (Tell callers), cleared or set for some hours
