@@ -12,7 +12,7 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { useAsync, useForm } from "../settings/SettingsKit";
 import { Loaded, SettingsCard, SettingsField, TAP, Value } from "../settings/kit/SettingsParts.jsx";
 import { can } from "../settings/kit/canDo.js";
-import { failureNote } from "../copy/secondPerson";
+import { failureText } from "../copy/secondPerson";
 import { GuardConfirm } from "../ui/ConfirmPopup";
 
 const call = (action, payload) => callOwnerFunction(action, payload);
@@ -95,7 +95,7 @@ function RoleMatrix({ data, reload, canEdit }) {
                 form.setValues((v) => ({ ...v, ...Object.fromEntries(done.map((x) => [x.key, initial[x.key]])) }));
                 reload();
                 const rest = changed.filter((x) => !done.includes(x)).map((x) => x.label).join(", ");
-                throw Object.assign(new Error(`Asked for ${done.map((x) => x.label).join(", ")}. ${e.message} ${failureNote(e)} Not asked yet: ${rest}. Try again to ask for ${rest} only.`), { handled: true });
+                throw Object.assign(new Error(`Asked for ${done.map((x) => x.label).join(", ")}. ${failureText(e)} Not asked yet: ${rest}. Try again to ask for ${rest} only.`), { handled: true });
               }
               done.push(r);
             }

@@ -179,6 +179,10 @@ reset role;
 insert into auth.users (id, email, email_confirmed_at) values ('f0000000-0000-0000-0000-000000000001', 'newowner@biz.test', null);
 select pg_temp.verified_email('f0000000-0000-0000-0000-000000000001');
 insert into public.businesses (id, name) values ('b3000000-0000-0000-0000-000000000001', 'Owner Co'), ('b3000000-0000-0000-0000-000000000002', 'Owner Co 2');
+-- each has a receptionist with a made-up fallback number: a sent owner invitation and going live need one (D-131, D-228)
+with a as (insert into public.ai_agents (business_id, name, agent_type, is_default) select id, 'Receptionist', 'receptionist', true from public.businesses
+            where id in ('b3000000-0000-0000-0000-000000000001', 'b3000000-0000-0000-0000-000000000002') returning id, business_id)
+  insert into public.ai_agent_configs (agent_id, escalation_rules) select id, '{"fallback_number": "+15125550190"}' from a;   -- its business_id, where the column exists, is filled by its trigger
 insert into public.business_members (business_id, user_id, role, status) values
   ('b3000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000001', 'owner', 'invited'),
   ('b3000000-0000-0000-0000-000000000002', 'f0000000-0000-0000-0000-000000000001', 'owner', 'invited');
