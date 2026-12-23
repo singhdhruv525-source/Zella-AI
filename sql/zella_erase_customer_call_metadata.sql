@@ -61,8 +61,8 @@
 --      zella_record_callback_attempt (it also gives an erased customer's callback no late attempt): production's
 --      c80bef3bd34071a67f5d4009a211dbac -> df4d1efd7ac9fdabe8b44c46567c81aa, after sql/zella_brand_name_full.sql
 --      3144d213ba3264d63071aedd7b455c70 -> a3684419e3e86fd266bbd702e683e247, after sql/zella_contact_window.sql
---      27cd1c73299d6a92ea83394910abcc52 -> 6f57d47079afe2ebfaf38ad7f64c8ee0 (production's today), after
---      sql/zella_staff_own_work.sql (#255) 21b68b0b0a694fb52b3599b98fbe820c -> 185f5390b7c2d9fa511f3dac921ab033, with that
+--      27cd1c73299d6a92ea83394910abcc52 -> 6f57d47079afe2ebfaf38ad7f64c8ee0 (production before #255), after
+--      sql/zella_staff_own_work.sql (#255, applied 23 Dec 2026: production's today) 21b68b0b0a694fb52b3599b98fbe820c -> 185f5390b7c2d9fa511f3dac921ab033, with that
 --      file's own check (NOT_YOURS) left as it is. #255 refuses this file's version, so it goes BEFORE this one.
 --   5. The lead and callback paths (D-232; found by review). A lead form or call that matched the customer while the
 --      erasure ran used to append its note to the erased customer's row (zella_capture_lead's exact match updates
@@ -83,7 +83,7 @@
 --   This file's edit and #728's commute. If #728 is applied after this file, #728 must also accept (old -> what its
 --   edits make): 4897a964 -> 5ce4801f, 68d8430c -> e55ef589, 7a979a85 -> fe2c4d20, 0bb61f0b -> df01f0a3 (full md5s
 --   above). zella_erased_customer_row_guard absent or this file's (06fdfebae78fa20940d6a49ce9456dca).
--- ORDER: after sql/zella_erase_customer_everything.sql (PR #686, applied) and sql/zella_staff_own_work.sql (#255). Runs at read committed only, after the schema
+-- ORDER: after sql/zella_erase_customer_everything.sql (PR #686) and sql/zella_staff_own_work.sql (#255), both applied. Runs at read committed only, after the schema
 -- change lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged (owners and admins of the business erase; everyone else refused).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));  -- c889313a...

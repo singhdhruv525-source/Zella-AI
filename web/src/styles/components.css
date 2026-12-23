@@ -583,7 +583,9 @@
 .ba-field select:disabled,
 .zs-field input:disabled,
 .zs-field select:disabled,
-.zs-field textarea:disabled {
+.zs-field textarea:disabled,
+.zs-field input[readonly],
+.zs-field textarea[readonly] {
   background: var(--zella-alt);
   color: var(--zella-text-secondary);
   cursor: not-allowed;
