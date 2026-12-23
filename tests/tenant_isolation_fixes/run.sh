@@ -19,7 +19,8 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 q() { "${P[@]}" -c "$1" 2>&1; }
 ap() { "${P[@]}" -f "$REPO/sql/$1.sql" 2>&1; }
 rb() { "$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/$1_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }
-dump() { pg_dump -s -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres "$DB" | grep -vE '^\\(un)?restrict' | sort | md5sum; }
+. "$REPO/tests/lib/pg_dump.sh"
+dump() { local o; o=$(zella_pg_dump -s "$DB") || { echo "no dump $RANDOM$RANDOM"; return 1; }; grep -vE '^\\(un)?restrict' <<< "$o" | sort | md5sum; }
 behavior() { "${P[@]}" -f "$HERE/behavior.sql" 2>&1; }
 FILES=(zella_quarantined_events zella_inbound_text_binding zella_tenant_writer_links zella_tenant_link_arrays
        zella_invitation_keeps_role zella_store_lookup_log_business zella_export_list zella_admin_reads_audited zella_tenant_server_links)

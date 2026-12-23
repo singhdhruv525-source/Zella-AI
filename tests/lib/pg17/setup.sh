@@ -35,6 +35,9 @@ fi
 if [ ! -f "$DIR/data/PG_VERSION" ]; then
   mkdir -p "$DIR"; chown postgres:postgres "$DIR"
   as_pg "$HOME17/bin/initdb" -D "$DIR/data" -U postgres --auth=trust --locale=C.UTF-8 --encoding=UTF8 > /dev/null
+  # object numbers start at 10 million, so they keep 8 digits: where they gain a digit, some foreign keys fire in the wrong order
+  # and deletes fail at random (tests/lib/fk_firing_order.sql says why; it is a fault of the schema, not of the tests)
+  as_pg "$HOME17/bin/pg_resetwal" -o 10000000 -D "$DIR/data" > /dev/null
   # local socket only: nothing listens on the network. Speed over safety: test data, rebuilt from the repository
   printf '%s\n' "listen_addresses = ''" "port = $PORT" "unix_socket_directories = '$DIR'" "timezone = 'Etc/UTC'" "log_timezone = 'Etc/UTC'" \
     "fsync = off" "full_page_writes = off" "synchronous_commit = off" "max_wal_size = 2GB" | as_pg tee -a "$DIR/data/postgresql.conf" > /dev/null

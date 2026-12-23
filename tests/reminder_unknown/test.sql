@@ -382,7 +382,8 @@ end $$;
 -- (CodeAnt P2 on #677): the business switched its reminders from texts to email. The claim skips a waiting text
 -- reminder (channel_changed), unless the claim's own fallback explains it (the customer can't get email but can get
 -- texts); the reconcile never requeues an old text reminder either
-insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-00000000000c', 'Test Unknown L'), ('d6770000-0000-0000-0000-00000000000d', 'Test Unknown M');
+-- where it is midday now, like the others: with the default time zone these failed before 7 in the morning in New York
+insert into public.businesses (id, name, timezone) values ('d6770000-0000-0000-0000-00000000000c', 'Test Unknown L', (select day_tz from zt_tz)), ('d6770000-0000-0000-0000-00000000000d', 'Test Unknown M', (select day_tz from zt_tz));
 insert into public.customers (id, business_id, first_name, phone, email) values
   ('d6770000-0000-0000-0000-0000000003c1', 'd6770000-0000-0000-0000-00000000000c', 'Both', '+15555550161', 'both@example.com'),
   ('d6770000-0000-0000-0000-0000000003c2', 'd6770000-0000-0000-0000-00000000000c', 'Phone only', '+15555550162', null),

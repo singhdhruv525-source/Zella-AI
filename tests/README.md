@@ -1,0 +1,46 @@
+# Running the database tests
+
+Every database test runs on a throwaway server on this machine, never on production or a hosted database (`QA-1`).
+`tests/lib/isolated_guard.sh` accepts exactly two data directories, over a local socket, and only database names that start with `z`.
+
+| Server | Use it for | Socket and port | Start it (also after a restart) |
+| --- | --- | --- | --- |
+| **PostgreSQL 17.6**, production's version | every release rehearsal (`QA-5`), and the full run of the suites | `/var/lib/postgresql/zella-sec17`, 55434 | `tests/lib/pg17/setup.sh` (as root; `--stop` stops it) |
+| PostgreSQL 16 | everyday work; the scripts' default | `/var/lib/postgresql/zella-sec`, 55433 | `pg_ctl` with `-D /var/lib/postgresql/zella-sec/data` |
+
+Choose the server with two settings; without them a script uses 16:
+
+```bash
+tests/lib/pg17/setup.sh
+export ZPG_HOST=/var/lib/postgresql/zella-sec17 ZPG_PORT=55434
+tests/lib/live_check.sh                          # the repository rebuilds production: 256 of 256 groups
+tests/release_rehearsal/run.sh --keep-going      # a release: must end "server: PostgreSQL 17..." and "RESULT: PASSED"
+JOBS=2 tests/run_all.sh                          # every suite, two at a time
+```
+
+- **Setup:** PostgreSQL 17.6 comes from conda-forge into `/opt/zella-pg17`; `tests/lib/pg17/packages.txt` fixes every file's checksum. To follow
+  a new production version, replace that list and `VERSION` in the script together, then move the old folder and cluster away.
+- **Nothing is shared between the two:** the server's version is part of every template's fingerprint, and each server has its own locks.
+- **Roles belong to a server, not a database.** A file that needs a role must find it on a new server too: add it to
+  `sql/baseline/00_supabase_stubs.sql`, never only in one suite.
+- **Catalog names differ:** a database's ICU locale is `daticulocale` on 16 and `datlocale` on 17. Read such a column through `to_jsonb(row)`.
+
+- **Disk:** a full run leaves about 340 databases behind (12 GB) and needs about 10 GB more while it runs. On the 17 server, when nobody uses it,
+  drop them all: `tests/lib/pg17/setup.sh --stop`, delete its `data` folder, run the script again.
+
+## Deletes that depend on object numbers (found 23 Dec 2026, a fault of the schema, not fixed yet)
+
+112 pairs of foreign keys link one table to the same parent twice: one clears or removes the row, the other (`..._same_biz`) only checks.
+Postgres fires them by name, and the name ends in the object's number as text, so `100001` comes before `99999`. In a database where the
+check comes first, deleting a customer or a knowledge answer fails with a foreign key error. The numbers are given when a database is made,
+restored or moved to a new major version, so the same schema works in one copy and fails in another. `tests/lib/fk_firing_order.sql` (read only)
+counts them; expect `wrong_order` 0. The 17 server starts its numbers at 10 million so its tests don't fail at random.
+
+## What newer minor versions change (audit, 23 Dec 2026)
+
+Seen on 16.16; production (17.6) and both servers here don't do it yet, and a later 17 minor will.
+
+- **A stamp on every new column:** `pg_attver=<number>` in `pg_attribute.attoptions`, a new number each time. A column dropped and made
+  again always differs in it, so a comparison ignores the number.
+- **`ALTER COLUMN ... TYPE` is refused** when a function's default or a SQL function body depends on the type. A new migration
+  doesn't rely on it: add a column, copy, switch, then drop (`DB-6`).
