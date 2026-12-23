@@ -13,8 +13,8 @@ out" below is settled: they are there. Five files are left, in this order, each 
 5. `sql/zella_form_lead_merged_into.sql`, any time after file 1: a customer whose stored merge link isn't an id no longer makes a
    website or Meta lead form, or its review, fail. Roll it back before file 1
 
-Before file 3: `sql/zella_quarantined_events.sql` (it edits the inbound email and erase functions too) and `sql/zella_sms_stop_words.sql`
-(#950, it edits the STOP keyword function). Each refuses (`VERSION_MISMATCH`) once file 3 is applied. File 3 takes today's versions and
+Before file 3: `sql/zella_sms_stop_words.sql` (#950, it edits the STOP keyword function), which refuses (`VERSION_MISMATCH`) once file 3 is
+applied. `sql/zella_quarantined_events.sql`, which edits the inbound email and erase functions, is on production since 23 Dec 2026. File 3 takes today's versions and
 theirs. What `md5(pg_get_functiondef(...))` gives after file 3:
 
 | Function | On today's version | After the file named |
