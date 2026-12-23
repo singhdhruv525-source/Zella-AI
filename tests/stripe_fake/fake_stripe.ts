@@ -56,7 +56,7 @@ export function parseForm(text: string): Json {
   return out;
 }
 
-export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}): FakeStripe {
+export function startFakeStripe(opts: { port?: number; livemode?: boolean; oldSchedules?: boolean } = {}): FakeStripe {
   const objects = new Map<string, Json>();
   const events: Json[] = [];
   const delivered = new Set<string>();
@@ -312,12 +312,32 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
     if (r0 === "subscription_schedules" && method === "POST" && !r1) {
       const sub = need(b.from_subscription, "subscription");
       if (!sub) return err(400, "invalid_request_error", "No such subscription", "resource_missing");
-      const sch = put({ id: id("sub_sched"), object: "subscription_schedule", subscription: sub.id, phases: [], metadata, livemode, status: "active" });
+      if (sub.schedule) return err(400, "invalid_request_error", `You cannot migrate a subscription that is already attached to a schedule: \`${sub.schedule}\`.`);
+      // the current phase as the sandbox gives it (22 Dec 2026, 2026-02-25.clover): every item of the subscription
+      const it = sub.items?.data ?? [];
+      const sch = put({ id: id("sub_sched"), object: "subscription_schedule", subscription: sub.id, metadata, livemode, status: "active", end_behavior: "release", phases: [{
+        add_invoice_items: [], application_fee_percent: null, automatic_tax: { disabled_reason: null, enabled: false, liability: null }, billing_cycle_anchor: null, billing_thresholds: null,
+        collection_method: null, currency: "usd", default_payment_method: null, default_tax_rates: [], description: null, discounts: [], invoice_settings: null, metadata: {}, on_behalf_of: null,
+        proration_behavior: "create_prorations", transfer_data: null, trial_end: null, start_date: it[0]?.current_period_start ?? clock, end_date: it[0]?.current_period_end ?? clock + 2592000,
+        items: it.map((x: Json) => ({ billing_thresholds: null, discounts: [], metadata: {}, plan: x.price.id, price: x.price.id, quantity: x.quantity ?? 1, tax_rates: [] })) }] });
       sub.schedule = sch.id; return ok(sch);
+    }
+    if (r0 === "subscription_schedules" && method === "POST" && r1 && r2 === "release") {
+      const sch = need(r1, "subscription_schedule");
+      if (!sch) return err(404, "invalid_request_error", "No such schedule", "resource_missing");
+      sch.status = "released"; const sub = get(sch.subscription); if (sub) sub.schedule = null;
+      return ok(sch);
     }
     if (r0 === "subscription_schedules" && method === "POST" && r1) {
       const sch = need(r1, "subscription_schedule");
       if (!sch) return err(404, "invalid_request_error", "No such schedule", "resource_missing");
+      if (!opts.oldSchedules) {
+        // the pinned version has no phases[iterations], and what is left out of the current phase is taken off the
+        // subscription (sandbox, 21 and 22 Dec 2026)
+        if ((b.phases ?? []).some((p: Json) => "iterations" in p)) return err(400, "invalid_request_error", "Received unknown parameter: phases[iterations]", "parameter_unknown");
+        const sub = get(sch.subscription), first = b.phases?.[0]?.items as Json[] | undefined;
+        if (sub && first) sub.items.data = sub.items.data.filter((x: Json) => first.some((f) => f.price === x.price.id)).map((x: Json) => ({ ...x, quantity: Number(first.find((f) => f.price === x.price.id)!.quantity ?? 1) }));
+      }
       sch.phases = b.phases ?? sch.phases; sch.end_behavior = b.end_behavior ?? sch.end_behavior; return ok(sch);
     }
     if (r0 === "invoices") {

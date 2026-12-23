@@ -112,7 +112,7 @@ export function HoursSection({ workspace, settings, onSaved }) {
     <>
       <Panel
         title="Opening hours"
-        sub={`In ${(settings.business.timezone || workspace.timezone).replace(/_/g, " ")}. Your AI receptionist uses these to say whether you're open.${canEdit ? "" : " Only an owner, admin or manager can change them."}`}
+        sub={`In ${(settings.business.timezone || workspace.timezone).replace(/_/g, " ")}. Your AI receptionist uses these to say whether you're open.${canEdit ? "" : " Only an owner or admin can change them. You can see them."}`}
         foot={canEdit && <><span /><button type="button" className="ba-btn primary" onClick={saveHours} disabled={busy}>{busy ? "Saving…" : "Save hours"}</button></>}
       >
         <Status {...status} />

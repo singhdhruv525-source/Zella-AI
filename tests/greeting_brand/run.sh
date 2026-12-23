@@ -8,14 +8,18 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_greeting_brand}
+ZOWN_ONLY_BEFORE="the file rewrote stored greetings once and left nothing behind to check; later files have changed the same texts since"
+. "$REPO/tests/lib/own_state.sh" zella_greeting_brand
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1   # this shell too: no PGHOSTADDR reaches psql below
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+trap 'for d in "$DB"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_greeting_brand.sql"; RB="$REPO/sql/rollback/zella_greeting_brand_rollback.sql"
 [ -f "$F" ] && [ -f "$RB" ] || { echo "FAIL the migration and its rollback exist"; echo "1 failed"; exit 1; }
-q "truncate public.industries cascade" > /dev/null 2>&1
+# (never truncate: append only tables that belong to a business refuse it)
+q "delete from public.industries" > /dev/null || { echo "FAIL clearing the industries"; exit 1; }
 "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }   # production's 28 configurations
 NEW_DENTAL="Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help you today?"
 OLD_DENTAL="Thank you for calling. I'm Zella, your virtual dental receptionist. How can I help you today?"
@@ -216,7 +220,7 @@ q "update public.businesses set onboarding_status = 'active', is_active = true w
 OUT=$("${P[@]}" -f "$RB" 2>&1); RC=$?
 [ $RC = 0 ] && [ "$(bg "$BG")|$(lg "$BG")" = "$NEW_DENTAL|$NEW_DENTAL" ] && [ "$(bg "$BF")|$(lg "$BF")" = "$OLD_DENTAL|$OLD_DENTAL" ] \
   && ok "the rollback leaves a business that went live since (both greetings) and still restores the drafts" || bad "live since: $(bg "$BG") / $(lg "$BG")"
-echo "$OUT" | grep -q "live" && ok "and names the skipped live business in a notice" || bad "live notice: $OUT"
+grep -q "live" <<< "$OUT" && ok "and names the skipped live business in a notice" || bad "live notice: $OUT"
 [ "$(q "select count(*) from public.audit_logs where action = 'receptionist.greeting_rebrand_undone' and business_id = '$BG'")" = 0 ] \
   && ok "a skipped live business gets no undo audit row" || bad "live undo audit"
 "${P[@]}" -f "$F" > /dev/null 2>&1

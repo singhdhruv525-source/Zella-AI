@@ -8,15 +8,15 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zdrw_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_assistant_sync_worker   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdrw_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # production has files applied that the records still list as pending: the suite runs on what production really is
 "$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
-for f in sql/zella_provider_deletions_assistant.sql sql/zella_dedicated_receptionist.sql sql/zella_assistant_sync_queue.sql \
-         sql/zella_dedicated_receptionist_calls.sql tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql \
+for f in tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql \
          tests/assistant_sync_queue/fixtures.sql; do
   "${P[@]}" -d "$DB" -f "$REPO/$f" > /dev/null 2>&1 || { echo "FAIL setup $f"; ZCLAIM_STATUS=1; exit 1; }
 done
@@ -57,10 +57,14 @@ in_sync "$A" "vapi-a-1"; in_sync "$B" "vapi-b-1"
 [ "$(q "select string_agg(lifecycle || '/' || sync, ',' order by business_id) from public.business_assistants")" = "active/in_sync,active/in_sync" ] && ok "setup: A and B active and in sync" || bad "setup $(q "select string_agg(lifecycle || '/' || sync || '/' || coalesce(last_error_code,'-'), ',' order by business_id) from public.business_assistants")"
 
 # red: part 2's verify envelope has no payload, and the two functions don't exist
+if ! zown_now; then
 [ "$(cmd5)" = "$CLAIM0" ] && [ "$(nfn)" = 0 ] && ok "before: part 2's claim (8fe09ee4), no orphan or check function" || bad "before $(cmd5) $(nfn)"
 e=$(verify_env "$A"); [ "$(fld "$e" operation)" = verify ] && [ "$(fld "$e" payload)" = None ] && ok "before (red): a verify envelope carries no payload, so the echo hash can't be projected" || bad "red verify $e"
+fi
+if zown_now; then e=$(verify_env "$A"); fi
 release "$e"
 
+if ! zown_now; then
 for f in "$FILE" "$RB"; do
   v=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -d "$DB" -f "$f" 2>&1); [[ "$v" == *ISOLATION_REQUIRED* ]] || bad "isolation $f: $v"
 done; ok "the file and its rollback refuse outside read committed"
@@ -69,6 +73,7 @@ grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$FI
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 CLAIM1=$(cmd5)
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(cmd5)" = "$CLAIM1" ] && [ "$CLAIM1" != "$CLAIM0" ] && [ "$(nfn)" = 2 ] && ok "applies again (the same versions; two new functions)" || bad "second apply"
+fi
 [ "$(q "select string_agg(signature || ':' || definition_md5, ',') from public.zella_function_archive where migration = 'zella_assistant_sync_worker'")" = "public.zella_assistant_sync_claim(integer):$CLAIM0" ] && ok "part 2's claim archived exactly once" || bad "archive"
 v=$(q "select length(a) - length(b) from (select pg_get_functiondef('public.zella_assistant_sync_claim(integer)'::regprocedure) a, (select definition from public.zella_function_archive where migration = 'zella_assistant_sync_worker') b) x")
 [ "$v" = "$(python3 -c "print(len(\" when v_op = 'verify' then r.synced_payload end,   /* zella_assistant_sync_worker: the paths the echo hash reads */\") - len(' end,'))")" ] && ok "the claim differs from part 2's by that one change only" || bad "claim diff $v"
@@ -139,6 +144,7 @@ q "delete from public.provider_deletions where id in ('$D1', '$D2', '$D3', '$D4'
 
 # rollback
 q "create or replace function public.zella_provider_deletion_assistant_check(p_id uuid, p_claim bigint, p_meta_business text) returns text language sql as \$x\$ select 'ok' \$x\$" > /dev/null
+if ! zown_now; then
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && [ "$(cmd5)" = "$CLAIM1" ] && ok "rollback refuses a changed function (VERSION_MISMATCH); nothing rolled back" || bad "rb drift $v"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1; v=$?; [ "$v" != 0 ] && ok "the file refuses it too (VERSION_MISMATCH)" || bad "file drift"
 q "drop function public.zella_provider_deletion_assistant_check(uuid, bigint, text)" > /dev/null; "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1
@@ -156,6 +162,7 @@ DENO=${DENO:-deno}
 if out=$(cd "$REPO/web/supabase/functions/assistant-sync" && ZDB="$DB" NO_COLOR=1 "$DENO" test --no-lock --allow-run=psql --allow-env --allow-read "$HERE/e2e_test.ts" 2>&1); then
   ok "the worker against the real queue with the fake Vapi: $(echo "$out" | grep -oE '[0-9]+ passed' | tail -1) (spec §8.3)"
 else bad "worker e2e: $(echo "$out" | grep -E "FAILED|=>|Error|error" | head -12)"; fi
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

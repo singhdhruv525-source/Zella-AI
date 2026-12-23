@@ -7,11 +7,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 # Run-unique names, claimed for the whole run (tests/lib/name_claim.sh): the database and, unless ZPG_TEMPLATE names an
 # existing template (used as it is, never rebuilt or dropped), the template. Never a shared template such as zlive.
 ZSFX="$$_$RANDOM"; DB=${DB:-zpda_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_provider_deletions_assistant   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpda_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # production has files applied that the records still list as pending: the suite runs on what production really is
 "$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -26,20 +27,27 @@ WIDE_R="CHECK ((reason = ANY (ARRAY['retention'::text, 'customer_erasure'::text,
 NV="provider_deletions_object_kind_check=$WIDE_OK NOT VALID/false ; provider_deletions_reason_check=$WIDE_R NOT VALID/false"
 VAL="provider_deletions_object_kind_check=$WIDE_OK/true ; provider_deletions_reason_check=$WIDE_R/true"
 
+if ! zown_now; then
 [ "$(defs)" = "$ORIG" ] && ok "before: production's two checks (calls only; retention, customer erasure, business deletion)" || bad "before $(defs)"
 v=$(add assistant asst-before business_deletion); [[ "$v" == *provider_deletions_object_kind_check* ]] && ok "before: an assistant can't be queued for deletion" || bad "before assistant $v"
+fi
 add call call-1 retention > /dev/null
 
+if ! zown_now; then
 run zella_provider_deletions_assistant > /dev/null && ok "applies" || { bad "applies: $(run zella_provider_deletions_assistant | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 run zella_provider_deletions_assistant > /dev/null && ok "applies again (nothing to do)" || bad "second apply"
 [ "$(defs)" = "$NV" ] && ok "both checks widened, NOT VALID (no scan under the strong lock)" || bad "after apply $(defs)"
+fi
 [ -z "$(add assistant asst-1 business_deletion)" ] && [ -z "$(add assistant asst-2 orphan)" ] && ok "an assistant is queued for closing (business_deletion) and as an orphan" || bad "wide insert"
 v=$(add number num-1 retention); [[ "$v" == *object_kind_check* ]] && ok "any other kind is still refused" || bad "other kind $v"
 v=$(add call call-2 whim); [[ "$v" == *reason_check* ]] && ok "any other reason is still refused" || bad "other reason $v"
+if ! zown_now; then
 v=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -d "$DB" -f "$REPO/sql/zella_provider_deletions_assistant_validate.sql" 2>&1); [[ "$v" == *ISOLATION_REQUIRED* ]] && ok "validate refuses outside read committed" || bad "isolation $v"
 run zella_provider_deletions_assistant_validate > /dev/null && run zella_provider_deletions_assistant_validate > /dev/null && ok "validate runs twice" || bad "validate"
+fi
 [ "$(defs)" = "$VAL" ] && ok "both checks validated" || bad "validated $(defs)"
 
+if ! zown_now; then
 # rollbacks, newest first
 v=$(run rollback/zella_provider_deletions_assistant_rollback); [[ "$v" == *ROLLBACK_BLOCKED* ]] && ok "main rollback refuses while the validate step is still in place" || bad "order $v"
 run rollback/zella_provider_deletions_assistant_validate_rollback > /dev/null && run rollback/zella_provider_deletions_assistant_validate_rollback > /dev/null && ok "validate rollback runs twice" || bad "validate rollback"
@@ -54,6 +62,7 @@ run zella_provider_deletions_assistant > /dev/null && run zella_provider_deletio
 q "alter table public.provider_deletions drop constraint provider_deletions_reason_check, add constraint provider_deletions_reason_check check (reason in ('retention'))" > /dev/null
 v=$(run rollback/zella_provider_deletions_assistant_rollback); [[ "$v" == *ROLLBACK_DRIFT* ]] && ok "a changed check stops the rollback (ROLLBACK_DRIFT)" || bad "drift rollback $v"
 v=$(run zella_provider_deletions_assistant); [[ "$v" == *VERSION_MISMATCH* ]] && ok "and stops the file (VERSION_MISMATCH)" || bad "drift apply $v"
+fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 [ $fails = 0 ]; ZCLAIM_STATUS=$?
 exit "$ZCLAIM_STATUS"

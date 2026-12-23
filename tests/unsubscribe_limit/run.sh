@@ -129,9 +129,9 @@ for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_unsubscribe
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_unsubscribe_limit.sql" 2>&1) && [ "$(q "$HASHES")" = "$NEW_HASHES" ] && ok "applies again after the rollback" || bad "re-apply: $(echo "$out" | grep -m2 ERROR | tr '\n' ' ')"
 q "create or replace function public.zella_unsubscribe_lookup(p_token text) returns jsonb language sql security definer set search_path = public as \$\$ select '{}'::jsonb \$\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_unsubscribe_limit_rollback.sql" 2>&1) && bad "the rollback overwrote a function changed after the migration" || {
-  echo "$out" | grep -q VERSION_MISMATCH && ok "the rollback refuses a function changed after the migration" || bad "rollback failed for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+  grep -q VERSION_MISMATCH <<< "$out" && ok "the rollback refuses a function changed after the migration" || bad "rollback failed for another reason: $(echo "$out" | grep -m1 ERROR)"; }
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_unsubscribe_limit.sql" 2>&1) && bad "the migration overwrote a function it doesn't know" || {
-  echo "$out" | grep -q VERSION_MISMATCH && ok "the migration refuses a function it wasn't written against" || bad "apply failed for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+  grep -q VERSION_MISMATCH <<< "$out" && ok "the migration refuses a function it wasn't written against" || bad "apply failed for another reason: $(echo "$out" | grep -m1 ERROR)"; }
 
 "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
 [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
