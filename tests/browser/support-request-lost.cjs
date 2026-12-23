@@ -15,9 +15,13 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
   for (const [width, tag] of [[1440, "desktop"], [390, "phone"]]) {
     const ctx = await k.context(browser, width); const p = await k.page(ctx);
     // what happens to the next send, and whether the look up can be read; the rest goes to the real backend
-    let send = "ok", list = "ok", lookups = 0, held = null;
+    let send = "ok", list = "ok", lookups = 0, held = null, sends = 0;
+    p.on("dialog", (d) => d.accept());   // leaving a half typed form asks first
+    // to another settings page inside the app and back (no page load)
+    const visit = async (to) => { await p.evaluate((x) => { history.pushState({}, "", x); dispatchEvent(new PopStateEvent("popstate")); }, to); await p.waitForTimeout(400); };
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
     await p.route("**/rest/v1/rpc/zella_business_request*", async (route) => {
+      if (route.request().method() === "POST") sends++;
       if (route.request().method() !== "POST" || send === "ok") return route.fallback();
       if (send === "refused") { send = "ok"; return route.fulfill({ status: 400, headers: cors, contentType: "application/json", body: JSON.stringify({ code: "23514", message: 'new row for relation "support_tickets" violates check constraint "x"' }) }); }
       if (send === "stored") await fetch(k.BACKEND + "/rest/v1/rpc/zella_business_request", { method: "POST", headers: route.request().headers(), body: route.request().postData() });
@@ -57,7 +61,14 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     await p.screenshot({ path: path.join(SHOTS, `form-unsure-${tag}.png`) });
     await main.click(); await p.waitForTimeout(3500);
     k.check(`${tag}: still unknown: nothing more is sent`, (await bar.innerText()).includes("can't tell") && count(`Unsure ${id}`) === 1);
+    // no way out of it but Check again: nothing typed can be thrown away, and another page and back shows it as it was
+    k.check(`${tag}: Cancel waits while it isn't known`, await p.locator(".zs-savebar button", { hasText: "Cancel" }).first().isDisabled());
+    const sent = sends;
+    await visit("/app/settings/help/status"); const left = !(await subj.isVisible());
+    await visit("/app/settings/help/tickets"); await subj.waitFor();
+    k.check(`${tag}: another page and back: the same request, still locked, Check again`, left && (await subj.inputValue()) === `Unsure ${id}` && (await details.inputValue()) === "Words I typed" && await subj.isDisabled() && await details.isDisabled() && (await main.innerText()) === "Check again" && (await bar.innerText()).includes("can't tell"), await bar.innerText());
     list = "ok"; await main.click(); await p.waitForSelector("text=The connection dropped, but your request arrived.");
+    k.check(`${tag}: and Check again sent nothing`, sends === sent, String(sends - sent));
     k.check(`${tag}: once the list loads it is found, never sent twice`, count(`Unsure ${id}`) === 1 && (await subj.inputValue()) === "" && !(await subj.isDisabled()));
 
     await fill(`Refused ${id}`); send = "refused"; const before = lookups; await main.click();
@@ -66,13 +77,19 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
 
     // the cancellation dialog
     const cancels = () => Number(k.sql(`select count(*) from public.support_tickets where business_id = '${BIZ}' and metadata ->> 'kind' = 'cancellation' and description = 'Moving away ${id}'`));
-    p.on("dialog", (d) => d.accept());
     await p.goto(k.APP + "/app/settings/billing/cancellation"); await p.click('button:has-text("Request cancellation")');
     const dialog = p.getByRole("dialog"), reason = dialog.locator("textarea"), go = dialog.locator(".zs-dialog-foot button").last();
     await reason.fill(`Moving away ${id}`); send = "stored"; list = "down"; await go.click();
     await dialog.locator("text=/so we can't tell if your request was sent. Your reason is still here. Check again/").waitFor();
     k.check(`${tag}: cancellation: the dialog stays, the reason kept, Check again`, (await go.innerText()) === "Check again" && (await reason.inputValue()) === `Moving away ${id}`);
     await p.screenshot({ path: path.join(SHOTS, `cancel-unsure-${tag}.png`) });
+    const same = async () => (await go.innerText()) === "Check again" && (await reason.inputValue()) === `Moving away ${id}` && await reason.isDisabled() && await go.isEnabled();
+    k.check(`${tag}: cancellation: the reason can't be changed while it isn't known`, await same());
+    await dialog.getByRole("button", { name: "Cancel" }).click(); await p.click('button:has-text("Request cancellation")'); await dialog.waitFor();
+    k.check(`${tag}: cancellation: closed and opened again, the same reason, locked`, await same());
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await visit("/app/settings/help/status"); await visit("/app/settings/billing/cancellation"); await p.click('button:has-text("Request cancellation")'); await dialog.waitFor();
+    k.check(`${tag}: cancellation: another page and back, the same`, await same());
     list = "ok"; await go.click(); await p.waitForSelector("text=The connection dropped, but your request arrived. The Zella Voice team confirms the end date with you");
     k.check(`${tag}: cancellation: found, sent once, the dialog closed`, cancels() === 1 && !(await dialog.isVisible()));
     await p.click('button:has-text("Request cancellation")'); await reason.fill(`Moving away ${id}`); send = "gone"; await go.click();

@@ -5,6 +5,9 @@
   read, Check again, which never sends. Try again sends the same reference, and the server
   answers the first request if that one arrived after all. The cancellation dialog does the same and keeps the reason
   (`web/src/settings/supportRequest.js`).
+- **While it isn't known (CodeAnt on #959):** nothing in the form or the cancellation dialog can be changed or thrown away,
+  Cancel included, and it is kept outside the page from the moment it is sent (in memory, per person, business and form),
+  so closing the dialog or visiting another page brings back the same request with Check again. Reloading the page ends it.
 - **Server:** `sql/zella_business_request_viewer.sql`, built, **not applied**: refuses a viewer, and answers a repeated
   reference (same person, same business) with the request already made. Until it is applied, a request that arrives after
   both looks can be stored a second time by Try again.
