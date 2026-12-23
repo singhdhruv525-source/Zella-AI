@@ -188,4 +188,7 @@ test("V6's sample links to the export download page", () => {
   const r = renderEmail("V6");
   assert.match(r.text, /Download your export: https:\/\/app\.example\.com\/export#j=[0-9a-f-]{36}&t=sample/);
   assert.doesNotMatch(r.text, /settings\/security\/data/);
+  // D-368: the email says how long its link works, and what to do after
+  assert.match(r.text, /The link works for 24 hours, only for this export\. After that, sign in to Zella\u00a0Voice and ask for a new export\./);
+  assert.doesNotMatch(r.html + r.text, /7 days/);
 });

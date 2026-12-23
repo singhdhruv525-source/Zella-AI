@@ -51,6 +51,18 @@ Deno.test("export-link: wrong, another business's, expired and malformed codes f
   assertEquals((await open("POST", body({ job: JOB, token: TOKEN }), deps({}, "unavailable").d)).status, 503);
 });
 
+// D-368 (owner, 23 Dec 2026): a link works for 24 hours, and stops when its export ends (a customer in it was erased). The
+// page shows the server's words, so each says what happened and how to ask for a new export; nothing about who was erased
+Deno.test("export-link: an expired or stopped link says so in plain words, with how to get a new export", async () => {
+  const say = async (m: string) => await open("POST", body({ job: JOB, token: TOKEN }), deps({ error: { message: m } }).d);
+  const old = await say("LINK_EXPIRED"), ended = await say("LINK_ENDED"), wrong = await say("LINK_INVALID");
+  assertEquals([old.status, old.body.reason, ended.status, ended.body.reason, wrong.status], [410, "expired", 410, "ended", 404]);
+  for (const a of [old, ended, wrong]) assertEquals(/sign in to Zella Voice.*Settings.*Data management.*new export/i.test(String(a.body.message)), true, String(a.body.message));
+  assertEquals(String(old.body.message).includes("24 hours"), true);
+  assertEquals(/eras|deleted (customer|person)/i.test(String(ended.body.message)), false);
+  for (const lim of ["limited", "unavailable"] as const) assertEquals(String((await open("POST", body({ job: JOB, token: TOKEN }), deps({}, lim).d)).body.message).length > 10, true);
+});
+
 // CodeAnt (PR #269): a file Storage couldn't sign is never left out of an answer that says the export is ready, and a
 // database call that throws (network, the 10 second limit) answers "unavailable", never an unhandled error
 Deno.test("export-link: a file that couldn't be signed, or a database call that throws, answers unavailable", async () => {

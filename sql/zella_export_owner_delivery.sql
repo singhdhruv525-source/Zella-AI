@@ -19,8 +19,9 @@
 -- stored email, log or admin view holds a working link. The link opens a Zella Voice page with one "Download your
 -- export" button; the files are handed out only when the button is pressed (a POST to the export-link function, which
 -- calls zella_export_link_open), so a mail scanner that opens the link downloads nothing. One export of one business;
--- 7 days from the send (the export is kept at least that long); it stops when the export is gone or the owner who
--- asked is no longer an owner. Each download is audited with its time, never the code or its hash.
+-- 24 hours from the send (owner, 23 Dec 2026, D-368, not D-92's 7 days; the export is kept at least that long). It is checked
+-- here at each use, so it stops at once when the export ends (a customer in it was erased, sql/zella_erase_customer_export_copies.sql:
+-- LINK_ENDED), when the export is gone or the owner who asked is no longer an owner (LINK_INVALID). Each download is audited with its time, never the code or its hash.
 -- In the app, the owner who asked can also open the files signed in (zella_owner_export_files, storage policy).
 -- WHAT CHANGES:
 --   * business_export_jobs: owner_email_id (the V6 email) and owner_notice_seen_at (the pop-up was closed).
@@ -42,7 +43,7 @@
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock.
 -- TESTS: tests/export_owner_delivery/run.sh. ROLLBACK: sql/rollback/zella_export_owner_delivery_rollback.sql (exact;
 -- keeps the two columns once any job uses them, so no record is lost).
--- Rules: D-88, TEN-3, TEN-7, TEN-9, SEC-5, SEC-16, PRV-3, ARC-8, NN-3, UX-2, DB-1 to DB-4, DB-13.
+-- Rules: D-88, D-368, TEN-3, TEN-7, TEN-9, SEC-5, SEC-16, PRV-3, ARC-8, NN-3, UX-2, DB-1 to DB-4, DB-13.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -76,8 +77,8 @@ do $$
 declare f record; d text;
 begin
   for f in select * from (values
-    ('public.zella_export_link_mint(uuid,text)', '9c01d6ceb2d53199e4e4643f6e41074a'),
-    ('public.zella_export_link_open(uuid,text)', '8c0ebad4e9603b5d02967dffe0c86570'),
+    ('public.zella_export_link_mint(uuid,text)', 'de2b0399625443dc57c3a82f4adfb8f3'),
+    ('public.zella_export_link_open(uuid,text)', '2000d3937a9c911aa0cfc7d51d29cf13'),
     ('public.zella_export_mail_owner(uuid,text,text,text)', 'bc066b6e282b0bd170b1ec21ea04a4fa'),
     ('public.zella_export_may_open(uuid)', '4d18e96082fa136c7390bc495fc0baea'),
     ('public.zella_export_object_ok(text)', '9675303ebf8f0f40f6429707b015ba89'),
@@ -328,10 +329,10 @@ revoke all on public.business_export_links from public, anon, authenticated;
 comment on table public.business_export_links is 'D-92: the export email links, SHA-256 only (the code is never stored). Server only.';
 
 -- server only (the email sender, at send time): a link for the export a V6 email is about, given the code's SHA-256;
--- 7 days from now, and the export is kept at least that long
+-- 24 hours from now (D-368), and the export is kept at least that long
 create or replace function public.zella_export_link_mint(p_email uuid, p_hash text)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare e platform_emails; j business_export_jobs; v_until timestamptz := now() + interval '7 days';
+declare e platform_emails; j business_export_jobs; v_until timestamptz := now() + interval '24 hours';
 begin
   if p_email is null or coalesce(p_hash, '') !~ '^[0-9a-f]{64}$' then raise exception 'INVALID_INPUT'; end if;
   select * into e from platform_emails where id = p_email;
@@ -342,7 +343,7 @@ begin
        and m.user_id = j.requested_by and m.status = 'active' and m.role = 'owner') then
     raise exception 'NOT_READY';
   end if;
-  -- the same email sent again (its first try got no answer) carries the same code: its link just lasts 7 days from now
+  -- the same email sent again (its first try got no answer) carries the same code: its link just lasts 24 hours from now
   insert into business_export_links as k (business_id, job_id, token_hash, expires_at) values (j.business_id, j.id, p_hash, v_until)
   on conflict (token_hash) do update set expires_at = excluded.expires_at where k.job_id = excluded.job_id;
   if not found then raise exception 'INVALID_INPUT'; end if;
@@ -353,7 +354,8 @@ revoke execute on function public.zella_export_link_mint(uuid, text) from public
 grant execute on function public.zella_export_link_mint(uuid, text) to service_role;
 
 -- server only (the export-link function, after the button is pressed): the files of the export a link was made for.
--- Unknown, another export's or another business's code, a gone export, or a former owner: LINK_INVALID (one answer)
+-- Unknown, another export's or another business's code, or a former owner: LINK_INVALID (one answer). The right code of the
+-- owner who asked: LINK_EXPIRED after 24 hours, LINK_ENDED once the export has ended (D-368), so the page can say which
 create or replace function public.zella_export_link_open(p_job uuid, p_hash text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare k business_export_links; j business_export_jobs; v_paths jsonb;
@@ -362,12 +364,12 @@ begin
   select * into k from business_export_links where token_hash = p_hash and job_id = p_job;
   if k.id is null then raise exception 'LINK_INVALID'; end if;
   select * into j from business_export_jobs where id = k.job_id and business_id = k.business_id;
-  if j.id is null or j.status <> 'ready' or j.expires_at is null or j.expires_at <= now()
-     or not exists (select 1 from business_members m where m.business_id = j.business_id and m.user_id = j.requested_by
-                      and m.status = 'active' and m.role = 'owner') then
+  if j.id is null or not exists (select 1 from business_members m where m.business_id = j.business_id and m.user_id = j.requested_by
+                                   and m.status = 'active' and m.role = 'owner') then
     raise exception 'LINK_INVALID';
   end if;
   if k.expires_at <= now() then raise exception 'LINK_EXPIRED'; end if;
+  if j.status <> 'ready' or j.expires_at is null or j.expires_at <= now() then raise exception 'LINK_ENDED'; end if;
   select coalesce(jsonb_agg(p order by p), '[]'::jsonb) into v_paths from (
     select distinct p from (select j.manifest_path p union all select jsonb_array_elements_text(coalesce(j.progress -> 'parts', '[]'))) x
      where p like j.id::text || '/%') y;

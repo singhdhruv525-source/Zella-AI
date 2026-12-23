@@ -478,7 +478,7 @@ export const EMAILS = [
     button: ["Open the request", L(d, "/app/settings/security/privacy")], footer: SVC_FOOT })),
   e("V6", "service", "Data export ready", "an export the owner asked for is ready", M, (d) => ({
     tone: "good", icon: "doc", label: "Export", subject: "Your data export is ready", headline: "Your export is ready",
-    summary: { text: "The export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 7 days, only for this export. Please don't forward this email." },
+    summary: { text: "The export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 24 hours, only for this export. After that, sign in to Zella Voice and ask for a new export. Please don't forward this email." },
     // D-92: the stored copy carries EXPORT_LINK_PLACEHOLDER; the sender puts the one-time link in as it sends (D-84)
     button: ["Download your export", d.exportLink || L(d, "/app/settings/security/data")], footer: SVC_FOOT })),
 

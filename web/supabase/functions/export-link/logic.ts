@@ -2,8 +2,9 @@
 // /export#j=<export>&t=<64 character code> (the fragment: never in a request URL), which has one "Download your export" button. Only that button's POST comes
 // here, so a mail scanner or a link preview that opens the link gets nothing (SEC-20). Public (no sign in): the code is
 // the only key. It is hashed here, and only the SHA-256 goes to the database (zella_export_link_open,
-// sql/zella_export_owner_delivery.sql), which keeps only hashes and checks one export of one business, not expired,
-// the export still there and the owner who asked still an owner, and audits the download (never the code).
+// sql/zella_export_owner_delivery.sql), which keeps only hashes and checks one export of one business,
+// sent in the last 24 hours and stopped at once when the export ends (D-368), the export still there and the owner who asked
+// still an owner, and audits the download (never the code).
 // Order (§6.3): method, size, shape of the input, rate limits per address and per link, then the database. Answers
 // are small and never carry internals (SEC-14). The files are handed out as links that last 5 minutes.
 export type Json = Record<string, unknown>;
@@ -19,7 +20,16 @@ export type Answer = { status: number; body: Json };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODE = /^[0-9a-f]{64}$/;
 export const LINK_SECONDS = 300;
-const no = (status: number, reason: string): Answer => ({ status, body: { ok: false, reason } });
+// what the page shows, in plain words, with how to get a new export (D-368, UX-2); never why an export ended beyond that
+const AGAIN = "Sign in to Zella Voice, open Settings, then Data management, and ask for a new export.";
+export const MESSAGES: Record<string, string> = {
+  expired: `This link has expired. A link to an export works for 24 hours after we email it. ${AGAIN}`,
+  ended: `This link has stopped working, because the export it opened has ended. ${AGAIN}`,
+  invalid: `This link doesn't open an export. Check that you copied the whole link from the email. If you still need your data: ${AGAIN}`,
+  busy: "Too many tries. Please wait a minute and try again.",
+  unavailable: "Your export can't open right now. Nothing has changed. Please try again in a minute.",
+};
+const no = (status: number, reason: string): Answer => ({ status, body: { ok: false, reason, ...(MESSAGES[reason] ? { message: MESSAGES[reason] } : {}) } });
 
 export async function sha256Hex(s: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -53,6 +63,7 @@ export async function open(method: string, raw: string | null, d: Deps): Promise
   if (r.error) {
     const m = String(r.error.message ?? "");
     if (/LINK_EXPIRED/.test(m)) return no(410, "expired");
+    if (/LINK_ENDED/.test(m)) return no(410, "ended");
     if (/LINK_INVALID/.test(m)) return no(404, "invalid");
     return no(503, "unavailable");
   }

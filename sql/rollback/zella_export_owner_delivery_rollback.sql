@@ -25,8 +25,8 @@ begin
   end if;
   -- check everything before changing anything
   for f in select * from (values
-    ('public.zella_export_link_mint(uuid,text)', '9c01d6ceb2d53199e4e4643f6e41074a'),
-    ('public.zella_export_link_open(uuid,text)', '8c0ebad4e9603b5d02967dffe0c86570'),
+    ('public.zella_export_link_mint(uuid,text)', 'de2b0399625443dc57c3a82f4adfb8f3'),
+    ('public.zella_export_link_open(uuid,text)', '2000d3937a9c911aa0cfc7d51d29cf13'),
     ('public.zella_export_mail_owner(uuid,text,text,text)', 'bc066b6e282b0bd170b1ec21ea04a4fa'),
     ('public.zella_export_may_open(uuid)', '4d18e96082fa136c7390bc495fc0baea'),
     ('public.zella_export_object_ok(text)', '9675303ebf8f0f40f6429707b015ba89'),

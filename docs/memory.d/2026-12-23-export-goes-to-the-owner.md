@@ -6,5 +6,7 @@
 - An email that is tried again must be the same email, or the provider refuses it under the same key: the link's code comes from the server
   key and the email's id, never a new random one.
 - **Open for the owner:** two step sign in is optional (D-337), but D-175 asks for a code, so an owner without an authenticator can't ask for an
-  export. And whether the emailed link lasts 7 days (D-92, D-196) or 24 hours (D-264).
+  export.
+- The emailed link works for 24 hours, and stops at once when a customer in the export is erased (D-368). Nothing new was needed for the stop:
+  the link is checked in our database at each use, and #692 ends the export. A storage address could not have been ended.
 - Not built: the automatic final export of a cancelled business (D-176, D-196).

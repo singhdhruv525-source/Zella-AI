@@ -105,4 +105,8 @@ for c in "#700|$P1|$P2||||business_export_links export_file_purges" "#267||||$G1
   [ -z "$b1" ] || edit "$b2" "$b1"; [ -z "$a1" ] || edit "$a2" "$a1"; [ "$(lomd)" = "$LO0" ] || fail "the test did not undo its own edit ($label)"
 done
 ok "after #700, #267 or both, the export's list keeps every entry and the rollback gives back the list it met"
+# D-368: with #692 applied, erasing a customer stops the links already emailed to exports that hold them
+for f in zella_erase_customer_call_metadata zella_erase_customer_export_copies zella_export_owner_delivery; do "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || fail "$f did not apply"; done
+out=$("${P[@]}" -f "$HERE/erase.sql" 2>&1) || fail "erasure and links: $(grep -m1 ERROR <<< "$out")"
+ok "(D-368) a link already emailed stops in the same step as the erasure, the file purge off; a waiting email gets no link; an earlier export's and another business's links still open"
 echo "ALL PASSED ($pass checks)"

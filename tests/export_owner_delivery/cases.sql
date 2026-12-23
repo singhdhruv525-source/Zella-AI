@@ -234,7 +234,7 @@ begin
 end $$;
 
 -- 6. D-92: the email link. Only a hash is kept; the sender mints it at send time; it opens with no sign in, for one
--- export of one business, 7 days from the send; it stops when the export is gone or the asker is no longer an owner.
+-- export of one business, 24 hours from the send (D-368); it stops when the export is gone or the asker is no longer an owner.
 do $$
 declare j uuid := (select v::uuid from t where k = 'job'); e uuid := (select v::uuid from t where k = 'email');
   tok constant text := repeat('ab', 32); h text := encode(sha256(convert_to(repeat('ab', 32), 'UTF8')), 'hex');
@@ -254,16 +254,16 @@ begin
     assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) like '%permission denied%', format('%s opened a link', who);
     reset role;
   end loop;
-  -- the sender mints with the hash only; the link lasts 7 days from now and the export is kept at least that long
+  -- the sender mints with the hash only; the link lasts 24 hours from now (D-368); the export's own end doesn't move
   m := public.zella_export_link_mint(e, h);
   assert m ->> 'job' = j::text and m ->> 'business' = 'd2000000-0000-4000-8000-000000000001', format('mint: %s', m);
-  assert (select count(*) = 1 and bool_and(token_hash = h) and bool_and(expires_at between now() + interval '6 days 23 hours' and now() + interval '7 days 1 minute')
-            from public.business_export_links where job_id = j), 'the link is not stored as a hash for 7 days';
-  assert (select expires_at >= now() + interval '6 days 23 hours' from public.business_export_jobs where id = j), 'the export would end before its link';
+  assert (select count(*) = 1 and bool_and(token_hash = h) and bool_and(expires_at between now() + interval '23 hours 59 minutes' and now() + interval '24 hours 1 minute')
+            from public.business_export_links where job_id = j), 'the link is not stored as a hash for 24 hours';
+  assert (select expires_at between now() + interval '1 day 23 hours' and now() + interval '2 days 1 minute' from public.business_export_jobs where id = j), 'the link moved the export''s own end';
   assert not exists (select 1 from public.business_export_links where token_hash = tok), 'the code itself is stored';
   assert pg_temp.try(format('select public.zella_export_link_mint(gen_random_uuid(), %L)::text', h)) = 'NOT_FOUND', 'minted for an unknown email';
   assert pg_temp.try($q$select public.zella_export_link_mint(gen_random_uuid(), 'nothex')::text$q$) = 'INVALID_INPUT', 'minted a bad hash';
-  -- the same email tried again carries the same code: still one link, 7 days from now; another export can't take it
+  -- the same email tried again carries the same code: still one link, 24 hours from now; another export can't take it
   perform public.zella_export_link_mint(e, h);
   assert (select count(*) from public.business_export_links where job_id = j) = 1, 'a retry made a second link';
   -- the right link opens with no sign in; the download is audited with its time, never the code or its hash
@@ -289,7 +289,8 @@ begin
   update public.business_members set role = 'owner' where user_id = 'd1000000-0000-4000-8000-000000000001';
   -- the export is gone (expired, or deleted): it stops
   update public.business_export_jobs set status = 'expired' where id = j;
-  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_INVALID', 'opened a gone export';
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_ENDED', 'an ended export does not say so';
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, other_h)) = 'LINK_INVALID', 'a wrong code was told the export ended';
   update public.business_export_jobs set status = 'ready' where id = j;
   assert pg_temp.try($q$select public.zella_export_link_open(gen_random_uuid(), 'zz')::text$q$) = 'LINK_INVALID', 'a malformed code was looked up';
   -- the email named on an export is always one of the same business's; deleting the business leaves the export's row with neither (D-229)
