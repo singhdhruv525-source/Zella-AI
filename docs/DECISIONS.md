@@ -343,7 +343,7 @@ Not found (no record anywhere).
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
 | [D-351](#d-351) | 22 Dec 2026 | Decided (built, not applied) | Setting up after approval runs Create Business's own saves with the signup's answers; the owner's answers: the day by day hours picker, the signup's approval buys the first number, the applicant is the owner at once, automations on from the start | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql` |
 | [D-352](#d-352) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
-| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
+| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; what is inside Calls changed by D-367) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
 | [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
@@ -353,6 +353,7 @@ Not found (no record anywhere).
 | [D-360](#d-360) | 22 Dec 2026 | Decided (built, not deployed) | Phones keep a bottom bar as well as the menu: Home, Calls, Messages, Calendar for every industry; Home's count is only what is urgent (a caller asking for a person, a late callback) | PRODUCT §8.9; `web/src/navigation/phoneTabs.js` |
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
 | [D-364](#d-364) | 23 Dec 2026 | Decided (built, not applied) | Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion | [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open) |
+| [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
 
 ## Each decision
 
@@ -2718,6 +2719,7 @@ exactly as they are; only where an item sits changes. Architecture §18.4a.2.
 Inbox, the owner answered: "calls and text should be separate". So Customers holds two items: **Calls** (calls, missed
 calls and callbacks, with voicemails and transcripts as tabs) and **Messages** (texts and emails, the inbox). "Needs
 attention" stays a combined view on Home. Architecture §18.4a.2.
+**Changed by D-367 (23 Dec 2026):** what is inside Calls; that calls and texts are separate stays.
 
 ### D-354
 
@@ -2822,6 +2824,21 @@ Still open: how long billing records are kept after a deletion; until that is de
 The list is `zella_business_purge_email_codes()`.
 _(23 Dec 2026; Decided; rules: PRV-4, REQ-PRV-01; [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open);
 `sql/zella_business_purge_complete.sql`, built, not applied)_
+
+### D-367
+
+**Calls is one screen, planned before it is drawn (owner, 23 Dec 2026).** The owner's words on the way: "before designing every page
+we have to look what are things should be there"; about the first build, "everything looks good but not organised"; "transcript and the
+call recording should be on the same page"; "Too much empty space, Not like the UI Kit"; "i dont want another sidebaar"; and, for the
+last mock-up, "Approve Calls design". So:
+- **The rule for every page:** what should be on it, for a business of that industry, is listed before anything is designed.
+- **Calls:** one row on top with To do, All calls, Missed, Voicemail and Spam; the list on the left, the open call on the right; the
+  recording and its transcript in one box; no second sidebar. On a phone the call opens over the list.
+- **To do** is everyone waiting for a person or a call, one row a person, and its number is the one beside Calls in the menu.
+- **Voicemail** stays out until voicemails are recorded (REQ-VOX-11).
+
+This replaces the tabs D-353 gave Calls (missed calls, callbacks, voicemails and transcripts); the old addresses still open.
+Architecture §18.4b. _(23 Dec 2026; Decided, built, not deployed; rules: REQ-CRM-02, REQ-CRM-04, REQ-MC-13, REQ-VOX-11)_
 
 ## Needs a number or conflicts
 

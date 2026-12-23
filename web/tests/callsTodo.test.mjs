@@ -68,3 +68,11 @@ test("the menu's number is this list's length, from one read in the shell", () =
   assert.match(app, /urgent: attention \+ \(counts\.callbacks \?\? 0\)/, "Home's own rule for urgent is unchanged");
   assert.doesNotMatch(hub, /useCallsTodo/);
 });
+
+test("the menu's count reads open work only, never the whole call history", () => {
+  const hook = readFileSync(new URL("../src/calls/useCallsTodo.js", import.meta.url), "utf8");
+  assert.doesNotMatch(hook, /zella_calls_page|zella_calls_search_page/, "those count every call");
+  assert.match(hook, /eq\("status", "missed"\)\.gte\("created_at", since\)/, "missed calls by index, with a first day");
+  assert.match(hook, /eq\("needs_human", true\)\.is\("escalation_resolved_at", null\)/);
+  assert.match(hook, /from\("callbacks"\)\.select\("\*"\)\.eq\("business_id", id\)\.not\("status", "in"/);
+});

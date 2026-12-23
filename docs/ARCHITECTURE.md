@@ -5126,9 +5126,9 @@ record type definitions (REQ-IND-07).
 | ID | Page | Job | Data | Actions | Roles | Notes / connected automations |
 |---|---|---|---|---|---|---|
 | REQ-CRM-01 | **Home** (Today until 22 Dec 2026, §18.4b) | What needs me now | needs-a-person calls, due callbacks, leads waiting, today's bookings, check-ins, failed sends, alerts | open, call, assign, mark | all (viewer read) | A2, A5, A15, A16 |
-| REQ-CRM-02 | **Calls** | Review every call | calls with classification (§12.1), handler, outcome, transfer, duration, summary; transcript if permitted | set outcome, call back, create callback, open customer | all; transcripts manager+ (industry rules) | A1, A23 |
+| REQ-CRM-02 | **Calls** | Review every call | who needs a person or a call back first (To do), then every call by day, missed calls with why, and spam; one call beside the list: classification (§12.1), handler, outcome, transfer, duration, summary, steps; recording and transcript together if permitted | set outcome, call back, create callback, open customer, mark as spam or not spam (owner, Admin, manager) | all; transcripts manager+ (industry rules) | A1, A23 |
 | REQ-CRM-03 | **Outgoing calls** | See every attempt | attempts with attempt + conversation outcome, next action | retry now, pause, stop, listen/summary | staff+ | A5, A2 |
-| REQ-CRM-04 | **Callbacks** (missed calls, lead calls, needs a person) | Work the follow-up queue | callback/sequence status, attempts, due time, assignee | call now (staff), schedule, assign, pause, resume, close with outcome | staff+ | A2, A5, A15, A16 |
+| REQ-CRM-04 | **Callbacks** (missed calls, lead calls, needs a person; inside Calls, To do, D-367) | Work the follow-up queue | callback/sequence status, attempts, due time, assignee | call now (staff), schedule, assign, pause, resume, close with outcome | staff+ | A2, A5, A15, A16 |
 | REQ-CRM-05 | **Leads** | Convert enquiries | leads by status, source, owner, age; speed-to-lead | add, import, assign, start/stop sequence, convert, mark lost | staff+ | A4, A5, A6 |
 | REQ-CRM-06 | **Inbox** | Reply to customers | conversations (SMS, email), unread, assigned | reply, assign, close, mark spam | staff+ | MSG-20–22 |
 | REQ-CRM-07 | **Customers** | Know each person | profile, contact details, consent and suppressions, **unified timeline** (§18.4), records, appointments | edit, merge duplicates, export (owner), delete (owner) | staff+ (viewer read) | — |
@@ -5206,7 +5206,7 @@ items (D-353):
 | # | Group | Items | Comes from today |
 |---|---|---|---|
 | 1 | **Home** | Home (the family template's dashboard), with **Needs attention** as a combined view of calls and messages waiting | Today (renamed); Needs attention |
-| 2 | **Customers** | **Calls** (calls, missed calls, callbacks; voicemails and transcripts as tabs); **Messages** (texts and emails: the inbox; suggested messages and sending failed as tabs); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
+| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (texts and emails: the inbox; suggested messages and sending failed as tabs); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
 | 3 | **Schedule** | Calendar, or the family's main view (§18.4a.4) | Calendar; Resources, Recurring visits, Check ins, Waitlist become its tabs |
 | 4 | **[Industry work]**, named by the industry ("Jobs", "Listings", "Stays") | The industry's record types, on the family template's pages | Business operations (renamed per industry) and Customize records |
 | 5 | **Ava and growth** | Ava (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
@@ -5221,7 +5221,7 @@ flowchart LR
   SB --> A["5 Ava and growth"]
   SB --> B["6 Business"]
   H --> H1["Needs attention<br/>calls and messages waiting"]
-  C --> C0["Calls<br/>missed · callbacks · voicemails · transcripts"]
+  C --> C0["Calls<br/>to do · all · missed · spam"]
   C --> C1["Messages<br/>texts · emails"]
   C --> C2["Customers word<br/>Leads tab"]
   C --> C3["Tasks"]
@@ -5430,21 +5430,36 @@ on its own (`home/useCard.js`), and days are the business's own (`home/homeReads
 compared with last week up to the same time of day ("vs this time last week"); bookings, which are known ahead, with the
 whole day; several days with the same number of days before. Nothing to compare with says so ("None last week").
 
-**Calls (REQ-CRM-02, REQ-CRM-04; built 23 Dec 2026, `web/src/calls/`).** One page with one title; All, Missed, Needs attention,
-Callbacks and Transcripts are its tabs. Each tab keeps its page's gate and address (`/app/calls`, `/app/attention`,
-`/app/callbacks`, `/app/transcripts`; Missed is `/app/calls?show=missed`), and an open call is `?call=<id>` on the tab it was
-opened from, so Back returns to the list as it was left. Lists never show a phone number; a call is offered only once the
-person's own wishes (do not call, do not contact) are known.
+**Calls (REQ-CRM-02, REQ-CRM-04; D-367, built 23 Dec 2026, `web/src/calls/`).** One screen: a row on top (To do, All calls, Missed,
+Spam, the dates, filters and export), the list on the left and the open call beside it, each scrolling by itself, and no second
+sidebar. Under 1024 px the list comes first and a call opens over it. What is open is in the address (`?call=<id>`, or
+`?callback=<id>` for a callback no call belongs to), so a link opens it and Back returns to the list where it was.
+
+- **Addresses.** `/app/calls` is To do; `?show=all`, `?show=missed` and `?show=spam` are the others. The old addresses stay:
+  `/app/attention` and `/app/callbacks` open To do, `/app/transcripts` opens All calls with only what has a transcript or a
+  recording. Each choice keeps its page's gate (module, plan, role), and the database decides again.
+- **To do is one row a person.** The same customer, the same number or the same call is one row, never two (`calls/todo.js`).
+  "Needs a person" (a caller waiting, or a callback Zella Voice has stopped trying) comes before "Call back" (missed calls nobody
+  followed up, and open callbacks); an emergency first, then the longest wait; what isn't due yet comes last. The menu's number
+  beside Calls is this list's length, from the same read (`calls/useCallsTodo.js`); Home's count of what is urgent keeps its own rule.
+- **Only open work is read for it,** every minute: each read starts from an index and never goes over the whole call history. Missed
+  calls that have neither a callback nor a follow up are looked for in the last 30 days; older ones stay in Missed.
+- **Why a call was missed** is said only from the reason saved with it (`metadata.ended_reason`); without one it says "Missed call".
+- **The steps on an open call** are only what is saved: who answered, whether passing it on worked, the message taken, the tries.
+- Lists never show a phone number. A call is offered only once the person's own wishes (do not call, do not contact) are known.
+- **Spam** is the review queue of Spam protection, calls only, for an owner, Admin or manager. Mark as spam and Not spam go through
+  `zella_call_mark_spam` (pending): audited; marking cancels the call's open callbacks and the number's automatic ones, and blocks
+  nobody; Not spam starts no contact (REQ-MC-13). Until it is applied Mark as spam is hidden, and Not spam uses `zella_spam_review`.
 
 | Shown | From |
 |---|---|
-| All, Missed, Transcripts | `zella_calls_search_page` (pending; security invoker over `calls_view`), 25 at a time by cursor; `zella_calls_page`, without search and days, until it is applied |
-| Missed count | `missed_open` of `zella_calls_page`: no follow up, callback or note that it was followed up |
-| Needs attention | `calls_view` `needs_human`, waiting or handled, 25 at a time, without transcripts |
-| Callbacks | `callbacks`: every open one, finished ones 25 at a time; its count is the late ones, as on Home |
-| One call | `calls_view` by id (transcripts and recordings hidden there by role), `customers`, completed `appointments`, `callbacks` and `followup_tasks` by `call_id`; changes only through the `zella_call_*` functions |
+| To do | `calls_view` waiting for a person; `callbacks` still open; `calls_view` missed in the last 30 days without a callback, follow up or note |
+| All calls, Missed | `zella_calls_search_page` (pending; security invoker over `calls_view`), 25 at a time by cursor; `zella_calls_page`, without search, days and Outgoing, until it is applied |
+| Spam | `spam_incidents` whose latest contact is a call; waiting for a check first, then confirmed |
+| One call | `calls_view` by id (transcripts and recordings hidden there by role), `customers`, completed `appointments`, `callbacks` with `callback_attempts`, `followup_tasks`, `call_messages`; changes only through the `zella_call_*` and callback functions |
 
-Voicemail has no tab: nothing records one yet (REQ-VOX-11).
+Voicemail has no choice and no section: nothing records one yet (REQ-VOX-11). A transcript is saved as plain text without times, so
+its lines show no time and aren't marked while the recording plays; the page already does both for a transcript saved with times.
 
 Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.

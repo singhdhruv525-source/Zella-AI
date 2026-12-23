@@ -200,7 +200,8 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
 
   const term = makeTerm(workspace), person = about.data?.person ?? null, name = callerName(personName(person));
   // until the caller's own wishes are known (or if they can't be read), no call is offered to someone on file
-  const number = item && (!customer || about.data) ? mayCall(person, call ?? { direction: "inbound", from_number: theirs }) : null;
+  // and in Spam not before the review says what the call is
+  const number = item && !(spamHere && !spam) && (!customer || about.data) ? mayCall(person, call ?? { direction: "inbound", from_number: theirs }) : null;
   const waiting = Boolean(call) && waitsForPerson(call), why = waiting ? escalationWords(call.escalation_reason) : null;
   const open = (done?.callbacks ?? []).filter((c) => !CB_CLOSED.includes(c.status)), next = open.find((c) => c.call_id === id || c.id === cbId) ?? open[0] ?? null;
   const mayNext = next && canWrite && mayWorkOn(workspace, next.assigned_to);
@@ -278,7 +279,7 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
                 {about.error && <Failed onRetry={about.reload}>The caller's details didn't load.</Failed>}
                 {call?.direction === "inbound" && about.data && !person && call.from_number && canWrite && !isSpam && !deciding && form?.kind !== "lead" && <Button variant="outline" className="tw:mt-2" onClick={() => setForm({ kind: "lead", first: "", last: "" })}><Icon name="person_add" size="sm" />Create lead</Button>}
               </div>
-              <div className="tw:text-right tw:max-sm:w-full tw:max-sm:text-left"><StatusBadge tone={result.tone}>{result.label}</StatusBadge><p className={`tw:m-0 tw:mt-1 ${SMALL}`}>{sub}</p></div>
+              <div className="tw:max-xl:w-full tw:xl:text-right"><StatusBadge tone={result.tone}>{result.label}</StatusBadge><p className={`tw:m-0 tw:mt-1 ${SMALL}`}>{sub}</p></div>
             </div>
 
             {why?.emergency && <Notice tone="warning" icon="emergency" role="alert" title={why.title}>{why.text}</Notice>}
