@@ -31,6 +31,8 @@ import { receptionistOf } from "./callWords";
 let searchMissing = false, markKnown = null;
 // On a phone the Calls page and its old addresses are drawn in different places: focus follows the choice that was made.
 let focusView = false;
+// Whether the last choice was made with the keyboard: only then does the chosen word show the focus ring, so a click never draws a box.
+let byKeyboard = false;
 const idOf = (t) => t?.call ?? t?.callback ?? null;
 
 // The Filters button. choices: [[key, label]]; extra: a switch beside them
@@ -108,6 +110,7 @@ export function CallsSection({ page, workspace, base, can, todo, refreshKey, onN
     (box.current?.querySelector(`[data-item="${at?.id ?? from}"]`) ?? box.current?.querySelector('[role="tab"][aria-selected="true"]'))?.focus({ preventScroll: true });
   }, [linkedId, shown, wide]);
 
+  const [ring, setRing] = useState(byKeyboard);
   const go = (id) => { focusView = true; left.current = null; setText(""); setShow("open"); if (!navigate(viewHref(base, id, can))) focusView = false; };
   useEffect(() => {
     if (!shown) return undefined;
@@ -125,24 +128,27 @@ export function CallsSection({ page, workspace, base, can, todo, refreshKey, onN
   const calls = view === "all" || view === "missed", searchable = calls ? !basic : view === "todo" && show === "open";
   return (
     <div className="zv tw:flex tw:flex-col tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:lg:-mx-6 tw:lg:-mt-4 tw:lg:-mb-10 tw:lg:h-[max(36rem,calc(100dvh-6rem))] tw:lg:overflow-hidden">
-      <Tabs ref={box} value={view} onValueChange={go} activationMode="manual" className="tw:min-h-0 tw:flex-1 tw:gap-0">
-        <div hidden={over} className={over ? undefined : "tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-1 tw:border-b tw:border-border tw:px-4 tw:py-2"}>
-          <h1 className="tw:m-0 tw:text-xl tw:font-bold">Calls</h1>
-          <div className="tw:-m-1 tw:min-w-0 tw:overflow-x-auto tw:p-1 tw:max-md:order-3 tw:max-md:w-full">
-            <TabsList aria-label="Calls to show" className="tw:h-auto!">
+      <Tabs ref={box} value={view} onPointerDownCapture={() => { byKeyboard = false; setRing(false); }} onKeyDownCapture={() => { byKeyboard = true; setRing(true); }} onValueChange={go} activationMode="manual" className="tw:min-h-0 tw:flex-1 tw:gap-0">
+        {/* the title and its buttons, then the choices as plain words with a line under the open one, no box around them (owner, 23 Dec 2026) */}
+        <div hidden={over} className={over ? undefined : "tw:flex tw:shrink-0 tw:flex-col tw:border-b tw:border-border tw:px-4 tw:pt-3"}>
+          <div className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:justify-between tw:gap-4">
+            <h1 className="tw:m-0 tw:text-xl tw:font-bold">Calls</h1>
+            <div className="tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
+              {calls && !basic && <DateRangePicker all range={range} today={todayInput(tz)} onChange={setRange} wide={wide} />}
+              {view === "all" && <Filters choices={filtersOn(basic)} value={filtersOn(basic).some(([k]) => k === filter) ? filter : "all"} onChange={setFilter} extra={can("transcripts") && { label: "With a transcript or recording", on: withTranscripts, set: setTranscripts }} />}
+              {view === "todo" && <Filters choices={TODO_SHOW.filter(([k]) => k !== "handled" || can("calls"))} value={show} onChange={(v) => { setShow(v); left.current = null; if (linked) navigate(listHref(`${base}/${page}`, query), { replace: true }); }} />}
+              {view === "todo" && !stopped && workspace.role !== "viewer" && <Button variant="outline" aria-label="Add callback" onClick={() => setAdding(true)}><Icon name="add_call" size="sm" /><span aria-hidden="true" className="tw:max-xl:hidden">Add callback</span></Button>}
+              {calls && ["owner", "admin"].includes(workspace.role) && <Button variant="outline" aria-label="Export" onClick={() => navigate(`${base}/settings/crm/export`)}><Icon name="download" size="sm" /><span aria-hidden="true" className="tw:max-xl:hidden">Export</span></Button>}
+            </div>
+          </div>
+          <div className="tw:-mx-4 tw:-mb-px tw:overflow-x-auto tw:px-4">
+            <TabsList variant="line" aria-label="Calls to show" className="tw:h-auto! tw:gap-6 tw:border-0 tw:p-0">
               {views.map((v) => (
-                <TabsTrigger key={v.id} value={v.id} className="tw:min-h-9 tw:px-3 tw:pointer-coarse:min-h-[var(--zella-tap-min)]">
+                <TabsTrigger key={v.id} value={v.id} className={`tw:min-h-[var(--zella-tap-min)] tw:flex-none tw:rounded-[var(--zella-radius-sm)] tw:border-0 tw:-mx-2 tw:px-2 tw:outline-none! tw:data-[state=active]:bg-transparent! tw:after:inset-x-2! tw:after:bottom-0! tw:after:bg-[var(--zella-live)] ${ring ? "tw:focus-visible:ring-2! tw:focus-visible:ring-inset" : "tw:focus-visible:ring-0!"}`}>
                   {v.label}{v.count > 0 && <Badge variant="secondary" className="tw:tabular-nums">{v.count}<span className="tw:sr-only"> {v.noun}</span></Badge>}
                 </TabsTrigger>
               ))}
             </TabsList>
-          </div>
-          <div className="tw:ms-auto tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
-            {calls && !basic && <DateRangePicker all range={range} today={todayInput(tz)} onChange={setRange} wide={wide} />}
-            {view === "all" && <Filters choices={filtersOn(basic)} value={filtersOn(basic).some(([k]) => k === filter) ? filter : "all"} onChange={setFilter} extra={can("transcripts") && { label: "With a transcript or recording", on: withTranscripts, set: setTranscripts }} />}
-            {view === "todo" && <Filters choices={TODO_SHOW.filter(([k]) => k !== "handled" || can("calls"))} value={show} onChange={(v) => { setShow(v); left.current = null; if (linked) navigate(listHref(`${base}/${page}`, query), { replace: true }); }} />}
-            {view === "todo" && !stopped && workspace.role !== "viewer" && <Button variant="outline" aria-label="Add callback" onClick={() => setAdding(true)}><Icon name="add_call" size="sm" /><span aria-hidden="true" className="tw:max-xl:hidden">Add callback</span></Button>}
-            {calls && ["owner", "admin"].includes(workspace.role) && <Button variant="outline" aria-label="Export" onClick={() => navigate(`${base}/settings/crm/export`)}><Icon name="download" size="sm" /><span aria-hidden="true" className="tw:max-xl:hidden">Export</span></Button>}
           </div>
         </div>
         <div className="tw:flex tw:min-h-0 tw:flex-1">

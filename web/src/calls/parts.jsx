@@ -59,7 +59,7 @@ const RATES = [1, 1.5, 2];
 // What was said, in one box: the recording on top (nothing is fetched until Play), its words under it. A line shows its time, can be played
 // from, and is marked while it plays, only when the transcript was saved with times. src: null without a recording to play. length: the
 // call's own length, shown until the file says its own. turns: [{ side, text, at? }]; names: { ai, caller }.
-export function Heard({ src, length, turns, names, note, empty }) {
+export function Heard({ src, length, turns, names, note, noRecording, empty }) {
   const audio = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState(0);
@@ -72,7 +72,7 @@ export function Heard({ src, length, turns, names, note, empty }) {
   const nextRate = () => { const r = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; setRate(r); audio.current.playbackRate = r; };
   const timed = turns.length > 0 && turns.every((t) => t.at !== undefined);
   const now = timed && src && at > 0 ? turns.findLastIndex((t) => t.at <= at) : -1;
-  const title = src ? (turns.length ? "Recording and transcript" : "Recording") : "Transcript";
+  const title = "Recording and transcript";   // always both, so a missing recording is said, never left to wonder about (owner, 23 Dec 2026)
   return (
     <section aria-label={title} className={BOX}>
       <div className="tw:flex tw:flex-col tw:gap-2 tw:border-b tw:border-border tw:p-4">
@@ -93,6 +93,7 @@ export function Heard({ src, length, turns, names, note, empty }) {
             {failed && <p role="alert" className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm tw:text-destructive">The recording couldn't be played.<Button variant="outline" onClick={retry}>Try again</Button></p>}
           </>
         )}
+        {noRecording && <p className={`tw:m-0 tw:flex tw:items-center tw:gap-2 ${MUTED}`}><Icon name="mic_off" size="sm" />{noRecording}</p>}
         {note && <p className={`tw:m-0 ${SMALL}`}>{note}</p>}
       </div>
       {!turns.length ? <p className={`${MUTED} tw:p-4`}>{empty}</p> : (

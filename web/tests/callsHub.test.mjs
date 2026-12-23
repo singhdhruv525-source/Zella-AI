@@ -234,3 +234,17 @@ test("the phone's bottom strip has its room, and the keyboard's focus stops abov
   assert.match(css, /pn-has-strip \{ --pn-strip-h: 56px; \}/, "the strip is 46 high with 8 under it");
   assert.match(css, /html\.pn-phone \{[^}]*scroll-padding-bottom: calc\(var\(--pn-bar-h\) \+ var\(--pn-safe\) \+ var\(--pn-strip-h\) \+ var\(--pn-action-h\)/);
 });
+
+// Owner, 23 Dec 2026: "transcript is there where is the recording": the box always names both, and a call without a recording says so.
+test("the box always says Recording and transcript, and says when no recording is saved", () => {
+  const view = readFileSync(new URL("../src/calls/CallView.jsx", import.meta.url), "utf8"), box = readFileSync(new URL("../src/calls/parts.jsx", import.meta.url), "utf8");
+  assert.match(box, /const title = "Recording and transcript";/);
+  assert.match(box, /\{noRecording && <p /);
+  assert.match(view, /noRecording=\{!call\.recording_url && .*"No recording is saved for this call\."/);
+});
+
+test("the choices on top have no box, and a click never draws one", () => {
+  const hub = readFileSync(new URL("../src/calls/CallsHub.jsx", import.meta.url), "utf8");
+  assert.match(hub, /<TabsList variant="line"[^>]*tw:border-0/);
+  assert.match(hub, /onPointerDownCapture=\{\(\) => \{ byKeyboard = false;/);
+});

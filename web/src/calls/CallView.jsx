@@ -327,6 +327,7 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
             {call && (turns.length > 0 || recordingAllowed(call) || call.status !== "missed") && (
               <Heard key={call.id} src={recordingAllowed(call) ? call.recording_url : null} length={call.duration_seconds} turns={turns} names={{ ai: `${receptionist} (AI)`, caller: call.direction === "outbound" ? "Customer" : "Caller" }}
                 note={recordingAllowed(call) ? "Only share recordings where callers were told the call is recorded." : null}
+                noRecording={!call.recording_url && (CONTENT_ROLES.includes(workspace.role) || turns.length > 0) ? "No recording is saved for this call." : null}
                 empty={CONTENT_ROLES.includes(workspace.role) ? "No transcript was saved for this call." : "Transcripts and recordings are shown to owners, admins and managers (and to staff if the owner allows it)."} />
             )}
             {lines.length > 0 && (
