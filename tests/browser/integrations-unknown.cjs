@@ -12,7 +12,7 @@ const exp = Math.floor(Date.now() / 1000) + 3600;
 const user = { id: A, aud: "authenticated", role: "authenticated", email: "sam@example.com", app_metadata: {}, user_metadata: {}, factors: [] };
 const session = { access_token: `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: A, role: "authenticated", aal: "aal1", exp, amr: [] })}.c2ln`, refresh_token: "r1", token_type: "bearer", expires_in: 3600, expires_at: exp, user };
 const business = { id: B1, name: "Glow Salon", timezone: "America/New_York", industry: "Hair salon", role: "owner", is_active: true, onboarding_status: "active", suspended_at: null, cancel_at: null, cancelled_at: null, terminology: {}, modules: ["calendar", "calls"], receptionist: { name: "Ava", status: "active" }, phone_connected: true, voice_connected: true };
-const KEY = { has_key: true, enabled: true, hint: "ab12", last_lead_at: "2026-12-20T10:00:00Z", test_received_at: null, leads_30d: 4 };
+const KEY = { has_key: true, enabled: true, hint: "ab12", created_at: "2026-12-01T10:00:00.123456+00:00", last_lead_at: "2026-12-20T10:00:00Z", test_received_at: null, leads_30d: 4 };
 const FAIL = { fail: 503 };
 
 (async () => {
@@ -22,12 +22,12 @@ const FAIL = { fail: 503 };
     await ctx.addInitScript((s) => localStorage.setItem("sb-example-auth-token", s), JSON.stringify(session));
     const p = await ctx.newPage(); p.setDefaultTimeout(8000);
     const errors = [], asked = []; p.on("pageerror", (e) => errors.push(e.message));
-    p.on("dialog", (d) => { asked.push(d.message()); d.dismiss(); });
-    const now = { google: FAIL, store: FAIL, list: FAIL, caps: { orders: { state: "on" } }, create: FAIL }; let made = 0, hold = null;
+    let yes = false; p.on("dialog", (d) => { asked.push(d.message()); return yes ? d.accept() : d.dismiss(); });
+    const now = { google: FAIL, store: FAIL, list: FAIL, caps: { orders: { state: "on" } }, create: FAIL, replace: null }; let made = 0, hold = null; const named = [];
     await p.route("https://example.supabase.co/**", async (r) => {
       const u = r.request().url(), cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers: cors });
-      const answer = (x) => (x?.fail ? r.fulfill({ status: x.fail, json: { message: "Server error" }, headers: cors }) : r.fulfill({ status: 200, json: x, headers: cors }));
+      const answer = (x) => (x?.fail ? r.fulfill({ status: x.fail, json: { message: x.message ?? "Server error", code: x.code ?? "" }, headers: cors }) : r.fulfill({ status: 200, json: x, headers: cors }));
       if (u.includes("/auth/v1/user")) return answer(user);
       const k = u.includes("/rpc/") ? u.split("/rpc/")[1].split("?")[0] : null;
       if (k === "zella_my_workspaces") return answer([business]);
@@ -37,6 +37,7 @@ const FAIL = { fail: 503 };
       if (k === "zella_capabilities") return answer(now.caps);
       if (k === "zella_google_lead_status") { if (hold) await hold; return answer(now.google); }
       if (k === "zella_google_lead_key_create") { made++; return answer(now.create); }
+      if (k === "zella_google_lead_key_replace") { named.push(JSON.parse(r.request().postData()).p_created_at); return answer(now.replace); }
       if (u.includes("/rest/v1/integrations?")) return answer(u.includes("integration_type=eq.store") ? now.store : now.list);
       return k ? answer(null) : r.request().method() === "HEAD" ? r.fulfill({ status: 200, headers: { ...cors, "content-range": "*/0" } }) : answer([]);
     });
@@ -65,6 +66,21 @@ const FAIL = { fail: 503 };
     now.google = { has_key: false, enabled: false }; await p.reload(); await google.getByRole("button", { name: "Set up Google leads" }).waitFor();
     now.google = KEY; await google.getByRole("button", { name: "Set up Google leads" }).click(); await p.waitForTimeout(700);
     check(`${tag}: a lost answer to Set up is read again, never offered as Set up twice`, made === 1 && (await buttons(google)).join() === "Make a new key,Stop", `${made} ${await google.innerText()}`);
+    // on purpose: the key on the screen is named exactly as the server wrote it (microseconds kept)
+    yes = true; const again = google.getByRole("button", { name: "Make a new key" }), first = "zg_" + "a".repeat(64), second = "zg_" + "b".repeat(64);
+    now.replace = { key: first, hint: "aaaa" }; await again.click(); await google.getByText(first).waitFor();
+    check(`${tag}: a replacement names the key on the screen and shows the new one once`, named.join() === KEY.created_at && made === 1, `${named} ${made}`);
+    // someone else made one since: refused in words, and the key shown here, dead now, is taken off the screen
+    now.replace = { fail: 400, code: "P0001", message: "KEY_CHANGED" }; await again.click(); await google.getByRole("alert").waitFor(); await again.waitFor();
+    check(`${tag}: refused when the key changed: said in words, the dead key gone, nothing made`, /got a new Google leads key after this page opened, so nothing was changed/.test(await google.innerText()) && !(await google.innerText()).includes("zg_") && !/KEY_/.test(await google.innerText()) && made === 1, await google.innerText());
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/key-changed-${tag}.png` });
+    // a database without the new function yet: as before
+    now.replace = { fail: 404, code: "PGRST202", message: "Could not find the function" }; now.create = { key: second, hint: "bbbb" }; await again.click(); await google.getByText(second).waitFor();
+    check(`${tag}: before the database update it still works`, made === 2);
+    // Set up while someone else just did
+    now.google = { has_key: false, enabled: false }; now.create = { fail: 400, code: "P0001", message: "KEY_EXISTS" }; await p.reload(); await google.getByRole("button", { name: "Set up Google leads" }).waitFor();
+    now.google = KEY; await google.getByRole("button", { name: "Set up Google leads" }).click(); await again.waitFor();
+    check(`${tag}: Set up after someone else did: refused in words, the live key shown as set up`, /so nothing was changed/.test(await google.innerText()) && /Receiving/.test(await google.innerText()), await google.innerText());
     // a business without orders has no store card
     now.caps = { orders: { state: "unsupported" } }; await p.reload(); await google.getByRole("button", { name: "Stop" }).waitFor(); await p.waitForTimeout(300);
     check(`${tag}: no store card where orders aren't used`, !(await store.count()));
