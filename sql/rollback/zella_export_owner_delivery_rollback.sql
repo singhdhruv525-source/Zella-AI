@@ -74,7 +74,8 @@ do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_export_left_out()');
   known constant jsonb := jsonb_build_object('99e1f67b5e74632b79600f036950ddb3', '5ccd91c7ae5c29c98d1f3147a3a3729c',
-    '1f396ffce4e6d2db9559f41c7259276c', '54d8b9985e8ab4a8df3bd9e401f1c05b');
+    '1f396ffce4e6d2db9559f41c7259276c', '54d8b9985e8ab4a8df3bd9e401f1c05b',
+    '4e1474fad633b1a90b2790a0fc48496f', 'd9da95162b4eaafc473479e67ea216a1', '6f736a8eca7d1ac2428de9605f6f6222', '2eafec2a063e8797985d36dfe751f32b');
   d text; v text;
 begin
   if to_regclass('public.business_export_links') is not null then return; end if;   -- kept with its records: it stays named

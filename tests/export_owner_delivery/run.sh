@@ -92,4 +92,17 @@ ok "the rollback (run twice) restores production's functions, policies and colum
 rollback > /dev/null
 [ "$("${P[@]}" -c "select count(*) from public.business_export_jobs where owner_notice_seen_at is not null")" = 1 ] || fail "the rollback lost a record"
 ok "the file applies again after the rollback; a rollback with a used column keeps it and its values"
+# the list of tables an export leaves out is also edited by sql/zella_export_file_purge.sql (#700) and
+# sql/zella_google_profile_sign_in.sql (#267), each its own entries: any order, each entry kept, the rollback exact
+LO="public.zella_export_left_out()"; lomd() { "${P[@]}" -c "select md5(pg_get_functiondef('$LO'::regprocedure))"; }
+edit() { "${P[@]}" -c "do \$x\$ declare d text := pg_get_functiondef('$LO'::regprocedure); begin if position(\$a\$$1\$a\$ in d) = 0 then raise exception 'TEST_FAIL no anchor'; end if; execute replace(d, \$a\$$1\$a\$, \$a\$$2\$a\$); end \$x\$" > /dev/null; }
+P1="'discount_approvals',"; P2="'discount_approvals', 'export_file_purges',"; G1="'google_lead_keys', "; G2="'google_lead_keys', 'google_profile_candidates', 'google_profile_connections', "
+names() { "${P[@]}" -c "select string_agg(table_name, ' ' order by table_name) from public.zella_export_left_out() where table_name in ('export_file_purges', 'google_profile_candidates', 'google_profile_connections', 'business_export_links')"; }
+for c in "#700|$P1|$P2||||business_export_links export_file_purges" "#267||||$G1|$G2|business_export_links google_profile_candidates google_profile_connections" "#700 and #267|$P1|$P2||$G1|$G2|business_export_links export_file_purges google_profile_candidates google_profile_connections"; do
+  IFS='|' read -r label a1 a2 _ b1 b2 want <<< "$c"; LO0=$(lomd); [ -z "$a1" ] || edit "$a1" "$a2"; [ -z "$b1" ] || edit "$b1" "$b2"; MET=$(lomd)
+  "${P[@]}" -f "$MIG" > /dev/null; "${P[@]}" -f "$MIG" > /dev/null; [ "$(names)" = "$want" ] || fail "after $label the list holds: $(names)"
+  rollback > /dev/null; rollback > /dev/null; [ "$(lomd)" = "$MET" ] || fail "after $label the rollback gave back another list"
+  [ -z "$b1" ] || edit "$b2" "$b1"; [ -z "$a1" ] || edit "$a2" "$a1"; [ "$(lomd)" = "$LO0" ] || fail "the test did not undo its own edit ($label)"
+done
+ok "after #700, #267 or both, the export's list keeps every entry and the rollback gives back the list it met"
 echo "ALL PASSED ($pass checks)"

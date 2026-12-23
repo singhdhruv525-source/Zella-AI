@@ -383,7 +383,8 @@ do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_export_left_out()');
   known constant jsonb := jsonb_build_object('5ccd91c7ae5c29c98d1f3147a3a3729c', '99e1f67b5e74632b79600f036950ddb3',
-    '54d8b9985e8ab4a8df3bd9e401f1c05b', '1f396ffce4e6d2db9559f41c7259276c');   -- as it is, or after sql/zella_export_file_purge.sql
+    '54d8b9985e8ab4a8df3bd9e401f1c05b', '1f396ffce4e6d2db9559f41c7259276c',
+    'd9da95162b4eaafc473479e67ea216a1', '4e1474fad633b1a90b2790a0fc48496f', '2eafec2a063e8797985d36dfe751f32b', '6f736a8eca7d1ac2428de9605f6f6222');   -- as it is, after #700, after #267, after both
   d text; v text;
 begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_export_left_out() is missing (sql/zella_export_list.sql goes first)'; end if;
