@@ -93,6 +93,14 @@ export const AUDIT_EXPORT_ROLES = ["zella_owner", "super_admin"];
 export const AUDIT_EXPORT_MAX_ROWS = 10_000;
 export const AUDIT_COLUMNS = "id, action, business_id, user_id, entity_type, entity_id, old_data, new_data, ip_address, user_agent, created_at";
 
+// D-356: what the screens and the export say for a row an automatic signup approval wrote (sql/zella_signup_provision.sql
+// adds the label; nobody can give it to themselves). The row keeps who switched it on: user_id and new_data.enabled_by.
+export const AUTOMATIC_ACTOR = "Approved automatically (Zella Voice automatic approval)";
+export function actorName(row: { user_id?: unknown; new_data?: unknown }, email: string | null | undefined): string | null {
+  const detail = row.new_data as { actor?: unknown } | null | undefined;
+  return detail && typeof detail === "object" && detail.actor === "zella_voice_automatic_approval" ? AUTOMATIC_ACTOR : email ?? null;
+}
+
 export type AuditFilters = {
   businessId?: string; auditAction?: string; search?: string; actorId?: string; from?: string; to?: string;
   entityType?: string; entityId?: string; timeZone?: string; system?: boolean;
@@ -276,7 +284,7 @@ export function accessHandlers(admin: SupabaseClient, fields: Json, userId: stri
       }
       const lines = [csvRow(["When (UTC)", "Action", "Action name", "Business", "Business id", "By", "By id", "Record type", "Record id", "IP address", "Browser", "Before", "After"])];
       for (const r of rows) {
-        lines.push(csvRow([r.created_at, actionText(r.action), r.action, r.business_id ? names[r.business_id] ?? "" : "", r.business_id, r.user_id ? emails[r.user_id] ?? "" : "",
+        lines.push(csvRow([r.created_at, actionText(r.action), r.action, r.business_id ? names[r.business_id] ?? "" : "", r.business_id, actorName(r, r.user_id ? emails[r.user_id] : null) ?? "",
           r.user_id, r.entity_type, r.entity_id, r.ip_address, r.user_agent, r.old_data, r.new_data]));
       }
       const stamp = new Date().toISOString().slice(0, 10);
