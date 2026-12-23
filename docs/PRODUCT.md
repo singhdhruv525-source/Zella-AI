@@ -435,7 +435,7 @@ keep the slim icon rail and desktops keep the sidebar, unchanged.
 | **Needs you now in the bell** | Every "Needs you now" item is also in the notification bell and its count, on phones and desktops: each caller waiting for a person, each overdue task, the calls to review in Spam protection (past 500 waiting callers or 100 overdue tasks, the rest share one note, "And N more"). A tap opens the same page; the note leaves once the item is dealt with, and a server notification about the same call or task isn't shown twice. In the app only, never sent by text, email or push (owner, 25 Nov 2026). If something couldn't be checked, Today and the bell say so and keep what they last knew; nothing is cleared or shown as "nothing waiting" on a failed check | Built |
 | **Swipe and Undo** | Swipe a task left to call back or mark it done; a callback to call or mark it called (which still asks how it went); an admin ticket to assign it to yourself or resolve it. Each has a visible button too. Marking a task done or dismissing it, and assigning or resolving a ticket, show at once with Undo for 5 seconds, and are only saved after that, so Undo is always safe; if saving fails the change comes back with a message. Several changes can wait at once and the Undo in the message calls off all of them. Leaving the page or switching business keeps the window and the Undo (each change is still saved when its 5 seconds are up); signing out saves what is waiting first. Switching to another app or going back and forward keeps the window: a change still waits for its own 5 seconds when the page comes back. Closing the tab sends what is waiting at once, but only on a best effort basis: the browser decides whether a request started while the tab closes finishes, so a change made in the last seconds before closing may not be saved | Built |
 | **Pull to refresh, placeholders, keyboard** | Pull down to refresh Home, Calendar, Inbox, Tasks, Leads, Businesses and Support; grey placeholder shapes while a page loads; the bar steps aside while the keyboard is open; nothing hides behind the bar or the phone's home area | Built |
-| **Call in progress strip, unread counts** | "Ava is on a call" and unread texts and emails on Inbox need live call status and read state from the backend | Not built: later, as its own task (owner, 25 Nov 2026) |
+| **Call in progress strip, unread counts** | "Siva is on a call" and unread texts and emails on Inbox need live call status and read state from the backend | Not built: later, as its own task (owner, 25 Nov 2026) |
 | **Owners choosing their tabs** | Each owner picks the bar's tabs | Not built: later (owner, 25 Nov 2026) |
 
 ### 8.10 The Zella Voice app and self sign-up (planned)
@@ -447,8 +447,8 @@ the `signup-check` function; mock-ups
 approved 21 Dec 2026, D-333, on the mock-up branch, routes `web-su*`, `auth-*` and `admin-signup*`; part 1 is
 `sql/zella_self_signup.sql`, tested on the isolated copy only, with its switch off). The same steps as the app (D-319,
 D-324): welcome and a demo with made-up data; an account with Google, Apple or an emailed code, no password (an email
-that already has an account is told so at once and can "Add another business", D-333); one consent screen ("How Ava
-handles your calls"); the business (the industry as a dropdown); "Teach Ava" (as built: the owner types the answers on
+that already has an account is told so at once and can "Add another business", D-333); one consent screen ("How Siva
+handles your calls"); the business (the industry as a dropdown); "Teach Siva" (as built: the owner types the answers on
 seven cards and confirms each one; reading the website comes when its switch is on, and "Try it" opens after approval,
 when there is a live receptionist, so no answer is ever made up); the voice (the same carousel as Create Business); plan (Core, Nova or Apex; Enterprise and Custom are "contact Zella Voice", D-318); review; payment of the
 plan and setup fee in Stripe's own form with Apple Pay and Google Pay, never a trial (D-79), automatic payment on by
@@ -463,12 +463,12 @@ nothing is bought before approval, and no number is ever made up); keep my numbe
 and shows its last four (a new phone company or forwarding choice saves without typing the number again), and the
 forwarding steps for the phone company come after approval, once the Zella Voice
 number exists; notifications are email and the app (texts "Coming soon"), kept with the sign-up and copied to the
-business at approval; the test call is the owner calling Ava from their own phone (no number of theirs asked for), says "Test calls open
+business at approval; the test call is the owner calling Siva from their own phone (no number of theirs asked for), says "Test calls open
 soon" while `setup_test_calls_live` is off, and this part only records the request (connecting the test line comes
 later; no transcript is shown before a real one exists). Review and Payment show the server's own total; payment is by
 card only, Apple Pay and Google Pay included, as the approved autopay words say "saved card" (D-329). No sign-up page
 says an email was sent: the receipt is in Billing, and the Waiting page shows the answer. **After payment, until
-approval (D-339):** the owner can still change the business, Teach Ava and the receptionist, from "Your answers" on the
+approval (D-339):** the owner can still change the business, Teach Siva and the receptionist, from "Your answers" on the
 checklist; the plan is paid and locked ("Your plan is paid. You can change it from Billing once you're live."); after
 Submit nothing changes until Zella Voice decides or asks for changes, and then the checklist and Waiting show the list
 with "Send back for review". Submit alerts the
@@ -479,9 +479,9 @@ are alerted at once (D-332). Only at approval is the number bought and the recep
 sign-up is refunded in full, setup fee included, with the reason (D-323).
 
 **Redesign approved 21 Dec 2026 (D-340; ARCHITECTURE §10.21.15; built on `claude/self-signup-hold`, not applied, every switch off).** Three changes to the above:
-- **A shorter path before payment.** Teach Ava before payment is quick: Ava reads the website (when that is on) and the
-  owner writes the top 3 questions callers ask, with answers. The seven Teach Ava cards (services and prices, hours,
-  service area, common questions, emergencies, transfers, things Ava never says) move to the checklist after payment,
+- **A shorter path before payment.** Teach Siva before payment is quick: Siva reads the website (when that is on) and the
+  owner writes the top 3 questions callers ask, with answers. The seven Teach Siva cards (services and prices, hours,
+  service area, common questions, emergencies, transfers, things Siva never says) move to the checklist after payment,
   beside ID, phone, notifications and the test call; Submit needs all seven confirmed.
 - **A card hold, not a charge and refund.** Payment places a hold for the plan's first period, the setup fee and
   add-ons; nothing is charged. The hold is charged only when the business is approved. A decline releases it (nothing
@@ -529,7 +529,7 @@ codebase (owner, 4 Dec 2026, D-59 closed).
 | Part | What the person does | Status |
 |---|---|---|
 | Download and sign in | Downloads the Zella Voice app from the App Store or Google Play; signs in with email and password, or with Apple or Google (owner, 4 Dec 2026); "Remember this device", forgot password, two step sign in | Planned |
-| Self sign-up | The order above (D-324, D-333): account with Google, Apple or an emailed code (no password), consent, business, Teach Ava, voice, plan, review, payment, then the checklist and a Zella Voice owner's approval. The phone: a new Zella Voice number reserved at sign-up and bought only at approval (D-320, replacing "bought at once after payment and the ID check"), or forwarding the existing number | Designed and approved; database part, screens 1 to 7 and payment (step 8) built, not deployed (`sql/zella_self_signup.sql`, `sql/zella_signup_checkout.sql`, `web/src/signup/`, `signup-check`, billing-api `signup_checkout_start`; D-333), behind `self_signup_live` (off). Payment: the total first (from the server, before anything is made), then Stripe's Payment Element and Apple Pay or Google Pay in our page beside the card picture, then automatic payment and I agree, then Pay (owner, 21 Dec 2026; laid out like the UI Kit's checkout, the summary with Pay on the right, Pay in a bottom bar on a phone); the form opens on arrival and the agreement is recorded when Pay is pressed, and a payment made without it is held for Zella Voice to review, never paid; a price that moved is refused with the new total in words; the plan, setup fee and add-ons from the server, never a trial, automatic payment on with the approved words, the refund promise; paid only from Stripe's first invoice. The checklist and approval come next. All 28 industries may sign themselves up when this phase opens (owner, 4 Dec 2026); the regulated six stay closed and are created by the team until their legal review (`BIZ-8`) |
+| Self sign-up | The order above (D-324, D-333): account with Google, Apple or an emailed code (no password), consent, business, Teach Siva, voice, plan, review, payment, then the checklist and a Zella Voice owner's approval. The phone: a new Zella Voice number reserved at sign-up and bought only at approval (D-320, replacing "bought at once after payment and the ID check"), or forwarding the existing number | Designed and approved; database part, screens 1 to 7 and payment (step 8) built, not deployed (`sql/zella_self_signup.sql`, `sql/zella_signup_checkout.sql`, `web/src/signup/`, `signup-check`, billing-api `signup_checkout_start`; D-333), behind `self_signup_live` (off). Payment: the total first (from the server, before anything is made), then Stripe's Payment Element and Apple Pay or Google Pay in our page beside the card picture, then automatic payment and I agree, then Pay (owner, 21 Dec 2026; laid out like the UI Kit's checkout, the summary with Pay on the right, Pay in a bottom bar on a phone); the form opens on arrival and the agreement is recorded when Pay is pressed, and a payment made without it is held for Zella Voice to review, never paid; a price that moved is refused with the new total in words; the plan, setup fee and add-ons from the server, never a trial, automatic payment on with the approved words, the refund promise; paid only from Stripe's first invoice. The checklist and approval come next. All 28 industries may sign themselves up when this phase opens (owner, 4 Dec 2026); the regulated six stay closed and are created by the team until their legal review (`BIZ-8`) |
 | Setup | Business profile (can fill in from the business's website), services and answers to common questions, the receptionist's voice and personality, what it may handle and when it hands over, then review | Planned; reuses the setup save functions behind Create Business |
 | Identity, plan and pay | Self sign-up: picks Core, Nova or Apex (Custom by contacting Zella Voice), pays, never a trial (D-79), then verifies identity after payment (D-321). A team-created owner verifies identity first (§8.8), then pays, or starts a trial only if an approver gave the business one. Identity documents are reviewed by hand by the Zella Voice team; an ID service only later, with the owner's approval | Planned; the server side of identity and payment exists (built, not applied) |
 | Activate | Sees the go live checklist; the receptionist goes live only when every check passes | Planned |
@@ -542,7 +542,7 @@ New signups item in the sidebar (`/signups`, for anyone with businesses.view) li
 themselves up and paid: waiting for review (oldest first, a likely duplicate of a live business first), changes asked,
 approved, declined, with four counts on top, how long each has waited (red from 10 minutes), the risk flags in words
 and the owner's email and phone masked. Review opens one signup: the business, the owner, the photo ID (opened for a
-minute through the Verification desk, each opening recorded), the receptionist and what Ava was taught, the plan and
+minute through the Verification desk, each opening recorded), the receptionist and what Siva was taught, the plan and
 payment, the phone choice, the test call and the risk flags. Only a Zella Voice owner decides, each time with a new
 code from their authenticator app: Approve (three checks and the AI model for this business, required, from the
 approved list; the setup job is recorded and waits for setup on approval, part 6), Ask for changes (ticks from a ready list of
@@ -560,7 +560,7 @@ The app never shows a compliance claim, "Zella AI", AI medical or insurance deci
 or internal system names (REQ-MOB-13). Release to the stores needs the owner's approval (REQ-MOB-14).
 
 **Setting up after approval (built 22 Dec 2026, not applied; D-351).** Once a signup is approved and paid, the business
-is set up through the same steps as Create Business: its details, owner, phone choice and Ava's answers are saved by
+is set up through the same steps as Create Business: its details, owner, phone choice and Siva's answers are saved by
 Create Business's own saves. The signup page shows a Setting up card with each step in words ("Waiting for number buying
 to be turned on", "Buying the number. Approved with the signup.", "Done by the business in Finish setting up") and Try
 again on a step that stopped. Nothing is bought, connected or sent while the live switches are off. The owner's answers
@@ -582,8 +582,8 @@ get one alert and a person decides.
 | Feature | What it does | Status |
 | --- | --- | --- |
 | Businesses, Signups | A sub item of Businesses in the sidebar (All businesses, Signups with how many wait for review, Verification). One list of everyone who started signing up, with status tabs: In progress, Waiting for review, Changes asked, Approved, Declined, Removed, All. Each row: business (or "Not named yet") and masked email, industry and plan, where it is, card hold, last active, Help chat. Search by name or email. No phone numbers | Built, not applied |
-| One signup | Opens with the business page's header and tabs: Overview, Signup, Business details, Ava and Teach, Phone, Billing (the card hold and what approval charges), Activity, Chat. Approve, Ask for changes and Decline only in the header while it waits for review (a Zella Voice owner, with an authenticator code; the three checks and the AI model are chosen in the Approve dialog); staff notes in the side panel (only the team sees them; card numbers hidden, keys refused); Send finish link while the business is still signing up; Show contact details (logged) and Delete draft (with a reason) in its menu | Built, not applied |
-| The team continues a signup | The step tabs show each step with who did it; owners and support staff edit business details, Teach Ava, the receptionist, the plan (before payment), the phone choice and notifications; Terms and consent, ID, card and test call stay the business's | Built, not applied |
+| One signup | Opens with the business page's header and tabs: Overview, Signup, Business details, Siva and Teach, Phone, Billing (the card hold and what approval charges), Activity, Chat. Approve, Ask for changes and Decline only in the header while it waits for review (a Zella Voice owner, with an authenticator code; the three checks and the AI model are chosen in the Approve dialog); staff notes in the side panel (only the team sees them; card numbers hidden, keys refused); Send finish link while the business is still signing up; Show contact details (logged) and Delete draft (with a reason) in its menu | Built, not applied |
+| The team continues a signup | The step tabs show each step with who did it; owners and support staff edit business details, Teach Siva, the receptionist, the plan (before payment), the phone choice and notifications; Terms and consent, ID, card and test call stay the business's | Built, not applied |
 | Filled in by Zella Voice | The business sees the steps the team filled in on every signup step, with Go there and Looks right; Submit waits until each is checked | Built, not applied |
 | All businesses, after approval | A signup shows in All businesses only once approved (Setting up, then Live), with a "Came from" column (Self signup or Created by Zella Voice) and a banner naming a business just approved | Built, not applied |
 | Draft reminders and removal | Unpaid drafts: reminders 1 and 3 days after the last change (in the app; by email only while emails are on), removed 30 days after the last change; any change starts the 30 days again | Built, not applied |
@@ -594,10 +594,10 @@ get one alert and a person decides.
 with a fake AI provider only; no real AI provider has been called (architecture §10.22).
 
 - A message icon on every self sign-up step (after sign in) opens **Zella Voice Help**. The **Zella Voice assistant**,
-  an AI labeled "Zella Voice assistant (AI)" on every message, answers anything about Zella Voice: what Ava does, the
+  an AI labeled "Zella Voice assistant (AI)" on every message, answers anything about Zella Voice: what Siva does, the
   plans, signing up, the card hold, billing and setup, from a public help library written for businesses
-  (`docs/help/`). It knows the step the person is on ("You're on Step 4 of 9, Teach Ava") and offers buttons such as
-  "Go to Teach Ava" and "Compare the plans". It doesn't quote prices (the Plan step shows them) and changes nothing.
+  (`docs/help/`). It knows the step the person is on ("You're on Step 4 of 9, Teach Siva") and offers buttons such as
+  "Go to Teach Siva" and "Compare the plans". It doesn't quote prices (the Plan step shows them) and changes nothing.
 - It never advertises that a person can join. Asked for a real person, it offers **Connect me to the Zella Voice team**.
   For a critical issue (a double or unknown charge, a refund or dispute, a card number sent, someone else in the
   account, an upset business or one cancelling, a live business's calls failing, a step failing 3 times, or two
@@ -606,7 +606,7 @@ with a fake AI provider only; no real AI provider has been called (architecture 
 - Card numbers are hidden before they are stored: "That looked like a card number, so I hid it and didn't keep it."
 - A person from the team joins ("Priya S. from Zella Voice joined the chat"); the assistant then stays silent. A closed
   chat asks "Was this helpful?" and offers "Start a new chat".
-- **It knows how all of Zella Voice works** (D-343): what Ava does, the CRM, plans and add ons, numbers, texting
+- **It knows how all of Zella Voice works** (D-343): what Siva does, the CRM, plans and add ons, numbers, texting
   registration, integrations, billing, signing up and the card hold, privacy, sign in, team roles, the app and getting
   help, from articles by topic; only the articles that fit a question are used.
 - **It never shares anything about another business** (D-344), even asked by name or by someone claiming to be an owner
@@ -635,7 +635,7 @@ pick the CRM's theme color, chart colors, font, scale, corners and layout for th
 **One menu for every business, in plain words** (D-352): Home (with "Needs attention", the calls and messages waiting for someone);
 Customers (Calls, with missed calls, callbacks, voicemails and transcripts; Messages, for texts and emails, kept
 separate from calls, D-353; the customer list with Leads; Tasks); Schedule; the business's own work, named for it ("Jobs",
-"Listings", "Stays"); Ava and growth (Ava, Automations, Reports); Business (Money, Team, Settings). Who sees what
+"Listings", "Stays"); Siva and growth (the receptionist's own name, Siva until the business chooses one: Siva, Automations, Reports); Business (Money, Team, Settings). Who sees what
 stays exactly as today: the industry, what the business has switched on, and the person's role.
 
 **Each kind of business uses a ready-made UI Kit design made for its kind of work.** The kit has no menu per design,

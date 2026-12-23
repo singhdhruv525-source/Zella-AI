@@ -13,6 +13,7 @@ import {
 } from "../src/admin/signups/signupsList.js";
 import { cameFromWords, stageCell } from "../src/businessList.js";
 import { ADMIN_SECTIONS, sectionLinks, subNavOf } from "../src/navigation/adminSections.js";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const sql = readFileSync(new URL("../../sql/zella_signup_drafts.sql", import.meta.url), "utf8");
@@ -40,7 +41,7 @@ test("each row's status badge and where it is, in words", () => {
   assert.deepEqual(bucketBadge("removed"), { tone: "neutral", label: "Removed" });
   assert.deepEqual(bucketBadge("?"), { tone: "neutral", label: "Unknown" });
   const zone = "America/New_York";
-  assert.equal(whereWords({ bucket: "progress", step: { n: 4, of: 9 } }, zone), "Step 4 of 9, Teach Ava");
+  assert.equal(whereWords({ bucket: "progress", step: { n: 4, of: 9 } }, zone), `Step 4 of 9, Teach ${RECEPTIONIST}`);
   assert.equal(whereWords({ bucket: "waiting", submitted_at: "2026-11-21T14:31:00Z" }, zone), "Submitted Nov 21, 9:31 AM");
   assert.equal(whereWords({ bucket: "changes" }, zone), "Waiting for the business to make the changes");
   assert.equal(whereWords({ bucket: "approved", decided_at: "2026-11-20T21:12:00Z", decided_by_name: "Alex Example" }, zone), "Approved Nov 20, 4:12 PM by Alex Example");
@@ -90,7 +91,7 @@ test("each tab's empty state says what shows there", () => {
 });
 
 test("one signup opens with the business page's tabs; each tab shows its steps", () => {
-  assert.deepEqual(SIGNUP_TABS.map((t) => t.label), ["Overview", "Signup", "Business details", "Ava and Teach", "Phone", "Billing", "Activity", "Chat"]);
+  assert.deepEqual(SIGNUP_TABS.map((t) => t.label), ["Overview", "Signup", "Business details", `${RECEPTIONIST} and Teach`, "Phone", "Billing", "Activity", "Chat"]);
   assert.equal(signupTabOf("billing"), "billing");
   assert.equal(signupTabOf("nope"), "overview");
   const steps = ["account", "consent", "business", "teach.top_questions", "voice", "plan", "review", "payment", "teach.services", "teach.hours",

@@ -1,5 +1,5 @@
 // One signup's steps (D-348; Businesses, Signups, the signup's page SignupPage.jsx): each step as the business sees it
-// with who did it, the team's edit forms for the steps the team may fill (business details, Teach Ava, receptionist,
+// with who did it, the team's edit forms for the steps the team may fill (business details, Teach the receptionist, receptionist,
 // plan, phone, notifications), the activity log and the Delete draft dialog. Every save goes through the business's own
 // step function on the server, from the version the page opened; the steps only the business can do stay locked. The
 // business checks what the team filled in before Submit.
@@ -22,6 +22,7 @@ import { viewerZone } from "../../lib/time";
 import { FORWARD_WHEN, NOTIFY_EVENTS, TEACH, TIME_ZONES, TOP_QUESTIONS, cleanContent, emptyWeek, usTime, validAreaCode, validPhone, weekProblem } from "../../signup/signupModel";
 import { HoursDays } from "../../signup/HoursDays";
 import { REMOVE_REASONS, activityWhen, addonNames, planSaveData, activityWords, editKind, stepLabel, stepState } from "./drafts.js";
+import { RECEPTIONIST } from "../../receptionistName.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const CARRIERS = [["verizon", "Verizon"], ["att", "AT&T"], ["tmobile", "T-Mobile"], ["other", "Another phone company"]];
@@ -117,7 +118,7 @@ function VoiceForm({ draft, onSave, busy }) {
   const v0 = draft.voice ?? {};
   const [voice, setVoice] = useState(v0.voice_id ?? draft.voices?.[0]?.id ?? "");
   const [langs, setLangs] = useState(v0.languages ?? ["en"]);
-  const [name, setName] = useState(v0.receptionist_name ?? "Ava");
+  const [name, setName] = useState(v0.receptionist_name ?? RECEPTIONIST);
   const [greeting, setGreeting] = useState(v0.greeting ?? "");
   const toggle = (l) => setLangs((x) => (x.includes(l) ? x.filter((y) => y !== l) : [...x, l]));
   return (
@@ -134,7 +135,7 @@ function VoiceForm({ draft, onSave, busy }) {
         ))}
       </fieldset>
       <Field className="tw:sm:col-span-2"><FieldLabel htmlFor="v-greet">Greeting</FieldLabel><Textarea id="v-greet" rows={2} maxLength={300} value={greeting} onChange={(e) => setGreeting(e.target.value)} />
-        <FieldDescription>Optional. Up to 300 characters. Callers always hear that Ava is an AI receptionist.</FieldDescription></Field>
+        <FieldDescription>Optional. Up to 300 characters. Callers always hear that {RECEPTIONIST} is an AI receptionist.</FieldDescription></Field>
     </FormCard>
   );
 }

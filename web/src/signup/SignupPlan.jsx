@@ -15,6 +15,7 @@ import { Icon } from "@/Icon";
 import { choosePlan, confirmReview, signupPayPreview } from "./signupApi";
 import { CHECKLIST_STATES, LANGUAGE_CHOICES, TEACH, TOP_QUESTIONS, languageValue, money, planAddons, planLines, quoteLines, signupError, teachSummary, yearlySaving, zoneLabel } from "./signupModel";
 import { SignupFrame, TalkLink, TAP } from "./SignupFrame";
+import { RECEPTIONIST } from "../receptionistName";
 
 const TINTS = {
   core: { background: "var(--zella-plan-core-tint)", color: "var(--zella-plan-core-ink)" },
@@ -89,7 +90,7 @@ export function SignupPlan({ status, refresh, go, catalog }) {
     finally { setBusy(false); }
   };
   return (
-    <SignupFrame step="plan" title={locked ? "Your plan" : "Choose how much Ava does"} lead={locked ? undefined : "Change it any time from your CRM. Every plan includes Ava and your CRM; prices are plus applicable sales tax."} wide
+    <SignupFrame step="plan" title={locked ? "Your plan" : `Choose how much ${RECEPTIONIST} does`} lead={locked ? undefined : `Change it any time from your CRM. Every plan includes ${RECEPTIONIST} and your CRM; prices are plus applicable sales tax.`} wide
       onBack={() => go("voice")} onNext={locked ? () => go("setup") : save} next={locked ? "Back to setup" : "Continue"} busy={busy} error={error} saved={saved && !locked ? "stored" : undefined}
       hint={locked ? undefined : !catalog ? "Loading…" : !plan ? "Choose a plan to continue." : undefined}>
       {locked ? <Alert className="tw:mb-6"><Icon name="lock" size="sm" /><AlertDescription>Your plan is set. You can change it from Billing once you're live.</AlertDescription></Alert> : null}
@@ -178,9 +179,9 @@ export function SignupReview({ status, refresh, go, catalog }) {
   const address = [b.address_line_1, b.city, [b.state, b.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const sections = [
     ["Your business", "business", [["Name", b.name], ["Industry", industry], ["Address", address], ["Time zone", b.timezone ? zoneLabel(b.timezone) : null], ["Website", b.website], ["Phone", b.phone], ["Locations", app.locations === "several" ? "Several locations" : "One location"]]],
-    // D-340: before payment Ava knows the top questions; the seven parts follow on the checklist (shown here once started)
-    ["What Ava knows", "teach", [TOP_QUESTIONS, ...TEACH.filter((s) => app.teach?.[s.key])].map((s) => [s.title, teachSummary(s, app.teach?.[s.key]?.content)])],
-    ["How Ava sounds", "voice", [["Her name", app.voice?.receptionist_name], ["Voice", voice], ["Languages", langs], ["Greeting", app.voice?.greeting ? `"${app.voice.greeting}"` : null]]],
+    // D-340: before payment the receptionist knows the top questions; the seven parts follow on the checklist (shown here once started)
+    [`What ${RECEPTIONIST} knows`, "teach", [TOP_QUESTIONS, ...TEACH.filter((s) => app.teach?.[s.key])].map((s) => [s.title, teachSummary(s, app.teach?.[s.key]?.content)])],
+    [`How ${RECEPTIONIST} sounds`, "voice", [["Her name", app.voice?.receptionist_name], ["Voice", voice], ["Languages", langs], ["Greeting", app.voice?.greeting ? `"${app.voice.greeting}"` : null]]],
     ["Plan and add-ons", "plan", [["Plan", plan ? `${plan.name}, ${app.plan?.interval === "yearly" ? "yearly" : "monthly"}` : null], ["Add-ons", addonNames.join(", ") || "None"]]],
   ];
   const [busy, setBusy] = useState(false);
@@ -208,7 +209,7 @@ export function SignupReview({ status, refresh, go, catalog }) {
           </Card>
         ))}
         <div className="tw:lg:hidden">{total}</div>
-        <p className="tw:text-sm tw:text-muted-foreground">After payment: verify your ID, set up your phone, choose your notifications, and call Ava yourself. Then Zella Voice reviews your business, usually in about 10 minutes.</p>
+        <p className="tw:text-sm tw:text-muted-foreground">After payment: verify your ID, set up your phone, choose your notifications, and call {RECEPTIONIST} yourself. Then Zella Voice reviews your business, usually in about 10 minutes.</p>
       </div>
     </SignupFrame>
   );

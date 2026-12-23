@@ -5,11 +5,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { TopBar, TAP } from "./SignupFrame";
+import { RECEPTIONIST } from "../receptionistName";
 
 const ROWS = [["Jamie Example", "Water heater, leaking", "Booked Tue 9:00 AM", "success", "Booked"],
   ["Taylor Example", "Quote for a bathroom", "Call back today", "warning", "Call back"],
   ["Morgan Example", "Clogged kitchen drain", "Urgent, sent to on call", "danger", "Urgent"]];
-const NUMBERS = [["Calls answered today", "14"], ["Booked by Ava", "6"], ["Waiting for a call back", "2"]];
+const NUMBERS = [["Calls answered today", "14"], [`Booked by ${RECEPTIONIST}`, "6"], ["Waiting for a call back", "2"]];
 
 export function SignupWelcome({ go }) {
   return (
@@ -19,7 +20,7 @@ export function SignupWelcome({ go }) {
         <div className="tw:mb-6 tw:flex tw:flex-wrap tw:items-end tw:justify-between tw:gap-4">
           <div>
             <StatusBadge tone="info">Sample data</StatusBadge>
-            <h1 className="tw:mt-2 tw:text-[length:var(--zella-text-page)] tw:font-semibold tw:tracking-tight">Meet Ava, your AI receptionist</h1>
+            <h1 className="tw:mt-2 tw:text-[length:var(--zella-text-page)] tw:font-semibold tw:tracking-tight">Meet {RECEPTIONIST}, your AI receptionist</h1>
             <p className="tw:mt-1 tw:text-muted-foreground">This is what your day looks like with Zella Voice. The customers here are made up.</p>
           </div>
           <div className="tw:flex tw:gap-2">
@@ -34,7 +35,7 @@ export function SignupWelcome({ go }) {
             ))}
           </div>
           <Card className="tw:shadow-none">
-            <CardHeader><CardTitle>Today's calls</CardTitle><CardDescription>Every call Ava answered, and what she did.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>Today's calls</CardTitle><CardDescription>Every call {RECEPTIONIST} answered, and what she did.</CardDescription></CardHeader>
             <CardContent className="tw:divide-y tw:divide-border">
               {ROWS.map(([who, what, did, tone, word]) => (
                 <div key={who} className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:py-3">
@@ -45,7 +46,7 @@ export function SignupWelcome({ go }) {
             </CardContent>
           </Card>
           <div className="tw:grid tw:gap-4 tw:sm:grid-cols-3">
-            {[["support_agent", "Every call answered", "Day and night, in English or Spanish."], ["event_available", "Bookings straight in", "Ava books into your calendar while the caller is on the line."],
+            {[["support_agent", "Every call answered", "Day and night, in English or Spanish."], ["event_available", "Bookings straight in", `${RECEPTIONIST} books into your calendar while the caller is on the line.`],
               ["verified", "Live after a quick review", "Zella Voice checks every new business. It usually takes about 10 minutes."]].map(([icon, t, d]) => (
               <div key={t} className="tw:flex tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:p-4">
                 <span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full tw:bg-[var(--zella-primary-soft)]"><Icon name={icon} size="sm" /></span>

@@ -1,5 +1,5 @@
-// Steps 2, 3 and 5 of self sign-up (ARCHITECTURE §10.21, D-333): how Ava handles your calls (consent), the business,
-// and Ava's voice. Each saves through its applicant function; the server checks every value again.
+// Steps 2, 3 and 5 of self sign-up (ARCHITECTURE §10.21, D-333): how the receptionist handles your calls (consent), the business,
+// and the receptionist's voice. Each saves through its applicant function; the server checks every value again.
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,11 +16,12 @@ import { VoiceSelect } from "../settings/VoiceSelect";
 import { legalCurrent, saveBusiness, saveConsent, saveVoice } from "./signupApi";
 import { GREETING_MAX, LANGUAGE_CHOICES, NAME_MAX, STATES, defaultGreeting, TIME_ZONES, cleanWebsite, errorCode, languageList, languageValue, nameFromWebsite, sha256Hex, signupError, zoneForState, zoneLabel } from "./signupModel";
 import { SignupFrame, TalkLink, TAP } from "./SignupFrame";
+import { RECEPTIONIST } from "../receptionistName";
 
-/* ---------------- 2. How Ava handles your calls ---------------- */
+/* ---------------- 2. How the receptionist handles your calls ---------------- */
 
 const KNOW = [
-  ["support_agent", "Ava answers for you", "She listens to each caller, answers from what you teach her, books or takes a message, and writes you a short summary."],
+  ["support_agent", `${RECEPTIONIST} answers for you`, "She listens to each caller, answers from what you teach her, books or takes a message, and writes you a short summary."],
   ["mic", "What is recorded and kept", "Recordings and transcripts only if your plan includes them, kept for the time your plan says, then deleted."],
   ["campaign", "Callers hear a notice", "Before anything is recorded, every caller hears a short notice that the call may be recorded."],
   ["lock", "Your data stays yours", "We never sell it or use it to advertise. You can download it or delete your account at any time."],
@@ -77,7 +78,7 @@ export function SignupConsent({ status, refresh, go, catalog }) {
     } finally { setBusy(false); }
   };
   return (
-    <SignupFrame step="consent" title="How Ava handles your calls" lead="Four things to know before we start." next="Agree and continue" onNext={agree}
+    <SignupFrame step="consent" title={`How ${RECEPTIONIST} handles your calls`} lead="Four things to know before we start." next="Agree and continue" onNext={agree}
       onBack={() => go("account")} busy={busy} error={error || cantLoad}
       hint={!ready ? (cantLoad ? "This page couldn't load. Try again below." : "Loading…") : !(agreeLegal && agreeCalls) ? "Tick both required boxes to continue." : undefined}>
       {cantLoad ? (
@@ -148,7 +149,7 @@ export function SignupBusiness({ status, refresh, go, catalog }) {
           <FieldLabel htmlFor="biz-web">Your website</FieldLabel>
           <Input id="biz-web" inputMode="url" value={f.website} onChange={set("website")} className="tw:h-11"
             onBlur={() => { if (!f.name.trim() && f.website) setF((x) => ({ ...x, name: nameFromWebsite(x.website) })); }} />
-          <FieldDescription>Optional. Ava learns from it in the next step. No website? You can add one later.</FieldDescription>
+          <FieldDescription>Optional. {RECEPTIONIST} learns from it in the next step. No website? You can add one later.</FieldDescription>
         </Field>
         <Field><FieldLabel htmlFor="biz-name">Business name</FieldLabel><Input id="biz-name" value={f.name} onChange={set("name")} autoComplete="organization" className="tw:h-11" /></Field>
         <Field>
@@ -206,7 +207,7 @@ export function SignupBusiness({ status, refresh, go, catalog }) {
   );
 }
 
-/* ---------------- 5. Give Ava a voice ---------------- */
+/* ---------------- 5. Give the receptionist a voice ---------------- */
 
 // VoiceSelect's own colour names, mapped to the Zella Voice tokens (settings.css reads --zs-*)
 const ZS = { "--zs-surface": "var(--zella-card)", "--zs-subtle": "var(--zella-alt)", "--zs-border": "var(--zella-border)", "--zs-border-strong": "var(--zella-border-strong)",
@@ -229,7 +230,7 @@ export function SignupVoice({ status, refresh, go, catalog }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const name = status?.application?.business?.name ?? "your business";
-  const [ava, setAva] = useState(saved?.receptionist_name ?? "Ava");
+  const [ava, setAva] = useState(saved?.receptionist_name ?? RECEPTIONIST);
   const [greeting, setGreeting] = useState(saved?.greeting ?? "");
   const shownGreeting = greeting || defaultGreeting(status?.application?.business?.name, ava);
   const save = async () => {
@@ -240,7 +241,7 @@ export function SignupVoice({ status, refresh, go, catalog }) {
   };
   const labelId = "su-voice-label";
   return (
-    <SignupFrame step="voice" title="Give Ava a voice" lead="Pick the one that sounds like your front desk." onBack={() => go("teach")} onNext={save} busy={busy} error={error}
+    <SignupFrame step="voice" title={`Give ${RECEPTIONIST} a voice`} lead="Pick the one that sounds like your front desk." onBack={() => go("teach")} onNext={save} busy={busy} error={error}
       hint={!catalog ? "Loading…" : !voice ? "Choose a voice to continue." : !ava.trim() ? "Give your receptionist a name to continue." : undefined} saved={saved ? "stored" : undefined}>
       <FieldGroup>
         <Field>

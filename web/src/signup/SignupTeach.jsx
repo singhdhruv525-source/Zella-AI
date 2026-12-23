@@ -1,9 +1,9 @@
-// Step 4, Teach Ava (D-333, the owner's words; D-340, the shorter path): before payment, a quick start: the top
-// questions callers ask (one to three, each with its answer), confirmed with "That's right". The seven things Ava learns
+// Step 4, Teach the receptionist (D-333, the owner's words; D-340, the shorter path): before payment, a quick start: the top
+// questions callers ask (one to three, each with its answer), confirmed with "That's right". The seven things the receptionist learns
 // about the business are the same cards, now on the setup checklist after payment (TeachCardsPanel, below); Submit needs
 // all seven. Every change saves (zella_signup_teach_save, one section at a time, with its hash) and says "Saved just now". Reading the website for them comes later: Zella Voice
 // can't read a website during sign-up yet (the website reader runs only for live businesses, website_crawl_live), so
-// the page says so and the owner tells Ava in their own words. "Try it" needs a live receptionist, so it opens after
+// the page says so and the owner tells the receptionist in their own words. "Try it" needs a live receptionist, so it opens after
 // approval; no answer on this page is ever made up.
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -18,6 +18,7 @@ import { saveTeach } from "./signupApi";
 import { TEACH, TOP_QUESTIONS, cleanContent, contentEmpty, emptyContent, knownCount, quickDone, saveQueue, signupError, teachSeed, hoursReason } from "./signupModel";
 import { HoursDays } from "./HoursDays";
 import { SignupFrame, TAP } from "./SignupFrame";
+import { RECEPTIONIST } from "../receptionistName";
 
 function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
   const content = value.content;
@@ -86,9 +87,9 @@ function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
 function TryIt() {
   return (
     <Card className="tw:gap-3 tw:bg-[var(--zella-subtle)] tw:shadow-none">
-      <CardHeader><CardTitle>Try Ava after approval</CardTitle><CardDescription>Once Zella Voice approves your business, you can ask Ava anything a caller would and hear how she answers from what's on this page.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Try {RECEPTIONIST} after approval</CardTitle><CardDescription>Once Zella Voice approves your business, you can ask {RECEPTIONIST} anything a caller would and hear how she answers from what's on this page.</CardDescription></CardHeader>
       <CardContent className="tw:grid tw:gap-2 tw:text-sm tw:text-muted-foreground">
-        <p className="tw:flex tw:gap-2"><Icon name="lightbulb" size="sm" />The more Ava knows, the fewer calls she passes to you. Add your common questions and their answers.</p>
+        <p className="tw:flex tw:gap-2"><Icon name="lightbulb" size="sm" />The more {RECEPTIONIST} knows, the fewer calls she passes to you. Add your common questions and their answers.</p>
       </CardContent>
     </Card>
   );
@@ -97,7 +98,7 @@ function TryIt() {
 // a saved part as the card edits it: an hours card saved before the day picker (words only) starts the week empty
 const cleanStored = (s, c) => (s.kind === "days" ? (c?.days ? cleanContent(s, c) : emptyContent(s)) : { ...emptyContent(s), ...c });
 
-// the saves of a set of Teach Ava parts: values, each part's save state, change, confirm, retry, and flush (every
+// the saves of a set of Teach the receptionist parts: values, each part's save state, change, confirm, retry, and flush (every
 // waiting save done; false when one was refused)
 function useTeach(sections, stored, onSaved) {
   const [values, setValues] = useState(() => Object.fromEntries(sections.map((s) => [s.key, {
@@ -178,18 +179,18 @@ export function SignupTeach({ status, refresh, go }) {
     finally { setBusy(false); }
   };
   return (
-    <SignupFrame step="teach" title="Give Ava a head start" lead="The questions callers ask you most, and your answers. That's all for now: after payment you teach Ava the rest, in a few minutes." wide aside={<TryIt />}
+    <SignupFrame step="teach" title={`Give ${RECEPTIONIST} a head start`} lead={`The questions callers ask you most, and your answers. That's all for now: after payment you teach ${RECEPTIONIST} the rest, in a few minutes.`} wide aside={<TryIt />}
       onBack={() => go("business")} onNext={next} busy={busy} error={t.error} saved={t.note} onRetry={t.retry}
       hint={done ? undefined : "Add at least one question with its answer, then press That's right."}>
       <div className="tw:grid tw:gap-4">
         <Alert className="tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]">
           <Icon name="language" size="sm" />
-          <AlertTitle>Tell Ava in your own words</AlertTitle>
+          <AlertTitle>Tell {RECEPTIONIST} in your own words</AlertTitle>
           <AlertDescription>We can't read websites during signup yet, but no problem. Once you're live, Zella Voice can read your website and suggest more.</AlertDescription>
         </Alert>
         {t.failedNames.length ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">Not saved yet: {t.failedNames.join(", ")}. Use Try again above.</p> : null}
         <KnowCard section={TOP_QUESTIONS} value={t.values[TOP_QUESTIONS.key]} state={t.states[TOP_QUESTIONS.key]} onChange={t.change(TOP_QUESTIONS)} onConfirm={t.confirm(TOP_QUESTIONS)} locked={busy} />
-        <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="school" size="sm" />Next, after payment: your services and prices, hours, where you work, emergencies, who Ava passes calls to and what she never says.</p>
+        <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="school" size="sm" />Next, after payment: your services and prices, hours, where you work, emergencies, who {RECEPTIONIST} passes calls to and what she never says.</p>
         <div className="tw:lg:hidden"><TryIt /></div>
       </div>
     </SignupFrame>
@@ -205,9 +206,9 @@ export function TeachCardsPanel({ status, saved, onSaved, locked }) {
   return (
     <section aria-labelledby="teach-panel-title" className="tw:grid tw:min-w-0 tw:gap-4">
       <div className="tw:grid tw:gap-2">
-        <h2 id="teach-panel-title" tabIndex={-1} data-panel-heading className="tw:text-lg tw:font-semibold tw:outline-none">Teach Ava the rest</h2>
-        <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-medium"><Icon name="school" size="sm" />Ava knows {known} of {TEACH.length} things. The more she knows, the fewer calls she passes to you.</p>
-        <Progress value={(known / TEACH.length) * 100} aria-label={`Ava knows ${known} of ${TEACH.length} things`} />
+        <h2 id="teach-panel-title" tabIndex={-1} data-panel-heading className="tw:text-lg tw:font-semibold tw:outline-none">Teach {RECEPTIONIST} the rest</h2>
+        <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-medium"><Icon name="school" size="sm" />{RECEPTIONIST} knows {known} of {TEACH.length} things. The more she knows, the fewer calls she passes to you.</p>
+        <Progress value={(known / TEACH.length) * 100} aria-label={`${RECEPTIONIST} knows ${known} of ${TEACH.length} things`} />
         {t.failedNames.length ? (
           <p role="alert" className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm tw:text-[var(--zella-danger)]">Not saved yet: {t.failedNames.join(", ")}.
             <Button variant="outline" size="sm" className={TAP} onClick={t.retry}><Icon name="refresh" size="sm" />Try again</Button></p>
