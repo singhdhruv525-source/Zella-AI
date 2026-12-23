@@ -143,6 +143,7 @@ GROUPS = [
         "call_insights": "AI call intelligence results (topics, sentiment) when switched on.",
         "callbacks": "Calls the business owes a customer, with status and owner.",
         "callback_attempts": "Each attempt to make a callback.",
+        "outbound_call_attempts": "Each call asked of the voice provider, written before the request and carrying our own id, so one with no answer is looked up and never dialled twice. Server only.",
         "ai_agents": "Receptionist agents per business.",
         "ai_agent_configs": "Receptionist settings per business (greeting, rules, escalation, safety lines).",
         "agent_config_versions": "Versions of the assistant configuration that was built and sent to Vapi.",

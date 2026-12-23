@@ -131,11 +131,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.vapi.ai/call",
-        "authentication": "none",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_call_attempt_begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.call) }}",
+        "jsonBody": "={{ JSON.stringify({ p_source: $json.source, p_id: $json.id, p_assistant_id: $json.call.assistantId, p_phone_number_id: $json.call.phoneNumberId }) }}",
         "options": {
           "response": {
             "response": {
@@ -147,28 +148,147 @@
           "timeout": 30000
         }
       },
+      "id": "a9802028-c9dd-48a6-8ee7-f8a44e45c1dc",
+      "name": "Register attempt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Outbound Calls: the attempt the database wrote down before the call is asked for (zella_call_attempt_begin,\n// sql/zella_send_unknown.sql). Its id goes in the call's name, which Vapi returns in its list of calls, and in the\n// assistant overrides' metadata, both documented; so a call whose answer is lost can be looked up. No attempt, no call:\n// an item with an earlier attempt still open is never dialled again.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst id = status >= 200 && status < 300 && b.ok === true && typeof b.attempt_id === 'string' && /^[0-9a-f-]{36}$/.test(b.attempt_id) ? b.attempt_id : null;\nif (!id) return { json: { attempt_id: null, call: null } };\nconst over = plan.call.assistantOverrides || {};\nreturn { json: { attempt_id: id, call: { ...plan.call, name: id, assistantOverrides: { ...over, metadata: { ...plan.call.metadata, zella_attempt: id } } } } };\n"
+      },
+      "id": "04f092fd-9873-4938-8d5e-c9c4371bac40",
+      "name": "Add attempt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "a5ec5bf9-871d-4dde-8150-4938cbab5022",
+              "leftValue": "={{ !!$json.attempt_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a84131b3-1726-4ebb-8be7-089db779ba21",
+      "name": "Attempt written",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.vapi.ai/call",
+        "authentication": "none",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.call) }}",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
       "id": "632fc72d-8679-4e96-8cd3-02807b5109c4",
       "name": "Start Vapi call",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        960,
-        100
-      ]
+        1680,
+        0
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Outbound Calls: what Vapi answered when asked to place the call.\n// Accepted -> remember the provider's call id (the result arrives later from Vapi's end-of-call report).\n// Refused or unreachable -> count it as a failed attempt so the normal retry rules apply.\nconst plan = $('Plan').item.json;\nconst r = $json;\nconst status = Number(r.statusCode);\nconst body = r.body && typeof r.body === 'object' ? r.body : {};\nconst note = ('vapi_' + (isNaN(status) ? 'error' : status)).slice(0, 60);\n\nif (status >= 200 && status < 300 && typeof body.id === 'string' && body.id) {\n  return { json: { ...plan, record: { rpc: 'zella_mark_call_placed', body: { p_source: plan.source, p_id: plan.id, p_provider_call_id: body.id } } } };\n}\nreturn {\n  json: {\n    ...plan,\n    record: plan.source === 'callback'\n      ? { rpc: 'zella_record_callback_attempt', body: { p_callback_id: plan.id, p_outcome: 'failed_connection', p_error: note } }\n      : { rpc: 'zella_complete_followup_task', body: { p_task_id: plan.id, p_outcome: 'failed', p_notes: note } },\n  },\n};\n"
+        "jsCode": "// Zella Voice - Outbound Calls: what Vapi answered when asked to place the call (zella_call_attempt_result).\n// Accepted with an id -> placed (the result arrives later from Vapi's end-of-call report). A clear refusal (a 4xx) -> a\n// failed try, so the normal retry rules apply. Anything else (no answer, a 5xx, a 408, accepted with no id) -> unknown: the\n// phone may be ringing, so it is looked up at Vapi by our own attempt id and never dialled again by itself (ARC-4).\nconst prev = $('Add attempt').item.json;\nconst status = Number($json.statusCode);\nconst body = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst result = (outcome, providerId, error) => ({ json: { record: { p_attempt: prev.attempt_id, p_outcome: outcome, p_provider_call_id: providerId, p_error: error } } });\nif (status >= 200 && status < 300 && typeof body.id === 'string' && body.id) return result('placed', body.id.slice(0, 200), null);\nif (status >= 400 && status < 500 && status !== 408) return result('refused', null, 'vapi_' + status);\nreturn result('unknown', null, 'vapi_' + (Number.isFinite(status) && status >= 100 ? status : 'no_answer'));\n"
       },
       "id": "351dd5c8-6763-4802-8b8a-ee579260e4e3",
       "name": "After call",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1200,
-        100
+        1920,
+        0
       ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_call_attempt_result",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.record) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "ca3119af-c5dc-4e2c-8eca-c0fceb8afe71",
+      "name": "Record attempt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        0
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -195,8 +315,37 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1440,
-        200
+        960,
+        300
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_call_attempts_to_check",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_limit: 10 }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "4926141f-ec00-40f3-87cc-0efa57d8dc3e",
+      "name": "Claim call checks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        600
       ],
       "credentials": {
         "httpCustomAuth": {
@@ -204,6 +353,129 @@
           "name": "Zella Supabase service role"
         }
       }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Outbound Calls: look up a call attempt that has no answer (zella_call_attempts_to_check). With the\n// provider's id, that one call; without it, the calls of the same assistant created in the few minutes around the attempt\n// (Vapi can't filter by our own id, so the next step matches it; the phone number is never used to match).\nconst c = $json;\nconst ok = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);\nconst attempt = ok(c.attempt_id, /^[0-9a-f-]{36}$/), key = /^[A-Za-z0-9_-]{6,100}$/, time = /^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$/;\nif (!attempt) return { json: { skip: true } };\nconst base = { skip: false, attempt_id: attempt, source: c.source, source_id: c.source_id };\nconst known = ok(c.provider_call_id, key);\nif (known) return { json: { ...base, known, url: 'https://api.vapi.ai/call/' + known } };\nconst from = ok(c.from, time), to = ok(c.to, time), assistant = ok(c.assistant_id, key);\nif (!from || !to) return { json: { skip: true } };\nreturn { json: { ...base, known: null, url: 'https://api.vapi.ai/call?' + (assistant ? 'assistantId=' + assistant + '&' : '') + 'createdAtGe=' + encodeURIComponent(from) + '&createdAtLe=' + encodeURIComponent(to) + '&limit=100' } };\n"
+      },
+      "id": "d79e1448-2eb4-44cf-8892-14c1eeb162b7",
+      "name": "Plan check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "796349f3-2690-42f4-89fd-d30952ec86ba",
+              "leftValue": "={{ !$json.skip }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1f658461-01aa-433a-8e81-0619d4ea4c6d",
+      "name": "Can look up",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        720,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "authentication": "none",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "35e680fc-6b9b-4603-8b7a-330f59c48462",
+      "name": "Look up call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        600
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Outbound Calls: is our attempt among Vapi's calls, and has it ended? Matched only on our own attempt id\n// (the call's name, or our metadata). An ended call becomes the same result its end-of-call report would have brought.\n// Not found is reported as not found, never as \"not made\": the database decides when a person looks.\n// @ts-self-types=\"./vapi-call-events.d.ts\"\n// Vapi call events -> the database call that records them. ONE implementation, used by the voice-rules edge function\n// (import) and by n8n Call Results (inlined at build time by n8n/src/load.mjs, with the `export` keyword removed).\n// No network, no secrets. Field names follow Vapi's ServerMessage schema (@vapi-ai/server-sdk 3.0.0):\n//   status-update:      message.status, message.endedReason (only when ended), message.timestamp (number), message.call\n//   end-of-call-report: message.endedReason, message.startedAt / endedAt (ISO), message.artifact.{transcript, recordingUrl},\n//                       message.analysis.{summary, structuredData}, message.call\n// Older top-level fields (summary, transcript, recordingUrl, durationSeconds) are still read when present.\n// Returns { record, inbound, status }: at most one is set; all null means \"nothing to record\".\n\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst LIVE_STATUSES = ['ringing', 'in-progress', 'forwarding', 'ended'];\nconst isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);\nconst o = (v) => (isObj(v) ? v : {});\nconst phoneOrNull = (x) => (typeof x === 'string' && /^\\+?[0-9() .-]{7,20}$/.test(x) ? x.slice(0, 30) : null);\nconst iso = (v) => { if (typeof v !== 'string') return null; const t = Date.parse(v); return Number.isNaN(t) ? null : new Date(t).toISOString(); };\n\n// Vapi sends message.timestamp as a number; its unit is not stated in the schema. Milliseconds are assumed, and a value\n// that can only be seconds (before the year 2001 as milliseconds) is read as seconds, so a call is never dated 1970.\nfunction eventTime(ts) {\n  const t = typeof ts === 'number' ? ts : typeof ts === 'string' && /^[0-9]{9,13}$/.test(ts) ? Number(ts) : Date.parse(String(ts || ''));\n  if (!Number.isFinite(t) || t <= 0) return null;\n  return new Date(t < 1e12 ? t * 1000 : t).toISOString();\n}\n\n// Duration only from what the provider reported: its own duration, or the gap between its own start and end times.\nfunction seconds(m) {\n  const d = Number(m.durationSeconds);\n  if (m.durationSeconds !== undefined && m.durationSeconds !== null && Number.isFinite(d) && d >= 0) return Math.round(d);\n  const call = o(m.call);\n  const a = Date.parse(m.startedAt || call.startedAt || ''), b = Date.parse(m.endedAt || call.endedAt || '');\n  return Number.isFinite(a) && Number.isFinite(b) && b >= a ? Math.round((b - a) / 1000) : null;\n}\n\n// Whether the caller said anything (D-286): true when the provider's message list has a caller (\"user\") turn with words,\n// false when it has turns but none from the caller, null (unknown) when there is no message list. Read from\n// artifact.messages (UserMessage.message) and artifact.messagesOpenAIFormatted (role \"user\", content), and the same lists\n// on the message or the call object; the transcript is not parsed (its format is not part of the schema). Only this\n// boolean leaves the function: never any words. The database's zella_caller_spoke(jsonb) applies the same rule to the\n// provider's call record when a lost report is reconciled.\nfunction callerSpoke(...holders) {\n  const lists = [];\n  for (const h of holders) {\n    if (!isObj(h)) continue;\n    for (const l of [h.messages, h.messagesOpenAIFormatted]) if (Array.isArray(l)) lists.push(l);\n  }\n  const words = (v) => (typeof v === 'string' ? /\\S/.test(v) : Array.isArray(v) ? v.length > 0 : false);\n  if (lists.some((l) => l.some((e) => isObj(e) && e.role === 'user' && (words(e.message) || words(e.content))))) return true;\n  return lists.some((l) => l.length > 0) ? false : null;\n}\n\nfunction planCallEvent(message) {\n  const m = o(message);\n  const call = o(m.call);\n  const none = { record: null, inbound: null, status: null };\n  const pn = isObj(call.phoneNumber) ? call.phoneNumber : o(m.phoneNumber);\n  const callId = typeof call.id === 'string' && call.id ? call.id.slice(0, 200) : '';\n  const direction = /inbound/i.test(String(call.type || '')) ? 'inbound' : /outbound/i.test(String(call.type || '')) ? 'outbound' : 'other';\n\n  // Call status: recorded as it happens, so a lost end-of-call report can't erase the call. The database applies each\n  // status once and in order (late or repeated events change nothing) and finds the business from the called number.\n  if (m.type === 'status-update') {\n    const st = typeof m.status === 'string' ? m.status : '';\n    if (!callId || !LIVE_STATUSES.includes(st)) return none;\n    return { ...none, status: {\n      p_provider_call_id: callId, p_status: st, p_called_number: phoneOrNull(pn.number),\n      p_vapi_phone_number_id: typeof call.phoneNumberId === 'string' ? call.phoneNumberId.slice(0, 100) : typeof pn.id === 'string' ? pn.id.slice(0, 100) : null,\n      p_from_number: phoneOrNull(o(call.customer).number), p_direction: direction, p_event_at: eventTime(m.timestamp),\n      p_ended_reason: typeof m.endedReason === 'string' ? m.endedReason.slice(0, 80) : null } };\n  }\n  if (m.type !== 'end-of-call-report') return none;\n\n  const art = o(m.artifact);\n  const an = o(m.analysis);\n  const sd = o(an.structuredData);\n  // ours on a call we placed: on the call, or in the assistant overrides, the place Vapi documents (audit N1)\n  const meta = o(call.metadata).zella_source ? o(call.metadata) : o(o(call.assistantOverrides).metadata);\n  const reasonRaw = String(m.endedReason || call.endedReason || '');\n  const secs = seconds(m);\n  const source = meta.zella_source === 'callback' ? 'callback' : meta.zella_source === 'task' ? 'task' : null;\n\n  if (!source || typeof meta.zella_id !== 'string' || !UUID.test(meta.zella_id)) {\n    // a customer called the business\n    if (!callId || direction !== 'inbound') return none;\n    const sum = String(an.summary || m.summary || '').replace(/\\s+/g, ' ').trim().slice(0, 1500);\n    const ask = sd.callback_requested === true || /(asked|wants?|requested|would like) (for )?(a |to be |someone to )?(call ?back|called back|call (them|her|him) back|return (the |a )?call)/i.test(sum);\n    const rec = typeof art.recordingUrl === 'string' ? art.recordingUrl : m.recordingUrl;\n    const tr = typeof art.transcript === 'string' ? art.transcript : m.transcript;\n    return { ...none, inbound: {\n      p_provider_call_id: callId, p_called_number: typeof pn.number === 'string' ? pn.number.slice(0, 30) : null,\n      p_vapi_phone_number_id: typeof call.phoneNumberId === 'string' ? call.phoneNumberId.slice(0, 100) : typeof pn.id === 'string' ? pn.id.slice(0, 100) : null,\n      p_from_number: typeof o(call.customer).number === 'string' ? call.customer.number.slice(0, 30) : null,\n      p_started_at: iso(m.startedAt || call.startedAt), p_ended_at: iso(m.endedAt || call.endedAt),\n      p_seconds: secs, p_reason: reasonRaw.slice(0, 80), p_summary: sum || null,\n      p_recording_url: typeof rec === 'string' && /^https:\\/\\//.test(rec) ? rec.slice(0, 1000) : null,\n      p_transcript: typeof tr === 'string' ? tr.slice(0, 60000) : null, p_wants_callback: ask,\n      p_caller_spoke: callerSpoke(art, m, o(call.artifact), call) } };\n  }\n\n  // a call Zella Voice placed (a callback or a follow-up task)\n  const reason = reasonRaw.toLowerCase();\n  const talked = secs !== null && secs >= 8;\n  let outcome;\n  if (/voicemail/.test(reason)) outcome = 'voicemail';\n  else if (/did-not-answer|no-answer/.test(reason)) outcome = 'no_answer';\n  else if (/busy/.test(reason)) outcome = 'busy';\n  else if (/invalid|misdial|unallocated|number-not|not-a-valid/.test(reason)) outcome = 'invalid_number';\n  else if (/customer-ended-call|assistant-ended-call|silence-timed-out|exceeded-max-duration|assistant-forwarded-call|assistant-said-end-call/.test(reason)) outcome = talked ? 'connected' : 'no_answer';\n  else outcome = 'failed_connection';\n\n  const summary = String(an.summary || m.summary || '').replace(/\\s+/g, ' ').trim().slice(0, 250);\n  let finalOutcome = outcome;\n  let notes = summary || ('vapi_' + reason.replace(/[^a-z0-9-]/g, '').slice(0, 60));\n  if (source === 'task') {\n    if (outcome === 'connected') {\n      finalOutcome = ['rescheduled', 'wants_callback', 'declined'].includes(sd.outcome) ? sd.outcome : 'wants_callback';\n      if (!summary) notes = 'Spoke with the customer; no summary was returned.';\n    } else if (outcome === 'busy') finalOutcome = 'no_answer';\n    else if (outcome === 'invalid_number' || outcome === 'failed_connection') finalOutcome = 'failed';\n  }\n  return { ...none, record: { p_source: source, p_id: meta.zella_id, p_outcome: finalOutcome, p_provider_call_id: callId || null, p_notes: notes } };\n}\n\n// The call's cost from Vapi's end-of-call report, for each business's own costs (owner, 14 Dec 2026: Cartesia use and\n// cost per business; CST-1). Vapi reports USD as decimals (message.cost, message.costs[], call.costBreakdown or\n// message.costBreakdown); each is kept in whole millionths of a dollar (DB-11: integer money). A part Vapi didn't report\n// stays null, never 0. The voice provider is the one Vapi names on the voice cost (cartesia, 11labs, ...). Returns the\n// database call's arguments, or null when there is nothing to record. The database finds the business from the call.\nconst micros = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 100000 ? Math.round(v * 1e6) : null);\nfunction planCallCost(message) {\n  const m = o(message);\n  if (m.type !== 'end-of-call-report') return null;\n  const call = o(m.call);\n  const callId = typeof call.id === 'string' && call.id ? call.id.slice(0, 200) : '';\n  if (!callId) return null;\n  const b = isObj(call.costBreakdown) ? call.costBreakdown : o(m.costBreakdown);\n  const items = Array.isArray(m.costs) ? m.costs : Array.isArray(call.costs) ? call.costs : [];\n  const voice = o(items.find((x) => isObj(x) && x.type === 'voice'));\n  const provider = typeof o(voice.voice).provider === 'string' && /^[a-z0-9-]{1,30}$/i.test(voice.voice.provider) ? voice.voice.provider.toLowerCase() : null;\n  const chars = [voice.characters, b.ttsCharacters].find((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e9);\n  const out = {\n    p_provider_call_id: callId,\n    p_total_micros: micros(typeof m.cost === 'number' ? m.cost : typeof call.cost === 'number' ? call.cost : b.total),\n    p_transport_micros: micros(b.transport), p_stt_micros: micros(b.stt), p_llm_micros: micros(b.llm),\n    p_tts_micros: micros(b.tts), p_vapi_micros: micros(b.vapi),\n    p_voice_provider: provider, p_tts_characters: chars === undefined ? null : Math.round(chars),\n  };\n  const any = ['p_total_micros', 'p_transport_micros', 'p_stt_micros', 'p_llm_micros', 'p_tts_micros', 'p_vapi_micros'].some((k) => out[k] !== null);\n  return any ? out : null;\n}\n\nconst plan = $('Plan check').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body;\nconst obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});\nconst ours = (x) => x.name === plan.attempt_id || obj(obj(x.assistantOverrides).metadata).zella_attempt === plan.attempt_id || obj(x.metadata).zella_attempt === plan.attempt_id;\nconst list = plan.known ? [obj(b)] : Array.isArray(b) ? b.map(obj) : [];\nconst call = list.find((x) => typeof x.id === 'string' && x.id && (plan.known ? x.id === plan.known : ours(x))) || null;\nconst complete = status >= 200 && status < 300 && (plan.known ? !!call : Array.isArray(b) && b.length < 100);\nlet result = null;\nif (call && call.status === 'ended') {\n  result = planCallEvent({ type: 'end-of-call-report', endedReason: call.endedReason, startedAt: call.startedAt, endedAt: call.endedAt, summary: call.summary,\n    analysis: call.analysis, artifact: call.artifact, call: { id: call.id, metadata: { zella_source: plan.source, zella_id: plan.source_id } } }).record;\n}\nreturn { json: { record: { p_attempt: plan.attempt_id, p_status_code: Number.isFinite(status) && status >= 100 ? status : null, p_found: !!call, p_complete: complete,\n  p_provider_call_id: call ? call.id.slice(0, 200) : null, p_outcome: result ? result.p_outcome : null, p_notes: result ? result.p_notes : null } } };\n"
+      },
+      "id": "9c62cdae-ff51-4c74-8de6-549cc8ea9294",
+      "name": "Read check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_call_attempt_checked",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.record) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "3a5a9228-6146-4011-8e50-1b69971fcc44",
+      "name": "Record check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        600
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -217,6 +489,11 @@
           },
           {
             "node": "Claim follow-up calls",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Claim call checks",
             "type": "main",
             "index": 0
           }
@@ -260,7 +537,7 @@
       "main": [
         [
           {
-            "node": "Start Vapi call",
+            "node": "Register attempt",
             "type": "main",
             "index": 0
           }
@@ -274,8 +551,49 @@
         ]
       ]
     },
+    "Register attempt": {
+      "main": [
+        [
+          {
+            "node": "Add attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add attempt": {
+      "main": [
+        [
+          {
+            "node": "Attempt written",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attempt written": {
+      "main": [
+        [
+          {
+            "node": "Start Vapi call",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
     "Start Vapi call": {
       "main": [
+        [
+          {
+            "node": "After call",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "After call",
@@ -289,7 +607,70 @@
       "main": [
         [
           {
-            "node": "Record call",
+            "node": "Record attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim call checks": {
+      "main": [
+        [
+          {
+            "node": "Plan check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan check": {
+      "main": [
+        [
+          {
+            "node": "Can look up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Can look up": {
+      "main": [
+        [
+          {
+            "node": "Look up call",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Look up call": {
+      "main": [
+        [
+          {
+            "node": "Read check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read check": {
+      "main": [
+        [
+          {
+            "node": "Record check",
             "type": "main",
             "index": 0
           }
@@ -302,7 +683,10 @@
     "executionOrder": "v1",
     "executionTimeout": 300,
     "errorWorkflow": "4faaad69-b218-457c-86b2-974fd4ad915f",
-    "saveDataSuccessExecution": "none"
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
   },
   "pinData": {},
   "meta": {
