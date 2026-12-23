@@ -3,6 +3,8 @@
 Two kinds:
 
 - `security-journeys.cjs`: an earlier check that runs against a stubbed backend (canned answers).
+- `integrations-unknown.cjs`: the Integrations page offers no action and claims nothing before a status is read (stubbed
+  backend).
 - `keep-forms.cjs`: a half typed form in the CRM, signup and the admin dashboard survives the sign in being checked again,
   and each case that must lock still locks (stubbed backend).
 - Everything else here runs against a **real local backend**:
@@ -17,8 +19,8 @@ Never point any of this at production.
 
 ## Set up (once per machine)
 
-1. Start an isolated Postgres 16 and build the crawl database. `crawl-db.sh` copies an isolated copy of the
-   production schema (`TEMPLATE`, default `zprod3`; `zfull` from `tests/lib/build_full.sh` also works) and loads the
+1. Start an isolated Postgres 16 and build the crawl database. `crawl-db.sh` builds an isolated copy of
+   production now (`tests/lib/build_live.sh`; `TEMPLATE` copies another isolated copy instead) and loads the
    reference configuration into it:
 
    ```bash

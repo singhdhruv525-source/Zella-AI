@@ -10,19 +10,18 @@
 # rollback (twice) restores the function exactly, removes the rule functions and keeps the saved rules; applies again; a changed function stops both.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_alertrules}; REF=${REF:-zld_alertrules_ref}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_alertrules_$$}; REF=${REF:-zld_alertrules_ref_$$}
+. "$REPO/tests/lib/own_state.sh" zella_alert_rules   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$REF" || exit 1
+trap 'for d in "$DB" "$REF"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-for d in $DB $REF; do "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $d" -c "create database $d template $TEMPLATE" > /dev/null || exit 1; done
+for d in $DB $REF; do "$REPO/tests/lib/build_live.sh" "$d" ${zown_until:+--until "$zown_until"} > /dev/null || exit 1; done
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "set client_min_messages = warning" -c "$1"; }
-for d in $DB $REF; do
-  for f in zella_writing_cleanup zella_cancellations_scheduled zella_admin_permissions zella_admin_mfa zella_support_notes zella_status_honest; do
-    "${P[@]}" -d $d -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f on $d"; exit 1; }
-  done
-done
 OWNER=e7000000-0000-0000-0000-000000000001; RO=e7000000-0000-0000-0000-000000000002; MEMBER=e7000000-0000-0000-0000-000000000003
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@alerts.test', now()), ('$RO', 'ro@alerts.test', now()), ('$MEMBER', 'member@alerts.test', now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
    insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$RO', 'read_only_admin');
    insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'businesses.view') on conflict do nothing" > /dev/null || exit 1
 as() { local role=authenticated; [ -z "$1" ] && role=anon
@@ -31,13 +30,15 @@ SIG="'public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)'::regproc
 sig() { q "select pg_get_function_arguments($SIG) || ' -> ' || pg_get_function_result($SIG) || ' ' || (select string_agg(grantee || privilege_type, ',' order by grantee) from information_schema.routine_privileges where routine_name = 'zella_platform_alert')"; }
 fp() { q "select md5(pg_get_functiondef($SIG))"; }
 snap() { "${P[@]}" -d $1 -c "select string_agg(concat_ws('|', kind, title, length(detail), left(detail, 40), severity, (business_id is not null), dedupe_key, meta::text, occurrences, status), E'\n' order by kind, dedupe_key, title) from public.platform_alerts"; }
-callers=$(q "select count(*) from pg_proc where prosrc like '%zella_platform_alert(%' and proname <> 'zella_platform_alert'")
+callers=$(q "select count(*) from pg_proc p join pg_language l on l.oid = p.prolang where l.lanname = 'plpgsql' and prosrc like '%zella_platform_alert(%' and proname <> 'zella_platform_alert'")
 sig0=$(sig); before=$(fp)
 q "select public.zella_platform_alert('t_gap', 'Before', null, 'warning')" > /dev/null
+if ! zown_now; then
 [ "$(q "select to_regclass('public.platform_alert_rules') is null")" = "t" ] && ok "before: no rules table, nothing can switch off, lower or space out an alert (the gap)" || bad "before"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_alert_rules.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_alert_rules.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_alert_rules.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 [ "$(sig)" = "$sig0" ] && ok "same signature, parameter names, defaults, result and grants: all $callers database callers and the n8n named call resolve as before" || bad "signature: $(sig)"
 v=$(q "select count(*) filter (where ok) || '/' || count(*) from (select p.proname, (select true from (select plpgsql_validator(p.oid)) x) ok from pg_proc p join pg_language l on l.oid = p.prolang
        where l.lanname = 'plpgsql' and p.prosrc like '%zella_platform_alert(%' and p.proname <> 'zella_platform_alert') y")
@@ -93,6 +94,7 @@ v=$(as $RO "select (x -> 'protected') ? 'service_incident' and jsonb_array_lengt
 [[ "$(as $OWNER "select public.zella_platform_alert('t', 'x')")" == *"permission denied"* ]] && ok "raising an alert stays server only" || bad "admin raises"
 
 KEPT=$(q "select md5(coalesce(string_agg(t::text, ',' order by t::text), '')) || '|' || count(*) from public.platform_alert_rules t")   # before the rollback
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_alert_rules_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_alert_rules_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && [ "$(sig)" = "$sig0" ] && ok "rollback restores the function, its signature and grants exactly" || bad "after rollback: $(fp)"
 [ "$(q "select to_regprocedure('public.zella_admin_alert_rule_save(text,jsonb,text)') is null")" = "t" ] && ok "rollback removes the rule functions" || bad "leftovers"
@@ -104,6 +106,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_alert_rules_rollback.sql" 2>
 [[ "$out" == *"ROLLBACK_DRIFT"* ]] && ok "the rollback refuses a changed function" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_alert_rules.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a version that isn't production's stops the file" || bad "drift: $out"
+fi
 "${P[@]}" -d postgres -c "drop database if exists $REF" > /dev/null
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

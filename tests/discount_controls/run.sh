@@ -7,14 +7,15 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_pobe}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+DB=${ZT_DB:-zpobe_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
+. "$REPO/tests/lib/own_state.sh" zella_discount_controls   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
+CV=$(q "select version from public.pricing_catalog_versions where is_current" | tail -1)   # the current price list: v11 when the file was applied, production's own today
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-for f in zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_offer_payment_confirm zella_plan_discount_rule zella_plan_catalog_lock zella_plans_offers_reads; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
-done
 F="$REPO/sql/zella_discount_controls.sql"; RB="$REPO/sql/rollback/zella_discount_controls_rollback.sql"
 snap() { q "select md5(string_agg(x, '|' order by x)) from (
     select p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), '') as x
@@ -44,19 +45,30 @@ claim() { as 4 "select public.zella_offer_claim('$1', null, '$2', 'ctl-claim-$3'
 R0=$(claim "$BA" spring10 a0 redemption_id)
 q "update public.offer_redemptions set hold_until = now() - interval '1 day', created_at = now() - interval '15 days' where id = '$R0'" > /dev/null
 q "select public.zella_offers_tick('manual')" > /dev/null
+if ! zown_now; then
 [ "$(q "select status from public.offer_redemptions where id = '$R0'")" = lapsed ] && ok "before the file a claim lapses after 14 days with payments off (the defect)" || bad "defect not reproduced"
+fi
 q "delete from public.offer_events where detail ->> 'redemption_id' = '$R0'; delete from public.offer_redemptions where id = '$R0'" > /dev/null
 
 BEFORE=$(snap)
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 AFTER=$(snap)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again with no change (DB-2)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback restores both functions, the columns and the trigger exactly (DB-4)" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+fi
+
+# today every discount waits for the owner's or partner's answer (approval_above_bp 0, sql/zella_plan_step_guard.sql):
+# approve <business> answers the ones waiting, as the owner
+approve() { local id; for id in $(q "select id from public.discount_approvals where business_id = '$1' and status = 'pending'"); do
+  [ "$(as 1 "select public.zella_admin_discount_decide('$id', 'approve', 'Fake approval') ->> 'status'")" = approved ] || bad "approving $id"; done; }
+waiting() { q "select count(*) from public.discount_approvals where business_id = '$1' and status = 'pending'"; }
 
 # ---- 1. claims survive while payments are off
 R1=$(claim "$BA" SPRING10 a1 redemption_id)
+zown_now && approve "$BA"   # an unapproved claim is cancelled when its approval request runs out; an approved one is kept
 q "update public.offer_redemptions set hold_until = now() - interval '1 day', created_at = now() - interval '20 days' where id = '$R1'" > /dev/null
 q "select public.zella_offers_tick('manual')" > /dev/null
 [ "$(q "select status from public.offer_redemptions where id = '$R1'")" = pending ] && ok "payments off: a claim 20 days old is still pending (no quiet expiry)" || bad "lapsed with payments off"
@@ -82,7 +94,7 @@ q "update public.offers set updated_at = now() where id = '$OF'" > /dev/null
 OD=$(q "insert into public.offers (name, status, discount_kind, percent_off_bp, channels) values ('Fake draft code', 'draft', 'percent', 500, array['dashboard']) returning id" | head -1)
 [ "$(as 3 "select public.zella_admin_offer_code_generate('$OD')")" = OWNER_ONLY ] && ok "only the owner generates a code" || bad "billing generate"
 CODE=$(as 1 "select public.zella_admin_offer_code_generate('$OD') ->> 'code'")
-echo "$CODE" | grep -qE '^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{10}$' && ok "a generated code: 10 readable characters, no look-alikes ($CODE)" || bad "code: $CODE"
+grep -qE '^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{10}$' <<< "$CODE" && ok "a generated code: 10 readable characters, no look-alikes ($CODE)" || bad "code: $CODE"
 [ "$(as 1 "select public.zella_admin_offer_code_generate('$OF')")" = NOT_DRAFT ] && ok "a live offer's code isn't replaced" || bad "live generate"
 [ "$(q "select count(distinct public.zella_offer_code_new()) from generate_series(1, 300)")" = 300 ] && ok "300 generated codes, all different" || bad "uniqueness"
 [ "$(as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'no')")" = NOTE_REQUIRED ] && ok "turning a code off needs a reason" || bad "note"
@@ -108,9 +120,18 @@ assert row['business_name']=='Test Ctl Beta' and row['claimed_by']['email']=='bi
 [ "$(as 5 "select public.zella_admin_offer_claims_page('{\"offer_id\": \"$OF\", \"size\": 25, \"page\": 7}') ->> 'page'")" = 0 ] && ok "claims page: a page past the end is the last" || bad "claims paging"
 [ "$(as 6 "select public.zella_admin_offer_claims_page('{\"offer_id\": \"$OF\"}')")" = NOT_ALLOWED ] && ok "wrong role: no billing.view, no claims list" || bad "support claims"
 
+if zown_now; then
+  [ "$(waiting "$BB")" = 1 ] && ok "today a claimed offer waits for approval first" || bad "claim not waiting"
+  approve "$BB"
+fi
+
 # ---- 4. the discount report
 as 3 "select public.zella_admin_plan_discount_set('$BC', 1000, 'ctl-disc-c')" > /dev/null
 as 3 "select public.zella_admin_plan_discount_set('$BD', 2000, 'ctl-disc-d')" > /dev/null
+if zown_now; then
+  [ "$(waiting "$BC")" = 1 ] && ok "today a 10% setup discount waits for approval too" || bad "10% not waiting"
+  approve "$BC"
+fi
 RP=$(as 5 "select public.zella_admin_discount_report()")
 echo "$RP" | python3 -c "
 import json,sys; r=json.load(sys.stdin)
@@ -139,7 +160,7 @@ echo "$SV" | python3 -c "
 import json,sys; r=json.load(sys.stdin)
 s=json.dumps(r)
 assert 'margin' not in s and 'cost' not in s and 'estimate' not in s, 'cost leaked'
-assert r['plan']['tier']=='core' and r['plan']['catalog_version']=='v11' and r['price']['amount_minor']==21510
+assert r['plan']['tier']=='core' and r['plan']['catalog_version']=='$CV' and r['price']['amount_minor']==21510
 assert r['claims'][0]['status']=='pending' and 'Payments are off' in r['claims'][0]['in_words'] and len(r['price_history'])==1
 " && ok "support sees plan, price list version, the fee after the discount, claims in words and history; no cost or margin" || bad "support view: $SV"
 [ "$(q "select count(*) from public.audit_logs where action = 'support.billing_viewed' and business_id = '$BB' and user_id = '${U}6'")" = 1 ] && ok "every support read is audited" || bad "support audit"
@@ -178,13 +199,15 @@ WLATE=$(as 6 "select public.zella_admin_business_billing_view('$BH2')" | jq -r '
 KEEP=$(mktemp); q "select pg_get_functiondef('public.zella_admin_offer_code_switch(uuid,boolean,text)'::regprocedure) || ';'" > "$KEEP"
 q "create or replace function public.zella_admin_offer_code_switch(p_offer_id uuid, p_enabled boolean, p_note text default null) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 G1=$(snap)
-out=$("${P[@]}" -f "$F" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && [ "$(snap)" = "$G1" ] && [[ "$G1" =~ ^[0-9a-f]{32}$ ]] \
+if ! zown_now; then
+out=$("${P[@]}" -f "$F" 2>&1); grep -q VERSION_MISMATCH <<< "$out" && [ "$(snap)" = "$G1" ] && [[ "$G1" =~ ^[0-9a-f]{32}$ ]] \
   && ok "a re-run refuses a changed zella_admin_offer_code_switch (VERSION_MISMATCH) and changes nothing" || bad "owned guard: $(echo "$out" | grep -m1 ERROR)"
-out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(snap)" = "$G1" ] && ok "the rollback refuses it too (ROLLBACK_DRIFT)" || bad "owned rollback guard: $(echo "$out" | grep -m1 ERROR)"
+out=$("${P[@]}" -f "$RB" 2>&1); grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(snap)" = "$G1" ] && ok "the rollback refuses it too (ROLLBACK_DRIFT)" || bad "owned rollback guard: $(echo "$out" | grep -m1 ERROR)"
 "${P[@]}" -f "$KEEP" > /dev/null && rm -f "$KEEP"   # this file's own definition again, for the checks below
 # ---- the rollback keeps a turned-off code's record
 as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'Fake: leaked again')" > /dev/null
-out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && ok "the rollback refuses while a code is turned off" || bad "rollback with data: $out"
+out=$("${P[@]}" -f "$RB" 2>&1); grep -q ROLLBACK_WOULD_LOSE_DATA <<< "$out" && ok "the rollback refuses while a code is turned off" || bad "rollback with data: $out"
+fi
 
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

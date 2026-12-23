@@ -6,9 +6,10 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_one_owner_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_one_owner_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/own_state.sh" zella_one_active_owner   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
-zclaim_build || exit 1
+zclaim_build ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 # the first error word of a statement, or "ok"
@@ -25,15 +26,18 @@ q "insert into auth.users (id, email) select ('${U}' || i)::uuid, 'person' || i 
 q "insert into public.businesses (id, name, timezone, is_active, onboarding_status) select ('${B}' || i)::uuid, 'Fake business ' || i, 'UTC', true, 'active' from generate_series(1, 4) i" > /dev/null
 q "insert into public.business_members (business_id, user_id, role, status) values
      ('${B}1', '${U}1', 'owner', 'active'), ('${B}1', '${U}2', 'manager', 'active'), ('${B}1', '${U}6', 'owner', 'suspended'),
-     ('${B}2', '${U}3', 'owner', 'active'), ('${B}2', '${U}4', 'owner', 'active'),
+     ('${B}2', '${U}3', 'owner', 'active'),
      ('${B}3', '${U}5', 'owner', 'active'), ('${B}3', '${U}7', 'manager', 'active')" > /dev/null
+# a second owner from before the rule: written past the rule's triggers, as production could have held one
+q "set session_replication_role = replica; insert into public.business_members (business_id, user_id, role, status) values ('${B}2', '${U}4', 'owner', 'active')" > /dev/null
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   ORIG=$(state)
   out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$F"; } | "${P[@]}" -f - 2>&1)
   [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(state)" = "$ORIG" ] && ok "refuses repeatable read, nothing changed" || bad "isolation: $out"
   out=$("${P[@]}" -f "$F" 2>&1) && ok "applies over a business that already has two active owners" || { bad "apply: $out"; echo "$fails failed"; exit 1; }
-  echo "$out" | grep -q "1 business(es) already have more than one active owner" && ok "it says how many businesses already have two (1)" || bad "warning: $out"
+  grep -q "1 business(es) already have more than one active owner" <<< "$out" && ok "it says how many businesses already have two (1)" || bad "warning: $out"
   NEW=$(state)
   [ "${NEW#* }" = 2 ] && ok "two triggers" || bad "triggers: $NEW"
   "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "$NEW" ] && ok "applies again (no change)" || bad "second apply"
@@ -41,6 +45,7 @@ if [ -z "${BEFORE:-}" ]; then
   [ "$(q "select has_function_privilege('authenticated', '$FN', 'execute') or has_function_privilege('anon', '$FN', 'execute')")" = f ] && ok "nobody signed in can call the check" || bad "grants"
   [ "$(q "select string_agg(tgdeferrable::text || tginitdeferred::text, ',') from pg_trigger where tgrelid = 'public.business_members'::regclass and tgname like 'zella_one_active_owner_%'")" = "truetrue,truetrue" ] \
     && ok "both triggers are checked at commit (deferred)" || bad "deferred"
+fi
 fi
 
 # ---- behavior
@@ -75,6 +80,7 @@ q "insert into public.business_members (business_id, user_id, role, status) valu
 [ "$(try "update public.business_members set status = 'active' where business_id = '${B}4' and user_id = '${U}1'")" = ONE_OWNER_ONLY ] \
   && ok "but accepting it while the business has an owner is refused" || bad "accept second"
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "none 0" ] && ok "rollback removes the function and both triggers" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
   [ "$(try "insert into public.business_members (business_id, user_id, role, status) values ('${B}1', '${U}8', 'owner', 'active')")" = ok ] \
@@ -85,5 +91,6 @@ if [ -z "${BEFORE:-}" ]; then
   q "create or replace function public.zella_one_active_owner_check() returns trigger language plpgsql as \$\$ begin return null; end \$\$" > /dev/null
   [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
   [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
+fi
 fi
 echo "$fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"
