@@ -51,21 +51,27 @@
 -- Needs the owner's approval before it is applied to production (NN-4). Rollback:
 -- sql/rollback/zella_business_clock_rollback.sql. Tests: tests/business_clock/run.sh.
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;
   replaced constant jsonb := '{
     "public.zella_brain_context(uuid)": [
-        "7a874aecaf328a72caa59638cf13445a",
-        "bbbffb620a5a6a4ea953412f290f267b"
+        "dc1b2a0247fd05cffd11698fccd9ea9b",
+        "dc1b2a0247fd05cffd11698fccd9ea9b"
     ],
     "public.zella_approval_request(uuid,text,text,bigint,text,date,uuid,text)": [
-        "1e4c04ec4fb1d5b0c163335ff4139d5c",
-        "d1e143a34d387ba793c82b9362f75f85"
+        "e9a54167e4039e511d0825b759279df4",
+        "35c9536bb14db1773689313fa4f8dced"
     ],
     "public.zella_approval_decide(uuid,text,text,uuid,text,uuid)": [
-        "18bcf034b8fb1210c0b2db3d6627dca2",
-        "2b2b5855258d9d47c9b1d4fe772aaf46"
+        "7e735319abb625bc1969d29d48809a9b",
+        "4c2c8b29cea0214c83967cd94cb58d7e"
     ],
     "public.zella_workflow_due(uuid,integer)": [
         "bdaed796491197df5b5471203ed13a77",
@@ -128,7 +134,7 @@ declare s text;
         "b4e36939095e3d39039af7acb53aa0fb"
     ],
     "public.zella_performance_review(uuid,integer)": [
-        "dea7d62b744b35509edd3552d7d8b017",
+        "ac7d6b2b031b2f9d1bc423fdfbf5660a",
         "09a2c690652f6b526fac4b5a43d882ae"
     ],
     "public.zella_claim_notification_emails(integer)": [
@@ -164,7 +170,7 @@ declare s text;
         "b4310534375956e47079032b8d5374cc"
     ],
     "public.zella_remind_integrations()": [
-        "f716717553685b88b465d62202662405",
+        "94aa4249985cdaedb996903c08d1a103",
         "7004e9f2d8434665055d196aee2ef1ad"
     ],
     "public.zella_store_lookup_begin(text,uuid,text,text)": [
@@ -238,6 +244,8 @@ create trigger zella_business_timezone_check before insert or update of timezone
   for each row execute function public.zella_business_timezone_trg();
 
 -- ---- replaced: public.zella_brain_context(uuid)
+-- (production already reads closures on the business's own date through zella_brain_closures, zella_closures_local_day;
+-- this file keeps that text unchanged)
 CREATE OR REPLACE FUNCTION public.zella_brain_context(p_business_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -253,8 +261,7 @@ begin
   v_term := coalesce(v_term, '{}'::jsonb) || coalesce(v_b.terminology_overrides, '{}'::jsonb);
   select a.name, c.* into v_cfg from public.ai_agents a left join public.ai_agent_configs c on c.agent_id = a.id where a.business_id = p_business_id and a.is_default limit 1;
   select coalesce(jsonb_agg(jsonb_build_object('weekday', h.weekday, 'opens', h.opens, 'closes', h.closes) order by h.weekday, h.opens), '[]'::jsonb) into v_hours from public.business_hours h where h.business_id = p_business_id;
-  select coalesce(jsonb_agg(jsonb_build_object('from', x.starts_on, 'to', x.ends_on, 'label', x.label) order by x.starts_on), '[]'::jsonb) into v_closures
-    from public.business_closures x where x.business_id = p_business_id and x.ends_on >= public.zella_business_today(p_business_id) and x.starts_on <= public.zella_business_today(p_business_id) + 60 /* zella_business_clock */ ;
+  v_closures := public.zella_brain_closures(p_business_id, now());   -- zella_closures_local_day: the business's own date (DB-10)
   select coalesce(jsonb_agg(jsonb_build_object('kind', k.kind, 'title', k.title) order by k.kind, k.title), '[]'::jsonb) into v_know
     from (select kind, title from public.knowledge_items where business_id = p_business_id and status = 'ready' order by kind, title limit 60) k;
   v_key := public.zella_industry_key_for(p_business_id);
@@ -290,7 +297,6 @@ begin
   if p_expires_on is not null and p_expires_on < public.zella_business_today(r.business_id) /* zella_business_clock */  then raise exception 'BAD_DATE'; end if;
   if p_charge_id is not null then
     select * into c from public.customer_charges where id = p_charge_id;
-    -- an estimate approval can point at the estimate itself; it must be this business's open estimate
     if not found or c.business_id <> r.business_id or c.kind <> 'estimate' or c.status <> 'proposed' or p_kind <> 'estimate' then raise exception 'NOT_VALID'; end if;
     if p_amount_minor is null then p_amount_minor := c.amount_minor; p_currency := c.currency; end if;
   end if;
@@ -299,8 +305,6 @@ begin
   returning id into v;
   perform public.zella_workflow_log(r.business_id, r.id, 'approval', 'Approval asked for: ' || btrim(p_title), 'record_approval', v,
     jsonb_build_object('kind', p_kind, 'amount_minor', p_amount_minor, 'currency', p_currency, 'charge_id', p_charge_id));
-  -- the record moves to its "waiting for approval" status when its type names one (main approvals only: asking about
-  -- extra work or a change order doesn't send a job in progress back)
   if p_kind in ('estimate', 'contract', 'engagement', 'treatment_plan', 'endorsement') then
     perform public.zella_workflow_move(r, (select t.workflow ->> 'requested_status' from public.crm_record_types t where t.business_id = r.business_id and t.key = r.type_key), 'approval asked for');
   end if;
@@ -325,7 +329,6 @@ begin
   if a.expires_on is not null and a.expires_on < public.zella_business_today(a.business_id) /* zella_business_clock */  then raise exception 'EXPIRED'; end if;
   if p_file_id is not null and not exists (select 1 from public.crm_record_files f where f.id = p_file_id and f.record_id = r.id and f.removed_at is null) then raise exception 'NOT_VALID'; end if;
   if a.kind = 'refund' then
-    -- a refund is the business's own decision, taken by a manager or above; no customer approves it
     if p_method is distinct from 'internal' or p_approver_customer_id is not null then raise exception 'NOT_VALID'; end if;
   else
     if p_method is null or p_method = 'internal' then raise exception 'NOT_VALID'; end if;
@@ -333,15 +336,12 @@ begin
   end if;
   update public.record_approvals set status = p_decision, method = p_method, approver_customer_id = p_approver_customer_id, approver_relationship_id = rel,
     file_id = p_file_id, decided_by = auth.uid(), decided_at = now(), note = coalesce(nullif(btrim(p_note), ''), note), updated_at = now() where id = a.id;
-  -- the linked estimate follows the decision, exactly as when it is accepted or declined on its own
   if a.charge_id is not null then
     update public.customer_charges set status = case p_decision when 'approved' then 'accepted' else 'declined' end, updated_at = now()
      where id = a.charge_id and kind = 'estimate' and status in ('proposed', 'accepted', 'declined');
-    -- the estimate was voided (or removed) meanwhile: nothing is decided
     if not found then raise exception 'CHANGED'; end if;
   end if;
   select * into ty from public.crm_record_types where business_id = r.business_id and key = r.type_key;
-  -- the record moves on only for its main approval kinds (an approved extra or change order doesn't restart the job)
   if a.kind in ('estimate', 'contract', 'engagement', 'treatment_plan', 'endorsement') then
     moved := public.zella_workflow_move(r, ty.workflow ->> case p_decision when 'approved' then 'approved_status' else 'declined_status' end, 'approval ' || p_decision);
   end if;

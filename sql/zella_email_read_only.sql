@@ -29,6 +29,13 @@
 -- Rollback: sql/rollback/zella_email_read_only_rollback.sql (exact; queued emails and audit rows are kept).
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here (email_live, NN-3).
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $zlock$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $zlock$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;

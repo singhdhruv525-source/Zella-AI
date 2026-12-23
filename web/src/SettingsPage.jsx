@@ -3,119 +3,27 @@ import "./OwnerPages.css";
 import { supabase } from "./supabase";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { navigate } from "./router";
-import SettingsWorkspace from "./settings/SettingsWorkspace";
-import { Icon } from "./BusinessUI";
 import { Banner, Loading } from "./settings/SettingsKit";
-import { AccountSecurityPanel, MyProfilePanel, SignOutPanel } from "./settings/PersonalPanels";
-import { AppearancePanel } from "./settings/AppearancePanel";
-import * as P from "./settings/AdminPanels";
-import { AdminCallingUsage } from "./settings/CallingUsagePanels";
 import { friendlyError } from "./admin/adminOps";
 import { movedTo } from "./settings/moved";
 import { adminRoleLabel } from "./lib/platformOwner.js";
+import { SettingsLayout } from "./settings/kit/SettingsParts.jsx";
+import { sectionFrom } from "./settings/kit/settingsNav.js";
+import PlatformSection from "./settings/kit/PlatformSection.jsx";
+import RulesSection from "./settings/kit/RulesSection.jsx";
+import DataSection from "./settings/kit/DataSection.jsx";
+import LegalSection from "./settings/kit/LegalSection.jsx";
+import SystemSection from "./settings/kit/SystemSection.jsx";
+import AccountSection from "./settings/kit/AccountSection.jsx";
 
-// Admin Settings: one Settings item in the main sidebar opens this workspace,
-// with 17 categories and their pages at /settings/<category>/<page>.
+// Admin Settings (owner, 20 Dec 2026): only what is platform wide, on the owner's UI Kit settings page (a side menu and
+// settings cards), in six sections at /settings/<section>: Platform, Rules, Data and privacy, Legal, System and Your
+// account. Every page that repeated another menu section left Settings; its old address opens that section
+// (settings/moved.js). Each section reads and saves through the owner-provision-business function or a database
+// function, which checks the admin's role and permission first.
 
-// Outline icons (Material Symbols), the same set the sidebars use.
-const Glyph = ({ name }) => <span className="zs-glyph"><Icon name={GLYPHS[name] ?? "radio_button_unchecked"} size="sm" /></span>;
-const GLYPHS = { search: "search", general: "tune", tenants: "storefront", users: "group", plans: "workspace_premium", offers: "sell", billing: "payments", ai: "smart_toy", voice: "call", comms: "forum", integrations: "hub", security: "shield", alerts: "notifications", support: "support_agent", analytics: "monitoring", legal: "gavel", dev: "code", profile: "person" };
-
-const page = (key, label, render, keywords = "") => ({ key, label, render, keywords });
-
-function registry() {
-  return [
-    { key: "general", label: "Platform", icon: "general", items: [
-      page("profile", "Platform profile", (c) => <P.PlatformProfile me={c.me} />, "name legal support email phone website address country timezone currency"),
-      page("branding", "Branding and appearance", (c) => <P.Branding me={c.me} />, "logo favicon theme color login email"),
-      page("localization", "Localization", () => <P.Localization />, "language date time currency format locale"),
-      page("maintenance", "Platform maintenance", (c) => <P.Maintenance me={c.me} />, "maintenance announcement downtime read only"),
-      page("operations", "Operational rules", (c) => <P.OperationalRules me={c.me} />, "response time task overdue escalate summary missed call transfer invitation reminder setup incomplete trial notice sample low confidence knowledge threshold"),
-    ] },
-    { key: "tenants", label: "Businesses", icon: "tenants", items: [
-      page("onboarding", "Business onboarding", (c) => <P.Onboarding me={c.me} openSetup={c.openSetup} openBusiness={c.openBusiness} />, "setup blockers invite"),
-      page("provisioning", "Business provisioning", (c) => <P.Provisioning openBusiness={c.openBusiness} />, "workspace errors retry"),
-      page("data", "Data lifecycle", (c) => <P.DataLifecycle me={c.me} />, "export deletion retention"),
-    ] },
-    { key: "users", label: "Admins and roles", icon: "users", items: [
-      page("roles", "Platform roles", (c) => <P.PlatformRoles me={c.me} />, "role matrix super admin billing support security read only"),
-      page("permissions", "Permissions", () => <P.Permissions />, "permission enforcement"),
-      page("auth", "Authentication policies", () => <P.AuthPolicies />, "password mfa session providers recovery"),
-    ] },
-    { key: "plans", label: "Plans and limits", icon: "plans", items: [
-      page("plans", "Plan management", (c) => <P.PlanManagement me={c.me} onNavigate={c.onNavigate} />, "create edit archive price"),
-      page("entitlements", "Plan entitlements", (c) => <P.PlanEntitlements me={c.me} />, "allowance minutes sms seats numbers limits"),
-      page("subscriptions", "Subscription management", () => <P.Subscriptions />, "trial past due canceled renewal"),
-      page("promotions", "Trials and promotions", (c) => <P.TrialsPromotions onNavigate={c.onNavigate} onGo={c.onGo} />, "promo code discount trial"),
-      page("enforcement", "Entitlement enforcement", () => <P.EntitlementEnforcement />, "limits enforced"),
-    ] },
-    { key: "billing", label: "Billing", icon: "billing", items: [
-      page("overview", "Billing overview", () => <P.BillingOverview />, "mrr arr revenue"),
-      page("payments", "Payments", () => <P.Payments />, "transactions"),
-      page("calling-usage", "Calling usage", () => <AdminCallingUsage />, "calling minutes usage ledger reconciliation threshold retry discrepancy"),
-      page("config", "Billing configuration", (c) => <P.BillingConfig me={c.me} />, "stripe grace retry tax"),
-    ] },
-    // AI and phone (owner decision AP1): Settings keeps only the provider keys, shown as added or not added. Everything
-    // else moved to the AI and phone area (settings/moved.js sends the old addresses there).
-    { key: "ai", label: "AI and phone", icon: "ai", items: [
-      page("keys", "Provider keys", () => <P.ProviderKeys />, "vapi telnyx key secret voice phone ai"),
-    ] },
-    { key: "comms", label: "Texts and email", icon: "comms", items: [
-      page("sms", "SMS configuration", (c) => <P.SmsConfig me={c.me} />, "text telnyx sender opt out"),
-      page("email", "Email configuration", (c) => <P.EmailConfig me={c.me} />, "resend sender bounce"),
-      page("templates", "Communication templates", () => <P.Templates />, "template preview variables"),
-      page("delivery", "Delivery monitoring", (c) => <P.DeliveryMonitoring onNavigate={c.onNavigate} />, "failed suppression"),
-    ] },
-    { key: "integrations", label: "Integrations", icon: "integrations", items: [
-      page("registry", "Integration registry", (c) => <P.IntegrationRegistry onNavigate={c.onNavigate} />, "connections health"),
-      page("oauth", "OAuth applications", () => <P.OauthApps />, "google calendar gmail"),
-      page("n8n", "n8n configuration", () => <P.N8nConfig />, "workflow dispatcher"),
-      page("monitoring", "Automation monitoring", (c) => <P.AutomationMonitoring openBusiness={c.openBusiness} />, "executions failures"),
-      page("webhooks", "Webhooks", () => <P.Webhooks />, "endpoints signature signing"),
-    ] },
-    { key: "security", label: "Security and privacy", icon: "security", items: [
-      page("overview", "Security overview", () => <P.SecurityOverview />, "incidents suspicious"),
-      page("isolation", "Data isolation", () => <P.DataIsolation />, "rls tenant row level"),
-      page("secrets", "Secrets and credentials", () => <P.Secrets />, "keys rotation"),
-      page("retention", "Data retention", (c) => <P.Retention me={c.me} />, "retention recording transcript"),
-      page("privacy", "Privacy controls", (c) => <P.PrivacyControls onGo={c.onGo} />, "data requests consent"),
-      page("audit", "Security audit", (c) => <P.SecurityAudit onNavigate={c.onNavigate} />, "audit log"),
-    ] },
-    { key: "alerts", label: "Alerts", icon: "alerts", items: [
-      page("rules", "Alert rules", (c) => <P.AlertRules me={c.me} />, "severity escalation quiet hours"),
-      page("channels", "Notification channels", () => <P.NotificationChannels />, "email in app"),
-      page("history", "Notification history", (c) => <P.NotificationHistory me={c.me} />, "acknowledge resolve"),
-    ] },
-    { key: "analytics", label: "Reports", icon: "analytics", items: [
-      page("global", "Global analytics", () => <P.GlobalAnalytics />, "growth revenue usage retention"),
-      page("reporting", "Reporting configuration", (c) => <P.ReportingConfig me={c.me} />, "scheduled reports weekly platform report summary"),
-      page("quality", "Data quality", () => <P.DataQuality />, "duplicates unmatched"),
-    ] },
-    { key: "legal", label: "Legal", icon: "legal", items: [
-      page("documents", "Legal documents", (c) => <P.LegalDocuments me={c.me} />, "terms privacy dpa cookie ai disclosure"),
-      page("versions", "Document versioning", (c) => <P.LegalVersioning me={c.me} />, "publish review acceptance"),
-      page("policy", "Policy configuration", (c) => <P.PolicyConfig me={c.me} onGo={c.onGo} />, "retention recording consent"),
-    ] },
-    { key: "developer", label: "Developer", icon: "dev", items: [
-      page("api", "API management", () => <P.ApiManagement />, "keys scopes"),
-      page("environment", "Environment configuration", () => <P.Environment />, "environment config validation"),
-      page("system", "System configuration", () => <P.SystemConfig />, "feature flags history"),
-    ] },
-    { key: "profile", label: "Your profile", icon: "profile", items: [
-      page("me", "My profile", (c) => <MyProfilePanel email={c.email} />, "name picture"),
-      page("security", "Account security", (c) => <AccountSecurityPanel email={c.email} adminRequired />, "password mfa sessions revoke devices login history"),
-      page("notifications", "Personal notifications", () => <P.AdminNotifications />, "email alerts digest admin notifications"),
-      page("appearance", "Appearance", () => <AppearancePanel />, "theme glass dark background wallpaper picture sidebar dock look notification sound chime"),
-      page("signout", "Sign out", (c) => <SignOutPanel who="you" onSignOut={c.onSignOut} />, "logout"),
-    ] },
-  ];
-}
-
-const REGISTRY = registry();
-
-
-// The signed-in admin and what every settings panel is given.
-function useSettingsContext({ onNavigate, onOpenBusiness, onOpenSetup, onSignOut }) {
+// The signed-in admin.
+function useMe() {
   const [me, setMe] = useState(null);
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
@@ -125,23 +33,26 @@ function useSettingsContext({ onNavigate, onOpenBusiness, onOpenSetup, onSignOut
     supabase.auth.getUser().then(({ data }) => live && setEmail(data?.user?.email ?? ""));
     return () => { live = false; };
   }, []);
-  const context = me && {
-    me, email, onNavigate, onSignOut, openBusiness: onOpenBusiness, openSetup: onOpenSetup,
-    onGo: (path) => navigate(`/settings/${path}`),
-  };
-  return { me, error, context };
+  return { me, email, error };
 }
 
-export default function SettingsPage({ section, sub, ...handlers }) {
+export default function SettingsPage({ section, sub, onSignOut }) {
   const moved = movedTo(section, sub);
   useEffect(() => { if (moved) navigate(moved, { replace: true }); }, [moved]);
-  const { me, error, context } = useSettingsContext(handlers);
-  if (moved) return <section className="owner-page"><Loading /></section>;
+  const { me, email, error } = useMe();
+  if (moved) return <section className="owner-page"><Loading page /></section>;
   if (error) return <section className="owner-page"><Banner tone="error">Couldn't load Settings: {error}</Banner></section>;
-  if (!me) return <section className="owner-page"><Loading /></section>;
+  if (!me) return <section className="owner-page"><Loading page /></section>;
+  const active = sectionFrom(section);
+  const go = (path) => navigate(path);
   return (
-    <SettingsWorkspace
-      description={`Signed in as ${adminRoleLabel(me)}${me.mfa ? ", with two step sign in" : ""}`}
-      registry={REGISTRY} category={section} item={sub} base="/settings" go={navigate} Icon={Glyph} context={context} layout="tabs" />
+    <SettingsLayout active={active} go={go} description={`Settings for all of Zella Voice, and your own account. Signed in as ${adminRoleLabel(me)}${me.mfa ? ", with two step sign in" : ""}.`}>
+      {active === "platform" && <PlatformSection me={me} />}
+      {active === "rules" && <RulesSection me={me} go={go} />}
+      {active === "data" && <DataSection me={me} />}
+      {active === "legal" && <LegalSection me={me} />}
+      {active === "system" && <SystemSection me={me} go={go} />}
+      {active === "account" && <AccountSection email={email} go={go} onSignOut={onSignOut} />}
+    </SettingsLayout>
   );
 }

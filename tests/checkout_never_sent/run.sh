@@ -8,17 +8,27 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zchecksent_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-[ "$DB" != "$TPL" ] || { echo "REFUSED: $DB is the template database" >&2; exit 1; }
-[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
-  || { echo "REFUSED: $DB already exists; this test only uses a database it creates itself" >&2; exit 1; }
-"$REPO/tests/lib/build_live.sh" $DB > /dev/null || exit 1
+ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zchecksent_$ZSFX}
+# the names, the isolation check, the claim held for the whole run, the OIDs and the cleanup are tests/lib/name_claim.sh's
+# (#740; CodeAnt on #745): a database that already exists is refused, a name another run holds is refused, and only what
+# this run made is dropped (recorded whether or not the build finished), so a failed build never drops a database
+# another run made under the same name. The template is run-unique by default (never the shared zlive); one given in
+# ZPG_TEMPLATE that already existed is used, never dropped
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zchecksent_tpl_$ZSFX}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"
+zclaim_build --until zella_checkout_never_sent > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+[ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; ZCLAIM_STATUS=1; exit 1; }
+# sql/MANIFEST lists zella_checkout_never_sent (applied 8 Dec): --until builds the past state fresh and makes no template
+if [ "$ZCLAIM_TPL_NEW" = 1 ] && [ -z "$ZCLAIM_TPL_OID" ]; then
+  o=$(zclaim_oid "$ZPG_TEMPLATE") || { echo "FAIL could not check whether the template $ZPG_TEMPLATE exists"; ZCLAIM_STATUS=1; exit 1; }
+  [ -z "$o" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; ZCLAIM_STATUS=1; exit 1; }
+fi
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 code() { "${P[@]}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-finish() { "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null; echo "$passes passed, $fails failed"; [ $fails -eq 0 ]; exit $?; }
+finish() { echo "$passes passed, $fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"; }   # the library drops what this run made
 F="$REPO/sql/zella_checkout_never_sent.sql"; RB="$REPO/sql/rollback/zella_checkout_never_sent_rollback.sql"
 fnsum() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f'"; }
 B0=$(fnsum)
@@ -79,8 +89,9 @@ S2=$(fnsum)
   && ok "the rollback removes it too" || bad "rollback left the old release"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] || bad "re-apply after the old signature test"
 # both take the billing chain lock first: an apply waits while another session holds it
-"${P[@]}" -c "select pg_advisory_lock(hashtextextended('zella_billing_chain', 0)); select pg_sleep(3); select pg_advisory_unlock(hashtextextended('zella_billing_chain', 0))" > /dev/null &
-sleep 1; t0=$(date +%s); "${P[@]}" -f "$F" > /dev/null 2>&1; t1=$(date +%s); wait
+"${P[@]}" -c "select pg_advisory_lock(hashtextextended('zella_billing_chain', 0)); select pg_sleep(3); select pg_advisory_unlock(hashtextextended('zella_billing_chain', 0))" > /dev/null & CHAIN=$!
+# each wait names its own job: a bare wait would also wait for the name claim session (tests/lib/name_claim.sh)
+sleep 1; t0=$(date +%s); "${P[@]}" -f "$F" > /dev/null 2>&1; t1=$(date +%s); wait $CHAIN
 [ $((t1 - t0)) -ge 1 ] && ok "the apply waits for the billing chain lock (zella_billing_chain)" || bad "no chain lock wait ($((t1 - t0))s)"
 
 # ---- who may call them: the server only
@@ -157,8 +168,8 @@ ok "a session command that was tried (sending, sent, held, or waiting to retry) 
 # release waits for that claim and then keeps the hold, never cancels a command already being sent (CodeAnt on #604)
 CR=$(mk race preparing '1 minute'); cmd "$CR" checkout_session pending 0
 "${P[@]}" -c "begin; select 1 from public.billing_outbox where local_id = '$CR' for update; select pg_sleep(2);
-  update public.billing_outbox set status = 'sending', attempts = 1, first_sent_at = now() where local_id = '$CR'; commit;" > /dev/null &
-sleep 0.7; RR=$(rel "$CR" consent_mismatch); wait
+  update public.billing_outbox set status = 'sending', attempts = 1, first_sent_at = now() where local_id = '$CR'; commit;" > /dev/null & SENDP=$!
+sleep 0.7; RR=$(rel "$CR" consent_mismatch); wait $SENDP
 [ "$RR/$(st "$CR")/$(q "select status from public.billing_outbox where local_id = '$CR'")" = "kept/preparing/sending" ] \
   && ok "a release racing a worker's claim waits for it and keeps the hold (the command being sent is untouched)" || bad "race: $RR/$(st "$CR")"
 C3=$(mk session-id preparing '2 hours'); q "update public.billing_checkouts set stripe_session_id = 'cs_test_fake' where id = '$C3'" > /dev/null
@@ -216,8 +227,8 @@ rm -f "$HL" "$WL" "$REL"
 CD=$(mk deadlock preparing '1 minute'); cmd "$CD" checkout_session pending 0
 DLF=$(mktemp)
 "${P[@]}" -c "begin; select 1 from public.billing_outbox where local_id = '$CD' for update; select pg_sleep(2);
-  select 1 from public.billing_checkouts where id = '$CD' for update; commit;" > "$DLF" 2>&1 &
-sleep 0.7; RD=$(rel "$CD" interrupted 2>&1); wait; DL=$(cat "$DLF"); rm -f "$DLF"
+  select 1 from public.billing_checkouts where id = '$CD' for update; commit;" > "$DLF" 2>&1 & DLP=$!
+sleep 0.7; RD=$(rel "$CD" interrupted 2>&1); wait $DLP; DL=$(cat "$DLF"); rm -f "$DLF"
 [[ "$RD$DL" != *deadlock* ]] && [[ "$RD" == released || "$RD" == kept ]] && ok "a release at the same moment as a result's after-send step never deadlocks" || bad "lock order: $RD | $DL"
 
 # ---- a checkout another request may be using is never released (CodeAnt P2 on #604): every billing-api start holds

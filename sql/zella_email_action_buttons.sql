@@ -20,7 +20,8 @@
 --      (app_base_url) there is no link, so no buttons: never a dead button.
 --   3. zella_prepare_email merges the buttons into its answer, after the sender (sql/zella_business_email_send.sql).
 -- zella_prepare_email is changed in place by one exact edit, archived first, and must be one of
--- sql/zella_business_email_send.sql's two versions (5477af97... on production's, f6804f2e... on caller verification's),
+-- sql/zella_business_email_send.sql's versions (5477af97... on production's of 18 Nov 2026, f6804f2e... on caller
+-- verification's, 93b6991a... on production's since 9 Dec 2026),
 -- otherwise VERSION_MISMATCH and nothing changes. The two new functions must not exist in another version. Safe to run
 -- twice. Rollback: sql/rollback/zella_email_action_buttons_rollback.sql
 begin;
@@ -115,7 +116,8 @@ declare
   -- base md5 -> this file's md5 on that base
   bases constant jsonb := jsonb_build_object(
     '5477af97583514bab9f3c3d6cffa98be', '80a0d034234f64a6384a6dd729d9681e',      -- sql/zella_business_email_send.sql on production's
-    'f6804f2eb7e698454e56669b0e5e31a4', '48f63edd50fd20e6dfb921cc22c1b3ca');   -- the same on caller verification's
+    'f6804f2eb7e698454e56669b0e5e31a4', '48f63edd50fd20e6dfb921cc22c1b3ca',    -- the same on caller verification's
+    '93b6991a4d720f6543f84d6bdfebbd44', '4e9eeb46d66f80238c3f1c20481fc066');   -- the same on production's since 9 Dec 2026
   anchor constant text := $a$|| public.zella_business_email_sender(p_business_id);   /* zella_business_email_send: domain, mailbox or fallback */$a$;
   edit constant text := $w$|| public.zella_business_email_sender(p_business_id)   /* zella_business_email_send: domain, mailbox or fallback */
     || public.zella_email_action_buttons(p_vars, v_body, v_html);   /* zella_email_action_buttons: Confirm, Reschedule, Cancel */$w$;

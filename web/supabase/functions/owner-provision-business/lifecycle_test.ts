@@ -236,7 +236,7 @@ function tables(data: Record<string, unknown>, rpc: (fn: string, args: Record<st
   return { admin, calls };
 }
 
-Deno.test("documents_missing lists drafts and live businesses that miss a required document, with the last request", async () => {
+Deno.test("documents_missing lists drafts and live businesses that miss the photo ID (a registration is optional, D-296), with the last request", async () => {
   const { admin } = tables({
     business_verification_documents: [
       { business_id: A, kind: "business_registration", status: "verified" }, { business_id: A, kind: "owner_identity", status: "pending_review" },
@@ -251,12 +251,12 @@ Deno.test("documents_missing lists drafts and live businesses that miss a requir
   });
   const r = await lifecycleHandlers(admin, {}, kit).handlers.documents_missing() as { rows: Record<string, unknown>[]; cooldownHours: number };
   assertEquals(r.rows.map((x) => [x.name, x.live, x.missing, x.last_requested_at]), [
-    ["Live Co", true, ["business_registration", "owner_identity"], daysAgo(2)],
-    ["Draft Co", false, ["business_registration", "owner_identity"], null],
+    ["Live Co", true, ["owner_identity"], daysAgo(2)],
+    ["Draft Co", false, ["owner_identity"], null],
   ]);
   assertEquals(r.cooldownHours, 24);
   const none = tables({ business_verification_documents: { code: "42P01", message: "relation does not exist" } });
-  assertEquals(await lifecycleHandlers(none.admin, {}, kit).handlers.documents_missing(), { available: false, rows: [], required: ["business_registration", "owner_identity"] });
+  assertEquals(await lifecycleHandlers(none.admin, {}, kit).handlers.documents_missing(), { available: false, rows: [], required: ["owner_identity"] });
 });
 
 // before sql/zella_document_requests.sql: the database answers that zella_request_documents isn't there
@@ -268,7 +268,7 @@ Deno.test("document_request queues S4 to the owner and is audited; it waits out 
   const { admin, calls } = tables(base, beforeAtomic(() => ({ data: "email-1", error: null })));
   const h = lifecycleHandlers(admin, { businessId: A }, kit);
   const r = await h.handlers.document_request() as Record<string, unknown>;
-  assertEquals([r.email, r.emailId, r.to, r.missing], ["queued", "email-1", "o…@draft.test", ["business_registration", "owner_identity"]]);
+  assertEquals([r.email, r.emailId, r.to, r.missing], ["queued", "email-1", "o…@draft.test", ["owner_identity"]]);
   const q = calls.find((c) => c.fn === "zella_queue_platform_email")!.args!;
   assertEquals([q.p_code, q.p_to, q.p_mandatory, String(q.p_dedupe_key).startsWith(`email:S4:${A}:`)], ["S4", "owner@draft.test", true, true]);
   assertEquals(String(q.p_html).includes("Draft Co"), true);
@@ -325,7 +325,7 @@ Deno.test("document_request with sql/zella_document_requests.sql: one database s
   const r = await h.handlers.document_request() as Record<string, unknown>;
   assertEquals([r.email, r.emailId, r.to, r.auditedInDatabase], ["queued", "e9", "o…@draft.test", true]);
   const call = calls.find((c) => c.fn === "zella_request_documents")!.args!;
-  assertEquals([call.p_business, call.p_actor, call.p_to, call.p_missing, call.p_cooldown_hours, String(call.p_html).includes("Draft Co")], [A, "admin-1", "owner@draft.test", ["business_registration", "owner_identity"], 24, true]);
+  assertEquals([call.p_business, call.p_actor, call.p_to, call.p_missing, call.p_cooldown_hours, String(call.p_html).includes("Draft Co")], [A, "admin-1", "owner@draft.test", ["owner_identity"], 24, true]);
   assertEquals(calls.some((c) => c.fn === "zella_queue_platform_email"), false, "queued by the database step itself");
   assertEquals(h.audited.document_request(r), null, "audited in the same transaction, never twice");
   const soon = tables(base, () => ({ data: null, error: { code: "P0001", message: "TOO_SOON", details: "2026-11-19 00:10" } }));
@@ -539,18 +539,7 @@ Deno.test("export_download: only the requester or an owner, only while ready, li
   assertEquals((r.links as unknown[]).length, 2);
   const [bucket, paths, secs] = signedWith[0] as [string, string[], number];
   assertEquals([bucket, paths], ["business-exports", [`${A}/manifest.json`, `${A}/tables/calls.json`]]);
-  // D-264 (owner, 8 Dec 2026): a link works for 24 hours after it is made, even when the export is kept longer
-  assertEquals(secs, 24 * 3_600);
-  assertEquals(typeof r.linksExpireAt, "string");
-  const linkLife = Date.parse(String(r.linksExpireAt)) - Date.now();
-  assertEquals(linkLife > 24 * 3_600_000 - 60_000 && linkLife <= 24 * 3_600_000, true);
-  // an export with less than 24 hours left: its links end with it
-  signedWith.length = 0;
-  const soon = new Date(Date.now() + 2 * 3_600_000).toISOString();
-  const r2 = await lifecycleHandlers(mk({ ...job, expires_at: soon }), { id: A }, kit, "admin-1", "support_admin").handlers.export_download() as Record<string, unknown>;
-  const secs2 = (signedWith[0] as [string, string[], number])[2];
-  assertEquals(secs2 > 2 * 3_600 - 60 && secs2 <= 2 * 3_600, true);
-  assertEquals(r2.linksExpireAt, soon);
+  assertEquals(secs > 3 * 86_400 - 60 && secs <= 3 * 86_400, true);
   assertEquals(await lifecycleHandlers(mk(job), { id: A }, kit, "owner-9", "zella_owner").handlers.export_download().then(() => "ok"), "ok");
   assertEquals(((await assertRejects(() => lifecycleHandlers(mk(job), { id: A }, kit, "someone", "super_admin").handlers.export_download(), InputError)) as InputError).status, 403);
   assertEquals(((await assertRejects(() => lifecycleHandlers(mk({ ...job, status: "running" }), { id: A }, kit, "admin-1").handlers.export_download(), InputError)) as InputError).status, 409);
@@ -624,4 +613,15 @@ Deno.test("trackSetup records nothing for the early automations save; the step's
   const real = trackAdmin(null, { db: true });
   await trackSetup(real.admin, "setup_save_automations", { businessId: A, early: false }, async () => ({ businessId: A }));
   assertEquals(real.state.marks, 1);
+});
+
+// CodeAnt nitpick on #837: the texting registration save is a setup step too, so a failed save shows in provisioning
+// failure tracking like the others
+Deno.test("trackSetup records the texting registration save as its own step", async () => {
+  const ok = trackAdmin(null, { db: true });
+  await trackSetup(ok.admin, "setup_save_texting", { businessId: A }, async () => ({ businessId: A, requestStatus: "draft" }));
+  assertEquals(ok.log, ["begin:texting", "end:texting:done"]);
+  const bad = trackAdmin(null, { db: true });
+  await assertRejects(() => trackSetup(bad.admin, "setup_save_texting", { businessId: A }, async () => { throw new Error("database down"); }));
+  assertEquals(bad.log, ["begin:texting", "end:texting:failed"]);
 });

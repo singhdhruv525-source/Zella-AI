@@ -79,29 +79,29 @@ async function open(browser, email, { business, block = [], fail = () => false }
     await ctx.close();
   }
 
-  // 3. Appearance: failure shown, retry works, apps kept apart, old picture kept while unsaved
+  // 3. Appearance (the sidebar choice since the looks were removed, D-283): failure shown, retry works, apps kept apart
   {
     sql(`update auth.users set raw_user_meta_data = raw_user_meta_data - 'zella_appearance' where email = 'owner@glow.test'`);
     let down = true;
     const { ctx, page, errors } = await open(browser, "owner@glow.test", { business: B1, fail: (req) => down && req.method() === "PUT" && req.url().includes("/auth/v1/user") });
     await page.goto(APP + "/app/settings/me/appearance"); await page.waitForTimeout(1500);
-    await page.getByRole("radio", { name: /^Glass/ }).click();
+    await page.getByRole("radio", { name: /^Slim dock/ }).click();
     await page.waitForTimeout(1500);
     const failText = await page.locator(".zs-banner, [role=alert]").allInnerTexts();
-    check("appearance: a failed save is shown, with the look kept on this device", failText.some((t) => /wasn't saved to your account/.test(t)) && (await page.evaluate(() => document.documentElement.dataset.zellaTheme)) === "glass", JSON.stringify(failText).slice(0, 160));
+    check("appearance: a failed save is shown, with the choice kept on this device", failText.some((t) => /wasn't saved to your account/.test(t)) && (await page.evaluate(() => document.documentElement.dataset.zellaSidebar)) === "compact", JSON.stringify(failText).slice(0, 160));
     check("appearance: nothing was written to the account while it failed", !sql(`select raw_user_meta_data::text from auth.users where email = 'owner@glow.test'`).includes("zella_appearance"));
     down = false;
-    await page.getByRole("button", { name: "Try again" }).click();
+    await page.locator('.zs-page button.zs-link:has-text("Try again")').click();
     await page.waitForTimeout(1500);
     const status = await page.locator('[role="status"], .zs-banner').allInnerTexts();
     check("appearance: Try again saves and says so", status.some((t) => t.trim() === "Saved to your account.") && !status.some((t) => /wasn't saved/.test(t)), JSON.stringify(status).slice(0, 300));
     const saved = JSON.parse(sql(`select raw_user_meta_data->'zella_appearance' from auth.users where email = 'owner@glow.test'`));
-    check("appearance: the CRM look is saved under crm only", saved?.crm?.theme === "glass" && !saved?.admin, JSON.stringify(saved));
-    // a slider change, then navigating away straight away: still saved
-    await page.locator('input[type="range"]').fill("60");
+    check("appearance: the CRM choice is saved under crm only", saved?.crm?.sidebar === "compact" && !saved?.admin, JSON.stringify(saved));
+    // a change, then navigating away straight away: still saved
+    await page.getByRole("radio", { name: /^Full list/ }).click();
     await page.goto(APP + "/app/today"); await page.waitForTimeout(1500);
-    const dim = JSON.parse(sql(`select raw_user_meta_data->'zella_appearance' from auth.users where email = 'owner@glow.test'`))?.crm?.dim;
-    check("appearance: a change made just before leaving the page is still saved", dim === 60, `dim=${dim}`);
+    const side = JSON.parse(sql(`select raw_user_meta_data->'zella_appearance' from auth.users where email = 'owner@glow.test'`))?.crm?.sidebar;
+    check("appearance: a change made just before leaving the page is still saved", side === "full", `sidebar=${side}`);
     check("appearance: no page errors", errors.length === 0, errors.join("; "));
     await ctx.close();
   }

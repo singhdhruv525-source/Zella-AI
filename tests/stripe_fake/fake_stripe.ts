@@ -11,7 +11,7 @@
 // item ({price, quantity}) or changes one ({id, quantity} or {id, deleted}); with always_invoice the prorated invoice is
 // charged and, with pending_if_incomplete, the items change only once it is paid. The update's metadata is merged into
 // the subscription's, and each invoice carries it (parent.subscription_details.metadata), as at Stripe.
-import { signStripePayload } from "../../web/supabase/functions/_shared/stripe.ts";
+import { signStripePayload, STRIPE_API_VERSION } from "../../web/supabase/functions/_shared/stripe.ts";
 
 type Json = Record<string, any>;
 export type Card = "ok" | "decline" | "auth";
@@ -71,7 +71,7 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
   const get = (oid: string) => objects.get(oid);
   const clone = (o: Json) => structuredClone(o);
   const emit = (type: string, object: Json) => {
-    const e = { id: id("evt"), object: "event", type, created: clock, livemode, api_version: "2025-09-30.clover", data: { object: clone(object) } };
+    const e = { id: id("evt"), object: "event", type, created: clock, livemode, api_version: STRIPE_API_VERSION, data: { object: clone(object) } };
     events.push(e); return e;
   };
   const err = (status: number, type: string, message: string, code?: string, extra: Json = {}) => ({ status, out: { error: { type, message, code, ...extra } } });
@@ -194,6 +194,13 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
     const metadata = b.metadata ?? {};
     if (method === "POST" && r0 === "customers" && !r1) return ok(put({ id: id("cus"), object: "customer", email: b.email ?? null, metadata, livemode, created: clock }));
     if (method === "GET" && r0 === "customers" && r1) { const c = need(r1, "customer"); return c ? ok(clone(c)) : err(404, "invalid_request_error", "No such customer", "resource_missing"); }
+    // updating a customer's email (billing-api sets it before automatic payment goes off: Stripe refuses send_invoice without one)
+    if (method === "POST" && r0 === "customers" && r1 && !r2) {
+      const c = need(r1, "customer");
+      if (!c) return err(404, "invalid_request_error", "No such customer", "resource_missing");
+      if (typeof b.email === "string") c.email = b.email;
+      return ok(clone(c));
+    }
     if (method === "POST" && r0 === "products" && !r1) return ok(put({ id: id("prod"), object: "product", name: b.name, metadata, livemode }));
     if (method === "POST" && r0 === "prices" && !r1) {
       const amount = Number(b.unit_amount);
@@ -205,7 +212,7 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
         const items = (b.line_items ?? []) as Json[];
         for (const li of items) if (!need(li.price, "price")) return err(400, "invalid_request_error", "No such price", "resource_missing");
         const amount_total = items.reduce((s, li) => s + get(li.price)!.unit_amount * Number(li.quantity ?? 1), 0);
-        // In page sessions (pinned version 2025-09-30.clover): ui_mode "embedded" (Embedded Checkout) and "custom" (Stripe
+        // In page sessions (pinned version, Clover): ui_mode "embedded" (Embedded Checkout) and "custom" (Stripe
         // Elements with the Checkout Sessions API). Stripe refuses success_url and cancel_url with both, answers a
         // client_secret and no hosted url; redirect_on_completion applies to embedded only. A hosted session is the reverse.
         const inPage = b.ui_mode === "embedded" || b.ui_mode === "custom", embedded = inPage;
@@ -250,6 +257,10 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
         if (b.collection_method) {
           if (!["charge_automatically", "send_invoice"].includes(b.collection_method)) return err(400, "invalid_request_error", "Invalid collection_method", "parameter_invalid_string");
           if (b.collection_method === "send_invoice" && b.days_until_due === undefined) return err(400, "invalid_request_error", "days_until_due is required with send_invoice", "parameter_missing");
+          // as at Stripe (sandbox, 21 Dec 2026, check 11): send_invoice needs a customer with an email
+          if (b.collection_method === "send_invoice" && !(objects.get(String(sub.customer)) as Record<string, unknown> | undefined)?.email) {
+            return err(400, "invalid_request_error", "The customer needs a valid email when collection_method=send_invoice", "parameter_missing");
+          }
           sub.collection_method = b.collection_method;
           sub.days_until_due = b.collection_method === "send_invoice" ? Number(b.days_until_due) : null;
         }

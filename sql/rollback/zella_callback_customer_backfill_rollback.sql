@@ -32,7 +32,7 @@ begin
            = 'zella_callback_unverified_backfill_business_fkey:FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,zella_callback_unverified_backfill_callback_fkey:FOREIGN KEY (business_id, callback_id) REFERENCES callbacks(business_id, id) ON DELETE CASCADE,zella_callback_unverified_backfill_pkey:PRIMARY KEY (callback_id)'
      and (select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by a.attnum) from pg_attribute a
            where a.attrelid = t and a.attnum > 0 and not a.attisdropped) = 'callback_id:uuid,business_id:uuid,marked_at:timestamp with time zone'
-     and (select string_agg(pg_get_indexdef(i.indexrelid), ',' order by pg_get_indexdef(i.indexrelid)) from pg_index i where i.indrelid = t)
+     and (select string_agg(pg_get_indexdef(i.indexrelid), ',' order by pg_get_indexdef(i.indexrelid) collate "C") from pg_index i where i.indrelid = t)
            = 'CREATE INDEX zella_callback_unverified_backfill_business_idx ON public.zella_callback_unverified_backfill USING btree (business_id),CREATE UNIQUE INDEX zella_callback_unverified_backfill_pkey ON public.zella_callback_unverified_backfill USING btree (callback_id)'
      and (select c.relrowsecurity and coalesce((select string_agg(x.privilege_type, ',') from aclexplode(c.relacl) x where x.grantee <> c.relowner), '') = ''
             from pg_class c where c.oid = t)

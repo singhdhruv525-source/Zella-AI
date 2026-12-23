@@ -7,21 +7,21 @@ import { readFileSync } from "node:fs";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const fn = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
 
-test("the hero shows the industry's picture in its colors, and the live light when live", () => {
+test("the header shows the industry's icon in the shared palette (D-283), and Live only when honestly live", () => {
   const d = src("BusinessDetails.jsx");
-  assert.match(d, /<IndustryArt identity=\{identityOf\(\{ identity: data\.industryIdentity \}\)\}/);
-  // the live light only for an honest Live (statusOf: every check done and the AI receptionist answering)
-  assert.match(d, /status\?\.tone === "live" \? <LiveLight (key="status" )?live label=\{status\.label\} \/>/);
-  // the vitals tiles and the Manage menu stay as they are (Manage now in the top tabs header band, owner decision MA6)
-  assert.match(d, /vitalTiles\(/);
-  assert.match(d, /menu=\{\{ items: manageItems, disabled: busy \}\}/);
-  assert.match(src("ui/TopTabs.jsx"), /<ManageMenu items=\{menuItems\}/);
+  // the kit mock-up's circle holds the industry's own Material Symbol, drawn in the palette (displayIdentity)
+  assert.match(d, /icon=\{industryIcon\(displayIdentity\(\{ identity: data\.industryIdentity \}\)\.art\)\}/);
+  // Live (the success badge) only for an honest Live (statusOf: every check done and the AI receptionist answering)
+  assert.match(src("business/header.js"), /const TONE = \{ live: "success"/);
+  // the vital tiles became the Overview's stat cards, and Manage sits in the header's more menu
+  assert.match(src("business/OverviewTab.jsx"), /liveTiles\(data, calls30\) : setupTiles\(data\)/);
+  assert.match(d, /const menu = \[\{ key: "refresh"[^\n]*\.\.\.manageItems\];/);
 });
 
-test("the wizard previews the business in its industry's colors", () => {
+test("the wizard previews the business in the shared palette (D-283)", () => {
   const w = src("wizard/BusinessStep.jsx");
   // a preview of how the business will show in lists: its own initials in the industry's colors, its name and industry
-  assert.match(w, /<IndustryBadge identity=\{identityOf\(chosen\)\} name=\{shownName\}/);
+  assert.match(w, /<IndustryBadge identity=\{displayIdentity\(chosen\)\} name=\{shownName\}/);
   assert.match(w, /const shownName = String\(value\.name \?\? ""\)\.trim\(\) \|\| "New business";/);
 });
 
@@ -31,17 +31,24 @@ test("the server sends the identity with the business's industry and with the wi
   assert.match(fn("index.ts"), /\.select\("id, name, slug, is_active, identity"\)/);
 });
 
-// Desk with preview (owner decision 1 Dec 2026), Task 5: the page's top says what the preview says
-test("the business page's top: the same journey bar and next step as the desk's preview", () => {
+// Desk with preview (owner decision 1 Dec 2026), Task 5: the page's top says what the preview says. The kit mock-up
+// (13 Dec 2026) replaced the journey bar and next step card with the Overview's Ready to go live card, read from the
+// same server checks (checksOf) as the preview.
+test("the business page reads the same go live checks as the desk's preview, in the Ready to go live card", () => {
   const d = src("BusinessDetails.jsx");
-  assert.match(d, /import \{ JourneyBar, NextStep \} from "\.\/admin\/spaces\/BusinessPreview\.jsx";/);
+  assert.doesNotMatch(d, /JourneyBar|NextStep/);
   assert.match(d, /const checks = checksOf\(data\);/);
-  assert.match(d, /<JourneyBar steps=\{journeyOf\(checks\.rows, checks\.live\)\} \/>/);
-  assert.match(d, /<NextStep step=\{nextStep\} canManage=\{canManage\}/);
-  // its button opens the tab on this page, or setup, or stays (already on the full page)
-  assert.match(d, /nextStep\.action\.tab \? setTab\(nextStep\.action\.tab\) : nextStep\.action\.setup \? openSetup\(\)/);
+  assert.match(d, /emailsOffOpen, setEmailsOffOpen, checks, phase: view\.phase,/);
+  const ov = src("business/OverviewTab.jsx");
+  assert.match(ov, /<ReadyCard data=\{data\} checks=\{checks\} \/>/);
+  // the Ready list leads with what a person does first, worded as its step (owner-approved density, 13 Dec 2026)
+  assert.match(ov, /readyFirst\(rows\)\.map/);
+  assert.match(ov, /const ordered = readyChecks\(rows\);/);
+  // See all opens the full Go live readiness list
+  assert.match(ov, /<GoLiveReadinessCard readiness=\{data\.readiness\} activation=\{data\.activation\} \/>/);
 });
 
-test("the page's next step knows the business's state and setup (suspended: no fix offered)", () => {
-  assert.match(src("BusinessDetails.jsx"), /const nextStep = nextStepOf\(checks\.rows, checks\.live, checks\);/);
+test("the page knows the business's state and setup (suspended: setup is off and says why)", () => {
+  assert.match(src("business/header.js"), /title: off \? "Reactivate the business before finishing setup" : undefined,/);
+  assert.match(src("BusinessDetails.jsx"), /Continue setup is off while this business is suspended\. Reactivate it first\./);
 });

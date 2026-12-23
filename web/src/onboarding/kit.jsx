@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
 import { Icon } from "../BusinessUI";
 import { errorWords } from "./steps";
+import { ZellaLoader } from "../ui/ZellaLoader";
+import { EmptyState } from "../ui/EmptyState";
 
 // Small parts every onboarding screen shares: the loading, error, not ready and empty states, each in words, and a
 // button that runs a server call and shows what went wrong.
 
-export function Loading({ text = "Loading…" }) {
-  return <div className="zob-state" role="status"><span className="zob-spinner" aria-hidden="true" /><span>{text}</span></div>;
+export function Loading({ text = "Loading" }) {
+  return <ZellaLoader size="page" label={text} />;
 }
 
 export function NotReady({ onRetry, children }) {
@@ -35,13 +37,8 @@ export function Failed({ error, onRetry, title = "Something didn't load" }) {
   );
 }
 
-export function EmptyNote({ title, children }) {
-  return (
-    <div className="zob-state zob-state-box" role="status">
-      <Icon name="hourglass_empty" />
-      <div><strong>{title}</strong>{children && <p>{children}</p>}</div>
-    </div>
-  );
+export function EmptyNote({ title, children, action }) {
+  return <EmptyState compact icon="hourglass_empty" title={title} action={action}>{children}</EmptyState>;
 }
 
 // Runs one server call at a time and keeps its error in words. run(fn) returns true when it worked.

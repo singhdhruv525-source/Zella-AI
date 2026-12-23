@@ -1,0 +1,4 @@
+# Fixture: as reapply_copy, but the copy holds a count of the log, which the rollback changed: the same
+# number of rows, another value the drift does not explain, so the apply after the rollback still fails
+zrrfx_audit  keeps: zrrfx_audit; the rollback keeps the log (DB-4) and records itself in it, as an audited rollback does
+zrrfx_copy

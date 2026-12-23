@@ -1,5 +1,5 @@
 // Zella Voice's voice for notifications and confirmations inside the CRM: playful but professional, warm, short,
-// never robotic, no emoji, and in the business's own words (docs/DESIGN_SYSTEM.md, Notifications; owner, 28 Nov 2026).
+// never robotic, no emoji, and in the business's own words (docs/WRITING.md, Notifications; owner, 28 Nov 2026).
 // The facts (names, times, reasons) still come from the original message; only the wrapping changes.
 // Money, service problems, errors, urgent or safety alerts and security stay plain and serious: one line, no jokes, no
 // exclamation marks (SERIOUS below), and warm() never rewrites a message about them. An urgent notification shows the

@@ -3,8 +3,8 @@
 // checks (goLiveRows in goLiveReadiness.js): a step the server sent no checks for is "unknown", never done, and the
 // next step never says "every check is done" or "all set" while a step wasn't checked (UX-1, BIZ-5, NN-11). The bar's
 // Next and the card always name the same step: both come from firstOpen. Pure: web/tests/businessJourney.test.mjs.
-import { DETAIL_TABS } from "./tabs.js";
 import { goLiveRows } from "./goLiveReadiness.js";
+import { viewerZone } from "../lib/time.js";
 
 // each step and the go live check keys it is made of; a check the journey doesn't list (payment, or one the server
 // adds later) belongs to the last step before going live. Live comes from the server's live flag.
@@ -25,53 +25,11 @@ const rank = (key) => {
   return i * 100 + (j === -1 ? 99 : j);
 };
 const rowsOf = (rows) => (Array.isArray(rows) ? rows : []);
-// the first check that isn't done, in the journey's order, or null
-const firstOpen = (rows) => rowsOf(rows).filter((r) => !r.ok).sort((a, b) => rank(a.key) - rank(b.key))[0] ?? null;
 const stepStates = (rows) => new Map(JOURNEY.filter((s) => s.key !== "live").map((s) => {
   const got = rowsOf(rows).filter((r) => stepOf(r.key) === s.key);
   return [s.key, !got.length ? "unknown" : got.every((r) => r.ok) ? "done" : "todo"];
 }));
 
-// rows: goLiveRows(...).rows or null; live: the server's live flag (false for a suspended or canceled business,
-// checksOf). Each step: "done", "now" (the step of the next step's check), "todo", "unknown" or, for Live,
-// "marked" (the server marks it live while checks are open or unseen).
-export function journeyOf(rows, live) {
-  const states = stepStates(rows);
-  const open = firstOpen(rows);
-  const anyUnknown = [...states.values()].includes("unknown");
-  // the server marks a business live from its setup status alone: Live is done only once every check is done too,
-  // otherwise "marked" (Marked live), so the bar never shows Live done ahead of open steps (design review, UX-1)
-  states.set("live", live !== true ? "todo" : open || anyUnknown ? "marked" : "done");
-  const nowKey = open ? stepOf(open.key) : !anyUnknown && live !== true ? "live" : null;
-  return JOURNEY.map(({ key, label }) => ({ key, label, state: key === nowKey ? "now" : states.get(key) }));
-}
-
-// the business page tab that fixes each check; setup steps go back to the setup wizard
-const FIX = {
-  owner: "people", identity: "overview", phone: "phone", voice: "phone", test_call: "phone", receptionist: "receptionist",
-  transfer: "receptionist", knowledge: "receptionist", automations: "automations", payment: "billing",
-};
-const SETUP = new Set(["steps", "hours", "records", "capabilities"]);
-const tabLabel = (slug) => (DETAIL_TABS.find((t) => t.slug === slug)?.label ?? "Overview").replace(" & ", " and ");
-const OPEN = { action: { open: true }, button: "Open full page" };
-
-// The one next step, in the server's own words, and what fixes it: { title, note, action, button }.
-// ctx: { state: "suspended" | "cancelled" | null, setupDone } from checksOf. A suspended or canceled business gets no
-// fix: it says so and opens its page.
-export function nextStepOf(rows, live, ctx = {}) {
-  if (ctx.state === "cancelled") return { title: "Canceled", note: "This business has ended", ...OPEN };
-  if (ctx.state === "suspended") return { title: "Suspended", note: "Reactivate it from Manage first", ...OPEN };
-  if (!rowsOf(rows).length) return { title: "Not checked yet", note: "Checks aren't available for this business right now", ...OPEN };
-  const first = firstOpen(rows);
-  if (!first) {
-    if ([...stepStates(rows).values()].includes("unknown")) return { title: "Some checks aren't shown", note: "Open the full page to see every check", ...OPEN };
-    return live === true ? { title: "All set", note: "Answering calls", ...OPEN } : { title: "Ready to go live", note: "Every check is done", ...OPEN };
-  }
-  const note = first.detail || "Not yet";
-  if (SETUP.has(first.key)) return { title: first.title, note, action: { setup: true }, button: ctx.setupDone ? "Edit setup" : "Continue setup" };
-  const tab = FIX[first.key] ?? "overview";
-  return { title: first.title, note, action: { tab }, button: `Open ${tabLabel(tab)}` };
-}
 
 const SETUP_DONE = ["testing", "ready", "active", "paused"];
 
@@ -83,10 +41,16 @@ export function checksOf(data) {
   const state = b.cancelled_at ? "cancelled" : b.suspended_at ? "suspended" : null;
   const ladder = data?.readiness?.available ? data.readiness.report : null;
   const list = data?.activation?.available && !data.activation.notAllowed ? data.activation.report : null;
+  // an activation read that failed (not withheld): the checklist is unknown, never a partial list "not shown to you"
+  // a readiness read that failed too: the activation list alone isn't the whole either
+  const failed = (Boolean(data?.activation) && data.activation.available === false && data.activation.notAllowed !== true)
+    || (Boolean(data?.readiness) && data.readiness.available === false);
   const g = goLiveRows(ladder, list);
   const marked = b.onboarding_status === "active" && !state;   // the server's own word: marked live
   const live = (g ? g.live : marked) && !state;
-  return { rows: g ? g.rows : null, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status), marked, cancelAt: !state && b.cancel_at ? b.cancel_at : null };
+  // without businesses.manage (or from an older server) only the ladder's checks come back: those rows are partial,
+  // never the full checklist (CodeAnt on #804, UX-1)
+  return { rows: g && !failed ? g.rows : null, partial: Boolean(g) && !list && !failed, live, state, setupDone: SETUP_DONE.includes(b.onboarding_status), marked, cancelAt: !state && b.cancel_at ? b.cancel_at : null };
 }
 
 // One honest status for a business marked live (design review and screen 1 review, 1 Dec 2026): the coral Live only
@@ -102,6 +66,8 @@ export function statusOf(checks, receptionist) {
   if (checks?.live === true) {
     const open = rows.filter((r) => !r.ok).length;
     if (!rows.length) s = { label: "Marked live, checks not shown", tone: "neutral" };
+    // partial (no businesses.manage): only the checks shown are counted, never said as the whole (CodeAnt on #804)
+    else if (open && checks.partial) s = { label: `Live, ${open} of the checks shown open`, tone: "warning" };
     else if (open) s = { label: `Live, ${open} ${open === 1 ? "check" : "checks"} open`, tone: "warning" };
     else if ([...stepStates(rows).values()].includes("unknown")) s = { label: "Live, some checks not shown", tone: "neutral" };
     else if (receptionist !== "active") s = { label: "Live, AI receptionist off", tone: "warning" };
@@ -110,6 +76,16 @@ export function statusOf(checks, receptionist) {
     s = rows.length ? { label: "Marked live, not answering", tone: "warning" } : { label: "Marked live, checks not shown", tone: "neutral" };
   } else return null;
   if (!checks.cancelAt) return s;
-  const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  // in the viewer's own day, as the page's banner says it (formatDate), never UTC's
+  const day = new Date(checks.cancelAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: viewerZone() });
   return { label: `${s.label}, cancels ${day}`, tone: "warning" };
+}
+
+// The Overview's compact Ready to go live list (owner-approved mock-up): the checks in the journey's order from the last
+// done one before the first open check, at most max rows, so the open checks lead and one done one gives context. With
+// nothing open, the first max checks. rows: checksOf(data).rows.
+export function firstChecks(rows, max = 6) {
+  const ordered = rowsOf(rows).map((r, i) => ({ r, i })).sort((a, b) => rank(a.r.key) - rank(b.r.key) || a.i - b.i).map((x) => x.r);
+  const first = ordered.findIndex((r) => !r.ok);
+  return ordered.slice(first === -1 ? 0 : Math.max(0, first - 1)).slice(0, max);
 }

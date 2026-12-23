@@ -64,7 +64,9 @@ num() { e "insert into public.business_phone_numbers (business_id, e164, status)
 [ "$(e "update public.business_phone_numbers set status = 'active' where e164 = '+15555550103' returning 'ok'")" = PHONE_NUMBER_LIMIT_REACHED ] && ok "numbers: activating it is refused" || bad "activate over limit"
 [ "$(num "$BB" +15555550104 active)" = ok ] && ok "numbers: B with no saved plan can still add a number (BIL-8)" || bad "B number: $(num "$BB" +15555550104 active)"
 [ "$(num "$BC" +15555550105 active)" = ok ] && [ "$(num "$BC" +15555550106 active)" = ok ] && ok "numbers: C has two of its own" || bad "C numbers"
-[ "$(e "update public.business_phone_numbers set business_id = '$BC' where e164 = '+15555550101' returning 'ok'")" = PHONE_NUMBER_LIMIT_REACHED ] \
+# refused by the limit, or earlier by production's own number move guard (NUMBER_MOVE_REQUIRED: a number changes
+# business only through its move function); either way the bypass is closed
+[[ "$(e "update public.business_phone_numbers set business_id = '$BC' where e164 = '+15555550101' returning 'ok'")" =~ ^(PHONE_NUMBER_LIMIT_REACHED|NUMBER_MOVE_REQUIRED)$ ]] \
   && ok "cross-tenant: moving A's active number to C (at its limit) is refused (was a bypass)" || bad "move number: $(e "update public.business_phone_numbers set business_id = '$BC' where e164 = '+15555550101' returning 'ok'")"
 [ "$(q "select business_id from public.business_phone_numbers where e164 = '+15555550101'")" = "$BA" ] && ok "the refused move changed nothing" || bad "move changed"
 [ "$(e "update public.business_phone_numbers set label = 'Front desk' where e164 = '+15555550101' returning 'ok'")" = ok ] && ok "numbers: editing a label is never refused" || bad "label edit"

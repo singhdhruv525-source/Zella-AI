@@ -8,9 +8,12 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zt_admin_setup_state}
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1   # this shell too: no PGHOSTADDR reaches psql below
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+# run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop
+# fails the run (tests/lib/name_claim.sh: CodeAnt on #776 kept finding edge cases in a hand-written cleanup)
+DB=${ZT_DB:-zt_admin_setup_state_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_admin_setup_state_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
+zclaim_build --until zella_admin_setup_state || exit 1   # applied 9 Dec (sql/MANIFEST): the state just before it
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -188,4 +191,4 @@ q "create or replace function public.zella_admin_setup_state(p_business_id uuid)
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(fns)" = 2 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT) and changes nothing" || bad "rollback drift"
 q "drop function public.zella_admin_setup_state(uuid)" > /dev/null; "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 2 ] && ok "applies again once the changed function is gone" || bad "re-apply after drift"
-echo "$fails failed"; [ $fails -eq 0 ]
+echo "$fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

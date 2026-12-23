@@ -12,6 +12,7 @@
 // verify_jwt is off for the same reason as owner-provision-business: the function checks the caller's token itself.
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { fetchWithTimeout } from "../_shared/timeout_fetch.ts";
 import { withCors } from "../_shared/cors.ts";
 import { asObject, readJsonLimited } from "../_shared/body.ts";
 import { type AuthUser, type Deps, sendInvitation } from "./logic.ts";
@@ -52,7 +53,7 @@ Deno.serve(withCors(async (req: Request) => {
   const authorization = req.headers.get("Authorization");
   if (!authorization?.startsWith("Bearer ")) return respond({ error: "Please sign in first" }, 401);
   const caller = createClient(supabaseUrl, publishableKey, {
-    global: { headers: { Authorization: authorization } },
+    global: { headers: { Authorization: authorization }, fetch: fetchWithTimeout() },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: { user }, error: userError } = await caller.auth.getUser();
@@ -70,8 +71,8 @@ Deno.serve(withCors(async (req: Request) => {
   if (body.resend !== undefined && typeof body.resend !== "boolean") return respond({ error: "Invalid request" }, 400);
   const resend = body.resend === true;
 
-  const admin = createClient(supabaseUrl, serverSecretKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const publicClient = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const admin = createClient(supabaseUrl, serverSecretKey, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetchWithTimeout() } });
+  const publicClient = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetchWithTimeout() } });
 
   const deps: Deps = {
     async mfaSatisfied() {
