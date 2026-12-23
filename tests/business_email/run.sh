@@ -35,7 +35,7 @@ as() { q "do \$\$ declare r text; begin perform set_config('request.jwt.claims',
 
 # a foreign function with one of this file's names is refused, and nothing is created
 "${P[@]}" -d "$DB2" -c "create function public.zella_business_email_sender(uuid) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
-out=$(apply "$MIG" "$DB2"); echo "$out" | grep -q "VERSION_MISMATCH" && [ "$("${P[@]}" -d "$DB2" -c "select to_regclass('public.business_email_senders') is null")" = t ] \
+out=$(apply "$MIG" "$DB2"); grep -q "VERSION_MISMATCH" <<< "$out" && [ "$("${P[@]}" -d "$DB2" -c "select to_regclass('public.business_email_senders') is null")" = t ] \
   && ok "a foreign version of a function is refused and nothing is created" || bad "foreign version not refused: $out"
 "${P[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null
 
@@ -114,7 +114,7 @@ r=$(q "select public.zella_business_email_domain_saved('$A', '$OWN', 'hello@salo
   && ok "domain saved: pending, with only the MX, TXT and CNAME records and only the fields the page shows" || bad "domain saved: $r"
 [ "$(begin $B $OWNB info@salon-a.example.test)" = DOMAIN_TAKEN ] && ok "domain: another business can't take a domain this business set up (cross business)" || bad "domain taken by another business"
 out=$(q "insert into business_email_senders (business_id, route, address, domain) values ('$B', 'domain', 'x@salon-a.example.test', 'salon-a.example.test')" 2>&1)
-echo "$out" | grep -q "business_email_senders_domain_key" && ok "the database itself keeps one business per domain" || bad "two businesses on one domain: $out"
+grep -q "business_email_senders_domain_key" <<< "$out" && ok "the database itself keeps one business per domain" || bad "two businesses on one domain: $out"
 [ "$(q "select public.zella_business_email_domain_checked('$A', '$OWN', 'd_other', 'verified', '[]') ->> 'reason'")" = NOT_SET_UP ] \
   && ok "verify: an answer about another domain is ignored" || bad "verify: wrong domain id accepted"
 [ "$(q "select public.zella_business_email_domain_checked('$A', '$STF', 'd_abc123', 'verified', '[]') ->> 'reason'")" = NOT_ALLOWED ] \
@@ -194,8 +194,8 @@ q "update business_email_senders set cap_reached_on = cap_reached_on - 1 where b
 [ "$(snd $A route)" = mailbox ] && ok "cap: the next day, the mailbox sends again" || bad "cap not reset the next day"
 [ "$(q "select body from staff_notifications where business_id = '$A' and kind = 'business_email_daily_cap' limit 1" | grep -c -- '-')" = 0 ] \
   && ok "the notification has no dashes or hyphens (BRD-6)" || bad "notification text has a dash"
-out=$(q "select public.zella_business_email_mailbox_refused('$MSG', 'other')" 2>&1); echo "$out" | grep -q BAD_REASON && ok "refused: an unknown reason is refused" || bad "unknown reason: $out"
-out=$(q "select public.zella_business_email_mailbox_refused('$RES', 'quota')" 2>&1); echo "$out" | grep -q NOT_FOUND && ok "refused: not for a Resend email" || bad "refused a resend email: $out"
+out=$(q "select public.zella_business_email_mailbox_refused('$MSG', 'other')" 2>&1); grep -q BAD_REASON <<< "$out" && ok "refused: an unknown reason is refused" || bad "unknown reason: $out"
+out=$(q "select public.zella_business_email_mailbox_refused('$RES', 'quota')" 2>&1); grep -q NOT_FOUND <<< "$out" && ok "refused: not for a Resend email" || bad "refused a resend email: $out"
 
 # the provider refuses: the sign in no longer works
 SMSG=$(q "insert into email_messages (business_id, customer_id, direction, status, from_email, to_email, subject, metadata) values
@@ -226,7 +226,7 @@ r=$(q "select public.zella_business_email_disconnect('$A', '$OWN')")
 
 # the rollback
 q "select public.zella_business_email_domain_saved('$A', '$OWN', 'hello@salon-a.example.test', 'd_abc123', '[]', 'pending')" > /dev/null
-out=$(rollback); echo "$out" | grep -q SENDERS_SET_UP && [ "$(q "select to_regclass('public.business_email_senders') is not null")" = t ] \
+out=$(rollback); grep -q SENDERS_SET_UP <<< "$out" && [ "$(q "select to_regclass('public.business_email_senders') is not null")" = t ] \
   && ok "rollback refuses while a business has its email address set up" || bad "rollback did not refuse: $out"
 q "select public.zella_business_email_disconnect('$A', '$OWN')" > /dev/null
 for i in 1 2; do out=$(rollback) || { bad "rollback (run $i): $out"; }; done

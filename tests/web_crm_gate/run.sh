@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # sql/zella_web_crm_gate.sql (REQ-MOB-01a, D-278, D-307): zella_web_crm(business) says whether the plan includes the web
 # CRM. Saved nova, apex or custom true; saved core, a legacy or an unreadable tier false (WEB_CRM_NOT_IN_PLAN, SEC-9);
-# no saved plan true (BIL-8); admins unaffected; members and admins only. On an ISOLATED copy of production plus the
-# pending files before it (tests/lib/build_live.sh, tests/lib/pending_until.sh); never production (QA-1). Fake rows only.
+# no saved plan true (BIL-8); admins unaffected; members and admins only. On an ISOLATED copy of production just before
+# it (tests/lib/build_live.sh --until), then production now; never production (QA-1). Fake rows only.
 #   tests/web_crm_gate/run.sh            apply, run again, the rule, roll back exactly, twice, apply again, drift refused
 #   BEFORE=1 tests/web_crm_gate/run.sh   the rule's checks without the file (every one must fail)
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTEST_DB:-zt_web_crm_gate}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTEST_DB:-zt_web_crm_gate_$$}
+. "$REPO/tests/lib/own_state.sh" zella_web_crm_gate   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_web_crm_gate || { echo "FAIL the pending files before this one"; exit 1; }
+# this run's own copy goes on every exit; a name passed in (ZTEST_DB) is kept, as before
+[ -n "${ZTEST_DB:-}" ] || trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\|QUERY\)' | grep -v '^$' | tail -1; }
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -91,6 +93,7 @@ checks() {
 if [ "${BEFORE:-}" = 1 ]; then
   checks; echo "$passes passed, $fails failed (before the file: every check must fail)"; [ $passes -eq 0 ]; exit $?
 fi
+if zown_now; then checks; echo "$passes passed, $fails failed"; [ $fails = 0 ]; exit; fi   # production now: the rule only
 before=$(q "$FP")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
 after=$(q "$FP"); checks

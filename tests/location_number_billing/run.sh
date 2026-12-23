@@ -5,8 +5,11 @@
 # Template: ZPG_TEMPLATE (default zbill_live, this branch's own); databases zbill_*.
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zbill_live}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_location_number_billing   # applied (sql/MANIFEST): the state before it, then production now
 . "$(dirname "$0")/../locations/lib.sh"
-loc_build ${ZT_DB:-zbill_lnb}
+. "$REPO/tests/locations/own_now.sh"
+loc_build ${ZT_DB:-zbill_lnb_$$}
 M=zella_location_number_billing
 loc_people
 BA=$(mkbiz 'Test Acme Salons' 'America/Los_Angeles'); BB=$(mkbiz 'Test Other Salon' 'America/Denver')
@@ -58,9 +61,12 @@ evt() { # event id, type, object json
   q "select public.zella_stripe_apply_event('$id', \$j\$$3\$j\$::jsonb, false)"
 }
 # a Stripe invoice: id, status, reason, total, paid, sub, then lines as price:amount[:quantity[:item]]
+# on production now (sql/zella_extra_line_money_rules.sql, R1 and R6) it also carries the attempt key of the line it was
+# made for, as Stripe copies it from the update, and the time it was paid
 inv() {
-  python3 - "$@" <<'PY'
-import json, os, sys
+  local key=""; zown_now && key=$(q "select coalesce(attempt_key, '') from public.billing_extra_lines where stripe_invoice_id = '$1' limit 1")
+  NOW2=$(zown_now && echo 1) KEY=$key python3 - "$@" <<'PY'
+import json, os, sys, time
 start = int(os.environ.get("PSTART", "1767225600"))
 i, st, reason, total, paid, sub, *lines = sys.argv[1:]
 data = []
@@ -68,12 +74,17 @@ for l in lines:
     p = l.split(":"); d = {"amount": int(p[1]), "quantity": int(p[2]) if len(p) > 2 else 1, "pricing": {"price_details": {"price": p[0]}}, "period": {"start": start, "end": start + 2592000}}
     if len(p) > 3: d["parent"] = {"subscription_item_details": {"subscription_item": p[3]}}
     data.append(d)
-print(json.dumps({"id": i, "object": "invoice", "status": st, "currency": "usd", "amount_paid": int(paid), "amount_due": int(total), "total": int(total),
+sd = {"subscription": "sub_" + sub}
+if os.environ.get("KEY"): sd["metadata"] = {"zella_extra_attempt": os.environ["KEY"]}
+paidat = {"status_transitions": {"paid_at": int(time.time())}} if os.environ.get("NOW2") and st == "paid" else {}
+print(json.dumps({**paidat, "id": i, "object": "invoice", "status": st, "currency": "usd", "amount_paid": int(paid), "amount_due": int(total), "total": int(total),
   "customer": "cus_" + sub, "billing_reason": reason, "livemode": False, "payment_intent": "pi_" + i, "next_payment_attempt": 1767225600,
-  "parent": {"subscription_details": {"subscription": "sub_" + sub}}, "lines": {"data": data, "has_more": False}}))
+  "parent": {"subscription_details": sd}, "lines": {"data": data, "has_more": False}}))
 PY
 }
 line() { q "select $2 from public.billing_extra_lines where id = '$1'"; }
+# the confirm names the quote the owner saw (its proration time) since the same file, R3
+quote() { if zown_now; then echo ", $(line "$1" "coalesce(proration_date, 0)")"; fi; }
 intents() { q "select count(*) from public.billing_email_intents where code = '$1'${2:+ and dedupe_key like '%$2%'}"; }
 fact() { q "select data ->> '$2' from public.billing_email_intents where code = '$1'${3:+ and dedupe_key like '%$3%'} order by created_at desc limit 1"; }
 
@@ -110,19 +121,19 @@ own() { as "$1" "select public.zella_owner_extra_lines('$2') -> 'items' -> 0 ->>
 [ "$(own "${U}01" "$BA" amount_today_minor)/$(own "${U}01" "$BA" can_confirm)/$(own "${U}01" "$BA" monthly_price_minor)" = "2600/true/3900" ] && ok "the owner sees \$26.00 today, then \$39.00 a month" || bad "owner sees"
 [ "$(as "${U}02" "select public.zella_owner_extra_lines('$BA')" aal2)" = NOT_ALLOWED ] && ok "a business admin can't see the charge screen" || bad "admin reads"
 [ "$(as "${U}06" "select public.zella_owner_extra_lines('$BA')" aal2)" = NOT_ALLOWED ] && ok "another business's owner can't see it (TEN-7)" || bad "cross read"
-[ "$(as "${U}02" "select public.zella_owner_extra_line_confirm('$BA', '$L1')" aal2)" = NOT_ALLOWED ] && ok "a business admin can't confirm (only the business owner)" || bad "admin confirms"
-[ "$(as "${U}06" "select public.zella_owner_extra_line_confirm('$BB', '$L1')" aal2)" = NOT_FOUND ] && ok "another business's owner can't confirm it through their own business" || bad "cross confirm"
-[ "$(as "${U}03" "select public.zella_owner_extra_line_confirm('$BA', '$L1')" aal2)" = NOT_ALLOWED ] && ok "a manager can't confirm" || bad "manager"
-[ "$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1')" aal1)" = MFA_REQUIRED ] && ok "the owner needs a code verified session" || bad "aal1"
+[ "$(as "${U}02" "select public.zella_owner_extra_line_confirm('$BA', '$L1'$(quote "$L1"))" aal2)" = NOT_ALLOWED ] && ok "a business admin can't confirm (only the business owner)" || bad "admin confirms"
+[ "$(as "${U}06" "select public.zella_owner_extra_line_confirm('$BB', '$L1'$(quote "$L1"))" aal2)" = NOT_FOUND ] && ok "another business's owner can't confirm it through their own business" || bad "cross confirm"
+[ "$(as "${U}03" "select public.zella_owner_extra_line_confirm('$BA', '$L1'$(quote "$L1"))" aal2)" = NOT_ALLOWED ] && ok "a manager can't confirm" || bad "manager"
+[ "$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1'$(quote "$L1"))" aal1)" = MFA_REQUIRED ] && ok "the owner needs a code verified session" || bad "aal1"
 # the deadlines are read on the wall clock after the line's lock: a confirm that waited past pay_by is refused (review of #188)
 PB=$(line "$L1" pay_by)
 q "update public.billing_extra_lines set pay_by = clock_timestamp() + interval '1 second' where id = '$L1'" > /dev/null
 ( PGAPPNAME=zlk2 "${P[@]}" -c "begin" -c "select 1 from public.billing_extra_lines where id = '$L1' for update" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zlk2' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
-RC=$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1') ->> 'changed'" aal2); wait
+RC=$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1'$(quote "$L1")) ->> 'changed'" aal2); wait
 [ "$UP" = yes ] && [ "$RC" = PREVIEW_EXPIRED ] && [ "$(line "$L1" status)" = previewed ] && ok "a confirm that waited on the line past pay_by is refused (PREVIEW_EXPIRED), nothing changed" || bad "wall clock: $UP $RC"
 q "update public.billing_extra_lines set pay_by = '$PB' where id = '$L1'" > /dev/null
-[ "$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1') ->> 'changed'" aal2)/$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1') ->> 'changed'" aal2)" = "true/false" ] \
+[ "$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1'$(quote "$L1")) ->> 'changed'" aal2)/$(as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$L1'$(quote "$L1")) ->> 'changed'" aal2)" = "true/false" ] \
   && ok "the owner confirms; confirming again changes nothing" || bad "confirm"
 [ "$(q "select concat_ws(',', body ->> 'payment_behavior', body ->> 'proration_behavior', body ->> 'proration_date', idempotency_key) from public.billing_outbox where kind = 'extra_update' and local_id = '$L1'")" \
   = "pending_if_incomplete,always_invoice,$(line "$L1" proration_date),extra:$L1:$(line "$L1" proration_date)" ] && ok "the update uses pending_if_incomplete, always_invoice and the SAME proration time" || bad "update body"
@@ -148,7 +159,7 @@ LB=$(line "$L1" location_id)
   && [ "$(q "select count(*) from public.ledger_operation_keys where operation_key = 'invoice:in_LA1'")" = 1 ] && ok "a second event for the same invoice: no second line, payment, ledger entry or email (BIL-3)" || bad "second event"
 
 [ "$(evt evt_pc1 invoice.paid "$(inv in_PC1 paid subscription_update 5000 5000 A price_A:5000)")" = quarantined ] \
-  && q "select error from public.billing_events where external_event_id = 'evt_pc1'" | grep -q '' && [ "$(q "select reason from public.billing_quarantine q join public.billing_events e on e.id = q.event_id where e.external_event_id = 'evt_pc1'")" = "a plan change invoice with no confirmed change" ] \
+  && grep -q '' <<< "$(q "select error from public.billing_events where external_event_id = 'evt_pc1'")" && [ "$(q "select reason from public.billing_quarantine q join public.billing_events e on e.id = q.event_id where e.external_event_id = 'evt_pc1'")" = "a plan change invoice with no confirmed change" ] \
   && ok "a plan's own update invoice still goes to the plan change grant, unchanged" || bad "router: $(q "select reason from public.billing_quarantine q join public.billing_events e on e.id = q.event_id where e.external_event_id = 'evt_pc1'")"
 
 # ---- 6. monthly bills carry the line; never more units than sold (BIL-4)
@@ -186,7 +197,7 @@ N0=$(as "${U}07" "select public.zella_extra_number_request('$BA', '$MAIN', 'Aske
 as "${U}10" "select public.zella_extra_line_decide('$N0', false, 'Not needed')" aal2 > /dev/null
 [ "$(as "${U}10" "select public.zella_extra_line_decide('$N1', true, 'Partner approves') ->> 'status'" aal2)" = preparing ] && ok "the partner approves: waiting for payment" || bad "partner"
 sent "$BA" price_XNA '{"unit_amount":1500}' > /dev/null; sent "$BA" upcoming_N '{"total":1000}' > /dev/null
-as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$N1')" aal2 > /dev/null
+as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$N1'$(quote "$N1"))" aal2 > /dev/null
 sent "$BA" sub_A '{"latest_invoice":"in_NA1"}' > /dev/null
 
 # ---- 9. a failed card changes nothing and says why; retry pays the same invoice; the bank check says so
@@ -212,7 +223,7 @@ sent "$BA" in_NA1 '{"status":"void"}' > /dev/null
 N2=$(as "${U}01" "select public.zella_extra_number_request('$BA', '$MAIN', 'Another line') ->> 'line_id'")
 as "${U}07" "select public.zella_extra_line_decide('$N2', true, 'Owner approves')" aal2 > /dev/null
 sent "$BA" upcoming_N2 '{"total":1000}' > /dev/null
-as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$N2')" aal2 > /dev/null
+as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$N2'$(quote "$N2"))" aal2 > /dev/null
 sent "$BA" sub_A '{"latest_invoice":"in_NA2"}' > /dev/null
 q "update public.billing_outbox set updated_at = now() - interval '1 minute' where kind = 'extra_update' and local_id = '$N2'" > /dev/null
 [ "$(evt evt_p1 customer.subscription.pending_update_expired '{"id":"sub_A","object":"subscription","status":"active","livemode":false}')" = applied ] \
@@ -247,7 +258,7 @@ refusedk() { # business kind error json
 N3=$(as "${U}01" "select public.zella_extra_number_request('$BA', '$MAIN', 'A third line') ->> 'line_id'")
 as "${U}07" "select public.zella_extra_line_decide('$N3', true, 'Owner approves')" aal2 > /dev/null
 sentk "$BA" extra_preview upcoming_N3 '{"total":1000}' > /dev/null
-as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$N3')" aal2 > /dev/null
+as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$N3'$(quote "$N3"))" aal2 > /dev/null
 refusedk "$BA" extra_update '{"error":{"type":"card_error","decline_code":"card_declined"}}' > /dev/null
 own3() { as "${U}01" "select x ->> '$1' from jsonb_array_elements(public.zella_owner_extra_lines('$BA') -> 'items') x where x ->> 'line_id' = '$N3'" aal2; }
 [ "$(line "$N3" "status || ',' || failure_code || ',' || coalesce(stripe_invoice_id, '-')")" = "payment_failed,PAYMENT_FAILED,-" ] && [ "$(own3 can_retry)/$(own3 can_refresh)" = "false/true" ] \
@@ -261,6 +272,7 @@ xline() { q "insert into public.billing_extra_lines (business_id, kind, location
              stripe_price, stripe_item, activated_at) values ('$BA', 'extra_phone_number', '$MAIN', '$SUB', 'v-test', 1500, '$1', 'Test fixture line', '${U}01', 'business_owner',
              'price_XNA', 'si_XNA', now()) returning id" | head -1; }
 XA=$(xline active); XB=$(xline active)
+if zown_now; then for i in 1 2 3; do sentk "$BA" extra_revert sub_A > /dev/null; done; fi   # today one change of a Price is at Stripe at a time
 q "insert into public.billing_extra_lines (business_id, kind, location_id, catalog_version, price_cents, status, reason, requested_by, requested_as, created_at)
    select '$BA', 'extra_phone_number', '$MAIN', 'v-test', 1500, 'cancelled', 'Old history', '${U}01', 'business_owner', now() + interval '1 hour' from generate_series(1, 51)" > /dev/null
 [ "$(as "${U}01" "select (public.zella_owner_extra_lines('$BA') -> 'items') @> '[{\"line_id\":\"$XA\"},{\"line_id\":\"$XB\"}]'" aal2)" = t ] \
@@ -271,6 +283,11 @@ q "insert into public.billing_extra_lines (business_id, kind, location_id, catal
 sleep 0.7
 "${P[@]}" -c "select public.zella_extra_line_end('$XB', 'Second release')" > /dev/null 2>&1
 wait
+if zown_now; then   # since R7 the second waits for the first to be sent (EXTRA_CHARGE_PENDING), so they can't arrive in the wrong order
+  ends() { q "select string_agg(coalesce(body #>> '{items,0,quantity}', 'deleted:' || (body #>> '{items,0,deleted}')), ',' order by created_at) from public.billing_outbox where kind = 'extra_end' and local_id in ('$XA', '$XB')"; }
+  [ "$(ends)/$(line "$XB" status)" = "1/active" ] && ok "two releases at once: the second is refused while the first is on its way to Stripe" || bad "concurrent release: $(ends)/$(line "$XB" status)"
+  sentk "$BA" extra_end sub_A > /dev/null; q "select public.zella_extra_line_end('$XB', 'Second release')" > /dev/null
+fi
 [ "$(q "select string_agg(coalesce(body #>> '{items,0,quantity}', 'deleted:' || (body #>> '{items,0,deleted}')), ',' order by created_at) from public.billing_outbox where kind = 'extra_end' and local_id in ('$XA', '$XB')")" = "1,deleted:true" ] \
   && ok "two releases at once: the second counts the first, the item is removed (never a unit left billing)" \
   || bad "concurrent release: $(q "select string_agg(coalesce(body #>> '{items,0,quantity}', 'deleted'), ',' order by created_at) from public.billing_outbox where kind = 'extra_end' and local_id in ('$XA', '$XB')")"
@@ -298,6 +315,7 @@ L3=$(as "${U}07" "select public.zella_location_request_decide('$R3', true, 'Cust
 [ -n "$(as "${U}01" "select public.zella_extra_line_begin('$L3')" | grep -i 'permission denied')" ] && ok "signed in users can't run the server steps" || bad "grants"
 [ "$(q "select count(*) from pg_class where relname = 'billing_extra_lines' and relrowsecurity")" = 1 ] && [ -n "$(as "${U}01" "select count(*) from public.billing_extra_lines" | grep -i 'permission denied')" ] \
   && ok "row security on, no client can read the table" || bad "rls"
+if ! zown_now; then   # (a rollback is never run on production now)
 # an archived original that is not the version this file replaced: refused before anything changes, the archive kept
 SIG=$(q "select signature from public.zella_function_archive where migration = '$M' order by signature limit 1")
 q "update public.zella_function_archive set definition = definition || ' ' where migration = '$M' and signature = '$SIG'" > /dev/null
@@ -305,4 +323,5 @@ q "update public.zella_function_archive set definition = definition || ' ' where
   && ok "the rollback checks each archived original before changing anything (ROLLBACK_DRIFT, archive kept)" || bad "archive check: $(rollback_err $M)"
 q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = '$M' and signature = '$SIG'" > /dev/null
 [ "$(rollback_try $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while lines exist (DB-4)" || bad "rollback data: $(rollback_err $M)"
+fi
 loc_done

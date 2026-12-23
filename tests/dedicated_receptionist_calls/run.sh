@@ -8,15 +8,15 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zdrc_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_dedicated_receptionist_calls   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdrc_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # production has files applied that the records still list as pending: the suite runs on what production really is
 "$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
-for f in sql/zella_provider_deletions_assistant.sql sql/zella_dedicated_receptionist.sql sql/zella_assistant_sync_queue.sql \
-         tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql tests/assistant_sync_queue/fixtures.sql; do
+for f in tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql tests/assistant_sync_queue/fixtures.sql; do
   "${P[@]}" -d "$DB" -f "$REPO/$f" > /dev/null 2>&1 || { echo "FAIL setup $f"; ZCLAIM_STATUS=1; exit 1; }
 done
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -46,14 +46,19 @@ DESIRED0=$(dsmd5)
 # a closure on DAY1's date only, and a live notice: both change by date and must stay out of the saved assistant
 q "insert into public.business_closures (business_id, starts_on, ends_on, label) select '$A', d, d, 'Staff training' from (select (now() at time zone (select timezone from public.businesses where id = '$A'))::date d) x;
    insert into public.live_notices (business_id, kind, message, ends_at) values ('$A', 'closing_early', 'Closed early today for a staff event.', now() + interval '1 day')" > /dev/null
+if ! zown_now; then
 [ "$(fcmd5)" = "$FORCALL0" ] && ok "before: zella_assistant_for_call is production's version (86d2f66d)" || bad "before for_call $(fcmd5)"
+fi
 v=$(q "select md5(pg_get_functiondef('public.zella_brain_prompt(uuid)'::regprocedure)) || '|' || md5(pg_get_functiondef('public.zella_brain_context(uuid)'::regprocedure))")
 [ "$v" = "dce2e8789e44650416f8101998b71f6c|dc1b2a0247fd05cffd11698fccd9ea9b" ] && ok "the base is production's (20 Dec 2026): its prompt (TODAY, then the notices, the payment rule last) and its closures by the business's own date" || bad "base prompt $v"
 [ "$(built_md5 $A $DAY1)" != "$(built_md5 $A $DAY2)" ] && ok "precondition: today's per-call assistant differs from tomorrow's (the closure ends today; the notice ends tonight)" || bad "precondition"
+if ! zown_now; then
 [ "$(desired $A $DAY1)" != "$(desired $A $DAY2)" ] && ok "before (red): part 2's desired hash changes from today to tomorrow, so every saved assistant would update daily" || bad "red: the gap isn't shown"
+fi
 BEFORE_ANS=$(call a a before-1 $DAY1)
 q "delete from public.assistant_deliveries" > /dev/null
 
+if ! zown_now; then
 for f in "$FILE" "$RB"; do
   v=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -d "$DB" -f "$f" 2>&1); [[ "$v" == *ISOLATION_REQUIRED* ]] || bad "isolation $f: $v"
 done; ok "the file and its rollback refuse outside read committed"
@@ -62,6 +67,7 @@ grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$FI
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 FORCALL1=$(fcmd5); DESIRED1=$(dsmd5)
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(fcmd5)" = "$FORCALL1" ] && [ "$FORCALL1" != "$FORCALL0" ] && ok "applies again (the same versions)" || bad "second apply"
+fi
 [ "$(q "select string_agg(signature, ',' order by signature) from public.zella_function_archive where migration = 'zella_dedicated_receptionist_calls'")" = "public.zella_assistant_desired(uuid),public.zella_assistant_for_call(text,text,text)" ] \
   && ok "both replaced functions archived exactly once" || bad "archive"
 
@@ -149,6 +155,7 @@ v=$(as "7e000000-0000-4000-8000-0000000000a1" "select public.zella_assistant_par
 
 # rollback (exact)
 q "update public.platform_settings set value = 'false' where key = 'dedicated_receptionist_live'" > /dev/null
+if ! zown_now; then
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && [ "$(fcmd5)" = "$FORCALL0" ] && [ "$(q "select count(*) from public.assistant_deliveries where delivery_mode is not null")" -ge 1 ] \
   && [ "$(q "select count(*) from pg_attribute where attrelid = 'public.assistant_deliveries'::regclass and attname in ('delivery_mode', 'assistant_row') and not attisdropped")" = 2 ] \
   && ok "rollback with calls recorded: the functions come back, the two columns and their evidence are kept (never dropped with data)" || bad "rb with data"
@@ -169,6 +176,7 @@ v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_assistant_sync_queue_rollbac
 # NN-9 on production's prompt: the payment rule still comes after the notices
 v=$(srv "select position('{{ zella_notices }}' in p #>> '{stable,model,messages,0,content}') < position('PAYMENT DETAILS' in p #>> '{stable,model,messages,0,content}') and position('PAYMENT DETAILS' in p #>> '{stable,model,messages,0,content}') > 0 from (select public.zella_assistant_parts('$A') p) s")
 [ "$v" = t ] && ok "on production's prompt the payment rule stays after the notices (NN-9)" || bad "payment rule $v"
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

@@ -9,7 +9,7 @@ set -u
 DB="$1"; shift
 H=${ZPG_HOST:-/var/lib/postgresql/zella-sec}; P=${ZPG_PORT:-55433}
 B="$(cd "$(dirname "$0")" && pwd)"
-. "$B/../../tests/lib/isolated_guard.sh"; zella_require_isolated "$H" "$P" "$DB" || exit 1
+. "$B/../../tests/lib/isolated_guard.sh"; zella_require_isolated "$H" "$P" "$DB" ${ZELLA_RESTORE_TEMPLATE:+template} || exit 1
 PSQL=(psql -h "$H" -p "$P" -U postgres -v ON_ERROR_STOP=1 -q -X)   # an array: each value stays one argument
 # ZPG_COLLATION: the database's default collation. Unset or C: the server's default (C here). icu:<locale> (for example
 # icu:und, ICU's root order, which sorts text the way production's database does): a database whose text sorts by that

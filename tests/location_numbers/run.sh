@@ -16,7 +16,7 @@ apply_cycle $M
 pilot_on "$BA"
 R=$(as "${U}02" "select public.zella_location_add_with_number('$BA', 'Uptown', null, null, null, 'forward', '(555) 555-0142')")
 LUP=$(echo "$R" | grep -oE '"location_id": "[0-9a-f-]+"' | head -1 | grep -oE '[0-9a-f-]{36}')
-echo "$R" | grep -q '"status": "forward_unverified"' && echo "$R" | grep -q '"e164": "+15555550142"' && ok "an admin adds Uptown forwarding its own number: recorded, not verified yet" || bad "add forward: $R"
+grep -q '"status": "forward_unverified"' <<< "$R" && grep -q '"e164": "+15555550142"' <<< "$R" && ok "an admin adds Uptown forwarding its own number: recorded, not verified yet" || bad "add forward: $R"
 [ "$(as "${U}01" "select public.zella_location_add_with_number('$BA', 'Lakeside', null, null, null, 'share', null)")" = BAD_CHOICE ] && ok "there is no 'share Main's number' choice (LO3)" || bad "share"
 [ "$(as "${U}01" "select public.zella_location_number_choose('$LUP', 'forward', '+445555550142')")" = INVALID_NUMBER ] && ok "forwarding takes US numbers only (BIZ-8)" || bad "intl"
 [ "$(as "${U}03" "select public.zella_location_number_choose('$LUP', 'new')")" = NOT_ALLOWED ] && ok "a manager can't choose the number" || bad "manager"
@@ -32,7 +32,7 @@ srv "select public.zella_location_test_call_result('$TC', true, 'Forwarding rang
 # ---- a new number: chosen by the business, requested by telephony, approved at the number order desk
 R=$(as "${U}01" "select public.zella_location_add_with_number('$BA', 'Lakeside', null, null, null, 'new', null)")
 LLK=$(echo "$R" | grep -oE '"location_id": "[0-9a-f-]+"' | head -1 | grep -oE '[0-9a-f-]{36}')
-echo "$R" | grep -q '"status": "waiting_for_order"' && ok "the owner adds Lakeside with a new number: waiting for the order" || bad "add new: $R"
+grep -q '"status": "waiting_for_order"' <<< "$R" && ok "the owner adds Lakeside with a new number: waiting for the order" || bad "add new: $R"
 [ "$(as "${U}01" "select public.zella_location_number_order('$LLK', '+15555550155', 'Lakeside number', gen_random_uuid())")" = NOT_ALLOWED ] && ok "a business owner can't place a number order" || bad "owner order"
 [ "$(as "${U}09" "select public.zella_location_number_order('$LLK', '+15555550155', 'Lakeside number', gen_random_uuid())" aal1)" = NOT_ALLOWED ] && ok "telephony staff need a two step sign in" || bad "mfa"
 [ "$(as "${U}09" "select public.zella_location_number_order('$LUP', '+15555550156', 'x y z', gen_random_uuid())" aal2)" = NO_NEW_NUMBER_CHOSEN ] && ok "no order for a location that chose forwarding" || bad "forward order"
@@ -152,7 +152,7 @@ as "${U}01" "select public.zella_location_number_choose('$LRT', 'new')" > /dev/n
 K=$(q "select gen_random_uuid()")
 OR1=$(as "${U}09" "select public.zella_location_number_order('$LRT', '+15555550176', 'Retry number', '$K') ->> 'number_order_id'" aal2)
 OR2=$(as "${U}09" "select public.zella_location_number_order('$LRT', '+15555550176', 'Retry number', '$K')" aal2)
-echo "$OR2" | grep -q "\"number_order_id\": \"$OR1\"" && echo "$OR2" | grep -q '"repeated": true' && [ "$(q "select count(*) from public.number_orders where e164 = '+15555550176'")" = 1 ] \
+grep -q "\"number_order_id\": \"$OR1\"" <<< "$OR2" && grep -q '"repeated": true' <<< "$OR2" && [ "$(q "select count(*) from public.number_orders where e164 = '+15555550176'")" = 1 ] \
   && ok "the same person and key again returns the original order (repeated), with no second order" || bad "same key retry: $OR2"
 [ "$(as "${U}09" "select public.zella_location_number_order('$LRT', '+15555550176', 'Retry number', gen_random_uuid())" aal2)" = NUMBER_ALREADY_ORDERED ] && ok "a different key is still refused while that order is open" || bad "other key"
 # an ordered number that arrives after its location closed goes to the main location, never the closed one

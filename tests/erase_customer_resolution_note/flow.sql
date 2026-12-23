@@ -93,4 +93,5 @@ begin
     raise exception 'Erasure did not queue the Vapi copy';
   end if;
 end $$;
+select 'PASS erasing a customer clears their resolution notes, keeps the request, and touches no other customer or business';
 rollback;

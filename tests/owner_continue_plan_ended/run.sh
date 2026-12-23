@@ -27,6 +27,6 @@ after=$($P -d "$DB" -c "$q")
 # a changed function is refused, not overwritten
 $P -d "$DB" -c "create or replace function public.zella_owner_continue_plan(p_business_id uuid) returns boolean language plpgsql security definer set search_path = public as \$f\$ begin return false; end \$f\$" > /dev/null
 out=$($P -d "$DB" -f "$REPO/sql/zella_owner_continue_plan_ended.sql" 2>&1)
-if echo "$out" | grep -q VERSION_MISMATCH; then echo "PASS an unexpected function body is refused (VERSION_MISMATCH), not overwritten";
+if grep -q VERSION_MISMATCH <<< "$out"; then echo "PASS an unexpected function body is refused (VERSION_MISMATCH), not overwritten";
 else echo "FAIL an unexpected function body was not refused: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

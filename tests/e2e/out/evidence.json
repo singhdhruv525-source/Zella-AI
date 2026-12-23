@@ -1,6 +1,6 @@
 {
- "run_at": "2026-11-06T09:55:21.518Z",
- "database": "ze2e",
+ "run_at": "2026-12-22T18:06:53.459Z",
+ "database": "ze2e_32535",
  "provider": "none (local voice-rules; no Vapi call)",
  "scenarios": [
   {
@@ -14,12 +14,12 @@
     "e2e-unknown"
    ],
    "delivered": [
-    "served:v-:5caff600",
-    "served:v-:14e5b2eb"
+    "served:v-:753bb0a6",
+    "served:v-:4f859f26"
    ],
    "ms": [
-    75,
-    85
+    151,
+    148
    ],
    "observed": {
     "a": {
@@ -57,13 +57,13 @@
     "e2e-a-6"
    ],
    "delivered": [
-    "served:v-:5caff600",
-    "served:v-:60524cde"
+    "served:v-:753bb0a6",
+    "served:v-:3ca85d5d"
    ],
    "tool_results": {
-    "before": "{\"status\":\"closed_hours\",\"instruction\":\"Maple Salon is closed right now. They open again Friday at 9:00 AM. Offer to take a message and call_rules with action \\\"message\\\". If the caller wants an appointment, you can still book one for a time when the business is open. About this caller: This number ",
-    "after": "{\"status\":\"closed_hours\",\"instruction\":\"Maple Salon is closed right now. They open again Friday at 10:00 AM. Offer to take a message and call_rules with action \\\"message\\\". If the caller wants an appointment, you can still book one for a time when the business is open. About this caller: This number",
-    "availability": "{\"status\":\"slots\",\"instruction\":\"Offer the caller these times and let them choose.\",\"times\":[{\"say\":\"Friday, November 6 at 10:00 AM\",\"start\":\"2026-11-06T16:00:00+00:00\"},{\"say\":\"Friday, November 6 at 10:30 AM\",\"start\":\"2026-11-06T16:30:00+00:00\"},{\"say\":\"Friday, November 6 at 11:00 AM\",\"start\":\"2026"
+    "before": "{\"status\":\"open\",\"instruction\":\"Maple Salon is open now. About this caller: This number has called before but is not a saved customer. Do not assume a name; ask for it.\",\"open\":true,\"can_transfer\":true,\"emergency_words\":[]}",
+    "after": "{\"status\":\"open\",\"instruction\":\"Maple Salon is open now. About this caller: This number has called before but is not a saved customer. Do not assume a name; ask for it.\",\"open\":true,\"can_transfer\":true,\"emergency_words\":[]}",
+    "availability": "{\"status\":\"slots\",\"instruction\":\"Offer the caller these times and let them choose.\",\"times\":[{\"say\":\"Tuesday, December 22 at 12:30 PM\",\"start\":\"2026-12-22T18:30:00+00:00\"},{\"say\":\"Tuesday, December 22 at 1:00 PM\",\"start\":\"2026-12-22T19:00:00+00:00\"},{\"say\":\"Tuesday, December 22 at 1:30 PM\",\"start\":\""
    },
    "observed": {
     "prompt_before": true,
@@ -90,17 +90,17 @@
     "e2e-a-10"
    ],
    "delivered": [
-    "served:v-:60524cde",
-    "served:v-:5e880cf8"
+    "served:v-:3ca85d5d",
+    "served:v-:837ec8be"
    ],
    "observed": {
     "before": "Haircut (45 min, $40)",
     "after": "Haircut (45 min, $45)"
    },
    "fingerprints": {
-    "before": "60524cde",
-    "after": "5e880cf8",
-    "after_again": "5e880cf8"
+    "before": "3ca85d5d",
+    "after": "837ec8be",
+    "after_again": "837ec8be"
    },
    "checks": [
     {
@@ -187,24 +187,29 @@
     "e2e-a-25"
    ],
    "delivered": [
-    "served:v-:5e880cf8",
-    "served:v-:633140b2"
+    "served:v-:837ec8be",
+    "served:v-:3819eef0"
    ],
    "observed": {
-    "first_before": "Thank you for calling Maple Salon. How can I help you?",
-    "first_after": "Hola and welcome to Maple Salon!",
+    "first_before": "Thank you for calling Maple Salon. This is Ava, the AI receptionist. How may I assist you today?",
+    "first_after": "Hola and welcome to Maple Salon! I am the AI receptionist of Zella Voice.",
     "transcriber_after": {
      "model": "nova-3",
      "language": "multi",
      "provider": "deepgram"
     },
     "voice_after": {
-     "model": "eleven_multilingual_v2",
-     "voiceId": "testvoice01",
-     "provider": "11labs"
+     "model": "sonic-3",
+     "voiceId": "f786b574-daa5-4673-aa0c-cbe3e8534c02",
+     "language": "en",
+     "provider": "cartesia"
     }
    },
    "checks": [
+    {
+     "what": "the owner can't change it (LANGUAGES_ADMIN_ONLY)",
+     "ok": true
+    },
     {
      "what": "the next call opens with the new greeting",
      "ok": true
@@ -233,21 +238,25 @@
     "e2e-a-28",
     "e2e-a-30"
    ],
-   "version_published": "11215680-05e7-49a3-9738-cd3366fb11a1",
+   "version_published": "a5a57a58-6075-4ea8-8294-48e1c29033ba",
    "delivered": [
-    "served:v-:633140b2",
-    "served:v-:550435f7",
-    "served:v1:550435f7"
+    "served:v-:3819eef0",
+    "served:v-:c7d30d3e",
+    "served:v1:c7d30d3e"
    ],
    "tool_results": {
-    "closed": "{\"status\":\"no_one_available\",\"instruction\":\"Nobody can take the call right now. Say sorry, tell the caller the team will call back when they open Friday at 10:00 AM, and offer to take a message.\"}",
+    "closed": "{\"status\":\"transfer\",\"instruction\":\"Tell the caller you are connecting them to a person, then use the transfer tool. Do not say a number; the system chooses it.\",\"use_transfer_tool\":true}",
     "before": "{\"status\":\"transfer\",\"instruction\":\"Tell the caller you are connecting them to a person, then use the transfer tool. Do not say a number; the system chooses it.\",\"use_transfer_tool\":true}",
     "after": "{\"status\":\"transfer\",\"instruction\":\"Tell the caller you are connecting them to a person, then use the transfer tool. Do not say a number; the system chooses it.\",\"use_transfer_tool\":true}"
    },
    "observed": {
-    "open_at_first": "false",
+    "open_at_first": "true",
     "destination_closed": {
-     "error": "I'm sorry, I can't connect you to someone right now. I can take a message and the team will call you back."
+     "destination": {
+      "type": "number",
+      "number": "+15125550101",
+      "message": "Please hold while I connect you."
+     }
     },
     "destination_before": {
      "destination": {
@@ -288,10 +297,10 @@
     "e2e-a-32",
     "e2e-a-33"
    ],
-   "version_published": "57619c88-30d6-482a-b633-e98055f22ae3",
+   "version_published": "b5c8fc31-ae7f-4067-a093-43ac37716797",
    "delivered": [
-    "served:v1:550435f7",
-    "served:v2:56ddc30d"
+    "served:v1:c7d30d3e",
+    "served:v2:9f67fac8"
    ],
    "observed": {
     "tools_before": [
@@ -358,8 +367,8 @@
     "e2e-a-38"
    ],
    "tool_results": {
-    "before": "{\"status\":\"slots\",\"instruction\":\"Offer the caller these times and let them choose.\",\"times\":[{\"say\":\"Saturday, November 7 at 12:00 AM\",\"start\":\"2026-11-07T06:00:00+00:00\"},{\"say\":\"Saturday, November 7",
-    "after": "{\"status\":\"slots\",\"instruction\":\"Offer the caller these times and let them choose.\",\"times\":[{\"say\":\"Sunday, November 8 at 12:00 AM\",\"start\":\"2026-11-08T06:00:00+00:00\"}]}"
+    "before": "{\"status\":\"slots\",\"instruction\":\"Offer the caller these times and let them choose.\",\"times\":[{\"say\":\"Wednesday, December 23 at 12:00 AM\",\"start\":\"2026-12-23T06:00:00+00:00\"},{\"say\":\"Wednesday, Decembe",
+    "after": "{\"status\":\"slots\",\"instruction\":\"Offer the caller these times and let them choose.\",\"times\":[{\"say\":\"Thursday, December 24 at 12:00 AM\",\"start\":\"2026-12-24T06:00:00+00:00\"}]}"
    },
    "observed": {
     "times_that_day_before": 5,
@@ -391,15 +400,15 @@
     "e2e-a-41",
     "e2e-a-42"
    ],
-   "version_published": "9e8afa3b-11cd-4fca-9976-ef74eb60cca4",
+   "version_published": "9727e3ca-22f8-463b-8ef8-67dd41fd2804",
    "observed": {
     "after_publish": "4:published:pending",
     "after_next_call": "4:published:live",
     "settings_broken": "4:published:failed",
     "reason": "voice_tts_voice_id is not set (choose a voice confirmed in the Vapi voice library)",
     "fixed": "4:published:live",
-    "ms_to_build": 80,
-    "ms_from_publish_to_call_answer": 694,
+    "ms_to_build": 182,
+    "ms_from_publish_to_call_answer": 1428,
     "broken_reply": {
      "error": "Sorry, we can't take your call right now. Please call again a little later."
     }
@@ -440,37 +449,37 @@
    ],
    "stages": {
     "draft": {
-     "id": "2140c088-6f65-4bc4-9998-4e6e8d966384",
+     "id": "7cb86699-5595-4cb3-a07e-fc58a192dbca",
      "status": "draft",
      "version": 5,
-     "saved_at": "2026-11-06T09:55:20.884857+00:00"
+     "saved_at": "2026-12-22T18:06:52.251688+00:00"
     },
     "version": {
-     "id": "9e8afa3b-11cd-4fca-9976-ef74eb60cca4",
+     "id": "9727e3ca-22f8-463b-8ef8-67dd41fd2804",
      "version": 4,
      "sync_error": null,
      "sync_status": "live",
-     "published_at": "2026-11-06T09:55:20.232367+00:00"
+     "published_at": "2026-12-22T18:06:50.88705+00:00"
     },
     "delivery": {
      "configured": true,
      "last_served": {
-      "at": "2026-11-06T09:55:20.748157+00:00",
+      "at": "2026-12-22T18:06:52.031051+00:00",
       "call_id": "e2e-a-42",
       "is_current": true,
-      "config_hash": "d302ea18884243a0e169de58feab84d1"
+      "config_hash": "e08816003ecca4ec6971b1c0a42454d1"
      },
-     "first_served_at": "2026-11-06T09:55:14.613157+00:00"
+     "first_served_at": "2026-12-22T18:06:39.951403+00:00"
     },
     "last_problem": {
-     "at": "2026-11-06T09:55:20.519113+00:00",
+     "at": "2026-12-22T18:06:51.549961+00:00",
      "problems": [
       "voice_tts_voice_id is not set (choose a voice confirmed in the Vapi voice library)"
      ]
     },
     "verified_call": null,
-    "last_served_at": "2026-11-06T09:55:20.748157+00:00",
-    "current_config_hash": "d302ea18884243a0e169de58feab84d1"
+    "last_served_at": "2026-12-22T18:06:52.031051+00:00",
+    "current_config_hash": "e08816003ecca4ec6971b1c0a42454d1"
    }
   },
   {
@@ -483,8 +492,8 @@
     "e2e-b-43"
    ],
    "observed": {
-    "assistant_before": "611fe07de494379a",
-    "assistant_after": "611fe07de494379a",
+    "assistant_before": "95394486e18aea96",
+    "assistant_after": "95394486e18aea96",
     "transfer": "+15125550201"
    },
    "checks": [
@@ -512,7 +521,7 @@
      "credentialId": "cred-test",
      "timeoutSeconds": 20
     },
-    "size": 14062
+    "size": 18551
    },
    "checks": [
     {

@@ -1,25 +1,34 @@
-#!/bin/bash
-# Tests for the 2026-10-28 features (on-call rota, languages, review replies, cross-sell, scorecards, status page),
-# on a STAGING copy (never production). Needs the voice-reliability staging database zvoice
-# (tests/voice-reliability/run_all.sh builds it) and the isolated test server (tests/lib/zpsql.sh). Exits 1 on any failure.
-set -u
-cd "$(dirname "$0")"; HERE=$(pwd); REPO=$(cd ../.. && pwd)
-. "$REPO/tests/lib/zpsql.sh"; zella_require_dbs zvoice zfeat || exit 1
+#!/usr/bin/env bash
+# The 28 October 2026 features (on call rota, languages, review replies, cross-sell, scorecards, status page,
+# notification extras) on ISOLATED copies of production now (tests/lib/build_live.sh; never production, QA-1). Test data
+# only (SEC-4); nothing is sent (NN-3). The seven files are part of the schema baseline, so no earlier state can be
+# built: this suite only holds production now to what they promised. One fresh copy per feature.
+#   tests/features/run.sh     (env ZPG_HOST ZPG_PORT DB; FEATURES="on_call status" runs some of them; DENO)
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zfeatures_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+. "$REPO/tests/lib/now_helpers.sh"
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+DENO=${DENO:-deno}; WORK=$(mktemp -d)
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1; rm -rf "$WORK"' EXIT
 FAILS=0; fail() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }; pass() { echo "PASS $*"; }
-run() { su nobody -s /bin/bash -c "$ZPSQL -d $1"; }
-q() { echo "$2" | run "$1"; }
-DENO=${DENO:-deno}
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/zella-feat.XXXX"); chmod 755 "$WORK"
-DB=zfeat
-echo "drop database if exists $DB; create database $DB template zvoice;" | su nobody -s /bin/bash -c "${ZPSQL/-v ON_ERROR_STOP=1/} -d postgres" > /dev/null 2>&1 \
-  || { echo "could not copy zvoice (run tests/voice-reliability/run_all.sh first)"; exit 1; }
-run $DB < support.sql > /dev/null || exit 1
-[ -f extra_tables.sql ] && { run $DB < extra_tables.sql > /dev/null || { echo "extra tables failed"; exit 1; }; }
+q() { "${P[@]}" -d "$1" -c "$2"; }
+cd "$HERE"   # the test files read ../voice-reliability/fixture.sql
 for f in ${FEATURES:-on_call languages reviews cross_sell scorecards status notification_extras}; do
-  for i in 1 2; do out=$(run $DB < "$REPO/sql/zella_$f.sql" 2>&1) || fail "zella_$f.sql run $i: $(echo "$out" | grep -m1 ERROR)"; done
-  [ $FAILS = 0 ] && pass "sql/zella_$f.sql applied twice"
-  out=$(run $DB < "${f}_test.sql" 2>&1); echo "$out" | grep -o 'PASS.*'
-  echo "$out" | grep -q 'ERROR' && fail "${f}_test: $(echo "$out" | grep -m1 -A2 ERROR)"
-  [ -f "${f}_after.sh" ] && { . "./${f}_after.sh"; }
+  "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { fail "$f: could not build the copy"; exit 1; }
+  # Zella Voice's own templates and settings, as in production (no customer data; every live switch off)
+  q "$DB" "delete from public.industries" > /dev/null && "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { fail "$f: reference configuration"; exit 1; }
+  zella_launch_industries
+  # the test people the files name, with their email addresses verified
+  q "$DB" "insert into auth.users (id, email, email_confirmed_at)
+    select v.id::uuid, 'person' || v.n || '@features.zella.test', now()
+      from (values (1, '0aaaaaaa-0000-4000-8000-000000000001'), (2, '0aaaaaaa-0000-4000-8000-000000000002'), (3, '0aaaaaaa-0000-4000-8000-000000000003'),
+                   (4, '0bbbbbbb-0000-4000-8000-000000000001'), (5, '0bbbbbbb-0000-4000-8000-000000000009'), (6, '0dddddd0-0000-4000-8000-000000000001')) v(n, id)" > /dev/null || { fail "$f: test people"; continue; }
+  zella_confirm_emails
+  before=$FAILS
+  out=$("${P[@]}" -d "$DB" -f "${f}_test.sql" 2>&1) || fail "${f}_test: $(grep -m1 -A2 -E 'ERROR|error:' <<< "$out" | tr '\n' ' ')"
+  grep -o 'PASS.*' <<< "$out" || { [ "$FAILS" != "$before" ] || fail "${f}_test checked nothing"; }
+  if [ -f "${f}_after.sh" ]; then . "./${f}_after.sh"; fi
 done
-echo; [ $FAILS = 0 ] && echo "ALL PASSED" || { echo "$FAILS FAILED"; exit 1; }
+echo; if [ "$FAILS" = 0 ]; then echo "ALL PASSED"; else echo "$FAILS FAILED"; exit 1; fi

@@ -1,2 +1,0 @@
-# Who may cancel a waiting follow-up (section 27). Independent of every other pending file.
-sql: sql/zella_followup_cancel_roles.sql
