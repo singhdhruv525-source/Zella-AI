@@ -3,6 +3,8 @@
 Two kinds:
 
 - `security-journeys.cjs`: an earlier check that runs against a stubbed backend (canned answers).
+- `integrations-unknown.cjs`: the Integrations page offers no action and claims nothing before a status is read (stubbed
+  backend).
 - `keep-forms.cjs`: a half typed form in the CRM, signup and the admin dashboard survives the sign in being checked again,
   and each case that must lock still locks (stubbed backend).
 - Everything else here runs against a **real local backend**:
