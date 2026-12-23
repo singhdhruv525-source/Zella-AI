@@ -1,6 +1,6 @@
 # Google profile sign-in, part 2: the google-profile edge function (D-87, D-90; #268)
 
-After `202612231000-google-profile-sign-in.md` step 3. Each step needs the owner's approval (`NN-4`).
+After `202612231000-google-1-database.md` step 3. Each step needs the owner's approval (`NN-4`).
 
 1. **Owner only, never done by an agent (`NN-3`):** the Google Cloud OAuth client for this feature (its own client), with the exact
    redirect address `<project>/functions/v1/google-profile` for each environment; the Business Profile APIs enabled and Google's API
