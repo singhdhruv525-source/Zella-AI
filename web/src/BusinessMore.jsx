@@ -536,7 +536,7 @@ function GoogleLeadsCard({ workspace, onNotice }) {
     const r = await supabase.rpc("zella_google_lead_status", { p_business_id: workspace.id });
     if (r.error) return /could not find the function/i.test(r.error.message) ? { missing: true } : { error: explain(r.error) };
     return r.data;
-  }, [workspace.id, version]);
+  }, [workspace.id, canManage, version]);
   const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-lead`;
   async function create() {
     if (status.data?.has_key && !window.confirm("Make a new key? Lead forms using the old key stop sending until you paste the new one.")) return;
@@ -574,12 +574,10 @@ function GoogleLeadsCard({ workspace, onNotice }) {
           <p className="ba-muted">Then press "Send test data" in Google Ads; this card shows "Test received".</p>
         </div>
       )}
-      {canManage ? (
-        <div className="ba-integration-actions">
-          <button type="button" className="ba-btn" disabled={busy} onClick={create}>{st.has_key ? "Make a new key" : "Set up Google leads"}</button>
-          {live && <button type="button" className="ba-btn danger-text" onClick={revoke}>Stop</button>}
-        </div>
-      ) : !live && <p className="ba-muted">An owner or admin can set this up.</p>}
+      <div className="ba-integration-actions">
+        <button type="button" className="ba-btn" disabled={busy} onClick={create}>{st.has_key ? "Make a new key" : "Set up Google leads"}</button>
+        {live && <button type="button" className="ba-btn danger-text" onClick={revoke}>Stop</button>}
+      </div>
     </section>
   );
 }
