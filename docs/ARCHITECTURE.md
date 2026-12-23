@@ -3971,11 +3971,30 @@ flowchart TD
   sweep, claim or new task of its kind touches it, and one urgent alert names it; an admin records what the provider shows
   (`zella_followup_reconcile`: sent, or not sent and it goes once more at the next allowed time). A staff text is marked
   unknown with one alert (`zella_hold_staff_text`, `zella_staff_text_reconcile`) and never sent again. **Open, not built:**
-  the admin screen for these held items. It must list them (reminders, follow ups, staff texts), say what to look for at the
+  the admin screen for these held items. It must list them (reminders, follow ups by text, email or call, staff texts), say what to look for at the
   provider, and offer "It was sent" and "It wasn't sent" with a note, through the three `_reconcile` functions
   (`comms.manage`, two step sign in). Until then the alert is all an admin sees, and only those functions resolve one; the
   messaging overview's answer already counts them (`reminders_unknown`, `followups_unknown`, `staff_texts_unknown`), which
-  no screen shows. It needs an approved mock-up (D-227) before texting or email goes live. A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
+  no screen shows. It needs an approved mock-up (D-227) before texting, email or calls go live. (Held callbacks and social replies have
+  their screens: Callbacks, Needs review, and Sending failed.) A test over every workflow (`n8n/test.mjs`) refuses a provider call that ignores a missing answer.
+- **A provider's new sign in is kept** (audit MS1, 22 Dec 2026; `sql/zella_oauth_token_rotation.sql`, built, not applied).
+  Microsoft gives a new refresh token on every use and each lives 90 days, so keeping the first one ended every Outlook
+  mailbox and calendar after about 90 days. After every token box in the Email Sender, Follow-up Emails and Calendar Sync
+  (Google's too, which normally sends none) a new token is saved before the run goes on (`zella_oauth_token_rotated`,
+  server only): only while the kept one is still the one sent, so two runs, or a reconnect in between, can't undo each
+  other. A failed save raises an alert without the token; the old one still works meanwhile. `invalid_grant` means the
+  connection needs reconnecting, with one notice to the owner (now also while a booking is copied to a calendar). The
+  edge functions only exchange the first sign in code. A connection not used for 90 days still ends.
+- **Meta's Graph API version** (audit M1, 22 Dec 2026): written once (`META_GRAPH` in `n8n/src/load.mjs`), now v25.0, which
+  Meta ends on 29 July 2028; v21.0 ends on 21 January 2027. A test refuses a version written anywhere else and fails 60
+  days before the constant's last day. The app's own version and each webhook field's are set in Meta's app settings
+  (`n8n/GO-LIVE.md`).
+- **One item's lost connection never stops a run** (23 Dec 2026, CodeAnt on #951): in every workflow that claims work, a
+  request that gets no answer (our own database, a provider or a calendar) goes on to the step that reads it, which records a
+  failed or unclear try and never calls it done; the other claimed items go on. What the next try does is safe by the rules
+  above: a text already logged is held, an email is the same email under the same key, a call without a written attempt isn't
+  placed. A finish with no answer raises one alert, and the sweep takes that item up. Two kinds of step still stop the run: the
+  claim itself, and AI Text Replies (one text per run). `n8n/test.mjs` holds both lists with their reasons.
 - **An email with no clear answer** (audit R1, 22 Dec 2026; `sql/zella_email_same_key.sql`, built, not applied): every
   email through Resend carries an `Idempotency-Key` of ours, which Resend keeps 24 hours. The first try freezes the email
   and a random key in the database (`zella_email_send_begin`); no answer, a 5xx, a 408 or a 409 "still running" means the
@@ -3986,10 +4005,21 @@ flowchart TD
   about the first try nobody answered for, so it is the same email again too. The digest of
   alerts to the Zella Voice admins works the same way (`admin_alert_email_sends`). Emails to businesses
   (`platform-emails`) already had the key, five tries within about an hour, then held with an alert and a screen.
+- **A call or a social reply with no clear answer** (audit N1, 22 Dec 2026; `sql/zella_send_unknown.sql`, built, not
+  applied). A call: the attempt is written down before Vapi is asked (`outbound_call_attempts`) and its id goes in the
+  call's name, which Vapi's list of calls returns; only a 4xx (not 408) is a failed try. No answer, a 5xx, a run that
+  stopped, or a placed call with no report after 45 minutes is looked up by that id (never by the phone number), after 2
+  minutes and then 5, 15, 30, 60 and 120. Vapi documents no time by which a new call is listed, so "not found" is never
+  read as "not made": after the last look a callback goes to Needs review on the Callbacks page and a follow up is held as
+  unknown, with one alert, and nothing dials it again by itself. The try stays counted, and a later one goes through the
+  claim with its hours and limits (COM-3, COM-4). A Facebook, Instagram or WhatsApp reply: anything but a 2xx or a clear refusal (a 4xx, not 408) is held; the
+  business's owner, admin or manager looks in its own inbox and answers on Sending failed ("It was sent" or "Send again").
+  An email from the business's own mailbox: the same is held like a text (our permission is to send only, so
+  its Sent mail can't be read). A reply to a Google review writes over itself, so it is simply tried again.
 - **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender, Follow up Texts and, since `sql/zella_text_unknown.sql`
   (built, not applied), Staff Texts, at most twice in all like a reminder; D-129): a 429 is recorded as a rate limit and waits 30
   minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
-  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer from a connected mailbox is recorded as a timeout; for a text:
+  `sql/zella_reminder_retry_wait.sql`, built, not applied); a text with no answer:
   the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through
   `zella_hold_reminder` (`sql/zella_reminder_unknown.sql`, envelope checked; no message update): the claim and the
   stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and no replan (a moved booking, a

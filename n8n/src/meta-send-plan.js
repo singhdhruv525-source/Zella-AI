@@ -8,7 +8,7 @@ const ch = $json.channel;
 const kind = $json.kind;
 const to = typeof $json.recipient === 'string' ? $json.recipient.slice(0, 200) : '';
 const text = typeof $json.text === 'string' ? $json.text.slice(0, 1000) : '';
-const base = 'https://graph.facebook.com/v21.0/';
+const base = '__META_GRAPH__';
 let url = null; let body = null;
 // WhatsApp templates stay disabled until an approved release authorizes live sending.
 if (page && to && text && !(ch === 'whatsapp' && kind === 'template')) {
