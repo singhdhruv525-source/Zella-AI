@@ -4,20 +4,19 @@ import assert from "node:assert/strict";
 import { messagesWaiting } from "../src/home/homeReads.js";
 import { notThereYet, readOldList } from "../src/messages/oldList.js";
 import { receptionistName } from "../src/receptionistName.js";
-import { clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, readDraft, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, standing, tabPage, tabsFor } from "../src/messages/messageModel.js";
+import { answering, clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
 
-const keys = (role, over = {}) => tabsFor({ role, receptionist: "Siva", hasSocial: false, ...over }).map((t) => t.key);
+const keys = (role, over = {}) => tabsFor({ role, ...over }).map((t) => t.key);
 
-test("the tabs follow the role table: suggested for anyone who writes, sending failed for a manager up", () => {
-  for (const role of ["owner", "admin", "manager"]) assert.deepEqual(keys(role), ["all", "sms", "email", "suggested", "failed"]);
-  assert.deepEqual(keys("staff"), ["all", "sms", "email", "suggested"]);
-  assert.deepEqual(keys("viewer"), ["all", "sms", "email"]);
-  assert.deepEqual(keys("viewer", { hasSocial: true }), ["all", "sms", "email", "social"]);
+test("the choices follow the role table: suggested for anyone who writes, failed for a manager up; no spam before the database file", () => {
+  for (const role of ["owner", "admin", "manager"]) assert.deepEqual(keys(role), ["todo", "all", "suggested", "failed", "spam"]);
+  assert.deepEqual(keys("staff"), ["todo", "all", "suggested", "spam"]);
+  assert.deepEqual(keys("viewer"), ["todo", "all", "spam"]);
+  assert.deepEqual(keys("viewer", { basic: true }), ["todo", "all"]);
 });
 
-test("a tab's count is shown only when there is one, and the receptionist keeps its own name", () => {
-  const tabs = tabsFor({ role: "owner", receptionist: "Sophie", hasSocial: true, waiting: { all: 123, sms: 0, email: 3, social: 120 }, suggested: undefined });
-  assert.deepEqual(tabs.map((t) => [t.label, t.count ?? null]), [["All", "99+"], ["Texts", null], ["Emails", "3"], ["Social", "99+"], ["Suggested by Sophie", null], ["Sending failed", null]]);
+test("a choice's number is what waits in it", () => {
+  assert.deepEqual(tabsFor({ role: "owner", todo: 3, suggested: 2, failed: undefined, spam: 1 }).map((t) => [t.label, t.count]), [["To do", 3], ["All", 0], ["Suggested", 2], ["Failed", 0], ["Spam", 1]]);
 });
 
 test("the receptionist's name is the business's own, Siva only until it has one", () => {
@@ -25,10 +24,10 @@ test("the receptionist's name is the business's own, Siva only until it has one"
   for (const w of [{}, { receptionist: null }, { receptionist: { name: " " } }]) assert.equal(receptionistName(w), "Siva");
 });
 
-test("every old address opens its tab", () => {
-  assert.deepEqual(["inbox", "messages", "drafts", "failed"].map((p) => pageTab(p)), ["all", "all", "suggested", "failed"]);
-  assert.equal(pageTab("inbox", "email"), "email");
-  assert.deepEqual(["all", "sms", "email", "social", "suggested", "failed"].map(tabPage), ["inbox", "inbox", "inbox", "inbox", "drafts", "failed"]);
+test("every old address opens its choice", () => {
+  assert.deepEqual(["inbox", "messages", "drafts", "failed"].map((p) => pageTab(p)), ["todo", "todo", "suggested", "failed"]);
+  assert.equal(pageTab("inbox", "spam"), "spam");
+  assert.deepEqual(["todo", "all", "spam", "suggested", "failed"].map(tabPage), ["inbox", "inbox", "inbox", "drafts", "failed"]);
 });
 
 test("a list never shows a phone number", () => {
@@ -42,8 +41,8 @@ test("unread and waiting for a person", () => {
   assert.equal(isUnread({ last_inbound_at: "2026-12-20T10:00:00Z", last_read_at: null }), true);
   assert.equal(isUnread({ last_inbound_at: "2026-12-20T10:00:00Z", last_read_at: "2026-12-20T10:00:00Z" }), false);
   assert.equal(isUnread({ last_inbound_at: null }), false);
-  assert.equal(needsPerson({ ai_handled: false, handover_at: "x", status: "open" }), true);
-  for (const c of [{ ai_handled: true, handover_at: "x", status: "open" }, { ai_handled: false, handover_at: null, status: "open" }, { ai_handled: false, handover_at: "x", status: "closed" }]) assert.equal(needsPerson(c), false);
+  assert.equal(needsPerson({ waiting: true, handover_at: "x" }), true);
+  for (const c of [{ waiting: false, handover_at: "x" }, { waiting: true, handover_at: null }, {}]) assert.equal(needsPerson(c), false);
 });
 
 test("what became of a message is read from the text or email it became, never guessed", () => {
@@ -192,10 +191,9 @@ function table(rows) {
 const convo = (id, channel, over = {}) => ({ id, business_id: "biz", channel, status: "open", ai_handled: false, handover_at: "t", last_message_at: "t", ...over });
 const ROWS = [convo("1", "sms"), convo("2", "email"), convo("3", "call"), convo("4", "instagram"), convo("5", "sms", { status: "closed" }), convo("6", "sms", { ai_handled: true }), convo("7", "sms", { handover_at: null }), convo("8", "sms", { business_id: "other" })];
 
-test("the menu counts exactly what Needs a person shows inside: never a call, a closed one or one the receptionist answers", async () => {
-  const menu = (await messagesWaiting(table(ROWS).from().select(), "biz")).data.map((r) => r.id);
-  assert.deepEqual(menu, ROWS.filter((r) => r.business_id === "biz" && r.channel !== "call" && needsPerson(r)).map((r) => r.id));
-  assert.deepEqual(menu, ["1", "2", "4"]);
+test("the menu counts the To do list's own column, of this business only", async () => {
+  const rows = [{ id: "1", business_id: "biz", waiting: true }, { id: "2", business_id: "biz", waiting: false }, { id: "3", business_id: "other", waiting: true }];
+  assert.deepEqual((await messagesWaiting(table(rows).from().select(), "biz")).data.map((r) => r.id), ["1"]);
 });
 
 test("before the database file is there: the conversations themselves, a page at a time, without calls", async () => {
@@ -205,7 +203,7 @@ test("before the database file is there: the conversations themselves, a page at
   assert.deepEqual(await read({}), ["124567", null, true]);
   assert.deepEqual(await read({ channel: "sms" }), ["1567", null, true]);
   assert.deepEqual(await read({ channel: "social" }), ["4", null, true]);
-  assert.deepEqual(await read({ show: "human" }), ["124", null, true]);
+  assert.deepEqual(await read({ show: "todo" }), ["124", null, true]);
   assert.deepEqual(await read({}, 4), ["1245", { n: 4 }, true]);
   assert.deepEqual(await read({}, 4, { n: 4 }), ["67", null, true]);
 });
@@ -220,9 +218,39 @@ test("words written for everyone, in this business's own", () => {
   assert.equal(ownWords("the AI receptionist", { receptionist: "$& Co" }), "$& Co", "a name is never a pattern");
 });
 
-test("how things stand, in one line", () => {
-  const line = (c, assignee) => standing({ status: "open", ai_handled: false, handover_at: "t", ...c }, { receptionist: "Siva", assignee });
-  assert.equal(line({ priority: "high" }), "A person took over · Unassigned · High priority · Open");
-  assert.equal(line({ ai_handled: true, assigned_to: "u", status: "pending" }, "Theo"), "Siva (AI) is answering · Theo · Waiting on them");
-  assert.equal(line({ status: "closed" }), "Closed · Unassigned");
+// the owner's rule, 23 Dec 2026 (D-369)
+test("who answers: the receptionist by itself, or a person, and then it only suggests", () => {
+  const who = (c, assignee) => { const a = answering({ channel: "sms", status: "open", ai_handled: false, ...c }, { receptionist: "Sophie", assignee }); return [a.who, a.label, a.more]; };
+  const only = "Sophie only suggests replies here.";
+  assert.deepEqual(who({ ai_handled: true }), ["siva", "Sophie is answering", "Sending your own message takes over."]);
+  assert.deepEqual(who({ assigned_to: "u", handover_at: "t", waiting: true }, "Maya Example"), ["person", "Maya Example is answering", only]);
+  assert.deepEqual(who({ handover_at: "t", waiting: true }), ["person", "Waiting for a person", only]);
+  assert.deepEqual(who({}), ["team", "Your team is answering", only]);
+  assert.deepEqual(who({ channel: "instagram" }), ["team", "Your team is answering", ""], "nothing is suggested where it can't be sent");
+  assert.equal(who({ status: "closed", ai_handled: true })[1], "Done");
+});
+
+test("one badge a row, the most pressing one", () => {
+  const badge = (c, assignee) => rowBadge({ status: "open", ...c }, { receptionist: "Sophie", assignee })[0];
+  assert.equal(badge({ waiting: true, handover_at: "t" }), "Needs a person");
+  assert.equal(badge({ waiting: true, handover_at: "t" }, "Maya Example"), "Maya has it");
+  assert.equal(badge({ waiting: true }), "Needs a reply");
+  assert.equal(badge({ ai_handled: true }), "Sophie is answering");
+  assert.equal(badge({ handover_at: "t" }), "Answered", "a person answered, so nobody is needed any more");
+  assert.equal(badge({ spam: "review", waiting: false, priority: "urgent" }), "Please check");
+  assert.equal(badge({ spam: "spam" }), "Spam");
+  assert.equal(badge({ status: "closed" }), "Done");
+});
+
+test("how many texts a message counts as", () => {
+  const n = (c, t = "a") => textParts(t.repeat(c));
+  assert.deepEqual([n(1), n(160), n(161), n(306), n(307)], [1, 1, 2, 2, 3]);
+  assert.deepEqual([textParts("a".repeat(69) + "ü"), n(35, "😀"), n(36, "😀"), textParts("ł" + "a".repeat(70))], [1, 1, 2, 2], "an emoji, or a letter outside the basic alphabet, makes texts shorter");
+  assert.equal(textParts("€".repeat(81)), 2, "a euro sign takes two places");
+  assert.equal(lengthHint("Hi"), "");
+  assert.equal(lengthHint("a".repeat(188)), "188 characters, counts as at least 2 texts");
+});
+
+test("their calls sit among the messages, in order", () => {
+  assert.deepEqual(threadItems([{ id: "a", created_at: "2026-12-23T10:00:00Z" }], [], false, [{ id: "c", created_at: "2026-12-23T09:00:00Z" }]).map((x) => [x.id, Boolean(x.call)]), [["c", true], ["a", false]]);
 });

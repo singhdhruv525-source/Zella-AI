@@ -58,10 +58,10 @@ export function trend(cur, prev, upIsGood = true, { against, none } = { against:
 // A callback more than an hour late (the Callbacks page's own "Overdue"); one that is with a person already isn't.
 export const callbacksOverdue = (query, businessId, closed, now = Date.now()) =>
   query.eq("business_id", businessId).not("status", "in", `(${[...closed, "needs_review", "escalated"].join(",")})`).lt("due_at", new Date(now - HOUR).toISOString());
-// A message a person should answer: the receptionist handed it over and it isn't closed. The same rule as Messages' "Needs a
-// person" and its tabs' numbers (sql/zella_crm_messages.sql), so the menu never counts what isn't inside: a call's is on Calls.
+// A message a person should answer: the To do list of Messages (conversations.waiting, sql/zella_crm_messages.sql), so the menu never
+// counts what isn't inside. A call's is on Calls.
 export const messagesWaiting = (query, businessId) =>
-  query.eq("business_id", businessId).eq("ai_handled", false).not("handover_at", "is", null).neq("status", "closed").neq("channel", "call");
+  query.eq("business_id", businessId).eq("waiting", true);
 
 // ---------- Needs attention ----------
 // A caller's name, never a phone number: a list can be read over a shoulder.
@@ -74,7 +74,7 @@ export function attentionRows({ waiting = [], callbacks = [], messages = [], mis
   const rows = [
     ...waiting.map((c) => ({ key: `call-${c.id}`, icon: "call", title: `${nameOr(c.name, "A caller")} asked for a person`, note: c.summary || `${receptionist} handed the call over.`, tone: "danger", word: "Urgent", at: c.since, page: "attention" })),
     ...callbacks.map((c) => ({ key: `callback-${c.id}`, icon: "phone_callback", title: `Callback overdue: ${nameOr(who(c.customer_id), "a caller")}`, note: c.summary || reasons[c.reason] || "Call back", tone: "danger", word: "Urgent", at: c.due_at, late: true, page: "callbacks" })),
-    ...messages.map((m) => { const [icon, title] = REPLY[m.channel] ?? ["forum", "Message waiting"]; return { key: `message-${m.id}`, icon, title: `${title}: ${nameOr(who(m.customer_id), "an unknown contact")}`, note: m.subject || `${receptionist} handed this conversation over.`, tone: "info", word: "Reply", at: m.handover_at, page: "inbox" }; }),
+    ...messages.map((m) => { const [icon, title] = REPLY[m.channel] ?? ["forum", "Message waiting"]; return { key: `message-${m.id}`, icon, title: `${title}: ${nameOr(who(m.customer_id), "an unknown contact")}`, note: m.subject || (m.handover_at ? `${receptionist} handed this conversation over.` : "Waiting for a reply."), tone: "info", word: "Reply", at: m.last_inbound_at ?? m.handover_at, page: "inbox" }; }),
     ...missed.map((c) => ({ key: `missed-${c.id}`, icon: "phone_missed", title: `Missed call: ${nameOr(who(c.customer_id), "unknown caller")}`, note: "Waiting for a call back.", tone: "warning", word: "Call back", at: c.created_at, page: can("calls") ? "calls" : "callbacks" })),
     ...others.map((r) => ({ key: r.key, icon: r.icon, title: r.title, note: r.sub, tone: r.key === "overdue" ? "danger" : "neutral", word: r.key === "overdue" ? "Overdue" : "Review", page: r.page })),
   ];

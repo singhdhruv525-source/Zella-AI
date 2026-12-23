@@ -22,7 +22,7 @@ test("paging keeps the open conversation, its client and whether a reply is allo
   const states = [], loads = [], asked = [];
   let s, l, pending;
   const context = vm.createContext({
-    ...model, receptionistName, supportProblems, notThereYet, PAGE: 50, makeTerm: () => (k) => k, todayInput: () => "2026-12-23", rangeBounds: () => null,
+    ...model, receptionistName, supportProblems, notThereYet, PAGE: 50, makeTerm: () => (k) => k, useMatchMedia: () => false, useFailed: () => ({ rows: [], loaded: true }), todayInput: () => "2026-12-23", rangeBounds: () => null,
     useRef: (v) => ({ current: v }), useEffect() {}, useStopped: () => false, useRoster: () => ({ nameOf: {}, list: [] }), useSettled: (v) => v, useServerPages: () => list,
     useState: (first) => { const i = s++; if (!(i in states)) states[i] = first; return [states[i], (v) => { states[i] = v; }]; },
     useLoad(loader, deps) {
@@ -82,7 +82,7 @@ test("contact buttons follow the opt outs, and wait until this person's preferen
 });
 
 test("opening marks it read once, says so when that fails, and a late answer only refreshes the list", () => {
-  assert.match(pane, /let live = true;\n\s+\/\/[^\n]*\n\s+if \(isUnread\(c\) && canWrite\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
+  assert.match(pane, /let live = true;\n\s+\/\/[^\n]*\n\s+if \(isUnread\(c\) && canWrite && !auto\) opening\.current = supabase\.rpc\("zella_inbox_mark_read", \{ p_conversation_id: c\.id, p_read: true \}\)\.then\(/);
   assert.match(pane, /if \(readFailed\) \{ if \(live\) setError\([^\n]*\} else if \(live\) onChanged\(\); else onListChanged\(\); \}\)\.catch\(\(\) => \{ if \(live\) setError\([^\n]*\n\s+return \(\) => \{ live = false; \};/);
   assert.match(page, /onChanged=\{refreshConversation\} onListChanged=\{reload\}/);
 });
@@ -96,10 +96,26 @@ test("a thrown failure never leaves the actions locked", () => {
   assert.match(pane, /let failure;\n    try \{ \(\{ error: failure \} = await work\(\)\); \} catch \(e\) \{ failure = e; \}\n    if \(failure\) \{ setBusy\(""\);/);
 });
 
-test("who answers: closed, the receptionist, a real take over, or the team; back only when it had it before", () => {
-  assert.match(pane, /closed \? <StatusBadge>Closed<\/StatusBadge>\n\s+: c\.ai_handled \? [^\n]*is answering[^\n]*\n\s+: c\.handover_at \? [^\n]*A person took over[^\n]*\n\s+: <StatusBadge>Your team replies to this one<\/StatusBadge>/);
-  assert.match(pane, /c\.ai_handled \? "Take over" : c\.handover_at \? `Hand back to \$\{receptionist\}` : `Hand to \$\{receptionist\}`/);
-  assert.match(pane, /You took over from \$\{receptionist\}\.` : c\.handover_at \? `Handed back to \$\{receptionist\}\.` : `Handed to \$\{receptionist\}\.`/);
+test("Take over while the receptionist answers; Hand back only where it really answers texts by itself", () => {
+  assert.match(pane, /const canHandBack = channel === "sms" && !c\.ai_handled && !closed && ai\?\.answers;/);
+  assert.match(pane, /who\.who === "siva" \? <Button disabled=\{locked\} onClick=\{handOver\}>[^\n]*Take over<\/Button>\n\s+: canHandBack && [^\n]*Hand back to \{receptionist\}/);
+  assert.match(pane, /You took over from \$\{receptionist\}\.` : `Handed back to \$\{receptionist\}\.`/);
+});
+
+test("spam: no reply box, no suggestion, and only a manager up decides", () => {
+  assert.match(pane, /\{spam \? null : <div className="pn-pin /);
+  assert.equal((pane.match(/canSpam && canWrite/g) ?? []).length, 2);
+  assert.match(page, /canSpam=\{!old && \["owner", "admin", "manager"\]\.includes\(workspace\.role\)\}/);
+});
+
+test("the first conversation is open beside the list, without being marked read until someone opens it", () => {
+  assert.match(page, /const auto = !picked, selected = picked \?\? \(wide && /);
+  assert.match(pane, /\}, \[c\.id, auto\]\);/);
+});
+
+test("the choices are plain words with a line, no box, and no second title", () => {
+  assert.match(page, /<TabsList variant="line"[^>]*tw:border-0/);
+  assert.doesNotMatch(page, /components\/ui\/card/);
 });
 
 test("the receptionist is never named by hand", () => {
@@ -118,15 +134,14 @@ test("on a phone the reply box and why there is none are pinned above the bar an
   const css = read("styles/phone-nav.css");
   assert.match(css, /\.pn-pin \{ position: sticky; bottom: 0;/);
   assert.match(css, /html\.pn-phone:not\(\.pn-kb\) \.pn-pin \{ bottom: calc\(var\(--pn-bar-h\) \+ var\(--pn-safe\) \+ var\(--pn-strip-h\) \+ 4px\);/);
-  assert.match(pane, /<Composer className="pn-pin /);
-  assert.match(pane, /<div data-blocked className="pn-pin /);
-  assert.doesNotMatch(page, /<Card className="tw:grid[^"]*tw:overflow-hidden/, "a hidden overflow would unpin it");
+  assert.match(pane, /<div className="pn-pin [^>]*>[\s\S]*suggestions\.map[\s\S]*<div data-blocked [\s\S]*<Composer /, "the suggestion, why there is no box, and the box");
+  assert.doesNotMatch(page, /(?<!lg:)overflow-hidden/, "a hidden overflow would unpin it on a phone");
 });
 
 test("before the database file is there the list still loads, and what it can't do is not offered", () => {
   assert.match(page, /if \(!old && notThereYet\(list\.code\)\) setOld\(true\);/);
   assert.match(page, /const newButton = canWrite && !old && /);
-  assert.match(page, /LIST_TABS\.includes\(tab\) && !old && <DateRangePicker/);
-  assert.match(page, /\{!old && <InputGroup /);
+  assert.match(page, /tab === "all" && !old && <DateRangePicker/);
+  assert.match(page, /\{main && !old && <InputGroup /);
   assert.match(page, /canReply=\{!old\}/);
 });

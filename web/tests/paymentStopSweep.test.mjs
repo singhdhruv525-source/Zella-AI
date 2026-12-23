@@ -90,13 +90,15 @@ test("Messages: no reply, take over, assignment, status, unread, note, suggestio
   assert.match(page, /const newButton = canWrite && !old && /);
   assert.match(pane, /const asksNow = stopped \? \{ text: PAYMENT_STOP_READ_ONLY \} : !canWrite \? /);
   assert.match(pane, /const locked = Boolean\(busy\) \|\| !ready \|\| !canWrite;/);
-  assert.match(pane, /\{canWrite && <Button variant="outline" size="sm" disabled=\{locked\}\s*onClick=\{\(\) => run\("handover"/);
-  assert.equal((pane.match(/<ChipSelect label="(Assigned to|Priority|Status)"[^\n]*disabled=\{locked\}/g) ?? []).length, 3, "assigned, priority, status");
+  assert.match(pane, /canWrite && \(who\.who === "siva" \? <Button disabled=\{locked\} onClick=\{handOver\}/);
+  assert.match(pane, /\{canWrite && <Button variant="ghost" disabled=\{locked\} onClick=\{markDone\}/);
+  assert.match(pane, /\{canWrite && \(\s*<DropdownMenu modal=\{false\}>\s*<DropdownMenuTrigger asChild><Button variant="ghost" disabled=\{locked\} aria-label=\{`Assign/);
+  for (const act of ["event", "add_task", "priority_high"]) assert.match(pane, new RegExp(`canWrite && [^\\n]*\\["${act}"`));
   assert.match(pane, /const canUnread = canWrite && /);
-  assert.match(pane, /\{canWrite && \(\s*<details [\s\S]{0,700}<form [^>]*onSubmit=\{addNote\}/);
-  assert.match(pane, /\{canWrite && !blocked && suggestions\.map/);
+  assert.match(pane, /\{noting && canWrite \? \(\s*<form [^>]*onSubmit=\{addNote\}/);
+  assert.match(pane, /\{canWrite && !blocked && !noting && suggestions\.map/);
   assert.match(src("messages/Suggested.jsx"), /\{canWrite && <div [^>]*>\s*<Button disabled=\{locked/);
-  assert.match(src("messages/SendingFailed.jsx"), /\{!stopped && <div /);
+  assert.match(src("messages/SendingFailed.jsx"), /return !stopped && <div /);
 });
 
 test("Recurring visits and Resources: managing is off while stopped, with the reason", () => {
@@ -148,7 +150,7 @@ test("Profile lead tab: no stage, lost reason, quote or quote status changes whi
 // CodeAnt review on #888 (second pass): the conversation's mark read on opening, a call's escalation actions and the
 // receptionist editor are writes the database refuses while stopped
 test("Messages: opening a conversation while stopped never tries to mark it read", () => {
-  assert.match(src("messages/ConversationPane.jsx"), /if \(isUnread\(c\) && canWrite\) opening\.current = supabase\.rpc\("zella_inbox_mark_read"/);
+  assert.match(src("messages/ConversationPane.jsx"), /if \(isUnread\(c\) && canWrite && !auto\) opening\.current = supabase\.rpc\("zella_inbox_mark_read"/);
 });
 
 test("Receptionist page: no editor while stopped, with the reason", () => {

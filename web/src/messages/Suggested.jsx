@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Notice } from "@/components/zv/Notice.jsx";
-import { StateView } from "@/components/zv/StateView.jsx";
+import { Icon } from "@/Icon";
 import { timeAgoLabel } from "../businessTime";
 import { friendly } from "../BusinessShared";
 import { nameOr } from "../home/homeReads";
@@ -21,7 +21,7 @@ const ERRORS = {
 const say = (error) => ERRORS[Object.keys(ERRORS).find((k) => (error?.message ?? "").includes(k))] ?? friendly(error);
 const MOST = 300;
 
-// compact: inside a conversation (Send, Edit, Dismiss); otherwise a row of the Suggested tab, open for editing
+// compact: above the reply box of its conversation; otherwise on its own, open for editing, for a person without one
 export function SuggestionCard({ draft, compact = false, receptionist, userId, workspace, canWrite = true, onDone, onNotice }) {
   const key = draftKey(userId, workspace.id, "suggestion", draft.id);
   const d = useDraft(key);
@@ -56,8 +56,8 @@ export function SuggestionCard({ draft, compact = false, receptionist, userId, w
   const locked = Boolean(busy) || Boolean(unsure) || !canWrite;
 
   return (
-    <div className={compact ? "tw:flex tw:flex-col tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-border tw:p-3 tw:text-sm" : "tw:flex tw:flex-col tw:gap-2 tw:p-4"} role="group" aria-label={`Suggested message to ${who}`}>
-      {compact ? <p className="tw:m-0 tw:text-xs tw:font-semibold">Suggested by {receptionist}</p>
+    <div className={compact ? "tw:flex tw:flex-col tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-primary tw:p-3 tw:text-sm" : "tw:flex tw:flex-col tw:gap-2 tw:p-4"} role="group" aria-label={`Suggested message to ${who}`}>
+      {compact ? <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-x-2 tw:font-semibold"><Icon name="auto_awesome" size="sm" />Suggested by {receptionist}<span className="tw:text-xs tw:font-normal tw:text-muted-foreground">Not sent until you press Send</span></p>
         : <div><p className="tw:m-0 tw:font-semibold">{who}</p><p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{draft.reason ? `${draft.reason} · ` : ""}{timeAgoLabel(draft.created_at)}</p></div>}
       {editing ? (
         <>
@@ -71,20 +71,8 @@ export function SuggestionCard({ draft, compact = false, receptionist, userId, w
         <Button disabled={locked || !text.trim()} onClick={() => decide(true)}>{busy === "send" ? "Sending…" : "Send"}</Button>
         {!editing && <Button variant="outline" disabled={locked} onClick={() => setEditing(true)}>Edit</Button>}
         <Button variant="ghost" disabled={locked} onClick={() => decide(false)}>Dismiss</Button>
-        <span className="tw:text-xs tw:text-muted-foreground">Goes by text or email, whichever they prefer.</span>
+        {!draft.conversation_id && <span className="tw:text-xs tw:text-muted-foreground">Goes by text or email, whichever they prefer.</span>}
       </div>}
     </div>
-  );
-}
-
-export function SuggestedTab({ drafts, clients, ...rest }) {
-  if (!drafts.data) return <StateView state={drafts.error ? "error" : "loading"} title="The suggested messages didn't load" detail={drafts.error ? `${drafts.error} Nothing was sent.` : undefined} onRetry={drafts.reload} />;
-  return (
-    <>
-      <p className="tw:m-0 tw:border-b tw:border-border tw:p-4 tw:text-sm tw:text-muted-foreground">{rest.receptionist} writes these when a follow up is due. Nothing is sent until you check it and press Send.</p>
-      {drafts.error && <div className="tw:p-4 tw:pb-0"><Notice tone="warning" icon="history" action={<Button variant="outline" size="sm" onClick={drafts.reload}>Try again</Button>}>Couldn't refresh this list just now. It may be out of date.</Notice></div>}
-      {!drafts.data.length ? <StateView state="empty" title="Nothing to review" detail={`When a follow up with one of your ${clients} is due, the suggested message shows here.`} />
-        : <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:divide-y tw:divide-border tw:p-0">{drafts.data.map((d) => <li key={d.id}><SuggestionCard draft={d} onDone={drafts.reload} {...rest} /></li>)}</ul>}
-    </>
   );
 }
