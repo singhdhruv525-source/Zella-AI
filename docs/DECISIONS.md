@@ -2782,9 +2782,10 @@ whether the list under it should keep showing the support person's email, the ow
 entry a Zella Voice person made, support access included, shows "Zella Voice" to the business, never a name, email or id: in Audit
 history, a location's history, an automation's history and the export, and by no direct read. The full identity stays in the audit
 record and Zella Voice admins still see it. Changes D-184's words ("Zella Voice admin").
-Our reading, for someone who is both on the business's team and Zella Voice staff: the entry decides. What they did as Zella Voice
-shows "Zella Voice"; what they did as a team member shows them, because the team already has their email and "Zella Voice" would tell
-the owner that we did what their own teammate did.
+Our reading, for someone who is both on the business's team and Zella Voice staff, each now or once: an entry only a signed-in team
+member can have made shows them, because the team already has their email. Everything else shows "Zella Voice", also when the entry
+doesn't say in which role they acted, so some of their work for the team shows "Zella Voice" too. Former staff are known from the log
+of their staff record; if that log is deleted as well, only an admin's unmistakable entries stay hidden.
 _(23 Dec 2026; Decided; rules: TEN-6, SUP-1, PRV-1, DB-13; `sql/zella_support_identity_hidden.sql`, built, not applied)_
 
 ## Needs a number or conflicts

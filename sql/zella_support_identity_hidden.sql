@@ -5,11 +5,16 @@
 --   directly, staff ids, network addresses and details included.
 -- THE RULE, once (ARC-7): zella_audit_person says who the person is to the business, zella_audit_by_zella whose entry it is.
 --   Never on the business's team: Zella Voice's (as the export's rule, D-185: unknown means Zella Voice).
---   On its team, now or once: theirs, shown as before.
---   BOTH on its team and Zella Voice staff: the entry decides, not the person. It is Zella Voice's when it is an admin action, when
---   it says itself that the platform or support made it, or when the admin server function wrote it (only that one records a
---   browser). Everything else they did as a team member and shows them, whose email the team already has. Hiding all of it would tell
---   the owner that Zella Voice did what their own teammate did.
+--   On its team, now or once, and never Zella Voice staff: theirs, shown as before.
+--   BOTH on its team and Zella Voice staff, each now or once: HIDDEN unless the entry is clearly a team member's: an action on the
+--   list in zella_audit_by_zella, which only a signed-in member can cause, with no mark of ours on it. An admin action added
+--   tomorrow, and any action both sides can take, is hidden without anyone remembering it (the test reads every function).
+--   So "Zella Voice" can stand on something such a person did as a team member: the safe side of D-363.
+--   Not proof of a member: by = 'member' or 'owner' on a location or a support access. Our admin pages call those same functions, and
+--   the mark says which right the server found first, not which page they were on.
+--   FORMER STAFF: platform_admins may no longer hold them, but the log of their being added or removed does. If that log is itself
+--   deleted (a retention run) and the row is gone, nothing says they were staff: then only what is unmistakably an
+--   admin's entry is still hidden.
 -- WHAT IT CHANGES
 --   zella_security_log           who: "Zella Voice" by the rule above
 --   zella_location_history       a member of the business gets "Zella Voice" and no user id; Zella Voice admins read it as before
@@ -39,8 +44,8 @@ declare e record; t text; v_applied boolean := to_regprocedure('public.zella_aud
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   for e in select * from (values
-      ('public.zella_audit_by_zella(text,text,jsonb,text)', '299046183f930bc621f8e94623896b0a'),
-      ('public.zella_audit_person(uuid,uuid)', '2f95ee1035cf77508c6b9c69c9eee66a'),
+      ('public.zella_audit_by_zella(text,text,jsonb,text)', '9de1a2421fc633594b8413aee37f70e7'),
+      ('public.zella_audit_person(uuid,uuid)', '9bf5ae9d996c8f2e23c5a788acd2937f'),
       ('public.zella_automation_history(uuid)', '3c85c6853f9037ecfb679a4643825af2')) v(sig, want) loop
     if to_regprocedure(e.sig) is not null and md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', e.sig;
@@ -63,15 +68,19 @@ begin
 end $$;
 
 -- who a person is to this business: 'team' (on its team now, or once: the log of their joining outlives a removed row), 'both'
--- (that, and Zella Voice staff now or once), or 'zella' (anyone else: only Zella Voice people act on a business from outside it,
--- as the export's rule says, D-185). NULL for no person: the system
+-- (that, and Zella Voice staff now or once: a platform_admins row, or the log of one, which its two audit triggers write), or
+-- 'zella' (anyone else: only Zella Voice people act on a business from outside it, as the export's rule says, D-185). NULL for no
+-- person: the system
 create or replace function public.zella_audit_person(p_business uuid, p_user uuid) returns text
 language sql stable security definer set search_path = '' as $f$
   select case when p_user is null then null
     when not (exists (select 1 from public.business_members m where m.business_id = p_business and m.user_id = p_user)
               or exists (select 1 from public.audit_logs j where j.business_id = p_business and j.entity_type = 'business_members'
                            and p_user::text in (j.new_data ->> 'user_id', j.old_data ->> 'user_id'))) then 'zella'
-    when exists (select 1 from public.platform_admins z where z.user_id = p_user) then 'both'
+    when exists (select 1 from public.platform_admins z where z.user_id = p_user)
+      or exists (select 1 from public.audit_logs j where j.entity_type = 'platform_admin' and j.entity_id = p_user)
+      or exists (select 1 from public.audit_logs j where j.entity_type = 'platform_admins'
+                   and p_user::text in (j.new_data ->> 'user_id', j.old_data ->> 'user_id')) then 'both'
     else 'team' end
 $f$;
 revoke all on function public.zella_audit_person(uuid, uuid) from public, anon, authenticated, service_role;
@@ -79,16 +88,38 @@ revoke all on function public.zella_audit_person(uuid, uuid) from public, anon, 
 -- the system's: false here, shown as Zella Voice's anyway
 create or replace function public.zella_audit_by_zella(p_person text, p_action text, p_new jsonb, p_user_agent text) returns boolean
 language sql immutable set search_path = '' as $f$
-  select case coalesce(p_person, '') when 'zella' then true when 'both' then
-       -- the two the business itself does, then the ones only an admin does
-       coalesce(p_action, '') not in ('comms.texting_registration_send_again', 'telephony.number_move_stopped') and (
-         coalesce(p_action, '') ~ '^(platform|admin|admins|comms|telephony|alert_rule|scheduled_job|privacy)[._]'
-         or coalesce(p_action, '') ~ '^business\.(viewed|note_|legal_hold_|document_(first_|verified|rejected|viewed)|documents_requested|message_only_|purge|draft_|ai_model_set|industry_pilot_set|deletion_confirmed|suspended|reactivated)'
-         -- a support access is ended by the business or by support: the entry says which (by: owner, admin or support)
-         or (p_action like 'support.%' and coalesce(p_new ->> 'by', '') not in ('owner', 'admin'))
-         or coalesce(p_new ->> 'by', '') in ('platform', 'support')
-         or p_user_agent is not null)
-    else false end
+  select case when coalesce(p_person, '') not in ('zella', 'both', 'team') then false when p_person = 'zella' then true
+    -- a mark of ours: the entry says the platform or support made it, or it holds a browser (only the admin server function
+    -- records one with a person)
+    when p_user_agent is not null or coalesce(p_new ->> 'by', '') in ('platform', 'support') then true
+    -- both: ours, unless only a signed-in member of the business can have made it. ADD AN ACTION ONLY when no admin function, admin page
+    -- or server function writes it (tests/support_identity_hidden/run.sh decides); one left out is hidden, never shown
+    when p_person = 'both' then coalesce(p_action, '') <> all (array[
+      'assignment_rules.updated',
+      'billing.auto_reload_updated', 'billing.autopay_consent', 'billing.extra_line_confirmed', 'billing.extra_line_refreshed',
+      'billing.extra_line_retried', 'billing.invoice_pay_started', 'billing.plan_upgrade_confirmed', 'billing.renewal_checkout_started',
+      'billing.spend_cap_set', 'billing.usage_preferences_updated', 'booking.book_anyway_off', 'booking.book_anyway_on',
+      'business.hours_updated', 'business.logo_updated', 'business.ownership_transfer_accepted', 'business.ownership_transfer_code_sent',
+      'business.ownership_transfer_code_wrong', 'business.ownership_transfer_confirmed', 'business.ownership_transfer_requested',
+      'business.profile_updated', 'business.terminology_updated',
+      'calendar_disconnected', 'call.escalated', 'call.escalation_resolved', 'call.followed_up', 'call.updated',
+      'call_insight.accept', 'call_insight.dismiss', 'comms.texting_registration_send_again',
+      'consent_recorded', 'consent_revoked', 'customer.added', 'customer.contact_change_approved', 'customer.contact_change_rejected',
+      'customer.merged', 'customer_data_exported', 'data_rights_done', 'data_rights_logged', 'data_rights_rejected',
+      'draft_dismissed', 'draft_sent', 'google_lead_key_created', 'google_lead_key_revoked',
+      'inbox.handover', 'inbox.returned_to_ai', 'inbox.updated', 'integration.off', 'integration.on', 'integration.remove', 'invitation_revoked',
+      'job_assigned', 'job_return_booked', 'lead.plan_changed', 'legal.accepted', 'live_notice_cleared', 'live_notice_set',
+      'member_offboarded', 'message_policy_changed', 'onboarding.finish_later', 'onboarding.legal_accepted',
+      'onboarding.plan_accepted', 'onboarding.resumed', 'onboarding.step_completed',
+      'receptionist.fallback_number_set', 'record_workflow_saved', 'recurring_generated', 'recurring_plan_added', 'recurring_plan_updated',
+      'relationship_added', 'relationship_revoked', 'relationship_updated',
+      'resource_added', 'resource_needs_saved', 'resource_updated', 'review_link_changed', 'spam.list_added', 'spam.list_removed',
+      'staff_invited', 'store_disconnected', 'table_combinations_changed', 'tables_changed', 'telephony.number_move_stopped',
+      'template.saved', 'website_form.updated'])
+    -- team: theirs, except what only an admin can have done (former staff whose own log is gone)
+    else coalesce(p_action, '') ~ '^(platform|admin|admins|alert_rule|scheduled_job)[.]'
+      or coalesce(p_action, '') ~ '^business[.](viewed|note_|legal_hold_|documents_requested|message_only_|purge|industry_pilot_set|deletion_confirmed|suspended|reactivated)'
+      or coalesce(p_action, '') in ('support.access_opened', 'support.access_viewed', 'support.billing_viewed', 'support.contacts_revealed') end
 $f$;
 revoke all on function public.zella_audit_by_zella(text, text, jsonb, text) from public, anon, authenticated, service_role;
 
