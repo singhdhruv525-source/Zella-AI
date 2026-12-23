@@ -25,6 +25,7 @@
 // Only pages that exist and work are listed. Not built yet, so not shown: Voicemails, AI agents (beyond the
 // receptionist), Marketing campaigns. The Leads page holds the Pipeline view.
 
+import { RECEPTIONIST } from "../receptionistName.js";
 export const LEAD_ROLES = ["owner", "admin", "manager"];
 export const MANAGE_ROLES = ["owner", "admin"];
 export const WORK_ROLES = ["owner", "admin", "manager", "staff"];
@@ -130,7 +131,7 @@ export const NAV_ITEMS = [
 // isn't its own first page (a plan without Calls keeps Callbacks), the item takes that page's name, so it never promises
 // a page that isn't there.
 export function buildNavigation(access, term) {
-  const receptionist = access.receptionist || "Ava";
+  const receptionist = access.receptionist || RECEPTIONIST;
   const allowed = (item) =>
     [item.module ?? []].flat().every((m) => access.modules.has(m)) && (!item.roles || item.roles.includes(access.role))
     && capabilityOn(access.capabilities, item.capability)

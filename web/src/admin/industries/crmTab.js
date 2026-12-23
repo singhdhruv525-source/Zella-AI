@@ -1,5 +1,6 @@
 // The CRM tab of an industry's page, in words (IndustryCrm.jsx; owner approved mock-up of 23 Dec 2026, D-366). Pure:
 // tested in web/tests/industryCrm.test.mjs. Every setting and count is the server's answer (industry_crm_get).
+import { RECEPTIONIST } from "../../receptionistName.js";
 import { buildNavigation } from "../../navigation/navConfig.js";
 import { makeTerm } from "../../businessWorkspace.js";
 import { businessWord } from "../../industryModules.js";
@@ -42,7 +43,7 @@ export function changeLines(part) {
 }
 
 // ---------- the example business: the CRM's own menu (buildNavigation) with this industry's settings ----------
-export const EXAMPLE_RECEPTIONIST = "Siva";   // the receptionist's usual name (owner, 23 Dec 2026)
+export const EXAMPLE_RECEPTIONIST = RECEPTIONIST;
 export function previewMenu(industry, crm, records) {
   return buildNavigation({
     role: "owner", configured: true, receptionist: EXAMPLE_RECEPTIONIST, operationsLabel: crm.operations_label || `${industry.name} operations`,

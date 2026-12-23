@@ -1,11 +1,12 @@
 // Setting up after approval: the words that need no server (sql/zella_signup_provision.sql, D-351; ARCHITECTURE
 // §10.21.6). The server gives each step's state and its words; this file only names the steps and picks a tone.
+import { RECEPTIONIST } from "../../receptionistName.js";
 export const STEP_TITLES = {
   payment: "Payment",
-  draft: "Business details, Ava and phone choice",
+  draft: `Business details, ${RECEPTIONIST} and phone choice`,
   number: "Phone number",
-  receptionist: "Ava, the receptionist",
-  number_link: "Number connected to Ava",
+  receptionist: `${RECEPTIONIST}, the receptionist`,
+  number_link: `Number connected to ${RECEPTIONIST}`,
   texting: "Texting registration",
   automations: "Automations",
   welcome_email: "Welcome email",

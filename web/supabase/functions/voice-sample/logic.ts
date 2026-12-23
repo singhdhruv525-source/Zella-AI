@@ -7,6 +7,8 @@
 //              voice: { id }, output_format: MP3OutputFormat { container "mp3", sample_rate, bit_rate }, language }.
 // It has not been tried against the real service from here; the first press after deploy is the first real call.
 
+import { RECEPTIONIST } from "../_shared/receptionistName.ts";
+
 // The preview lines (owner, 21 Dec 2026: like Cartesia's own preview menu; "answer" first, then customer service, sales
 // and the rest). One English line and its Spanish twin each. {business} becomes the business's name when the person
 // has one, otherwise "your business". Changing a line changes its cache file names.
@@ -14,8 +16,8 @@ export const LINE_KEYS = ["answer", "customer_service", "booking", "sales", "eme
 export type LineKey = typeof LINE_KEYS[number] | "custom";
 export const PRESET_LINES: Record<typeof LINE_KEYS[number], { en: string; es: string }> = {
   answer: {
-    en: "Thanks for calling {business}, this is Ava. How can I help you today?",
-    es: "Gracias por llamar a {business}, habla Ava. ¿En qué puedo ayudarle hoy?",
+    en: `Thanks for calling {business}, this is ${RECEPTIONIST}. How can I help you today?`,
+    es: `Gracias por llamar a {business}, habla ${RECEPTIONIST}. ¿En qué puedo ayudarle hoy?`,
   },
   customer_service: {
     en: "I'm sorry about that. Let me look into it and get this fixed for you right away.",

@@ -3,6 +3,7 @@
 //   cd web/supabase/functions/support-assistant && deno test --no-lock --allow-env
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { handle, PROVIDER_URL } from "./index.ts";
+import { RECEPTIONIST } from "../_shared/receptionistName.ts";
 
 Deno.env.set("SUPABASE_URL", "http://db.test");
 Deno.env.set("ZELLA_SERVER_SECRET_KEY", "server-key");
@@ -11,7 +12,7 @@ const realFetch = globalThis.fetch;
 type Call = { url: string; body: string; headers: Record<string, string> };
 const j = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 const ARTICLES = [
-  { slug: "texts-and-email", topic: "ava", audience: "everyone", title: "Texts and email", body: "Ava answering customers' texts is coming later.", state: "draft" },
+  { slug: "texts-and-email", topic: "ava", audience: "everyone", title: "Texts and email", body: `${RECEPTIONIST} answering customers' texts is coming later.`, state: "draft" },
   { slug: "plans", topic: "plans", audience: "everyone", title: "Plans and add ons", body: "Core, Nova and Apex. Texts are an add on.", state: "published" },
   { slug: "the-card-hold", topic: "signup", audience: "signup", title: "The card hold", body: "We hold the amount and charge it at approval.", state: "published" },
 ];
@@ -35,7 +36,7 @@ function run(input: unknown, w: World, fn: (calls: Call[], res: Response) => Pro
     try { await fn(calls, await handle(req)); } finally { globalThis.fetch = realFetch; }
   };
 }
-const Q = { mode: "test", question: "Can Ava answer my customers' texts?", source: "draft", step: "plan" };
+const Q = { mode: "test", question: `Can ${RECEPTIONIST} answer my customers' texts?`, source: "draft", step: "plan" };
 
 Deno.test("test: the admin's own sign-in reaches the database, never the server key", run(Q, {}, async (calls, res) => {
   assertEquals(res.status, 200);
