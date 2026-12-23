@@ -3965,7 +3965,8 @@ flowchart TD
   `GOOGLE_MAIL_CLIENT_SECRET`, `MICROSOFT_MAIL_CLIENT_ID`, `MICROSOFT_MAIL_CLIENT_SECRET`, optional
   `MAILBOX_REDIRECT_URL`.
 - **A text with no clear answer** (audit T3, 22 Dec 2026; `sql/zella_text_unknown.sql`, built, not applied): no HTTP answer,
-  accepted with no message id, a 5xx without a Telnyx error code, or an earlier try whose result was never recorded.
+  accepted with no message id, a redirect, a 408, any 5xx (with a Telnyx error code or without), or an earlier try whose result
+  was never recorded. Only a 4xx other than 408 is a refusal.
   Follow-up texts are held like reminder texts (`zella_hold_followup_task`, envelope checked): the task is `unknown`, no
   sweep, claim or new task of its kind touches it, and one urgent alert names it; an admin records what the provider shows
   (`zella_followup_reconcile`: sent, or not sent and it goes once more at the next allowed time). A staff text is marked
