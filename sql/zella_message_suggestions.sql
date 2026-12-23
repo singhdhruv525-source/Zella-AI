@@ -36,7 +36,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '2s';
 set local client_min_messages = warning;
-do $$ declare e record; v text; n_new integer; n_old integer := 0; n_here integer := 0; begin
+do $$ declare e record; v text; n_new integer; n_old integer := 0; n_here integer := 0; n_export integer; begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.ai_text_replies') is null or to_regclass('public.live_switch_catalog') is null
      or not exists (select 1 from pg_attribute where attrelid = 'public.conversations'::regclass and attname = 'waiting' and not attisdropped) then
     raise exception 'VERSION_MISMATCH: apply sql/zella_crm_messages.sql first';
@@ -60,8 +60,7 @@ do $$ declare e record; v text; n_new integer; n_old integer := 0; n_here intege
     ('public.zella_decide_draft(uuid,boolean,text)', 'fbc5e5cb88180e385d982e66936af8b4', 'c9d5059c26f3e9f872527e5e8a8c76fb'),
     ('public.zella_ai_text_decide(uuid)', 'a01e9ea310c72c56a66576b30b51769d', '28bdd49b77030661072829ef6702387e'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', '439b9cf983c4cc351045a1b4af83c2f5', 'c6a1b9b3eeb6706ad8b29d62d3d93984'),
-    ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf', 'db13f8aac38c2886f9b32520cd57c55c'),
-    ('public.zella_export_left_out()', '5ccd91c7ae5c29c98d1f3147a3a3729c', '9ffc7006d478e5815268b76e92af5571')
+    ('public.zella_ai_text_answers(uuid,uuid)', '9141514d019674dbdceb072f1f2efbcf', 'db13f8aac38c2886f9b32520cd57c55c')
   ) x(sig, was, now) loop
     v := md5(pg_get_functiondef(to_regprocedure(e.sig)));
     if v = e.was then
@@ -95,7 +94,10 @@ do $$ declare e record; v text; n_new integer; n_old integer := 0; n_here intege
       if md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then raise exception 'VERSION_MISMATCH: % is not this file''s version', e.sig; end if;
     end if;
   end loop;
-  if not (n_old = 7 and n_here = 0) and not (n_old = 0 and n_here = 15) then raise exception 'VERSION_MISMATCH: this file is only partly applied'; end if;
+  -- the export list is one that other files extend too: only this file's own name in it is looked at
+  select (length(d) - length(replace(d, '''store_lookup_guards'',', ''))) / length('''store_lookup_guards'',') into n_export from (select pg_get_functiondef(to_regprocedure('public.zella_export_left_out()')) d) x;
+  if n_export is distinct from 1 then raise exception 'VERSION_MISMATCH: public.zella_export_left_out() is not a version this file was written for'; end if;
+  if not (n_old = 6 and n_here = 0) and not (n_old = 0 and n_here = 15) then raise exception 'VERSION_MISMATCH: this file is only partly applied'; end if;
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -601,8 +603,7 @@ do $$ declare e record; begin
     ('public.zella_decide_draft(uuid,boolean,text)', 'c9d5059c26f3e9f872527e5e8a8c76fb'),
     ('public.zella_ai_text_decide(uuid)', '28bdd49b77030661072829ef6702387e'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', 'c6a1b9b3eeb6706ad8b29d62d3d93984'),
-    ('public.zella_ai_text_answers(uuid,uuid)', 'db13f8aac38c2886f9b32520cd57c55c'),
-    ('public.zella_export_left_out()', '9ffc7006d478e5815268b76e92af5571')
+    ('public.zella_ai_text_answers(uuid,uuid)', 'db13f8aac38c2886f9b32520cd57c55c')
   ) x(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then raise exception 'VERSION_MISMATCH: % did not come out as this file''s version', e.sig; end if;
   end loop;

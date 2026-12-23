@@ -8,7 +8,8 @@ at once when it is applied: customers' texts are filed as conversations for ever
    `select tgenabled from pg_trigger where tgname = 'zella_kick_text_suggestions'` is D; `select active from cron.job where jobname = 'zella_text_suggestions'` is false.
 3. No backfill: production had no inbound texts on 23 Dec 2026. Check it again: `select count(*) from sms_messages where direction = 'inbound' and conversation_id is null`
    should be 0. If it isn't, ask before going on.
-4. Record it: the row to `docs/SCHEMA_STATUS.md`, the name to `sql/MANIFEST`, this order file deleted, and production's fingerprint captured again.
+4. Record it: the row to `docs/SCHEMA_STATUS.md`, the name to `sql/MANIFEST`, this order file deleted, production's fingerprint captured again, and `text_suggestion_jobs`
+   added to the tables `tests/payment_stop_writes/run.sh` expects.
 
 Later, each with its own approval, and only after the AI evaluation set covers suggestions (AI-15, AI-16):
 

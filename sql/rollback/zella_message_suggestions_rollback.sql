@@ -1,4 +1,4 @@
--- Exact rollback of sql/zella_message_suggestions.sql: the seven functions it replaced come back from the archive, and its table,
+-- Exact rollback of sql/zella_message_suggestions.sql: the six functions it replaced come back from the archive, its name leaves the export list, and its table,
 -- columns, functions, triggers, job, switch and setting go. Refuses and changes nothing when a function has changed since
 -- (ROLLBACK_DRIFT), the archive is missing (ROLLBACK_ARCHIVE), or a suggested reply exists (ROLLBACK_DATA): then switch
 -- text_suggestions_live off instead. Texts, conversations and leads the file filed are kept. Without the file, a business
@@ -19,8 +19,7 @@ do $$ declare e record; d text; v text; begin
     ('public.zella_decide_draft(uuid,boolean,text)', 'c9d5059c26f3e9f872527e5e8a8c76fb', 'fbc5e5cb88180e385d982e66936af8b4'),
     ('public.zella_ai_text_decide(uuid)', '28bdd49b77030661072829ef6702387e', 'a01e9ea310c72c56a66576b30b51769d'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', 'c6a1b9b3eeb6706ad8b29d62d3d93984', '439b9cf983c4cc351045a1b4af83c2f5'),
-    ('public.zella_ai_text_answers(uuid,uuid)', 'db13f8aac38c2886f9b32520cd57c55c', '9141514d019674dbdceb072f1f2efbcf'),
-    ('public.zella_export_left_out()', '9ffc7006d478e5815268b76e92af5571', '5ccd91c7ae5c29c98d1f3147a3a3729c')
+    ('public.zella_ai_text_answers(uuid,uuid)', 'db13f8aac38c2886f9b32520cd57c55c', '9141514d019674dbdceb072f1f2efbcf')
   ) x(sig, ours, was) loop
     v := md5(pg_get_functiondef(to_regprocedure(e.sig)));
     if v is null or v not in (e.ours, e.was) then raise exception 'ROLLBACK_DRIFT: % has changed since this file', e.sig; end if;
@@ -66,8 +65,7 @@ do $$ declare e record; d text; v text; begin
     ('public.zella_decide_draft(uuid,boolean,text)', 'c9d5059c26f3e9f872527e5e8a8c76fb', 'fbc5e5cb88180e385d982e66936af8b4'),
     ('public.zella_ai_text_decide(uuid)', '28bdd49b77030661072829ef6702387e', 'a01e9ea310c72c56a66576b30b51769d'),
     ('public.zella_ai_text_report(uuid,uuid,jsonb)', 'c6a1b9b3eeb6706ad8b29d62d3d93984', '439b9cf983c4cc351045a1b4af83c2f5'),
-    ('public.zella_ai_text_answers(uuid,uuid)', 'db13f8aac38c2886f9b32520cd57c55c', '9141514d019674dbdceb072f1f2efbcf'),
-    ('public.zella_export_left_out()', '9ffc7006d478e5815268b76e92af5571', '5ccd91c7ae5c29c98d1f3147a3a3729c')
+    ('public.zella_ai_text_answers(uuid,uuid)', 'db13f8aac38c2886f9b32520cd57c55c', '9141514d019674dbdceb072f1f2efbcf')
   ) x(sig, ours, was) loop
     if md5(pg_get_functiondef(to_regprocedure(e.sig))) = e.ours then
       select z.definition into d from public.zella_function_archive z where z.migration = 'zella_message_suggestions' and z.signature = e.sig and z.definition_md5 = e.was;
@@ -75,6 +73,12 @@ do $$ declare e record; d text; v text; begin
       if md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.was then raise exception 'ROLLBACK_DRIFT: % came out different', e.sig; end if;
     end if;
   end loop;
+  -- its own name comes out of the export list; what other files added since stays
+  d := pg_get_functiondef(to_regprocedure('public.zella_export_left_out()'));
+  if position('''text_suggestion_jobs''' in d) > 0 then
+    execute replace(d, '''store_lookup_guards'', ''text_suggestion_jobs'',', '''store_lookup_guards'',');
+    if position('text_suggestion_jobs' in pg_get_functiondef(to_regprocedure('public.zella_export_left_out()'))) > 0 then raise exception 'ROLLBACK_DRIFT: public.zella_export_left_out() has changed since this file'; end if;
+  end if;
   drop table if exists public.text_suggestion_jobs;
   for e in select * from (values
     ('public.zella_text_keyword(uuid,text,text)', ''),
