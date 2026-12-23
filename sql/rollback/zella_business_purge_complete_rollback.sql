@@ -20,7 +20,7 @@ do $$
 declare f record; arch record; v_n int := 0;
   owned constant jsonb := '{
     "public.zella_business_purge_rules()": "04c783b7dec73592405f826b18539504",
-    "public.zella_business_purge_unlisted()": "53431481b218881e4159b92b2a45ecfe",
+    "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
     "public.zella_business_purge_stop(uuid)": "d6e42249662587256fabaae514e7db2c",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
     "public.zella_business_purge_rows(uuid)": "4d070996f42ff9f123eee3debc3cedb3"

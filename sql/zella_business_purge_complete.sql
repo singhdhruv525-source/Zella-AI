@@ -49,7 +49,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_business_purge_rules()": "04c783b7dec73592405f826b18539504",
-    "public.zella_business_purge_unlisted()": "53431481b218881e4159b92b2a45ecfe",
+    "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
     "public.zella_business_purge_stop(uuid)": "d6e42249662587256fabaae514e7db2c",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
     "public.zella_business_purge_rows(uuid)": "4d070996f42ff9f123eee3debc3cedb3"
@@ -165,7 +165,7 @@ language sql stable security definer set search_path = '' as $$
     select c.oid, c.relname from pg_catalog.pg_class c
      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition),
   fk as (
-    select k.conrelid as child, k.confrelid as parent, k.confdeltype as del,
+    select k.conrelid as child, k.confrelid as parent, k.confdeltype as del, k.conkey as cols,
            (select bool_and(a.attnotnull) from pg_catalog.pg_attribute a where a.attrelid = k.conrelid and a.attnum = any (k.conkey)) as always
       from pg_catalog.pg_constraint k where k.contype = 'f' and k.conparentid = 0),
   gone as (   -- removed with the business: through its own link, or always with a row that is
@@ -173,18 +173,27 @@ language sql stable security definer set search_path = '' as $$
     union
     select fk.child from gone join fk on fk.parent = gone.oid and fk.del = 'c' and fk.always),
   rules as (select r.tbl from public.zella_business_purge_rules() r),
+  names as (   -- each column that names a business: by what its foreign key points to, whatever it is called, or by its name when it has none
+    select a.attrelid as oid, a.attnum, a.attname
+      from pg_catalog.pg_attribute a join t on t.oid = a.attrelid
+     where a.attnum > 0 and not a.attisdropped
+       and (exists (select 1 from fk where fk.child = a.attrelid and fk.parent = 'public.businesses'::regclass and a.attnum = any (fk.cols))
+            or (a.attname ~ '(^|_)business(_id|_ids)?$' and a.atttypid in ('uuid'::regtype, 'uuid[]'::regtype)))),
   mine as (   -- holds a business's data: names a business, or hangs from a table that does
-    select a.attrelid as oid from pg_catalog.pg_attribute a join t on t.oid = a.attrelid
-     where a.attnum > 0 and not a.attisdropped and a.attname ~ '(^|_)business_id$'
-    union
-    select fk.child from fk where fk.parent = 'public.businesses'::regclass
+    select names.oid from names
     union
     select fk.child from mine join fk on fk.parent = mine.oid)
-  select t.relname::text from t join mine using (oid)
+  select distinct t.relname::text from t join mine using (oid)
    where t.oid <> 'public.businesses'::regclass and t.relname not in (select tbl from rules)
      and (t.oid not in (select oid from gone)
-          -- a second business named beside its own (a link the cascade doesn't follow)
-          or exists (select 1 from pg_catalog.pg_attribute a where a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped and a.attname ~ '_business_id$'))
+          -- a column that names a business and isn't followed: the row stays when that business goes. Followed means: its own link
+          -- to businesses takes the row along, or it is part of a link that always takes the row along with one that goes; a plain
+          -- business_id says the same business as the row it always goes with
+          or exists (select 1 from names n where n.oid = t.oid
+                      and not exists (select 1 from fk where fk.child = n.oid and fk.del = 'c' and n.attnum = any (fk.cols)
+                                        and (fk.parent = 'public.businesses'::regclass or (fk.always and fk.parent in (select oid from gone))))
+                      and not (n.attname = 'business_id' and exists (select 1 from fk where fk.child = n.oid and fk.del = 'c' and fk.always
+                                        and fk.parent in (select oid from gone)))))
    order by 1;
 $$;
 
