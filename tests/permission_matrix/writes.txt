@@ -221,6 +221,7 @@ zella_inbox_handover | managers | Inbox; suggested messages; sending failed; rev
 zella_inbox_mark_read | managers | Inbox; suggested messages; sending failed; reviews
 zella_inbox_reply | managers | Inbox; suggested messages; sending failed; reviews
 zella_inbox_update | managers | Inbox; suggested messages; sending failed; reviews
+zella_message_send | managers | Inbox; suggested messages; sending failed; reviews | after zella_crm_messages
 zella_list_drafts | managers | Inbox; suggested messages; sending failed; reviews
 zella_meta_staff_reply | managers | Inbox; suggested messages; sending failed; reviews
 zella_meta_staff_template | managers | Inbox; suggested messages; sending failed; reviews
