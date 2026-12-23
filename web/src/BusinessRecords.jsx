@@ -5,13 +5,14 @@ import { Field, Icon, Modal, Pill, personName } from "./BusinessUI";
 import { formatDay, formatTime, timeAgo, timeAgoLabel, zonedDateTime } from "./businessTime";
 import { Empty, Notice, PAGE_SIZE, PageHead, Pager, explain, orThrow, useLoad } from "./BusinessShared";
 import { PersonPicker } from "./BusinessWork";
-import { useRoster } from "./BusinessLeads";
+import { Assignee, useRoster } from "./BusinessLeads";
 import { FILE_ERRORS, checkOutcome } from "./recordFileCheck";
 import { PeopleAndConsent } from "./BusinessPeople";
 import { RecordWorkflow, WorkflowSettings } from "./RecordWorkflow";
 import { WORKFLOW_EVENT_LABELS } from "./workflowLogic";
 import { useServerPages, useSettled } from "./crm/paging";
 import { linkIdsOf, linkTitle, LINK_BATCH } from "./crm/links";
+import { assigneeChoices, dueLocked } from "./crm/assignee";
 
 // One set of screens for every industry. The business's record types
 // (fields, statuses, names) come from crm_record_types.
@@ -259,11 +260,16 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
   const [error, setError] = useState("");
   const [duplicateId, setDuplicateId] = useState(null);
   const [assignee, setAssignee] = useState(record?.assigned_to ?? "");
-  const [due, setDue] = useState(toInputDateTime(record?.due_at, tz));
+  const shownDue = toInputDateTime(record?.due_at, tz);
+  const [due, setDue] = useState(shownDue);
   const [secrets, setSecrets] = useState(null);
   const [secretEdits, setSecretEdits] = useState({});
   const roster = useRoster(workspace);
   const canChangeSecrets = ["owner", "admin", "manager"].includes(workspace.role);
+  // only owners, admins and managers assign work (owner decision D-91); the database refuses anyone else
+  const canAssign = ["owner", "admin", "manager"].includes(workspace.role);
+  // staff: the date of dated assigned work that links to another record is read-only (dueLocked, the guard's rule)
+  const lockDue = dueLocked({ canAssign, type, record, data });
   const related = useLoad(async () => {
     if (isNew) return [];
     const res = await supabase.rpc("zella_record_related", { p_record_id: record.id });
@@ -296,8 +302,9 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
     setDuplicateId(null);
     const { data: saved, error: failure } = await supabase.rpc("zella_save_record", {
       p_business_id: workspace.id, p_type_key: type.key, p_id: record?.id ?? null, p_title: title, p_status: status,
-      p_customer_id: type.link_person ? person?.id ?? null : null, p_assigned_to: assignee || null,
-      p_due_at: due ? zonedDateTime(...due.split("T"), tz).toISOString() : null,
+      p_customer_id: type.link_person ? person?.id ?? null : null, p_assigned_to: canAssign ? assignee || null : record?.assigned_to ?? null,
+      // unchanged: the stored time as it is (the input drops seconds)
+      p_due_at: due === shownDue ? record?.due_at ?? null : due ? zonedDateTime(...due.split("T"), tz).toISOString() : null,
       // sensitive values only when they were typed here (absent = unchanged on the server)
       p_data: { ...data, ...secretEdits },
     });
@@ -349,14 +356,21 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
                   : <FieldInput tz={tz} field={f} value={data[f.key]} onChange={(val) => setData({ ...data, [f.key]: val })} />}
             </Field>
           ))}
-          <Field label="Assigned to">
-            <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-              <option value="">Nobody</option>
-              {assignee && !roster.list.some((m) => m.user_id === assignee) && <option value={assignee}>Team member</option>}
-              {roster.list.filter((m) => m.role !== "viewer").map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-            </select>
+          {canAssign ? (
+            <Field label="Assigned to">
+              <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+                <option value="">Nobody</option>
+                {assigneeChoices(roster.list, assignee).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            </Field>
+          ) : (
+            <Field label="Assigned to" bare hint="An owner, admin or manager assigns work.">
+              <Assignee id={record?.assigned_to} nameOf={roster.nameOf} />
+            </Field>
+          )}
+          <Field label="Due" hint={lockDue ? "Only an owner, admin or manager can change the date of assigned work that links to another record." : undefined}>
+            <input type="datetime-local" value={due} disabled={lockDue} onChange={(e) => setDue(e.target.value)} />
           </Field>
-          <Field label="Due"><input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
         </div>
         {type.link_person && (
           <PersonPicker businessId={workspace.id} label={workspace.terminology?.customer ?? "Person"} value={person} onChange={setPerson} hint="Optional. Links this to someone you already have." />
@@ -506,7 +520,7 @@ export function RecordsPage({ workspace, type, query, refreshKey, canManage, onN
           </>
         )}
       </section>
-      {modal && <RecordModal workspace={workspace} type={type} record={modal.record} canManage={canManage} onBook={onBook} onClose={() => setModal(null)} onSaved={saved} onOpenExisting={openExisting} onOpenPerson={onOpenPerson} />}
+      {modal && <RecordModal key={modal.record?.id ?? "new"} workspace={workspace} type={type} record={modal.record} canManage={canManage} onBook={onBook} onClose={() => setModal(null)} onSaved={saved} onOpenExisting={openExisting} onOpenPerson={onOpenPerson} />}
     </>
   );
 }

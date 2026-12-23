@@ -128,6 +128,9 @@ const WORDS: Record<string, string> = {
   ADDON_ACTIVE: "You already have that add on for this period. You weren't charged.",
   CHECKOUT_WAITING: "A renewal payment is already in progress. Wait a moment, then reload this page.",
   CHECKOUT_REPLACING: "Your earlier renewal payment is being cancelled with the payment provider. Try again in a moment. You weren't charged twice.",
+  // what Stripe bills beside the plan keeps its billing (sql/zella_stripe_schedule_phases.sql)
+  EXTRAS_KEEP_INTERVAL: "Your add ons and extras can't move to another billing period here. Choose your current one, or contact Zella Voice. You weren't charged.",
+  PLAN_CHANGE_OPEN: "You already have a plan change waiting. Cancel it in Settings, Billing, Plan changes, then renew. You weren't charged.",
   NOT_OFFERED: "That plan can't be renewed here. Contact Zella Voice. You weren't charged.",
   // D-350: an upgrade renewing early is priced by Stripe's preview before the owner agrees
   QUOTE_UNAVAILABLE: "We couldn't get the exact total for this plan right now. You weren't charged. Try again in a minute, or contact Zella Voice.",

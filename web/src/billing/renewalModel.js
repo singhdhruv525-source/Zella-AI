@@ -115,11 +115,19 @@ export function readCheckout(raw) {
     .map((o) => ({ code: o.code, activeUntil: o.active_until ?? null }));
   // D-331 (owner, 21 Dec 2026): the add-ons that keep running, and what each plan does with them: renewing at a price
   // (charged in the renewal, switched on by default), included, or ending
-  const running = (Array.isArray(raw.running_addons) ? raw.running_addons : []).filter((a) => a && typeof a.code === "string" && /^[a-z0-9_]{3,60}$/.test(a.code))
+  // one Stripe bills since sign-up (other_items) is the same purchase: never a second row, charge or stop. An extra bought
+  // one by one (source "extra") is another unit than our own record, so both stay
+  const sold = new Set((Array.isArray(raw.other_items) ? raw.other_items : []).filter((i) => i && i.source !== "extra").map((i) => i.code));
+  const running = (Array.isArray(raw.running_addons) ? raw.running_addons : []).filter((a) => a && typeof a.code === "string" && /^[a-z0-9_]{3,60}$/.test(a.code) && !sold.has(a.code))
     .map((a) => ({ code: a.code, name: plainName(a.name), stopsAt: a.stops_at ?? null, plans: Object.fromEntries(Object.entries(a.plans && typeof a.plans === "object" ? a.plans : {})
       .map(([tier, v]) => [tier, { status: ["renewing", "included", "ending"].includes(v?.status) ? v.status : "ending",
         monthly: isCents(v?.monthly_minor) ? v.monthly_minor : null, quantity: Number.isInteger(v?.quantity) && v.quantity > 0 ? v.quantity : 1 }])) }));
-  return { ...base, kind: raw.kind === "resume" ? "resume" : "renew", since: raw.since ?? null, custom, owned, running,
+  // the add-ons and extras billed with the plan (sql/zella_stripe_schedule_phases.sql): already in each choice's total,
+  // so they are only listed, never added again. The same code can come more than once (from sign-up, and per price of the
+  // extras bought since), so each row has a key of its own
+  const otherItems = (Array.isArray(raw.other_items) ? raw.other_items : []).filter((i) => i && typeof i.code === "string" && isCents(i.amount_minor))
+    .map((i, at) => { const n = Number.isInteger(i.quantity) && i.quantity > 1 ? i.quantity : 1, name = plainName(i.name) || "Add on"; return { key: `billed:${at}:${i.code}`, code: i.code, name: n > 1 ? `${name} (${n})` : name, minor: i.amount_minor, quantity: n, icon: ADDON_WORDS[i.code]?.icon ?? "add_circle" }; });
+  return { ...base, kind: raw.kind === "resume" ? "resume" : "renew", since: raw.since ?? null, custom, owned, running, otherItems,
     plans: custom ? plans.filter((p) => p.tier === "custom") : plans.filter((p) => p.tier !== "custom"), addons, current };
 }
 
@@ -157,7 +165,10 @@ export function changeOf(c, plan) {
 // The add-ons the chosen plan allows: what can be added (a switch each), then one line for what it already includes.
 // An add-on that keeps running shows the price it renews at and its quantity (D-331), and comes first.
 export function addonRows(c, tier) {
-  const list = c.addons[tier] ?? [];
+  // what Stripe already bills with the plan is never also a switch: turning it on would bill it a second time (the server
+  // leaves it out and refuses it too, ADDON_ACTIVE)
+  const billed = new Set((c.otherItems ?? []).map((i) => i.code));
+  const list = (c.addons[tier] ?? []).filter((a) => !billed.has(a.code));
   const { renewing } = runningOn(c, tier);
   const run = new Map(renewing.map((r) => [r.code, r]));
   const fromList = list.filter((a) => !a.included && !run.has(a.code));
@@ -207,8 +218,9 @@ export function summaryOf(c, choice, quote = null) {
   const q = x.exact ? null : quoteFor(quote, choice);
   const planPart = q ? q.total_minor : x.totalMinor;
   const totalMinor = planPart + lines.reduce((n, l) => n + l.minor, 0);
+  const others = (c.otherItems ?? []).map((i) => ({ code: i.key, name: i.name, minor: i.minor, running: true }));   // in planPart already
   const cur = c.plans.find((p) => p.tier === c.current.tier);
-  return { plan, planMinor, lines, stops, nowIncluded, ending, totalMinor, change: changeOf(c, plan), unit: choice.interval === "yearly" ? "/yr" : "/mo",
+  return { plan, planMinor, lines: [...others, ...lines], stops, nowIncluded, ending, totalMinor, change: changeOf(c, plan), unit: choice.interval === "yearly" ? "/yr" : "/mo",
     starts: x.starts, startsAt: x.startsAt, dueAt: x.dueAt, creditMinor: q ? q.unused_credit_minor : x.creditMinor, creditDays: q ? 0 : x.creditDays,
     exact: x.exact || Boolean(q), currentName: cur?.name ?? tierLabel(c.current.tier) };
 }
@@ -219,12 +231,24 @@ export function offersInterval(c, tier, interval) {
   return Boolean(plan && isCents(priceOf(plan, interval)) && plan.choices?.[interval]);
 }
 
+// What the business already has, on its row in the add-ons list. The owner has no way to change these here or in Settings
+// yet, so the words send them to us
+export const billedWords = (i) => (i.quantity > 1 ? `You have ${i.quantity}, billed with your plan. Message us to add or stop one.` : "You have this now, billed with your plan. Message us to change it.");
+
+// Why the other billing interval isn't offered while add-ons or extras are billed with the plan (null: it is offered)
+export function intervalNote(c) {
+  if (!c?.otherItems?.length || !c.current) return null;
+  const here = c.current.interval, other = here === "yearly" ? "monthly" : "yearly";
+  return `Your total includes ${c.otherItems.map((i) => `${i.name}, ${usd(i.minor)}`).join("; ")}. These are billed ${here} with your plan, so you can't switch to ${other} billing here. Message us and we'll help.`;
+}
+
 // What is wrong with a choice the page can't price, in words (the choose step stays, never a dead end)
 export function choiceProblem(c, choice) {
   const plan = c?.plans?.find((p) => p.tier === choice?.tier);
   if (!plan) return "Choose a plan to see your total.";
   if (!offersInterval(c, choice.tier, choice.interval)) {
     const other = choice.interval === "yearly" ? "monthly" : "yearly";
+    if (c.otherItems?.length && choice.interval !== c.current.interval) return intervalNote(c);
     return offersInterval(c, choice.tier, other)
       ? `${plan.name} isn't offered ${choice.interval}. Choose ${other} or another plan.`
       : `${plan.name} can't be renewed here right now. Choose another plan, or try again in a minute.`;
@@ -235,7 +259,7 @@ export function choiceProblem(c, choice) {
 // Everything the server prices a checkout from: a new value means a new checkout, so a new idempotency key
 // (CodeAnt on #905: a key kept for the whole visit made a changed choice answer the old checkout)
 export function choiceSignature(c, choice) {
-  return JSON.stringify([c?.kind ?? null, c?.periodStart ?? null, choice?.tier ?? null, choice?.interval ?? null, choice ? addonCodes(c, choice) : []]);
+  return JSON.stringify([c?.kind ?? null, c?.periodStart ?? null, choice?.tier ?? null, choice?.interval ?? null, choice ? addonCodes(c, choice) : [], (c?.otherItems ?? []).map((i) => [i.code, i.minor])]);
 }
 
 // The "I agree" words the server rebuilds from its own figures (automatic payment is off here, so nothing recurs)
