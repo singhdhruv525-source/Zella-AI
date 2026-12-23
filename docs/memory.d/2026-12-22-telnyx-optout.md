@@ -34,3 +34,7 @@ sent, and no provider was called.
   is identical too; freeze both together, where the retry reads them.
 - **A new table needs the two step policy too, even a server only one.** `admin_alert_email_sends` lacked
   `zella_mfa_required`; `tests/mfa_policy_gap/guard.sh` found it. **Lesson:** run that guard for every file that makes a table.
+- **CodeAnt on PR 950 again (23 Dec 2026): what counts as no answer from Telnyx.** A 408, a redirect and a 5xx that carries a
+  Telnyx code (10007 "Unexpected error") were marked failed and could be sent twice; now only a 4xx other than 408 is a
+  refusal, and everything else is held. Telnyx documents no key for a text, so asking again is never safe. **Lesson:** name the
+  answers that prove nothing was sent and treat the rest as unknown, not the other way round.

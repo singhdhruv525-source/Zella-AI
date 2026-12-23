@@ -82,9 +82,9 @@ export const NAV_ITEMS = [
   { id: "knowledge", group: "ai", order: 15, label: "Knowledge base", icon: "menu_book", page: "knowledge", module: "ai-receptionist" },
   { id: "automations", group: "ai", order: 20, label: "Automations", icon: "bolt", page: "automations", module: "automations" },
 
-  { id: "lead-sources", group: "growth", order: 10, label: "Lead sources", icon: "hub", page: "lead-sources" },
+  { id: "lead-sources", group: "growth", order: 10, label: "Lead sources", icon: "hub", page: "lead-sources", roles: MANAGE_ROLES },
   { id: "reviews", group: "growth", order: 15, label: "Reviews", icon: "rate_review", page: "reviews", roles: LEAD_ROLES },
-  { id: "reports", group: "growth", order: 20, label: "Reports and analytics", icon: "monitoring", page: "reports" },
+  { id: "reports", group: "growth", order: 20, label: "Reports and analytics", icon: "monitoring", page: "reports", roles: LEAD_ROLES },
 
   {
     id: "team-staff", group: "management", order: 10, label: "Team and staff", icon: "badge",
@@ -96,7 +96,7 @@ export const NAV_ITEMS = [
       { id: "security", label: "Security log", icon: "history", page: "security", roles: MANAGE_ROLES },
     ],
   },
-  { id: "integrations", group: "management", order: 20, label: "Integrations", icon: "extension", page: "integrations" },
+  { id: "integrations", group: "management", order: 20, label: "Integrations", icon: "extension", page: "integrations", roles: MANAGE_ROLES },
   { id: "notifications", group: "management", order: 30, label: "Notifications", icon: "notifications", settings: "notifications/history" },
   { id: "settings", group: "management", order: 40, label: "Settings", icon: "settings", page: "settings" },
 ];

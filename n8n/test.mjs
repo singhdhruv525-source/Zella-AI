@@ -190,8 +190,10 @@ test('Telnyx rate limit is a failure the database retries', () => assert.equal(a
 // other failures keep the database's 10 minute wait and the same request as before.
 const staffAfter = (json) => runCode('staff-sms-after.js', { json, nodes: { Plan: { message_id: 'm1' } } }).json;
 const taskTextAfter = (statusCode, body) => runCode('sms-task-after-send.js', { json: { statusCode, body }, nodes: { 'After log': { task_id: 't', message_id: 'm1' } } }).json;
-test('texts: accepted without an id, or a 5xx with no Telnyx code, is no clear answer: held in every sender (ARC-4)', () => {
-  for (const [st, body] of [[200, {}], [202, { data: {} }], [502, '<html>'], [503, undefined], [504, {}]]) {
+// CodeAnt on PR 950: a 408, a 5xx that carries a Telnyx code (10007, "Unexpected error") and a redirect are no clear answer either
+test('texts: anything but a message id or a definite refusal (a 4xx other than 408) is held in every sender (ARC-4)', () => {
+  for (const [st, body] of [[200, {}], [202, { data: {} }], [502, '<html>'], [503, undefined], [504, {}], [408, {}], [408, { errors: [{ code: '10008' }] }],
+    [500, { errors: [{ code: '10007' }] }], [503, { errors: [{ code: '1' }] }], [102, {}], [302, ''], [307, { errors: [{ code: '1' }] }]]) {
     const why = 'No clear answer from the provider (' + st + '); the text may have been sent.';
     assert.deepEqual(afterSend(st, body), { reminder_id: R.reminder_id, hold: true, finish: { rpc: 'zella_hold_reminder', body: { p_reminder_id: R.reminder_id, p_reason: why } } });
     assert.deepEqual(taskTextAfter(st, body), { task_id: 't', hold: true, finish: { rpc: 'zella_hold_followup_task', body: { p_task_id: 't', p_reason: why } } });
@@ -249,7 +251,7 @@ test('reminder text: no answer from Telnyx holds the reminder as unknown in the 
 // NN-8 (audit T2, 22 Dec 2026): Telnyx error 40300 is "Blocked due to STOP message": the person opted out, so it is never
 // tried again and never shown as a plain failure, in every sender; the database records the opt out from 'blocked'.
 test('texts: Telnyx 40300 (opted out) is blocked and skipped as opted_out in every sender, never failed or retried', () => {
-  for (const [st, body] of [[403, { errors: [{ code: '40300', detail: 'PRIVATE' }] }], [400, { errors: [{ code: 40300 }] }], [422, { errors: [{ code: '10015' }, { code: '40300' }] }]]) {
+  for (const [st, body] of [[403, { errors: [{ code: '40300', detail: 'PRIVATE' }] }], [400, { errors: [{ code: 40300 }] }], [422, { errors: [{ code: '10015' }, { code: '40300' }] }], [500, { errors: [{ code: '40300' }] }]]) {
     const update = { p_id: 'm1', p_status: 'blocked', p_external_id: null, p_error: 'Not sent: this person opted out of texts (Telnyx code 40300).' };
     const a = afterSend(st, body), t = taskTextAfter(st, body);
     assert.deepEqual(a.update, update); assert.deepEqual(a.finish, { rpc: 'zella_skip_reminder', body: { p_reminder_id: R.reminder_id, p_reason: 'opted_out' } });
@@ -259,10 +261,10 @@ test('texts: Telnyx 40300 (opted out) is blocked and skipped as opted_out in eve
   }
 });
 test('reminder text: any other refusal sends the same request as before (no wait given)', () => {
-  assert.deepEqual(afterSend(500, { errors: [{ code: '10007' }] }).finish.body, { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Telnyx returned 500 (code 10007).' });
+  assert.deepEqual(afterSend(400, { errors: [{ code: '10005' }] }).finish.body, { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Telnyx returned 400 (code 10005).' });
 });
-test('reminder and follow-up texts word a rate limit, a timeout and a refusal the same way', () => {
-  for (const [st, b] of [[429, {}], [503, { errors: [{ code: '1' }] }], [422, {}]]) {
+test('reminder and follow-up texts word a rate limit and a refusal the same way', () => {
+  for (const [st, b] of [[429, {}], [409, { errors: [{ code: '1' }] }], [422, {}]]) {
     assert.equal(afterSend(st, b).update.p_error, taskTextAfter(st, b).update.p_error, String(st));
   }
 });
@@ -753,8 +755,8 @@ test('mailbox: any other failure is a normal retry (never a silent drop)', () =>
   const t = mTaskAfter(400, {}, 'outlook'); assert.equal(t.finish.rpc, 'zella_complete_followup_task'); assert.equal(t.finish.body.p_outcome, 'failed');
 });
 // audit N1 (ARC-4): a mailbox has no retry key, and we only hold permission to send, so its Sent mail can't be read either
-test('mailbox: no answer, a server error or Gmail accepting without an id is held for a person, never sent again', () => {
-  for (const [st, body, tr] of [[undefined, undefined, 'gmail'], [undefined, undefined, 'outlook'], [500, { error: { errors: [{ reason: 'backendError' }] } }, 'gmail'], [503, {}, 'outlook'], [504, '<html>', 'outlook'], [200, {}, 'gmail']]) {
+test('mailbox: no answer, a server error, a 408, a redirect or Gmail accepting without an id is held for a person, never sent again', () => {
+  for (const [st, body, tr] of [[undefined, undefined, 'gmail'], [undefined, undefined, 'outlook'], [500, { error: { errors: [{ reason: 'backendError' }] } }, 'gmail'], [503, {}, 'outlook'], [504, '<html>', 'outlook'], [200, {}, 'gmail'], [408, {}, 'gmail'], [302, '', 'gmail'], [307, {}, 'outlook'], [102, {}, 'outlook']]) {
     for (const [f, item, ids] of [['email-after-send.js', 'reminder', { reminder_id: R.reminder_id }], ['email-task-after-send.js', 'task', { task_id: 't' }]]) {
       const a = runCode(f, { json: { statusCode: st, body }, nodes: { 'After log': { ...ids, message_id: 'm1', transport: tr } } }).json; assert.equal(a.update, undefined, st + tr); assert.equal(a.hold, true);
       assert.equal(a.finish.rpc, 'zella_email_unsure'); assert.equal(a.finish.body.p_item, item); assert.equal(a.finish.body.p_hold, true); assert.match(a.finish.body.p_reason, /Sent mail/);
@@ -1561,7 +1563,7 @@ test('meta sender: the destination depends on the channel, the 24 hour rules are
   const a = after({ statusCode: 400, body: { error: { code: 190, message: 'secret' } } }, p); assert.equal(a.p_auth_failed, true); assert.equal(a.p_retry, false); assert.ok(!JSON.stringify(a).includes('secret'));
   assert.equal(after({ statusCode: 429, body: {} }, p).p_retry, true); assert.equal(after({ statusCode: 400, body: { error: { code: 551 } } }, p).p_retry, false);
   // audit N1 (ARC-4): no answer or a server error may have been sent: held, never sent again by itself
-  for (const [res, why] of [[{ error: { message: 'timeout' } }, 'timeout'], [{ statusCode: 0 }, 'timeout'], [{ statusCode: 500, body: { error: { code: 1 } } }, '500'], [{ statusCode: 503 }, '503']]) {
+  for (const [res, why] of [[{ error: { message: 'timeout' } }, 'timeout'], [{ statusCode: 0 }, 'timeout'], [{ statusCode: 500, body: { error: { code: 1 } } }, '500'], [{ statusCode: 503 }, '503'], [{ statusCode: 408 }, '408'], [{ statusCode: 302 }, '302'], [{ statusCode: 102 }, '102']]) {
     assert.deepEqual(runCode('meta-send-after.js', { json: res, nodes: { 'Build request': p } }).json, { hold: { p_id: 'o1', p_reason: 'no_clear_answer_' + why } });
   }
   const w2 = wfJson('zella-meta-sender.json'); assert.deepEqual(w2.connections['Provider answered'].main.map((o) => o.map((l) => l.node)), [['Record send'], ['Hold reply']]);
@@ -1931,7 +1933,7 @@ test('timeouts: every workflow has a run time limit and every outside call has a
 });
 test('rate limits: a 429 from the text or email provider is retried later, not treated as a final failure', () => {
   const r = taskTextAfter(429, {}); assert.equal(r.finish.body.p_retry_in_minutes, 30); assert.ok(/Rate limited/.test(r.update.p_error));
-  assert.equal(taskTextAfter(500, { errors: [{ code: '10007' }] }).finish.body.p_retry_in_minutes, 15);
+  assert.equal(taskTextAfter(400, { errors: [{ code: '10005' }] }).finish.body.p_retry_in_minutes, 15);
   const e = teAfterSendLater(429, {}); assert.equal(e.finish.rpc, 'zella_email_unsure'); assert.equal(e.finish.body.p_retry_in_minutes, 30); assert.equal(e.finish.body.p_hold, false);
 });
 
