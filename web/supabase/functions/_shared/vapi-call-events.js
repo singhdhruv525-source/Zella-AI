@@ -73,7 +73,8 @@ export function planCallEvent(message) {
   const art = o(m.artifact);
   const an = o(m.analysis);
   const sd = o(an.structuredData);
-  const meta = o(call.metadata);
+  // ours on a call we placed: on the call, or in the assistant overrides, the place Vapi documents (audit N1)
+  const meta = o(call.metadata).zella_source ? o(call.metadata) : o(o(call.assistantOverrides).metadata);
   const reasonRaw = String(m.endedReason || call.endedReason || '');
   const secs = seconds(m);
   const source = meta.zella_source === 'callback' ? 'callback' : meta.zella_source === 'task' ? 'task' : null;

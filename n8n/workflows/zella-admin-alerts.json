@@ -166,12 +166,13 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Admin Alerts: read what zella_admin_alert_email_begin froze: the digest and its key come from the database,\n// so a digest tried again is the same email under the same key (ARC-4, sql/zella_email_same_key.sql).\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nif (status >= 200 && status < 300 && b.id && b.key && b.request && typeof b.request === 'object') {\n  return { json: { send_id: b.id, ids: Array.isArray(b.ids) ? b.ids : plan.ids, again: !!plan.send_id, key: String(b.key), resend: b.request, finish: null } };\n}\n// nothing was sent: a digest handed back stays waiting, a new one goes back to the alerts\nreturn { json: { finish: plan.send_id ? { rpc: 'zella_admin_alert_email_unsure', body: { p_id: plan.send_id, p_hold: false, p_reason: 'The database call returned ' + status + '.', p_retry_in_minutes: 15 } }\n  : { rpc: 'zella_finish_admin_alert_email', body: { p_ids: plan.ids, p_ok: false, p_error: 'The database call zella_admin_alert_email_begin returned ' + status + '.' } } } };\n"
+        "jsCode": "// Zella Voice - Admin Alerts: read what zella_admin_alert_email_begin froze: the digest and its key come from the database,\n// so a digest tried again is the same email under the same key (ARC-4, sql/zella_email_same_key.sql).\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nif (status >= 200 && status < 300 && b.id && b.key && b.request && typeof b.request === 'object') {\n  return { json: { send_id: b.id, ids: Array.isArray(b.ids) ? b.ids : plan.ids, again: !!plan.send_id, key: String(b.key), resend: b.request, finish: null } };\n}\n// nothing was sent: a digest handed back stays waiting, a new one goes back to the alerts\nreturn { json: { finish: plan.send_id ? { rpc: 'zella_admin_alert_email_unsure', body: { p_id: plan.send_id, p_hold: false, p_reason: 'The database call' + (status ? ' returned ' + status : ' gave no answer') + '.', p_retry_in_minutes: 15 } }\n  : { rpc: 'zella_finish_admin_alert_email', body: { p_ids: plan.ids, p_ok: false, p_error: 'The database call zella_admin_alert_email_begin' + (status ? ' returned ' + status : ' gave no answer') + '.' } } } };\n"
       },
       "id": "41a62089-a1bd-4254-8db2-b0cbdbfbd2c1",
       "name": "Read start",
@@ -300,7 +301,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
