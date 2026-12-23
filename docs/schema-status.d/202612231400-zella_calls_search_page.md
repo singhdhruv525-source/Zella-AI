@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_calls_search_page.sql` | **Built, not applied.** 23 Dec 2026: `zella_calls_search_page`, the CRM Calls list with a search (caller, company, what they asked, a number from 4 digits, and the words of a transcript on the Transcripts tab only) and days, paged like `zella_calls_page`. SECURITY INVOKER over `calls_view`, so nobody finds what they may not read. Until it is applied the page uses `zella_calls_page`, without search and days. Exact rollback. Tests `tests/calls_search_page/run.sh`: 27 passed on PostgreSQL 16 and 17. | No: one new read only function |
