@@ -229,7 +229,7 @@ zella_retry_dead_letter | managers | Inbox; suggested messages; sending failed; 
 zella_retry_failed | managers | Inbox; suggested messages; sending failed; reviews
 zella_review_add | managers | Inbox; suggested messages; sending failed; reviews
 zella_review_decide | managers | Inbox; suggested messages; sending failed; reviews
-zella_social_mark_sent | managers | Inbox; suggested messages; sending failed; reviews
+zella_social_mark_sent | managers | Inbox; suggested messages; sending failed; reviews | after zella_send_unknown
 
 # Money: raise a charge, record a payment
 zella_create_charge | managers | Money: raise a charge, record a payment
