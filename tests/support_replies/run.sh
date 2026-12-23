@@ -9,12 +9,14 @@
 # rollback refuses while replies exist, then runs twice; reapply; a changed function stops the file and the rollback.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zla_support}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zla_support_$$}
+. "$REPO/tests/lib/own_state.sh" zella_support_replies   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # this suite drops and recreates DB: only a database named for this suite, and never the template
-[[ "$DB" =~ ^z[a-z0-9_]*support[a-z0-9_]*$ ]] && [ "$DB" != "$TEMPLATE" ] || { echo "REFUSED: DB must be this suite's own database (z...support...), not '$DB'" >&2; exit 1; }
+[[ "$DB" =~ ^z[a-z0-9_]*support[a-z0-9_]*_[0-9]+$ ]] || { echo "REFUSED: DB must be this suite's own database (z...support...), not '$DB'" >&2; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_support_replies.sql"; RB="$REPO/sql/rollback/zella_support_replies_rollback.sql"
@@ -30,7 +32,9 @@ B1=f4000000-0000-0000-0000-0000000000b1; B2=f4000000-0000-0000-0000-0000000000b2
 O1=f4000000-0000-0000-0000-000000000001; M1=f4000000-0000-0000-0000-000000000002; S1=f4000000-0000-0000-0000-000000000003
 V1=f4000000-0000-0000-0000-000000000004; O2=f4000000-0000-0000-0000-000000000005; ZA=f4000000-0000-0000-0000-000000000009
 T1=f4100000-0000-0000-0000-000000000001; T2=f4100000-0000-0000-0000-000000000002
-q "insert into auth.users (id, email, email_confirmed_at) select u, 'sr' || right(u::text, 2) || '@support.test', now() from unnest(array['$O1','$M1','$S1','$V1','$O2','$ZA']::uuid[]) u" > /dev/null || exit 1
+q "insert into auth.users (id, email, email_confirmed_at) select u, 'sr' || right(u::text, 2) || '@support.test', now() from unnest(array['$O1','$M1','$S1','$V1','$O2','$ZA']::uuid[]) u;
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id)" > /dev/null || exit 1
 q "insert into public.profiles (id) select u from unnest(array['$O1','$M1','$S1','$V1','$O2','$ZA']::uuid[]) u on conflict do nothing" > /dev/null || exit 1
 q "insert into public.businesses (id, name) values ('$B1', 'Support Test One'), ('$B2', 'Support Test Two')" > /dev/null || exit 1
 q "insert into public.business_members (business_id, user_id, role) values ('$B1','$O1','owner'), ('$B1','$M1','manager'), ('$B1','$S1','staff'), ('$B1','$V1','viewer'), ('$B2','$O2','owner')" > /dev/null || exit 1
@@ -38,9 +42,11 @@ q "insert into public.platform_admins (user_id, role, is_active) values ('$ZA', 
 q "insert into public.support_tickets (id, business_id, created_by, subject) values ('$T1', '$B1', '$O1', 'Calls drop'), ('$T2', '$B2', '$O2', 'Other business')" > /dev/null || exit 1
 q "insert into public.support_ticket_notes (ticket_id, author_id, body) values ('$T1', '$ZA', 'internal only')" > /dev/null || exit 1
 
+if ! zown_now; then
 [ -z "$(q "select to_regclass('public.support_ticket_messages')")" ] && ok "before: there is nowhere for a reply the business can read (the gap)" || bad "before: messages table exists"
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 r=$(as authenticated "$ZA" "select public.zella_admin_ticket_reply(''$T1'', ''$ZA'', ''x'')::text")
 [[ "$r" == *"permission denied"* ]] && ok "a signed in person (even an admin) can't write a Zella Voice reply directly" || bad "authenticated admin reply: $r"
@@ -97,6 +103,7 @@ TI=$(as authenticated "$O1" "select public.zella_business_request(''$B1'', ''iss
 [ "$(q "select count(*) from public.platform_alerts where business_id = '$B1' and kind like 'support_%'")" = "3" ] && [ "$(q "select count(*) from public.platform_alerts where meta ->> 'ticket_id' in ('$TF', '$TI') or dedupe_key in ('$TF', '$TI')")" = "0" ] && ok "and none for feedback or an ordinary issue" || bad "extra alerts"
 [ "$(q "select value ->> 'timezone' from public.platform_settings where key = 'support_business_hours'")" = "America/New_York" ] && ok "business hours setting: Monday to Friday 9 to 5, New York" || bad "setting"
 
+if ! zown_now; then
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1)
 [[ "$out" == *"DRIFT"* ]] && [ -n "$(q "select to_regclass('public.support_ticket_messages')")" ] && ok "the rollback refuses while replies exist" || bad "rollback with replies: $out"
 out=$("${P[@]}" -d $DB -c "delete from public.support_ticket_messages" -f "$RB" 2>&1)
@@ -186,6 +193,7 @@ run "$MIG"
 refused "VERSION_MISMATCH" && ok "a changed function stops the file (VERSION_MISMATCH)" || bad "drift not caught: $out"
 run "$RB"
 refused "DRIFT" && ok "and the rollback (DRIFT)" || bad "rollback drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

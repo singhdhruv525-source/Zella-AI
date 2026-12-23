@@ -9,14 +9,13 @@
 # refuses a changed function; applies again; a function changed after applying stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_connection_state}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_connection_state_$$}
+. "$REPO/tests/lib/own_state.sh" zella_connection_state   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
-# production's chain: the writing cleanup, then the merged migrations that are built but not applied yet
-for f in zella_writing_cleanup zella_admin_permissions zella_admin_mfa; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f"; exit 1; }
-done
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
+. "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries   # the fixtures use a regulated industry
 "${P[@]}" -d $DB -f "$HERE/fixtures.sql" > /dev/null || { echo "FAIL fixtures"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
@@ -33,11 +32,13 @@ fp() { q "select string_agg(p.oid::regprocedure::text, ',' order by 1) from pg_p
 
 # --- before: the old rule -----------------------------------------------------------------------------------------
 old() { q "select exists (select 1 from public.integrations where business_id = 'e1000000-0000-0000-0000-00000000000$1' and lower(provider) = 'telnyx' and status = 'active')"; }
+if ! zown_now; then
 [ "$(old 7)" = t ] && [ "$(old 1)" = f ] && ok "before: the old rule calls a business with no number connected and one with a linked number not connected (the gap)" || bad "old rule $(old 7) $(old 1)"
 [ -z "$(fp)" ] && ok "before: no connection functions" || bad "before: $(fp)"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_connection_state.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_connection_state.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_connection_state.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 row() { as service "select concat_ws('|', business_state, receptionist, phone, vapi_linked, answering, calendar, leads, array_to_string(lead_sources, ','), email, problems, live) from public.zella_business_connections(array['e1000000-0000-0000-0000-00000000000$1'::uuid])"; }
 expect() { local got; got=$(row "$1"); [ "$got" = "$2" ] && ok "business $1: $3" || bad "business $1: $3 (got $got)"; }
@@ -70,6 +71,7 @@ v=$(as service "select count(*) from public.zella_business_connections(null)"); 
 q "delete from public.platform_role_permissions where role = 'read_only_admin' and permission = 'businesses.view'" > /dev/null
 
 # --- rollback and drift ---------------------------------------------------------------------------------------------
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_connection_state_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_connection_state_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ -z "$(fp)" ] && ok "rollback removes exactly the three functions" || bad "after rollback: $(fp)"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_connection_state.sql" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
@@ -78,6 +80,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_connection_state_rollback.sq
 [[ "$out" == *"ROLLBACK_DRIFT"* ]] && [ -n "$(fp)" ] && ok "the rollback refuses a changed function and changes nothing" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_connection_state.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a changed function stops the file" || bad "drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -22,6 +22,9 @@ Escalated issues raise a platform alert once a day (`usage_processing_failed`, `
 
 ## Changing the policy
 
+After `sql/zella_usage_as_charged.sql` (built, not applied) the setting `call_usage_policy` does nothing: the charging rule is
+`billing_rules.min_call_seconds` and whole minutes. Before it:
+
 Update the platform setting `call_usage_policy` (increment, rounding, minimum, ignore-under). It applies to calls
 recorded afterwards; existing rows keep the policy stored with them. Category rules: `call_usage_rules`.
 

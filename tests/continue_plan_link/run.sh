@@ -4,11 +4,13 @@
 # Never point this at production.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zcontinueplan}
-export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zlive_continueplan}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zcontinueplan_$$}
+. "$REPO/tests/lib/own_state.sh" zella_continue_plan_link   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1"
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
+. "$REPO/tests/lib/now_helpers.sh"; zown_sql "$HERE/test.sql"
 fails=0
 q="select coalesce((select md5(prosrc) from pg_proc where oid = to_regprocedure('public.zella_continue_plan_link(uuid,timestamptz,boolean,text)')), 'absent')"
 before=$($P -d "$DB" -c "$q")

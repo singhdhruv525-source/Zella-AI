@@ -49,3 +49,16 @@ test("no screen tells a manager they can change what the server refuses", () => 
   for (const f of ["BusinessHours.jsx", "BusinessControls.jsx", "BusinessOnCall.jsx", "BusinessReceptionist.jsx", "settings/VoicePanel.jsx", "settings/CrossSellPanel.jsx", "settings/voiceChoices.js"])
     assert.doesNotMatch(src(f), /(owners?, admins? (and|or) managers?|owner or manager) can change/i, f);
 });
+
+// CodeAnt on #969: a manager's fieldset is disabled, so what they may still press must be outside it; and the Google card loads
+// again when the person's role changes
+test("a manager can check again how emergencies are handled; the Google card has no branch nobody can reach", () => {
+  const r = src("BusinessReceptionist.jsx");
+  const [notice, fieldset] = [r.indexOf("onClick={retryEmergencyPolicy}"), r.indexOf("<fieldset disabled={readOnly}")];
+  assert.ok(notice > 0 && notice < fieldset, "the Try again button is before the disabled fieldset");
+  const m = src("BusinessMore.jsx");
+  const card = m.slice(m.indexOf("function GoogleLeadsCard"), m.indexOf("export function IntegrationsPage"));
+  assert.match(card, /\}, \[workspace\.id, canManage, version\]\);/);
+  assert.match(card, /if \(!canManage \|\| status\.data\?\.missing\) return null;/);
+  assert.doesNotMatch(card, /An owner or admin can set this up/);
+});

@@ -16,6 +16,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zella_owner_notes}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # the base is production now plus the pending files up to and including sql/zella_business_clock.sql in the deploy
 # order (tests/lib/pending_until.sh up to the file after it; deploy queue repair, 15 Dec 2026): the other files this
 # suite once applied itself are in production since

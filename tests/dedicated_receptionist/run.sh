@@ -7,11 +7,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zdrec_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_dedicated_receptionist   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdrec_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # production has files applied that the records still list as pending: the suite runs on what production really is
 "$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
 for f in tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql; do
@@ -31,7 +32,7 @@ A=7e000000-0000-4000-8000-00000000000a; B=7e000000-0000-4000-8000-00000000000b; 
 u() { echo "7e000000-0000-4000-8000-0000000000$1"; }     # u a1 = A's owner .. a5 = viewer; f1 Zella Voice owner
 FILE="$REPO/sql/zella_dedicated_receptionist.sql"; RB="$REPO/sql/rollback/zella_dedicated_receptionist_rollback.sql"
 FNS="'zella_business_assistant_events_no_truncate', 'zella_dedicated_receptionist_live', 'zella_assistant_in_scope', 'zella_admin_dedicated_receptionist_scope', 'zella_admin_business_assistant', 'zella_admin_business_assistant_events', 'zella_business_assistant_events_append_only'"
-fp() { q "select concat_ws('|', (select string_agg(p.oid::regprocedure::text, ',' order by p.oid::regprocedure::text) from pg_proc p where p.proname in ($FNS)),
+fp() { q "select concat_ws('|', (select string_agg(p.oid::regprocedure::text, ',' order by p.oid::regprocedure::text collate \"C\") from pg_proc p where p.proname in ($FNS)),
   to_regclass('public.business_assistants'), to_regclass('public.business_assistant_events'),
   (select string_agg(key || '=' || value::text, ',' order by key) from public.platform_settings where key in ('dedicated_receptionist_live', 'dedicated_receptionist_scope', 'assistant_sync_per_minute')),
   (select string_agg(table_name || ':' || guarded, ',' order by table_name) from public.payment_stop_tables where table_name like 'business_assistant%'))"; }
@@ -39,6 +40,7 @@ FP0=""
 FP="zella_admin_business_assistant(uuid),zella_admin_business_assistant_events(uuid,bigint),zella_admin_dedicated_receptionist_scope(jsonb,text),zella_assistant_in_scope(uuid),zella_business_assistant_events_append_only(),zella_business_assistant_events_no_truncate(),zella_dedicated_receptionist_live()|business_assistants|business_assistant_events|assistant_sync_per_minute=30,dedicated_receptionist_live=false,dedicated_receptionist_scope={\"mode\": \"pilot\", \"business_ids\": []}|business_assistant_events:false,business_assistants:false"
 row() { echo "insert into public.business_assistants (business_id, lifecycle, sync, vapi_assistant_id) values ('$1', '$2', '$3', $4)"; }
 
+if ! zown_now; then
 [ "$(fp)" = "$FP0" ] && ok "before: no tables, no switch, no functions" || bad "before $(fp)"
 for f in "$FILE" "$RB"; do
   v=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -d "$DB" -f "$f" 2>&1); [[ "$v" == *ISOLATION_REQUIRED* ]] || bad "isolation $f: $v"
@@ -48,7 +50,8 @@ grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$FI
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 q "update public.platform_settings set value = '{\"mode\":\"pilot\",\"business_ids\":[\"$C\"]}' where key = 'dedicated_receptionist_scope'" > /dev/null
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies again" || bad "second apply"
-[ "$(q "select value ->> 'business_ids' from public.platform_settings where key = 'dedicated_receptionist_scope'")" = "[\"$C\"]" ] && ok "a second apply keeps a scope already set" || bad "scope reset"
+fi
+zown_now || { [ "$(q "select value ->> 'business_ids' from public.platform_settings where key = 'dedicated_receptionist_scope'")" = "[\"$C\"]" ] && ok "a second apply keeps a scope already set" || bad "scope reset"; }
 q "update public.platform_settings set value = '{\"mode\":\"pilot\",\"business_ids\":[]}' where key = 'dedicated_receptionist_scope'" > /dev/null
 [ "$(fp)" = "$FP" ] && ok "two tables, seven functions, the switch off, the empty pilot, 30 a minute, both tables listed as not guarded" || bad "fp $(fp)"
 [ "$(q "select string_agg(key, ',' order by key) from public.zella_migration_settings where migration = 'zella_dedicated_receptionist'")" = "assistant_sync_per_minute,dedicated_receptionist_live,dedicated_receptionist_scope" ] \
@@ -58,7 +61,9 @@ CAT0=$(q "select to_regclass('public.live_switch_catalog') is not null")
 if [ "$CAT0" = t ]; then
   [ "$(q "select sort from public.live_switch_catalog where key = 'dedicated_receptionist_live'")" = 180 ] && ok "the first apply lists the switch in production's live switch catalog" || bad "catalog first apply"
 else ok "no live switch catalog on this base: nothing listed, no error"; fi
+if ! zown_now; then
 v=$(cat "$FILE" "$RB" | grep -c "__MD5_"); [ "$v" = 0 ] && ok "every md5 pin is filled" || bad "unfilled md5 pins $v"
+fi
 
 # row security and grants: server only (TEN-2, SEC-14)
 v=$(q "select string_agg(c.relname || ':' || c.relrowsecurity, ',' order by c.relname) from pg_class c where c.relname in ('business_assistants', 'business_assistant_events')")
@@ -151,6 +156,7 @@ v=$(q "select count(*) from public.audit_logs where action = 'receptionist.admin
 
 # rollback (exact, never deletes rows, refuses while the switch is on)
 q "update public.platform_settings set value = '{\"mode\":\"pilot\",\"business_ids\":[]}' where key = 'dedicated_receptionist_scope'" > /dev/null
+if ! zown_now; then
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *ROWS_EXIST* ]] && [ "$(fp)" = "$FP" ] && ok "rollback refuses while assistant rows or events exist (nothing changed)" || bad "rb rows $v"
 q "delete from public.business_assistants" > /dev/null
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *ROWS_EXIST* ]] && ok "rollback refuses while events exist (they cascade with nothing but a business)" || bad "rb events $v"
@@ -175,6 +181,7 @@ OTHERS=$(q "select string_agg(key, ',' order by key) from public.live_switch_cat
 [ "$(fp)" = "$FP" ] && ok "the same objects as the first apply" || bad "fp again $(fp)"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && [ "$(q "select string_agg(key, ',' order by key) from public.live_switch_catalog")" = "$OTHERS" ] && ok "rollback removes only its catalog row" || bad "rb catalog"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(fp)" = "$FP" ] && ok "applies again after the rollback" || bad "final apply"
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

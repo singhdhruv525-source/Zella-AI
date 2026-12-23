@@ -10,24 +10,28 @@
 # is applied; applies again; a changed function stops both.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_alertemail}; REF=${REF:-zld_alertemail_ref}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_alertemail_$$}; REF=${REF:-zld_alertemail_ref_$$}
+. "$REPO/tests/lib/own_state.sh" zella_alert_rules_email   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$REF" || exit 1
+trap 'for d in "$DB" "$REF"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 OWNER=e8000000-0000-0000-0000-000000000001; OPS=e8000000-0000-0000-0000-000000000002; SUP=e8000000-0000-0000-0000-000000000003; QUIET=e8000000-0000-0000-0000-000000000004
 for d in $DB $REF; do
-  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $d" -c "create database $d template $TEMPLATE" > /dev/null || exit 1
-  for f in zella_writing_cleanup zella_cancellations_scheduled zella_admin_permissions zella_admin_mfa zella_support_notes zella_status_honest; do
-    "${P[@]}" -d $d -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f on $d"; exit 1; }
-  done
+  "$REPO/tests/lib/build_live.sh" "$d" ${zown_until:+--until "$zown_until"} > /dev/null || exit 1
   # production's zella_claim_admin_alert_email (read 16 Nov 2026: per admin opt out, a claim retried at most 3 times),
   # which differs from the template's copy
-  "${P[@]}" -d $d -f "$HERE/prod_claim_admin_alert_email.sql" > /dev/null 2>&1 || { bad "production claim on $d"; exit 1; }
+  zown_now || "${P[@]}" -d $d -f "$HERE/prod_claim_admin_alert_email.sql" > /dev/null 2>&1 || { bad "production claim on $d"; exit 1; }
   "${P[@]}" -d $d -c "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@email.test', now()), ('$OPS', 'ops@email.test', now()), ('$SUP', 'support@email.test', now()), ('$QUIET', 'optout@email.test', now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
      insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$OPS', 'platform_operations'), ('$SUP', 'support_admin'), ('$QUIET', 'zella_owner');
      insert into public.admin_alert_prefs (user_id, email_enabled) values ('$QUIET', false);
      insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'integrations.manage'), ('support_admin', 'support.manage') on conflict do nothing;
+     -- the sender address straight into the table: today only an owner's save changes it (zella_admin_sender_setting_save, its own suite)
+     set session_replication_role = replica;
      insert into public.platform_settings (key, value) values ('email_live', 'true'), ('email_from_address', '\"alerts@example.test\"') on conflict (key) do update set value = excluded.value;
+     set session_replication_role = origin;
      delete from public.platform_alerts" > /dev/null || exit 1
 done
 q() { "${P[@]}" -d ${2:-$DB} -c "set client_min_messages = warning" -c "$1"; }
@@ -39,14 +43,18 @@ fp() { q "select md5(pg_get_functiondef('public.zella_claim_admin_alert_email(in
 A=e8100000-0000-0000-0000-0000000000
 for d in $DB $REF; do add ${A}01 w_plain warning 5 $d; add ${A}02 w_plain urgent 4 $d; add ${A}03 w_info info 3 $d; done
 before=$(fp)
-[ "$(q "select md5(pg_get_functiondef('public.zella_claim_admin_alert_email(integer)'::regprocedure))")" = "cd96d330aa78de5fbb9e4091e1ab77c1" ] && ok "the test starts from production's version (cd96d330)" || bad "not production's version"
+zown_now || { [ "$(q "select md5(pg_get_functiondef('public.zella_claim_admin_alert_email(integer)'::regprocedure))")" = "cd96d330aa78de5fbb9e4091e1ab77c1" ] && ok "the test starts from production's version (cd96d330)" || bad "not production's version"; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_alert_rules.sql" > /dev/null 2>&1 || { bad "alert rules part 1"; exit 1; }
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/zella_alert_rules_email.sql" > /dev/null 2>&1 && ok "applies after the alert rules" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_alert_rules_email.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_alert_rules_email.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 r_ref=$(claim $REF); r_new=$(claim)
 strip() { echo "$1" | python3 -I -c "import json,sys; d=json.load(sys.stdin); d.pop('group', None); d['to']=sorted(d['to']); [a.pop(k) for a in d['alerts'] for k in ('first_seen_at', 'last_seen_at')]; print(json.dumps(d, sort_keys=True))"; }
 [ "$(strip "$r_ref")" = "$(strip "$r_new")" ] && ok "with no rules the claim answers exactly as production's (same alerts, order, recipients)" || bad "differs: $r_ref | $r_new"
+if ! zown_now; then
 [ "$(to "$r_ref")" = "ops@email.test,owner@email.test,support@email.test" ] && ok "before: every alert goes to every admin who hasn't opted out, whatever the kind (the gap)" || bad "before to: $(to "$r_ref")"
+fi
 
 q "delete from public.platform_alerts" > /dev/null
 q "update public.platform_settings set value = 'false' where key = 'email_live'; insert into public.platform_alert_rules (kind, destination) values ('w_bell', 'bell')" > /dev/null
@@ -97,7 +105,12 @@ r2=$(claim); g2=$(echo "$r2" | python3 -I -c "import json,sys; d=json.load(sys.s
 [ "$g2" = "None ops@email.test,owner@email.test,support@email.test 32" ] && ok "the next claim takes the next group (every admin)" || bad "group 2: $g2"
 r3=$(claim); g3=$(echo "$r3" | python3 -I -c "import json,sys; d=json.load(sys.stdin); print(d['group'], ','.join(sorted(d['to'])), ','.join(a['id'][-2:] for a in d['alerts']))")
 [ "$g3" = "billing.manage owner@email.test 34" ] && ok "a permission only the owner holds goes to the owner" || bad "group 3: $g3"
-q "delete from public.platform_alerts; update public.platform_alert_rules set email_permission = 'growth.manage' where kind = 'w_nobody'; update public.platform_admins set is_active = false where role = 'zella_owner'" > /dev/null
+q "delete from public.platform_alerts; update public.platform_alert_rules set email_permission = 'growth.manage' where kind = 'w_nobody'" > /dev/null
+# since zella_admin_sessions.sql the last active Zella Voice owner can't be switched off, so somebody always holds every
+# permission; the rule for nobody is the safety net, tested with the owners switched off behind that guard
+v=$(q "update public.platform_admins set is_active = false where role = 'zella_owner'" 2>&1)
+[[ "$v" == *LAST_OWNER* ]] && ok "the last active owner can't be switched off (LAST_OWNER)" || bad "owners switched off: $v"
+q "set session_replication_role = replica; update public.platform_admins set is_active = false where role = 'zella_owner'" > /dev/null
 add ${A}35 w_nobody warning 2
 g4=$(claim | python3 -I -c "import json,sys; d=json.load(sys.stdin); print(','.join(sorted(d['to'])))")
 [ "$g4" = "ops@email.test,support@email.test" ] && ok "when nobody holds the permission, every admin gets it, so it is never lost" || bad "nobody: $g4"
@@ -113,6 +126,7 @@ q "update public.platform_admins set is_active = true" > /dev/null
 
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_alert_rules_rollback.sql" 2>&1)
 [[ "$out" == *"ROLLBACK_ORDER"* ]] && ok "the rules rollback refuses while this is applied" || bad "order: $out"
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_alert_rules_email_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_alert_rules_email_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "rollback restores the function and its grants exactly" || bad "after rollback: $(fp)"
 [ "$(q "select to_regprocedure('public.zella_alert_quiet_now(time,time,text)') is null")" = "t" ] && ok "rollback removes the quiet window helper" || bad "helper left"
@@ -123,6 +137,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_alert_rules_email_rollback.s
 [[ "$out" == *"ROLLBACK_DRIFT"* ]] && ok "the rollback refuses a changed function" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_alert_rules_email.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a version that isn't production's stops the file" || bad "drift: $out"
+fi
 "${P[@]}" -d postgres -c "drop database if exists $REF" > /dev/null
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -36,7 +36,7 @@ TOID=$(dboid "$TPL")
 coproc HOLD { exec "${PQ[@]}"; }
 echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPL', 0));" >&"${HOLD[1]}"
 got=""; read -r -t 10 got <&"${HOLD[0]}"; [ "$got" = t ] || { echo "FAIL could not take the claim on $TPL: $got"; exit 1; }
-out=$(ZT_DB=$DB ZPG_TEMPLATE=$TPL timeout 600 bash "$REPO/tests/billing_email_autopay/run.sh" 2>&1); rc=$?
+out=$(BEFORE=1 ZT_DB=$DB ZPG_TEMPLATE=$TPL timeout 600 bash "$REPO/tests/billing_email_autopay/run.sh" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"REFUSED: another run is using the name $TPL"* ]] \
   && ok "an existing template another run has claimed: run.sh refuses" || bad "claimed existing template (rc $rc): $(echo "$out" | head -3)"
 [ "$(dboid "$TPL")" = "$TOID" ] && [ -z "$(dboid "$DB")" ] \
@@ -46,7 +46,7 @@ kill "$HOLD_PID" 2> /dev/null; wait "$HOLD_PID" 2> /dev/null
 # ---- a drop that fails at the end fails the run (and the database is kept, never passed over): run.sh is run in full;
 # once its database exists, the tombstone name its drop renames it to (<name>_zd<OID>_<claim session's process>) is
 # taken by another database, so the rename, and with it the drop, fails
-( ZT_DB=$DB2 ZPG_TEMPLATE=$TPL2 timeout 900 bash "$REPO/tests/billing_email_autopay/run.sh" > "$OUTF" 2>&1; echo $? > "$OUTF.rc" ) &
+( BEFORE=1 ZT_DB=$DB2 ZPG_TEMPLATE=$TPL2 timeout 900 bash "$REPO/tests/billing_email_autopay/run.sh" > "$OUTF" 2>&1; echo $? > "$OUTF.rc" ) &
 RUN_PID=$!
 for _ in $(seq 1 3000); do [ -n "$(dboid "$DB2")" ] && break; kill -0 "$RUN_PID" 2> /dev/null || break; sleep 0.1; done
 CLPID=$("${PQ[@]}" -c "select l.pid from pg_locks l join pg_stat_activity a on a.pid = l.pid cross join (select hashtextextended('zella_test_db:' || '$DB2', 0) k) x
@@ -64,7 +64,7 @@ wait "$RUN_PID"; rc=$(cat "$OUTF.rc" 2> /dev/null)
 # once it has ended, and the earlier copy read ZCLAIM_LK_PID bare under set -u, so the run stopped on "unbound
 # variable" inside its own cleanup and left its databases unnamed. run.sh must say the claim was lost, fail, never stop
 # on an unbound variable, and name any database it had to keep (dropped only by an OID recorded under a live claim)
-( ZT_DB=$DB3 ZPG_TEMPLATE=$TPL3 timeout 900 bash "$REPO/tests/billing_email_autopay/run.sh" > "$OUTF.3" 2>&1; echo $? > "$OUTF.3rc" ) &
+( BEFORE=1 ZT_DB=$DB3 ZPG_TEMPLATE=$TPL3 timeout 900 bash "$REPO/tests/billing_email_autopay/run.sh" > "$OUTF.3" 2>&1; echo $? > "$OUTF.3rc" ) &
 RUN_PID=$!; killed=""
 for _ in $(seq 1 3000); do
   if [ -n "$(dboid "$DB3")" ]; then

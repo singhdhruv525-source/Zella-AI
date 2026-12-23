@@ -4,6 +4,7 @@ import { friendly } from "../BusinessShared";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, Table, useAsync, when, words } from "./SettingsKit";
 import { dayRangeOf, pickedRange, viewerZone, zoneName } from "../lib/time";
 import { useZoneDay } from "../lib/useZoneDay";
+import { countingLine, notCountedWords, roundingWords, rowStatus } from "./callingUsage.js";
 
 // Calling usage, read from the usage ledger (sql/zella_call_usage.sql). The database checks who may see what:
 // a business sees only its own records; admins need billing.view (and billing.manage to retry).
@@ -80,7 +81,8 @@ export function BusinessCallingUsage({ w }) {
         {!r.ok ? <Banner tone="warn">Choose a start date on or before the end date.</Banner> : (
           <LoadState state={summary}>{(s) => s && (
             <>
-              <Facts rows={[["Calls counted", s.totals?.calls ?? 0], ["Call time", secs(s.totals?.duration_seconds)], ["Usage", mins(s.totals?.usage_minutes)],
+              {countingLine(s) && <p className="zs-muted">{countingLine(s)}</p>}
+              <Facts rows={[["Calls counted", (s.totals?.calls ?? 0) - (s.totals?.calls_not_counted ?? 0)], ["Calls not counted", s.totals?.calls_not_counted ?? 0], ["Call time", secs(s.totals?.duration_seconds)], ["Usage", mins(s.totals?.usage_minutes)],
                 ["Corrections", s.totals?.adjustments?.count ? `${s.totals.adjustments.count} (${mins(s.totals.adjustments.minutes)})` : "None"],
                 ["Waiting to be counted", s.pending ? `${s.pending} ${s.pending === 1 ? "call" : "calls"}: the final length hasn't arrived yet` : "None"],
                 ["Needs attention", (s.issues?.open ?? 0) + (s.issues?.escalated ?? 0) ? `${(s.issues?.open ?? 0) + (s.issues?.escalated ?? 0)} ${(s.issues?.open ?? 0) + (s.issues?.escalated ?? 0) === 1 ? "call" : "calls"} the Zella Voice team is checking` : "None"],
@@ -102,7 +104,7 @@ export function BusinessCallingUsage({ w }) {
               <Table rows={d.rows} empty="No calls counted in these dates." columns={[
                 ["When", (x) => when(x.occurred_at)], ["Kind", (x) => (x.kind === "adjustment" ? "Correction" : CATEGORY[x.category] ?? words(x.category))],
                 ["Caller", (x) => x.caller ?? "None"], ["Call time", (x) => secs(x.duration_seconds)], ["Usage", (x) => mins(x.minutes)],
-                ["Status", (x) => (x.reconciliation === "adjusted" ? <Pill tone="info">Corrected</Pill> : <Pill tone="success">Counted</Pill>)]]} />
+                ["Status", (x) => <Pill tone={rowStatus(x).tone}>{rowStatus(x).text}</Pill>]]} />
               <Pager page={page} total={d.total} onPage={setPage} />
             </>
           )}</LoadState>
@@ -152,9 +154,9 @@ export function AdminCallingUsage() {
               ["Error", (x) => x.delivery_error ?? "None"]]} />
           </Card>
           <Card title="Policy and audit">
-            <Facts rows={[["Rounding", `${d.policy.increment_seconds === 1 ? "Exact seconds" : `${d.policy.increment_seconds} s steps`}, ${d.policy.rounding}`],
+            <Facts rows={[["Rounding", roundingWords(d.policy)],
               ["Minimum per call", d.policy.minimum_billable_seconds ? `${d.policy.minimum_billable_seconds} s` : "None"],
-              ["Calls not counted", d.policy.ignore_under_seconds ? `Shorter than ${d.policy.ignore_under_seconds} s` : "None"]]} />
+              ["Calls not counted", notCountedWords(d.policy)]]} />
             <Table rowKey={(x) => `${x.at}${x.action}`} rows={d.audit} empty="No usage actions recorded yet." columns={[["When", (x) => when(x.at)], ["Action", (x) => words(x.action)]]} />
           </Card>
         </>

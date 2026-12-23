@@ -17,6 +17,7 @@
 # Run-unique database and template names, claimed for the whole run; only what the run made is dropped, by its OID.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" zella_payment_stop_calls zella_calls_at_same_time   # applied (sql/MANIFEST): the state before it, then production now
 DB=${DB:-zr12_paycalls_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_paycalls_tpl_$$_$RANDOM}
 # The names, the isolation check, the claim held for the whole run, the OIDs and the cleanup are tests/lib/name_claim.sh's
 # (#740): a database that already exists is refused, a name another run holds is refused (tests/lib/build_live.sh
@@ -30,7 +31,6 @@ zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds 
 # the base is production just before card 10 (sql/zella_calls_at_same_time.sql, applied since 8 Dec 2026, 03ee44c3 ->
 # c53f11fc), the state the main checks were written for; the card 10 section below applies it and checks the file on
 # production's own version (c53f11fc -> 86d2f66d) and its rollback back to c53f11fc
-export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_calls_at_same_time}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
 # a build --until an applied file makes no template, so there is none to record
@@ -85,8 +85,9 @@ q "insert into public.subscriptions (business_id, status, past_due_since) values
 # platform settings a ready assistant needs (test values, as tests/assistant/delivery_test.sql sets them), and D's
 # assistant published through the CRM's own path (draft, check, publish) by its owner
 D=ca000000-0000-0000-0000-0000000000e1; DO_U=ca000000-0000-0000-0000-0000000000e9
+VOICE=" ('voice_tts_provider', '\"11labs\"'), ('voice_tts_voice_id', '\"testvoice01\"'),"; zown_now && VOICE=""   # today production's own Cartesia voice (D-335)
 q "insert into public.platform_settings (key, value) values ('vapi_server_url', '\"https://example.test/functions/v1/voice-rules\"'), ('vapi_credential_id', '\"cred-test\"'),
-     ('voice_llm_provider', '\"anthropic\"'), ('voice_llm_vapi_models', '[\"test-llm-model\"]'), ('voice_tts_provider', '\"11labs\"'), ('voice_tts_voice_id', '\"testvoice01\"'),
+     ('voice_llm_provider', '\"anthropic\"'), ('voice_llm_vapi_models', '[\"test-llm-model\"]'),$VOICE
      ('voice_llm_model', to_jsonb(coalesce((select (regexp_match(prosrc, 'v_vapi_models text\[\] := array\[''([^'']+)'''))[1] from pg_proc where oid = 'public.zella_assistant_config(uuid)'::regprocedure), 'test-llm-model')))
    on conflict (key) do update set value = excluded.value;
    insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone, is_active)
@@ -115,12 +116,15 @@ dans() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); print(json.d
 enforce false
 NOGATE="'action','enforced','would_forward','would_close','usage_status','usage_reason','reason','number'"
 gb() { q "select (select jsonb_object_agg(k, v) from jsonb_each(public.zella_call_gate('$B')) x(k, v) where k in ($NOGATE))::text"; }
+if ! zown_now; then
 switch true
 [ "$(gate "$A" action)" = answer ] && ok "before: with the switch on, a stopped business's calls are still answered (the gap)" || bad "before $(gate "$A" action)"
+fi   # on production now the unaffected businesses' answers are taken while the switch is off, and must be the same while it is on
 GB=$(gb); CKP=$(CK)   # the outcome check as production has it
 BPRE=$(call +15125550202 call-b-0)   # production's answer for the unaffected business
 DPRE=$(call +15125550206 call-d-0)   # production's answer for D, whose assistant is published (served)
 switch false
+if ! zown_now; then
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$PROD" ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$PROD" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(fp)
@@ -183,6 +187,7 @@ lk_end rollback; lk_kill "$LK_HOLD" "$LK_RUN"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] && [ "$(CK)" = "$CKP" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)|$(CK)|$(ARCH)" = "$M1|$CK0|2" ] \
   && ok "once the call ends, the rollback runs (the check back, validated: no call has a new outcome yet) and the file applies again" || bad "after the lock check: $(fp) $(CK) $(ARCH)"
 
+fi
 # off: a dry run (D-125)
 R=$(call +15125550201 call-off-1)
 [[ "$(js outcome "$R")" != forward && "$(js outcome "$R")" != closed ]] && [ "$(calls dry_run)" = 1 ] && ok "while off: the call is handled as before ($(js outcome "$R")), counted as a dry run" || bad "off: $R"
@@ -263,6 +268,7 @@ fallback "$A" "+15125550999"
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 R=$(call +15125550201 call-paid-1); [[ "$(js outcome "$R")" != forward && "$(js outcome "$R")" != closed ]] && [ "$(gate "$A" payment_stopped)" = false ] && ok "paid: answered again at once" || bad "paid: $R"
 
+if zown_now; then finish; exit "$?"; fi
 # rollback
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_call_gate* ]] && ok "R12a's rollback refuses while the gate asks its check" || bad "R12a rb"

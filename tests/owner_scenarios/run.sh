@@ -33,7 +33,7 @@ appt() { # business, extra columns, extra values, start, as person (optional)
   local sql="insert into public.appointments (business_id, title, start_time, end_time $2) values ('$1', 'Visit', $4, $4 + interval '1 hour' $3) returning id"
   if [ -n "${5:-}" ]; then as "$5" "$sql"; else q "$sql" 2>&1 | code; fi
 }
-isid() { echo "$1" | grep -qE '^[0-9a-f-]{36}$'; }
+isid() { grep -qE '^[0-9a-f-]{36}$' <<< "$1"; }
 TMPD=$(mktemp -d)
 
 # ---------------------------------------------------------------- note 1
