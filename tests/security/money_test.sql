@@ -100,7 +100,7 @@ do $$ declare i uuid := (select id from ids where k = 'inv'); r jsonb; e uuid; g
   assert (select number from public.customer_charges where id = i) = 'INV-1001' and (select number from public.customer_charges where id = e) = 'E-1001', 'numbers';
   -- no direct writes
   begin update public.customer_charges set amount_minor = 1 where id = i; raise exception 'direct update allowed';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'permission denied for table customer_charges' then raise; end if; end;
 end $$;
 reset role;
 

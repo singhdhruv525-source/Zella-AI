@@ -8,6 +8,17 @@ insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000
 create temp table zt_tz on commit drop as
   select (select name from pg_timezone_names where name ~ '^Etc/GMT[+-][0-9]+$' and extract(hour from now() at time zone name) = 12 limit 1) day_tz,
          (select name from pg_timezone_names where name ~ '^Etc/GMT[+-][0-9]+$' and extract(hour from now() at time zone name) = 23 limit 1) night_tz;
+-- the businesses' own clock is the day zone: since zella_recipient_timezone is live the business's zone wins over the
+-- appointment's, so the reminder is due now whatever hour the test runs (deploy session, 20 Dec 2026)
+update public.businesses set timezone = (select day_tz from zt_tz) where id in ('d6770000-0000-0000-0000-000000000001', 'd6770000-0000-0000-0000-000000000002');
+-- A texts from its own number with an approved registration, as every business must now (zella_text_sender: no_own_number)
+insert into public.business_phone_numbers (business_id, e164, status) values ('d6770000-0000-0000-0000-000000000001', '+15555550699', 'active');
+do $zt$ begin   -- a copy from before texting registrations has no such table, and no such rule either
+  if to_regclass('public.texting_registrations') is not null then
+    execute $q$insert into public.texting_registrations (business_id, status, submitted_at, approved_at)
+      values ('d6770000-0000-0000-0000-000000000001', 'approved', now() - interval '2 days', now() - interval '1 day')$q$;
+  end if;
+end $zt$;
 create temp table zt_next7 on commit drop as   -- the next 07:00 in the night zone
   select ((((now() at time zone night_tz)::date + 1) + time '07:00') at time zone night_tz) at7, night_tz from zt_tz;
 -- the platform's reminder text names the date and the time (as every shipped one does, sql/zella_industry_templates.sql)
@@ -80,8 +91,10 @@ insert into public.profiles (id) values ('d6770000-0000-0000-0000-0000000000e1')
 insert into public.platform_admins (user_id, role, is_active) values ('d6770000-0000-0000-0000-0000000000e1', 'super_admin', true);
 insert into public.business_members (business_id, user_id, role, status) values ('d6770000-0000-0000-0000-000000000001', 'd6770000-0000-0000-0000-0000000000e2', 'owner', 'active');
 -- the lost attempt's message, logged under the reminder's key
-insert into public.sms_messages (business_id, direction, status, to_number, message_body, metadata)
-values ('d6770000-0000-0000-0000-000000000001', 'outbound', 'queued', '+15555550601', 'Reminder', jsonb_build_object('dedupe_key', 'reminder:d6770000-0000-0000-0000-000000000101'));
+-- to the reminder's customer's own number (the dispatch destination rule, applied 8 Dec 2026)
+insert into public.customers (id, business_id, first_name, phone) values ('d6770000-0000-0000-0000-0000000000c1', 'd6770000-0000-0000-0000-000000000001', 'Rena', '+15555550601');
+insert into public.sms_messages (business_id, customer_id, direction, status, to_number, message_body, metadata)
+values ('d6770000-0000-0000-0000-000000000001', 'd6770000-0000-0000-0000-0000000000c1', 'outbound', 'queued', '+15555550601', 'Reminder', jsonb_build_object('dedupe_key', 'reminder:d6770000-0000-0000-0000-000000000101'));
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e2","role":"authenticated","aal":"aal2"}', true);
 do $$ begin
@@ -115,7 +128,7 @@ begin
     raise exception 'FAIL not sent: the reminder is not due again';
   end if;
   -- the resend logs under the same key: it is queued again, never a duplicate
-  l := public.zella_log_outbound_sms('d6770000-0000-0000-0000-000000000001', null, '+15555550601', '+15555550699', 'Reminder', 'reminder:d6770000-0000-0000-0000-000000000101', 'queued', '{}'::jsonb);
+  l := public.zella_log_outbound_sms('d6770000-0000-0000-0000-000000000001', 'd6770000-0000-0000-0000-0000000000c1', '+15555550601', '+15555550699', 'Reminder', 'reminder:d6770000-0000-0000-0000-000000000101', 'queued', '{}'::jsonb);
   if (l ->> 'duplicate')::boolean then raise exception 'FAIL the resend was a duplicate: %', l; end if;
   if (select count(*) from public.audit_logs where business_id = 'd6770000-0000-0000-0000-000000000001' and action = 'reminder.reconciled'
         and new_data ->> 'status' = 'pending' and (new_data ->> 'note_given')::boolean
@@ -204,6 +217,11 @@ insert into public.appointments (id, business_id, title, status, start_time, end
   ('d6770000-0000-0000-0000-0000000000d5', 'd6770000-0000-0000-0000-000000000008', 'D5', 'confirmed', now() + interval '23 hours', now() + interval '24 hours');
 update public.appointments set timezone = (select day_tz from zt_tz) where id in ('d6770000-0000-0000-0000-0000000000d1', 'd6770000-0000-0000-0000-0000000000d3', 'd6770000-0000-0000-0000-0000000000d5');
 update public.appointments set timezone = (select night_tz from zt_tz) where id in ('d6770000-0000-0000-0000-0000000000d2', 'd6770000-0000-0000-0000-0000000000d4');
+-- each business's own clock is its bookings' zone (the business's zone wins since zella_recipient_timezone), so the
+-- day and night cases hold whatever hour the test runs
+update public.businesses set timezone = (select day_tz from zt_tz) where id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004',
+  'd6770000-0000-0000-0000-000000000006', 'd6770000-0000-0000-0000-000000000008');
+update public.businesses set timezone = (select night_tz from zt_tz) where id in ('d6770000-0000-0000-0000-000000000005', 'd6770000-0000-0000-0000-000000000007');
 delete from public.appointment_reminders where business_id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004',
   'd6770000-0000-0000-0000-000000000005', 'd6770000-0000-0000-0000-000000000006', 'd6770000-0000-0000-0000-000000000007', 'd6770000-0000-0000-0000-000000000008');
 -- each booking's 24 hour reminder was being sent an hour ago (M1 and M2 for their old time) and its answer was lost

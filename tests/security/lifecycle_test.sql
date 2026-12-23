@@ -5,6 +5,7 @@
 -- zella_suspend_business.
 \set ON_ERROR_STOP 1
 set client_min_messages = notice;
+\ir lib/fixtures.sql
 
 create or replace function pg_temp.act(p_user uuid) returns void language plpgsql as $$
 begin
@@ -17,9 +18,11 @@ exception when others then return sqlerrm like '%' || p_code || '%';
 end $$;
 
 insert into industries (id, name, slug, is_active) values
-  ('11000000-0000-0000-0000-000000000001', 'Salon', 'salon', true),
-  ('11000000-0000-0000-0000-000000000002', 'Dental', 'dental', true),
-  ('11000000-0000-0000-0000-000000000003', 'Retired', 'retired', false);
+  ('11000000-0000-0000-0000-000000000001', 'Zsec Salon', 'zsec-salon', true),   -- names of their own: production has its own industries
+  ('11000000-0000-0000-0000-000000000002', 'Zsec Clinic', 'zsec-clinic', true),
+  ('11000000-0000-0000-0000-000000000003', 'Zsec Retired', 'zsec-retired', false);
+-- all three launched, so only being switched off can refuse the retired one
+select pg_temp.open_industry('zsec-salon', ''), pg_temp.open_industry('zsec-clinic', ''), pg_temp.open_industry('zsec-retired', '');
 insert into industry_modules (id, industry_id, name, slug, is_active) values
   ('12000000-0000-0000-0000-000000000001', '11000000-0000-0000-0000-000000000001', 'Calendar', 'calendar', true),
   ('12000000-0000-0000-0000-000000000002', '11000000-0000-0000-0000-000000000001', 'Calls', 'calls', true),
@@ -39,6 +42,7 @@ begin
 end $$;
 
 insert into auth.users (id, email, email_confirmed_at) select ('13000000-0000-0000-0000-00000000000' || i)::uuid, 'pa' || i || '@zella.test', now() from generate_series(1, 5) i;
+select pg_temp.verified_email(id) from auth.users where email like 'pa_@zella.test';
 insert into platform_admins (user_id, role, is_active) values
   ('13000000-0000-0000-0000-000000000001', 'zella_owner', true), ('13000000-0000-0000-0000-000000000002', 'super_admin', true),
   ('13000000-0000-0000-0000-000000000003', 'read_only_admin', true), ('13000000-0000-0000-0000-000000000004', 'zella_owner', false);
@@ -56,7 +60,7 @@ end $$;
 do $$ begin
   begin insert into platform_admins (user_id, role, is_active) values ('13000000-0000-0000-0000-000000000005', 'made_up_role', true);
     assert false, 'unknown admin role accepted';
-  exception when others then assert sqlerrm like '%INVALID_ADMIN_ROLE%' or sqlerrm like '%check%', sqlerrm; end;
+  exception when others then assert sqlerrm like '%INVALID_ADMIN_ROLE%' or sqlerrm like '%"platform_admins_role_check"%', sqlerrm; end;
   raise notice 'PASS restricted admin roles can be granted (read_only_admin above); unknown roles are refused';
 end $$;
 

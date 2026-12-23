@@ -20,7 +20,7 @@ do $$ begin
   begin perform public.zella_google_lead_key_create('ec000000-0000-0000-0000-0000000000a1'); raise exception 'staff created a key';
   exception when others then if sqlerrm not like '%NOT_ALLOWED%' then raise; end if; end;
   begin perform public.zella_capture_google_lead('{}'); raise exception 'signed-in user called the server path';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_capture_google_lead' then raise; end if; end;
 end $$;
 select set_config('request.jwt.claims', '{"sub":"ec000000-0000-0000-0000-00000000000d","role":"authenticated","aal":"aal1"}', true);
 do $$ begin

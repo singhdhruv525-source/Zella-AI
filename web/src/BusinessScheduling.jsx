@@ -7,6 +7,8 @@ import { Empty, PageHead, useLoad } from "./BusinessShared";
 import { PersonPicker } from "./BusinessWork";
 import { formatDay, formatTime, todayInput, zonedDateTime } from "./businessTime";
 import { JOB_STATUS, KIND_LABEL, RESOURCE_KINDS, WEEKDAY_OPTIONS, arrivalText, checklistProgress, describePlan, nextSteps, scheduleError } from "./schedulingLogic";
+import { useStopped } from "./paymentStopContext";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 const MANAGERS = ["owner", "admin", "manager"];
 const shiftDay = (day, n) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -62,6 +64,8 @@ export function DispatchPage({ workspace, refreshKey, onNotice, onOpenPerson }) 
   const [checklist, setChecklist] = useState(null);
   const [returning, setReturning] = useState(null);
   const b = board.data;
+  const stopped = useStopped();   // the failed payment stop: no job can be assigned or changed (R12b; CodeAnt on #888)
+  const canWork = Boolean(b?.can_work) && !stopped;
   const techName = Object.fromEntries((b?.technicians ?? []).map((t) => [t.id, t.name]));
   const unassigned = (b?.jobs ?? []).filter((j) => !j.staff_id);
   const columns = (b?.technicians ?? []).map((t) => ({ ...t, jobs: (b?.jobs ?? []).filter((j) => j.staff_id === t.id || (j.crew ?? []).includes(t.id)) }));
@@ -88,7 +92,7 @@ export function DispatchPage({ workspace, refreshKey, onNotice, onOpenPerson }) 
         {progress.total > 0 && <p className="ba-muted ba-small">Checklist: {progress.text}</p>}
         {j.return_of && <p className="ba-muted ba-small">Return visit for an earlier job.</p>}
         {j.note && <p className="ba-small">{j.note}</p>}
-        {b.can_work && isLead && (
+        {canWork && isLead && (
           <div className="ba-people-actions">
             {["unassigned", "assigned"].includes(j.status) && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => setAssigning(j)}>{j.staff_id ? "Reassign" : "Assign"}</button>}
             {j.staff_id && nextSteps(j.status).map(([to, words]) => (
@@ -119,7 +123,7 @@ export function DispatchPage({ workspace, refreshKey, onNotice, onOpenPerson }) 
         {b && (
           <div data-dispatch="ready">
             <h2 className="ba-h3">{dayLabel(day)}</h2>
-            {!b.can_work && <p className="ba-muted">You can view the board. Changes need a staff member or above.</p>}
+            {!canWork && <p className="ba-muted">{stopped ? PAYMENT_STOP_READ_ONLY : "You can view the board. Changes need a staff member or above."}</p>}
             {!b.technicians.length && <Empty title="No technicians yet" icon="engineering">Add the people jobs are assigned to in Settings &gt; Team.</Empty>}
             <section className="ba-panel" aria-label="Unassigned jobs">
               <div className="ba-panel-body">
@@ -241,7 +245,8 @@ function ReturnVisitModal({ job, tz, technicians, busy, onClose, onSave }) {
 
 export function ResourcesPage({ workspace, refreshKey, onNotice }) {
   const tz = workspace.timezone;
-  const canManage = MANAGERS.includes(workspace.role);
+  const stopped = useStopped();   // the failed payment stop: nothing can be set up or booked (R12b)
+  const canManage = MANAGERS.includes(workspace.role) && !stopped;
   const [day, setDay] = useState(() => todayInput(tz));
   const list = useLoad(async () => {
     const [res, needs] = await Promise.all([
@@ -270,7 +275,7 @@ export function ResourcesPage({ workspace, refreshKey, onNotice }) {
         {canManage && <button type="button" className="ba-btn" onClick={() => setNeedsOpen(true)}>What services need</button>}
       </PageHead>
       {problem && <p className="ba-error" role="alert">{problem}</p>}
-      {!canManage && <p className="ba-muted">You can view resources. Owners, admins and managers set them up.</p>}
+      {!canManage && <p className="ba-muted">{stopped ? PAYMENT_STOP_READ_ONLY : "You can view resources. Owners, admins and managers set them up."}</p>}
       <LoadState load={list} what="resources">
         {list.data && (list.data.resources.length ? (
           <ul className="ba-stack" data-resources="ready">
@@ -368,7 +373,8 @@ function NeedsModal({ needs, busy, onClose, onSave }) {
 
 export function RecurringPage({ workspace, refreshKey, onNotice }) {
   const tz = workspace.timezone;
-  const canManage = MANAGERS.includes(workspace.role);
+  const stopped = useStopped();   // the failed payment stop: nothing can be set up or booked (R12b)
+  const canManage = MANAGERS.includes(workspace.role) && !stopped;
   const load = useLoad(async () => {
     const [plans, visits, staff, resources] = await Promise.all([
       supabase.from("recurring_plans").select("*").eq("business_id", workspace.id).order("is_active", { ascending: false }).order("title"),
@@ -396,7 +402,7 @@ export function RecurringPage({ workspace, refreshKey, onNotice }) {
         {canManage && d?.plans.some((p) => p.is_active) && <button type="button" className="ba-btn" disabled={busy} onClick={() => generate(null)}>Book the next 4 weeks</button>}
       </PageHead>
       {problem && <p className="ba-error" role="alert">{problem}</p>}
-      {!canManage && <p className="ba-muted">You can view plans. Owners, admins and managers set them up and book them.</p>}
+      {!canManage && <p className="ba-muted">{stopped ? PAYMENT_STOP_READ_ONLY : "You can view plans. Owners, admins and managers set them up and book them."}</p>}
       <LoadState load={load} what="plans">
         {d && (d.plans.length ? (
           <ul className="ba-stack" data-recurring="ready">

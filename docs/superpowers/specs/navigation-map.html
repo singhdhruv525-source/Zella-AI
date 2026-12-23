@@ -1,0 +1,239 @@
+<title>Zella Voice navigation map</title>
+<meta name="claude:search" content="A review page for the Zella Voice admin dashboard and industry CRM menus: three sidebar previews, the admin menu and settings, the CRM menu with who sees each item, a table of all 28 industries' menus, and the decisions waiting for the owner. Reads like a product specification with tables.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a product spec the owner reads and decides from
+   IDEA the menus themselves, drawn as Zella Voice sidebars
+   PICTURE three real sidebars side by side: admin, a restaurant CRM, a plumbing CRM
+   COLOUR Zella Voice tokens: white cards on warm ground, ink #252321, coral #FF4F2E, brown #70452F
+   TYPE Inter throughout, the product's own face
+   LAYOUT title and ask across the top, sidebars beneath, then decisions, then reference tables */
+:root{color-scheme:light dark;--bg:light-dark(#F7F4EF,#171412);--card:light-dark(#FFFFFF,#221d1a);--ink:light-dark(#252321,#F3EEE7);--mut:light-dark(#615B55,#BDB3A8);--line:light-dark(#E9E2D9,#3a322c);--sb:light-dark(#F1EBE2,#1c1815);--act:light-dark(#E7D9CB,#3b2f27);--pri:light-dark(#70452F,#E7B998);--coral:#FF4F2E;--warn:light-dark(#8a5a00,#f2c76b);--warnbg:light-dark(#FFF0D5,#3a2c0e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,46px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;font-weight:700}
+h2{font-size:24px;letter-spacing:-.01em;margin:0 0 6px}
+h3{font-size:17px;margin:20px 0 6px}
+p{margin:0 0 10px;max-width:72ch}
+.ask{font-size:18px;color:var(--ink)}
+.lede{color:var(--mut)}
+.top{border-top:6px solid var(--coral);background:var(--card)}
+.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:20px}
+.sb{background:var(--sb);border:1px solid var(--line);border-radius:14px;padding:10px;font-size:14px}
+.sbh{display:flex;flex-direction:column;padding:6px 8px 10px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.sbh span{color:var(--mut);font-size:13px}
+.sg{font-size:13px;color:var(--mut);margin:10px 8px 2px;font-weight:600}
+.si{display:flex;align-items:center;gap:10px;margin:0;padding:7px 8px;border-radius:8px}
+.si.on{background:var(--act);font-weight:600}
+.ic{width:14px;height:14px;border-radius:4px;border:1.5px solid var(--pri);flex:none;opacity:.7}
+.cap{font-size:13px;color:var(--mut);margin-top:8px}
+.dec{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.d{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.d b{display:block;margin-bottom:4px}
+.d .rec{color:var(--pri);font-weight:600;font-size:14px;margin:6px 0 0}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card);margin-top:10px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+thead th{font-size:13px;color:var(--mut);font-weight:600;background:var(--sb);white-space:nowrap}
+tbody th{font-weight:600;white-space:nowrap}
+tr:last-child>*{border-bottom:0}
+.reg{display:inline-block;font-size:12px;font-weight:600;color:var(--warn);background:var(--warnbg);border-radius:999px;padding:1px 8px;margin-left:6px}
+mark{background:var(--warnbg);color:var(--ink);border-radius:4px;padding:0 3px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+ul{margin:6px 0 10px;padding-left:20px}li{margin:3px 0;max-width:72ch}
+.src{font-size:13px;color:var(--mut)}
+@media(max-width:900px){.pics{grid-template-columns:minmax(0,1fr)}.dec,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:7px 8px}tbody th{white-space:normal}}
+</style>
+
+<header class="band top"><div class="wrap">
+<h1>What goes in every sidebar and settings page</h1>
+<p class="ask">Both apps already build their menus from data, so the new shadcn sidebar keeps every item and just redraws it. Each business's CRM menu comes from its industry's settings, with no code written for one industry (rule BIZ-10). Six decisions below need your yes or no.</p>
+<p class="lede">Taken from the code on 13 Dec 2026. The 28 industry menus were calculated by running the CRM's own menu code with each industry's settings from the repository. Production may differ where a business changed its settings.</p>
+<div class="pics"><div class="sb"><div class="sbh"><b>Zella Voice</b><span>Platform control</span></div><p class="si on"><span class="ic"></span>Overview</p><p class="sg">Businesses</p><p class="si"><span class="ic"></span>Businesses</p><p class="sg">Configuration</p><p class="si"><span class="ic"></span>Industries</p><p class="si"><span class="ic"></span>Plans and offers</p><p class="sg">AI &amp; communications</p><p class="si"><span class="ic"></span>AI and phone</p><p class="si"><span class="ic"></span>Messaging</p><p class="sg">Operations</p><p class="si"><span class="ic"></span>Operations</p><p class="si"><span class="ic"></span>Support</p><p class="sg">Administration</p><p class="si"><span class="ic"></span>Security</p><p class="si"><span class="ic"></span>Settings</p></div><div class="sb"><div class="sbh"><b>Example Bistro</b><span>Restaurant</span></div><p class="sg">Workspace</p><p class="si"><span class="ic"></span>Today</p><p class="si"><span class="ic"></span>Calendar</p><p class="si on"><span class="ic"></span>Tables</p><p class="si"><span class="ic"></span>Resources</p><p class="si"><span class="ic"></span>Recurring visits</p><p class="si"><span class="ic"></span>Check ins</p><p class="si"><span class="ic"></span>Waitlist</p><p class="si"><span class="ic"></span>Tasks and follow ups</p><p class="si"><span class="ic"></span>Follow through</p><p class="sg">CRM</p><p class="si"><span class="ic"></span>Leads</p><p class="si"><span class="ic"></span>Guests</p><p class="si"><span class="ic"></span>Invoices &amp; payments</p><p class="sg">Restaurant operations</p><p class="si"><span class="ic"></span>Events and catering</p><p class="si"><span class="ic"></span>Special requests</p><p class="si"><span class="ic"></span>Catering orders</p><p class="si"><span class="ic"></span>Customize records</p><p class="sg">Communications</p><p class="si"><span class="ic"></span>Calls and messages</p><p class="sg">AI and automation</p><p class="si"><span class="ic"></span>AI receptionist</p><p class="si"><span class="ic"></span>Knowledge base</p><p class="si"><span class="ic"></span>Automations</p><p class="sg">Business growth</p><p class="si"><span class="ic"></span>Lead sources</p><p class="si"><span class="ic"></span>Reviews</p><p class="si"><span class="ic"></span>Reports and analytics</p><p class="sg">Management</p><p class="si"><span class="ic"></span>Team and staff</p><p class="si"><span class="ic"></span>Integrations</p><p class="si"><span class="ic"></span>Notifications</p><p class="si"><span class="ic"></span>Settings</p></div><div class="sb"><div class="sbh"><b>Example Plumbing</b><span>Plumbing</span></div><p class="sg">Workspace</p><p class="si"><span class="ic"></span>Today</p><p class="si"><span class="ic"></span>Calendar</p><p class="si on"><span class="ic"></span>Dispatch</p><p class="si"><span class="ic"></span>Resources</p><p class="si"><span class="ic"></span>Recurring visits</p><p class="si"><span class="ic"></span>Tasks and follow ups</p><p class="si"><span class="ic"></span>Follow through</p><p class="sg">CRM</p><p class="si"><span class="ic"></span>Leads</p><p class="si"><span class="ic"></span>Customers</p><p class="si"><span class="ic"></span>Invoices &amp; payments</p><p class="sg">Plumbing operations</p><p class="si"><span class="ic"></span>Jobs</p><p class="si"><span class="ic"></span>Properties</p><p class="si"><span class="ic"></span>Maintenance plans</p><p class="si"><span class="ic"></span>Customize records</p><p class="sg">Communications</p><p class="si"><span class="ic"></span>Calls and messages</p><p class="sg">AI and automation</p><p class="si"><span class="ic"></span>AI receptionist</p><p class="si"><span class="ic"></span>Knowledge base</p><p class="si"><span class="ic"></span>Automations</p><p class="sg">Business growth</p><p class="si"><span class="ic"></span>Lead sources</p><p class="si"><span class="ic"></span>Reviews</p><p class="si"><span class="ic"></span>Reports and analytics</p><p class="sg">Management</p><p class="si"><span class="ic"></span>Team and staff</p><p class="si"><span class="ic"></span>Integrations</p><p class="si"><span class="ic"></span>Notifications</p><p class="si"><span class="ic"></span>Settings</p></div></div>
+<p class="cap">Previews: the admin dashboard, a restaurant CRM and a plumbing CRM, as an owner sees them. Business names are examples.</p>
+</div></header>
+
+<section class="band"><div class="wrap">
+<h2>Decisions for you</h2>
+<p>Answered on 13 Dec: decision 2 (yes) and decision 4 (American English). Decision 1 waits on the shadcn layout below. One "yes" in your reply didn't say which decision it answers: 3, 5 or 6.</p>
+<div class="dec">
+<div class="d"><b>1. Admin menu: keep the 10 sections</b>Overview, Businesses, Industries, Plans and offers, AI and phone, Messaging, Operations, Support, Security, Settings, in 6 groups (approved 29 Nov). In shadcn it can fold to icons on laptops.<p class="rec">You asked what shadcn suggests: see "Admin menu, the shadcn way" below. Waiting for your yes.</p></div>
+<div class="d"><b>2. Settings layout in both apps</b>Your decisions D-222 and D-225 say one top row of category tabs, with the category's pages in a dropdown under the selected tab. It was never built. shadcn has both pieces (Tabs and Dropdown menu).<p class="rec">Approved 13 Dec. Building it this way.</p></div>
+<div class="d"><b>3. CRM settings a role can't use</b>Today every person sees all 16 categories, and restricted pages show "Your role can't open this". Hiding them is cleaner, and the server still refuses them either way (rule UX-3).<p class="rec">Recommend: hide pages the role can't open.</p></div>
+<div class="d"><b>4. British spellings in industry words</b>Highlighted in the table: Colour cards, Enrolments, Counsellors, Travellers. Our rule is American English (BRD-3). The fix is an industry settings change, made through a reviewed database change.<p class="rec">Approved 13 Dec: American English. Color cards, Enrollments, Counselors, Travelers.</p></div>
+<div class="d"><b>5. Industry words: database or documents</b>The documents list other words than the database for some industries. Example: Fitness is "member, class, instructor" in the documents but "Member, Session, Trainer" in the database. Dental "dentist" against "Provider", Insurance "policyholder" against "Client".<p class="rec">Recommend: the database wins; I update the documents. Tell me any word you want changed.</p></div>
+<div class="d"><b>6. Busy field industries</b>Plumbing, HVAC, electrical and similar show 7 items in Workspace (Today, Calendar, Dispatch, Resources, Recurring visits, Tasks, Follow through). That is long, but each is real work for them.<p class="rec">Recommend: keep, with Workspace open and other groups folded on phones.</p></div>
+</div>
+</div></section>
+
+
+<section class="band" style="background:var(--card)"><div class="wrap">
+<h2>Admin menu, the shadcn way</h2>
+<p>shadcn's own admin examples (its dashboard block and its sidebar that folds to icons) all use the same frame. shadcn gives the frame; the pages in it are ours. Here it is with the Zella Voice admin pages in it.</p>
+<div class="two">
+<div>
+<h3>What shadcn puts in an admin sidebar</h3>
+<ul>
+<li><b>Top:</b> a workspace card with the product name and the signed in person's role.</li>
+<li><b>One main action</b> right under it (shadcn's "Quick create").</li>
+<li><b>Main menu:</b> items that open into their sub pages in place, so every page is one click away.</li>
+<li><b>Quiet links at the bottom:</b> Settings, Help and Search, away from the daily work.</li>
+<li><b>Footer:</b> the person's avatar, name and email, with a menu for their account and sign out.</li>
+<li><b>Folds to icons</b> on laptops; a slide out panel on phones.</li>
+</ul>
+<h3>What changes from today</h3>
+<ul>
+<li>Sub pages move into the menu (Businesses opens to Businesses and Verification). The row of links at the top of each page goes.</li>
+<li>Settings moves from the main list to the bottom, next to Platform status and Search.</li>
+<li>"Add a business" becomes the one main action (businesses are created by the Zella Voice team, BIZ-9).</li>
+<li>Your profile, appearance and sign out move from the top bar into the footer menu.</li>
+<li>Nothing is removed, and every page keeps its address and its permission check.</li>
+</ul>
+</div>
+<div class="sb" style="max-width:340px">
+<div class="sbh"><b>Zella Voice Platform</b><span>Zella Voice owner</span></div>
+<p class="si" style="background:var(--pri);color:var(--card);font-weight:600;margin:6px 0">+ Add a business</p>
+<p class="si on"><span class="ic"></span>Overview</p>
+<p class="si"><span class="ic"></span>Businesses ▾</p><p class="si" style="padding-left:32px">Businesses</p><p class="si" style="padding-left:32px">Verification</p>
+<p class="si"><span class="ic"></span>Industries ▸</p>
+<p class="si"><span class="ic"></span>Plans and offers ▸</p>
+<p class="si"><span class="ic"></span>AI and phone</p>
+<p class="si"><span class="ic"></span>Messaging</p>
+<p class="si"><span class="ic"></span>Operations ▸</p>
+<p class="si"><span class="ic"></span>Support</p>
+<p class="si"><span class="ic"></span>Security ▸</p>
+<p class="sg">&nbsp;</p>
+<p class="si"><span class="ic"></span>Platform status</p>
+<p class="si"><span class="ic"></span>Search businesses</p>
+<p class="si"><span class="ic"></span>Settings</p>
+<div class="sbh" style="border-top:1px solid var(--line);border-bottom:0;margin-top:8px;padding-top:10px"><b>Owner name</b><span>owner@example.com</span></div>
+</div>
+</div>
+<p class="src">Read from the shadcn registry on 13 Dec 2026: blocks dashboard-01 (app sidebar, nav main, nav secondary, nav user) and sidebar-07 (team switcher, collapsible nav main, nav user). shadcn has no "Help" page for us to link, so none is added.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Admin dashboard today (Zella Voice team)</h2>
+<p>The menu shows a section only when the admin may open at least one of its pages. Pages that share a section move between each other with links at the top of the page.</p>
+<div class="scroll"><table>
+<thead><tr><th>Group</th><th>Menu item</th><th>Pages inside</th><th>Who can see it</th></tr></thead>
+<tbody>
+<tr><th>None</th><td>Overview</td><td>Overview</td><td>Everyone</td></tr>
+<tr><th>Businesses</th><td>Businesses</td><td>Businesses, Verification</td><td>Everyone; Verification needs "manage businesses"</td></tr>
+<tr><th>Configuration</th><td>Industries</td><td>Industry configuration, Modules and features</td><td>Everyone</td></tr>
+<tr><th>Configuration</th><td>Plans and offers</td><td>Plans, Offers</td><td>Billing view</td></tr>
+<tr><th>AI and communications</th><td>AI and phone</td><td>Tabs: Today, Numbers, Receptionists, Calls, Quality, Providers, Switches</td><td>Everyone</td></tr>
+<tr><th>AI and communications</th><td>Messaging</td><td>Tabs: Overview, Texts, Emails, Templates, Emails to businesses, Senders and providers, Consent and opt outs</td><td>Everyone</td></tr>
+<tr><th>Operations</th><td>Operations</td><td>Platform operations, Automations, Integrations</td><td>Everyone</td></tr>
+<tr><th>Operations</th><td>Support</td><td>Support tickets</td><td>Support</td></tr>
+<tr><th>Administration</th><td>Security</td><td>Security and abuse, Users and access, Audit logs</td><td>Security view or audit view</td></tr>
+<tr><th>Administration</th><td>Settings</td><td>14 categories, below</td><td>Everyone (each panel checks the role)</td></tr>
+</tbody></table></div>
+<p class="src">Also in the frame: business search, alerts bell, appearance, profile and sign out at the top; "Platform status" at the foot of the sidebar. Phone bar: Overview, Businesses, Support, Operations, More.</p>
+<h3>Admin settings: 14 categories</h3>
+<div class="scroll"><table><thead><tr><th>Category</th><th>Pages</th></tr></thead><tbody>
+<tr><th>Platform</th><td>Platform profile, Branding and appearance, Localization, Platform maintenance, Operational rules</td></tr>
+<tr><th>Businesses</th><td>Business onboarding, Business provisioning, Data lifecycle</td></tr>
+<tr><th>Admins and roles</th><td>Platform roles, Permissions, Authentication policies</td></tr>
+<tr><th>Plans and limits</th><td>Plan management, Plan entitlements, Subscription management, Trials and promotions, Entitlement enforcement</td></tr>
+<tr><th>Billing</th><td>Billing overview, Payments, Calling usage, Billing configuration</td></tr>
+<tr><th>AI and phone</th><td>Provider keys (the rest lives in AI and phone)</td></tr>
+<tr><th>Texts and email</th><td>SMS configuration, Email configuration, Communication templates, Delivery monitoring</td></tr>
+<tr><th>Integrations</th><td>Integration registry, OAuth applications, n8n configuration, Automation monitoring, Webhooks</td></tr>
+<tr><th>Security and privacy</th><td>Security overview, Data isolation, Secrets and credentials, Data retention, Privacy controls, Security audit</td></tr>
+<tr><th>Alerts</th><td>Alert rules, Notification channels, Notification history</td></tr>
+<tr><th>Reports</th><td>Global analytics, Reporting configuration, Data quality</td></tr>
+<tr><th>Legal</th><td>Legal documents, Document versioning, Policy configuration</td></tr>
+<tr><th>Developer</th><td>API management, Environment configuration, System configuration</td></tr>
+<tr><th>Your profile</th><td>My profile, Account security, Personal notifications, Appearance, Sign out</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Business CRM: the same for every industry</h2>
+<p>An item shows only when all four checks pass: the industry offers the module, the business has it switched on, the kind of work is on (for example dispatch or tables), and the person's role allows it. The database enforces the same rules; hiding is only presentation.</p>
+<div class="scroll"><table>
+<thead><tr><th>Group</th><th>Items</th><th>Shown when</th></tr></thead>
+<tbody>
+<tr><th>Workspace</th><td>Today, Tasks and follow ups, Follow through</td><td>Always</td></tr>
+<tr><th>Workspace</th><td>Calendar, Resources, Recurring visits</td><td>Scheduling is on</td></tr>
+<tr><th>Workspace</th><td>Tables, Dispatch, Check ins, Waitlist</td><td>Tables, dispatch, check ins or waitlist is on</td></tr>
+<tr><th>CRM</th><td>Leads, the industry's word for customers, Invoices and payments</td><td>Invoices: money is on, and owner, admin, manager or staff</td></tr>
+<tr><th>Industry operations</th><td>The industry's record types, then Customize records</td><td>Customize records: owner, admin, manager</td></tr>
+<tr><th>Communications</th><td>Calls and messages: Needs attention, Inbox, Messages, Calls, Callbacks, Suggested messages, Sending failed, Spam protection</td><td>Suggested messages: not viewers. Sending failed and Spam protection: owner, admin, manager</td></tr>
+<tr><th>AI and automation</th><td>AI receptionist (Voice and setup, Transcripts, Call handling rules), Knowledge base, Automations</td><td>The module is on</td></tr>
+<tr><th>Business growth</th><td>Lead sources, Reviews, Reports and analytics</td><td>Reviews: owner, admin, manager</td></tr>
+<tr><th>Management</th><td>Team and staff (the industry's word for staff, Scorecards, Team access, Approvals, Security log), Integrations, Notifications, Settings</td><td>Team access, Approvals, Security log: owner, admin</td></tr>
+</tbody></table></div>
+<p class="src">Also in the frame: a business switcher, a profile menu, and the receptionist status card at the foot. Phone bar: Today, the main work page, a focus page, Inbox, More.</p>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="wrap">
+<h2>Business CRM: what changes by industry</h2>
+<p>Workspace shows only the items beyond Today, Tasks and Follow through. Optional work is off until the business turns it on. Regulated industries stay closed until legal review (BIZ-8).</p>
+<div class="scroll"><table>
+<thead><tr><th>Industry</th><th>Workspace adds</th><th>Customers are</th><th>Staff are</th><th>Operations records</th><th>Can also turn on</th></tr></thead>
+<tbody>
+<tr><th scope="row">Automotive</th><td>Calendar, Resources, Recurring visits, Check ins</td><td>Customers</td><td>Mechanics</td><td>Vehicles, Repair orders, Loaner cars</td><td>waitlist, dispatch</td></tr>
+<tr><th scope="row">Beauty &amp; Salon</th><td>Calendar, Resources, Recurring visits, Check ins, Waitlist</td><td>Clients</td><td>Stylists</td><td>Memberships, Service preferences, <mark title="American English: Color cards">Colour cards</mark></td><td>classes</td></tr>
+<tr><th scope="row">Childcare <span class=reg>Regulated</span></th><td>Calendar, Resources, Recurring visits</td><td>Parents</td><td>Staff Members</td><td><mark title="American English: Enrollments">Enrolments</mark>, Children, Incident reports</td><td>classes</td></tr>
+<tr><th scope="row">Cleaning Services</th><td>Calendar, Dispatch, Resources, Recurring visits</td><td>Customers</td><td>Cleaners</td><td>Properties, Cleaning visits, Cleaning plans</td><td>None</td></tr>
+<tr><th scope="row">Dental <span class=reg>Regulated</span></th><td>Calendar, Resources, Recurring visits, Check ins, Waitlist</td><td>Patients</td><td>Providers</td><td>Recalls, Enquiries, Treatment plans, Insurance coverage, New-patient forms</td><td>None</td></tr>
+<tr><th scope="row">E-commerce</th><td></td><td>Customers</td><td>Support agents</td><td>Orders, Returns, Support cases</td><td>scheduling</td></tr>
+<tr><th scope="row">Education</th><td>Calendar, Resources, Recurring visits</td><td>Students</td><td>Counsellors</td><td>Applications, Courses, Class sessions, Session bookings</td><td>check, ins, waitlist</td></tr>
+<tr><th scope="row">Electrical</th><td>Calendar, Dispatch, Resources, Recurring visits</td><td>Customers</td><td>Electricians</td><td>Jobs, Sites, Permits, Maintenance plans</td><td>None</td></tr>
+<tr><th scope="row">Financial Services <span class=reg>Regulated</span></th><td>Calendar, Resources, Recurring visits</td><td>Clients</td><td>Advisors</td><td>Opportunities, Service requests, Annual reviews</td><td>check, ins</td></tr>
+<tr><th scope="row">Fitness</th><td>Calendar, Resources, Recurring visits, Check ins</td><td>Members</td><td>Trainers</td><td>Memberships, Trials and enquiries, Classes, Class bookings, Freezes and cancellations</td><td>waitlist</td></tr>
+<tr><th scope="row">Healthcare <span class=reg>Regulated</span></th><td>Calendar, Resources, Recurring visits, Check ins, Waitlist</td><td>Patients</td><td>Providers</td><td>Referrals, Administrative enquiries, Refill requests, Prior authorizations, Results callbacks, Insurance coverage</td><td>None</td></tr>
+<tr><th scope="row">Home Services</th><td>Calendar, Dispatch, Resources, Recurring visits</td><td>Customers</td><td>Technicians</td><td>Properties, Jobs, Service plans</td><td>None</td></tr>
+<tr><th scope="row">Hospitality</th><td>Calendar, Resources, Recurring visits, Check ins</td><td>Guests</td><td>Team members</td><td>Stays, Guest requests, Group and event enquiries, Room types, Lost and found</td><td>waitlist, tables</td></tr>
+<tr><th scope="row">HVAC</th><td>Calendar, Dispatch, Resources, Recurring visits</td><td>Customers</td><td>Technicians</td><td>Equipment, Jobs, Service agreements, Properties</td><td>None</td></tr>
+<tr><th scope="row">Insurance <span class=reg>Regulated</span></th><td>Calendar, Resources, Recurring visits</td><td>Clients</td><td>Advisors</td><td>Policies, Claims, Quotes, Policy requests</td><td>check, ins</td></tr>
+<tr><th scope="row">Landscaping &amp; Lawn Care</th><td>Calendar, Dispatch, Resources, Recurring visits</td><td>Customers</td><td>Crew Members</td><td>Jobs, Maintenance plans, Properties</td><td>None</td></tr>
+<tr><th scope="row">Legal <span class=reg>Regulated</span></th><td>Calendar, Resources, Recurring visits</td><td>Clients</td><td>Lawyers</td><td>Matters, Document requests, Deadlines</td><td>check, ins</td></tr>
+<tr><th scope="row">Other</th><td>Calendar, Resources, Recurring visits, Check ins, Waitlist</td><td>Customers</td><td>Team members</td><td>Enquiries, Records</td><td>dispatch, classes, orders, access, codes</td></tr>
+<tr><th scope="row">Pest Control</th><td>Calendar, Dispatch, Resources, Recurring visits</td><td>Customers</td><td>Technicians</td><td>Jobs, Service plans, Properties, Application records</td><td>None</td></tr>
+<tr><th scope="row">Pet Care &amp; Veterinary</th><td>Calendar, Resources, Recurring visits, Check ins, Waitlist</td><td>Pet Owners</td><td>Team Members</td><td>Pets, Reminders, Boarding stays</td><td>None</td></tr>
+<tr><th scope="row">Photography &amp; Events</th><td>Calendar, Resources, Recurring visits</td><td>Clients</td><td>Photographers</td><td>Bookings, Galleries</td><td>None</td></tr>
+<tr><th scope="row">Plumbing</th><td>Calendar, Dispatch, Resources, Recurring visits</td><td>Customers</td><td>Technicians</td><td>Jobs, Properties, Maintenance plans</td><td>None</td></tr>
+<tr><th scope="row">Professional Services</th><td>Calendar, Resources, Recurring visits</td><td>Clients</td><td>Consultants</td><td>Opportunities, Projects</td><td>check, ins</td></tr>
+<tr><th scope="row">Property Management</th><td>Calendar, Dispatch, Resources, Recurring visits</td><td>Tenants</td><td>Property Managers</td><td>Maintenance requests, Leases, Units, Vendors, Rental applications</td><td>check, ins</td></tr>
+<tr><th scope="row">Real Estate</th><td>Calendar, Resources, Recurring visits</td><td>Leads</td><td>Agents</td><td>Requirements, Properties, Viewings, Deals, Open houses, Seller leads</td><td>check, ins, access, codes</td></tr>
+<tr><th scope="row">Restaurant</th><td>Calendar, Tables, Resources, Recurring visits, Check ins, Waitlist</td><td>Guests</td><td>Team members</td><td>Events and catering, Special requests, Catering orders</td><td>None</td></tr>
+<tr><th scope="row">Spa &amp; Wellness</th><td>Calendar, Resources, Recurring visits, Check ins, Waitlist</td><td>Clients</td><td>Therapists</td><td>Packages, Memberships, Intake forms</td><td>classes</td></tr>
+<tr><th scope="row">Travel</th><td>Calendar, Resources, Recurring visits</td><td>Travelers</td><td>Travel consultants</td><td>Trips, Bookings, Traveler documents</td><td>None</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band"><div class="wrap two">
+<div>
+<h2>CRM settings: 16 categories</h2>
+<ul>
+<li><b>Business profile:</b> information, address, hours, time zone, branding</li>
+<li><b>Team and access:</b> members, roles, invitations, availability, work assignment, team security</li>
+<li><b>AI receptionist:</b> voice, languages, services, knowledge, website sources, call handling, escalation, booking, testing, versions</li>
+<li><b>Phone system:</b> numbers, setup, routing, usage, recording and privacy, troubleshooting</li>
+<li><b>Billing and subscription:</b> plan, usage, calling, AI protection, invoices, balances, auto reload, offers, payment methods, plan changes, cancellation</li>
+<li><b>Calendar and appointments:</b> connections, settings, types, rules, notifications</li>
+<li><b>CRM and customers:</b> records, leads, website forms, assignment, qualifying questions, pipeline, custom fields, import and export, communication</li>
+<li><b>Industry and workflows:</b> profile, tables and seating, what your business does, terminology, fields, workflows, services, modules</li>
+<li><b>Automations, Integrations, Messages, Notifications, Security and privacy, Reports, Help, Personal profile</b></li>
+</ul>
+</div>
+<div>
+<h2>Fixed while building</h2>
+<ul>
+<li>One industry was seeded as "e-commerce" and later files use "ecommerce". I'll check production read only and report before any change.</li>
+<li>The navigation notes in NAVIGATION.md are out of date: Reviews is live but listed as not built.</li>
+<li>The admin settings code says 17 categories; there are 14.</li>
+<li>The control map named in the plan (CONTROL_MAP.md) doesn't exist; PRODUCT.md section 9 holds the page list.</li>
+<li>Payment methods, Appointment types, Pipeline and Dashboard preferences are empty placeholders in CRM settings. Each gets built or hidden with its page (UX-1).</li>
+</ul>
+<p class="src">Sources: navigation/adminSections.js, OwnerDashboard.jsx, SettingsPage.jsx, navigation/navConfig.js, BusinessSettings.jsx, sql/zella_industries_seed.sql, zella_more_industries.sql, zella_capabilities.sql, zella_industry_launch_gate.sql, presets v2.</p>
+</div>
+</div></section>

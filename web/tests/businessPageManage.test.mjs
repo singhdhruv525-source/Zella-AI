@@ -8,10 +8,16 @@ import { WIZARD_STEPS, setupPath, wizardStepFromPath } from "../src/wizardProgre
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
-test("Billing and Support are tabs, right after Overview", () => {
-  assert.deepEqual(DETAIL_TABS.slice(0, 3).map((t) => t.slug), ["overview", "billing", "support"]);
+test("Billing is a tab right after Overview; Support tickets are inside Activity and support (owner, 20 Dec 2026)", () => {
+  assert.deepEqual(DETAIL_TABS.slice(0, 2).map((t) => t.slug), ["overview", "billing"]);
+  assert.ok(!DETAIL_TABS.some((t) => t.slug === "support"));
+  assert.equal(DETAIL_TABS.find((t) => t.slug === "activity").label, "Activity and support");
   const page = src("BusinessDetails.jsx");
-  assert.match(page, /billing: BillingTab, support: SupportTab/);
+  assert.match(page, /billing: BillingTab, configuration:/);
+  assert.doesNotMatch(page, /SupportTab/);
+  // the tickets render inside Activity and support for every admin who can open the business
+  const act = src("business/ActivityTab.jsx");
+  assert.match(act, /\{activityShown && <ActivityPart data=\{props\.data\} \/>\}\s*<SupportTab \{\.\.\.props\} \/>/);
 });
 
 test("a setup address can name a step; anything else opens where setup resumes", () => {
@@ -40,28 +46,38 @@ test("the shell reads the step from the address and the wizard opens at it", () 
 
 test("Edit buttons: only with businesses.manage, once setup is finished, never on a canceled business; a live one confirms first", () => {
   const page = src("BusinessDetails.jsx");
-  assert.match(page, /const edit = \(step, text = "Edit"\) => \(canManage && !isCancelled && setupDone/);
+  // the same gate; kit: the Overview's kit cards draw the kit's outline button (owner-approved mock-up, 13 Dec 2026)
+  assert.match(page, /const edit = \(step, text = "Edit", kit = false\) => \(canManage && !isCancelled && setupDone/);
   assert.match(page, /if \(isLive\) setPending\("editLive"\); else onOpenSetup\(id, step\)/);
   assert.match(page, /onOpenSetup\(b\.id, setupStep\)/);   // the live confirm keeps the step
   // every step an Edit button names is a real wizard step
   const keys = new Set(WIZARD_STEPS.map((s) => s.key));
-  for (const f of ["business/OverviewTab.jsx", "business/BillingTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx", "business/ConfigurationTab.jsx"]) {
-    const steps = [...src(f).matchAll(/edit\("([a-z]+)"/g)].map((m) => m[1]);
+  for (const f of ["business/OverviewTab.jsx", "business/ReceptionistTab.jsx", "business/PhoneTab.jsx"]) {
+    // the AI receptionist tab names its step as editButton's second argument (a live business edits there instead)
+    const steps = [...src(f).matchAll(/edit\("([a-z]+)"/g), ...src(f).matchAll(/editButton\("[a-z]+", "([a-z]+)"\)/g)].map((m) => m[1]);
     assert.ok(steps.length > 0, f);
     for (const s of steps) assert.ok(keys.has(s), `${f}: ${s}`);
   }
-  assert.match(src("business/BillingTab.jsx"), /edit\("plan", "Change plan"\)/);
+  // owner, 20 Dec 2026 (D-290): Billing offers no admin plan change; the plan is chosen in setup
+  assert.doesNotMatch(src("business/BillingTab.jsx"), /"Change plan"|"Choose a plan"|edit\("plan"/);
+  // CRM setup was removed from the wizard (owner, 16 Dec 2026): the Terminology section has no Edit that would open it
+  assert.doesNotMatch(src("business/ConfigurationTab.jsx"), /edit\("/);
 });
 
 test("Manage menu: lifecycle actions in the header, only with businesses.lifecycle, through the same confirm dialogs", () => {
   const page = src("BusinessDetails.jsx");
   assert.match(page, /const manageItems = !isCancelled && canLifecycle \? \[/);
   for (const k of ["reactivate", "suspend", "undo", "cancel"]) assert.match(page, new RegExp(`run: \\(\\) => setPending\\("${k}"\\)`), k);
-  // Manage sits in the top tabs header band (owner decision MA6); compact or on a phone it also holds Edit setup and Refresh
-  assert.match(page, /menu=\{\{ items: manageItems, disabled: busy \}\}/);
-  const shell = src("ui/TopTabs.jsx");
-  assert.match(shell, /const menuItems = \[\.\.\.folded\.menu, \.\.\.\(menu\?\.items \?\? \[\]\)\];/);
-  assert.match(shell, /<ManageMenu items=\{menuItems\} disabled=\{menu\?\.disabled\}/);
+  // Manage sits in the header card's more menu (owner-approved kit mock-up, 13 Dec 2026), after Refresh; every item is off
+  // while an action saves
+  assert.match(page, /const menu = \[\{ key: "refresh", [^\n]*run: refresh \}, \.\.\.manageItems\];/);
+  assert.match(page, /<BusinessHeader [\s\S]*?menu=\{menu\} busy=\{busy\}/);
+  const header = src("business/BusinessHeader.jsx");
+  // the more menu always holds Refresh and holds Manage only with businesses.lifecycle, so its name is neutral
+  // (CodeAnt on #804): a read only admin is never told it manages the business
+  assert.match(header, /aria-label="More actions"/);
+  assert.doesNotMatch(header, /Manage this business/);
+  assert.match(header, /<DropdownMenuItem variant=\{it\.danger \? "destructive" : "default"\} disabled=\{busy \|\| it\.disabled\} onSelect=\{it\.run\}/);
   assert.doesNotMatch(src("business/OverviewTab.jsx"), /Manage business/);
   const menu = src("business/ManageMenu.jsx");
   for (const attr of ['aria-haspopup="menu"', "aria-expanded={open}", 'role="menu"', 'role="menuitem"', '"Escape"', "ArrowDown", "Home", "End"]) assert.ok(menu.includes(attr), attr);
@@ -71,7 +87,8 @@ test("Billing tab: invoices filtered to this business on the server, shown only 
   // the redesigned tab (owner decision MA5): one invoices and payments list, read from the server for this business
   const tab = src("business/BillingTab.jsx");
   assert.match(tab, /const viewer = Boolean\(can\?\.\("billing\.view"\)\);/);
-  assert.match(tab, /if \(!viewer\) return <div className="bt"><Empty>Billing is shown to admins who can see billing\.<\/Empty><\/div>;/);
+  // the kit's empty block (owner-approved mock-up, 13 Dec 2026), the same words and gate
+  assert.match(tab, /if \(!viewer\) return <Section flush title="Billing"><EmptyBlock icon="lock" title="Billing is shown to admins who can see billing\.">/);
   assert.match(tab, /rpc\("zella_admin_billing_payments", \{ p_business_id: businessId, p_state: state, p_limit: PAGE, p_offset: offset \}\)/);
   assert.match(tab, /const manager = Boolean\(can\?\.\("billing\.manage"\)\);/);
   assert.match(tab, /action=\{manager && <GrantPack/);
@@ -83,7 +100,8 @@ test("Support tab: the newest tickets with the Support page's own words", () => 
   const tab = src("business/SupportTab.jsx");
   assert.match(tab, /from "\.\.\/supportLabels"/);
   assert.match(src("SupportTickets.jsx"), /from "\.\/supportLabels"/);
-  assert.match(tab, /can\?\.\("support\.manage"\) && <button/);
+  // the kit's outline Button (owner-approved mock-up, 13 Dec 2026), behind the same permission
+  assert.match(tab, /can\?\.\("support\.manage"\) && <Button type="button" variant="outline" size="sm" onClick=\{\(\) => navigate\("\/support"\)\}>Open Support<\/Button>/);
 });
 
 test("Manage menu: Shift+Tab back to Manage closes it; a click on Manage closes it once (CodeRabbit, PR #155)", () => {

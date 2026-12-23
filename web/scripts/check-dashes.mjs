@@ -2,7 +2,8 @@
 // Zella Voice writing rule: no dashes or hyphens in any text people read (docs/DESIGN_SYSTEM.md, "Writing"), except
 // the owner's standard billing words (4 Dec 2026, ALLOWED_HYPHENS below).
 // Checks the app's source for:
-//   1. long dashes (U+2014, U+2013) anywhere outside comments: these are only ever text;
+//   1. long dashes (U+2014, U+2013) anywhere outside comments: these are only ever text; the one exception is a lone en
+//      dash standing for an empty value (D-317, LONE_DASH below);
 //   2. hyphenated words in JSX text and in quoted strings that read as words people see (they contain a space,
 //      or are a known label prop such as title, label, placeholder, aria-label). A hyphen counts after a letter or a
 //      number ("follow-up", "6-digit"). JSX text is checked whether it sits between tags on one line or on lines of
@@ -15,16 +16,22 @@ import { join, relative } from "node:path";
 const rootArg = process.argv.indexOf("--root");
 const ROOT = rootArg > 0 ? process.argv[rootArg + 1] : new URL("../src", import.meta.url).pathname;
 const LONG = /[—–]/;
+// Owner decision D-317 (20 Dec 2026): an empty value shows one en dash on its own, never inside words. Allowed only as
+// a whole quoted string ("–", '–' or `–`) or as JSX text that is the dash alone (>–< or >{"–"}<); a long dash in a
+// sentence, an em dash, or two dashes together are still found.
+const LONE_DASH = /(["'`])–\1|>\s*–\s*</g;
+const withoutLoneDash = (line) => line.replace(LONE_DASH, (m) => m.replace("–", "_"));
 const WORD_HYPHEN = /[A-Za-z0-9]-[A-Za-z]/;
 // a quoted string that is code, not words: class lists, css, paths, urls, keys, mime types, dates, regexes
 const CODE_STRING = /^(?:[a-z0-9_.:/#@?=&%-]+|[a-z][a-z0-9-]*(?:\s+[a-z][a-z0-9-]*)*|https?:\/\/\S+|\S+\/\S+|--[\w-]+|var\(.*\)|[\w-]+\s*:\s*.*;?)$/;
 // code that happens to sit in a quoted string: locale tags, CSS (including inline styles in email HTML), file names,
 // domains, HTTP header names
-const NOT_WORDS = /\ben-US\b|var\(--|\dpx solid|^\s*\.[a-z][\w-]*\s*,|\.(json|csv|pdf|png|md)\b|[a-z0-9-]+\.(com|io|dev|app)\b|\bX-[A-Z][\w-]+|^Content-(Type|Range|Length)$|\b(font|text|line|letter|border|max|min|margin|padding|background)-[a-z-]+\s*:|\b[a-z]+:[^\s;]*;/;
+const NOT_WORDS = /\ben-US\b|var\(--|\bcolor-mix\(|\dpx solid|^\s*\.[a-z][\w-]*\s*,|\.(json|csv|pdf|png|md)\b|[a-z0-9-]+\.(com|io|dev|app)\b|\bX-[A-Z][\w-]+|^Content-(Type|Range|Length)$|\b(font|text|line|letter|border|max|min|margin|padding|background)-[a-z-]+\s*:|\b[a-z]+:[^\s;]*;/;
 // What is left of a string once the code in it is taken out; only that is checked for hyphens. Template placeholders
 // become one letter, then every word that is code (a header name, file name, domain, CSS class or declaration) is
 // dropped, so "Follow-up requires X-Request-Id" is still caught for "Follow-up".
-const isCode = (t) => NOT_WORDS.test(t) || /^\.[a-z][\w-]*,?$/.test(t);
+// A word that starts with "tw:" is a Tailwind class: the app's Tailwind uses that prefix (web/src/index.css).
+const isCode = (t) => NOT_WORDS.test(t) || /^\.[a-z][\w-]*,?$/.test(t) || /^tw:\S+$/.test(t);
 // Owner decision, 4 Dec 2026: these standard billing words keep their hyphen, in any case, and no others. A word is
 // allowed only whole: "8-digit", "7-day", "sign-in-page" and "re-sign-in" are still found. Long dashes never are.
 // "6-digit" only for a code and "5-day" only for the trial, as the owner's list says (CodeAnt on #227)
@@ -172,7 +179,7 @@ for (const f of [...files(ROOT), ...EXTRA]) {
   const jsx = /\.[jt]sx$/.test(f) ? jsxTextLines(lines) : { out: [], ctx: new Map(), resumed: new Map() };
   lines.forEach((line, i) => {
     const where = `${f.startsWith(ROOT) ? relative(ROOT, f) : f.slice(f.indexOf("supabase/"))}:${i + 1}`;
-    if (LONG.test(line)) { found.push([where, "long dash", line.trim()]); return; }
+    if (LONG.test(withoutLoneDash(line))) { found.push([where, "long dash", line.trim()]); return; }
     // JSX text between tags, and between an expression and the next tag or expression ("{n} follow-ups sent"); the
     // second kind begins where a JSX expression closes, so ":" in visible text is allowed without reading ternaries.
     const inJsx = /<\/?(?:[A-Za-z][\w.]*[\s>/]|>)/.test(line) || jsx.ctx.has(i);
@@ -205,7 +212,7 @@ for (const f of [...files(ROOT), ...EXTRA]) {
   });
   if (/\.[jt]sx$/.test(f)) {
     for (const [i, words] of jsx.out) {
-      if (LONG.test(lines[i]) || !WORD_HYPHEN.test(wordsOnly(words))) continue;   // a long dash is reported above
+      if (LONG.test(withoutLoneDash(lines[i])) || !WORD_HYPHEN.test(wordsOnly(words))) continue;   // a long dash is reported above
       found.push([`${f.startsWith(ROOT) ? relative(ROOT, f) : f}:${i + 1}`, "hyphen in text", words]);
     }
   }

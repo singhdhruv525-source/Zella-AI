@@ -23,9 +23,10 @@ ZSFX="$$_$RANDOM"; DB=${DB:-zpri_$ZSFX}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpri_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
-zclaim_build || { echo "FAIL build"; exit 1; }   # what it made is dropped by its recorded OID
+zclaim_build --until zella_phone_routing_identity || { echo "FAIL build"; exit 1; }   # what it made is dropped by its recorded OID
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+# a build --until an applied file makes no template, so there is none to record
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { echo "FAIL the template's OID was not recorded (or its lookup failed); $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 # the table's triggers and the guard function, as one fingerprint

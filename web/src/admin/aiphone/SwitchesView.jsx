@@ -5,7 +5,7 @@
 // them. The database decides each one (sql/zella_platform_approvers.sql).
 import { useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
-import { rpc } from "../adminOps.jsx";
+import { EmptyValue, rpc } from "../adminOps.jsx";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { allJobs, jobLabel, jobState } from "../jobState.js";
 import { askStopWords, cancelFailWords, switchDecideWords, switchGroups, switchLists, switchName, switchSummary } from "../aiPhone.js";
@@ -15,6 +15,7 @@ import { ReadState, Skel, St } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { Alert, ApprovalSlot, Approvals, BeforeAfter, IconRow, IconRows, Tag } from "../../ui/PopupParts";
 import { viewerZone } from "../../lib/time";
+import { K } from "./kit.js";
 
 const CALL_JOBS = /every5|every15|hourly|emergency|number_orders|call_samples|ai_rollouts/;
 
@@ -43,15 +44,15 @@ export default function SwitchesView({ ctx }) {
 
   return (
     <>
-      <div className="ap-vhead"><div><h1 tabIndex={-1}>Switches</h1><p>{approverWords}</p></div></div>
+      <div className={K.vhead}><div><h2 tabIndex={-1}>Switches</h2><p>{approverWords}</p></div></div>
       <ReadState r={r} what="the switches" skeleton={<><Skel h={48} /><Skel h={420} label="Loading the switches" /></>}>
         {() => {
           const sum = switchSummary(d);
           if (!sum) {
             return (
-              <div className="ap-err" role="alert" data-state="error">
+              <div className={K.err} role="alert" data-state="error">
                 <p><b>Couldn&apos;t read the switches.</b> The server&apos;s answer had no switch list, so no count is shown. Nothing was changed.</p>
-                <button type="button" className="ap-btn ghost" onClick={r.reload}>Try again</button>
+                <button type="button" className={K.ghost} onClick={r.reload}>Try again</button>
               </div>
             );
           }
@@ -59,46 +60,46 @@ export default function SwitchesView({ ctx }) {
           const { asks, messageOnly, requests } = switchLists(d);
           const waiting = (requests ?? []).filter((q) => q.status === "requested");
           const unavailable = (what) => (
-            <div className="ap-err" role="alert" data-state="error">
+            <div className={K.err} role="alert" data-state="error">
               <p><b>Couldn&apos;t read {what}.</b> The server&apos;s answer didn&apos;t include them, so nothing is shown in their place.</p>
-              <button type="button" className="ap-btn ghost" onClick={r.reload}>Try again</button>
+              <button type="button" className={K.ghost} onClick={r.reload}>Try again</button>
             </div>
           );
           let marked = false;
           return (
             <>
-              <div className="ap-done"><span><b>{sum.listed} switches:</b> {sum.on} on, {sum.off} off. {sum.waiting == null ? "Requests waiting aren't available." : `${sum.waiting} ${sum.waiting === 1 ? "request" : "requests"} waiting.`}</span></div>
-              {!d.partner_set && <p className="ap-note"><b>The second Zella Voice owner isn&apos;t named yet.</b> Switching on needs the two owners, so nothing can be switched on until the second owner is named.</p>}
+              <div className={K.done}><span><b>{sum.listed} switches:</b> {sum.on} on, {sum.off} off. {sum.waiting == null ? "Requests waiting aren't available." : `${sum.waiting} ${sum.waiting === 1 ? "request" : "requests"} waiting.`}</span></div>
+              {!d.partner_set && <p className={K.note}><b>Only one Zella Voice owner is named yet.</b> Switching on needs two Zella Voice owners, so nothing can be switched on until another one is named.</p>}
               {waiting.map((q) => <Request key={q.id} q={q} me={d.approver_kind} busy={canceling} onDecide={(approve) => setDialog({ kind: "decide", q, approve, me: d.approver_kind })} onCancel={() => cancel(q)} />)}
               {!asks && unavailable("the asks to stop")}
               {(asks ?? []).map((s) => (
-                <div key={s.id} className="ap-wait" data-stop-ask>
+                <div key={s.id} className={K.wait} data-stop-ask>
                   <div>
-                    <div className="ap-eyebrow">Asked to stop</div>
+                    <div className={K.eyebrow}>Asked to stop</div>
                     <h3>{switchName(s.key)}{s.business_name ? ` for ${s.business_name}` : ""}</h3>
-                    <p className="ap-muted">Asked by {s.asked_by_email ?? "a former admin"}, {new Date(s.created_at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: {s.reason}</p>
+                    <p className={K.muted}>Asked by {s.asked_by_email ?? "a former admin"}, {new Date(s.created_at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: {s.reason}</p>
                   </div>
-                  {s.can_dismiss && <div className="acts">
-                    <button type="button" className="ap-btn ghost" onClick={() => setDialog({ kind: "dismiss", s })}>Dismiss</button>
-                    <button type="button" className="ap-btn" onClick={() => setDialog({ kind: "off", key: s.key, businessId: s.business_id, name: s.business_name })}>Turn off</button>
+                  {s.can_dismiss && <div className={K.acts}>
+                    <button type="button" className={K.ghost} onClick={() => setDialog({ kind: "dismiss", s })}>Dismiss</button>
+                    <button type="button" className={K.btn} onClick={() => setDialog({ kind: "off", key: s.key, businessId: s.business_id, name: s.business_name })}>Turn off</button>
                   </div>}
                 </div>
               ))}
               {groups.map((g) => (
-                <div key={g.title} className="ap-card">
+                <div key={g.title} className={K.card}>
                   <h3>{g.title}</h3>
                   <div role="list">
                     {g.rows.map((s) => {
                       const isFirst = !marked && s.action && (s.action.kind === "off" || s.action.kind === "ask_stop");
                       if (isFirst) marked = true;
                       return (
-                        <div key={s.key} className="ap-srow" role="listitem" data-switch={s.key}>
+                        <div key={s.key} className={K.srow} role="listitem" data-switch={s.key}>
                           <span><b>{s.name}</b>{s.help && <small>{s.help}</small>}</span>
                           <St tone={s.tone}>{s.word}</St>
-                          <span className="ap-muted">{s.since}</span>
-                          <span className="ap-acts">
-                            {s.tag && <span className={`ap-tag${s.tag === "Request waiting" ? " w" : ""}`}>{s.tag}</span>}
-                            {s.action && <button type="button" ref={isFirst ? firstStop : undefined} className="ap-btn ghost"
+                          <span className={K.muted}>{s.since}</span>
+                          <span className={K.acts}>
+                            {s.tag && <span className={s.tag === "Request waiting" ? K.tagW : K.tag}>{s.tag}</span>}
+                            {s.action && <button type="button" ref={isFirst ? firstStop : undefined} className={K.ghost}
                               onClick={() => setDialog({ kind: s.action.kind, key: s.key })}>{s.action.label}</button>}
                           </span>
                         </div>
@@ -107,23 +108,23 @@ export default function SwitchesView({ ctx }) {
                   </div>
                 </div>
               ))}
-              {d.approver === false && <p className="ap-muted">Ask to stop sends a request to the two Zella Voice owners. Stops nothing by itself.</p>}
-              <div className="ap-card">
+              {d.approver === false && <p className={K.muted}>Ask to stop sends a request to the two Zella Voice owners. Stops nothing by itself.</p>}
+              <div className={K.card}>
                 <h3>One business</h3>
-                <p className="ap-muted">Put one business on message only: its receptionist takes messages and books nothing. Returning it to full service needs the two Zella Voice owners.</p>
+                <p className={K.muted}>Put one business on message only: its receptionist takes messages and books nothing. Returning it to full service needs the two Zella Voice owners.</p>
                 {!messageOnly && unavailable("which businesses are on message only")}
                 {(messageOnly ?? []).map((m) => (
-                  <div key={m.business_id} className="ap-srow">
+                  <div key={m.business_id} className={K.srow}>
                     <span><b>{m.business_name}</b><small>Since {new Date(m.since).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" })}, by {m.set_by_email ?? "a former admin"}: {m.reason}</small></span>
                     <St tone="amb">Message only</St><span />
-                    <span>{d.can_request && <button type="button" className="ap-btn ghost" onClick={() => setDialog({ kind: "request", businessId: m.business_id, name: m.business_name })}>Ask to return to full service</button>}</span>
+                    <span>{d.can_request && <button type="button" className={K.ghost} onClick={() => setDialog({ kind: "request", businessId: m.business_id, name: m.business_name })}>Ask to return to full service</button>}</span>
                   </div>
                 ))}
                 {(d.can_turn_off || d.can_ask_stop) && (
-                  <div className="ap-frow">
-                    <div className="ap-field"><BusinessPicker value={business} onChange={setBusiness} /></div>
+                  <div className={K.frow}>
+                    <div className={K.inp}><BusinessPicker value={business} onChange={setBusiness} /></div>
                     <span /><span />
-                    <button type="button" className="ap-btn ghost" disabled={!business} onClick={() => setDialog({ kind: d.can_turn_off ? "off" : "ask_stop", businessId: business })}>
+                    <button type="button" className={K.ghost} disabled={!business} onClick={() => setDialog({ kind: d.can_turn_off ? "off" : "ask_stop", businessId: business })}>
                       {d.can_turn_off ? "Put on message only" : "Ask for message only"}</button>
                   </div>
                 )}
@@ -132,21 +133,21 @@ export default function SwitchesView({ ctx }) {
           );
         }}
       </ReadState>
-      <div className="ap-card">
+      <div className={K.card}>
         <h3>Scheduled jobs</h3>
         <ReadState r={jobs} what="the scheduled jobs">
           {(h) => {
             const rows = allJobs(h).filter((j) => CALL_JOBS.test(j.name));
             return rows.length ? (
-              <div className="ap-tablewrap">
-                <table className="ap-table">
+              <div className={K.tablewrap}>
+                <table className={K.table}>
                   <thead><tr><th>Job</th><th>Runs</th><th>Status</th><th>Last ran</th></tr></thead>
                   <tbody>{rows.map((j) => { const st = jobState(h, j.name); return (
-                    <tr key={j.name}><td>{jobLabel(j.name)}</td><td>{j.schedule ?? "Not set"}</td><td><St tone={st.on ? "ok" : "grey"}>{st.label}</St></td>
+                    <tr key={j.name}><td>{jobLabel(j.name)}</td><td>{j.schedule ?? <EmptyValue />}</td><td><St tone={st.on ? "ok" : "grey"}>{st.label}</St></td>
                       <td>{j.last_run?.at ? clock(j.last_run.at) : "Never"}</td></tr>); })}</tbody>
                 </table>
               </div>
-            ) : <p className="ap-muted" data-state="empty">No call jobs are created on this database yet.</p>;
+            ) : <p className={K.muted} data-state="empty">No call jobs are created on this database yet.</p>;
           }}
         </ReadState>
       </div>
@@ -158,19 +159,19 @@ export default function SwitchesView({ ctx }) {
 function Request({ q, me, busy, onDecide, onCancel }) {
   const owner = (q.approvals ?? []).find((a) => a.as === "owner");
   const partner = (q.approvals ?? []).find((a) => a.as === "partner");
-  const slot = (who, a) => a ? <span className="y">{who === "owner" ? "First owner" : "Second owner"}, {a.email}, approved {new Date(a.at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-    : <span>{who === "owner" ? "First owner" : "Second owner"}, {q.waiting_for === "owner_and_partner" || q.waiting_for === who ? "waiting" : "not needed"}</span>;
+  const slot = (who, a) => a ? <span className="y">{who === "owner" ? "A Zella Voice owner" : "Another Zella Voice owner"}, {a.email}, approved {new Date(a.at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+    : <span>{who === "owner" ? "A Zella Voice owner" : "Another Zella Voice owner"}, {q.waiting_for === "owner_and_partner" || q.waiting_for === who ? "waiting" : "not needed"}</span>;
   return (
-    <div className="ap-wait" data-request={q.id}>
+    <div className={K.wait} data-request={q.id}>
       <div>
-        <div className="ap-eyebrow">Request waiting</div>
+        <div className={K.eyebrow}>Request waiting</div>
         <h3>{q.key === "full_service" ? `Return ${q.business_name ?? "a removed business"} to full service` : `Switch on ${switchName(q.key)} ${q.business_name ? `for ${q.business_name} only` : "for every business"}`}</h3>
-        <p className="ap-muted">Asked by {q.requested_by_email ?? "a former admin"}: {q.reason}. {q.mine ? "You asked for this, so the other Zella Voice owner approves." : me ? "" : "Only the two Zella Voice owners approve."}</p>
-        <div className="ap-slots">{slot("owner", owner)}{slot("partner", partner)}</div>
+        <p className={K.muted}>Asked by {q.requested_by_email ?? "a former admin"}: {q.reason}. {q.mine ? "You asked for this, so the other Zella Voice owner approves." : me ? "" : "Only the two Zella Voice owners approve."}</p>
+        <div className={K.slots}>{slot("owner", owner)}{slot("partner", partner)}</div>
       </div>
-      <div className="acts">
-        {q.can_decide && <><button type="button" className="ap-btn ghost" onClick={() => onDecide(false)}>Decline</button><button type="button" className="ap-btn" onClick={() => onDecide(true)}>Approve</button></>}
-        {q.mine && <button type="button" className="ap-btn ghost" onClick={onCancel} disabled={Boolean(busy)} aria-busy={busy === q.id}>{busy === q.id ? "Canceling…" : "Cancel request"}</button>}
+      <div className={K.acts}>
+        {q.can_decide && <><button type="button" className={K.ghost} onClick={() => onDecide(false)}>Decline</button><button type="button" className={K.btn} onClick={() => onDecide(true)}>Approve</button></>}
+        {q.mine && <button type="button" className={K.ghost} onClick={onCancel} disabled={Boolean(busy)} aria-busy={busy === q.id}>{busy === q.id ? "Canceling…" : "Cancel request"}</button>}
       </div>
     </div>
   );
@@ -249,7 +250,7 @@ function SwitchDialog({ dialog, onClose, done, onAsked }) {
         done(switchDecideWords(r, dialog.approve));
       }}>
       {dialog.approve && <Alert tone="n" title="Switching on needs the two Zella Voice owners">It switches on at once if the other owner has already said yes; otherwise your yes waits for theirs.</Alert>}
-      <Approvals>{slot("owner", "First owner", false)}{slot("partner", "Second owner", true)}</Approvals>
+      <Approvals>{slot("owner", "A Zella Voice owner", false)}{slot("partner", "Another Zella Voice owner", true)}</Approvals>
       <BeforeAfter label={switchName(q.key)} now="Off" after={dialog.approve ? scope : "Stays off"} danger={!dialog.approve} />
       <IconRows><IconRow icon="person" label="Asked by" value={q.requested_by_email ?? "A former admin"} /><IconRow icon="chat" label="Why" value={q.reason} /></IconRows>
     </GuardConfirm>

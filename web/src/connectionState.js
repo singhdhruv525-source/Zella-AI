@@ -6,7 +6,7 @@ import { formatCount } from "./lib/format.js";
 export const NOT_TRACKED = "Not tracked";
 
 // How long ago, in words for a sentence: "just now", "5 minutes ago", "yesterday", "5 days ago", then the date.
-// Never "5 d ago" (docs/DESIGN_SYSTEM.md, Writing).
+// Never "5 d ago" (docs/WRITING.md, Writing).
 export function relativeText(value, now = Date.now()) {
   if (!value) return "";
   const t = new Date(value).getTime();

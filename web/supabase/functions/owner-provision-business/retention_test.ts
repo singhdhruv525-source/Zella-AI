@@ -66,6 +66,26 @@ Deno.test("only a Zella Voice owner records legal approval, with the typed word,
   assertEquals(d.calls[0], ["zella_recording_legal_set", { p_actor: "admin-user", p_approved: false, p_disclosure: "", p_reason: "Withdrawn" }]);
 });
 
+Deno.test("the Spanish wording counsel approved goes beside the English one, with the same limit; left out, it stays as saved", async () => {
+  // owner, 14 Dec 2026 ("Yes spanish as well"): sql/zella_recording_per_plan.sql, the five argument zella_recording_legal_set
+  const d = db();
+  await run(d, "recording_legal_set", { approved: true, disclosure: " This call may be recorded. ", disclosureEs: " Esta llamada puede ser grabada. ", reason: "Counsel", confirm: LEGAL_APPROVED_WORD });
+  assertEquals(d.calls[0], ["zella_recording_legal_set", { p_actor: "admin-user", p_approved: true, p_disclosure: "This call may be recorded.",
+    p_disclosure_es: "Esta llamada puede ser grabada.", p_reason: "Counsel" }]);
+  await run(d, "recording_legal_set", { approved: true, disclosure: "x".repeat(600), disclosureEs: "y".repeat(600), reason: "Counsel", confirm: LEGAL_APPROVED_WORD });
+  assertEquals([(d.calls[1][1].p_disclosure as string).length, (d.calls[1][1].p_disclosure_es as string).length], [500, 500]);
+  await run(d, "recording_legal_set", { approved: true, disclosure: "Recorded.", disclosureEs: "", reason: "Counsel", confirm: LEGAL_APPROVED_WORD });
+  assertEquals(d.calls[2][1].p_disclosure_es, "");
+  // a caller that doesn't send it (an older screen) uses the four argument call, which leaves the Spanish wording alone
+  await run(d, "recording_legal_set", { approved: true, disclosure: "Recorded.", reason: "Counsel", confirm: LEGAL_APPROVED_WORD });
+  assertEquals("p_disclosure_es" in d.calls[3][1], false);
+  // the same owner check and typed word as the English wording
+  const r = db();
+  await assertRejects(() => run(r, "recording_legal_set", { approved: true, disclosure: "Recorded.", disclosureEs: "Grabada.", reason: "Counsel" }), InputError, `Type ${LEGAL_APPROVED_WORD}`);
+  const err = await assertRejects(() => run(r, "recording_legal_set", { approved: true, disclosure: "Recorded.", disclosureEs: "Grabada.", reason: "Counsel", confirm: LEGAL_APPROVED_WORD }, "super_admin"), InputError);
+  assertEquals((err as InputError).status, 403); assertEquals(r.calls, []);
+});
+
 Deno.test("database refusals keep their status; anything unknown stays a server error", async () => {
   for (const [code, status] of [["NOT_ALLOWED", 403], ["OWNER_REQUIRED", 403], ["BUSINESS_NOT_FOUND", 404], ["DISCLOSURE_REQUIRED", 400], ["REASON_REQUIRED", 400]] as const) {
     const err = await assertRejects(() => run(db(() => ({ error: code })), "recording_policy_set", { businessId: BIZ, on: false, reason: "x" }), InputError);
@@ -261,4 +281,27 @@ Deno.test("stuck deletions: retrying one needs a fresh code, and the database de
     const err = await assertRejects(() => run(db(() => ({ error: code })), "provider_deletion_retry", { id: BIZ, reason: "Checked at Vapi" }, "security_admin"), InputError);
     assertEquals([(err as InputError).status, (err as InputError).message.includes(words)], [status, true], code);
   }
+});
+
+// Owner, 15 Dec 2026 (D-304): recording can be switched on only while deletion at the voice provider is on
+// (vapi_deletion_live). The policy read says whether it is, from the platform setting (null when it couldn't be read),
+// and the database's refusal has its own words.
+Deno.test("the recording policy says whether deletion at the voice provider is on", async () => {
+  const answer = (on: unknown, err?: string) => (fn: string) =>
+    fn === "zella_setting" ? (err ? { error: err } : { data: on }) : { data: { legal_approved: true, businesses: [] } };
+  const on = db(answer(true));
+  assertEquals(await run(on, "recording_policy_get", {}), { legal_approved: true, businesses: [], provider_deletion_on: true });
+  assertEquals(on.calls.find(([fn]) => fn === "zella_setting")?.[1], { p_key: "vapi_deletion_live", p_default: false });
+  assertEquals((await run(db(answer(false)), "recording_policy_get", {}) as Json).provider_deletion_on, false);
+  assertEquals((await run(db(answer("true")), "recording_policy_get", {}) as Json).provider_deletion_on, false);   // only a JSON true is on
+  assertEquals((await run(db(answer(null, "connection reset")), "recording_policy_get", {}) as Json).provider_deletion_on, null);
+  // the database's own answer wins when it gives one
+  const own = db((fn) => fn === "zella_setting" ? { data: false } : { data: { legal_approved: true, businesses: [], provider_deletion_on: true } });
+  assertEquals((await run(own, "recording_policy_get", {}) as Json).provider_deletion_on, true);
+});
+
+Deno.test("switching recording on while provider deletion is off is refused in words", async () => {
+  const d = db((fn) => fn === "zella_recording_policy_set" ? { error: "RECORDING_NEEDS_PROVIDER_DELETION" } : { data: {} });
+  const e = await assertRejects(() => run(d, "recording_policy_set", { businessId: BIZ, on: true, reason: "Asked by owner", confirm: RECORDING_ON_WORD }));
+  assertEquals((e as Error).message, "Recording can't be turned on until deletion at the voice provider is switched on. Nothing was saved.");
 });

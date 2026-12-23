@@ -17,11 +17,14 @@ const ERRORS = {
   BAD_EMAIL: "That email address doesn't look right.",
   BAD_ROLE: "Choose a role from the list.",
   ALREADY_A_MEMBER: "That person already has access.",
+  MEMBER_ROLE_PROTECTED: "That person is an owner or admin here, and an invitation can't change their role. Change it from the team list.",
   ALREADY_INVITED: "That person already has an invitation waiting.",
   TOO_MANY_INVITES: "Too many invitations were sent from this workspace in a short time. Try again later.",
   RESEND_TOO_SOON: "This invitation was sent a few minutes ago. Wait 10 minutes before sending it again.",
   ONLY_OWNER_CAN_INVITE_ADMIN: "Only the owner can invite an admin.",
-  LAST_OWNER: "This is the only owner. Make someone else an owner first.",
+  LAST_OWNER: "This is the only owner. Transfer ownership to someone else first.",
+  // sql/zella_one_active_owner.sql (owner, 20 Dec 2026)
+  ONE_OWNER_ONLY: "A business has one owner. Ownership moves only by an ownership transfer.",
   TARGET_NOT_ACTIVE: "Choose someone who currently has access.",
   NOT_RETRYABLE: "This can't be retried anymore. It may already have been retried, or the appointment has passed.",
   CANNOT_CANCEL: "This invitation is already closed.",
@@ -370,6 +373,12 @@ export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
 }
 
 /* ---------- Security log ---------- */
+// Zella Voice staff opening this business's lists (sql/zella_admin_reads_audited.sql): one entry a day for each list
+const VIEWED = {
+  calls: "calls", messages: "texts and emails", automations: "automations", automation_runs: "automation activity",
+  platform_emails: "emails from Zella Voice", call_usage: "call usage",
+};
+const viewedByZella = (a) => a.action === "platform.business_data_viewed";
 export function SecurityLogPage({ workspace, refreshKey }) {
   const { data, error, loading, reload } = useLoad(async () => {
     const { data: d, error: e } = await supabase.rpc("zella_security_log", { p_business_id: workspace.id, p_limit: 100 });
@@ -379,7 +388,7 @@ export function SecurityLogPage({ workspace, refreshKey }) {
   }, [workspace.id, refreshKey]);
   return (
     <>
-      <PageHead crumb="Team and staff / Security log" title="Security log" sub="Who changed what in this workspace. The last 100 changes." />
+      <PageHead crumb="Team and staff / Security log" title="Security log" sub="Who changed what in this workspace, and when Zella Voice looked at its data. The last 100 entries." />
       <Notice error={error} onRetry={reload} />
       <section className="ba-panel">
         {loading || error || !data ? <p className="ba-muted">{loading ? "Loading…" : "Items unavailable"}</p> : !data.length ? (
@@ -389,8 +398,10 @@ export function SecurityLogPage({ workspace, refreshKey }) {
             {data.map((a) => (
               <li key={a.id}>
                 <span className="ba-thread-icon"><Icon name="history" size="sm" /></span>
-                <div><strong>{words(a.action)}</strong><small>{a.who}, {timeAgo(a.at)}</small></div>
-                <div className="ba-thread-meta">{a.entity_type && <Pill>{words(a.entity_type)}</Pill>}</div>
+                {viewedByZella(a)
+                  ? <div><strong>Zella Voice viewed your {VIEWED[a.view] ?? "data"}</strong><small>{timeAgo(a.at)}</small></div>
+                  : <div><strong>{words(a.action)}</strong><small>{a.who}, {timeAgo(a.at)}</small></div>}
+                <div className="ba-thread-meta">{a.entity_type && !viewedByZella(a) && <Pill>{words(a.entity_type)}</Pill>}</div>
               </li>
             ))}
           </ul>

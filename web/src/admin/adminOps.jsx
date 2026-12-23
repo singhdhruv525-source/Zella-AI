@@ -9,9 +9,9 @@ import { InPopup } from "../ui/popupContext.js";
 import { factIcon } from "../ui/popupLogic.js";
 import { Pill } from "./OpPill";
 import { humanize } from "../copy/labels";
-import { formatCount, formatDateTime, formatDuration, formatRelative, formatTime } from "../lib/format.js";
+import { EMPTY, formatCount, formatDateTime, formatDuration, formatRelative, formatTime } from "../lib/format.js";
 
-// Shared pieces for the admin Voice & numbers, Messaging and Automations pages. Everything is read and changed
+// Shared pieces for the admin AI and phone (formerly Voice & numbers), Messaging and Automations pages. Everything is read and changed
 // through the zella_admin_* database functions (sql/zella_admin_ops.sql), which check the admin's permission,
 // page and filter on the server and write the audit log. Nothing here sends a message or places a call.
 
@@ -31,7 +31,7 @@ const ERRORS = {
   INVALID_FALLBACK_NUMBER: "Enter a valid US phone number for the fallback number, like (212) 555-0123. Numbers outside the US can't be used at launch. Nothing was saved.",
   FALLBACK_NEEDS_NUMBER: "Add a fallback number before routing calls to it.",
   BUSINESS_NOT_LIVE: "This business isn't live yet. Its automations start when it goes live.",
-  BUSINESS_NOT_AVAILABLE: "This business is suspended or canceled.",
+  BUSINESS_NOT_AVAILABLE: "This business is paused or canceled.",
   BUSINESS_TEMPLATE: "Business templates are changed by that business, not here.",
   BODY_LENGTH: "The message must be 1 to 1,600 characters.",
   SUBJECT_REQUIRED: "Emails need a subject.",
@@ -77,11 +77,16 @@ export function useLoad(loader, deps) {
   return { ...state, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 
-// A cell or fact with no value is never blank or "None". Short words per kind of value: "Not set" for
-// configuration, "Never" for times, "Not available" for counts and lengths the server didn't send (docs/DESIGN_SYSTEM.md,
-// Writing). A caller that knows better passes its own words ("No calls yet", "Not recorded").
+// A cell or fact with no value is never blank or "None": it shows the small dash EMPTY (owner decision D-317,
+// 20 Dec 2026; docs/DESIGN_SYSTEM.md, Writing). The label is what a screen reader says instead of the dash: "Not set"
+// for configuration, "Never" for times, "Not available" for counts and lengths the server didn't send. A value that
+// failed to load is not empty: the page says so in words with Try again (UX-1), never with this dash.
 export function EmptyValue({ label = "Not set" }) {
-  return <span className="empty-value">{label}</span>;
+  return (
+    <span className="empty-value" title={label}>
+      <span aria-hidden="true">{EMPTY}</span><span className="zv-visually-hidden">{label}</span>
+    </span>
+  );
 }
 
 // Times, counts and lengths go through lib/format.js. The plain functions return a node (EmptyValue when there is no
@@ -152,8 +157,8 @@ export function Tabs({ tabs, current, onChange, label = "Sections", id = "op" })
 }
 
 // A stat card's value class: "Not available" (no trustworthy number) is shown in the small note size, never as a
-// 32px figure (owner approved 25 Nov 2026, A10).
-export const statValueClass = (value) => ["owner-stat-value", value === "Not available" ? "is-na" : ""].join(" ").trim();
+// 32px figure (owner approved 25 Nov 2026, A10). The dash counts too, as text or as the EmptyValue element num() gives.
+export const statValueClass = (value) => ["owner-stat-value", value === "Not available" || value === EMPTY || value?.type === EmptyValue ? "is-na" : ""].join(" ").trim();
 
 // One quiet status in words with a small coloured dot before it (owner approved 25 Nov 2026): the word carries the
 // meaning, the dot backs it up. Tones: success, warning, danger, info, neutral.
