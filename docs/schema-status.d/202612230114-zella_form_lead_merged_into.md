@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_form_lead_merged_into.sql` | A customer whose stored merge link (`metadata.merged_into`) isn't an id no longer makes a website or Meta lead form, or the review of its lead, fail (`NN-8`, `SEC-13`): `zella_form_lead_review` and `zella_form_consent_confirm_trg` read it through `zella_evidence_uuid`, and a bad value counts as not merged | No. Two functions edited by exact text (archived); needs `zella_consent_tie_opt_out.sql`; **built, not applied**; rollback `sql/rollback/zella_form_lead_merged_into_rollback.sql`, before the tie file's; tests `tests/form_lead_merged_into/run.sh` |

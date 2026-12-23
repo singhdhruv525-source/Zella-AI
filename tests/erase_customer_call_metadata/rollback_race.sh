@@ -73,7 +73,7 @@ wait "$epid"
 wait
 marked=$("${P[@]}" -c "select count(*) from public.calls where id = '$call' and metadata ->> 'erased' = 'true'")
 # this file's version of the erasure helper still in place: the rollback did not run
-guard=$("${P[@]}" -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) = 'c889313ac05197300e66e30705a5d2d5'")
+guard=$("${P[@]}" -c "select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) = '3b7350fa6dfc29742a76b5de62c8a3f1'")
 if [ "$rrc" = 0 ] && [ "$marked" = 1 ]; then echo "RB_RACE_FAIL the rollback ran while the erasure marked the call (this file's helper left: $guard)"
 elif ! grep -qx 'e 0' "$ELOG"; then echo "RB_RACE_FAIL the erasure: $(grep -m1 ERROR "$ELOG")"
 elif [ "$rrc" = 0 ]; then echo "RB_RACE_FAIL the rollback ran (call marked: $marked)"
