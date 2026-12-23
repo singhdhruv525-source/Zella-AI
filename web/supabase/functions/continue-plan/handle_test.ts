@@ -25,13 +25,18 @@ async function run(body: unknown, limiter: (key: string) => Response = () => jso
     const c = { url: u, method: init.method ?? (url instanceof Request ? url.method : "GET"), body: String(init.body ?? ""), auth: h.get("authorization") ?? "" };
     if (u.endsWith("/rpc/zella_rate_limit")) { const k = JSON.parse(c.body).p_key; keys.push(k); calls.push(c); return limiter(k); }
     calls.push(c);
-    if (u.includes("/rest/v1/businesses")) return json(c.method === "PATCH" ? [{ id: B }] : { id: B, name: "Demo Salon", cancel_at: CANCEL_AT, cancelled_at: null });
-    if (u.includes("/rest/v1/audit_logs")) return json(null, 201);
+    if (u.endsWith("/rpc/zella_continue_plan_link")) {
+      const a = JSON.parse(c.body);
+      if (a.p_user_agent === "fail") return json({ message: "boom" }, 500);
+      return json(a.p_continue ? { status: "continued", businessName: "Demo Salon" }
+        : { status: "scheduled", businessName: "Demo Salon", cancelAt: CANCEL_AT, timeZone: "America/Chicago" });
+    }
     return json({}, 500);
   }) as typeof fetch;
   try {
     const r = await handler(new Request("http://fn/continue-plan", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } }));
-    return { status: r.status, body: await r.json(), keys, calls, reads: calls.filter((c) => c.url.includes("/rest/v1/businesses")) };
+    return { status: r.status, body: await r.json(), keys, calls, reads: calls.filter((c) => c.url.endsWith("/rpc/zella_continue_plan_link")),
+      tables: calls.filter((c) => /\/rest\/v1\/(?!rpc\/)/.test(c.url)) };
   } finally { globalThis.fetch = realFetch; }
 }
 
@@ -66,4 +71,22 @@ Deno.test("a counter that can't be checked refuses (fails closed)", async () => 
     const r = await run({ token: await link({ b: B, c: CANCEL_AT }), action: "continue" }, limiter);
     assertEquals([r.status, r.reads.length], [503, 0]);
   }
+});
+
+Deno.test("the database decides: one server function call with the link's business and date, no table touched directly", async () => {
+  for (const action of ["preview", "continue"]) {
+    const r = await run({ token: await link({ b: B, c: CANCEL_AT }), action }, undefined, { "user-agent": "Mail app" });
+    assertEquals([r.status, r.body.status], [200, action === "preview" ? "scheduled" : "continued"]);
+    assertEquals([r.reads.length, r.tables.length], [1, 0]);
+    assertEquals(JSON.parse(r.reads[0].body), { p_business_id: B, p_cancel_at: CANCEL_AT, p_continue: action === "continue", p_user_agent: "Mail app" });
+    assert(r.reads[0].auth === "Bearer server-key");
+  }
+});
+Deno.test("the preview passes on what the database said, time zone included", async () => {
+  const r = await run({ token: await link({ b: B, c: CANCEL_AT }), action: "preview" });
+  assertEquals(r.body, { status: "scheduled", businessName: "Demo Salon", cancelAt: CANCEL_AT, timeZone: "America/Chicago" });
+});
+Deno.test("a database failure is a plain error, never a guess", async () => {
+  const r = await run({ token: await link({ b: B, c: CANCEL_AT }), action: "continue" }, undefined, { "user-agent": "fail" });
+  assertEquals([r.status, r.body], [500, { error: "Something went wrong. Please try again." }]);
 });

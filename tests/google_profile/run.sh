@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # sql/zella_google_profile_sign_in.sql on ISOLATED copies of production's schema (tests/lib/build_live.sh; never
-# production). Test data only, fake values only (SEC-4). Plan: docs/plans/2026-12-04-google-profile-sign-in.md (pull request #265) (D-87,
+# production). Test data only, fake values only (SEC-4). Plan: docs/archive/plans/2026-12-04-google-profile-sign-in.md (#265; D-87,
 # D-90). Three businesses: A and B connect Google, C keeps an old typed-in link.
 # Checks, in order: the file stops at repeatable read and on a changed function; applies twice; old typed-in links stay
 # but are unverified and inert, with one audit row and one owner alert each; the free-text save is gone; who may connect
@@ -12,17 +12,17 @@
 # its own claim; a refused token; reconnecting the same profile posts waiting replies; disconnect; the 7 day wait;
 # a different profile never gets the old replies; the team's audited unlink; the status read; grants and row security;
 # the daily job; the rollback (refuses while reviews_live is on, exact functions, keeps data, twice); applies again;
-# an unused apply and rollback gives production's fingerprint back exactly; and the mailbox version of the sign-in
-# state function (sql/zella_business_email_mailbox.sql, built, not applied) is accepted and restored too.
+# an unused apply and rollback gives production's fingerprint back exactly; and zella_review_ingest as
+# sql/zella_review_brand_name.sql leaves it (earlier in the deploy order) is accepted and restored too.
 #   tests/google_profile/run.sh      (env ZPG_TEMPLATE: build_live.sh's template name, run-unique by default)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 R=${ZT_RUN:-"$$_$RANDOM"}; DB=zgprof_$R   # this run's one database name (concurrent runs never share one)
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zgprof_tpl_$R}   # run-unique, never the shared zlive
-# The four phases (MM: the file's own guards; DB: the main run; FRESH: an unused apply and rollback; MAIL: the mailbox
-# version) never overlap, so they use the one claimed name in turn: each phase gets a fresh copy (rebuild below)
-MM=$DB; FRESH=$DB; MAIL=$DB
+# The four phases (MM: the file's own guards; DB: the main run; FRESH: an unused apply and rollback; BRAND: over
+# sql/zella_review_brand_name.sql) never overlap, so they use the one claimed name in turn: each phase gets a fresh copy (rebuild below)
+MM=$DB; FRESH=$DB; BRAND=$DB
 F="$REPO/sql/zella_google_profile_sign_in.sql"; RB="$REPO/sql/rollback/zella_google_profile_sign_in_rollback.sql"
 PS=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 PQ=("${PS[@]}" -d postgres)
@@ -103,16 +103,15 @@ cp() { local out; out=$(svc "select coalesce(string_agg((e ->> 'external_id') ||
   echo "$out" | tr ',' '\n' | grep '=' >> "$CLAIMS"; echo "$out" | sed 's/=[^,]*//g'; }
 live() { q "insert into public.platform_settings (key, value) values ('reviews_live', '$1'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }
 
-CP682_MINE=5e45ee97ac2b0990b5be47a3f36a65e0   # this file's version of #682's zella_review_claim_posts
-PROD_MD5S="zella_oauth_state_issue(text,uuid,uuid,text,integer)=26d8f9711f20f6cef0b889c5848cac16
+PROD_MD5S="zella_oauth_state_issue(text,uuid,uuid,text,integer)=3c293bb1bf7ccf7dcd378e079467d1f0
 zella_review_claim_fetch(integer)=dacc5e7c8b016b864e17ebbb33099704
-zella_review_claim_posts(integer)=80818e861c1ade88bfd03d448946d2bd
+zella_review_claim_posts(integer)=cf902679ce839cffc5ea888b39aa769f
 zella_review_decide(uuid,text,text)=3abc7388988bc67c6cec125d4bee4d86
 zella_review_ingest(uuid,integer,jsonb)=6a30e27a2bca2377eb3964298ae91109
 zella_review_source_save(uuid,text,text,boolean)=66f5340d37049e59141bd049b417f0c9
 zella_review_work_waiting()=2324e46734388b42d264c2b15b7d6478
 zella_reviews_list(uuid,text)=e2786339cb0558569995b908ed0984e8
-zella_run_schedule_group(text)=da0cd70442d60d9879d36205d50c5d96
+zella_run_schedule_group(text)=d8d204d694f2626f2ad393affcff3ac7
 zella_run_scheduled_job(text)=d18b6abe08cff38711d23510e9597434"
 md5s() { "${PS[@]}" -d "$1" -c "select string_agg(regexp_replace(s, '^public\.', '') || '=' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))), 'missing'), E'\n' order by s collate \"C\")
   from unnest(array['public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', 'public.zella_review_claim_fetch(integer)', 'public.zella_review_claim_posts(integer)',
@@ -155,9 +154,9 @@ OC=c1000000-0000-4000-8000-000000000001; ST=d1000000-0000-4000-8000-000000000001
 PR=e1000000-0000-4000-8000-000000000002
 q "insert into auth.users (id, email, email_confirmed_at) select u, 'u' || replace(u::text, '-', '') || '@example.com', now()
    from unnest(array['$OA','$AA','$MA','$SA','$VA','$OB','$OC','$ST','$PA','$PR']::uuid[]) u" > /dev/null || exit 1
-A=$(q "insert into public.businesses (name, industry_id) select 'Shop A', id from public.industries limit 1 returning id" | head -1)
-B=$(q "insert into public.businesses (name, industry_id) select 'Shop B', id from public.industries limit 1 returning id" | head -1)
-C=$(q "insert into public.businesses (name, industry_id) select 'Shop C', id from public.industries limit 1 returning id" | head -1)
+A=$(q "insert into public.businesses (name, industry_id) select 'Shop A', id from public.industries where launch_state = 'launched' order by name limit 1 returning id" | head -1)
+B=$(q "insert into public.businesses (name, industry_id) select 'Shop B', id from public.industries where launch_state = 'launched' order by name limit 1 returning id" | head -1)
+C=$(q "insert into public.businesses (name, industry_id) select 'Shop C', id from public.industries where launch_state = 'launched' order by name limit 1 returning id" | head -1)
 q "insert into public.business_members (business_id, user_id, role, status) values ('$A', '$OA', 'owner', 'active'), ('$A', '$AA', 'admin', 'active'),
    ('$A', '$MA', 'manager', 'active'), ('$A', '$SA', 'staff', 'active'), ('$A', '$VA', 'viewer', 'active'), ('$B', '$OB', 'owner', 'active'),
    ('$C', '$OC', 'owner', 'active')" > /dev/null || exit 1
@@ -948,7 +947,7 @@ live false
 
 # deleting a business (the account deletion and business purge paths) cascades its connection row: its Vault refresh
 # token goes with it, never left behind with nothing naming it (CodeAnt on #267). A throwaway business with a test token
-G1=$(q "insert into public.businesses (name, industry_id) select 'Shop G', id from public.industries limit 1 returning id" | head -1)
+G1=$(q "insert into public.businesses (name, industry_id) select 'Shop G', id from public.industries where launch_state = 'launched' order by name limit 1 returning id" | head -1)
 q "do \$\$ begin perform vault.create_secret('test-refresh-token-g1', 'google_profile_$G1', 'test');
   insert into public.google_profile_connections (business_id, google_subject_hash, google_email, vault_secret_name, scopes, status, connected_by)
   values ('$G1', encode(sha256(convert_to('sub-g1', 'UTF8')), 'hex'), 'owner.g1@example.com', 'google_profile_$G1', '$SCOPE', 'connected', '$OA'); end \$\$" > /dev/null
@@ -1054,15 +1053,15 @@ check "the new functions are gone, but for the one that removes a deleted connec
   "$(q "select coalesce(string_agg(proname, ','), '') from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ','))")" "zella_google_profile_connection_gone"
 # the connections are kept, so their Vault tokens stay guarded: a business deleted after the rollback takes its
 # connection (cascade) and its Vault token with it, never a usable refresh token nothing names (CodeAnt on #267)
-G2=$(q "insert into public.businesses (name, industry_id) select 'Shop G2', id from public.industries limit 1 returning id" | head -1)
+G2=$(q "insert into public.businesses (name, industry_id) select 'Shop G2', id from public.industries where launch_state = 'launched' order by name limit 1 returning id" | head -1)
 q "do \$\$ begin perform vault.create_secret('test-refresh-token-g2', 'google_profile_$G2', 'test');
   insert into public.google_profile_connections (business_id, google_subject_hash, google_email, vault_secret_name, scopes, status, connected_by)
   values ('$G2', encode(sha256(convert_to('sub-g2', 'UTF8')), 'hex'), 'owner.g2@example.com', 'google_profile_$G2', '$SCOPE', 'connected', '$OA'); end \$\$" > /dev/null
 q "delete from public.businesses where id = '$G2'" > /dev/null
 check "after a rollback that kept the connections, deleting a business still removes its connection and its Vault token" \
   "$(q "select (select count(*) from public.google_profile_connections where business_id = '$G2') || ':' || (select count(*) from vault.secrets where name = 'google_profile_$G2')")" "0:0"
-check "the sign-in states are calendar only again" \
-  "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text])))"
+check "the sign-in states are calendar and mailbox only again" \
+  "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text, 'gmail'::text, 'outlook_mail'::text])))"
 check "connections, links and review locations are kept (the feature was used)" \
   "$(q "select (select count(*) from public.google_profile_connections) || ':' || (select count(*) from public.reviews where google_location_id is not null)")" "2:8"
 check "the free-text save is back for owners and admins, as before" "$(q "select has_function_privilege('authenticated', 'public.zella_review_source_save(uuid,text,text,boolean)', 'execute')::text")" "true"
@@ -1085,7 +1084,7 @@ check "still production's fingerprint" "$(fp $FRESH)" "$PROD_FP"
 out=$(apply $FRESH); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies again on the fresh copy" || bad "fresh reapply: $out"
 OF=f1000000-0000-4000-8000-000000000001
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OF', 'fresh.owner@example.com', now())" > /dev/null
-F1=$(q "insert into public.businesses (name, industry_id) select 'Shop F', id from public.industries limit 1 returning id" | head -1)
+F1=$(q "insert into public.businesses (name, industry_id) select 'Shop F', id from public.industries where launch_state = 'launched' order by name limit 1 returning id" | head -1)
 q "insert into public.business_members (business_id, user_id, role, status) values ('$F1', '$OF', 'owner', 'active')" > /dev/null
 HF=$(signin $OF $F1)
 hold_start "do \$\$ begin perform public.zella_google_profile_connection_save('$OF', '$F1', 'sub-f', 'owner.f@example.com', '$SCOPE', 'test-refresh-token-f1', '$HF'); end \$\$"
@@ -1104,7 +1103,7 @@ check "and keeps it: the table, the connection and its Vault token, none left be
 # connection is removed and the file applied again, so nobody is connected
 q "delete from public.google_profile_connections where business_id = '$F1'; delete from vault.secrets where name = 'google_profile_$F1'" > /dev/null
 out=$(apply $FRESH); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies again, nobody connected" || bad "fresh reapply 2: $out"
-F2=$(q "insert into public.businesses (name, industry_id) select 'Shop F2', id from public.industries limit 1 returning id" | head -1)
+F2=$(q "insert into public.businesses (name, industry_id) select 'Shop F2', id from public.industries where launch_state = 'launched' order by name limit 1 returning id" | head -1)
 hold_start "do \$\$ begin perform vault.create_secret('test-refresh-token-f2', 'google_profile_$F2', 'test');
   insert into public.google_profile_connections (business_id, google_subject_hash, google_email, vault_secret_name, scopes, status, connected_by)
   values ('$F2', encode(sha256(convert_to('sub-f2', 'UTF8')), 'hex'), 'owner.f2@example.com', 'google_profile_$F2', '$SCOPE', 'connected', '$OF'); end \$\$"
@@ -1119,39 +1118,24 @@ FC=0; [ "$FT" = none ] || FC=$(q "select count(*) from public.google_profile_con
 check "the rollback locks the connections table before it decides nobody connected: a connection saved meanwhile is kept with its Vault token" \
   "$W:$FT:$FC:$FV" "1:google_profile_connections:1:1"
 
-# the mailbox version of the sign-in state function (sql/zella_business_email_mailbox.sql, built, not applied: its own
-# prerequisites don't apply on production's copy, so its one edit is made here exactly as that file makes it, and the
-# result must be that file's md5, 3c293bb1...) is accepted and restored
-rebuild   # MAIL
-"${PS[@]}" -d $MAIL -c "alter table public.oauth_states drop constraint oauth_states_provider_check" \
-  -c "alter table public.oauth_states add constraint oauth_states_provider_check check (provider in ('google', 'outlook', 'gmail', 'outlook_mail'))" \
-  -c "do \$\$ begin execute replace(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure),
-        \$a\$p_provider not in ('google', 'outlook')\$a\$, \$w\$p_provider not in ('google', 'outlook', 'gmail', 'outlook_mail')\$w\$); end \$\$" > /dev/null
-# sql/zella_business_clock.sql (pending, earlier in docs/admin/deploy-order.txt) replaces the schedule group: its version,
-# made here exactly as that file writes it, is accepted, edited and restored too
-"${PS[@]}" -d $MAIL -c "$(sed -n '/^-- ---- replaced: public.zella_run_schedule_group(text)/,/^end \$function\$;/p' "$REPO/sql/zella_business_clock.sql")" > /dev/null
-SGMD5() { "${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_run_schedule_group(text)'::regprocedure))"; }
-check "the copy has sql/zella_business_clock.sql's schedule group" "$(SGMD5)" "d8d204d694f2626f2ad393affcff3ac7"
-# sql/zella_payment_stop_sends.sql (#682, pending, before this file in docs/admin/deploy-order.txt) changes
-# zella_review_claim_posts too: its two edits made here exactly as that file makes them (tests/google_profile/
-# sends_682_claim_posts.sql), the result that file's md5. This file accepts it, keeps both changes and restores it exactly
-"${PS[@]}" -d $MAIL -f "$HERE/sends_682_claim_posts.sql" > /dev/null
-CPMD5() { "${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_review_claim_posts(integer)'::regprocedure))"; }
-check "the copy has #682's zella_review_claim_posts" "$(CPMD5)" "cf902679ce839cffc5ea888b39aa769f"
-MAILMD5=$("${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure))")
-check "the copy has the mailbox file's version" "$MAILMD5" "3c293bb1bf7ccf7dcd378e079467d1f0"
-out=$(apply $MAIL); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies over the mailbox version" || bad "mailbox apply: $out"
-check "the daily job is added to the business clock's schedule group" "$(SGMD5)" "4e1f925fbc5a1cc791a06dc276b558ed"
-check "#682's claim becomes this file's version of it" "$(CPMD5)" "$CP682_MINE"
-check "which keeps both: #682's payment stop and this file's claim token and verified link" \
-  "$("${PS[@]}" -d $MAIL -c "select (d like '%zella_payment_stop_sends (D-209 (d))%' and d like '%zella_payment_stop(x.business_id)%' and d like '%post_claim_hash%' and d like '%verification = ''google_sign_in''%')::text from pg_get_functiondef('public.zella_review_claim_posts(integer)'::regprocedure) d")" "true"
-check "mailbox sign-ins still start" "$("${PS[@]}" -d $MAIL -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" \
-  "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text, 'gmail'::text, 'outlook_mail'::text, 'google_profile'::text])))"
-out=$(rollback $MAIL) && ok "rolls back over the mailbox version" || bad "mailbox rollback: $out"
-check "the business clock's schedule group comes back exactly" "$(SGMD5)" "d8d204d694f2626f2ad393affcff3ac7"
-check "#682's zella_review_claim_posts comes back exactly" "$(CPMD5)" "cf902679ce839cffc5ea888b39aa769f"
-check "the mailbox version comes back exactly" "$("${PS[@]}" -d $MAIL -c "select md5(pg_get_functiondef('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)'::regprocedure))")" "$MAILMD5"
-check "with the mailbox providers" "$("${PS[@]}" -d $MAIL -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" \
-  "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text, 'gmail'::text, 'outlook_mail'::text])))"
+# sql/zella_review_brand_name.sql (earlier in the deploy order) changes one phrase of zella_review_ingest: made here exactly
+# as that file makes it, the result that file's md5. This file accepts it, ends the same, and restores it exactly
+rebuild   # BRAND
+"${PS[@]}" -d $BRAND -c "do \$\$ begin execute replace(pg_get_functiondef('public.zella_review_ingest(uuid,integer,jsonb)'::regprocedure),
+  '''Zella could not read your Google reviews 5 times in a row. Check that Zella is still a manager',
+  '''Zella Voice could not read your Google reviews 5 times in a row. Check that Zella Voice is still a manager'); end \$\$" > /dev/null
+IGMD5() { "${PS[@]}" -d $BRAND -c "select md5(pg_get_functiondef('public.zella_review_ingest(uuid,integer,jsonb)'::regprocedure))"; }
+check "the copy has the brand file's zella_review_ingest" "$(IGMD5)" "68a20cbc260f8672091f7f826465579b"
+BFP=$(fp $BRAND)
+out=$(apply $BRAND); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies over the brand file's version" || bad "brand apply: $out"
+check "and ends as this file's version" "$(IGMD5)" "df98a4bf8ecb5bd80561cdf696978667"
+out=$(apply $BRAND); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies over it twice" || bad "brand second apply: $out"
+check "every foreign key of the changed tables has an index with all its columns first (DB-15)" \
+  "$("${PS[@]}" -d $BRAND -c "select coalesce(string_agg(c.conname, ',' order by c.conname), 'none') from pg_constraint c where c.contype = 'f'
+     and c.conrelid in ('public.google_profile_connections'::regclass, 'public.google_profile_candidates'::regclass, 'public.review_sources'::regclass)
+     and not exists (select 1 from pg_index i where i.indrelid = c.conrelid and i.indisvalid and i.indpred is null
+       and (i.indkey::int2[])[0:cardinality(c.conkey) - 1] @> c.conkey and (i.indkey::int2[])[0:cardinality(c.conkey) - 1] <@ c.conkey)")" "none"
+out=$(rollback $BRAND) && ok "rolls back over the brand file's version" || bad "brand rollback: $out"
+check "the brand file's version comes back exactly, with everything else" "$(IGMD5):$(fp $BRAND)" "68a20cbc260f8672091f7f826465579b:$BFP"
 
 echo; echo "$n passed, $fails failed"; ZCLAIM_STATUS=$([ $fails -eq 0 ] && echo 0 || echo 1); exit "$ZCLAIM_STATUS"

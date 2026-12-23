@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-  checkEmail, checkPhone, checkUrl, countryByIso, countryList, defaultCountryFromBrowser, flag,
-  passwordProblems, passwordRules, PASSWORD_MAX, splitPhone, timeZoneGroups,
+  checkEmail, checkPhone, checkUrl, countryByIso, countryList, countryName, defaultCountryFromBrowser, flag,
+  passwordProblems, passwordRules, PASSWORD_MAX, savedCountryAfter, splitPhone, timeZoneGroups,
 } from "./formValidation";
 import "./formFields.css";
 
@@ -17,15 +17,19 @@ function FieldError({ id, text }) {
  * value: "+15551234567" when good, "?raw" when the number is wrong, "" when empty.
  * Show the error under the box once the person leaves it, or when showErrors is true.
  */
-export function PhoneField({ value, onChange, required = false, disabled = false, showErrors = false, placeholder, id, label = "Phone number" }) {
+// usOnly: the United States only at launch (BIZ-8): +1 is shown, not picked; a number saved before in another country
+// keeps its own code offered beside +1, so it is never changed by opening the form
+export function PhoneField({ value, onChange, required = false, disabled = false, showErrors = false, placeholder, id, label = "Phone number", usOnly = false }) {
   const errId = `ff-phone-err-${useId()}`;
   const ownId = `ff-phone-${useId()}`;
   const inputId = id || ownId;
-  const [iso, setIso] = useState(() => splitPhone(value, defaultCountryFromBrowser()).iso);
-  const [text, setText] = useState(() => splitPhone(value, defaultCountryFromBrowser()).national);
+  const [iso, setIso] = useState(() => splitPhone(value, usOnly ? "US" : defaultCountryFromBrowser()).iso);
+  const [text, setText] = useState(() => splitPhone(value, usOnly ? "US" : defaultCountryFromBrowser()).national);
   const [touched, setTouched] = useState(false);
   const last = useRef(value ?? "");
-  const countries = useMemo(countryList, []);
+  // the country of the number saved before stays offered beside +1, even after +1 is picked (CodeAnt on #829)
+  const [savedIso, setSavedIso] = useState(iso);
+  const countries = useMemo(() => (usOnly ? countryList().filter((c) => c.iso === "US" || c.iso === savedIso) : countryList()), [usOnly, savedIso]);
 
   // When the saved value is replaced from outside (for example after a reload), show it.
   useEffect(() => {
@@ -34,6 +38,8 @@ export function PhoneField({ value, onChange, required = false, disabled = false
     const next = splitPhone(value, iso);
     setIso(next.iso);
     setText(next.national);
+    // a saved number that arrives later (the wizard's load) keeps its own country offered (CodeAnt on #832)
+    setSavedIso((s) => savedCountryAfter(s, value));
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const emit = (nextIso, nextText) => {
@@ -50,12 +56,12 @@ export function PhoneField({ value, onChange, required = false, disabled = false
   return (
     <div className={`ff ff-phone ${error ? "has-error" : ""} ${disabled ? "is-disabled" : ""}`}>
       <div className="ff-phone-row">
-        <label className="ff-country" title={`${country.name ?? ""}`}>
-          <span className="ff-country-shown" aria-hidden="true">
+        <label className={`ff-country${countries.length > 1 ? "" : " is-fixed"}`} title={countryName(country.iso)}>
+          <span className="ff-country-shown" aria-hidden={countries.length > 1 ? "true" : undefined}>
             <span className="ff-flag">{flag(country.iso)}</span>
             <span className="ff-dial">+{country.dial}</span>
           </span>
-          <select
+          {countries.length > 1 && <select
             aria-label={`${label}: country code`}
             value={iso}
             disabled={disabled}
@@ -64,7 +70,7 @@ export function PhoneField({ value, onChange, required = false, disabled = false
             {countries.map((c) => (
               <option key={c.iso} value={c.iso}>{flag(c.iso)} {c.name} (+{c.dial})</option>
             ))}
-          </select>
+          </select>}
         </label>
         <input
           id={inputId}

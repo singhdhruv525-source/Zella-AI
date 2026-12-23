@@ -27,7 +27,7 @@ limits kept.
 
 **Why:** the owner's decision; and the old wording described a schedule production never followed (production
 honored the business's choice, but with no 07:00–21:00 window, no daylight-saving handling and a flat 24 h fallback;
-`docs/admin/TIMEZONE_AUDIT.md` section 1).
+`docs/archive/admin/TIMEZONE_AUDIT.md` section 1).
 
 **Built behind it (not applied):** `sql/zella_reminder_times.sql` with `sql/zella_customer_timezone.sql`; tests
 `tests/timezones/run.sh`.

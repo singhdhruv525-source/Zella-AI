@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_email_safety_lines.sql` | M23, safety lines applied to every business of an industry (I2, E5): `zella_email_safety_lines_trg` after insert on `industry_safety_applications`, one intent per business of the industry to its owners, with the new wording (never the owner's free text reason) | One trigger, one function; needs `sql/zella_email_must.sql`, then the claude/industries-backend files as above; **built, not applied**; rollback `sql/rollback/zella_email_safety_lines_rollback.sql`; tests `tests/waiting_emails/run.sh` (155 checks for the ten files) |

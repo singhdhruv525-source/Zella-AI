@@ -3,18 +3,27 @@
 export const DETAIL_TABS = [
   { slug: "overview", label: "Overview" },
   { slug: "billing", label: "Billing" },
-  { slug: "support", label: "Support" },
   { slug: "configuration", label: "Configuration" },
   { slug: "people", label: "People" },
   { slug: "locations", label: "Locations" },
   { slug: "receptionist", label: "AI receptionist" },
-  { slug: "phone", label: "Phone & integrations" },
+  { slug: "phone", label: "Phone and integrations" },
   { slug: "automations", label: "Automations" },
   { slug: "calls", label: "Calls" },
-  { slug: "activity", label: "Activity" },
+  // Support tickets are inside Activity (owner, 20 Dec 2026): one "Activity and support" tab
+  { slug: "activity", label: "Activity and support" },
 ];
 export const DEFAULT_TAB = "overview";
 export const isDetailTab = (slug) => DETAIL_TABS.some((t) => t.slug === slug);
+// An old tab address and the tab that has its content now: /businesses/<id>/support opens Activity and support
+// (owner, 20 Dec 2026), so saved links keep working; the shell corrects the address.
+export const TAB_MOVED = Object.freeze({ support: "activity" });
+// The corrected address for an old tab address (/businesses/<id>/support to /businesses/<id>/activity), or null.
+export function movedTabPath(pathname) {
+  const m = /^\/businesses\/([^/]+)\/([^/]+)\/?$/.exec(pathname ?? "");
+  return m && Object.hasOwn(TAB_MOVED, m[2]) ? `/businesses/${m[1]}/${TAB_MOVED[m[2]]}` : null;
+}
+export const detailTabOf = (slug) => (Object.hasOwn(TAB_MOVED, slug ?? "") ? TAB_MOVED[slug] : isDetailTab(slug) ? slug : DEFAULT_TAB);
 
 // Where focus goes from tab `index` of `count` for a key (roving tabindex, WAI-ARIA tabs), or null for other keys.
 // orientation: "horizontal" when the tabs run across (a narrow screen): Up and Down are then left alone, so the page

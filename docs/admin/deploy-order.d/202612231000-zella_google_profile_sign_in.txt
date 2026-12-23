@@ -1,0 +1,7 @@
+# D-87, D-90 (#267): a Google profile is linked only by the business's owner signing in to Google. After the files whose versions of the
+# functions it changes are the ones on production now, and after zella_review_brand_name (pull request claude/db-index-brand-fixes),
+# whose guard refuses this file's zella_review_ingest. This file accepts that function with or without the brand change.
+sql: sql/zella_google_profile_sign_in.sql
+after: zella_business_email_mailbox
+after: zella_business_clock
+after: zella_payment_stop_sends

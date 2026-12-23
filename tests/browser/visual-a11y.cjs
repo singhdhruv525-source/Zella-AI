@@ -79,10 +79,9 @@ async function page(b, { theme, width, blockFonts = false, reducedMotion = "no-p
 const summary = [];
 (async () => {
   const b = await chromium.launch();
-  for (const theme of ["zella", "classic", "glass"]) {
+  for (const theme of ["zella"]) {   // the one look since D-283 (Classic and Glass were removed)
     for (const width of [1366, 820, 390]) {
       for (const pg of PAGES) {
-        if (pg.app === "public" && theme === "glass") continue;   // sign-in and customer pages are not themed
         const { ctx, p, errors } = await page(b, { theme, width, signedOut: pg.signedOut });
         await p.goto(BASE + pg.url);
         await p.waitForSelector(pg.ready).catch(() => {});
@@ -113,7 +112,7 @@ const summary = [];
   }
   // Google Fonts blocked: icons must not turn into their names
   for (const pg of [PAGES[0], PAGES[4]]) {
-    const { ctx, p } = await page(b, { theme: "classic", width: 1366, blockFonts: true });
+    const { ctx, p } = await page(b, { theme: "zella", width: 1366, blockFonts: true });
     await p.goto(BASE + pg.url); await p.waitForSelector(pg.ready).catch(() => {}); await p.waitForTimeout(4500);
     await p.screenshot({ path: path.join(OUT, `${pg.name}-nofonts.png`) });
     const iconText = await p.evaluate(() => {
@@ -127,10 +126,10 @@ const summary = [];
   }
   // reduced motion: nothing keeps animating
   {
-    const { ctx, p } = await page(b, { theme: "glass", width: 1366, reducedMotion: "reduce" });
+    const { ctx, p } = await page(b, { theme: "zella", width: 1366, reducedMotion: "reduce" });
     await p.goto(BASE + "/app"); await p.waitForSelector(".ba-content").catch(() => {}); await p.waitForTimeout(1500);
     const anim = await p.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => (a.animationName || a.constructor.name) + " " + (a.effect?.getComputedTiming?.().duration ?? "")));
-    summary.push({ page: "reduced motion (CRM Today, Glass)", runningAnimations: anim.slice(0, 10), count: anim.length });
+    summary.push({ page: "reduced motion (CRM Today)", runningAnimations: anim.slice(0, 10), count: anim.length });
     await ctx.close();
   }
   await b.close();

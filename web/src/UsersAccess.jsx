@@ -15,8 +15,9 @@ import { RESTRICTED, ROLE_LABELS, ownerChangeChoices } from "./copy/adminRoles";
 import AccessRequests from "./admin/AccessRequests";
 import { GuardConfirm } from "./ui/ConfirmPopup";
 import { isPlatformOwner } from "./lib/platformOwner.js";
+import RolesAccess from "./admin/RolesAccess.jsx";
 
-// What each restricted role can do is set in Settings > Users, roles & access > Platform roles.
+// What each restricted role can do is set below the list, in What each admin role can do (admin/RolesAccess.jsx).
 // C2: a new admin starts read only, so it comes first; Super admin last, and it needs a reason. The owner role is never
 // chosen here: it is asked for on an existing admin and a second person approves it (R1).
 const INVITE_ROLES = ["read_only_admin", ...RESTRICTED.filter((r) => r !== "read_only_admin"), "super_admin"];
@@ -29,7 +30,7 @@ function roleExplanation(role, roles) {
   if (role === "zella_owner") return "Full access to every client business and every admin page, and can add, change and remove platform admins and edit what restricted roles may do.";
   if (role === "super_admin") return "Full access to every client business and every admin page, except adding or removing admins and changing roles.";
   const def = roles?.roles?.find((r) => r.key === role);
-  if (!def) return "Only the permissions set for this role in Settings > Users, roles & access > Platform roles. (They couldn't be loaded just now.)";
+  if (!def) return "Only the permissions set for this role in What each admin role can do, below. (They couldn't be loaded just now.)";
   const words = new Map((roles.catalog ?? []).map(([key, text]) => [key, text]));
   const list = (def.permissions ?? []).map((p) => words.get(p) ?? p);
   if (!list.length) return "No permissions yet: they can sign in, but see only Settings until a Zella Voice owner gives this role permissions.";
@@ -37,7 +38,7 @@ function roleExplanation(role, roles) {
 }
 const loadRoles = () => callOwnerFunction("roles_get");
 
-export default function UsersAccess() {
+export default function UsersAccess({ me }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -392,6 +393,7 @@ export default function UsersAccess() {
       <AccessRequests catalog={roles?.catalog} refreshKey={requestsKey} onChanged={load} />
 
       <SecurityRefusals />
+      <RolesAccess me={me} onAsked={() => setRequestsKey((k) => k + 1)} />
     </section>
   );
 }

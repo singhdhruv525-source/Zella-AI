@@ -9,7 +9,8 @@ import {
 import { BlockTimeModal } from "./BusinessPages";
 import { EmailField, PhoneField } from "./formFields";
 import { OnCallPanel } from "./BusinessOnCall";
-import { checkEmail, validatePhone } from "./formValidation";
+import { checkEmail } from "./formValidation";
+import { staffPhoneProblem } from "./wizard/teamStep.js";
 import { formatPhone } from "./lib/format";
 
 // Team: the people customers book with (stylists, dentists, servers,
@@ -36,7 +37,10 @@ function StaffModal({ workspace, member, count, onClose, onSaved }) {
     event.preventDefault();
     setShowErrors(true);
     if (!form.name.trim()) return setError(`Enter the ${term("staff").toLowerCase()}'s name.`);
-    if (validatePhone(form.phone)) return setError(`Phone: ${validatePhone(form.phone)}`);
+    // the database's US rule (STAFF_PHONE_NOT_US), in words before saving, as the wizard checks it; a phone saved before
+    // the rule is kept while it is unchanged (CodeAnt on #840)
+    const phoneProblem = staffPhoneProblem(form.phone, member?.phone ?? "");
+    if (phoneProblem) return setError(`Phone: ${phoneProblem}`);
     if (checkEmail(form.email)) return setError(`Email: ${checkEmail(form.email)}`);
     for (const [key, label] of DAYS) {
       const d = hours[key];
@@ -73,7 +77,7 @@ function StaffModal({ workspace, member, count, onClose, onSaved }) {
         {error && <div className="ba-banner error full">{error}</div>}
         <Field label="Name"><input value={form.name} onChange={set("name")} required autoFocus /></Field>
         <Field label="Role" hint="For example: Senior stylist, Hygienist, Head waiter"><input value={form.title} onChange={set("title")} /></Field>
-        <Field label="Phone" bare><PhoneField value={form.phone} onChange={(phone) => setForm((f) => ({ ...f, phone }))} showErrors={showErrors} label="Phone" /></Field>
+        <Field label="Phone" bare><PhoneField value={form.phone} onChange={(phone) => setForm((f) => ({ ...f, phone }))} showErrors={showErrors} label="Phone" usOnly /></Field>
         <Field label="Email" bare><EmailField value={form.email} onChange={(email) => setForm((f) => ({ ...f, email }))} showErrors={showErrors} /></Field>
         <div className="full">
           <span className="ba-label">Calendar color</span>

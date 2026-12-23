@@ -61,9 +61,9 @@ set local role authenticated;
 do $$ declare u text; v_det text; begin
   foreach u in array array['6b000000-0000-4000-8000-0000000000a1', '6b000000-0000-4000-8000-0000000000b1', '6b000000-0000-4000-8000-0000000000c1'] loop
     perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated', 'aal', 'aal2')::text, true);
-    begin perform 1 from public.tenant_mismatches; raise exception 'member % read the log', u; exception when insufficient_privilege then null; end;
-    begin perform public.zella_record_tenant_mismatch('{}'); raise exception 'member % recorded', u; exception when insufficient_privilege then null; end;
-    begin perform public.zella_refuse_tenant_mismatch('{}'); raise exception 'member % ran the refuse helper', u; exception when insufficient_privilege then null; end;
+    begin perform 1 from public.tenant_mismatches; raise exception 'member % read the log', u; exception when insufficient_privilege then if sqlerrm not like 'permission denied for table tenant_mismatches' then raise; end if; end;
+    begin perform public.zella_record_tenant_mismatch('{}'); raise exception 'member % recorded', u; exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_record_tenant_mismatch' then raise; end if; end;
+    begin perform public.zella_refuse_tenant_mismatch('{}'); raise exception 'member % ran the refuse helper', u; exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_refuse_tenant_mismatch' then raise; end if; end;
   end loop;
   perform set_config('request.jwt.claims', '{"sub": "6b000000-0000-4000-8000-0000000000a1", "role": "authenticated", "aal": "aal2"}', true);
   begin
