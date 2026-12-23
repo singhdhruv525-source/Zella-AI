@@ -26,7 +26,7 @@ are links to a printable page (`/documents`), never attachments.
    always sent are about the account, the service or money and can't be switched off.
 
 Status: the catalogue, layout and admin preview are built; the outbox (`sql/zella_platform_emails.sql`) is tested
-on the isolated database and **not applied**; no sender is connected and nothing has been sent.
+on the isolated database and **applied by 30 Nov 2026**; no sender is connected and nothing has been sent.
 
 ## Business email address emails (owner, 27 Nov 2026)
 
@@ -202,7 +202,7 @@ the postal address once it is set (AA30).
 | M25 | Where calls go changed | the transfer or fallback number changes | No, always sent |
 | M27 | Invitation expired | an owner's invitation expires before it's accepted | No, always sent |
 
-### The waiting emails: triggers on other branches' events (built, not applied)
+### The waiting emails: triggers on other branches' events (applied 9 and 15 Dec 2026)
 
 Each event lives on another branch, so each email has its own migration whose header and md5 version guard require
 the source migration: applied before it, the file stops with VERSION_MISMATCH and changes nothing. Tests:

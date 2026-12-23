@@ -252,7 +252,7 @@ Not found (no record anywhere).
 | [D-231](#d-231) | 6 Dec 2026 | Decided (widened by D-361) | Staff work only on items assigned to them personally | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
 | [D-232](#d-232) | 6 Dec 2026 | Decided | Late details for an erased customer are thrown away | [#686](https://github.com/singhdhruv525-source/Zella-AI/pull/686) (open), [#690](https://github.com/singhdhruv525-source/Zella-AI/pull/690) (open), [#696](https://github.com/singhdhruv525-source/Zella-AI/pull/696) (open), [#698](https://github.com/singhdhruv525-source/Zella-AI/pull/698) (open) |
 | [D-233](#d-233) | 6 Dec 2026 | Decided (applied unless the owner objects) | Port-out PIN: never kept readable; the owner hands it over | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
-| [D-234](#d-234) | 6 Dec 2026 | Decided (applied unless the owner objects) | Number move consent counts only after the stop | [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (not applied) |
+| [D-234](#d-234) | 6 Dec 2026 | Decided (applied unless the owner objects) | Number move consent counts only after the stop | [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (applied 12 Dec 2026) |
 | [D-235](#d-235) | 6 Dec 2026 | Decided | Two customers sharing one phone each get their own callback | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
 | [D-236](#d-236) | 6 Dec 2026 | Decided | An unknown caller's messages merge only when the same caller ID shows them | [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged) |
 | [D-237](#d-237) | 6 Dec 2026 | Decided | A lead form matching an existing customer makes a new lead and a duplicate review | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, not applied) |
@@ -274,11 +274,11 @@ Not found (no record anywhere).
 | [D-253](#d-253) | 7 Dec 2026 | Decided (not built yet) | Retire the per-business language setting built before D-251 (two parts applied: a new migration and owner approval needed) | follow-up pull request, not started |
 | [D-254](#d-254) | 7 Dec 2026 | Decided | A lead form is held when its typed details are blocked on every channel it would use, or anyone matching has do-not-contact | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, not applied) |
 | [D-255](#d-255) | 7 Dec 2026 | Decided | The staff note when a form's callback is skipped because calls are blocked | [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, not applied) |
-| [D-256](#d-256) | 7 Dec 2026 | Decided (applied) | Deploy order A: #678, then #725, now; #235 and the emergency alert email rebuilt later on top of #678 and #725 (#235's guards before #733: `zella_ai_voice` `923639e6`, `zella_create_callback` `f9221c13` or `d64861c5`; production's are now `cf2dacc9` and `da0bf254`) | #678 and #725 applied to production 7 Dec 2026; follow-up PRs for `sql/zella_tool_policy_shared.sql` (#235: #733) and `sql/zella_emergency_alert_email.sql` (#734), both merged 8 Dec 2026, not applied; neither can be deployed until the AI evaluation set exists (`AI-15`) |
+| [D-256](#d-256) | 7 Dec 2026 | Decided (applied) | Deploy order A: #678, then #725, now; #235 and the emergency alert email rebuilt later on top of #678 and #725 (#235's guards before #733: `zella_ai_voice` `923639e6`, `zella_create_callback` `f9221c13` or `d64861c5`; production's are now `cf2dacc9` and `da0bf254`) | #678 and #725 applied to production 7 Dec 2026; follow-up PRs for `sql/zella_tool_policy_shared.sql` (#235: #733) and `sql/zella_emergency_alert_email.sql` (#734), both merged 8 Dec 2026, applied 15 Dec 2026; neither can be deployed until the AI evaluation set exists (`AI-15`) |
 | [D-257](#d-257) | 7 Dec 2026 | Decided (applied: backfill skipped) | Skip #725's one-time callback backfill while production has 0 callbacks | production had 0 callbacks at deploy; `sql/zella_callback_customer_backfill.sql` not run |
-| [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, unapplied files that refuse after #678, #725 and #727, so they apply on top of them | the five rebuild pull requests, all merged 8 Dec 2026 (not applied): #730 `sql/zella_live_switches.sql`, #731 contact window, #732 texting sender, #733 tool policy, #734 emergency alert email; with #735 to #737 for the same cause |
+| [D-258](#d-258) | 7 Dec 2026 | Decided | Rebuild the merged, then unapplied files that refuse after #678, #725 and #727, so they apply on top of them | the five rebuild pull requests, all merged 8 Dec 2026 (applied 9 Dec 2026): #730 `sql/zella_live_switches.sql`, #731 contact window, #732 texting sender, #733 tool policy, #734 emergency alert email; with #735 to #737 for the same cause |
 | [D-259](#d-259) | 8 Dec 2026 | Decided (not built yet; mock-up first, D-227) | A merged-away customer is read only on the profile screen, with a note and an Open link to the kept customer | mock-up made 8 Dec 2026, waiting for the owner's approval; then its own pull request |
-| [D-260](#d-260) | 8 Dec 2026 | Decided | The card details rule tells the caller in the language of the call, not in a fixed English sentence | `sql/zella_no_card_details.sql` changed in place (built, not applied); pull request #288 (`claude/pending-migration-conflicts`; CodeAnt on #288) |
+| [D-260](#d-260) | 8 Dec 2026 | Decided | The card details rule tells the caller in the language of the call, not in a fixed English sentence | `sql/zella_no_card_details.sql` changed in place (applied 9 Dec 2026); pull request #288 (`claude/pending-migration-conflicts`; CodeAnt on #288) |
 | [D-261](#d-261) | 8 Dec 2026 | Decided | Merges made before #728 get the same opt-out carry, through a one-time backfill applied only with the owner's approval | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open), `sql/zella_merge_opt_out_backfill.sql` (built, not applied) |
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
@@ -287,28 +287,28 @@ Not found (no record anywhere).
 | [D-267](#d-267) | 8 Dec 2026 | Decided (built on an open pull request, not live) | Google reviews: only the 200 most recently updated are imported at first connection | [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open) |
 | [D-270](#d-270) | 9 Dec 2026 | Decided | Any new link on a staff member's assigned work counts as giving access to private details | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
 | [D-272](#d-272) | 9 Dec 2026 | Decided | A number move to a business paused or canceled after approval is canceled when completed; the number stays and an admin is alerted | [#607](https://github.com/singhdhruv525-source/Zella-AI/pull/607) (open), `sql/zella_number_move_closed_destination.sql` |
-| [D-277](#d-277) | 9 Dec 2026 | Decided | Plan limits v1 against price list v11: keep v11, except no limit on minute packs on Nova and Apex, and the business owner raises their own spend cap with no maximum (supersedes D-106 for the spend cap) | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (built, not applied) |
+| [D-277](#d-277) | 9 Dec 2026 | Decided | Plan limits v1 against price list v11: keep v11, except no limit on minute packs on Nova and Apex, and the business owner raises their own spend cap with no maximum (supersedes D-106 for the spend cap) | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql`, `sql/zella_spend_cap_owner.sql` (applied 21 Dec 2026) |
 | [D-275](#d-275) | 9 Dec 2026 | Decided | One file per change for the deploy order, the deploy steps, pending schema status rows and new memory entries, so open pull requests stop conflicting | [#753](https://github.com/singhdhruv525-source/Zella-AI/pull/753) (open) |
 | [D-276](#d-276) | 9 Dec 2026 | Decided (built in stacked pull requests #757 to #772, not applied; switch off) | Every business gets its own saved Vapi assistant, created when it is ready to go live, used for its incoming and outgoing calls on its own number, updated automatically on publish, removed when the business is closed | `docs/superpowers/specs/2026-12-09-dedicated-receptionist-design.md` [#757](https://github.com/singhdhruv525-source/Zella-AI/pull/757) (open) |
 | [D-278](#d-278) | 10 Dec 2026 | Decided | Nova gets the web CRM as well as the app; only Core is app only (reconfirmed 15 Dec 2026; the gate built, not applied: D-307) | ARCHITECTURE REQ-MOB-01a |
 | [D-279](#d-279) | 12 Dec 2026 | Decided | The 16 ready held database files go in with the shared schema lock (added in #776 itself, #742's lines) | `claude/held-db-fixes` |
 | [D-280](#d-280) | 12 Dec 2026 | Decided | Stripe practice (sandbox) runs on production, with a test business only; no staging project | `docs/PAYMENTS_ARCHITECTURE.md` §14, §16.7 |
 | [D-286](#d-286) | 13 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | One shared definition of an answered call: a person took it (transfer put through) or the AI handled it (the caller spoke, longer than the missed-call line, a normal provider end reason); the caller-spoke fact is recorded; every place that says answered, missed or handled uses it | `sql/zella_call_answered.sql`, `sql/zella_call_answered_readers.sql`, `docs/superpowers/specs/2026-12-13-answered-call-definition.md`, [#805](https://github.com/singhdhruv525-source/Zella-AI/pull/805) |
-| [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, not applied) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
+| [D-290](#d-290) | 13 Dec 2026 | Decided (built, switched off, applied 20 Dec 2026) | Only the business owner changes the plan, in the web CRM or by phone after a code check; upgrades start when paid (the provider's prorated amount, no setup fee difference); downgrades from the period end, cancellable; a plan version is written only when it takes effect | `claude/owner-plan-change`: `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`; `docs/PAYMENTS_ARCHITECTURE.md` §6.6b; `docs/ARCHITECTURE.md` §17.1b |
 | [D-292](#d-292) | 14 Dec 2026 | Decided (built, not applied; waiting for the owner's approval to apply and deploy) | The admin dashboard never shows a customer's phone number, not even its last 4 digits; support still searches by them | owner |
 | [D-293](#d-293) | 14 Dec 2026 | Decided (being built: #820 to #822 and this one) | Outside services are run from the admin dashboard: numbers picked, approved by the other owner in a popup, bought and assigned there; each business has its own Telnyx messaging profile; the Telnyx daily spend cap follows the plans; texting registration built alongside; Cartesia per business voice and usage | `sql/zella_number_order_assign.sql`, `sql/zella_messaging_profiles.sql`, `web/src/wizard/NumberOrderPanel.jsx`, `web/src/admin/ApprovalPopup.jsx` |
-| [D-305](#d-305) | 15 Dec 2026 | Decided (built, not applied or deployed) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
-| [D-307](#d-307) | 15 Dec 2026 | Decided (built, not applied; needs the owner's approval) | The web CRM gate: the server decides by plan (`zella_web_crm`), the web client refuses Core with `WEB_CRM_NOT_IN_PLAN`, not yet enforced on the server; no saved plan keeps the web CRM | ARCHITECTURE REQ-MOB-01a, `sql/zella_web_crm_gate.sql` |
-| [D-308](#d-308) | 15 Dec 2026 | Decided (built, not applied) | Create Business, the team step: one database rule for every writer of a team member (a name, a role, a US phone, an email), named refusals, and a save that switches off only members the screen loaded | `sql/zella_team_save_rules.sql` (PR #840) |
-| [D-309](#d-309) | 15 Dec 2026 | Decided (built, not applied) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
-| [D-310](#d-310) | 14 Dec 2026 | Decided (built, not applied or deployed) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
+| [D-305](#d-305) | 15 Dec 2026 | Decided (SQL applied 20 Dec 2026 (function deploy not confirmed here)) | A second main number for a business that has one is approved and bought only as a replacement, with a reason | `sql/zella_number_orders_per_business.sql`, PR #832 |
+| [D-307](#d-307) | 15 Dec 2026 | Decided (applied 21 Dec 2026) | The web CRM gate: the server decides by plan (`zella_web_crm`), the web client refuses Core with `WEB_CRM_NOT_IN_PLAN`, not yet enforced on the server; no saved plan keeps the web CRM | ARCHITECTURE REQ-MOB-01a, `sql/zella_web_crm_gate.sql` |
+| [D-308](#d-308) | 15 Dec 2026 | Decided (applied 20 Dec 2026) | Create Business, the team step: one database rule for every writer of a team member (a name, a role, a US phone, an email), named refusals, and a save that switches off only members the screen loaded | `sql/zella_team_save_rules.sql` (PR #840) |
+| [D-309](#d-309) | 15 Dec 2026 | Decided (applied 20 Dec 2026) | A call whose end-of-call report was lost gets its cost when it is reconciled from Vapi's call record, by the same rules as the live report | `sql/zella_call_costs.sql` (PR #824) |
+| [D-310](#d-310) | 14 Dec 2026 | Decided (SQL applied 20 Dec 2026 (function deploy not confirmed here)) | Each call's cost as Vapi reports it is kept under the call's own business, so each business's voice use and cost is counted on its own through one account | `sql/zella_call_costs.sql`, voice-rules (PR #824) |
 | [D-312](#d-312) | 16 Dec 2026 | Decided (4: in #823; 1 to 3: not built, a follow-up pull request) | Messaging profiles, what comes next: a number goes on its business's profile when it is assigned and when it moves, each number's profile is kept and read back from Telnyx, and PRODUCT.md describes the Texting card now | #823 (point 4); a follow-up pull request (points 1 to 3) |
-| [D-313](#d-313) | 15 Dec 2026 | Decided (built, not applied) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
-| [D-314](#d-314) | 16 Dec 2026 | Decided (built, not applied) | Two way AI texting, how the AI answers: any time, a new number saved as a lead, keyword replies held while the AI answers, and an undo that keeps every text | `sql/zella_ai_texting.sql`, PR #851 |
+| [D-313](#d-313) | 15 Dec 2026 | Decided (applied 21 Dec 2026) | Two way AI texting is in the price list v12 itself: Core and Nova add it for $19 a month (at most one), Apex includes it, Custom decides it per business; its texts count against the plan's text allowance | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758) (open), `sql/zella_pricing_v12.sql` |
+| [D-314](#d-314) | 16 Dec 2026 | Decided (applied 21 Dec 2026) | Two way AI texting, how the AI answers: any time, a new number saved as a lead, keyword replies held while the AI answers, and an undo that keeps every text | `sql/zella_ai_texting.sql`, PR #851 |
 | [D-315](#d-315) | 16 Dec 2026 | Decided (1 and 2: built in #758, not applied; 3 and 4: recorded) | Spending caps and auto reload: a business paused for a failed payment still changes its cap and stays paused; a lower cap lowers auto reload; #758 and #851 go live together; after a move down to Core the web CRM closes at the next page load | [#758](https://github.com/singhdhruv525-source/Zella-AI/pull/758), [#851](https://github.com/singhdhruv525-source/Zella-AI/pull/851), [#774](https://github.com/singhdhruv525-source/Zella-AI/pull/774) |
 | [D-316](#d-316) | 20 Dec 2026 | Decided (server block: not built, comes with the app's first pull request) | The web CRM is blocked for Core on the server when the Zella Voice app ships; until then, once the gate is applied, the server decides and the web client refuses | ARCHITECTURE REQ-MOB-01a, D-307, PR #774 |
 | [D-317](#d-317) | 20 Dec 2026 | Decided (built on a branch, not merged) | An empty or not set value shows one small en dash instead of words such as "Not set" or "Not available"; a value that failed to load still says so in words | `claude/empty-value-dash` (`web/src/lib/format.js` EMPTY, `admin/adminOps.jsx` EmptyValue, `check-dashes.mjs`) |
-| [D-318](#d-318) | 20 Dec 2026 | Decided (part 1 built, not applied) | Custom has no public price and no minimum: Enterprise is "contact Zella Voice", an admin agrees any Custom price, and a business already on Custom renews at its own agreed amount, monthly or yearly as agreed | `sql/zella_renewal_checkout.sql` (part 1), `sql/zella_custom_no_minimum.sql`; the CRM checkout screen with the CRM rebuild |
+| [D-318](#d-318) | 20 Dec 2026 | Decided (part 1 applied 21 Dec 2026) | Custom has no public price and no minimum: Enterprise is "contact Zella Voice", an admin agrees any Custom price, and a business already on Custom renews at its own agreed amount, monthly or yearly as agreed | `sql/zella_renewal_checkout.sql` (part 1), `sql/zella_custom_no_minimum.sql`; the CRM checkout screen with the CRM rebuild |
 | [D-319](#d-319) | 20 Dec 2026 | Decided (mock-up only, not built) | Self sign-up runs on the website and in the app together, with the same steps; changes PRODUCT §8.10, which said the app only | the self sign-up mock-up (`claude/self-signup-mockup`) |
 | [D-320](#d-320) | 20 Dec 2026 | Decided (mock-up only, not built) | Every self sign-up waits for a Zella Voice owner's approval on the admin dashboard; no number is bought and nothing goes live until it is approved; replaces the first number bought at once after payment and the ID check (REQ-LC-03, REQ-LC-10) | the self sign-up mock-up |
 | [D-321](#d-321) | 20 Dec 2026 | Decided (mock-up only, not built) | The photo ID check comes right after payment, on the setup checklist screen, before the owner's approval | the self sign-up mock-up |
@@ -316,22 +316,22 @@ Not found (no record anywhere).
 | [D-323](#d-323) | 20 Dec 2026 | Decided (order updated by D-324; mock-up only, not built) | Self sign-up: no call costs money before payment (review, payment, then the checklist: photo ID, one test call of up to 2 minutes, the Zella Voice review); features a plan lacks show with a plan label, never hidden; declining a paid sign-up refunds everything, setup fee included, and sends the reason | the self sign-up mock-up |
 | [D-324](#d-324) | 20 Dec 2026 | Decided (mock-up only, not built) | The sign-up order, the same on the app and the website: welcome (see how it works), account (Apple, Google or an emailed code, no password), a consent screen about calls, business, a quick AI receptionist, plan, review, payment, then the checklist (ID, phone setup, one test call, the review); messaging, integrations and common questions become "Finish setting up" cards after go live; updates D-323 | the self sign-up mock-up |
 | [D-325](#d-325) | 20 Dec 2026 | Decided | Design sources: the web app's screens come from the owner's shadcn UI Kit; the Zella Voice app's screens are designed from UXKIN references, with the owner's Stitch file as their own reference | every screen from now on |
-| [D-326](#d-326) | 20 Dec 2026 | Decided (updated by D-330 for upgrades; built, not applied) | Another plan or interval in the renewal checkout starts at the renewal date, paid at the new plan's price for the next period, no proration, nothing charged twice; while stopped it starts at once, a downgrade included | `sql/zella_renewal_checkout.sql` |
-| [D-327](#d-327) | 20 Dec 2026 | Decided (built, not applied) | The renewal stop treats a paid renewal checkout that covers now as paid, so a late Stripe event never stops a business that paid | `sql/zella_payment_stop_renewal.sql` |
+| [D-326](#d-326) | 20 Dec 2026 | Decided (updated by D-330 for upgrades; applied 21 Dec 2026) | Another plan or interval in the renewal checkout starts at the renewal date, paid at the new plan's price for the next period, no proration, nothing charged twice; while stopped it starts at once, a downgrade included | `sql/zella_renewal_checkout.sql` |
+| [D-327](#d-327) | 20 Dec 2026 | Decided (applied 21 Dec 2026) | The renewal stop treats a paid renewal checkout that covers now as paid, so a late Stripe event never stops a business that paid | `sql/zella_payment_stop_renewal.sql` |
 | [D-328](#d-328) | 20 Dec 2026 | Decided | The Zella Voice app keeps the Zella Voice colours, tokens and Geist with a modern interface; answers D-58 | the app's screens |
-| [D-329](#d-329) | 20 Dec 2026 | Decided (built, not applied) | Automatic payment is on by default for every business; turning it off or back on happens only through a consent pop up the owner agrees to, recorded with who, when, the words and the direction | `sql/zella_autopay_consent.sql`, billing-api |
-| [D-330](#d-330) | 20 Dec 2026 | Decided (credit changed by D-350; built, not applied) | An upgrade in the renewal checkout starts at once with a new period (the due date moves), the unused time of the old plan credited against the new price | `sql/zella_renewal_checkout.sql` |
-| [D-331](#d-331) | 21 Dec 2026 | Decided (built, not applied) | With automatic payment off, an add-on that keeps running is paid in the renewal with the plan, switched on by default; switched off, it stops at the end of the period already paid for | `sql/zella_renewal_checkout.sql`, the Renew plan page |
+| [D-329](#d-329) | 20 Dec 2026 | Decided (applied 21 Dec 2026) | Automatic payment is on by default for every business; turning it off or back on happens only through a consent pop up the owner agrees to, recorded with who, when, the words and the direction | `sql/zella_autopay_consent.sql`, billing-api |
+| [D-330](#d-330) | 20 Dec 2026 | Decided (credit changed by D-350; applied 21 Dec 2026) | An upgrade in the renewal checkout starts at once with a new period (the due date moves), the unused time of the old plan credited against the new price | `sql/zella_renewal_checkout.sql` |
+| [D-331](#d-331) | 21 Dec 2026 | Decided (applied 21 Dec 2026) | With automatic payment off, an add-on that keeps running is paid in the renewal with the plan, switched on by default; switched off, it stops at the end of the period already paid for | `sql/zella_renewal_checkout.sql`, the Renew plan page |
 | [D-332](#d-332) | 21 Dec 2026 | Decided (architecture written, not built) | Self sign-up on the web: the complete architecture (ARCHITECTURE §10.21) and the owner's four answers: the review "usually takes 5 to 10 minutes" with an instant alert to the owners; the test call is recommended, not required; unpaid drafts get reminders on day 1 and day 3 and are removed after 30 days; at sign-up the existing number is kept by forwarding and moved in later (updates D-322) | ARCHITECTURE §10.21, REQ-LC-03, REQ-LC-10, `BIZ-9` |
-| [D-333](#d-333) | 21 Dec 2026 | Decided (mock-ups approved; database part built, not applied) | Self sign-up mock-ups approved after rounds 2 to 4 (Teach Ava step, the existing voice carousel, Stripe's Payment Element with Apple Pay and Google Pay and a brand-only card picture, one split sign-in design for everyone, smooth steps and warm wording, the industry as a dropdown); an email that already has an account is told so at once (the owner's explicit choice, knowing it shows which emails are customers) and then gets "Add another business" (staff of another business too, roles separate); duplicates of name, website, phone, address or email domain are flagged for the reviewer, never blocked or shown; many sign-ups at once must work (no global lock, constraints, load test) | ARCHITECTURE §10.21, `sql/zella_self_signup.sql`, `BIZ-8`, `BIZ-14`, `SEC-12`, `PRV-6` |
+| [D-333](#d-333) | 21 Dec 2026 | Decided (mock-ups approved; database part applied 21 Dec 2026) | Self sign-up mock-ups approved after rounds 2 to 4 (Teach Ava step, the existing voice carousel, Stripe's Payment Element with Apple Pay and Google Pay and a brand-only card picture, one split sign-in design for everyone, smooth steps and warm wording, the industry as a dropdown); an email that already has an account is told so at once (the owner's explicit choice, knowing it shows which emails are customers) and then gets "Add another business" (staff of another business too, roles separate); duplicates of name, website, phone, address or email domain are flagged for the reviewer, never blocked or shown; many sign-ups at once must work (no global lock, constraints, load test) | ARCHITECTURE §10.21, `sql/zella_self_signup.sql`, `BIZ-8`, `BIZ-14`, `SEC-12`, `PRV-6` |
 | [D-334](#d-334) | 21 Dec 2026 | Decided (recorded, not built) | Self sign-up: review within 10 minutes at any hour; owners set up two-step sign-in (an authenticator code) before using a live business; the call-handling consent and legal texts approved with counsel (owner's statement); the sign-in code email wording |
-| [D-335](#d-335) | 21 Dec 2026 | Decided (built, not applied) | Cartesia voices only, never ElevenLabs; Katie is the default voice; voice cards get preview lines and Write your own | `sql/zella_cartesia_only_voices.sql`, `voice-sample` |
+| [D-335](#d-335) | 21 Dec 2026 | Decided (applied 21 Dec 2026) | Cartesia voices only, never ElevenLabs; Katie is the default voice; voice cards get preview lines and Write your own | `sql/zella_cartesia_only_voices.sql`, `voice-sample` |
 | [D-336](#d-336) | 21 Dec 2026 | Decided (designed, not built) | On approval, one provisioning job connects everything on its own: Stripe, Telnyx, Vapi, n8n, Resend, then the go-live checks; each step behind its live switch |
 | [D-337](#d-337) | 21 Dec 2026 | Decided (mock-ups updated, not built) | Self sign-up: two-step sign-in is optional for owners (replaces D-334's "required"); a Zella Voice admin chooses the AI model for each business when approving its sign-up |
-| [D-338](#d-338) | 21 Dec 2026 | Decided (owner, 21 Dec 2026; built, not applied) | Self sign-up approval: a Zella Voice owner decides each sign-up with a fresh authenticator code; reasons are picked from a list, never typed; while changes are asked only the steps named reopen; a decline refunds everything and cancels the subscription | `sql/zella_signup_approval.sql`, `web/src/admin/signups/` |
-| [D-339](#d-339) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up: after payment the owner can still edit the business, Teach Ava, the receptionist and the consents until approval; the plan stays locked; the owner calls Ava for the test call | `sql/zella_self_signup.sql`, `sql/zella_signup_checklist.sql`, `web/src/signup/` |
-| [D-340](#d-340) | 21 Dec 2026 | Decided (built, not applied) | Self sign-up redesign: a quick Teach Ava before payment (the seven cards move to the checklist); a card hold captured only at approval instead of charge and refund, released on decline or after 6 days without a decision (the owner told, can pay again); clean sign-ups approved automatically | ARCHITECTURE §10.21.15, PAYMENTS_ARCHITECTURE §16.5 and §16.8, PRODUCT §8.10; replaces D-323's refund on decline; built in `sql/zella_signup_hold.sql`, tests `tests/signup_hold/run.sh` |
-| [D-341](#d-341) | 21 Dec 2026 | Decided (mock-ups approved; built, not applied) | The Zella Voice Help chat: a message icon on every sign-up step; the Zella Voice assistant (AI, always labeled) answers anything about Zella Voice from a public help library; it never advertises a person; the team is offered only when asked and called at once when critical; "Usually 5 to 10 minutes" | ARCHITECTURE §10.22, PRODUCT §8.11; `sql/zella_support_chat.sql`, `support-assistant`, tests `tests/support_chat/run.sh` |
+| [D-338](#d-338) | 21 Dec 2026 | Decided (owner, 21 Dec 2026; applied 21 Dec 2026) | Self sign-up approval: a Zella Voice owner decides each sign-up with a fresh authenticator code; reasons are picked from a list, never typed; while changes are asked only the steps named reopen; a decline refunds everything and cancels the subscription | `sql/zella_signup_approval.sql`, `web/src/admin/signups/` |
+| [D-339](#d-339) | 21 Dec 2026 | Decided (applied 21 Dec 2026) | Self sign-up: after payment the owner can still edit the business, Teach Ava, the receptionist and the consents until approval; the plan stays locked; the owner calls Ava for the test call | `sql/zella_self_signup.sql`, `sql/zella_signup_checklist.sql`, `web/src/signup/` |
+| [D-340](#d-340) | 21 Dec 2026 | Decided (applied 21 Dec 2026) | Self sign-up redesign: a quick Teach Ava before payment (the seven cards move to the checklist); a card hold captured only at approval instead of charge and refund, released on decline or after 6 days without a decision (the owner told, can pay again); clean sign-ups approved automatically | ARCHITECTURE §10.21.15, PAYMENTS_ARCHITECTURE §16.5 and §16.8, PRODUCT §8.10; replaces D-323's refund on decline; built in `sql/zella_signup_hold.sql`, tests `tests/signup_hold/run.sh` |
+| [D-341](#d-341) | 21 Dec 2026 | Decided (mock-ups approved; applied 21 Dec 2026) | The Zella Voice Help chat: a message icon on every sign-up step; the Zella Voice assistant (AI, always labeled) answers anything about Zella Voice from a public help library; it never advertises a person; the team is offered only when asked and called at once when critical; "Usually 5 to 10 minutes" | ARCHITECTURE §10.22, PRODUCT §8.11; `sql/zella_support_chat.sql`, `support-assistant`, tests `tests/support_chat/run.sh` |
 | [D-342](#d-342) | 21 Dec 2026 | Decided (mock-ups approved; built, not applied) | Opening a chat in Support shows everything about that business beside it, each section behind its own permission, no customer data | ARCHITECTURE §10.22.6; `zella_admin_support_chat_context` |
 | [D-343](#d-343) | 21 Dec 2026 | Decided (built, not applied) | The Zella Voice assistant knows how all of Zella Voice works, from a public help library by topic with a source note each; only the articles that fit a question go to the model | ARCHITECTURE §10.22.7; `docs/help/`, `help_articles` |
 | [D-344](#d-344) | 21 Dec 2026 | Decided (built, not applied) | The assistant never shares or confirms anything about another business, even asked by name or with a claimed authority; its only private input is the person's own sign-up; messages can't change its rules | ARCHITECTURE §10.22.7; `support-assistant`, `zella_support_assistant_claim` |
@@ -340,14 +340,15 @@ Not found (no record anywhere).
 | [D-347](#d-347) | 21 Dec 2026 | Decided (built, not applied) | The help chat hides only real card numbers: a run that passes the Luhn check, including a card glued to more digits; order numbers that fail the check stay visible | ARCHITECTURE §10.22.3; `zella_support_mask_cards`, `support-assistant/logic.ts` |
 | [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change; layout amended the same day) | Every business that starts signing up shows under Businesses, Signups (a sub item of Businesses; one list with status tabs; a signup opens with the business page's look; a signup is in All businesses only once approved, with Came from); owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
-| [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
-| [D-351](#d-351) | 22 Dec 2026 | Decided (built, not applied) | Setting up after approval runs Create Business's own saves with the signup's answers; the owner's answers: the day by day hours picker, the signup's approval buys the first number, the applicant is the owner at once, automations on from the start | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql` |
+| [D-350](#d-350) | 21 Dec 2026 | Decided (applied 21 Dec 2026) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
+| [D-351](#d-351) | 22 Dec 2026 | Decided (applied 23 Dec 2026, switched off) | Setting up after approval runs Create Business's own saves with the signup's answers; the owner's answers: the day by day hours picker, the signup's approval buys the first number, the applicant is the owner at once, automations on from the start | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql` |
 | [D-352](#d-352) | 22 Dec 2026 | Decided (docs only, not built) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
 | [D-353](#d-353) | 22 Dec 2026 | Decided (docs only, not built) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
-| [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
+| [D-356](#d-356) | 22 Dec 2026 | Decided (applied 23 Dec 2026, switched off) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
+| [D-362](#d-362) | 23 Dec 2026 | Decided (not built) | An unsubscribe link works for one year from its email | [#967](https://github.com/singhdhruv525-source/Zella-AI/pull/967) (open) |
 
 ## Each decision
 
@@ -425,7 +426,7 @@ Not found (no record anywhere).
 
 ### D-19
 
-**Gmail and Outlook mailbox integration.** Build it: a business on Gmail or Outlook connects its mailbox to send customer email from its own address; until then email goes from a Zella Voice address with the business's Reply-To. Built, not applied (the mailbox sign-in `sql/zella_business_email_mailbox.sql`, sending through it `sql/zella_business_email_send.sql`, its limits `sql/zella_business_email_caps.sql`; ARCHITECTURE §14.4; CodeAnt on #729). **That fallback is superseded by D-263 (owner, 8 Dec 2026): no customer email from a Zella Voice address; until the business's own email is connected, customer email is not sent ("Don't send until connected"); the mailbox integration itself stands.** _(26 Nov 2026; Decided; rules: PRV-8; main (merged), ARCHITECTURE §14 (email sending))_
+**Gmail and Outlook mailbox integration.** Build it: a business on Gmail or Outlook connects its mailbox to send customer email from its own address; until then email goes from a Zella Voice address with the business's Reply-To. Applied 9 and 13 Dec 2026 (the mailbox sign-in `sql/zella_business_email_mailbox.sql`, sending through it `sql/zella_business_email_send.sql`, its limits `sql/zella_business_email_caps.sql`; ARCHITECTURE §14.4; CodeAnt on #729). **That fallback is superseded by D-263 (owner, 8 Dec 2026): no customer email from a Zella Voice address; until the business's own email is connected, customer email is not sent ("Don't send until connected"); the mailbox integration itself stands.** _(26 Nov 2026; Decided; rules: PRV-8; main (merged), ARCHITECTURE §14 (email sending))_
 
 ### D-20
 
@@ -657,7 +658,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-77
 
-**Smaller plans and the web CRM.** As first decided, the web CRM was only for Apex and Custom, with Core and Nova app only, to be blocked on the server. That server block was never built: it comes with the app (D-307 option 2, D-316), and until `sql/zella_web_crm_gate.sql` is applied (built, not applied) the web client opens the CRM for every plan. Changed on 10 Dec 2026 by D-278 (reconfirmed 15 Dec 2026): Nova gets the web CRM too; only Core is app only. _(4 Dec 2026; Decided (changed by D-278); rules: NN-6, UX-3; main (merged), ARCHITECTURE REQ-MOB-01a)_ Owner's words: "yes they cant access the crm" (4 Dec 2026).
+**Smaller plans and the web CRM.** As first decided, the web CRM was only for Apex and Custom, with Core and Nova app only, to be blocked on the server. That server block was never built: it comes with the app (D-307 option 2, D-316), and until `sql/zella_web_crm_gate.sql` was applied (21 Dec 2026) the web client opened the CRM for every plan. Changed on 10 Dec 2026 by D-278 (reconfirmed 15 Dec 2026): Nova gets the web CRM too; only Core is app only. _(4 Dec 2026; Decided (changed by D-278); rules: NN-6, UX-3; main (merged), ARCHITECTURE REQ-MOB-01a)_ Owner's words: "yes they cant access the crm" (4 Dec 2026).
 
 ### D-78
 
@@ -1285,11 +1286,11 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-234
 
-**Number move consent counts only after the stop.** After a business stops a number move (D-93), consent for a new move counts only if it is given after the stop. This is the main session's safer default after the owner didn't follow the question; it is applied unless the owner objects. Refines D-93. Built: the admin form records consent to the minute, so consent counts only from the minute after the stop's own minute (`CONSENT_BEFORE_STOP`), and after a stop a consent time ahead of now is refused (`CONSENT_IN_FUTURE`), so that minute must really have come. _(6 Dec 2026; Decided (applied unless the owner objects); rules: COM-11, SEC-18; [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (not applied))_
+**Number move consent counts only after the stop.** After a business stops a number move (D-93), consent for a new move counts only if it is given after the stop. This is the main session's safer default after the owner didn't follow the question; it is applied unless the owner objects. Refines D-93. Built: the admin form records consent to the minute, so consent counts only from the minute after the stop's own minute (`CONSENT_BEFORE_STOP`), and after a stop a consent time ahead of now is refused (`CONSENT_IN_FUTURE`), so that minute must really have come. _(6 Dec 2026; Decided (applied unless the owner objects); rules: COM-11, SEC-18; [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open), `sql/zella_business_number_moves.sql` (applied 12 Dec 2026))_
 
 ### D-235
 
-**Two customers sharing one phone each get their own callback.** When two customers share one phone number (a family phone), each gets a callback of their own. A request from one never rewrites or re-points the other's callback; a second request from the same customer still merges into theirs. _(6 Dec 2026; Decided; rules: TEN-4, TEN-5, AI-5; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged), `sql/zella_callback_customer.sql`, not applied)_
+**Two customers sharing one phone each get their own callback.** When two customers share one phone number (a family phone), each gets a callback of their own. A request from one never rewrites or re-points the other's callback; a second request from the same customer still merges into theirs. _(6 Dec 2026; Decided; rules: TEN-4, TEN-5, AI-5; [#725](https://github.com/singhdhruv525-source/Zella-AI/pull/725) (merged), `sql/zella_callback_customer.sql`, applied 7 Dec 2026)_
 
 ### D-236
 
@@ -1317,7 +1318,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-242
 
-**Resolving an unknown reminder replans for the booking's current time.** When a reminder whose send result was lost (status unknown) is resolved, the booking's reminders are planned again for its current time. A booking moved in the meantime never gets an immediate stale text. The owner's words: "make sure this never happens". _(6 Dec 2026; Decided; rules: ARC-4, COM-15, COM-6; [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (merged), `sql/zella_reminder_unknown.sql`, not applied)_
+**Resolving an unknown reminder replans for the booking's current time.** When a reminder whose send result was lost (status unknown) is resolved, the booking's reminders are planned again for its current time. A booking moved in the meantime never gets an immediate stale text. The owner's words: "make sure this never happens". _(6 Dec 2026; Decided; rules: ARC-4, COM-15, COM-6; [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (merged), `sql/zella_reminder_unknown.sql`, applied 20 Dec 2026)_
 
 ### D-243
 
@@ -1352,7 +1353,7 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 ### D-249
 
-**One vault secret key for phone-derived hashes.** The owner chose "Add one secret key". #727's daily stop-line record and #726's held-lead key both use a keyed hash (HMAC) with one vault secret, which the owner enters once at deploy. One shared server-only helper serves both (`ARC-7`). If the key is missing, both fail safe: #727 always adds the stop line, and #726 stores a random token with no duplicate check. The owner enters the vault secret before #726 or #727 is applied. _(7 Dec 2026; Decided; rules: SEC-1, NN-2, PRV-7, ARC-7; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, not applied), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026), `sql/zella_contact_key.sql`)_
+**One vault secret key for phone-derived hashes.** The owner chose "Add one secret key". #727's daily stop-line record and #726's held-lead key both use a keyed hash (HMAC) with one vault secret, which the owner enters once at deploy. One shared server-only helper serves both (`ARC-7`). If the key is missing, both fail safe: #727 always adds the stop line, and #726 stores a random token with no duplicate check. The owner enters the vault secret before #726 or #727 is applied. _(7 Dec 2026; Decided; rules: SEC-1, NN-2, PRV-7, ARC-7; [#726](https://github.com/singhdhruv525-source/Zella-AI/pull/726) (merged, applied 7 Dec 2026), [#727](https://github.com/singhdhruv525-source/Zella-AI/pull/727) (merged; applied 7 Dec 2026), `sql/zella_contact_key.sql`)_
 
 ### D-250
 
@@ -1368,7 +1369,7 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 ### D-253
 
-**Retire the per-business language setting built before D-251.** The per-business language setting built before D-251 is retired: `sql/zella_admin_languages.sql`, the plan `languages` limit, the plan step's languages field and the M24 email. The decision as relayed said none of them is applied; the repository shows two of them are. Applied in production: `sql/zella_plan_languages.sql` (5 Nov 2026; the plan's `limits.languages` check, `docs/PRODUCTION_APPLY_2026-11-05.md`) and `sql/zella_admin_languages.sql` (in production's migration log, checked read only 28 Nov 2026; `sql/MANIFEST`), with `owner-provision-business` redeployed on 25 Nov 2026. Not applied: `sql/zella_plan_limits_closed.sql` (also reads the plan's languages), `sql/zella_plan_step_guard.sql` (the plan step's languages) and `sql/zella_email_must.sql` (M24). The plan step's languages field is in `web/src/PlanStep.jsx`; the web app is not hosted yet. Retiring the applied parts needs a new migration, never an edit of an applied file (`DB-7`), with a tested rollback, run on an isolated copy first, then the owner's approval and a backup before it is applied (`DB-5`, `NN-4`, `NN-10`), and the owner's approval to redeploy `owner-provision-business`. The files not yet applied are changed in the follow-up pull request before they are applied. Screen changes need an owner-approved mock-up first (D-227). The docs mark each of these "to retire (D-253)". _(7 Dec 2026; Decided (not built yet); rules: AI-22, BIL-8, DB-5, DB-7, NN-4, NN-10; follow-up pull request, not started)_
+**Retire the per-business language setting built before D-251.** The per-business language setting built before D-251 is retired: `sql/zella_admin_languages.sql`, the plan `languages` limit, the plan step's languages field and the M24 email. The decision as relayed said none of them is applied; the repository shows two of them are. Applied in production: `sql/zella_plan_languages.sql` (5 Nov 2026; the plan's `limits.languages` check, `docs/PRODUCTION_APPLY_2026-11-05.md`) and `sql/zella_admin_languages.sql` (in production's migration log, checked read only 28 Nov 2026; `sql/MANIFEST`), with `owner-provision-business` redeployed on 25 Nov 2026. Applied 9 and 15 Dec 2026: `sql/zella_plan_limits_closed.sql` (also reads the plan's languages), `sql/zella_plan_step_guard.sql` (the plan step's languages) and `sql/zella_email_must.sql` (M24). The plan step's languages field is in `web/src/PlanStep.jsx`; the web app is not hosted yet. Retiring the applied parts needs a new migration, never an edit of an applied file (`DB-7`), with a tested rollback, run on an isolated copy first, then the owner's approval and a backup before it is applied (`DB-5`, `NN-4`, `NN-10`), and the owner's approval to redeploy `owner-provision-business`. The files not yet applied then were changed in the follow-up pull request before they were applied. Screen changes need an owner-approved mock-up first (D-227). The docs mark each of these "to retire (D-253)". _(7 Dec 2026; Decided (not built yet); rules: AI-22, BIL-8, DB-5, DB-7, NN-4, NN-10; follow-up pull request, not started)_
 
 ### D-254
 
@@ -1380,7 +1381,7 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 ### D-256
 
-**Deploy order A: #678, then #725, now.** The owner chose deploy order A: ship #678 (`sql/zella_message_caller_match.sql`) and then #725 (`sql/zella_callback_customer.sql`) now. #235 (`sql/zella_tool_policy_shared.sql`) and `sql/zella_emergency_alert_email.sql` are rebuilt later, in follow-up pull requests, on top of #678 and #725 (production's `zella_ai_voice` is now `cf2dacc9d7958f11191ad1307821428c`, from the 725-2 deploy evidence): their version guards must expect the definitions now in production, or they stop with `VERSION_MISMATCH`. #235's file has two stale guards: `zella_ai_voice` (expects `923639e6`, production's is `cf2dacc9`) and `zella_create_callback` (accepts `f9221c13` or `d64861c5`, production's is `da0bf254`). Both files were applied to production on 7 Dec 2026, each with its own owner approval (cards 725-1 and 725-2); see `docs/admin/DEPLOY_ORDER.md` and `docs/SCHEMA_STATUS.md`. The two rebuilds are #733 (`sql/zella_tool_policy_shared.sql`) and #734 (`sql/zella_emergency_alert_email.sql`), both merged 8 Dec 2026, not applied; neither can be deployed until the AI evaluation set exists (`AI-15`, `AI-16`), and none exists yet. _(7 Dec 2026; Decided (applied); rules: NN-4, DEC-1, DB-14; #678 and #725 (merged), applied 7 Dec 2026)_
+**Deploy order A: #678, then #725, now.** The owner chose deploy order A: ship #678 (`sql/zella_message_caller_match.sql`) and then #725 (`sql/zella_callback_customer.sql`) now. #235 (`sql/zella_tool_policy_shared.sql`) and `sql/zella_emergency_alert_email.sql` are rebuilt later, in follow-up pull requests, on top of #678 and #725 (production's `zella_ai_voice` is now `cf2dacc9d7958f11191ad1307821428c`, from the 725-2 deploy evidence): their version guards must expect the definitions now in production, or they stop with `VERSION_MISMATCH`. #235's file has two stale guards: `zella_ai_voice` (expects `923639e6`, production's is `cf2dacc9`) and `zella_create_callback` (accepts `f9221c13` or `d64861c5`, production's is `da0bf254`). Both files were applied to production on 7 Dec 2026, each with its own owner approval (cards 725-1 and 725-2); see `docs/admin/DEPLOY_ORDER.md` and `docs/SCHEMA_STATUS.md`. The two rebuilds are #733 (`sql/zella_tool_policy_shared.sql`) and #734 (`sql/zella_emergency_alert_email.sql`), both merged 8 Dec 2026, applied 15 Dec 2026; neither can be deployed until the AI evaluation set exists (`AI-15`, `AI-16`), and none exists yet. _(7 Dec 2026; Decided (applied); rules: NN-4, DEC-1, DB-14; #678 and #725 (merged), applied 7 Dec 2026)_
 
 ### D-257
 
@@ -1388,9 +1389,9 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 
 ### D-258
 
-**Rebuild the files that refuse after #678, #725 and #727.** Production has #678 (`sql/zella_message_caller_match.sql`) and #725 (`sql/zella_callback_customer.sql`), and #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`) is merged and deploys next. Merged files that are not applied yet and now refuse with `VERSION_MISMATCH` are rebuilt so they apply on top of those changes, each in its own pull request from main: `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and `sql/zella_texting_sender.sql` on #727, and `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` on #678 and #725. Each guard accepts the new versions as exact pairs, keeps the versions it accepted before, and keeps the earlier changes' behavior (#727's stop line, #725's callback key, #678's caller match), proven by behavior tests. _(7 Dec 2026; Decided; rules: DB-3, DB-4, DB-7, NN-10, REL-5; rebuild pull requests #730 to #734, merged 8 Dec 2026, not applied)_
+**Rebuild the files that refuse after #678, #725 and #727.** Production has #678 (`sql/zella_message_caller_match.sql`) and #725 (`sql/zella_callback_customer.sql`), and #727 (`sql/zella_contact_key.sql`, `sql/zella_sms_stop_line.sql`) is merged and deploys next. Merged files that were not applied yet and now refuse with `VERSION_MISMATCH` are rebuilt so they apply on top of those changes, each in its own pull request from main: `sql/zella_live_switches.sql`, `sql/zella_contact_window.sql` and `sql/zella_texting_sender.sql` on #727, and `sql/zella_tool_policy_shared.sql` (#235) and `sql/zella_emergency_alert_email.sql` on #678 and #725. Each guard accepts the new versions as exact pairs, keeps the versions it accepted before, and keeps the earlier changes' behavior (#727's stop line, #725's callback key, #678's caller match), proven by behavior tests. _(7 Dec 2026; Decided; rules: DB-3, DB-4, DB-7, NN-10, REL-5; rebuild pull requests #730 to #734, merged 8 Dec 2026, not applied)_
 
-7 Dec 2026, found after D-258 and covered by D-258, confirmed by the owner on 8 Dec 2026: zella_texting_range_guard.sql (rebuild PR #736, merged, not applied) and zella_callback_call_tenant_fk.sql (rebuild PR #737, merged, not applied). zella_callback_call_tenant_fk.sql is the F-01 tenant fix (`TEN-5`); before #737 its guard accepted `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or `dc595ffe`, and production's is `da0bf254` since #725; the merged file also accepts #725's versions.
+7 Dec 2026, found after D-258 and covered by D-258, confirmed by the owner on 8 Dec 2026: zella_texting_range_guard.sql (rebuild PR #736, merged, applied 12 Dec 2026) and zella_callback_call_tenant_fk.sql (rebuild PR #737, merged, applied 8 Dec 2026). zella_callback_call_tenant_fk.sql is the F-01 tenant fix (`TEN-5`); before #737 its guard accepted `zella_create_callback` only as `f9221c13`, `d64861c5`, `0e45263a` or `dc595ffe`, and production's is `da0bf254` since #725; the merged file also accepts #725's versions.
 
 ### D-259
 
@@ -1418,7 +1419,7 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 4. **Industry configuration, and Modules and features:** both stay in the main admin menu.
 5. **Payment grace days:** in the owner's words, "the grace period only be given when business will reach to zella voice". There is no automatic grace once the payment stop is on; grace is given only when the business contacts Zella Voice, as a manual grant. How this maps onto the existing grace-days setting: to confirm in the build plan.
 6. **Sender identity:** in the owner's words, "when any business receive any text or email that should be from zella voice but when customer receive any email or text messages that should be from that businesses email and phone number". Messages to a business come from Zella Voice's sender; messages to a business's customers come from that business's own phone number and email. Current status (the specialist's code check, 8 Dec 2026): messages to businesses already come from Zella Voice; customer texts from the business's own number and customer email from the business's own domain or mailbox are built but not applied; production still uses one shared number for customer texts, and nothing is sent today because texting is off.
-7. **Email to customers before the business connects its own email:** "Don't send until connected". No fallback from a Zella Voice address. This supersedes the fallback in D-19 and in `docs/ARCHITECTURE.md` §14.4 (before connection and at a mailbox's daily cap); the built fallback in `zella_prepare_email` (`sql/zella_business_email_send.sql`, not applied) is to be removed in the build, and what happens at a mailbox's daily cap instead is to be settled in the build plan. Production's own `zella_prepare_email` (the baseline version, `sql/baseline/05_functions_3.sql` line 1906, as replaced by the applied `sql/zella_caller_verification.sql`, line 887) already prepares customer email from the platform setting `email_from_address` (`no-reply@zellavoice.com`, Zella Voice's sender), with Reply-To the business's inbound or own address; nothing goes out today only because `email_live` is off. So production's version must also be changed to follow D-263 before `email_live` is switched on, or customer email would go out from a Zella Voice address (tenant review on #729).
+7. **Email to customers before the business connects its own email:** "Don't send until connected". No fallback from a Zella Voice address. This supersedes the fallback in D-19 and in `docs/ARCHITECTURE.md` §14.4 (before connection and at a mailbox's daily cap); the built fallback in `zella_prepare_email` (`sql/zella_business_email_send.sql`, applied 13 Dec 2026) is to be removed in the build, and what happens at a mailbox's daily cap instead is to be settled in the build plan. Production's own `zella_prepare_email` (the baseline version, `sql/baseline/05_functions_3.sql` line 1906, as replaced by the applied `sql/zella_caller_verification.sql`, line 887) already prepares customer email from the platform setting `email_from_address` (`no-reply@zellavoice.com`, Zella Voice's sender), with Reply-To the business's inbound or own address; nothing goes out today only because `email_live` is off. So production's version must also be changed to follow D-263 before `email_live` is switched on, or customer email would go out from a Zella Voice address (tenant review on #729).
 8. **Texts to customers when the business has no approved number:** skipped, and the owner is told, in one clear notice, not one per text.
 9. **Manual grace:** needs a request from the business and the admin's reason. Both owners are alerted when someone other than an owner gave it.
 10. **Zella Voice's own sender number and email** (used for messages to businesses): changing them needs both owners.
@@ -1486,7 +1487,7 @@ them); a viewer reads. Enforced by the database (`sql/zella_knowledge_cap.sql`) 
 
 ### D-278
 
-**Nova gets the web CRM.** Nova businesses get the web CRM dashboard as well as the app, like Apex and Custom. Only Core is app only: once `sql/zella_web_crm_gate.sql` is applied the server decides it and the web client refuses Core, but the server does not yet enforce it on other clients (D-307). This changes D-77 (4 Dec 2026). The server block (a plan capability such as `web_crm`) was not built then; it is built since 15 Dec 2026 (D-307, built, not applied): Decided by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app (option 2). Nothing in production changes until it is applied. D-78 now asks when web access ends on a downgrade to Core. Owner's words: "Let nove also have app or crm both" (10 Dec 2026); reconfirmed: "nove includes both crm and app" (15 Dec 2026). _(10 Dec 2026, reconfirmed 15 Dec 2026; Decided; rules: NN-6, UX-3; ARCHITECTURE REQ-MOB-01a)_
+**Nova gets the web CRM.** Nova businesses get the web CRM dashboard as well as the app, like Apex and Custom. Only Core is app only: since `sql/zella_web_crm_gate.sql` was applied (21 Dec 2026) the server decides it and the web client refuses Core, but the server does not yet enforce it on other clients (D-307). This changes D-77 (4 Dec 2026). The server block (a plan capability such as `web_crm`) was not built then; it is built since 15 Dec 2026 (D-307, built, not applied): Decided by the server, refused by the web client, not yet enforced on the server; full enforcement comes with the app (option 2). Nothing in production changes until it is applied. D-78 now asks when web access ends on a downgrade to Core. Owner's words: "Let nove also have app or crm both" (10 Dec 2026); reconfirmed: "nove includes both crm and app" (15 Dec 2026). _(10 Dec 2026, reconfirmed 15 Dec 2026; Decided; rules: NN-6, UX-3; ARCHITECTURE REQ-MOB-01a)_
 
 ### D-279
 
@@ -1655,7 +1656,7 @@ used on other branches). Recorded as the main session relayed them (`DEC-3`):
   effect, the seat, phone number and location limits rise at once to the new plan's, as the prorated minutes and texts
   do; downgrades keep their period-end timing (`sql/zella_plan_limits_upgrade_now.sql`).
 
-**Built** (switched off, not applied): `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`, their
+**Built** (switched off, applied 20 Dec 2026): `sql/zella_plan_change_on_effect.sql`, `sql/zella_owner_plan_change.sql`, their
 rollbacks, `tests/plan_change_on_effect/run.sh`, `tests/owner_plan_change/run.sh`, the CRM page
 (`web/src/settings/PlanChangesPanel.jsx`) and the admin dialog (`web/src/business/PlanChangeDialog.jsx`). **Open:**
 REQ-BIL-30's credit for the unused part of an add-on the new plan includes is not in Stripe's preview and is not built.
@@ -1668,7 +1669,7 @@ making the code say what `ZELLA_VOICE_RULES.md` `PRV-4` already says. (1) A canc
 after cancellation, after a final export offer; legal holds and audit and security records are kept as `PRV-4` says.
 The database said 90 (the `retention_days` fallback, the cancellation notice's fallback date, the privacy draft and
 two Settings lines). (2) Call recordings are kept 30 days, replacing the 90 days of 18 Nov 2026 (D-13, §23.1c);
-transcripts stay 90 days. Built in `sql/zella_retention_30_days.sql` (built, not applied): `retention_days` 30, both
+transcripts stay 90 days. Built in `sql/zella_retention_30_days.sql` (applied 20 Dec 2026): `retention_days` 30, both
 triggers' fallbacks 30, the `call_recordings` period 30, a new privacy draft 0.2 (0.1 is kept, owners may have
 accepted it), and the Settings screens. Not changed: businesses already canceled keep their `retention_until` (the
 owner decides whether they are shortened); automatic deletion stays off until legal review (the purge switch and
@@ -1681,8 +1682,8 @@ with its own 90 days. A call's deletion at Vapi is queued when its recording per
 periods, and from then the CRM no longer offers the recording, withheld by the server even before Vapi confirms. **Plan
 recording periods stay:** 30 days is the default (Core, Nova), Apex keeps 90 days, Custom and the $15 longer storage
 add-on keep 1 year, decided in one function, `zella_recording_period_days`. Legal hold always wins (D-111);
-`vapi_deletion_live` and the purge switch stay off. Built in `sql/zella_vapi_recording_30_days.sql` (built, not
-applied). `PRV-4`'s recordings line is proposed in the same pull request for the owner to approve. _(13 Dec 2026;
+`vapi_deletion_live` and the purge switch stay off. Built in `sql/zella_vapi_recording_30_days.sql` (applied
+20 Dec 2026). `PRV-4`'s recordings line is proposed in the same pull request for the owner to approve. _(13 Dec 2026;
 Decided; rules: PRV-4, DB-5, NN-10, ARC-7; built, not applied)_
 
 ### D-292
@@ -1697,7 +1698,7 @@ call or text, with `caller_withheld` saying whether the caller gave no number; (
 transcript, note, escalation reason, failure detail, tool error, callback outcome, text or email becomes "[number
 hidden]" (numbers spoken as words are not found, a known limit); (4) Show contact details no longer reveals callers'
 numbers (staff and connection emails stay revealable with a reason). Emails' addresses are not phone numbers and are
-unchanged. Built in `sql/zella_admin_no_caller_numbers.sql` (built, not applied), the screens (`lib/callerNumber.js`:
+unchanged. Built in `sql/zella_admin_no_caller_numbers.sql` (applied 20 Dec 2026), the screens (`lib/callerNumber.js`:
 "Number hidden" or "Number withheld", never digits, also before the server change is applied) and
 `owner-provision-business` (`revealContacts`). Open: audit and activity summaries can hold a contact field changed by
 a person (thread on #816); they follow this rule in a follow-up.
@@ -1738,7 +1739,7 @@ English and Spanish business with no Spanish wording does not record at all (own
 them; Core only with the $19 add-on; a downgrade turns them off from the next call); healthcare, dental and legal are
 off by default with a per-business override; "don't record me" is honored. A business whose plan doesn't include them
 sees "Call recording is not included in your plan", and when they go further the CRM offers the add-on or the plan
-that includes it (owner, 14 Dec 2026). Built in `sql/zella_recording_per_plan.sql` (built, not applied). Calls made by
+that includes it (owner, 14 Dec 2026). Built in `sql/zella_recording_per_plan.sql` (applied 20 Dec 2026). Calls made by
 this session, for the owner to check: (1) every sensitive industry is off by default (`industries.sensitive`:
 healthcare, dental, legal and financial services), not only the three named; (2) transcripts are kept only when the
 caller heard the recording sentence, so recording and transcripts are one switch, as they are one add-on; until the
@@ -1782,8 +1783,8 @@ evaluation stops being used for that business at its next call, with no other st
 this session: (1) like every AI model change, only the two owners choose (`AI-15`, `NN-3`); (2) evaluations are per
 model, not yet per industry, because `ai_model_eval_runs` has no industry; `REQ-VOX-10` asks for the per-industry set,
 which comes with the evaluation runner; (3) no evaluation runner records results yet, so in production nothing can be
-chosen until one does: every business stays on the platform model. Built in `sql/zella_business_ai_model.sql` (built,
-not applied). The knowledge base was already separate per business (`knowledge_items`, `knowledge_versions` and
+chosen until one does: every business stays on the platform model. Built in `sql/zella_business_ai_model.sql` (applied
+20 Dec 2026). The knowledge base was already separate per business (`knowledge_items`, `knowledge_versions` and
 `knowledge_gaps` carry `business_id` with row security on; owner asked the same day). _(14 Dec 2026; Decided; rules:
 AI-10, AI-15, AI-19, NN-3, TEN-1; built, not applied)_
 ### D-296
@@ -1796,7 +1797,7 @@ longer uses up an identity try; tries already used up by rejected registrations 
 (owner, 14 Dec 2026: only photo ID tries count, so no owner is left stuck in review). Finishing Create Business needs no document: the owner verifies the photo ID after the
 invitation, in their own setup (Persona once it is switched on; a manual upload checked in Verification until then),
 and the business can't go live before it is verified (the go live checks are unchanged). Built in
-`sql/zella_photo_id_only.sql` and `owner-provision-business` (built, not applied or deployed). The Persona link in the
+`sql/zella_photo_id_only.sql` and `owner-provision-business` (SQL applied 20 Dec 2026 (function deploy not confirmed here)). The Persona link in the
 invitation is the next piece, built switched off; Persona becomes a sub-processor (PRV-8) when the owner turns it on.
 _(14 Dec 2026; Decided; rules: PRV-1, PRV-8, BIZ-3; built, not applied)_
 
@@ -1815,7 +1816,7 @@ no time zone assumed (step 1 asks for one), one plain US phone box, one street l
 no asterisks, "1 step" under a one-step group, "0 of 11 steps done" in place of Preview and Close for a new business,
 "Nothing saved yet", a muted Create draft button that still says what is missing, the breadcrumb "Platform /
 Businesses / Create a business". The kit's corners are the Zella Voice tokens (controls 10px, cards 14px). Built in
-`sql/zella_us_places.sql` and `owner-provision-business` (built, not applied or deployed).
+`sql/zella_us_places.sql` and `owner-provision-business` (SQL applied 20 Dec 2026 (function deploy not confirmed here)).
 _(14 Dec 2026; Decided; rules: BIZ-8, ARC-2, NN-6, ARC-7, DB-12, UX-13; built, not applied)_
 
 ### D-299
@@ -1829,7 +1830,7 @@ no phone. A phone saved before the rule is kept while it isn't changed. The scre
 (`wizard/UsPhone.jsx`), the invitation as a row with its status in words, and each document as a row, the photo ID
 first, with its status and one upload button. The mock-up shows two documents; the tax registration and the professional
 license stay as optional rows too, so nothing that worked is taken away (agent's call, named to the owner). Built in
-`sql/zella_owner_save_rules.sql` and `owner-provision-business` (built, not applied or deployed).
+`sql/zella_owner_save_rules.sql` and `owner-provision-business` (SQL applied 20 Dec 2026 (function deploy not confirmed here)).
 _(14 Dec 2026; Decided; rules: ARC-2, NN-6, BIZ-8, DB-12, UX-14; built, not applied)_
 
 ### D-300
@@ -1845,7 +1846,7 @@ pass (production, read only, 14 Dec 2026). The screen (mock-ups `create-phone-ne
 US phone boxes with no asterisks (`wizard/UsPhone.jsx`), the chosen card in coral (the palette), the number's progress
 as numbered steps with a word on each (`UX-14`), and More settings with an open and close sign. The option's name stays
 "Call forwarding" (owner, 14 Dec 2026). Built in `sql/zella_phone_save_rules.sql` and `owner-provision-business`
-(built, not applied or deployed).
+(SQL applied 20 Dec 2026 (function deploy not confirmed here)).
 _(14 Dec 2026; Decided; rules: ARC-2, NN-6, BIZ-8, DB-12, UX-14; built, not applied)_
 
 ### D-301
@@ -1861,7 +1862,7 @@ refused by `zella_agent_routing_guard` (`TRANSFER_NUMBER_NOT_ALLOWED`, the one U
 preview is what the call path builds (`zella_call_greeting`, read by `setup_load` as `callerGreeting`; CodeAnt
 4920301762 on #831): no copy of the opening is kept in the web app, so the two can't drift, and a read that fails says
 so. The chosen voice, model, tone and abilities are coral (the palette); the transfer number is the plain US box. Built
-in `sql/zella_receptionist_save_rules.sql` and `owner-provision-business` (built, not applied or deployed).
+in `sql/zella_receptionist_save_rules.sql` and `owner-provision-business` (SQL applied 20 Dec 2026 (function deploy not confirmed here)).
 _(14 Dec 2026; Decided; rules: ARC-2, ARC-7, NN-6, NN-11, COM-12, DB-12, UX-14; built, not applied)_
 
 ### D-302
@@ -1872,7 +1873,7 @@ it: Phone number (the phone choice, the number, its status and the fallback numb
 details; built next, D-303) and Connections (the calendar, mailbox, sending address, lead sources and spam protection,
 which were under "More settings"). Each part saves on its own: `zella_setup_save_integrations` takes the part and marks
 it saved ("integrations" or "connections"), Connections carrying the spam settings; a save with no part (an older
-screen) works as before (`sql/zella_setup_parts.sql`, built, not applied). On/off switches there are coral (the
+screen) works as before (`sql/zella_setup_parts.sql`, applied 20 Dec 2026). On/off switches there are coral (the
 palette). Phone number stays marked optional for now: making it required would change where existing drafts reopen;
 finishing setup needs no Zella Voice number, only a valid fallback number saved (E.164, not the forwarded
 line; `finishBlockers` and `setupProblems`, REQ-BIL-34) (agent's call, named to the owner).
@@ -1898,14 +1899,14 @@ registers the lower limit way; a personal tax number (SSN) is never collected. T
 that question"): the Phone number page asks "Will this business text its customers?", answered from the industry (all
 28 offer texting, so Yes) and changeable; it is saved with the phone choices (`texts_customers`, a yes or no the
 database checks), and asking to submit is refused for a business that said no (`TEXTING_NOT_CHOSEN`). Built in `sql/zella_texting_details.sql`
-and `owner-provision-business` (built, not applied or deployed).
+and `owner-provision-business` (SQL applied 20 Dec 2026 (function deploy not confirmed here)).
 _(14 Dec 2026; Decided; rules: COM-2, COM-7, COM-10, TEN-2, PRV-2, DB-13, ARC-8; built, not applied)_
 
 ### D-304
 
 **Recording only while Vapi's copy is deleted, a guarded tax ID, and no call words after "don't record me" (owner, 15
 Dec 2026: "Do it as recommended").** Database part (`sql/zella_recording_per_plan.sql`, `sql/zella_texting_details.sql`,
-built, not applied):
+applied 20 Dec 2026):
 1. Nothing records while `vapi_deletion_live` is off (`zella_recording_effective`), so "will not be kept" is always
    true, and no opening or Vapi setting says a call is recorded then. Turning a business's recording on is refused then,
    saving nothing (`RECORDING_NEEDS_PROVIDER_DELETION`, a trigger on `business_recording_policies`, whoever writes it);
@@ -1958,8 +1959,8 @@ business has an active main number of its own, approving or buying another main 
 there is no main location, and not one an extra (add-on) or location purchase bought. Each order records `replacement`
 and `replacement_reason`. The Numbers page's buy dialog offers "Replace this business's number" with a reason box once
 a business is chosen. Extra and location numbers are unaffected, and the plan's number allowance still applies to a
-replacement. Built in `sql/zella_number_orders_per_business.sql` and `owner-provision-business` (PR #832; built, not
-applied or deployed). _(15 Dec 2026; Decided; rules: NN-6, ARC-7, UX-3; built, not applied)_
+replacement. Built in `sql/zella_number_orders_per_business.sql` and `owner-provision-business` (PR #832; SQL
+applied 20 Dec 2026 (function deploy not confirmed here)). _(15 Dec 2026; Decided; rules: NN-6, ARC-7, UX-3; built, not applied)_
 
 ### D-306
 
@@ -2023,7 +2024,7 @@ report: planCallCost's fields and units (`_shared/vapi-call-events.js`), the fir
 stored, nothing when the record has none. The call is always reconciled, whatever happens to its cost; the cost's answer
 is kept in the call's reconcile notes. Built in `sql/zella_call_costs.sql` as a version guarded edit of
 `zella_reconcile_call` (archived, exact rollback), after `sql/zella_call_answered.sql` in the deploy order (PR #824;
-built, not applied). _(15 Dec 2026; Decided; rules: DB-3, DB-4, DB-11, TEN-3, BE-4, CST-1; built, not applied)_
+applied 20 Dec 2026). _(15 Dec 2026; Decided; rules: DB-3, DB-4, DB-11, TEN-3, BE-4, CST-1; built, not applied)_
 
 ### D-310
 
@@ -2035,7 +2036,7 @@ dollar under the call's own business (`call_costs`, server only, row security on
 by the caller; the first report is kept. The two Zella Voice owners read it per business and per voice provider with a
 two step sign in (`zella_owner_call_costs`); nobody at a business sees it. voice-rules records it after the call's
 record (`_shared/vapi-call-events.js` planCallCost); a call whose report was lost gets it when reconciled (D-309). Built
-in `sql/zella_call_costs.sql` (PR #824; built, not applied or deployed). _(14 Dec 2026; Decided; rules: CST-1, CST-3,
+in `sql/zella_call_costs.sql` (PR #824; SQL applied 20 Dec 2026 (function deploy not confirmed here)). _(14 Dec 2026; Decided; rules: CST-1, CST-3,
 TEN-1, TEN-3, TEN-5, DB-11; built, not applied)_
 
 ### D-311
@@ -2163,7 +2164,7 @@ business have custom plan he wil renew that amount which we have decided".
 1. **No starting price and no minimum.** Wherever plans are offered to a business (the renewal checkout of D-217 and
    D-218 first), Custom shows no amount and no "from" price: only an Enterprise card, "For enterprise needs, contact Zella
    Voice", with a way to contact Zella Voice. The admin side has no minimum either (owner, 20 Dec 2026: "Remove the
-   minimum"): an admin can agree any Custom price. `sql/zella_custom_no_minimum.sql` (built, not applied) removes the floor
+   minimum"): an admin can agree any Custom price. `sql/zella_custom_no_minimum.sql` (applied 21 Dec 2026) removes the floor
    from `zella_plan_evaluate_internal` (O4: the save, the Custom request decision and the approvals no longer refuse
    `BELOW_FROM_PRICE`) and from `zella_plan_catalog_differences`; the price 0 warning, the margin warnings and the
    business size minimum (users, locations, minutes) stay. The admin's Custom form hints say the amount is the one agreed
@@ -2171,7 +2172,7 @@ business have custom plan he wil renew that amount which we have decided".
    price.
 2. **A business already on Custom renews at its agreed amount.** The checkout offers that business its own Custom plan, at
    the amount and interval agreed (its latest `business_plans` version with tier `custom`: `price_cents` and
-   `billing_interval`), and charges it like any plan. Built in `sql/zella_renewal_checkout.sql` (part 1, not applied).
+   `billing_interval`), and charges it like any plan. Built in `sql/zella_renewal_checkout.sql` (part 1, applied 21 Dec 2026).
 
 ### D-319
 
@@ -2375,7 +2376,7 @@ step 1, the database, with the Supabase connection. What was decided along the w
 7. **Many sign-ups at once and strict tenant isolation:** no global lock or hot row; uniqueness by constraints; per
    user locks and limits; indexes for every lookup; no function takes another tenant's id; a load test of hundreds
    of sign-ups at once on the isolated copy, and the real plan's limits checked before the switch goes on.
-Built (part 1, not applied): `sql/zella_self_signup.sql` with its rollback, `tests/self_signup/run.sh` and
+Built (part 1, applied 21 Dec 2026): `sql/zella_self_signup.sql` with its rollback, `tests/self_signup/run.sh` and
 `tests/self_signup/load.sh`. Recorded in ARCHITECTURE §10.21.
 
 ### D-334
@@ -2408,7 +2409,7 @@ Recorded in ARCHITECTURE §10.21 and the self sign-up deploy steps.
 platform default voice was "Burt", one of Vapi's preset ElevenLabs voices (`voice_tts_provider` "11labs",
 `voice_tts_model` "eleven_v4_turbo"), and 15 of the 21 approved voices were those presets; no business had chosen a voice.
 Asked what should happen, the owner chose **Cartesia only** and **Katie** (English, female) as the default:
-1. `sql/zella_cartesia_only_voices.sql` (built, not applied; guarded on production's exact values, exact rollback) makes
+1. `sql/zella_cartesia_only_voices.sql` (applied 21 Dec 2026; guarded on production's exact values, exact rollback) makes
    Katie the default for every business that hasn't chosen one, keeps only the six Cartesia voices (Katie, Kiefer,
    Jacqueline, Blake; Daniela, Pedro for Spanish) and makes the server refuse anything else (`CARTESIA_ONLY`).
 2. The ElevenLabs paths are removed from `voice-sample`, the voice picker, the Providers page and the server's provider
@@ -2552,7 +2553,7 @@ mock-ups approved: "Approve chat mock-ups").**
    a chat at a time, others can read and take over; sign-up pages first, the CRM later; closed chats kept a year.
 Behind `support_chat_live` (off). The model is the setting `support_chat_ai_model` (`AI-19`) and the provider key the
 function secret `ANTHROPIC_API_KEY`, both added by the owner. Built in `sql/zella_support_chat.sql`, the
-`support-assistant` function and the screens, not applied or deployed; tested on the isolated copy and with a fake AI
+`support-assistant` function and the screens, SQL applied 21 Dec 2026 (function deploy not confirmed here); tested on the isolated copy and with a fake AI
 provider only.
 
 ### D-342
@@ -2565,7 +2566,7 @@ hold, ID, the decision), billing (last payment, next renewal, open bills, refund
 (answering, voice, the number's last 4 digits) and recent activity (calls as a count, alerts, tickets, past chats).
 Each section needs the permission that reads it elsewhere (`support.manage`, `businesses.view`, `billing.view`,
 `telephony.manage` or `ai.configure`) and otherwise says "You don't have access to this". Nothing about the business's
-own customers. Built in `zella_admin_support_chat_context` (`sql/zella_support_chat.sql`), not applied.
+own customers. Built in `zella_admin_support_chat_context` (`sql/zella_support_chat.sql`), applied 21 Dec 2026.
 
 ### D-343
 
@@ -2610,7 +2611,7 @@ the model from the platform's approved list (a Zella Voice owner only). Every ch
 settings: the "AI" label, the no-other-business rule, prompt injection defenses, card numbers hidden, threats and abuse
 handled; `support_chat_live` stays a live switch (NN-3). The owner approved the page's mock-ups (21 Dec 2026, "yes");
 the page is built (`web/src/admin/helpAssistant/`, `sql/zella_help_assistant_admin.sql`: the model picker limited to the
-text workers' approved models, the Test tab's server step), not applied.
+text workers' approved models, the Test tab's server step), applied 21 Dec 2026.
 
 ### D-347
 
@@ -2646,7 +2647,7 @@ A signup opens with the business page's header and tabs (Overview, Signup, Busin
 Billing, Activity, Chat); Approve, Ask for changes and Decline are in its header while it waits, Send finish link while
 the business is still signing up. A signup appears in All businesses only once approved (then Setting up, later Live),
 with a "Came from" column (Self signup or Created by Zella Voice). Built in `sql/zella_signup_drafts.sql` and
-`sql/zella_admin_businesses_signups.sql` (both built, not applied); ARCHITECTURE §10.21.16.
+`sql/zella_admin_businesses_signups.sql` (both applied 22 Dec 2026); ARCHITECTURE §10.21.16.
 
 ### D-349
 
@@ -2773,6 +2774,14 @@ assigned to, the owner answered: "Allow unassigned too". Staff may finish such a
 lead; it does not become theirs. Work assigned to someone else stays closed to them, only managers, Admins and owners assign (D-91),
 and a callback nobody has still waits to be assigned. Widens D-231. D-357 to D-360 are recorded on the CRM base branch.
 _(23 Dec 2026; Decided; rules: TEN-9; [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open))_
+
+### D-362
+
+**An unsubscribe link works for one year (owner, 23 Dec 2026).** Asked whether unsubscribe links in emails should keep working forever,
+the owner chose: "Expire after a year". The year counts from the email the link is in, so every new email carries a link that works for
+a full year. An expired link says so and how to stop the emails another way; it never says the person was unsubscribed. An opt-out
+already recorded never expires.
+_(23 Dec 2026; Decided (not built); rules: SEC-6, NN-8; [#967](https://github.com/singhdhruv525-source/Zella-AI/pull/967) (open))_
 
 ## Needs a number or conflicts
 

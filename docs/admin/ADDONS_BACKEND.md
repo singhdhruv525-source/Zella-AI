@@ -4,7 +4,7 @@ Branch `claude/business-addons-backend`, 2 Dec 2026, built on `claude/pricing-ca
 business gets an **Add ons step after the plan step**, and add-ons can be changed later from the business page. Read
 with Pricing P1 to P9, L1 to L6, O1 to O6, E8 and the owner's answers AD1 to AD4 (`docs/admin/OWNER_DECISIONS.md`).
 
-**State: built, not applied.** `sql/zella_business_addons.sql` needs the owner's approval before production (NN-4),
+**State: applied 9 Dec 2026.** `sql/zella_business_addons.sql` goes
 after `sql/zella_admin_plans_page.sql` and `sql/zella_pricing_v11.sql` (it refuses to run without the catalog), and after
 `sql/zella_pack_90_days.sql` so a granted pack carries from month to month for its 90 days (that file itself comes after
 `sql/zella_stripe_owner_pay.sql`, `docs/admin/DEPLOY_ORDER.md`). Until it
@@ -15,10 +15,10 @@ calls Stripe or charges anyone: every quote says `"charging": "not_charged"`.
 
 | What | Where it lives today | Gap this branch closes, or leaves |
 |---|---|---|
-| The add-ons list and prices | `pricing_addons`, `pricing_addon_plans` (catalog v11, `zella_pricing_v11.sql`, built, not applied): 6 automation, 22 service add-ons and 12 packs, availability per plan (included, a price, not available, own industry, Custom contract) and the most a plan allows | none: read only; this branch reads it |
+| The add-ons list and prices | `pricing_addons`, `pricing_addon_plans` (catalog v11, `zella_pricing_v11.sql`, applied 9 Dec 2026): 6 automation, 22 service add-ons and 12 packs, availability per plan (included, a price, not available, own industry, Custom contract) and the most a plan allows | none: read only; this branch reads it |
 | Which add-ons a business has | **nowhere** (PRICING_BUILD.md follow-up 5) | **`business_addons`** (this branch) |
-| Usage packs | `billing_pack_catalog` (prices set to v11 by the catalog file) and `pack_purchases` (`granted` by `zella_admin_pack_grant`, billing.manage and a reason; `owner_purchase` and `auto_reload` sources from `zella_stripe_packs.sql`). A grant lasts to the period end today; 90 days after `sql/zella_pack_90_days.sql` (built, not applied, P9) | AD3: packs chosen in setup are granted at go live (section 3) |
-| Extra phone numbers | the plan's `business_plans.phone_numbers`, enforced by `zella_entitlement_allows` (closed by `zella_plan_limits_closed.sql`, built, not applied); numbers are ordered through `number_orders` (`number_order_request`, telephony.manage, a second owner approves, A1, A4) | AD2: raises the enforced number limit, and each number added makes a number order request (section 3) |
+| Usage packs | `billing_pack_catalog` (prices set to v11 by the catalog file) and `pack_purchases` (`granted` by `zella_admin_pack_grant`, billing.manage and a reason; `owner_purchase` and `auto_reload` sources from `zella_stripe_packs.sql`). A grant lasts to the period end today; 90 days after `sql/zella_pack_90_days.sql` (applied 15 Dec 2026, P9) | AD3: packs chosen in setup are granted at go live (section 3) |
+| Extra phone numbers | the plan's `business_plans.phone_numbers`, enforced by `zella_entitlement_allows` (closed by `zella_plan_limits_closed.sql`, applied 15 Dec 2026); numbers are ordered through `number_orders` (`number_order_request`, telephony.manage, a second owner approves, A1, A4) | AD2: raises the enforced number limit, and each number added makes a number order request (section 3) |
 | Extra users (seats) | `business_plans.team_seats`, enforced the same way (`TEAM_LIMIT_REACHED`) | AD2: raises the enforced seat limit (section 3) |
 | Extra locations | `business_plans.locations`, hidden on the screens (E8) | refused (`LOCATIONS_NOT_SOLD`) until Locations is built |
 | Automation packs | `pricing_automation_packs` (44 automations, P1); nothing turns a pack on by plan or by add-on | recorded and priced; switching the pack's automations on is PRICING_BUILD.md follow-up 4 |

@@ -1,7 +1,7 @@
 # The two step sign in policy: tables that lacked it (1 Dec 2026)
 
-**Status:** the first fix is applied (`sql/zella_mfa_policy_gap.sql`, 12 Dec 2026); the second is built, not applied
-(`sql/zella_mfa_policy_gap_2.sql`, needs the owner's approval, NN-4). Found on an
+**Status:** the first fix is applied (`sql/zella_mfa_policy_gap.sql`, 12 Dec 2026); the second was applied 22 Dec 2026
+(`sql/zella_mfa_policy_gap_2.sql`). Found on an
 isolated build of production's structure (`tests/lib/build_live.sh`: the baseline plus every file in `sql/MANIFEST`),
 never on production.
 
@@ -36,7 +36,7 @@ everywhere else: the same sessions are already refused by layer 1 on every API c
 
 `sql/zella_mfa_policy_gap.sql` is applied. Files applied after it made 31 tables without the policy (audit Q1, found by
 `tests/security/mfa_test.sql`; the same list in production, read only, 22 Dec 2026). `sql/zella_mfa_policy_gap_2.sql`
-(built, not applied) adds it to them.
+(applied 22 Dec 2026) adds it to them.
 
 | | Tables | Without the code, before the fix |
 |---|---|---|

@@ -1,7 +1,7 @@
 # Plans and offers: backend for the builder
 
-Admin redesign page 5. Everything below is **built, not applied** to production (each file needs the owner's
-approval). Until a file is live, the edge actions answer `{ "available": false }` and the screen keeps using the older
+Admin redesign page 5. Everything below is **applied 9 and 15 Dec 2026** to production.
+Without a file, the edge actions answer `{ "available": false }` and the screen keeps using the older
 reads (`business_plans_list`, `plans_list`, `zella_offers_list`). The map of everything that exists today is
 `docs/admin/PLANS_BACKEND_MAP.md`.
 
@@ -133,7 +133,7 @@ no `code`), then again in the database.
 
 ## 4. Changes the page must expect from the other two files
 
-`sql/zella_offers_owner_only.sql` (built, not applied):
+`sql/zella_offers_owner_only.sql` (applied 9 Dec 2026):
 
 | Call | New refusal | Words to show |
 |---|---|---|
@@ -145,7 +145,7 @@ no `code`), then again in the database.
 `pause`, `end_now` and `archive` stay open to every `billing.manage` admin. Hide the create, edit, submit, approve,
 resume and apply buttons for non-owners (`UX-3`: the database refuses them anyway).
 
-`sql/zella_plan_limits_closed.sql` (built, not applied): a business with a saved plan is held to its seats and numbers
+`sql/zella_plan_limits_closed.sql` (applied 15 Dec 2026): a business with a saved plan is held to its seats and numbers
 whether or not it has a subscription (`TEAM_LIMIT_REACHED`, `PHONE_NUMBER_LIMIT_REACHED`, as today). A business with no
 saved plan has no plan-based limit. Read what is enforced with `rpc("zella_plan_limit_state", { p_business_id })`
 (a member of that business, or an admin with `billing.view`):

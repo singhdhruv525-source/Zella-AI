@@ -85,7 +85,7 @@ audit row in the same transaction. Nothing was moved in this pass.
 
 ## 5. Plan limits: what exists and where it is enforced (task 3, `BIL-8`)
 
-Limits stored on `business_plans` (A:57-85). "After this branch" means `sql/zella_plan_limits_closed.sql` (built, not applied).
+Limits stored on `business_plans` (A:57-85). "After this branch" means `sql/zella_plan_limits_closed.sql` (applied 15 Dec 2026).
 
 | Limit | In the schema | Enforced in the database | Where | Gap |
 |---|---|---|---|---|
@@ -118,7 +118,7 @@ Listed only; nothing here was changed (`BIZ-7`, `NN-4`).
    If the web app with that line is deployed first, no plan can be saved. Applying the guard needs its own approval.
 4. **Offer report value** reads the shared plan's dollar price (O:740-748, reported by O:1043): null for every per-business plan, and
    discounts are recorded but not taken off any charge (no Stripe file uses redemptions).
-5. **New behavior to approve** (built, not applied): a business with a saved plan is held to its seats and numbers
+5. **New behavior to approve** (applied 15 Dec 2026): a business with a saved plan is held to its seats and numbers
    without a subscription; a business with no saved plan is not limited (BIL-8) and `zella_plan_limit_state` says
    `no_plan` with `limit: null`. **Once plans are rolled out, the owner decides whether to require a plan** (seats and
    numbers have no documented default). Offers owner only; **owner call:** billing admins keep pause, end now and

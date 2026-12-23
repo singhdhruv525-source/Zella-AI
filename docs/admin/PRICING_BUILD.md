@@ -1,8 +1,7 @@
 # Pricing v11: the build (backend)
 
-Branch `claude/pricing-catalog`, 2 Dec 2026. Built on `claude/admin-plans-page`. Everything here is **built, not
-applied**: `sql/zella_pricing_v11.sql` needs the owner's approval before production (NN-4), after
-`sql/zella_admin_plans_page.sql`. The builder's screens are on `claude/pricing-catalog-ui`.
+Branch `claude/pricing-catalog`, 2 Dec 2026. Built on `claude/admin-plans-page`. Its SQL was **applied
+9 Dec 2026**: `sql/zella_admin_plans_page.sql`, then `sql/zella_pricing_v11.sql`. The builder's screens are on `claude/pricing-catalog-ui`.
 
 Sources: the owner's price documents (Pricing v11, Add-ons v3; kept outside the repository) through the build spec, and
 `docs/admin/OWNER_DECISIONS.md` "Pricing (2 Dec 2026)" P1 to P6 and L1 to L6, which override the documents. Every value
@@ -13,7 +12,7 @@ is in the repository, the database or any answer (a test checks the catalog answ
 
 | What | Before this branch | After `zella_pricing_v11.sql` |
 |---|---|---|
-| Tiers | `business_plans.tier` check `base`, `pro` (`zella_billing_allowances.sql:61`); `zella_plan_evaluate` (`:243`); `zella_admin_plans_page` filter, totals and names; edge `PLANS_TIERS` (`platform.ts`), `PLAN_FILTERS` (`businesses.ts`); `zella_admin_businesses_page` filter (built, not applied, another branch); web options (`PlanStep.jsx`, `plans.js`, `businessList.js`, `BillingPanels.jsx`, `steps.js`) | check, evaluate, plans page and the two edge lists accept `core`, `nova`, `apex`, `custom` and still `base`, `pro` (section 2). Web options: the builder's branch. `zella_admin_businesses_page`: follow-up 6 |
+| Tiers | `business_plans.tier` check `base`, `pro` (`zella_billing_allowances.sql:61`); `zella_plan_evaluate` (`:243`); `zella_admin_plans_page` filter, totals and names; edge `PLANS_TIERS` (`platform.ts`), `PLAN_FILTERS` (`businesses.ts`); `zella_admin_businesses_page` filter (applied by 30 Nov 2026, another branch); web options (`PlanStep.jsx`, `plans.js`, `businessList.js`, `BillingPanels.jsx`, `steps.js`) | check, evaluate, plans page and the two edge lists accept `core`, `nova`, `apex`, `custom` and still `base`, `pro` (section 2). Web options: the builder's branch. `zella_admin_businesses_page`: follow-up 6 |
 | A business's plan (prices, allowances, seats, numbers, locations, languages (to retire, D-253: language follows the customer, D-251)) | `business_plans`, one immutable row per version, per business; saved by `zella_admin_plan_save` (billing.manage) | unchanged: still the per-business record (a Custom business's own price and allowances are its overrides) |
 | Plan versions | per business (`business_plans.version`) | unchanged; the catalog has its own version (`pricing_catalog_versions.version = 'v11'`) |
 | The price list (plans, limits) | nowhere: an admin typed every value | `pricing_plans`, `pricing_plan_limits` |
@@ -111,7 +110,7 @@ Names are in American English (BRD-3): "inquiry" and "enrollment" where the docu
 | CRM contacts | **Not built yet** | a trigger on `customers` insert, like the seat and number triggers |
 | Custom fields | **Not built yet** | the record-type field save functions |
 | Knowledge size (words) | **Not built yet** | the knowledge publish function |
-| Rollover (P7: minutes only, monthly and yearly, cap 20% of the plan's minutes: Core 40, Nova 120, Apex 350) | **Yes**: `zella_billing_open_period` and `zella_billing_rollover_reconcile` (`zella_billing_allowances.sql`, live) carry up to 20% of the plan's unused minutes, used first, expiring after one month, never texts or emails; a cancellation loses it. The one gap, a downgrade keeping the higher plan's cap, is fixed by `sql/zella_rollover_minutes_cap.sql` (built, not applied; `tests/rollover_minutes/run.sh`). Packs (P9): they last 90 days from purchase and never roll over, so the carry never passes the plan's cap; built in `sql/zella_pack_90_days.sql` (built, not applied; after the cap file; `tests/pack_90_days/run.sh`). Before it, packs end with their month and 20% of an unused minutes pack rolls over | done once both files are applied |
+| Rollover (P7: minutes only, monthly and yearly, cap 20% of the plan's minutes: Core 40, Nova 120, Apex 350) | **Yes**: `zella_billing_open_period` and `zella_billing_rollover_reconcile` (`zella_billing_allowances.sql`, live) carry up to 20% of the plan's unused minutes, used first, expiring after one month, never texts or emails; a cancellation loses it. The one gap, a downgrade keeping the higher plan's cap, is fixed by `sql/zella_rollover_minutes_cap.sql` (applied 9 Dec 2026; `tests/rollover_minutes/run.sh`). Packs (P9): they last 90 days from purchase and never roll over, so the carry never passes the plan's cap; built in `sql/zella_pack_90_days.sql` (applied 15 Dec 2026; after the cap file; `tests/pack_90_days/run.sh`). Before it, packs end with their month and 20% of an unused minutes pack rolls over | done once both files are applied |
 | Minute packs a month (Core 2) and pack minutes a month (500 / 1,500 / 3,000 in v11; Core 500, Nova and Apex no limit in v12, D-277) | **Enforced when packs are chosen in setup; the grant and purchase paths are being added** (team decision, 4 Dec 2026: enforced on every grant and purchase; today `zella_admin_pack_grant` has no monthly limit) | the pack grant and the future pack purchase function |
 | Users, phone numbers | Yes, from the business's saved plan (`zella_entitlement_allows`; closed by `zella_plan_limits_closed.sql`) | unchanged |
 | Minutes, texts, emails | Metered and gated behind the `usage_enforcement` switches: `messages` on since 29 Nov 2026 (owner's approval), `calls` off (`docs/MEMORY.md` §4, `docs/SCHEMA_STATUS.md`); this file changes neither | unchanged |
@@ -132,7 +131,7 @@ No voice-path enforcement was built here. Each row above needs its own change, t
    not built.
 5. Add-on purchase and the automation-runs pack purchase are not built. The per-business add-on record, its rules and
    quote are built in `sql/zella_business_addons.sql` (`docs/admin/ADDONS_BACKEND.md`).
-6. `zella_admin_businesses_page` (another branch, not applied) still filters only `base` and `pro`; extend it there.
+6. `zella_admin_businesses_page` (another branch, applied 9 Dec 2026) still filters only `base` and `pro`; extend it there.
 7. The Plans page's shared plans (`plans`) still hold dollar decimals; retiring them is an owner decision.
 
 ## 7. Contract for the builder (edge actions on `owner-provision-business`)
