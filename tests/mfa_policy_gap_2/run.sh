@@ -11,10 +11,11 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" zella_mfa_policy_gap_2   # applied (sql/MANIFEST): the state just before it, then production now
 DB=zmfagap2_$$_$RANDOM; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zmfagap2_tpl_$$_$RANDOM}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
-zclaim_build --until zella_mfa_policy_gap_2 || { echo "FAIL could not build $DB"; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} || { echo "FAIL could not build $DB"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -XqtA -v ON_ERROR_STOP=1 -d "$DB")
 MIG="$REPO/sql/zella_mfa_policy_gap_2.sql"; RB="$REPO/sql/rollback/zella_mfa_policy_gap_2_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -84,9 +85,9 @@ screens() {
   "${P[@]}" -c "begin" -c "set local role service_role" -c "select 'claim ' || (public.zella_support_assistant_claim('$(u c3)') is not null)" -c "rollback" 2>&1 | grep -v '^$' | sed 's/^/server /'
 }
 SCREENS=$(screens)
-is "the screens' functions answer before the file (nothing to compare otherwise)" "$(grep -cE 'ERR:|ERROR' <<< "$SCREENS")/$(wc -l <<< "$SCREENS")" "0/14"
+is "the screens' functions answer $(zown_now || echo "before the file ")(nothing to compare otherwise)" "$(grep -cE 'ERR:|ERROR' <<< "$SCREENS")/$(wc -l <<< "$SCREENS")" "0/14"
 
-if [ -z "${BEFORE:-}" ]; then
+if [ -z "${BEFORE:-}" ] && ! zown_now; then
   S0=$(q "$SNAP")
   "${P[@]}" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -f "$MIG" 2>&1 | grep -m1 ERROR)"; finish; }
   S1=$(q "$SNAP")

@@ -115,7 +115,7 @@ q "delete from public.zella_function_archive where migration = 'zella_texting_se
 # behavior on the full stack
 q "delete from vault.secrets where name = 'zella_contact_hash_key'" > /dev/null   # behavior.sql brings its own
 out=$("${P[@]}" -d "$DB" -f "$REPO/tests/sms_stop_line/behavior.sql" 2>&1); secret
-echo "$out" | grep -qx 'ALL PASSED' && ok "the stop line survives: tests/sms_stop_line/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
+grep -qx 'ALL PASSED' <<< "$out" && ok "the stop line survives: tests/sms_stop_line/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
   || bad "stop line behavior: $(echo "$out" | grep -m1 -E 'FAILED|ERROR')"
 X=c7270000-0000-0000-0000-0000000000
 q "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${X}a1', 'Own Number Salon', 'UTC', true, 'active'), ('${X}a2', 'No Number Salon', 'UTC', true, 'active');

@@ -13,16 +13,15 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_live_tpl}
-DB=${ZTEST_DB:-zpb_check_renewals}
-# the base is production as it was just before this file (tests/lib/state_before.sh: applied 15 Dec 2026, deploy batch 2,
-# so sql/MANIFEST up to it, rebuilt; a pending file would get production now plus the pending files before it). It
-# builds the database itself, so no build before it (CodeAnt on #847)
+. "$REPO/tests/lib/own_state.sh" zella_check_renewals_stripe   # applied (sql/MANIFEST): the state before it, then production now
+DB=${ZTEST_DB:-zpb_check_renewals_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 done_() { "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$DB' and pid <> pg_backend_pid()" > /dev/null
   psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1; echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
-"$REPO/tests/lib/state_before.sh" $DB zella_check_renewals_stripe || { bad "the state before sql/zella_check_renewals_stripe.sql"; done_; exit 1; }
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} > /dev/null || { bad "build"; done_; exit 1; }
 F="$REPO/sql/zella_check_renewals_stripe.sql"; RB="$REPO/sql/rollback/zella_check_renewals_stripe_rollback.sql"
 md() { q "select md5(pg_get_functiondef('public.zella_check_renewals()'::regprocedure)) || coalesce(array_to_string((select proacl from pg_proc where oid = 'public.zella_check_renewals()'::regprocedure), ','), '')"; }
 # a zone whose local hour is 08 now (the job acts for a business only in its own 08:00 hour), and one where it isn't
@@ -51,6 +50,7 @@ MS=$(biz 3 "$TZ8" invoice '2 days'); MP=$(biz 4 "$TZ8" invoice '-3 days')    # a
 NS=$(biz 5 "$TZ8" '' '2 days')                                             # no provider: renewal soon
 XS=$(biz 6 "$TZX" invoice '2 days'); XP=$(biz 7 "$TZX" invoice '-3 days')    # another provider, not its 08:00 hour
 
+if ! zown_now; then
 # ---- before: the defect
 job
 [ "$(st "$SS")/$(st "$SP")" = "renewal_due/past_due" ] && ok "before: the daily job marks Stripe rows renewal_due and past due on its own (two rules)" || bad "before $(st "$SS")/$(st "$SP")"
@@ -62,6 +62,7 @@ M0=$(md)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" != "$M0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; done_; exit 1; }
 M1=$(md)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && ok "applies again, changing nothing (DB-2)" || bad "twice"
+fi
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_check_renewals()', 'execute')")/$(q "select has_function_privilege('service_role', 'public.zella_check_renewals()', 'execute')")" = "f/t" ] && ok "grants kept: server only" || bad "grants"
 
 # ---- after
@@ -71,6 +72,7 @@ job
 [ "$(st "$XS")/$(st "$XP")" = "active/active" ] && ok "still only in the business's own 08:00 hour" || bad "hour $(st "$XS")/$(st "$XP")"
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_check_renewals()" 2>&1)" == *"permission denied"* ]] && ok "a signed in session can't run it (SEC-7)" || bad "auth"
 
+if ! zown_now; then
 # ---- order and rollback
 # the refusal must name zella_check_renewals: the pending files applied after zella_business_clock could otherwise make
 # its rollback refuse for another function
@@ -83,4 +85,5 @@ q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_check_renewals
 MD=$(md)
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(md)" = "$MD" ] && ok "apply refuses a changed function, changing nothing (DB-3)" || bad "drift apply"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(md)" = "$MD" ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rollback"
+fi
 done_

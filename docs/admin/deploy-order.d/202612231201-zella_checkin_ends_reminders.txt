@@ -1,2 +1,0 @@
-# Checking in ends waiting reminders (REQ-CHK-04). Independent of the other pending files; no other changes zella_claim_reminders.
-sql: sql/zella_checkin_ends_reminders.sql

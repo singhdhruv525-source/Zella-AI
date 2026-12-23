@@ -37,6 +37,12 @@ do $$ declare missing text; begin
      and cl.relnamespace = 'public'::regnamespace and pcl.relnamespace = 'public'::regnamespace and pcl.relname <> 'businesses' and a.attname <> 'business_id'
      and exists (select 1 from pg_attribute x where x.attrelid = c.conrelid and x.attname = 'business_id' and not x.attisdropped)
      and exists (select 1 from pg_attribute x where x.attrelid = c.confrelid and x.attname = 'business_id' and not x.attisdropped)
+     -- one exception, by name: a Help chat keeps its business while its person's next sign-up application has none yet
+     -- (zella_support_chat_bind), so a key would refuse the chat's own step. The trigger zz_support_chat_link
+     -- (sql/zella_tenant_server_links.sql) refuses another person's or another business's application instead; without
+     -- that trigger the link is reported like any other
+     and not (cl.relname = 'support_chats' and a.attname = 'application_id'
+              and exists (select 1 from pg_trigger g where g.tgrelid = c.conrelid and g.tgname = 'zz_support_chat_link' and g.tgenabled <> 'D'))
      and not exists (select 1 from pg_constraint k where k.conrelid = c.conrelid and k.confrelid = c.confrelid and k.contype = 'f'
                       and k.convalidated and array_length(k.conkey, 1) = 2 and c.conkey[1] = any(k.conkey)
                       and (select attnum from pg_attribute where attrelid = c.conrelid and attname = 'business_id') = any(k.conkey));

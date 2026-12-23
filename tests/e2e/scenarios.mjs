@@ -33,6 +33,8 @@ async function vapi(message) {
 let seq = 0;
 // a call as Vapi starts it: assistant-request on the business's own number, then the call record (status-update)
 async function startCall(biz) {
+  // the business's earlier call has ended: a plan allows only so many calls at once (sql/zella_call_limits.sql)
+  sql(`update calls set status = 'completed', ended_at = now() where business_id = '${biz.id}' and status = 'answered' and external_call_id like 'e2e-%'`);
   const callId = `e2e-${biz === A ? "a" : "b"}-${++seq}`;
   const call = { id: callId, type: "inboundPhoneCall", phoneNumberId: biz.pn, customer: { number: "+15125550142" } };
   const ar = await vapi({ type: "assistant-request", call, phoneNumber: { id: biz.pn, number: biz.e164 } });
@@ -53,6 +55,9 @@ const prompt = (c) => c.assistant?.model?.messages?.[0]?.content ?? "";
 const toolsOf = (c) => (c.assistant?.model?.tools ?? []).map((t) => t.function?.name ?? t.name).filter(Boolean);
 // the CRM: one psql session as the signed-in owner
 const asOwner = (biz, q) => sql(`select set_config('request.jwt.claims', '{"sub":"${biz.owner}","role":"authenticated","aal":"aal1"}', false); set role authenticated; ${q}; reset role;`);
+const ADMIN = "5e300000-0000-0000-0000-0000000000ad";
+const asAdmin = (q) => sql(`select set_config('request.jwt.claims', '{"sub":"${ADMIN}","role":"authenticated","aal":"aal2"}', false); set role authenticated; ${q}; reset role;`);
+const GREETING = "Hola and welcome to {name}! I am the AI receptionist of Zella Voice.";   // an English greeting says it is an AI
 const publish = (biz, patch) => sql(`select set_config('request.jwt.claims', '{"sub":"${biz.owner}","role":"authenticated","aal":"aal1"}', false); set role authenticated;
   with base as (select jsonb_build_object('system_prompt', c.system_prompt, 'escalation_rules', c.escalation_rules, 'knowledge_base', c.knowledge_base, 'appointment_rules', c.appointment_rules) b
                   from ai_agent_configs c where c.agent_id = '${biz.agent}'),
@@ -69,10 +74,13 @@ function record(scenario, biz, data) {
   console.log(`${pass ? "PASS" : "FAIL"} ${scenario}${pass ? "" : ": " + data.checks.filter(([, ok]) => !ok).map(([w]) => w).join("; ")}`);
 }
 
+// the voice: production's own approved Cartesia one where only those are allowed (D-335), else a made-up one
+const VOICE = sql(`select to_regprocedure('public.zella_voice_cartesia_only_trg()') is not null`) === "t"
+  ? { provider: "cartesia", id: sql(`select value #>> '{}' from platform_settings where key = 'voice_tts_voice_id'`) } : { provider: "11labs", id: "testvoice01" };
 // ---------- the two businesses (A: salon, B: dental), as setup leaves them ----------
 sql(`delete from vault.decrypted_secrets where name = 'zella_vapi_hmac_secret'; insert into vault.decrypted_secrets (id, name, decrypted_secret) values (gen_random_uuid(), 'zella_vapi_hmac_secret', '${VAPI}');
 insert into platform_settings (key, value) values ('vapi_server_url', '"https://example.test/functions/v1/voice-rules"'), ('vapi_credential_id', '"cred-test"'),
-  ('voice_llm_provider', '"anthropic"'), ('voice_llm_vapi_models', '["test-llm-model"]'), ('voice_tts_provider', '"11labs"'), ('voice_tts_voice_id', '"testvoice01"'),
+  ('voice_llm_provider', '"anthropic"'), ('voice_llm_vapi_models', '["test-llm-model"]'), ('voice_tts_provider', '"${VOICE.provider}"'), ('voice_tts_voice_id', '"${VOICE.id}"'),
   ('voice_stt_model_multilingual', '"nova-3"'),
   -- voice_llm_model: a model the voice function accepts: the first of the list in its body while production writes one there, else the test value on voice_llm_vapi_models (sql/zella_voice_model_list.sql). No model name is written here (REL-11)
   ('voice_llm_model', to_jsonb(coalesce((select (regexp_match(prosrc, 'v_vapi_models text\\[\\] := array\\[''([^'']+)'''))[1] from pg_proc where oid = 'public.zella_assistant_config(uuid)'::regprocedure), 'test-llm-model'))) on conflict (key) do update set value = excluded.value;
@@ -92,6 +100,9 @@ insert into ai_agent_configs (agent_id, system_prompt, escalation_rules, knowled
 insert into auth.users (id, email, email_confirmed_at) values ('${A.owner}', 'owner@maple.test', now()), ('${B.owner}', 'owner@oak.test', now());
 insert into business_members (business_id, user_id, role, status) values ('${A.id}', '${A.owner}', 'owner', 'active'), ('${B.id}', '${B.owner}', 'owner', 'active');
 insert into knowledge_items (business_id, kind, title, question, answer, status) values ('${B.id}', 'faq', 'Parking', 'Is there parking?', 'Oak Dental has a garage on Pine Street.', 'ready');`);
+sql(`insert into auth.users (id, email, email_confirmed_at) values ('${ADMIN}', 'admin@zella.test', now());
+insert into auth.identities (user_id, provider, email, identity_data) values ('${ADMIN}', 'email', 'admin@zella.test', '{"sub": "${ADMIN}", "email": "admin@zella.test", "email_verified": true}');
+insert into platform_admins (user_id, role) values ('${ADMIN}', 'zella_owner')`);
 const bStart = await fingerprint();
 
 // 0. the number decides the business; an unknown number gets nothing
@@ -167,11 +178,15 @@ const bStart = await fingerprint();
 // 5. greeting and language
 {
   const before = await startCall(A);
-  asOwner(A, `select public.zella_business_language_save('${A.id}', 'en-US', array['es'], 'Hola and welcome to {name}!')`);
+  // today only a Zella Voice admin changes languages (sql/zella_admin_languages.sql); the owner reads them
+  let ownerRefused = "";
+  try { asOwner(A, `select public.zella_business_language_save('${A.id}', 'en-US', array['es'], '${GREETING}')`); } catch (e) { ownerRefused = String(e.message).match(/LANGUAGES_ADMIN_ONLY/)?.[0] ?? "error"; }
+  asAdmin(`select public.zella_business_language_save('${A.id}', 'en-US', array['es'], '${GREETING}')`);
   const after = await startCall(A);
   record("5 greeting and language: English -> English + Spanish, new greeting", A, { call_ids: [before.callId, after.callId], delivered: [before.delivered, after.delivered],
     observed: { first_before: before.assistant?.firstMessage, first_after: after.assistant?.firstMessage, transcriber_after: after.assistant?.transcriber, voice_after: after.assistant?.voice },
-    checks: [["the next call opens with the new greeting", after.assistant?.firstMessage === "Hola and welcome to Maple Salon!"],
+    checks: [["the owner can't change it (LANGUAGES_ADMIN_ONLY)", ownerRefused === "LANGUAGES_ADMIN_ONLY"],
+             ["the next call opens with the new greeting", after.assistant?.firstMessage === GREETING.replace("{name}", "Maple Salon")],
              ["it listens for more than one language", after.assistant?.transcriber?.language === "multi"], ["and is told to switch to Spanish", /Spanish/.test(prompt(after))],
              ["the call before kept its own greeting", before.assistant?.firstMessage !== after.assistant?.firstMessage]] });
 }
@@ -237,7 +252,7 @@ const bStart = await fingerprint();
   sql(`delete from platform_settings where key = 'voice_tts_voice_id'`);
   const bad = await startCall(A);
   const failed = versionOf(A); const reason = sql(`select coalesce(sync_error, '') from agent_config_versions where business_id = '${A.id}' order by version desc limit 1`);
-  sql(`insert into platform_settings (key, value) values ('voice_tts_voice_id', '"testvoice01"')`);
+  sql(`insert into platform_settings (key, value) values ('voice_tts_voice_id', '"${VOICE.id}"')`);
   const ok = await startCall(A);
   const draftV = sql(`select set_config('request.jwt.claims', '{"sub":"${A.owner}","role":"authenticated","aal":"aal1"}', false); set role authenticated;
     select public.zella_save_agent_config_draft('${A.agent}', (select jsonb_build_object('system_prompt', c.system_prompt, 'escalation_rules', c.escalation_rules, 'knowledge_base', c.knowledge_base, 'appointment_rules', c.appointment_rules) from ai_agent_configs c where c.agent_id = '${A.agent}')); reset role;`).split("\n").pop();

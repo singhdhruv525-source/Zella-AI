@@ -26,6 +26,8 @@ set -u
 # name it had to keep, or a lost claim session fails the run, whatever its checks said.
 # The claim and the drop are the shared library tests/lib/name_claim.sh (#740, on main); it never expands the coprocess
 # variables bare, so set -u can't stop the cleanup once the coprocess has ended.
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_billing_email_autopay   # applied (sql/MANIFEST): the state before it, then production now
 ZSFX="$$_$RANDOM"
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_bill_tpl_$ZSFX}; ZT_DB=${ZT_DB:-zpb_email_autopay_$ZSFX}
 . "$(dirname "$0")/../locations/lib.sh"
@@ -34,6 +36,7 @@ zclaim_on_exit() { rm -rf "$ZLOG"; }   # the locations library's own cleanup (th
 zclaim_init "$ZT_DB" "$ZPG_TEMPLATE"
 zella_after_build() { zclaim_record; }   # called by loc_build right after build_live made the database (and the template, when new)
 zclaim_check
+. "$REPO/tests/locations/own_now.sh"
 loc_build "$ZT_DB"
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 loc_people
@@ -71,6 +74,7 @@ fact() { q "select coalesce(data ->> '$2', 'absent') from public.billing_email_i
 F=$REPO/sql/zella_billing_email_autopay.sql; RB=$REPO/sql/rollback/zella_billing_email_autopay_rollback.sql
 md() { q "select md5(pg_get_functiondef('public.zella_billing_email_common(uuid)'::regprocedure))"; }
 
+if ! zown_now; then
 # ---- before: the defect
 invoice "$BA" in_before
 [ "$(fact C1 hasCard "$BA")|$(fact C1 autoPayOn "$BA")" = "true|absent" ] \
@@ -91,17 +95,20 @@ for f in zella_stripe_embedded_checkout zella_stripe_owner_pay; do apply $f || {
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md)" = "$M00" ] || bad "(set up) rollback after the owner-pay check: $(md)"
 apply zella_extra_line_money_rules || { bad "needs zella_extra_line_money_rules: $(apply_err zella_extra_line_money_rules)"; loc_done; exit 1; }
 [ "$(hmd)" = e64306267ea6a37c57961973e2575d95 ] && ok "(set up) extra-line money rules' handler, e6430626, records collection_method validated" || bad "handler $(hmd)"
-BEFORE=$(snapshot); M0=$(md)
+fi
+zown_now || { BEFORE=$(snapshot); M0=$(md); }
 ACL0=$(q "select coalesce(array_to_string(proacl, ','), 'none') from pg_proc where oid = 'public.zella_billing_email_common(uuid)'::regprocedure")
 
+if ! zown_now; then
 # ---- apply
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(md)" = "$M0" ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" != "$M0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; loc_done; exit 1; }
 M1=$(md); AFTER=$(snapshot)
+fi
 TRG="select count(*) from pg_trigger where tgrelid = 'public.subscriptions'::regclass and tgname = 'zella_billing_mode_new_subscription' and not tgisinternal"
 [ "$(q "$TRG")" = 1 ] && ok "the trigger that takes a replaced subscription's mode off the row is in place" || bad "trigger after apply: $(q "$TRG")"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && [ "$(snapshot)" = "$AFTER" ] && ok "applies again, changing nothing (DB-2)" || bad "second apply"
+zown_now || { "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && [ "$(snapshot)" = "$AFTER" ] && ok "applies again, changing nothing (DB-2)" || bad "second apply"; }
 # the "reported" lookup every billing email makes reads an index of applied customer.subscription.updated events, not
 # the whole of billing_events (CodeAnt on #687): with sequential scans off, the plan uses it
 IDX=billing_events_subscription_reported_idx
@@ -239,6 +246,7 @@ q "select public.zella_billing_email_sweep()" > /dev/null
 q "select public.zella_billing_email('$BA', 'H1', 'probe', '1', '{\"autoPayOn\": true}')" > /dev/null
 [ "$(fact H1 autoPayOn "$BA")" = true ] && ok "an email's own autoPayOn still wins over the subscription's (H1)" || bad "H1 $(fact H1 autoPayOn "$BA")"
 
+if ! zown_now; then
 # ---- drift and rollback
 q "begin; create or replace function public.zella_billing_email_common(p_business_id uuid) returns jsonb language sql stable as \$\$ select '{}'::jsonb \$\$; commit" > /dev/null
 D1=$(md)
@@ -348,4 +356,5 @@ ctl "select pg_advisory_unlock($LK_K);"; wait "$LK_PID" 2> /dev/null; ctl_stop
 q "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name in ('$LK_APP', '$LK_RUN', '$RD_APP')" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snapshot)" = "$BEFORE" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)|$(q "$TRG")" = "$M1|1" ] \
   && ok "once the update ends, the rollback restores the state before exactly and the file applies again" || bad "after the lock check: $(md) $(q "$TRG")"
+fi
 loc_done
