@@ -5,15 +5,19 @@
 # owners read only their own business; the rollback refuses once something was sent.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zplatformemails
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zplatformemails_$$}
+. "$REPO/tests/lib/own_state.sh" zella_platform_emails   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template zdocs" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 
+if ! zown_now; then
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_platform_emails.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
 ok "applies twice"
+fi
 for f in "zella_queue_platform_email(uuid,text,text,text,text,text,text,boolean,uuid,text[])" "zella_claim_platform_emails(integer)" "zella_finish_platform_email(uuid,uuid,boolean,text,text)"; do
   [ "$(q "select has_function_privilege('authenticated', 'public.$f', 'execute') or has_function_privilege('anon', 'public.$f', 'execute')")" = f ] || bad "$f callable from the browser"
 done
@@ -108,13 +112,15 @@ reset role;
 SQL
 ) && echo "$out" | grep -o 'PASS .*' || bad "row security: $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"
 
+if ! zown_now; then
 if out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_platform_emails_rollback.sql" 2>&1); then bad "rollback ran with emails in the outbox"
-elif echo "$out" | grep -q HAS_ROWS; then ok "the rollback refuses while the outbox holds any email (nothing deleted)"
+elif grep -q HAS_ROWS <<< "$out"; then ok "the rollback refuses while the outbox holds any email (nothing deleted)"
 else bad "rollback failed for another reason: $(echo "$out" | grep -m1 ERROR)"; fi
 q "delete from platform_emails" > /dev/null
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_platform_emails_rollback.sql" 2>&1) || bad "rollback (run $i): $(echo "$out" | grep -m2 ERROR)"; done
 [ "$(q "select to_regclass('public.platform_emails') is null and to_regprocedure('public.zella_claim_platform_emails(integer)') is null")" = t ] && ok "the rollback (run twice) removes everything" || bad "rollback left something"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_platform_emails.sql" 2>&1) && ok "applies again after the rollback" || bad "re-apply: $(echo "$out" | grep -m1 ERROR)"
+fi
 
 [ -n "${KEEP_DB:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
 [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

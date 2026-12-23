@@ -162,6 +162,10 @@ fi
 behavior() {   # $1 = the session TimeZone for every psql call of this pass
   export PGTZ=$1
   B=d1000000-0000-0000-0000-00000000000; K=d2000000-0000-0000-0000-0000000000; U=d4000000-0000-0000-0000-00000000000
+  if [ "${BEFORE:-}" != 1 ] && grep -qx zella_money_dates <<< "$ZORDER_IN"; then
+    # every date file is applied: the checks run on production now, whatever has replaced a function since (QA-5)
+    zclaim_build || exit 1
+  else
   fresh
   if [ "${BEFORE:-}" != 1 ]; then
     goto "${#ORDER[@]}" || return
@@ -175,6 +179,7 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     REST=$(awk 'on {print; exit} /^zella_money_dates$/ {on = 1}' <<< "$ORDER_NOW")
     # empty only when sql/zella_money_dates.sql is the last pending file
     [ -z "$REST" ] || "$REPO/tests/lib/pending_until.sh" "$DB" --all "$REST" || { bad "[$1] the pending files after sql/zella_money_dates.sql"; return; }
+  fi
   fi
   "${P[@]}" -f "$REPO/tests/datetime/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; return; }
   t "[$1] the session's own zone is $1" "show timezone" "$1"

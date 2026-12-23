@@ -13,11 +13,12 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 # dropped, each by the OID recorded at the build (also after a failed build; a template passed in that already existed
 # is used, never dropped). This suite's own copy of the claim is gone: it set no claim session, so build_live.sh
 # refused it on main.
-ZSFX="$$_$RANDOM"; DB=${DB:-zpr_plan_audit_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_plan_audit_member_reads   # applied (sql/MANIFEST): the state before it, then production now
+ZSFX="$$_$RANDOM"; DB=${ZPAM_DB:-zpr_plan_audit_$ZSFX}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpr_plan_audit_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
-zclaim_build > /dev/null || { echo "FAIL build"; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 # a template this run made but couldn't record would be left behind by a passing run (#740)
 # a build --until an applied file makes no template, so there is none to record
@@ -54,6 +55,10 @@ held_run() { local app="zpr_plan_audit_hold_${ZSFX}_$1" out i
   out=$(timeout 30 "${@:2}" 2>&1)
   "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$app'" > /dev/null; wait "$hp" 2> /dev/null
   printf '%s' "$out"; }
+if zown_now; then   # what a member may read of the audit log today
+  if out=$("${P[@]}" -f "$HERE/cases.sql" 2>&1); then ok "the cases pass on production now"; else fail "the cases on production now: $(grep -m2 -E 'ERROR|CONTEXT' <<< "$out")"; fi
+  ZCLAIM_STATUS=0; exit 0
+fi
 before=$(state); rows_before=$(rows)
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null 2>&1 && fail "the cases passed without the file"
 ok "the cases fail on production's policies (the finding is real: members read plan save rows)"

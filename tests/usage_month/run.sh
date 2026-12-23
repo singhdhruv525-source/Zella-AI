@@ -6,13 +6,15 @@
 #   BEFORE=1 tests/usage_month/run.sh  the behavior checks against production's current state (they should fail)
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_usage_month   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zum_$$_$RANDOM}   # a name of its own per run, so parallel runs never share one
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # the file is applied to production since 9 Dec 2026 (sql/MANIFEST, the max deploy set), so the copy is built as just
 # before it (--until; no template is built, but the name is checked, so a run-unique one)
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-${DB}_tpl}
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" $DB --until zella_usage_month || exit 1
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\)' | head -1; }
 fails=0; passes=0
@@ -24,7 +26,7 @@ FNS="select string_agg(p.proname || '=' || md5(pg_get_functiondef(p.oid)) || coa
   where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_business_entitlements', 'zella_business_entitlements_internal', 'zella_entitlement_allows')"
 NEW="select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'zella_business_month'"
 
-if [ "${BEFORE:-}" != 1 ]; then
+if [ "${BEFORE:-}" != 1 ] && ! zown_now; then
   before=$(q "$FNS")
   run "$M" && [ "$(q "$NEW")" = 1 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$M" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
   after=$(q "$FNS")
@@ -39,9 +41,14 @@ if [ "${BEFORE:-}" != 1 ]; then
 fi
 
 B=f5000000-0000-0000-0000-00000000000
+ZONE3=Not/AZone; zown_now && ZONE3=UTC   # today a zone that isn't one is refused when it is saved; one saved before that stays
 q "insert into public.businesses (id, name, industry_id, timezone, is_active, onboarding_status)
    select v.id::uuid, v.n, i.id, v.tz, true, 'active' from (values ('${B}1', 'Month New York', 'America/New_York'), ('${B}2', 'Month Los Angeles', 'America/Los_Angeles'),
-   ('${B}3', 'Month Broken Zone', 'Not/AZone'), ('${B}4', 'Month Havana', 'America/Havana')) v(id, n, tz), public.industries i where i.slug = 'beauty-salon'" > /dev/null
+   ('${B}3', 'Month Broken Zone', '$ZONE3'), ('${B}4', 'Month Havana', 'America/Havana')) v(id, n, tz), public.industries i where i.slug = 'beauty-salon'" > /dev/null
+if zown_now; then
+  [ "$(q "update public.businesses set timezone = 'Not/AZone' where id = '${B}3'")" = BAD_TIMEZONE ] && ok "a zone that isn't real can't be saved any more (BAD_TIMEZONE)" || bad "bad zone saved"
+  "${P[@]}" -c "set session_replication_role = replica; update public.businesses set timezone = 'Not/AZone' where id = '${B}3'" > /dev/null
+fi
 # month <business digit> <instant (UTC)>: "from|to" in UTC
 month() { q "select to_char(month_start at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || '|' || to_char(month_end at time zone 'UTC', 'YYYY-MM-DD HH24:MI') from public.zella_business_month('${B}$1', timestamptz '$2')"; }
 [ "$(month 1 '2027-02-01 04:30Z')" = "2027-01-01 05:00|2027-02-01 05:00" ] && ok "New York, 23:30 on 31 Jan local (already February in UTC): still January" || bad "NY end of Jan: $(month 1 '2027-02-01 04:30Z')"

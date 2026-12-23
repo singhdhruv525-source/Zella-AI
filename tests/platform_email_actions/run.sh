@@ -9,10 +9,12 @@
 # again; a changed function stops the file (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_email_actions}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_email_actions_$$}
+. "$REPO/tests/lib/own_state.sh" zella_platform_email_actions   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_platform_email_actions.sql"; RB="$REPO/sql/rollback/zella_platform_email_actions_rollback.sql"
@@ -21,6 +23,8 @@ before=$(fp)
 OWN=e1000000-0000-0000-0000-000000000001; RO=e1000000-0000-0000-0000-000000000002; BIZOWN=e1000000-0000-0000-0000-000000000003; SUP=e1000000-0000-0000-0000-000000000004
 B=e2000000-0000-0000-0000-000000000001
 q "insert into auth.users (id, email) values ('$OWN', 'owner@zella.test'), ('$RO', 'readonly@zella.test'), ('$BIZOWN', 'owner@glow.test'), ('$SUP', 'support@zella.test');
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
    insert into public.platform_admins (user_id, role, is_active) values ('$OWN', 'zella_owner', true), ('$RO', 'read_only_admin', true), ('$SUP', 'support_admin', true);
    insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'businesses.view'), ('support_admin', 'businesses.view'), ('support_admin', 'support.manage') on conflict do nothing;
    insert into public.businesses (id, name) values ('$B', 'Glow Test Studio');
@@ -39,11 +43,13 @@ as() { # user id, sql -> runs as that signed in person (aal2)
     "$2;" "commit;" | "${P[@]}" -d $DB 2>&1; }
 E1=$(held inv1)
 [ "$(q "select status from public.platform_emails where id = '$E1'")" = "held" ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'platform_email_held' and status = 'open'")" = "1" ] && ok "a fifth failure holds the email and raises the alert" || bad "setup"
+if ! zown_now; then
 out=$(as $OWN "select public.zella_admin_platform_email_release('$E1', 'checked')")
 [[ "$out" == *"does not exist"* ]] && ok "before: a held email can't be released (the gap)" || bad "before: $out"
 
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 d=$(as $RO "select (r ->> 'html') || '|' || (r ->> 'text_body') || '|' || (r ->> 'business_name') || '|' || (r ->> 'can_manage') from public.zella_admin_platform_email_detail('$E1') r")
 [ "$d" = "<p>Thanks</p>|Thanks|Glow Test Studio|false" ] && ok "the detail gives the bodies to businesses.view, and says it can't manage" || bad "detail: $d"
@@ -84,12 +90,14 @@ out=$(as $OWN "select public.zella_admin_platform_email_discard('$E2', 'again')"
 out=$(as $OWN "select public.zella_admin_platform_email_detail('e9999999-0000-0000-0000-000000000000')"); [[ "$out" == *NOT_FOUND* ]] && ok "an unknown email is not found" || bad "unknown: $out"
 [ "$(fp)" = "$before" ] && ok "the claim and finish functions are unchanged" || bad "claim or finish changed"
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(q "select count(*) from pg_proc where proname in ('zella_admin_platform_email_detail', 'zella_admin_platform_email_release', 'zella_admin_platform_email_discard')")" = "0" ] && [ "$(fp)" = "$before" ] && ok "rollback drops the three functions and nothing else" || bad "rollback state"
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 q "create or replace function public.zella_admin_platform_email_discard(p_id uuid, p_reason text) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift not caught: $out"
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "and stops the rollback" || bad "rollback drift not caught: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

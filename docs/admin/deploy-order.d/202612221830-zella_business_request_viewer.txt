@@ -1,4 +1,0 @@
-# A viewer only reads: zella_business_request refuses them, as the CRM's form already says. Built on the version
-# zella_business_request_category makes.
-sql: sql/zella_business_request_viewer.sql
-after: zella_business_request_category

@@ -1,8 +1,8 @@
 // End to end run of the owner onboarding journey through the real calls, in order, on the local stand in backend
-// (tests/browser/local-backend.mjs) and the real edge function code under Deno, against an ISOLATED copy of the
-// production schema. Test people and businesses only; nothing is sent (no email, text, call or provider request).
+// (tests/browser/local-backend.mjs) and the real edge function code under Deno, against an ISOLATED copy of
+// production now (tests/lib/build_live.sh). Test people and businesses only; nothing is sent (no email, text, call or provider request).
 //
-//   node tests/owner_onboarding/e2e.mjs        (env: ZPG_HOST, ZPG_PORT, TEMPLATE=zprod3; ports 54402 to 54406)
+//   node tests/owner_onboarding/e2e.mjs        (env: ZPG_HOST, ZPG_PORT; ports 54402 to 54406)
 //
 // The owner signs in, sets up the authenticator (the stand in's code is 123456), checks the four sections (asks for one
 // change, which Zella Voice marks done), finishes later and comes back at the same step, uploads both identity
@@ -18,14 +18,13 @@ const require = createRequire(import.meta.url);
 const { PSQL_ENV, requireIsolated } = require("../browser/isolated-db.cjs");
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const HOST = process.env.ZPG_HOST ?? "/var/lib/postgresql/zella-sec", PGPORT = process.env.ZPG_PORT ?? "55433";
-const DB = "zonb_e2e", TEMPLATE = process.env.TEMPLATE ?? "zprod3";
+const DB = `zonb_e2e_${process.pid}`;
 const PORTS = { backend: 54402, "owner-onboarding": 54403, "identity-webhook": 54404, "owner-provision-business": 54405 };
 const BASE = `http://127.0.0.1:${PORTS.backend}`;
 const ANON = "sb_publishable_local_test_only", SERVER = "sb_secret_local_test_only", PASSWORD = "Test-pass-1";
 
 requireIsolated(HOST, PGPORT, DB);
 const psql = (db, sql) => execFileSync("psql", ["-h", HOST, "-p", PGPORT, "-U", "postgres", "-d", db, "-qtAX", "-v", "ON_ERROR_STOP=1", "-c", sql], { env: PSQL_ENV }).toString().trim();
-const psqlFile = (db, file) => execFileSync("psql", ["-h", HOST, "-p", PGPORT, "-U", "postgres", "-d", db, "-qtAX", "-v", "ON_ERROR_STOP=1", "-f", file], { env: PSQL_ENV, stdio: ["ignore", "ignore", "pipe"] });
 
 let fails = 0, passes = 0;
 const ok = (name) => { passes++; console.log(`PASS ${name}`); };
@@ -34,9 +33,9 @@ const canon = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === "object" &&
 const expect = (name, got, want) => (canon(got) === canon(want) ? ok(name) : bad(name, `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`));
 
 // ---- database and test data ----
-psql("postgres", `drop database if exists ${DB}`);
-psql("postgres", `create database ${DB} template ${TEMPLATE}`);
-psqlFile(DB, path.join(REPO, "sql/zella_owner_onboarding.sql"));
+process.on("exit", () => { try { psql("postgres", `drop database if exists ${DB} with (force)`); } catch { /* already gone */ } });
+execFileSync(path.join(REPO, "tests/lib/build_live.sh"), [DB], { env: { ...process.env, ZPG_HOST: HOST, ZPG_PORT: PGPORT }, stdio: ["ignore", "ignore", "inherit"] });
+psql(DB, "update public.industries set launch_state = 'launched' where launch_state <> 'launched'");
 const OWNER = "e2e00000-0000-4000-8000-000000000001", OWNER2 = "e2e00000-0000-4000-8000-000000000002", STAFF = "e2e00000-0000-4000-8000-000000000003";
 const ADMIN = "e2e00000-0000-4000-8000-000000000009";
 const BIZ = "e2e10000-0000-4000-8000-000000000001", BIZ2 = "e2e10000-0000-4000-8000-000000000002";
@@ -44,6 +43,8 @@ psql(DB, `
   insert into auth.users (id, email, email_confirmed_at, encrypted_password) values
     ('${OWNER}', 'owner@e2e-onboarding.test', now(), 'test-only'), ('${OWNER2}', 'owner2@e2e-onboarding.test', now(), 'test-only'),
     ('${STAFF}', 'staff@e2e-onboarding.test', now(), 'test-only'), ('${ADMIN}', 'admin@e2e-onboarding.test', now(), 'test-only');
+  insert into auth.identities (user_id, provider, email, identity_data)   -- an admin's email address must be verified
+    select id, 'email', email, jsonb_build_object('sub', id, 'email', email, 'email_verified', true) from auth.users where email like '%@e2e-onboarding.test';
   insert into public.businesses (id, name, industry_id, timezone, onboarding_status)
     select v.id::uuid, v.name, (select id from public.industries order by slug limit 1), 'America/Chicago', 'testing'
       from (values ('${BIZ}', 'E2E Test Studio'), ('${BIZ2}', 'E2E Other Shop')) v(id, name);
@@ -177,11 +178,12 @@ expect("4. and an unsigned read", (await call("GET", `/storage/v1/object/busines
   await call("PUT", `/storage/v1/object/upload/sign/business-documents/${link.json.path}?token=${link.json.token}`, null, fake, { "Content-Type": "image/jpeg" });
   expect("4. a file that only says it is a photo is refused", (await fn(owner, { action: "identity_upload_confirm", ...meta, path: link.json.path })).json.code, "INVALID_INPUT");
 }
-expect("4. first document: still needed", (await uploadDoc(owner, "owner_identity")).json.identity?.status, "needed");
-expect("4. both documents: checking", (await uploadDoc(owner, "business_registration")).json.identity?.status, "checking");
+// only the photo ID is asked for (sql/zella_photo_id_only.sql): a business document is refused, and the ID alone is enough
+expect("4. a business document isn't taken any more", (await uploadDoc(owner, "business_registration")).status >= 400, true);
+expect("4. the photo ID: checking", (await uploadDoc(owner, "owner_identity")).json.identity?.status, "checking");
 expect("4. a third upload while checking is refused", (await uploadDoc(owner, "owner_identity")).json.code, "UPLOAD_NOT_ALLOWED");
 const docId = (kind) => psql(DB, `select id from public.business_verification_documents where business_id = '${BIZ}' and kind = '${kind}' and status <> 'replaced'`);
-const review = (kind, status, note) => adminAction({ action: "document_review", documentId: docId(kind), status, note });
+const review = (kind, status, note, checks) => adminAction({ action: "document_review", documentId: docId(kind), status, note, checks });
 let rv = await review("owner_identity", "rejected", "The photo is blurred.");
 expect("4. Zella Voice rejects it in Verification", rv.status, 200);
 let id = (await rpc("zella_owner_onboarding_identity_status", owner, { p_business_id: BIZ })).json;
@@ -193,29 +195,37 @@ expect("4. the second failure: manual review, no upload", [id.status, id.can_upl
 expect("4. upload refused in review", (await uploadDoc(owner, "owner_identity")).json.code, "UPLOAD_NOT_ALLOWED");
 expect("4. can't pass before it succeeds", (await rpc("zella_owner_onboarding_complete_step", owner, { p_business_id: BIZ, p_step: "identity" })).json.message, "IDENTITY_NOT_VERIFIED");
 expect("4. payment checkout stays closed", (await rpc("zella_owner_onboarding_payment_status", owner, { p_business_id: BIZ })).json.status, "locked");
-await review("business_registration", "verified");
-rv = await review("owner_identity", "verified");
+expect("4. an approval without the three checks is refused", (await review("owner_identity", "verified")).json.code, "CHECKS_INCOMPLETE");
+rv = await review("owner_identity", "verified", undefined, { name_matches: true, current: true, readable: true });
+expect("4. the admin's approval is taken", rv.status, 200);
 expect("4. an admin approves it in Verification: verified", (await rpc("zella_owner_onboarding_identity_status", owner, { p_business_id: BIZ })).json.status, "verified");
 expect("4. done", (await rpc("zella_owner_onboarding_complete_step", owner, { p_business_id: BIZ, p_step: "identity" })).json.state.current_step, "plan");
 
 // 5. your plan: saved by a Zella Voice admin, accepted by the owner
-const values = { tier: "base", billing_interval: "monthly", price_cents: 9900, setup_fee_cents: 0, minutes: 300, texts: 200, emails: 200,
-  team_seats: 3, phone_numbers: 1, locations: 1, languages: ["en"], trial_enabled: false };
+// a Core plan: its price and amounts come from the price list, the admin can't type them
+const values = { tier: "core", billing_interval: "monthly", languages: ["en"], trial_enabled: false };
 const acks = { costs_not_configured: "Test database", price_zero: "Test plan", loss: "Test plan", below_target_margin: "Test plan", minutes_high: "Test plan" };
+expect("5. the old Base plan is retired", code(await rpc("zella_admin_plan_save", admin, { p_business_id: BIZ, p_values: { ...values, tier: "base", price_cents: 9900 }, p_acknowledgements: acks, p_idempotency_key: "e2e-onboarding-plan-0" })), "TIER_RETIRED");
 const saved = await rpc("zella_admin_plan_save", admin, { p_business_id: BIZ, p_values: values, p_acknowledgements: acks, p_idempotency_key: "e2e-onboarding-plan-1" });
-expect("5. the admin saved a plan", saved.status, 200);
+expect("5. the admin saved a plan", [saved.status, saved.json?.message ?? null], [200, null]);
 const plan = (await state()).plan;
-expect("5. the owner sees it", [plan.available, plan.current?.price_cents, plan.current?.minutes, "estimate" in (plan.current ?? {})], [true, 9900, 300, false]);
+expect("5. the owner sees it", [plan.available, plan.current?.price_cents, plan.current?.minutes, "estimate" in (plan.current ?? {})], [true, 23900, 200, false]);   // Core on today's price list
 expect("5. a wrong version is refused", code(await rpc("zella_owner_onboarding_plan_accept", owner, { p_business_id: BIZ, p_plan_version: plan.current.version + 1 })), "PLAN_CHANGED");
 expect("5. accepted", (await rpc("zella_owner_onboarding_plan_accept", owner, { p_business_id: BIZ, p_plan_version: plan.current.version })).json.state.current_step, "payment");
 
-// 6. pay or start a trial: waiting (Stripe is not built)
-expect("6. waiting", (await rpc("zella_owner_onboarding_payment_status", owner, { p_business_id: BIZ })).json, { status: "waiting", reason: "payments_not_connected", checkout_available: false, confirmed_at: null });
+// 6. pay or start a trial: while payments are off the owner may continue (docs/PRODUCT.md); once they are live, payment first
+const paying = (p) => ({ status: p.status, reason: p.reason, required: p.required, checkout_available: p.checkout_available, confirmed_at: p.confirmed_at });
+expect("6. payments off: nothing is asked for", paying((await rpc("zella_owner_onboarding_payment_status", owner, { p_business_id: BIZ })).json), { status: "waiting", reason: "payments_not_connected", required: false, checkout_available: false, confirmed_at: null });
+psql(DB, `create or replace function public.zella_onboarding_rules() returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('identity_provider', 'none', 'plan_choice', 'accept_only', 'first_payment', 'pay_before_live', 'failed_check', 'retry_then_review', 'identity_attempts', 2, 'payments_connected', false) $$`);
+expect("6. payment first: waiting", paying((await rpc("zella_owner_onboarding_payment_status", owner, { p_business_id: BIZ })).json), { status: "waiting", reason: "payments_not_connected", required: true, checkout_available: false, confirmed_at: null });
 expect("6. can't finish without a payment", code(await rpc("zella_owner_onboarding_complete_step", owner, { p_business_id: BIZ, p_step: "payment" })), "PAYMENT_NOT_CONFIRMED");
 let live = await rpc("zella_request_activation", owner, { p_business_id: BIZ });
 expect("go live refused without a confirmed payment", [live.json.ready, live.json.checks.filter((c) => !c.ok).map((c) => c.key)], [false, ["payment"]]);
-// stands in for the payment webhook, which is not built: the server records a provider confirmed payment
+// stands in for the payment webhook: the server records a provider confirmed payment, tied to this business's own checkout
 psql(DB, `insert into public.payments (business_id, amount, currency, status, provider, external_payment_id, paid_at) values ('${BIZ}', 99, 'usd', 'succeeded', 'stripe', 'pi_e2e_test_only', now())`);
+expect("6. a payment not tied to this business's checkout doesn't count", (await rpc("zella_owner_onboarding_payment_status", owner, { p_business_id: BIZ })).json.status, "waiting");
+psql(DB, `update public.payments set metadata = coalesce(metadata, '{}'::jsonb) || '{"bound": true}' where business_id = '${BIZ}'`);
 expect("6. confirmed", (await rpc("zella_owner_onboarding_payment_status", owner, { p_business_id: BIZ })).json.status, "confirmed");
 expect("6. done", (await rpc("zella_owner_onboarding_complete_step", owner, { p_business_id: BIZ, p_step: "payment" })).json.state.current_step, "done");
 
@@ -228,7 +238,7 @@ live = await rpc("zella_request_activation", owner, { p_business_id: BIZ });
 expect("the owner goes live", [live.json.ready, psql(DB, `select onboarding_status from public.businesses where id = '${BIZ}'`)], [true, "active"]);
 const progress = (await rpc("zella_admin_onboarding_progress", admin, { p_business_id: BIZ })).json;
 expect("the admin sees it finished", [progress.current_step, progress.completed_at !== null], ["done", true]);
-expect("every owner write was audited with before and after", psql(DB, `select count(*) filter (where old_data is null or new_data is null) || ',' || count(*) from public.audit_logs where business_id = '${BIZ}' and action like 'onboarding.%'`), "0,18");
+expect("every owner write was audited with before and after", psql(DB, `select count(*) filter (where old_data is null or new_data is null) || ',' || count(*) from public.audit_logs where business_id = '${BIZ}' and action like 'onboarding.%'`), "0,17");
 
 // the identity provider receiver is off by default
 const hook = await fetch(`${BASE}/functions/v1/identity-webhook`, { method: "POST", body: "{}", headers: { "x-identity-signature": "t=1,v1=00" } });
