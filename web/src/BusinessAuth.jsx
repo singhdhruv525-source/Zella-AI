@@ -3,9 +3,11 @@ import "./BusinessApp.css";
 import { supabase } from "./supabase";
 import { ConfirmPasswordField, EmailField, PasswordField } from "./formFields";
 import { checkEmail, passwordProblems } from "./formValidation";
+import { authErrorIs } from "./authCodes";
 import { EMAIL_LINK_TYPES, friendlyAuthError, readEmailLink } from "./authErrors";
 import { verifyMfaCode } from "./mfa";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
+import { AuthSplit } from "./auth/AuthSplit";
 
 // Sign-in, forgotten password and the welcome (set password) page for
 // business owners and staff. Platform admins use the admin sign-in at "/".
@@ -56,9 +58,12 @@ export async function emailMeSignInLink(email) {
   if (error) throw new Error(friendlyAuthError(error));
 }
 
+// Every business sign-in page sits on the shared split layout (AuthSplit: the dark panel with the logo and a live
+// call on the left, owner 21 Dec 2026). Only the layout changed; the sign-in logic below is the same as before.
 function AuthCard({ eyebrow, title, description, children }) {
   const platform = usePlatformInfo();
   return (
+    <AuthSplit logoUrl={platform.logo_url || undefined}>
     <main className="ba-auth">
         <section className="ba-auth-card">
           <div className="ba-brand">
@@ -76,6 +81,7 @@ function AuthCard({ eyebrow, title, description, children }) {
           <p className="ba-auth-legal"><a href="/privacy">Privacy policy</a>, <a href="/terms">Terms of service</a></p>
         </section>
     </main>
+    </AuthSplit>
   );
 }
 
@@ -122,7 +128,7 @@ function SocialSignIn({ email, setError, disabled }) {
     } catch (err) {
       const name = option.label.split(" (")[0];
       setError(
-        /not enabled|unsupported provider|provider is not|no sso provider/i.test(err.message)
+        authErrorIs(err, "providerOff")
           ? `${name} sign in isn't switched on for this workspace yet. Use your email and password, or ask the Zella Voice team.`
           : err.message
       );

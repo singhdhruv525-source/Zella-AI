@@ -845,7 +845,7 @@
 @keyframes wiz-pop { 0% { transform: scale(0.6); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @keyframes wiz-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 
-/* ---------- Owner & verification: documents ---------- */
+/* ---------- Owner and verification: documents ---------- */
 .wiz-docs { display: grid; gap: 10px; }
 .wiz-doc { padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-surface); transition: border-color 0.15s ease, box-shadow 0.15s ease; }
 .wiz-doc:hover { box-shadow: 0 6px 18px rgba(60, 40, 20, 0.06); }
@@ -867,7 +867,7 @@
 .wiz-doc-reject input { flex: 1 1 220px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); font: inherit; }
 .wiz-doc-reject-hint { flex-basis: 100%; margin: 0; }
 
-/* ---------- Hours & services ---------- */
+/* ---------- Hours and services ---------- */
 .wiz-hours-row.closed { opacity: 0.6; }
 .wiz-segment { display: inline-flex; width: max-content; justify-self: start; align-self: start; padding: 3px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-surface-subdued); }
 .wiz-segment button { min-width: 64px; padding: 6px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
@@ -902,7 +902,7 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
   .wiz-section-head { flex-wrap: wrap; }
 }
 
-/* Spam protection section (Phone & integrations) */
+/* Spam protection section (Phone and integrations) */
 .wiz-spam-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--border-subtle); }
 .wiz-spam-row:first-of-type { border-top: 0; }
 .wiz-spam-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -943,6 +943,7 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
 .wiz-head-saved { font-size: 13px; color: var(--text-muted); }
 .wiz-head-saved.is-failed { color: var(--status-danger); font-weight: 600; }
 .wiz-head-count { font-size: var(--zella-text-xs); font-weight: 600; }
+.wiz-head-count.is-new { font-size: var(--zella-text-sm); font-weight: 400; }   /* a new business: as the mock-up */
 .wiz-head-saved.is-unconfirmed { color: var(--status-warning); font-weight: 600; }
 .wiz-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .wiz-load-error { display: grid; gap: 10px; justify-items: start; }
@@ -959,7 +960,6 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
 .wiz-blockers .wiz-link { min-height: 44px; }
 
 .wiz-live { display: grid; gap: 12px; align-content: start; min-width: 0; }
-.wiz-live-toggle { display: none; }
 .wiz-live-body { display: grid; gap: 12px; }
 .wiz-live h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .wiz-live-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; padding: 14px; border-radius: 16px; background: var(--ind-tint); color: var(--ind-ink); }
@@ -978,16 +978,18 @@ button.wiz-chip:hover { border-color: var(--color-primary); color: var(--color-p
 .wiz-bubble.is-caller { justify-self: end; background: var(--zella-primary-soft); border: 1px solid var(--zella-primary-border); }
 .wiz-bubble.is-missing { max-width: none; background: transparent; border: 1px dashed var(--border-strong); color: var(--text-muted); }
 
-@media (min-width: 1000px) {
-  .wiz-layout { grid-template-columns: minmax(0, 1fr) 320px; }
-  .wiz-live { grid-column: 2; grid-row: 1; position: sticky; top: calc(var(--zt-h, 0px) + 16px); }
-}
-/* phones: the preview waits behind its button; controls are 44 px; the footer clears the app's bottom bar */
+/* the live preview opens beside the form from Preview (a side panel, owner-approved mock-up 14 Dec 2026), so the form
+   takes the full width on every screen */
+/* phones: controls are 44 px; the footer clears the app's bottom bar */
 @media (max-width: 699px) {
-  .wiz-live-toggle { display: inline-flex; justify-self: start; }
-  .wiz-live:not(.is-open) .wiz-live-body { display: none; }
   .wiz :is(button, input, select, .owner-secondary-button, .owner-primary-button, .wiz-check, .wiz-choice) { min-height: 44px; }
   .wiz input[type="checkbox"], .wiz input[type="radio"] { min-height: 0; }
+  /* the kit's checkbox, radio and link button keep their own size (the automations step, D-311; the plan step): a
+     checkbox or radio sits in a 44px label, a link button is text inside a sentence */
+  .wiz :is([data-slot="checkbox"], [data-slot="radio-group-item"], [data-slot="button"][data-variant="link"]) { min-height: 0; }
+  /* the kit's switch keeps its drawn track; a 44 px hit area is laid around it (CodeAnt on #846) */
+  .wiz [data-slot="switch"] { min-height: 0; position: relative; }
+  .wiz [data-slot="switch"]::after { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-height: 44px; min-width: 44px; }
   .wiz :is(.wiz-chip, .wiz-inline-check) { min-height: 44px; }
   /* a switch: the 44 px button is the hit area; the 22 px track is drawn inside it and the knob sits in its middle */
   .wiz .wiz-toggle, .wiz .wiz-toggle.on { min-height: 44px; height: 44px; width: 44px; background: transparent; }
@@ -1007,3 +1009,131 @@ html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 .wiz-email-steps > li { display: grid; gap: var(--zella-space-2); color: var(--text-primary); }
 .wiz-email-steps > li > span { color: var(--text-secondary); font-size: 13px; }
 .wiz-email-value { font-family: var(--zella-font-mono); }
+
+/* Create a business (owner-approved mock-up, 14 Dec 2026; the kit's label-left Form Layouts): on wide screens each
+   field's name and hint sit on the left and the field on the right, one row each with a hairline between the rows.
+   Phones keep the stacked fields. Only the setup steps' own field grids (.wiz-body), never a pop-up's. */
+@media (min-width: 900px) {
+  .wiz-builder .wiz-body .owner-form-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .wiz-builder .wiz-body .owner-form-grid > .owner-field:not(.wiz-field-full) {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); grid-template-rows: auto 1fr; column-gap: 24px; row-gap: 4px; align-items: start;
+    padding: 16px 0; border-top: 1px solid var(--zella-border);
+  }
+  .wiz-builder .wiz-body .owner-form-grid > .owner-field:first-child { border-top: 0; padding-top: 0; }
+  /* a full-width field (a voice picker, a long text) keeps its name above it and the whole width */
+  .wiz-builder .wiz-body .owner-form-grid > .owner-field.wiz-field-full { padding: 16px 0; border-top: 1px solid var(--zella-border); }
+  .wiz-builder .wiz-body .owner-form-grid > .owner-field:not(.wiz-field-full) > * { grid-column: 2; }
+  .wiz-builder .wiz-body .owner-form-grid > .owner-field:not(.wiz-field-full) > span:first-child { grid-column: 1; grid-row: 1; padding-top: 10px; font-weight: 600; }
+  .wiz-builder .wiz-body .owner-form-grid > .owner-field:not(.wiz-field-full) > .wiz-hint { grid-column: 1; grid-row: 2; }
+  /* the first control spans the name's and the hint's rows, so the hint sits right under the name */
+  .wiz-builder .wiz-body .owner-form-grid > .owner-field:not(.wiz-field-full) > span:first-child + * { grid-row: 1 / span 2; }
+}
+
+/* One card (owner-approved mock-up, 14 Dec 2026): the steps across the top, then the open step's heading, its form and
+   the footer, all inside the same card. A step's own sections lose their card look inside it and are split by a line. */
+.wiz-builder .wiz-frame { overflow: visible; }
+.wiz-builder .wiz-frame .wiz-layout { gap: 0; }
+.wiz-builder .wiz-frame .wiz-main { gap: 16px; padding: 20px 20px 0; }
+.wiz-step-head { display: grid; gap: 4px; padding-bottom: 16px; border-bottom: 1px solid var(--zella-border); margin-inline: -20px; padding-inline: 20px; }
+.wiz-step-head p { margin: 0; font-size: 14px; color: var(--text-muted); }
+.wiz-step-head h2 { margin: 0; font-size: 20px; font-weight: 600; color: var(--text-primary); }
+.wiz-builder .wiz-frame .wiz-section { padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.wiz-builder .wiz-frame .wiz-body > .wiz-section + .wiz-section { padding-top: 16px; border-top: 1px solid var(--zella-border); }
+.wiz-builder .wiz-footer {
+  position: static; margin: 0 -20px; padding: 16px 20px; border: 0; border-top: 1px solid var(--zella-border);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--bg-surface-alt); box-shadow: none;
+}
+.wiz-footer-note { margin: 0; font-size: 14px; color: var(--text-muted); }
+@media (max-width: 699px) {
+  .wiz-builder .wiz-frame .wiz-main { padding: 16px 16px 0; }
+  .wiz-step-head { margin-inline: -16px; padding-inline: 16px; }
+  .wiz-builder .wiz-footer { margin: 0 -16px; padding: 12px 16px; }
+  .wiz-builder .wiz-footer-row { flex-wrap: wrap; }
+}
+
+/* More settings (step 3): the settings the approved mock-up leaves out, closed until opened */
+.wiz-more { border-top: 1px solid var(--zella-border); padding-top: 16px; display: grid; gap: 16px; }
+.wiz-more > summary { cursor: pointer; font-weight: 600; color: var(--text-primary); min-height: 44px; display: flex; align-items: center; gap: 8px; }
+.wiz-more > summary::marker { color: var(--text-muted); }
+.wiz-more:not([open]) { gap: 0; }
+/* the chosen card in the setup builder: a dark outline on white, as in the approved mock-ups (14 Dec 2026) */
+.wiz-builder .wiz-choice.selected { border: 2px solid var(--zella-live); background: var(--bg-surface); box-shadow: none; }
+
+/* step 4 (AI receptionist): the recording line, the tones in one row on wide screens, a capability not built yet */
+.wiz-rec { display: grid; gap: 4px; }
+.wiz-rec-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--text-primary); }
+.wiz-handover { display: grid; gap: 10px; }
+.wiz-more-note { font-weight: 400; color: var(--text-muted); margin-left: 8px; font-size: 14px; }
+.wiz-model .zs-choice { display: grid; gap: 8px; }
+/* step 4 tick boxes (shadcn Checkbox) in two columns; the model list's options (shadcn RadioGroup) */
+.wiz-ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 699px) { .wiz-ticks { grid-template-columns: minmax(0, 1fr); } }
+.wiz-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); font-size: 14px; color: var(--text-primary); cursor: pointer; }
+.wiz-tick.checked { border-color: var(--zella-live); }
+.wiz-tick.is-later { opacity: 0.6; cursor: default; }
+.wiz-tick .wiz-badge { margin-left: auto; }
+.wiz-model .zs-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); cursor: pointer; }
+.wiz-builder .wiz-model .zs-option.on { border: 2px solid var(--zella-live); }
+/* the chosen voice is coral too (the palette: coral is what is selected) */
+.wiz-builder .zs-vc-card[aria-checked="true"] { border-color: var(--zella-live); }
+.wiz-builder .zs-vc-check { background: var(--zella-live); }
+.wiz-model .wiz-model-text { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 14px; }
+.wiz-model .wiz-model-text small { color: var(--text-muted); font-size: 13px; }
+
+/* The steps rebuilt with the shadcn UI Kit (owner, 14 Dec 2026): its label-left rows (KitField) stack in one column at
+   every width, and a Native Select fills its row like the kit's inputs do */
+.wiz-builder .wiz-body .owner-form-grid:has(> [data-slot="wiz-row"]) { display: flex; flex-direction: column; gap: 0; }
+.wiz-builder [data-slot="wiz-row"] [data-slot="native-select-wrapper"] { width: 100%; }
+.wiz-builder [data-slot="wiz-row"] { display: grid; gap: 12px; padding: 16px 0; border-top: 1px solid var(--zella-border); }
+.wiz-builder [data-slot="wiz-row"]:first-child { border-top: 0; padding-top: 0; }
+/* step 2: the document rows carry on from the owner rows above them, so the first keeps its line (mock-up) */
+.wiz-builder .wiz-docs-rows > [data-slot="wiz-row"]:first-child { border-top: 1px solid var(--zella-border); padding-top: 16px; }
+@media (min-width: 768px) {
+  .wiz-builder [data-slot="wiz-row"]:not([data-full]) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 32px; }
+}
+/* the kit's inputs and selects at one height in the setup rows: 44 px, the touch target (UX-19) */
+.wiz-builder [data-slot="wiz-row"] :is([data-slot="input"], [data-slot="native-select"]) { height: 44px; }
+.wiz-owner-invite { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
+/* Create draft and continue before step 1's required answers are in (approved mock-up, 14 Dec 2026): it looks
+   unavailable but still answers a press with what is missing. White on #626B7B is 5.3:1 (UX-19). */
+.wiz .owner-primary-button.is-muted { background: var(--zella-text-faint); border-color: var(--zella-text-faint); }
+
+/* More settings reads as something to open: a sign that turns when it is open (step 3 mock-up, UX-17) */
+.wiz-more > summary { list-style: none; }
+.wiz-more > summary::-webkit-details-marker { display: none; }
+.wiz-more-sign { color: var(--text-muted); }
+@media (prefers-reduced-motion: no-preference) { .wiz-more-sign { transition: transform 150ms ease; } }
+.wiz-more[open] > summary .wiz-more-sign { transform: rotate(180deg); }
+
+/* step 3's Connections (D-302): a switch that is on is coral, as the palette says; a choice in a spam row is the kit's
+   select with its arrow inside its box */
+.wiz-builder .wiz-toggle.on { background: var(--zella-live); border-color: var(--zella-live); }
+/* on phones the button is a clear 44 px hit area and the track is its ::before: the track is coral, not the button */
+@media (max-width: 699px) {
+  .wiz-builder .wiz-toggle.on { background: transparent; border-color: transparent; }
+  .wiz-builder .wiz-toggle.on::before { background: var(--zella-live); }
+}
+.wiz-spam-row [data-slot="native-select-wrapper"] { flex-shrink: 0; width: min(260px, 100%); }
+.wiz-spam-row [data-slot="native-select-wrapper"] select { max-width: none; width: 100%; }
+
+/* step 5 (Hours and services, shadcn UI Kit): one line a day, a switch, its ranges with breaks, and the Yes or No choice */
+.wiz-days { display: flex; flex-direction: column; }
+.wiz-day { display: grid; grid-template-columns: 96px auto minmax(0, 1fr); align-items: start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--zella-border); }
+.wiz-day:first-child { border-top: 0; padding-top: 0; }
+.wiz-day-name { font-size: 14px; font-weight: 500; color: var(--text-primary); padding-top: 10px; }
+.wiz-day > [data-slot="switch"] { margin-top: 12px; }
+.wiz-day[data-closed] .wiz-day-name, .wiz-day[data-closed] > span:last-child { padding-top: 0; align-self: center; }
+.wiz-day[data-closed] > [data-slot="switch"] { margin-top: 0; align-self: center; }
+.wiz-day-ranges { display: flex; flex-direction: column; gap: 8px; }
+.wiz-day-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wiz-yesno { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--zella-border); border-radius: var(--radius-md); align-self: flex-start; }
+.wiz-yesno [data-slot="button"] { min-width: 64px; }
+@media (max-width: 699px) { .wiz-day { grid-template-columns: 1fr auto; } .wiz-day-ranges, .wiz-day > span:last-child { grid-column: 1 / -1; } }
+
+/* step 5's Yes or No (approved mock-up create-hours): the chosen one is coral, as the palette says */
+.wiz-yesno [role="radio"][aria-checked="true"] { background: var(--zella-primary-soft); box-shadow: inset 0 0 0 2px var(--zella-live); color: var(--zella-text); }
+/* the add ons step's monthly total bar (wizard/AddonsStep.jsx, phones only): the builder's footer is not pinned, so it
+   rests on the screen's bottom, above the phone's tab bar; with the keyboard open the tab bar hides (CodeAnt on #855) */
+.wiz-builder { --ao-bar-bottom: 0px; }
+html.pn-phone:not(.pn-kb) .wiz-builder { --ao-bar-bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h)); }

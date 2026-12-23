@@ -25,32 +25,30 @@ RB="$REPO/sql/rollback/zella_erase_customer_call_metadata_rollback.sql"
 FLOW="$REPO/tests/erase_customer_call_metadata/flow.sql"
 LATE="$REPO/tests/erase_customer_call_metadata/late.sql"
 EVERYTHING="$REPO/tests/erase_customer_everything/flow.sql"
-STACK="sql/zella_erase_customer_qualification.sql sql/zella_erase_customer_lost_reason.sql sql/zella_erase_customer_everything.sql"
+# the files it stacks on (#680, #684, #686, #215 and #223) are applied now (sql/MANIFEST), so the isolated build is
+# production as it is and nothing is applied first (20 Dec 2026)
+STACK=""
 pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-FNS="'zella_erase_customer', 'zella_erase_customer_records', 'zella_erased_customer_row_guard', 'zella_reconcile_call', 'zella_record_call_result', 'zella_record_call_status', 'zella_record_inbound_call'"
+FNS="'zella_erase_customer', 'zella_erase_customer_records', 'zella_erased_customer_row_guard', 'zella_reconcile_call', 'zella_record_call_result', 'zella_record_call_status', 'zella_record_callback_attempt', 'zella_record_inbound_call'"
 # a fingerprint that could not be read fails the run (never two empty reads compared as equal)
 snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($FNS) order by p.proname" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ($FNS)" \
   || zclaim_fail "the functions' md5s could not be read"; }
 # this file's versions of the provider's late writers (the D-232 fence), in name order
-# (after the row guard, 06fdfebae78fa20940d6a49ce9456dca, which sorts before them)
-LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5c1dd2c5d4b24c8f13aee8c7afec9cf6 2f7018102c0a774db771a2d8d8251b77 b4f4b35d733edf59bdb26d46c3ede5b2 97b7cf92e71d29f87b4396c9232ac46b"
+# (after the row guard, 06fdfebae78fa20940d6a49ce9456dca, which sorts before them; zella_record_callback_attempt's
+# production version 6f57d470 included, so the rollback's exact restore of it is checked too: CodeAnt nitpick)
+LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5548844b3c00012b2fc49badbd9f2a96 2f7018102c0a774db771a2d8d8251b77 b4f4b35d733edf59bdb26d46c3ede5b2 6f57d47079afe2ebfaf38ad7f64c8ee0 97b7cf92e71d29f87b4396c9232ac46b d6eb6d396e2a2eda31ece25ec75a4afe"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
-# (then the three late writers, $LATE_FNS)
+# (then the late writers, $LATE_FNS; last, the older zella_record_inbound_call this file leaves alone)
 # ("+728": zella_erase_customer and zella_receive_inbound_email made #728's versions first, by #728's own edits,
 # tests/erase_customer_everything/as_728.sql, then #686)
 cases=(
-  "production|                                                                                      |4897a9642fe7f31498602ce9081ae84f 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |68d8430c5ae02ca854091747063ee719 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #223|sql/zella_customer_erasure_hold.sql                                                    |7a979a8562de6629cb51330a63f7e58a 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "production, after #728|+728                                                                       |5ce4801f6093be6eee191d6f3df6481e 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "with #215 and #223, after #728|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql +728|df01f0a37a48a2ec1ab54a8f52942bbf 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "production|                                                                                      |0bb61f0be7e5e1dd13023d36e9647336 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -108,7 +106,7 @@ out=$(q -f "$RB" 2>&1); [[ "$out" == *"ROLLBACK_BLOCKED: $n erased call(s)"* && 
 q > /dev/null <<'SQL' || bad "callless erasure setup"
 do $$ declare biz uuid; o uuid := gen_random_uuid(); t uuid; begin
   insert into auth.users (id, email, email_confirmed_at) values (o, 'cm-nocall-' || o || '@example.com', now());
-  insert into public.businesses (name, industry_id, is_active) select 'No call erasure', id, true from public.industries limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'No call erasure', id, true from public.industries where launch_state = 'launched' order by slug limit 1 returning id into biz;
   insert into public.business_members (business_id, user_id, role, status) values (biz, o, 'owner', 'active');
   insert into public.customers (business_id, first_name, phone) values (biz, 'NOCALLSECRET', '+15555550188') returning id into t;
   perform set_config('request.jwt.claims', json_build_object('sub', o, 'role', 'authenticated', 'aal', 'aal1')::text, true);
@@ -120,7 +118,7 @@ before=$(snapshot); out=$(q -f "$RB" 2>&1)
   && ok "with an erased customer and no erased call, the rollback refuses (ROLLBACK_BLOCKED), nothing changes" || bad "rollback with an erased customer only: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
-{ zclaim_check; zclaim_build > /dev/null; } || bad "build for the order check"
+{ zclaim_check; zclaim_build --until zella_erase_customer_everything > /dev/null; } || bad "build for the order check"
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "refused on production's version without the files it stacks on (VERSION_MISMATCH), nothing changes" || bad "order guard: $out"
 q -c "create or replace function public.zella_erase_customer(p_business_id uuid, p_customer_id uuid) returns text language sql as \$f\$ select 'other version' \$f\$" > /dev/null

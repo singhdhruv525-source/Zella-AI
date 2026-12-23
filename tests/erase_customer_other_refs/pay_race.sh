@@ -15,7 +15,7 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_
 EAPP="zr_pay_race_e_$$_$RANDOM"; BAPP="zr_pay_race_b_$$_$RANDOM"
 ELOG=$(mktemp); BLOG=$(mktemp); trap 'rm -f "$ELOG" "$BLOG"' EXIT
 ids=$("${P[@]}" <<'SQL'
-with i as (select id from public.industries limit 1),
+with i as (select id from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1),
      b as (insert into public.businesses (name, industry_id, is_active) select 'Pay race test', id, true from i returning id),
      u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'pay-race-' || gen_random_uuid() || '@example.com', now()) returning id),
      m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),

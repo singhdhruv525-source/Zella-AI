@@ -37,12 +37,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('73fe69efc1ce524d8f146a874e5f67dd', '20a118e65431ef3fc750ccf5ffe7052f') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('73fe69efc1ce524d8f146a874e5f67dd', '20a118e65431ef3fc750ccf5ffe7052f')) k where k.value = v)) then
+  if not (jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f')) k where k.value = v)) then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('73fe69efc1ce524d8f146a874e5f67dd', '20a118e65431ef3fc750ccf5ffe7052f') ? v then
+  if jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f') ? v then
     if (length(d) - length(replace(d, $o$
   -- other customers' rows that point to this customer or their records (D-139 follow up 4): the link ends; the other
   -- customer's own data stays. related_customer_id is NOT NULL, so a relationship naming this customer is revoked (it then
@@ -69,6 +69,13 @@ begin
   -- never plans a visit for them again (D-232); their past visits and appointments are handled above
   update public.recurring_plans set is_active = false, updated_at = now()
    where business_id = p_business_id and customer_id = p_customer_id and is_active;
+  -- AI text replies (sql/zella_ai_texting.sql, newer than the earlier follow ups): the handover note and the tool log hold
+  -- the customer's words. One still waiting or being written is cancelled and its claim ended, so no reply goes out and a
+  -- worker that comes back late has nothing to write to (D-232)
+  update public.ai_text_replies set handover_note = null, tool_log = '[]'::jsonb, updated_at = now(),
+         finished_at = case when status in ('pending', 'claimed') then now() else finished_at end,
+         status = case when status in ('pending', 'claimed') then 'cancelled' else status end, claim_token = null, claim_expires_at = null
+   where business_id = p_business_id and (customer_id = p_customer_id or conversation_id = any (v_convs));
 end
 $function$$o$, ''))) / length($o$
   -- other customers' rows that point to this customer or their records (D-139 follow up 4): the link ends; the other
@@ -96,6 +103,13 @@ $function$$o$, ''))) / length($o$
   -- never plans a visit for them again (D-232); their past visits and appointments are handled above
   update public.recurring_plans set is_active = false, updated_at = now()
    where business_id = p_business_id and customer_id = p_customer_id and is_active;
+  -- AI text replies (sql/zella_ai_texting.sql, newer than the earlier follow ups): the handover note and the tool log hold
+  -- the customer's words. One still waiting or being written is cancelled and its claim ended, so no reply goes out and a
+  -- worker that comes back late has nothing to write to (D-232)
+  update public.ai_text_replies set handover_note = null, tool_log = '[]'::jsonb, updated_at = now(),
+         finished_at = case when status in ('pending', 'claimed') then now() else finished_at end,
+         status = case when status in ('pending', 'claimed') then 'cancelled' else status end, claim_token = null, claim_expires_at = null
+   where business_id = p_business_id and (customer_id = p_customer_id or conversation_id = any (v_convs));
 end
 $function$$o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) block not found once'; end if;
     d := replace(d, $o$
@@ -124,13 +138,20 @@ $function$$o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_cus
   -- never plans a visit for them again (D-232); their past visits and appointments are handled above
   update public.recurring_plans set is_active = false, updated_at = now()
    where business_id = p_business_id and customer_id = p_customer_id and is_active;
+  -- AI text replies (sql/zella_ai_texting.sql, newer than the earlier follow ups): the handover note and the tool log hold
+  -- the customer's words. One still waiting or being written is cancelled and its claim ended, so no reply goes out and a
+  -- worker that comes back late has nothing to write to (D-232)
+  update public.ai_text_replies set handover_note = null, tool_log = '[]'::jsonb, updated_at = now(),
+         finished_at = case when status in ('pending', 'claimed') then now() else finished_at end,
+         status = case when status in ('pending', 'claimed') then 'cancelled' else status end, claim_token = null, claim_expires_at = null
+   where business_id = p_business_id and (customer_id = p_customer_id or conversation_id = any (v_convs));
 end
 $function$$o$, $n$
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('73fe69efc1ce524d8f146a874e5f67dd', '20a118e65431ef3fc750ccf5ffe7052f') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('73fe69efc1ce524d8f146a874e5f67dd', '20a118e65431ef3fc750ccf5ffe7052f') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 

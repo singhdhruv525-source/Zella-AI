@@ -181,3 +181,74 @@ Deno.test("browser preflight and CORS: only allowed origins get the answer", moc
   const r = await send(upload, "Bearer owner-jwt", { origin: "https://evil.example" });
   assertEquals(r.headers.get("access-control-allow-origin"), null);
 }));
+
+// Self sign-up step 4: a paid applicant (no membership yet) uploads their ID photo through the same path, checked by
+// the sign-up functions (sql/zella_signup_checklist.sql); the owner functions are never called for them.
+const applicants: Record<string, () => Response> = {
+  "Bearer applicant-jwt": () => j({ ok: true, user_id: OWNER }),
+  "Bearer unpaid-jwt": () => j({ code: "P0001", message: "STEP_NOT_READY", details: null }, 400),
+  "Bearer submitted-jwt": () => j({ code: "P0001", message: "ALREADY_SUBMITTED", details: null }, 400),
+  "Bearer none-jwt": () => j({ code: "P0001", message: "NO_APPLICATION", details: null }, 400),
+  "Bearer off-jwt": () => j({ code: "P0001", message: "SELF_SIGNUP_OFF", details: null }, 400),
+  "Bearer busy-jwt": () => j({ code: "P0001", message: "RATE_LIMITED", details: null }, 400),
+  "Bearer stranger-jwt": () => j({ code: "P0001", message: "NOT_ALLOWED", details: null }, 400),
+};
+function signupBackend(c: Call): Response {
+  if (c.url.endsWith("/rpc/zella_signup_identity_upload_check")) return (applicants[c.headers.Authorization] ?? (() => j({ message: "JWT invalid" }, 401)))();
+  if (c.url.endsWith("/rpc/zella_signup_identity_document_add")) {
+    return j({ document: { status: "pending_review" }, items: { id: { state: "in_review" } }, status: "paid" });
+  }
+  if (c.url.includes("/rpc/zella_owner_")) return j({ message: "owner function must not be called" }, 500);
+  return backend(c);
+}
+const signupUpload = { ...upload, signup: true };
+
+Deno.test("sign-up: the applicant's upload link is checked by the sign-up function with their own session", mock(async (calls) => {
+  const r = await send(signupUpload, "Bearer applicant-jwt");
+  assertEquals(r.status, 200);
+  const out = await r.json();
+  assert(new RegExp(`^${BIZ}/owner_identity/[0-9a-f-]{36}\\.jpg$`).test(out.path), out.path);
+  assert(calls[0].url.endsWith("/rpc/zella_signup_identity_upload_check"));
+  assertEquals(calls[0].headers.Authorization, "Bearer applicant-jwt");
+  assertEquals(JSON.parse(calls[0].body), { p_business_id: BIZ, p_kind: "owner_identity" });
+  assertEquals(calls.some((c) => c.url.includes("zella_owner_")), false);
+}, signupBackend));
+
+Deno.test("sign-up: confirm records the photo with the sign-up function and the user id the database returned", mock(async (calls) => {
+  const path = `${BIZ}/owner_identity/11111111-2222-4333-8444-555555555555.jpg`;
+  stored = [{ name: "11111111-2222-4333-8444-555555555555.jpg", metadata: { size: 2048, mimetype: "image/jpeg" } }];
+  const r = await send({ ...signupUpload, action: "identity_upload_confirm", path }, "Bearer applicant-jwt");
+  assertEquals(r.status, 200);
+  assertEquals((await r.json()).items.id.state, "in_review");
+  const add = calls.find((c) => c.url.endsWith("/rpc/zella_signup_identity_document_add"))!;
+  assertEquals(add.headers.Authorization, "Bearer server-key");
+  assertEquals(JSON.parse(add.body).p_user, OWNER);
+  assertEquals(calls.some((c) => c.url.includes("zella_owner_")), false);
+}, signupBackend));
+
+Deno.test("sign-up: only the ID photo, never another document kind", mock(async (calls) => {
+  const r = await send({ ...signupUpload, kind: "business_registration" }, "Bearer applicant-jwt");
+  assertEquals([r.status, (await r.json()).code], [400, "INVALID_INPUT"]);
+  assertEquals(calls.length, 0);
+}, signupBackend));
+
+Deno.test("sign-up: only a literal true switches to the sign-up check", mock(async (calls) => {
+  await send({ ...upload, signup: "true" }, "Bearer owner-jwt");
+  assert(calls[0].url.endsWith("/rpc/zella_owner_identity_upload_check"));
+}));
+
+for (const [who, auth, status, code] of [
+  ["an applicant who hasn't paid", "Bearer unpaid-jwt", 409, "STEP_NOT_READY"],
+  ["an applicant who already submitted", "Bearer submitted-jwt", 409, "ALREADY_SUBMITTED"],
+  ["a person with no application", "Bearer none-jwt", 404, "NO_APPLICATION"],
+  ["anyone while sign-up is off", "Bearer off-jwt", 409, "SELF_SIGNUP_OFF"],
+  ["too many tries", "Bearer busy-jwt", 429, "RATE_LIMITED"],
+  ["an applicant naming another business", "Bearer stranger-jwt", 403, "NOT_ALLOWED"],
+] as const) {
+  Deno.test(`sign-up: ${who} is refused with ${code} and nothing is signed or stored`, mock(async (calls) => {
+    const r = await send(signupUpload, auth);
+    const out = await r.json();
+    assertEquals([r.status, out.code], [status, code]);
+    assertEquals(touchedServer(calls), false);
+  }, signupBackend));
+}

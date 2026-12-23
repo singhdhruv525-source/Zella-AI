@@ -7,7 +7,26 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 loc_build() { # db
   DB=$1
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026).
+  # LOC_BASE=now (deploy queue repair, 15 Dec 2026): production now instead, for a suite whose file is still pending;
+  # the files below are in production then, and the suite applies the pending ones before its own (pending_until)
+  # LOC_BASE=before:<name> (16 Dec 2026): the state sql/<name>.sql meets, whether pending or applied
+  # (tests/lib/state_before.sh), for a suite whose own file has since been applied
+  if [ "${LOC_BASE:-}" = now ] || [[ "${LOC_BASE:-}" == before:* ]]; then
+    if [ "${LOC_BASE}" = now ]; then "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+    else
+      [[ "${LOC_BASE#before:}" =~ ^[A-Za-z0-9_]+$ ]] || { echo "FAIL LOC_BASE=$LOC_BASE is not a file name"; exit 1; }
+      if ! sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qxF -- "${LOC_BASE#before:}"; then
+        "$REPO/tests/lib/build_live.sh" "$DB" || exit 1; fi
+      "$REPO/tests/lib/state_before.sh" "$DB" "${LOC_BASE#before:}" || exit 1
+    fi
+    declare -F zella_after_build > /dev/null && zella_after_build
+    P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+    return 0
+  fi
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || exit 1
+  # a suite that drops only what it made records its databases here, right after they are made, before anything else can fail
+  declare -F zella_after_build > /dev/null && zella_after_build
   P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
   local f
   for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers; do
@@ -59,6 +78,8 @@ loc_people() {
 }
 mkbiz() { q "insert into public.businesses (name, onboarding_status, timezone) values ('$1', 'active', '${2:-America/New_York}') returning id" | head -1; }
 member() { q "insert into public.business_members (business_id, user_id, role, status) values ('$1','$2','$3','active') returning id" | head -1; }
+# in_production f: sql/f.sql is in sql/MANIFEST (production has it); with LOC_BASE=now a suite doesn't apply it again
+in_production() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qx -- "$1"; }
 loc_done() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
 # as the server (service_role), for the live switch functions that take a verified actor
 srv() { "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | head -1; }

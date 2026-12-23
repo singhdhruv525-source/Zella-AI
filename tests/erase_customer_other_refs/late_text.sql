@@ -9,7 +9,7 @@ do $$
 declare o uuid := gen_random_uuid(); biz uuid; t uuid; nb uuid; ch uuid; ch2 uuid; est uuid; cs uuid; rel uuid; ncs uuid; n bigint;
 begin
   insert into auth.users (id, email, email_confirmed_at) values (o, 'late-text-' || o || '@example.com', now());
-  insert into public.businesses (name, industry_id, is_active) select 'Late text test', id, true from public.industries limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Late text test', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
   insert into public.business_members (business_id, user_id, role, status) values (biz, o, 'owner', 'active');
   insert into public.customers (business_id, first_name, phone) values (biz, 'LATETEXT', '+15555550184') returning id into t;
   insert into public.customers (business_id, first_name, phone) values (biz, 'Neighbour', '+15555550185') returning id into nb;

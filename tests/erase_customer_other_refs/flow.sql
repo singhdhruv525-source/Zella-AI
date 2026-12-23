@@ -11,9 +11,10 @@ declare
   biz uuid; other_biz uuid; target uuid; child uuid; neighbour uuid; elsewhere uuid; elsewhere_child uuid;
   t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; n_rel uuid; n_rel_before jsonb; cons uuid; appr uuid; rel_appr uuid; appt uuid; appt_sugg uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
   child_before jsonb; other_rows jsonb; cons_before jsonb;
+  who uuid; conv uuid; sms uuid; ai_target uuid; ai_done uuid; ai_child uuid; ai_child_before jsonb;
 begin
-  insert into public.businesses (name, industry_id, is_active) select 'Other refs test', id, true from public.industries limit 1 returning id into biz;
-  insert into public.businesses (name, industry_id, is_active) select 'Other refs other', id, true from public.industries limit 1 returning id into other_biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Other refs test', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Other refs other', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into other_biz;
   insert into public.crm_record_types (business_id, key, singular, plural, statuses, appointment_link)
     select b, 'vehicle', 'Vehicle', 'Vehicles', '["open", "closed"]'::jsonb, true from unnest(array[biz, other_biz]) b;
   insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'owner@example.com', now()), (staff_id, 'staff@example.com', now());
@@ -57,6 +58,26 @@ begin
   insert into public.record_approvals (business_id, record_id, kind, title, status, approver_customer_id, method, decided_at)
     values (other_biz, o_rec, 'estimate', 'Other work', 'approved', elsewhere, 'phone', now()) returning id into o_appr;
   select to_jsonb(c) into child_before from public.customers c where id = child;
+  -- AI text replies: the target's one being written now (claimed) and one already handed over, and the child's waiting one
+  set local session_replication_role = replica;
+  foreach who in array array[target, child] loop
+    insert into public.conversations (business_id, customer_id, channel) values (biz, who, 'sms') returning id into conv;
+    insert into public.sms_messages (business_id, customer_id, conversation_id, direction, message_body, from_number, to_number, status)
+      values (biz, who, conv, 'inbound', 'AITEXTSECRET question', '+15555550100', '+15555550199', 'received') returning id into sms;
+    if who = child then
+      insert into public.ai_text_replies (business_id, conversation_id, inbound_sms_id, customer_id, tool_log)
+        values (biz, conv, sms, who, '[{"tool": "booking"}]') returning id into ai_child;
+    else
+      insert into public.ai_text_replies (business_id, conversation_id, inbound_sms_id, customer_id, status, claim_token, claimed_at, claim_expires_at, tool_log)
+        values (biz, conv, sms, who, 'claimed', gen_random_uuid(), now(), now() + interval '4 minutes', '[{"args": "AITEXTSECRET"}]') returning id into ai_target;
+      insert into public.sms_messages (business_id, customer_id, conversation_id, direction, message_body, from_number, to_number, status)
+        values (biz, who, conv, 'inbound', 'AITEXTSECRET again', '+15555550100', '+15555550199', 'received') returning id into sms;
+      insert into public.ai_text_replies (business_id, conversation_id, inbound_sms_id, customer_id, status, reason, handover_note, finished_at)
+        values (biz, conv, sms, who, 'handed_over', 'angry', 'AITEXTSECRET wants a person', now()) returning id into ai_done;
+    end if;
+  end loop;
+  set local session_replication_role = origin;
+  select to_jsonb(x) into ai_child_before from public.ai_text_replies x where id = ai_child;
   select to_jsonb(x) into n_rel_before from public.customer_relationships x where id = n_rel;
   select to_jsonb(c) into cons_before from public.customer_consents c where id = cons;
   select jsonb_build_array((select to_jsonb(x) from public.customer_relationships x where id = o_rel), (select to_jsonb(x) from public.record_approvals x where id = o_appr),
@@ -76,6 +97,14 @@ begin
   end;
   if public.zella_erase_customer(biz, target) is distinct from 'erased' then raise exception 'TEST_FAIL: erasure'; end if;
 
+  if exists (select 1 from public.ai_text_replies x where x.id in (ai_target, ai_done) and to_jsonb(x)::text like '%AITEXTSECRET%')
+     or not exists (select 1 from public.ai_text_replies where id = ai_target and status = 'cancelled' and claim_token is null and finished_at is not null)
+     or not exists (select 1 from public.ai_text_replies where id = ai_done and status = 'handed_over' and reason = 'angry') then
+    raise exception 'TEST_FAIL: the erased customer''s AI text replies keep their words or are still waiting';
+  end if;
+  if (select to_jsonb(x) from public.ai_text_replies x where id = ai_child) is distinct from ai_child_before then
+    raise exception 'TEST_FAIL: another customer''s AI text reply changed';
+  end if;
   if (select approver_customer_id from public.record_approvals where id = appr) is not null then raise exception 'TEST_FAIL: the approval still names the erased customer'; end if;
   if exists (select 1 from public.record_approvals where id = rel_appr and (approver_customer_id is not null or approver_relationship_id is not null)) then
     raise exception 'TEST_FAIL: the approval given through a relationship still points to the erased customer';

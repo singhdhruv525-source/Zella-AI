@@ -187,7 +187,7 @@ declare
 $o$;
   new_text constant text := $n$  if not exists (select 1 from business_export_tables where job_id = j.id and table_name = p_table) then
 $n$;
-  known constant jsonb := jsonb_build_object('2c71d4046478bb08a031a91c4257d9c7', '4adac74824a52691f0c50d87b4109dbb', 'b70d20cf0b4e69e054c6c666cede5abe', 'c35c7bc3e6fccea14805b970a03dd3b1');
+  known constant jsonb := jsonb_build_object('2c71d4046478bb08a031a91c4257d9c7', '4adac74824a52691f0c50d87b4109dbb', 'b70d20cf0b4e69e054c6c666cede5abe', 'c35c7bc3e6fccea14805b970a03dd3b1', '312e5f24eccdeed2ddf58b03dfff7133', '6f9bd54e71466fb35f0187bbaa44f068');
   d text; v text;
 begin
   if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_export_rows is missing'; end if;

@@ -12,12 +12,24 @@
 #   BEFORE=1 tests/datetime/run.sh   the behavior checks without the migrations (they should fail)
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_live}
-DB=${ZTEST_DB:-zdt_datetime}
-# every psql here runs only against the isolated test server, and never with an inherited PGHOSTADDR or service
-. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+# run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop
+# fails the run (tests/lib/name_claim.sh: CodeAnt on #776 kept finding edge cases in a hand-written cleanup)
+DB=${ZTEST_DB:-zdt_datetime_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdt_datetime_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/name_claim.sh"
+zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGHOST PGPORT PGDATABASE
-MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics zella_display_timezone zella_american_dates)
+# the date files in deploy order (scripts/deploy_order.mjs). zella_display_timezone is applied in production since
+# 12 Dec 2026 (sql/MANIFEST), so it is part of the base, not a pending file here (deploy queue repair, 15 Dec 2026)
+MIGS=(zella_ai_dates zella_calendar_all_day zella_overnight_hours zella_owner_dates zella_date_cosmetics zella_american_dates zella_money_dates)
+# every file from zella_ai_dates to zella_money_dates in the order a deploy meets them: those in production in their
+# sql/MANIFEST order (deploy batches 2 and 3, 15 Dec 2026), then the pending ones (not skipped) in deploy order: the date
+# files and the files a deploy applies between them (zella_email_emergency_ack, zella_pack_90_days, ...), which they
+# build on. Read first: a failed read stops the run (CodeAnt on #847: applied files left the deploy order)
+ZORDER_IN=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$') || { echo "FAIL sql/MANIFEST could not be read"; exit 1; }
+ZORDER_PEND=$(node "$REPO/scripts/deploy_order.mjs") || { echo "FAIL scripts/deploy_order.mjs failed"; exit 1; }
+ORDER=($(printf '%s\n%s\n' "$ZORDER_IN" "$(awk '$2 !~ /^skip:/ {print $1}' <<< "$ZORDER_PEND")" | awk '/^zella_ai_dates$/ {on = 1} on {print} /^zella_money_dates$/ {exit}'))
+[ "${ORDER[0]:-}" = zella_ai_dates ] && [ "${ORDER[${#ORDER[@]} - 1]}" = zella_money_dates ] || { echo "FAIL the deploy order has no zella_ai_dates .. zella_money_dates"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_:]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -25,10 +37,18 @@ ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
 fresh() {
-  "$REPO/tests/lib/build_live.sh" $DB || exit 1
-  for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
-    run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }
-  done
+  # the base is production as it was just before zella_ai_dates (applied 15 Dec 2026, deploy batch 2: sql/MANIFEST up
+  # to it, rebuilt; tests/lib/build_live.sh --until). ORDER then applies the files after it from the repository's text
+  # (CodeAnt on #847: pending_until.sh refuses a file that is no longer pending)
+  zclaim_build --until zella_ai_dates || exit 1
+  AT=0
+}
+# AT = how many files of ORDER are applied (a prefix). goto n applies or rolls back (newest first) to exactly n of them
+AT=0
+idx() { local i; for i in "${!ORDER[@]}"; do [ "${ORDER[$i]}" = "$1" ] && { echo "$i"; return; }; done; echo -1; }
+goto() {
+  while [ "$AT" -lt "$1" ]; do run "$REPO/sql/${ORDER[$AT]}.sql" || { bad "apply ${ORDER[$AT]}: $("${P[@]}" -f "$REPO/sql/${ORDER[$AT]}.sql" 2>&1 | grep -m1 ERROR)"; return 1; }; AT=$((AT + 1)); done
+  while [ "$AT" -gt "$1" ]; do AT=$((AT - 1)); run "$REPO/sql/rollback/${ORDER[$AT]}_rollback.sql" || { bad "rollback ${ORDER[$AT]}"; AT=$((AT + 1)); return 1; }; done
 }
 FP="select md5(string_agg(p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text))
       from pg_proc p where p.pronamespace = 'public'::regnamespace"
@@ -45,6 +65,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   fresh
   for m in "${MIGS[@]}"; do
     M="$REPO/sql/$m.sql"; MRB="$REPO/sql/rollback/${m}_rollback.sql"
+    goto "$(idx "$m")" || { echo "$passes passed, $fails failed"; exit 1; }   # the state a deploy meets it in
     before=$(state)
     run "$M" || { bad "$m: apply: $("${P[@]}" -f "$M" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
     after=$(state); [ "$after" != "$before" ] && ok "$m: applies" || bad "$m: applied but nothing changed"
@@ -53,6 +74,7 @@ if [ "${BEFORE:-}" != 1 ]; then
     [ $rc -eq 0 ] && [ "$(state)" = "$before" ] && ok "$m: the rollback puts back every function, column, constraint and trigger exactly (DB-4)" || bad "$m: rollback: exit $rc, $(grep -m1 ERROR <<< "$out" || echo 'the state differs')"
     run "$MRB" && [ "$(state)" = "$before" ] && ok "$m: the rollback runs twice" || bad "$m: second rollback"
     run "$M" && [ "$(state)" = "$after" ] && ok "$m: applies again after the rollback" || bad "$m: re-apply"
+    AT=$(( $(idx "$m") + 1 ))
   done
   # the helpers can't be taken away from under the later files
   # (each refusal must be the named guard: a syntax or permission error would also leave the state unchanged)
@@ -73,7 +95,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   done
   run "$DTZ" && ok "zella_display_timezone: the expected column and trigger are accepted on a reapply" || bad "zella_display_timezone reapply: $("${P[@]}" -f "$DTZ" 2>&1 | grep -m1 ERROR)"
   # a drifted function stops the first migration (DB-3) and nothing changes
-  for ((i = ${#MIGS[@]} - 1; i >= 0; i--)); do run "$REPO/sql/rollback/${MIGS[$i]}_rollback.sql" || bad "rollback ${MIGS[$i]} in reverse order"; done
+  goto 0   # every file of ORDER rolled back, newest first
   # a rollback accepts only a whole state: never the earlier functions with a helper of this migration installed, nor
   # this migration with one of its helpers missing (ROLLBACK_DRIFT, nothing changed)
   AI="$REPO/sql/zella_ai_dates.sql"; AIRB="$REPO/sql/rollback/zella_ai_dates_rollback.sql"
@@ -98,7 +120,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   run "$AIRB" && [ -z "$(q "select to_regprocedure('public.zella_utc_offset(timestamptz,text)')")" ] || bad "zella_ai_dates: roll back once the helper is back"
   # zella_display_timezone never adopts a profiles.display_timezone it didn't make (its rollback would drop it)
   DTZ="$REPO/sql/zella_display_timezone.sql"
-  for f in zella_ai_dates zella_calendar_all_day; do run "$REPO/sql/$f.sql" || bad "apply $f before the ownership checks"; done
+  goto "$(idx zella_overnight_hours)" || bad "apply zella_ai_dates and zella_calendar_all_day before the ownership checks"
   # zella_overnight_hours never takes over a check it didn't make: a business_hours_not_empty already there (with the
   # old closes > opens rule) stops it, and nothing changes
   OH="$REPO/sql/zella_overnight_hours.sql"
@@ -107,7 +129,14 @@ if [ "${BEFORE:-}" != 1 ]; then
   if [ $rc -ne 0 ] && grep -q 'ERROR: *VERSION_MISMATCH: .*business_hours' <<< "$out" && [ "$(state)" = "$st" ]; then ok "zella_overnight_hours: a business_hours_not_empty it didn't make stops it (VERSION_MISMATCH), nothing changed"
   else bad "overnight hours over a foreign check: exit $rc, $(grep -m1 ERROR <<< "$out")"; fi
   "${P[@]}" -c "alter table public.business_hours drop constraint business_hours_not_empty" > /dev/null
-  for f in zella_overnight_hours zella_money_dates zella_owner_dates zella_date_cosmetics; do run "$REPO/sql/$f.sql" || bad "apply $f before the column check"; done
+  # the date files up to zella_date_cosmetics (zella_money_dates now comes after zella_american_dates and the billing
+  # files in the deploy order; the column check below is about zella_display_timezone alone)
+  goto "$(idx zella_american_dates)" || bad "apply the date files before the column check"
+  # zella_display_timezone is applied in production: take it back first (its own rollback, nothing saved), so the
+  # column check meets the state it was written for
+  [ "$(q "select count(*) from public.profiles where display_timezone is not null")" = 0 ] && run "$REPO/sql/rollback/zella_display_timezone_rollback.sql" \
+    && [ "$(q "select count(*) from information_schema.columns where table_name = 'profiles' and column_name = 'display_timezone'")" = 0 ] \
+    || bad "zella_display_timezone rollback before the column check: $("${P[@]}" -f "$REPO/sql/rollback/zella_display_timezone_rollback.sql" 2>&1 | grep -m1 ERROR)"
   "${P[@]}" -c "alter table public.profiles add column display_timezone text" > /dev/null
   st=$(state); out=$("${P[@]}" -f "$DTZ" 2>&1); rc=$?
   if [ $rc -ne 0 ] && grep -q 'ERROR: *VERSION_MISMATCH: profiles.display_timezone' <<< "$out" && [ "$(state)" = "$st" ]; then ok "zella_display_timezone: a display_timezone column it didn't make stops it (VERSION_MISMATCH), nothing changed"
@@ -121,7 +150,7 @@ if [ "${BEFORE:-}" != 1 ]; then
     ok "zella_display_timezone: a column its rollback kept (a zone was saved) is reapplied over"
   else bad "display zone reapply over its kept column: $("${P[@]}" -f "$DTZ" 2>&1 | grep -m1 ERROR)"; fi
   "${P[@]}" -c "update public.profiles set display_timezone = null" > /dev/null; run "$REPO/sql/rollback/zella_display_timezone_rollback.sql" || bad "display zone rollback after the reapply"
-  for ((i = 5; i >= 0; i--)); do run "$REPO/sql/rollback/${MIGS[$i]}_rollback.sql" || bad "rollback ${MIGS[$i]} after the column check"; done
+  goto 0 || bad "rollback after the column check"
   "${P[@]}" -c "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language sql as 'select ''drifted''::text'" > /dev/null
   drifted=$(state)
   out=$("${P[@]}" -f "$REPO/sql/zella_ai_dates.sql" 2>&1); rc=$?
@@ -134,7 +163,19 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
   export PGTZ=$1
   B=d1000000-0000-0000-0000-00000000000; K=d2000000-0000-0000-0000-0000000000; U=d4000000-0000-0000-0000-00000000000
   fresh
-  if [ "${BEFORE:-}" != 1 ]; then for m in "${MIGS[@]}"; do run "$REPO/sql/$m.sql" || { bad "apply $m"; return; }; done; fi
+  if [ "${BEFORE:-}" != 1 ]; then
+    goto "${#ORDER[@]}" || return
+    # these checks read every function (AA27 above all), so they run on the state after the whole queue, as production
+    # will be once it is deployed: the pending files after zella_money_dates too (sql/zella_business_email_dates.sql
+    # among them, which puts the three business email setup dates in American order)
+    # the order is read first: a failed read fails this pass, never runs it on part of the queue
+    ORDER_NOW=$(node "$REPO/scripts/deploy_order.mjs") || { bad "[$1] scripts/deploy_order.mjs failed"; return; }
+    ORDER_NOW=$(awk '$2 !~ /^skip:/ {print $1}' <<< "$ORDER_NOW")
+    grep -qx zella_money_dates <<< "$ORDER_NOW" || { bad "[$1] sql/zella_money_dates.sql is not in the deploy order"; return; }
+    REST=$(awk 'on {print; exit} /^zella_money_dates$/ {on = 1}' <<< "$ORDER_NOW")
+    # empty only when sql/zella_money_dates.sql is the last pending file
+    [ -z "$REST" ] || "$REPO/tests/lib/pending_until.sh" "$DB" --all "$REST" || { bad "[$1] the pending files after sql/zella_money_dates.sql"; return; }
+  fi
   "${P[@]}" -f "$REPO/tests/datetime/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; return; }
   t "[$1] the session's own zone is $1" "show timezone" "$1"
   # the test double: zella_business_local_now answers for ztest.now when it is set (only for "now", never for a given time)
@@ -449,7 +490,8 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select string_agg(data ->> 'period', ' | ' order by dedupe_key) from public.billing_email_intents where business_id = '${B}3' and code = 'C1'; rollback" \
     "Dec 31, 2026 to Jan 31, 2027 | Mar 1 to Apr 1, 2027"
   # F3: a pack paid at 03:30 UTC on 1 Jan 2027 was paid on Dec 31 in Los Angeles; the intent carries that date and the
-  # receipt the email catalogue renders from it shows it (web/supabase/functions/_shared/businessEmails.js, F3)
+  # receipt the email catalogue renders from it shows it (web/supabase/functions/_shared/businessEmails.js, F3); the
+  # reader's role is added per copy by the sender (_shared/billingEmails.ts: a billing intent goes to owners), as here
   PACK=$(q "begin; set session_replication_role = replica;
      insert into public.billing_periods (id, business_id, business_plan_id, period_start, period_end)
        values ('df100000-0000-0000-0000-000000000003', '${B}3', gen_random_uuid(), timestamptz '2026-12-01 08:00+00', timestamptz '2027-01-01 08:00+00');
@@ -460,8 +502,8 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      select data::text from public.billing_email_intents where business_id = '${B}3' and code = 'F3' and dedupe_key like '%df000000-0000-0000-0000-000000000003%'; rollback")
   t "[$1] F3: a pack paid at 03:30 UTC on 1 Jan 2027 has the date Dec 31, 2026 (Los Angeles), not the UTC date" "select '$PACK'::jsonb ->> 'date'" "Dec 31, 2026"
   RECEIPT=$(cd "$REPO/web" && node --input-type=module -e "import { renderEmail } from './supabase/functions/_shared/businessEmails.js';
-    const d = JSON.parse(process.argv[1]); console.log(/Date: Dec 31, 2026/.test(renderEmail('F3', { ...d, card: '4242' }, { strict: true }).text))" "$PACK" 2>&1)
-  [ "$RECEIPT" = true ] && ok "[$1] F3: the receipt rendered from that intent shows 'Date: Dec 31, 2026'" || bad "[$1] F3 receipt render: $RECEIPT"
+    const d = JSON.parse(process.argv[1]); console.log(/^Dec 31, 2026$/m.test(renderEmail('F3', { ...d, card: '4242', role: 'owner' }, { strict: true }).text))" "$PACK" 2>&1)
+  [ "$RECEIPT" = true ] && ok "[$1] F3: the receipt rendered from that intent shows the date line 'Dec 31, 2026'" || bad "[$1] F3 receipt render: $RECEIPT"
   # F3: a pack payment that succeeded at 23:58 PST on Nov 30 but is applied later (now) dates the receipt by the
   # payment's own time (the verified Stripe event's created time), not by when the worker applied it
   t "[$1] F3: a pack payment applied after it succeeded dates the receipt by the payment (Nov 30, 2026 in Los Angeles), not by now" \
@@ -502,6 +544,12 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
      insert into public.pack_purchases (business_id, pack_code, resource, quantity, price_cents, status, source, reason, period_id, idempotency_key, purchased_at)
      select '${B}2', 'minutes_100', 'minutes', 100, v.cents, 'granted', 'auto_reload', 'Auto reload test', gen_random_uuid(), 'reload-havana-' || v.cents, v.at
        from (values (100, timestamptz '2037-11-01 03:30+00'), (2000, timestamptz '2037-11-01 04:30+00'), (30000, timestamptz '2037-11-01 05:30+00')) v(cents, at);
+     select public.zella_auto_reload_spent('${B}2', timestamptz '2037-11-15 12:00+00'); rollback" 32000
+  t "[$1] F7: asked for a moment in the month, a reload bought after that moment (20 Nov) doesn't count: only what was spent by then (CodeAnt on #838)" \
+    "begin; update public.businesses set timezone = 'America/Havana' where id = '${B}2'; set session_replication_role = replica;
+     insert into public.pack_purchases (business_id, pack_code, resource, quantity, price_cents, status, source, reason, period_id, idempotency_key, purchased_at)
+     select '${B}2', 'minutes_100', 'minutes', 100, v.cents, 'granted', 'auto_reload', 'Auto reload test', gen_random_uuid(), 'reload-later-' || v.cents, v.at
+       from (values (2000, timestamptz '2037-11-01 04:30+00'), (30000, timestamptz '2037-11-01 05:30+00'), (400000, timestamptz '2037-11-20 12:00+00')) v(cents, at);
      select public.zella_auto_reload_spent('${B}2', timestamptz '2037-11-15 12:00+00'); rollback" 32000
   t "[$1] F7: the cap check and the call gate both use it (no UTC month left)" \
     "select count(*) from pg_proc where proname in ('zella_billing_maybe_reload', 'zella_call_gate') and prosrc ~ 'zella_auto_reload_spent' and prosrc !~ 'date_trunc\(''month'', now\(\)\)'" 2
@@ -700,4 +748,4 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
 behavior UTC
 behavior Pacific/Honolulu
 echo "$passes passed, $fails failed"
-[ $fails -eq 0 ]
+[ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

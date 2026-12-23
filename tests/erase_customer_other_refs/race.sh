@@ -22,7 +22,7 @@ DONE_KEY="hashtextextended('zr_or_race_done_$RUN', 0)"
 ALOG=$(mktemp); BLOG=$(mktemp); trap 'rm -f "$ALOG" "$BLOG"' EXIT
 setup() {   # a business with money and scheduling on, its owner, the customer to erase (X), their record, another customer (Y): "biz x y owner rec"
   "${P[@]}" <<SQL
-with i as (select id from public.industries limit 1),
+with i as (select id from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1),
      b as (insert into public.businesses (name, industry_id, is_active) select 'Writer race test', id, true from i returning id),
      cap as (insert into public.business_capabilities (business_id, capability, enabled) select b.id, k, true from b, unnest(array['money', 'scheduling', 'records']) k
              on conflict do nothing returning business_id),

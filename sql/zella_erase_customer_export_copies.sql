@@ -35,7 +35,9 @@
 -- (d2cd6678175e81c9123c373d541ac1ed), and zella_export_finish production's (323275293be575c3c43bb3a0982eff14 ->
 -- 77cae5be7336f6b4593b6e57b8c73be3) or this file's, and zella_export_rows production's (4adac74824a52691f0c50d87b4109dbb
 -- -> 2c71d4046478bb08a031a91c4257d9c7) or #283's (sql/zella_export_no_model.sql, c35c7bc3e6fccea14805b970a03dd3b1 ->
--- b70d20cf0b4e69e054c6c666cede5abe) or this file's; otherwise VERSION_MISMATCH and nothing changes.
+-- b70d20cf0b4e69e054c6c666cede5abe; production's now) or sql/zella_export_list.sql's (D-185, F-18, built, not applied,
+-- 6f9bd54e71466fb35f0187bbaa44f068 -> 312e5f24eccdeed2ddf58b03dfff7133) or this file's. sql/zella_export_list.sql accepts only
+-- production's, so it goes BEFORE this one; otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_call_metadata.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged.
@@ -184,7 +186,7 @@ $o$;
     -- this copy and then marks the export, which ends when it finishes (zella_export_erasure_end)
     perform pg_advisory_xact_lock_shared(hashtextextended('zella_export_copy:' || j.business_id::text, 0));
 $n$;
-  known constant jsonb := jsonb_build_object('4adac74824a52691f0c50d87b4109dbb', '2c71d4046478bb08a031a91c4257d9c7', 'c35c7bc3e6fccea14805b970a03dd3b1', 'b70d20cf0b4e69e054c6c666cede5abe');
+  known constant jsonb := jsonb_build_object('4adac74824a52691f0c50d87b4109dbb', '2c71d4046478bb08a031a91c4257d9c7', 'c35c7bc3e6fccea14805b970a03dd3b1', 'b70d20cf0b4e69e054c6c666cede5abe', '6f9bd54e71466fb35f0187bbaa44f068', '312e5f24eccdeed2ddf58b03dfff7133');
   d text; v text;
 begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_export_rows is missing'; end if;

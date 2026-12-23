@@ -69,8 +69,8 @@ do $$
 declare owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid(); biz uuid; other_biz uuid; target uuid; neighbour uuid; elsewhere uuid;
 begin
   set local session_replication_role = replica;
-  insert into public.businesses (name, industry_id, is_active) select 'Unkeyed copies test', id, true from public.industries limit 1 returning id into biz;
-  insert into public.businesses (name, industry_id, is_active) select 'Unkeyed copies other', id, true from public.industries limit 1 returning id into other_biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Unkeyed copies test', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Unkeyed copies other', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into other_biz;
   insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'owner@example.com', now()), (staff_id, 'staff@example.com', now());
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner_id, 'owner', 'active'), (biz, staff_id, 'staff', 'active');
   insert into public.customers (business_id, first_name, phone) values (biz, 'TARGETSECRET', '+15555550100') returning id into target;

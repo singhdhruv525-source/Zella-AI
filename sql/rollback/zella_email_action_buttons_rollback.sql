@@ -12,7 +12,8 @@ declare
   -- this file's md5 -> the md5 it was applied to
   mine constant jsonb := jsonb_build_object(
     '80a0d034234f64a6384a6dd729d9681e', '5477af97583514bab9f3c3d6cffa98be',
-    '48f63edd50fd20e6dfb921cc22c1b3ca', 'f6804f2eb7e698454e56669b0e5e31a4');
+    '48f63edd50fd20e6dfb921cc22c1b3ca', 'f6804f2eb7e698454e56669b0e5e31a4',
+    '4e9eeb46d66f80238c3f1c20481fc066', '93b6991a4d720f6543f84d6bdfebbd44');   -- on production's since 9 Dec 2026
   news constant jsonb := '{
     "public.zella_reschedule_attend(text,text)": "531b1268be71d073fa117dd5a63b42f7",
     "public.zella_email_action_buttons(jsonb,text,text)": "f21a1a5b72e3494b310b1e69d750d68f"}';

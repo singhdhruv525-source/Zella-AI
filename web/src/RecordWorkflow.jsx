@@ -2,8 +2,10 @@
 // follow-through page, and each record type's workflow setting. The server (sql/zella_record_workflows.sql) checks
 // every rule; these screens only collect and explain.
 import { useEffect, useState } from "react";
+import { ChipSelect } from "./ui/ChipSelect.jsx";
+import { ZellaLoader } from "./ui/ZellaLoader.jsx";
 import { supabase } from "./supabase";
-import { Field, Modal, Pill } from "./BusinessUI";
+import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { formatDay, timeAgo } from "./businessTime";
 import { humanize } from "./copy/labels";
 import { Empty, Notice, PageHead, useLoad } from "./BusinessShared";
@@ -62,7 +64,7 @@ export function RecordWorkflow({ workspace, type, record, onNotice }) {
 
   // a failed refresh keeps what was shown; a failed first load says so (useLoad words it plainly)
   if (data.error && !data.data) return <Notice error={`Approvals, dates and checklists: ${data.error}`} onRetry={data.reload} />;
-  if (!data.data) return <p className="ba-muted">Loading…</p>;
+  if (!data.data) return <ZellaLoader />;
   const d = data.data;
   const open = (d.milestones ?? []).filter((m) => !m.done_at);
   const done = (d.milestones ?? []).filter((m) => m.done_at);
@@ -394,19 +396,19 @@ export function FollowThroughPage({ workspace, types, refreshKey }) {
   const due = useLoad(async () => {
     const r = await supabase.rpc("zella_workflow_due", { p_business_id: workspace.id, p_days: days });
     if (r.error) throw r.error;
-    return r.data;
+    return { days, rows: r.data };
   }, [workspace.id, days, refreshKey]);
   const typeName = (key) => types?.find((t) => t.key === key)?.singular ?? "Record";
-  const d = due.data;
+  // results name their own range: while a new range loads, the loader shows instead of the last range's rows
+  const d = due.data?.days === days ? due.data.rows : null;
   return (
     <div className="ba-page" data-follow="ready">
       <PageHead crumb="Workspace / Follow through" title="Follow through" sub="Approvals you're waiting on, dates coming up, and problems holding work up, across every kind of record." />
-      <label className="ba-select">Dates in the next
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="How many days ahead">{[7, 14, 30, 60, 90].map((n) => <option key={n} value={n}>{n} days</option>)}</select>
-      </label>
+      <ChipSelect label="Dates in the next" value={String(days)} onChange={(v) => setDays(Number(v))} lead={<Icon name="date_range" size="sm" />}
+        options={[7, 14, 30, 60, 90].map((n) => [String(n), `${n} days`])} />
       {due.error ? (
         <Notice error={due.error} onRetry={due.reload} />
-      ) : !d ? <p className="ba-muted">Loading…</p> : (
+      ) : !d ? <ZellaLoader /> : (
         <div className="ba-follow-grid">
           {d.approvals !== null && (
             <section className="ba-panel" aria-label="Waiting for approval">

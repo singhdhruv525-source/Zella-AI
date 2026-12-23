@@ -9,7 +9,7 @@ do $$
 declare owner_id uuid := gen_random_uuid(); biz uuid; cust uuid; keep uuid; rec uuid; rec2 uuid; j uuid; tok uuid := gen_random_uuid(); files jsonb;
 begin
   insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'files692-' || owner_id || '@example.com', now());
-  insert into public.businesses (name, industry_id, is_active) select 'Export files test', id, true from public.industries limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Export files test', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner_id, 'owner', 'active');
   insert into public.crm_record_types (business_id, key, singular, plural, statuses) values (biz, 'vehicle', 'Vehicle', 'Vehicles', '["open", "closed"]'::jsonb);
   insert into public.customers (business_id, first_name, created_at) values (biz, 'FILESECRET', now() - interval '1 day') returning id into cust;

@@ -14,6 +14,12 @@
 -- sql/zella_location_number_billing.sql's, owner decision 4 Dec 2026). Run it after sql/zella_pack_90_days.sql's
 -- rollback; takes the billing chain lock first.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 -- a write barrier first (review): no Auto pay change, card command or checkout start can run between the checks below and

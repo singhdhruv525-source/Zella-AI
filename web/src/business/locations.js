@@ -184,13 +184,13 @@ export function nextStepView(st, { name, number, numberActive = false, testCalls
   const num = number ? formatPhone(number) : "its number";
   switch (st?.next) {
     case "number": return number && !numberActive
-      ? { title: `${name}'s number isn't active yet`, body: `${num} is assigned to ${name} but isn't active, so it can't take calls yet. Turn it on, or forward it and verify it, on Phone & integrations.`, action: "phone", button: "Open Phone & integrations" }
-      : { title: `${name} has no number yet`, body: "Every location answers on its own number. Add it on Phone & integrations.", action: "phone", button: "Open Phone & integrations" };
-    case "hours": return { title: "Hours aren't set", body: `Set the business's hours on Hours & services, or change them here for ${name}.`, action: null };
+      ? { title: `${name}'s number isn't active yet`, body: `${num} is assigned to ${name} but isn't active, so it can't take calls yet. Turn it on, or forward it and verify it, on Phone and integrations.`, action: "phone", button: "Open Phone and integrations" }
+      : { title: `${name} has no number yet`, body: "Every location answers on its own number. Add it on Phone and integrations.", action: "phone", button: "Open Phone and integrations" };
+    case "hours": return { title: "Hours aren't set", body: `Set the business's hours on Hours and services, or change them here for ${name}.`, action: null };
     case "transfers": return { title: "No transfer number yet", body: "Add the number calls go to when a caller asks for a person.", action: "transfers", button: "Edit transfers" };
     case "greeting": return { title: "No greeting yet", body: `Write what callers hear when ${name} answers.`, action: "greeting", button: "Edit greeting" };
     case "texting": return { title: "Texting isn't approved for this number yet", body: "One texting registration covers all of the business's numbers. The carrier approves it.", action: null };
-    case "services": return { title: `No services offered at ${name} yet`, body: "Services come from the business's Hours & services step.", action: null };
+    case "services": return { title: `No services offered at ${name} yet`, body: "Services come from the business's Hours and services step.", action: null };
     case "knowledge": return { title: "No location knowledge yet", body: `Add at least one answer callers can hear about ${name}, like where to park.`, action: "knowledge", button: "Add location knowledge" };
     case "test_call": return testCallsOn
       ? { title: "Test call next", body: `A test call to ${num} checks that ${name} answers.`, action: "test_call", button: "Request a test call" }
@@ -338,13 +338,6 @@ export function deskLocations(list) {
   return { count: items.length, notLive, countText: `${items.length} locations`, statusText: notLive ? `Live, ${notLive} location${notLive === 1 ? "" : "s"} not live` : "Live" };
 }
 
-// The Businesses desk preview's locations, from the pilot read (usePilotLocations): ready, stale (a list kept after a
-// refresh that failed, shown as possibly out of date, UX-1), error (no list could be read) or null (nothing to show)
-export function previewLocations(s) {
-  const list = deskLocations(s?.list) ? s.list : null;
-  if (list) return { list, state: s.error ? "stale" : "ready" };
-  return { list: null, state: s?.error && !s?.list ? "error" : null };
-}
 
 // The platform Overview's Locations card. Only the pilot business (LO14) can have more than one location, so the card
 // is that business's list; it shows only when it has 2 or more.
@@ -430,6 +423,14 @@ export function resumeDay(iso, tz) {
 }
 
 // open now (zella_location_open_at): open or closed on the location's clock, today's closing or the next opening
+// the "Open now" total: each active location counted as its card reads it (openNowView), and unknown (null) when a
+// location's open state wasn't sent, never a short count (UX-1; CodeAnt on pull request 816)
+export function openNowTotal(cards) {
+  const active = cards.filter((c) => c?.status === "active");
+  if (active.some((c) => !c.open_now)) return null;
+  return active.filter((c) => openNowView(c.open_now)?.open).length;
+}
+
 export function openNowView(o, abbr = "") {
   if (!o) return null;
   const z = abbr ? ` ${abbr}` : "";
@@ -469,6 +470,14 @@ export function callsView(c, now = Date.now()) {
   if (!c) return null;
   const day = new Date(now).toLocaleDateString("en-US", { weekday: "long", timeZone: c.time_zone || "America/New_York" });
   return { value: Number(c.today) || 0, note: `${Number(c.same_day_last_week) || 0} last ${day} by ${timeText(c.compared_until)}` };
+}
+
+// a location card's metric with no view: Loading until the card's read answers, Couldn't load when it failed, and
+// Not sent for this location when the card came without that metric, never "Loading" for a read that finished (UX-1)
+export function metricGap(read) {
+  if (!read) return { value: "…", note: "Loading" };
+  if (read.cardError || !read.card) return { value: "Not available", note: "Couldn't load" };
+  return { value: "Not available", note: "Not sent for this location" };
 }
 
 // action first, then overdue work among live ones (mock-up order), inside a group the server's order
@@ -516,7 +525,9 @@ export function clashWord(code, target) {
 // the close flow's first step, from the preview and the card (null where not read: never 0, UX-1)
 export function closeTiles(preview, staff, numbers) {
   const b = Array.isArray(preview?.bookings) ? preview.bookings : null;
-  return { future: b ? b.length : null, fits: b ? b.filter((x) => x.fits).length : null, clashes: b ? b.filter((x) => !x.fits).length : null,
+  // future: the server's count of every waiting booking (total_bookings); the list stops at 500 (complete false)
+  const total = Number(preview?.total_bookings);
+  return { future: b ? (Number.isFinite(total) && total >= b.length ? total : b.length) : null, fits: b ? b.filter((x) => x.fits).length : null, clashes: b ? b.filter((x) => !x.fits).length : null,
     callbacks: preview ? Number(preview.open_callbacks) || 0 : null,
     peopleOnly: staff ? (Number(staff.staff_only_here) || 0) + (Number(staff.members_only_here) || 0) : null, numbers };
 }

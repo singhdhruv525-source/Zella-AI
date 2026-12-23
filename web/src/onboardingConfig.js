@@ -250,7 +250,8 @@ const ECOMMERCE = {
     f("order_lookup", "How customers check an order", "text", { placeholder: "e.g. Order page with order number and email" }),
   ],
   faqPrompts: ["Where is my order?", "How do I return something?", "Do you ship internationally?"],
-  capabilities: ["answer_questions", "answer_calls", "handle_sms", "collect_customer_info", "take_messages"],
+  // replies to texts are set on the Automations step (owner, 15 Dec 2026), never ticked here (CodeAnt on #849)
+  capabilities: ["answer_questions", "answer_calls", "collect_customer_info", "take_messages"],
 };
 
 const TRAVEL = {
@@ -285,17 +286,19 @@ export const ARRIVAL_WINDOW_OPTIONS = [[0, "An exact time"], [60, "A 1 hour arri
 
 // Documents an admin collects to verify the business and the person registering it.
 export const DOCUMENT_KINDS = [
-  { kind: "business_registration", label: "Business registration", required: true,
-    hint: "Certificate of incorporation, business license, or another official record showing the business exists." },
-  { kind: "owner_identity", label: "Owner's photo ID", required: true,
-    hint: "Passport, driver's license or national ID of the person registering the business." },
-  { kind: "tax_registration", label: "Tax registration", required: false, hint: "EIN letter, VAT or GST certificate. Optional." },
+  // None is needed to finish Create Business (owner, 14 Dec 2026, D-296): a small business may have no registration,
+  // and the owner verifies their photo ID themselves after the invitation, before the business goes live (byOwner).
+  { kind: "business_registration", label: "Business registration", required: false,
+    hint: "Certificate of incorporation, business license, or another official record showing the business exists. Optional." },
+  { kind: "owner_identity", label: "Owner's photo ID", required: false, byOwner: true,
+    hint: "The owner verifies their photo ID after the invitation, before the business goes live. Upload a copy here only if they gave you one." },
+  { kind: "tax_registration", label: "Tax registration", required: false, hint: "The IRS letter with the business's EIN (CP 575 or 147C). Optional." },
   { kind: "professional_license", label: "Professional or trade license", required: false, hint: "For licensed trades and professions. Optional." },
 ];
 export const DOCUMENT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"];
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 
-// Missing required details for the Hours & services step, as one readable list.
+// Missing required details for the Hours and services step, as one readable list.
 export function missingDetails(config, details) {
   return config.details.filter((d) => d.required && (details?.[d.key] === undefined || details?.[d.key] === null || String(details[d.key]).trim() === "")).map((d) => d.label);
 }

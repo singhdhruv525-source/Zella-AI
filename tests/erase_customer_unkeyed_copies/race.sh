@@ -22,7 +22,7 @@ DONE_KEY="hashtextextended('zr_uk_race_done_$RUN', 0)"
 ALOG=$(mktemp); BLOG=$(mktemp); trap 'rm -f "$ALOG" "$BLOG"' EXIT
 setup() {   # a business, its owner, a customer, an event being processed and its running workflow: "biz cust owner run"
   "${P[@]}" <<SQL
-with i as (select id from public.industries limit 1),
+with i as (select id from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1),
      b as (insert into public.businesses (name, industry_id, is_active) select 'Workflow race test', id, true from i returning id),
      u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'race-owner-' || gen_random_uuid() || '@example.com', now()) returning id),
      m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),

@@ -1,4 +1,4 @@
-// Admin dashboard: the business lifecycle (Lane B, docs/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
+// Admin dashboard: the business lifecycle (Lane B, docs/archive/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
 //
 // Every action runs after index.ts has checked the caller's sign in, platform role and the permission listed in
 // LIFECYCLE_PERMISSIONS. Actions that change something return what changed, and `audited` turns that into the audit
@@ -31,11 +31,8 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
 };
 
 // SET-DL-EXPORT defaults (owner can change): an admin requests, a Zella Voice owner other than the requester
-// approves, and the export is kept for EXPORT_DAYS; each set of signed download links works for EXPORT_LINK_HOURS.
+// approves, and the export can be downloaded for EXPORT_DAYS through signed links that end with it.
 export const EXPORT_DAYS = 7;
-// D-264 (owner, 8 Dec 2026): each download link works for 24 hours after it is made (never past the export's own end);
-// the export itself stays for EXPORT_DAYS, so the person can ask for fresh links while it is kept.
-export const EXPORT_LINK_HOURS = 24;
 export const EXPORT_BUCKET = "business-exports";
 
 // SET-ONB-RETRY default (owner can change): only these internal database steps are retried, by a person here or by
@@ -174,6 +171,7 @@ export const SETUP_STEPS: Record<string, string> = {
   setup_save_business: "business", setup_save_owner: "owner", setup_save_operations: "operations", setup_save_team: "team",
   setup_save_terminology: "terminology", setup_save_modules: "modules", setup_save_receptionist: "receptionist",
   setup_save_integrations: "integrations", setup_save_spam: "spam", setup_save_automations: "automations",
+  setup_save_texting: "texting",   // step 3's texting registration (D-303; CodeAnt nitpick on #837)
   setup_finish: "finish",
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -534,11 +532,9 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     if (j.status !== "ready" || !(left > 0)) throw new InputError("This export isn't ready, or its 7 days are over.", 409);
     const parts = [String(j.manifest_path), ...(Array.isArray(obj(j.progress).parts) ? obj(j.progress).parts as unknown[] : []).map(String)]
       .filter((p, i, a) => p.startsWith(`${id}/`) && a.indexOf(p) === i);
-    const life = Math.min(left, EXPORT_LINK_HOURS * 3_600);
-    const { data: signed, error: signError } = await admin.storage.from(EXPORT_BUCKET).createSignedUrls(parts, life);
+    const { data: signed, error: signError } = await admin.storage.from(EXPORT_BUCKET).createSignedUrls(parts, Math.min(left, EXPORT_DAYS * 86_400));
     if (signError) throw signError;
-    const linksExpireAt = life < left ? new Date(Date.now() + life * 1000).toISOString() : j.expires_at;
-    return { id, businessId: j.business_id, expiresAt: j.expires_at, linksExpireAt, links: (signed ?? []).map((x) => ({ path: x.path, url: x.signedUrl })) };
+    return { id, businessId: j.business_id, expiresAt: j.expires_at, links: (signed ?? []).map((x) => ({ path: x.path, url: x.signedUrl })) };
   };
 
   const handlers: Record<string, () => Promise<unknown>> = {

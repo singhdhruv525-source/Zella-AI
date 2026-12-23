@@ -1,0 +1,3 @@
+# #698 (D-139): right after zella_erase_customer_unkeyed_copies, whose version of zella_erase_customer_records its guard accepts.
+sql: sql/zella_erase_customer_other_refs.sql
+after: zella_erase_customer_unkeyed_copies

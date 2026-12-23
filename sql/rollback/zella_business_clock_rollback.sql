@@ -4,13 +4,19 @@
 -- if every function is that file's version or already back (otherwise ROLLBACK_DRIFT and nothing changes). No row is
 -- changed or deleted (DB-4): notices already posted stay posted. Roll this back before sql/zella_contact_window.sql. Safe to run twice.
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;
   replaced constant jsonb := '{
-    "public.zella_brain_context(uuid)": "bbbffb620a5a6a4ea953412f290f267b",
-    "public.zella_approval_request(uuid,text,text,bigint,text,date,uuid,text)": "d1e143a34d387ba793c82b9362f75f85",
-    "public.zella_approval_decide(uuid,text,text,uuid,text,uuid)": "2b2b5855258d9d47c9b1d4fe772aaf46",
+    "public.zella_brain_context(uuid)": "dc1b2a0247fd05cffd11698fccd9ea9b",
+    "public.zella_approval_request(uuid,text,text,bigint,text,date,uuid,text)": "35c9536bb14db1773689313fa4f8dced",
+    "public.zella_approval_decide(uuid,text,text,uuid,text,uuid)": "4c2c8b29cea0214c83967cd94cb58d7e",
     "public.zella_workflow_due(uuid,integer)": "2a0823dfd03a7b600af7c0892f2d31c5",
     "public.zella_relationship_in_force(customer_relationships)": "74ec35f6eb3b37621c1ce430d0913332",
     "public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone)": "8cc289094b62717d1934743ddb43f81e",
@@ -50,7 +56,7 @@ declare s text;
 begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
-    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_brain_context(uuid)', '7a874aecaf328a72caa59638cf13445a'), ('public.zella_approval_request(uuid,text,text,bigint,text,date,uuid,text)', '1e4c04ec4fb1d5b0c163335ff4139d5c'), ('public.zella_approval_decide(uuid,text,text,uuid,text,uuid)', '18bcf034b8fb1210c0b2db3d6627dca2'), ('public.zella_workflow_due(uuid,integer)', 'bdaed796491197df5b5471203ed13a77'), ('public.zella_relationship_in_force(customer_relationships)', 'b379efbf15e77f6bc53cb6ae373da4f7'), ('public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone)', '25a3ec16cea10f49733350d3e104ae51'), ('public.zella_consent_record(uuid,uuid,uuid,text,text,uuid,text,date,text)', 'ec83704e5684ebb34ef43c53f7762ad2'), ('public.zella_people_panel(uuid,uuid,uuid)', '654267c136981fdc9023144b204079ec'), ('public.zella_add_business_closure(uuid,date,date,text,time without time zone,time without time zone)', 'f11db8217743a29ff1892c6dbf9ea6b9'), ('public.zella_business_settings(uuid)', '2ddd009af1a7553ceb299fd94b9c1ac5'), ('public.zella_today_operations(uuid)', 'd2d9e704b0b4427aee6c491ab0fe94ad'), ('public.zella_claim_call_insights(integer)', '7bc295835cdc9d35fc6ae6d34cd7e57a'), ('public.zella_spam_ai_eligible(uuid)', 'd0d595d92ff2af02816babbaf48e8efa'), ('public.zella_spam_reports_due(integer)', '0047486466fa489da3396647aa337245'), ('public.zella_spam_claim_work(integer)', '2d36d89897de8777e2c1da25c66a7026'), ('public.zella_spam_save_report(uuid,date,text,text)', '3f872ea3211cf73a55ef853443c50716'), ('public.zella_check_kpis()', 'ab4ac1ff874a2942b5b84731f1eb65c3'), ('public.zella_post_weekly_reviews()', 'e0e84d23fd401e969cc7120dc4a0e287'), ('public.zella_performance_review(uuid,integer)', 'dea7d62b744b35509edd3552d7d8b017'), ('public.zella_claim_notification_emails(integer)', '3c9d72b6d43cb3e4fb44cc90d6c7714f'), ('public.zella_send_gap_reports()', 'd2fd1e11de294aeab02ff9e9fdd8b092'), ('public.zella_check_setup_incomplete()', 'fbccefaac95f2dcfdb747d29df15a7d1'), ('public.zella_check_trials()', 'faa2de8590807e07c3fbe97594d90c57'), ('public.zella_check_renewals()', '9d7d91adc7a45a58d7d6b9bcd4c08d98'), ('public.zella_notify_message_failures()', '5d6981089392053bd6fa2b9edc94c150'), ('public.zella_check_data_rights_due()', '29b928a7d593f8a8314c998b0b41f533'), ('public.zella_remind_reconnects()', '17fee01cc13f25f62f4ec6eb929586d5'), ('public.zella_remind_integrations()', 'f716717553685b88b465d62202662405'), ('public.zella_store_lookup_begin(text,uuid,text,text)', '206660100666d54cd9e02ebd93c5fddf'), ('public.zella_run_schedule_group(text)', 'da0cd70442d60d9879d36205d50c5d96'), ('public.zella_admin_scheduler_health()', '494ea08eb56a1e8283a828c8e0a01926')) r(sig, before) where r.sig = s) then
+    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_brain_context(uuid)', 'dc1b2a0247fd05cffd11698fccd9ea9b'), ('public.zella_approval_request(uuid,text,text,bigint,text,date,uuid,text)', 'e9a54167e4039e511d0825b759279df4'), ('public.zella_approval_decide(uuid,text,text,uuid,text,uuid)', '7e735319abb625bc1969d29d48809a9b'), ('public.zella_workflow_due(uuid,integer)', 'bdaed796491197df5b5471203ed13a77'), ('public.zella_relationship_in_force(customer_relationships)', 'b379efbf15e77f6bc53cb6ae373da4f7'), ('public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone)', '25a3ec16cea10f49733350d3e104ae51'), ('public.zella_consent_record(uuid,uuid,uuid,text,text,uuid,text,date,text)', 'ec83704e5684ebb34ef43c53f7762ad2'), ('public.zella_people_panel(uuid,uuid,uuid)', '654267c136981fdc9023144b204079ec'), ('public.zella_add_business_closure(uuid,date,date,text,time without time zone,time without time zone)', 'f11db8217743a29ff1892c6dbf9ea6b9'), ('public.zella_business_settings(uuid)', '2ddd009af1a7553ceb299fd94b9c1ac5'), ('public.zella_today_operations(uuid)', 'd2d9e704b0b4427aee6c491ab0fe94ad'), ('public.zella_claim_call_insights(integer)', '7bc295835cdc9d35fc6ae6d34cd7e57a'), ('public.zella_spam_ai_eligible(uuid)', 'd0d595d92ff2af02816babbaf48e8efa'), ('public.zella_spam_reports_due(integer)', '0047486466fa489da3396647aa337245'), ('public.zella_spam_claim_work(integer)', '2d36d89897de8777e2c1da25c66a7026'), ('public.zella_spam_save_report(uuid,date,text,text)', '3f872ea3211cf73a55ef853443c50716'), ('public.zella_check_kpis()', 'ab4ac1ff874a2942b5b84731f1eb65c3'), ('public.zella_post_weekly_reviews()', 'e0e84d23fd401e969cc7120dc4a0e287'), ('public.zella_performance_review(uuid,integer)', 'ac7d6b2b031b2f9d1bc423fdfbf5660a'), ('public.zella_claim_notification_emails(integer)', '3c9d72b6d43cb3e4fb44cc90d6c7714f'), ('public.zella_send_gap_reports()', 'd2fd1e11de294aeab02ff9e9fdd8b092'), ('public.zella_check_setup_incomplete()', 'fbccefaac95f2dcfdb747d29df15a7d1'), ('public.zella_check_trials()', 'faa2de8590807e07c3fbe97594d90c57'), ('public.zella_check_renewals()', '9d7d91adc7a45a58d7d6b9bcd4c08d98'), ('public.zella_notify_message_failures()', '5d6981089392053bd6fa2b9edc94c150'), ('public.zella_check_data_rights_due()', '29b928a7d593f8a8314c998b0b41f533'), ('public.zella_remind_reconnects()', '17fee01cc13f25f62f4ec6eb929586d5'), ('public.zella_remind_integrations()', '94aa4249985cdaedb996903c08d1a103'), ('public.zella_store_lookup_begin(text,uuid,text,text)', '206660100666d54cd9e02ebd93c5fddf'), ('public.zella_run_schedule_group(text)', 'da0cd70442d60d9879d36205d50c5d96'), ('public.zella_admin_scheduler_health()', '494ea08eb56a1e8283a828c8e0a01926')) r(sig, before) where r.sig = s) then
       raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
@@ -79,8 +85,7 @@ begin
   v_term := coalesce(v_term, '{}'::jsonb) || coalesce(v_b.terminology_overrides, '{}'::jsonb);
   select a.name, c.* into v_cfg from public.ai_agents a left join public.ai_agent_configs c on c.agent_id = a.id where a.business_id = p_business_id and a.is_default limit 1;
   select coalesce(jsonb_agg(jsonb_build_object('weekday', h.weekday, 'opens', h.opens, 'closes', h.closes) order by h.weekday, h.opens), '[]'::jsonb) into v_hours from public.business_hours h where h.business_id = p_business_id;
-  select coalesce(jsonb_agg(jsonb_build_object('from', x.starts_on, 'to', x.ends_on, 'label', x.label) order by x.starts_on), '[]'::jsonb) into v_closures
-    from public.business_closures x where x.business_id = p_business_id and x.ends_on >= current_date and x.starts_on <= current_date + 60;
+  v_closures := public.zella_brain_closures(p_business_id, now());   -- zella_closures_local_day: the business's own date (DB-10)
   select coalesce(jsonb_agg(jsonb_build_object('kind', k.kind, 'title', k.title) order by k.kind, k.title), '[]'::jsonb) into v_know
     from (select kind, title from public.knowledge_items where business_id = p_business_id and status = 'ready' order by kind, title limit 60) k;
   v_key := public.zella_industry_key_for(p_business_id);
@@ -116,7 +121,6 @@ begin
   if p_expires_on is not null and p_expires_on < current_date then raise exception 'BAD_DATE'; end if;
   if p_charge_id is not null then
     select * into c from public.customer_charges where id = p_charge_id;
-    -- an estimate approval can point at the estimate itself; it must be this business's open estimate
     if not found or c.business_id <> r.business_id or c.kind <> 'estimate' or c.status <> 'proposed' or p_kind <> 'estimate' then raise exception 'NOT_VALID'; end if;
     if p_amount_minor is null then p_amount_minor := c.amount_minor; p_currency := c.currency; end if;
   end if;
@@ -125,8 +129,6 @@ begin
   returning id into v;
   perform public.zella_workflow_log(r.business_id, r.id, 'approval', 'Approval asked for: ' || btrim(p_title), 'record_approval', v,
     jsonb_build_object('kind', p_kind, 'amount_minor', p_amount_minor, 'currency', p_currency, 'charge_id', p_charge_id));
-  -- the record moves to its "waiting for approval" status when its type names one (main approvals only: asking about
-  -- extra work or a change order doesn't send a job in progress back)
   if p_kind in ('estimate', 'contract', 'engagement', 'treatment_plan', 'endorsement') then
     perform public.zella_workflow_move(r, (select t.workflow ->> 'requested_status' from public.crm_record_types t where t.business_id = r.business_id and t.key = r.type_key), 'approval asked for');
   end if;
@@ -151,7 +153,6 @@ begin
   if a.expires_on is not null and a.expires_on < current_date then raise exception 'EXPIRED'; end if;
   if p_file_id is not null and not exists (select 1 from public.crm_record_files f where f.id = p_file_id and f.record_id = r.id and f.removed_at is null) then raise exception 'NOT_VALID'; end if;
   if a.kind = 'refund' then
-    -- a refund is the business's own decision, taken by a manager or above; no customer approves it
     if p_method is distinct from 'internal' or p_approver_customer_id is not null then raise exception 'NOT_VALID'; end if;
   else
     if p_method is null or p_method = 'internal' then raise exception 'NOT_VALID'; end if;
@@ -159,15 +160,12 @@ begin
   end if;
   update public.record_approvals set status = p_decision, method = p_method, approver_customer_id = p_approver_customer_id, approver_relationship_id = rel,
     file_id = p_file_id, decided_by = auth.uid(), decided_at = now(), note = coalesce(nullif(btrim(p_note), ''), note), updated_at = now() where id = a.id;
-  -- the linked estimate follows the decision, exactly as when it is accepted or declined on its own
   if a.charge_id is not null then
     update public.customer_charges set status = case p_decision when 'approved' then 'accepted' else 'declined' end, updated_at = now()
      where id = a.charge_id and kind = 'estimate' and status in ('proposed', 'accepted', 'declined');
-    -- the estimate was voided (or removed) meanwhile: nothing is decided
     if not found then raise exception 'CHANGED'; end if;
   end if;
   select * into ty from public.crm_record_types where business_id = r.business_id and key = r.type_key;
-  -- the record moves on only for its main approval kinds (an approved extra or change order doesn't restart the job)
   if a.kind in ('estimate', 'contract', 'engagement', 'treatment_plan', 'endorsement') then
     moved := public.zella_workflow_move(r, ty.workflow ->> case p_decision when 'approved' then 'approved_status' else 'declined_status' end, 'approval ' || p_decision);
   end if;
@@ -688,7 +686,7 @@ begin
   if v_calls > 0 and v_missed::numeric / v_calls > 0.2 then v_issues := v_issues || to_jsonb(v_missed || ' of ' || v_calls || ' calls were missed.'); end if;
   if v_tf > 0 then v_issues := v_issues || to_jsonb(v_tf || ' transfer(s) to a person failed.'); end if;
   if v_fail > 0 then v_issues := v_issues || to_jsonb(v_fail || ' call(s) could not be completed.'); end if;
-  if v_gaps > 0 then v_issues := v_issues || to_jsonb(v_gaps || ' question(s) Zella could not answer need your review.'); end if;
+  if v_gaps > 0 then v_issues := v_issues || to_jsonb(v_gaps || ' question(s) Zella Voice could not answer need your review.'); end if;
   if v_cb_review > 0 then v_issues := v_issues || to_jsonb(v_cb_review || ' callback(s) need a person.'); end if;
   if v_noshow > 0 then v_issues := v_issues || to_jsonb(v_noshow || ' no-show(s).'); end if;
   return jsonb_build_object('days', p_days, 'calls', v_calls, 'missed', v_missed, 'ai_handled', v_ai, 'transfers_failed', v_tf, 'failed_calls', v_fail,
@@ -909,7 +907,7 @@ begin
     if not exists (select 1 from public.calendar_connections c where c.business_id = b.id and c.status = 'active') then v_missing := array_append(v_missing, 'your calendar'::text); end if;
     continue when cardinality(v_missing) = 0;
     continue when exists (select 1 from public.staff_notifications where business_id = b.id and kind = 'integration_reminder' and created_at > now() - interval '7 days');
-    perform public.zella_notify_owners(b.id, 'integration_reminder', 'Connect ' || array_to_string(v_missing, ' and '), 'Zella works best when these are connected. Open Settings to finish.', 'info', 'settings');
+    perform public.zella_notify_owners(b.id, 'integration_reminder', 'Connect ' || array_to_string(v_missing, ' and '), 'Zella Voice works best when these are connected. Open Settings to finish.', 'info', 'settings');
     n := n + 1;
   end loop;
   return n;
