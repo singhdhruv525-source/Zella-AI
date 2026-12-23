@@ -75,6 +75,8 @@ function db(opts: { enabled?: boolean; refuse?: string; assigned?: string[]; pro
         const o = { id: `o${orders.size + 1}`, kind: args.p_kind, e164: args.p_e164, status: "requested", vapi_phone_number_id: args.p_vapi_id, business_id: args.p_business ?? null };
         orders.set(o.id, o); return { data: o, error: null };
       }
+      if (fn === "zella_number_order_attempt_start") return { data: { send: orders.get(String(args.p_order))?.status === "placing" }, error: null };
+      if (fn === "zella_number_order_attempt_unresolved") { const x = orders.get(String(args.p_order))!; Object.assign(x, { error: args.p_error, provider_order_id: args.p_order_id }); return { data: { ...x }, error: null }; }
       const o = orders.get(String(args.p_id));
       if (!o) return { data: null, error: { message: "NOT_FOUND" } };
       if (fn === "zella_number_order_decide") { if (o.status !== "requested") return { data: null, error: { message: "NOT_PENDING" } }; o.status = args.p_approve ? "approved" : "rejected"; }
@@ -178,7 +180,7 @@ Deno.test("approval needs the number typed, then buys it once at Telnyx and adds
   assertEquals([seen[0].auth, seen[1].auth], ["Bearer test-telnyx", "Bearer test-vapi"]);
   assertEquals(seen[0].body, { phone_numbers: [{ phone_number: "+14155550123" }], customer_reference: "zella-voice-o1" });
   assertEquals(seen[1].body, { provider: "telnyx", number: "+14155550123", credentialId: "cred_test", name: "Zella Voice +14155550123" });
-  assertEquals(d.calls.map(([f]) => f), ["zella_number_order_request", "zella_number_order_decide", "zella_number_order_claim", "zella_number_order_finish"]);
+  assertEquals(d.calls.map(([f]) => f), ["zella_number_order_request", "zella_number_order_decide", "zella_number_order_claim", "zella_number_order_attempt_start", "zella_number_order_finish"]);
   // a second approval (double click, retried request) never reaches the provider again
   seen.length = 0;
   await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Again", confirm: "+14155550123" }), InputError);
@@ -251,11 +253,11 @@ Deno.test("messaging profile: a reply list Telnyx can't give back adds nothing a
   assertEquals(out.status, "failed"); assertEquals(seen.filter((x) => x.method === "POST").length, 0);
 });
 
-Deno.test("an order Telnyx is still processing is needs check, and Vapi is never asked", async () => {
+Deno.test("an order Telnyx is still processing stays being placed and is checked again, and Vapi is never asked", async () => {
   reset(); const d = db(); await request(d);
   answer = () => Response.json({ data: { id: "ord_3", status: "pending", phone_numbers: [{ id: "pn_3", phone_number: "+14155550123" }] } });
   const { order } = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }) as { order: Json };
-  assertEquals([order.status, order.provider_order_id], ["needs_check", "ord_3"]);
+  assertEquals([order.status, order.provider_order_id], ["placing", "ord_3"]);   // Telnyx's orders are asynchronous (D-356)
   assertEquals(seen.map((s) => s.path), ["/telnyx/number_orders"]);
 });
 
@@ -343,12 +345,12 @@ Deno.test("Telnyx refusing the order is recorded as failed, and Vapi is never as
   assertEquals(seen.map((s) => s.path), ["/telnyx/number_orders"]);
 });
 
-Deno.test("no answer from Telnyx is needs check, never a retry", async () => {
+Deno.test("no answer from Telnyx stays being placed and is looked up later, never sent again", async () => {
   reset(); const d = db(); await request(d);
   answer = () => new Promise((r) => setTimeout(() => r(Response.json({})), 400));
   const { order } = await run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }, "zella_owner", env(), 100) as { order: Json };
-  assertEquals(order.status, "needs_check");
-  assert(String(order.error).includes("check the Telnyx and Vapi dashboards"));
+  assertEquals(order.status, "placing");
+  assert(String(order.error).includes("Telnyx didn't answer"));
   assertEquals(seen.length, 1);
   await new Promise((r) => setTimeout(r, 450));
 });
@@ -905,6 +907,61 @@ Deno.test("a number beyond the plan is refused when asked, approved or about to 
   d.orders.set("o1", { id: "o1", kind: "purchase", e164: "+14155550123", status: "requested" });
   e = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }), InputError) as InputError;
   assertEquals([e.message, e.status, seen.length], [words, 409, 0]);
+});
+
+// ---- the Numbers page's purchase, answer lost (D-356): the same one path as the signup worker (telnyxNumbers_test.ts),
+// with a fake Telnyx that, as documented, makes a second order for a second POST
+import { checkPurchases, makeSend, providerConfig } from "../_shared/telnyxNumbers.ts";
+import { fakeAttempts, fakeTelnyx } from "../_shared/telnyxTestKit.ts";
+const purchase = async (o: Parameters<typeof fakeTelnyx>[0], twice = false) => {
+  reset(); const d = db(); await request(d); const t = fakeTelnyx(o); const at = fakeAttempts({ id: "o1", e164: "+14155550123" });
+  // the page's own function over HTTP, answered by the stateful fake; a lost answer is a request that never answers
+  answer = async (m, p) => { const last = seen[seen.length - 1];
+    try { const r = await t.send(p.startsWith("/telnyx") ? "telnyx" : "vapi", p.replace(/^\/(telnyx|vapi)/, ""), { method: m, body: last.body ? JSON.stringify(last.body) : undefined }); return Response.json(r.body, { status: r.status }); }
+    catch { return await new Promise<Response>((ok) => setTimeout(() => ok(new Response("late", { status: 504 })), 400)); } };
+  const rpc = d.admin.rpc.bind(d.admin) as unknown as (fn: string, a: Json) => Promise<unknown>;
+  (d.admin as unknown as { rpc: unknown }).rpc = async (fn: string, a: Json) => {
+    if (!/attempt|check|settle/.test(fn)) { if (fn === "zella_number_order_claim" || fn === "zella_number_order_finish") { const r = await rpc(fn, a); at.st.order.status = d.orders.get("o1")!.status; return r; } return await rpc(fn, a); }
+    d.calls.push([fn, a]);
+    try { const data = await at.rpc(fn, a); if (at.st.order.status !== "placing") Object.assign(d.orders.get("o1")!, at.st.order); return { data, error: null }; } catch (e) { return { data: null, error: { message: (e as Error).message } }; }
+  };
+  const approve = () => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }, "zella_owner", env(), 150) as Promise<{ order: Json }>;
+  const answers = await Promise.allSettled(twice ? [approve(), approve()] : [approve()]);
+  const checks = async (mins: number) => { const cfg = providerConfig(env()); void makeSend; for (let m = 0; m < mins && at.st.order.status === "placing"; m++) { at.st.now += 60; await checkPurchases(t.send, cfg, () => Promise.resolve("cred_test"), at.rpc); } };
+  return { d, t, at, answers, checks };
+};
+Deno.test("Numbers page: the POST times out but the order exists: said as being checked, then adopted, one order", async () => {
+  const k = await purchase({ posts: ["made_then_lost"] });
+  const first = (k.answers[0] as PromiseFulfilledResult<{ order: Json; checking?: boolean }>).value;
+  assertEquals([first.order.status, first.checking, k.t.posted()], ["placing", true, 1]);
+  assertEquals(k.d.calls.map(([f]) => f).filter((f) => /claim|start|unresolved|finish/.test(f)), ["zella_number_order_claim", "zella_number_order_attempt_start", "zella_number_order_attempt_unresolved"]);
+  await k.checks(5);
+  assertEquals([k.at.st.order.status, k.at.st.order.provider_order_id, k.t.orders.length, k.t.posted()], ["completed", "ord-1", 1, 1]);
+});
+Deno.test("Numbers page: the order appears only on a later check: still one order", async () => {
+  const k = await purchase({ posts: ["made_then_lost"], hiddenFor: 3 }); await k.checks(60);
+  assertEquals([k.at.st.order.status, k.t.orders.length, k.t.posted()], ["completed", 1, 1]);
+});
+Deno.test("Numbers page: approved twice at once, and again while unresolved: one POST", async () => {
+  const k = await purchase({ posts: ["made_then_lost"] }, true);
+  assertEquals(k.t.posted(), 1);
+  await assertRejects(() => run(k.d, "number_order_decide", { id: "o1", approve: true, reason: "Again", confirm: "+14155550123" }), InputError);
+  assertEquals(k.t.posted(), 1);
+});
+Deno.test("Numbers page: the lookup fails: no second order, one alert, a person decides", async () => {
+  const k = await purchase({ posts: ["lost"], lookup: "fails" }); await k.checks(120);
+  assertEquals([k.at.st.order.status, k.t.posted(), k.at.st.alerts], ["needs_check", 1, 1]);
+});
+Deno.test("Numbers page: confirmed absent after the wait: exactly one new order", async () => {
+  const k = await purchase({ posts: ["lost", "ok"] }); await k.checks(20);
+  assertEquals(k.t.posted(), 1); await k.checks(60);
+  assertEquals([k.at.st.order.status, k.t.orders.length, k.t.posted()], ["completed", 1, 2]);
+});
+Deno.test("Numbers page: the function dies between the POST and saving: the check adopts the order", async () => {
+  const k = await purchase({ posts: ["made_then_lost"] });
+  k.at.st.a!.seen = null; k.at.st.a!.next = k.at.st.now + 120;   // as if nothing after the POST was written
+  await k.checks(10);
+  assertEquals([k.at.st.order.status, k.t.orders.length, k.t.posted()], ["completed", 1, 1]);
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });

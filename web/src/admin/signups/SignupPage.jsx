@@ -32,6 +32,7 @@ import { getSignup } from "./signupsApi.js";
 import { DecisionButtons, DecisionPanels, ReviewMain, ReviewSide, useDecision } from "./SignupReview.jsx";
 import { Activity, RemoveDialog, StepRow } from "./SignupSteps.jsx";
 import { StaffNotes } from "./SignupNotes.jsx";
+import { SettingUp } from "./SettingUp.jsx";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 const NO_ACCESS = "You don't have access to this";
@@ -199,6 +200,7 @@ export function SignupPage({ id, tab, onOpenBusiness, onCrumb }) {
   const sideCard = (
     <div className="tw:grid tw:h-fit tw:min-w-0 tw:gap-4">
       {review ? <ReviewSide data={review} cardRef={side} /> : draft ? <div ref={side}><BeforeSubmit steps={steps} sent={draft.finish_link_sent_at ? usTime(draft.finish_link_sent_at, zone) : ""} /></div> : null}
+      <SettingUp id={id} />
       <StaffNotes id={id} />
     </div>
   );

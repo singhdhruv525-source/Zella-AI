@@ -19,7 +19,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { viewerZone } from "../../lib/time";
-import { FORWARD_WHEN, NOTIFY_EVENTS, TEACH, TIME_ZONES, TOP_QUESTIONS, cleanContent, usTime, validAreaCode, validPhone } from "../../signup/signupModel";
+import { FORWARD_WHEN, NOTIFY_EVENTS, TEACH, TIME_ZONES, TOP_QUESTIONS, cleanContent, emptyWeek, usTime, validAreaCode, validPhone, weekProblem } from "../../signup/signupModel";
+import { HoursDays } from "../../signup/HoursDays";
 import { REMOVE_REASONS, activityWhen, addonNames, planSaveData, activityWords, editKind, stepLabel, stepState } from "./drafts.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
@@ -64,8 +65,25 @@ function BusinessForm({ draft, onSave, busy }) {
   );
 }
 
+// the hours: Create Business's day picker, the same as the business sees (D-351)
+function HoursForm({ draft, onSave, busy }) {
+  const saved = draft.teach?.hours?.content;
+  const [days, setDays] = useState(() => (saved?.days ? cleanContent(TEACH.find((t) => t.key === "hours"), saved).days : emptyWeek()));
+  const problem = weekProblem(days);
+  return (
+    <FormCard onSave={() => onSave({ section: "hours", content: { days } })} busy={busy} disabled={Boolean(problem)} hint={problem}>
+      <div className="tw:sm:col-span-2"><HoursDays value={days} onChange={setDays} /></div>
+    </FormCard>
+  );
+}
+
 function TeachForm({ step, draft, onSave, busy }) {
   const key = step.key.slice(6);
+  if (key === "hours") return <HoursForm draft={draft} onSave={onSave} busy={busy} />;
+  return <RowsTeachForm keyName={key} draft={draft} onSave={onSave} busy={busy} />;
+}
+
+function RowsTeachForm({ keyName: key, draft, onSave, busy }) {
   const section = key === "top_questions" ? TOP_QUESTIONS : TEACH.find((t) => t.key === key);
   const saved = draft.teach?.[key]?.content ?? {};
   const [rows, setRows] = useState(() => (Array.isArray(saved.items) && saved.items.length ? saved.items : [{}]).map((r) => ({ ...r })));
