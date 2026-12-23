@@ -333,7 +333,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 | **Calls** | Every call with outcome and summary. Transcripts only for managers and above, staff only if the owner allows, never in sensitive industries. | Built |
 | **Callbacks** | Calls the business owes, with attempts, owner and status. | Built |
 | **Suggested messages** | Drafts waiting for staff approval (used instead of automatic messages in regulated industries). | Built |
-| **Sending failed** | Messages that could not go, with retry. | Built |
+| **Sending failed** | Messages that could not go, each with its reason in plain words, with retry. A provider's own code is never shown there (`web/src/copy/sendReasons.js`); it stays in the database and the Zella Voice team's alert. | Built |
 | **Spam protection** | Detected spam calls, texts and form posts; block and allow lists; review queue. | Built |
 
 ### 8.4 AI and automation
@@ -1020,8 +1020,9 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 | Text ↔ email switching when one channel can't reach the person | Built |
 | "You might also need": after a service is completed, suggest a related service some days later (rules per business in Settings; marketing, so only to customers who opted in; one per appointment, the same rule at most once per customer every 90 days; `sql/zella_cross_sell.sql`). Chosen by the owner on 28 Oct 2026 | Built, off |
 | Owner emails: daily summary, weekly review, warnings and urgent alerts, every kind on by default (there is no notification preferences page, owner, 28 Oct 2026) | Built, off |
-| A text whose provider gave no answer | Held as "may have been sent", never sent twice or called failed, with one alert to Zella Voice. Reminder texts: built. Follow up and staff texts: built, not applied (`sql/zella_text_unknown.sql`, 22 Dec 2026). **Open, not built:** an admin screen that lists what is held and records "It was sent" or "It wasn't sent"; needed before texting or email goes live |
-| An email whose provider gave no answer | Tried again as exactly the same email under the same key, so it arrives once; after 20 hours held as "may have been sent" with one alert to Zella Voice. Built, not applied (`sql/zella_email_same_key.sql`, 22 Dec 2026), for emails through Resend; an email from the business's own mailbox isn't covered yet |
+| A text whose provider gave no answer | Held as "may have been sent", never sent twice or called failed, with one alert to Zella Voice. Reminder texts: built. Follow up and staff texts: built, not applied (`sql/zella_text_unknown.sql`, 22 Dec 2026). **Open, not built:** an admin screen that lists what is held and records "It was sent" or "It wasn't sent"; needed before texting, email or calls go live (held callbacks and social replies have theirs) |
+| An email whose provider gave no answer | Tried again as exactly the same email under the same key, so it arrives once; after 20 hours held as "may have been sent" with one alert to Zella Voice. Built, not applied (`sql/zella_email_same_key.sql`, 22 Dec 2026), for emails through Resend; an email from the business's own mailbox is held at once |
+| A call or social reply whose provider gave no answer | Never made or sent twice by itself. A call is looked up at the voice provider, then handed to a person (Needs review on Callbacks, or an alert to Zella Voice for a follow up). A Facebook, Instagram or WhatsApp reply shows on Sending failed as "May have been sent" with It was sent and Send again. Built, not applied (`sql/zella_send_unknown.sql`, 22 Dec 2026) |
 | STOP / START / HELP keywords | Built. All 11 opt out words Telnyx reserves, and a text Telnyx blocks because the person opted out, count as an opt out: built, not applied (`sql/zella_sms_stop_words.sql`, 22 Dec 2026) |
 | Opt-out wins, instantly and for that business (`NN-8`) | Built |
 | Contact hours: calls in business hours, replies immediately, reminders 07:00–21:00, other service messages and marketing 09:00–19:00, in the recipient's time zone when known (D-03) | Built |
@@ -1044,7 +1045,7 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 | Feature | Status |
 |---|---|
 | Website forms and chat widget: allowed websites, spam checks, rate limits, duplicates, consent | Built |
-| Google Ads lead forms with per-business keys; retries recognised | Built |
+| Google Ads lead forms with per-business keys; retries recognised. Making a new key replaces only the key the person saw: another one made since is left alone (`sql/zella_google_lead_key_replace.sql`, built, not applied) | Built |
 | Facebook and Instagram lead ads | Built, off |
 | Lead rules: qualification questions, assignment, overdue alerts | Built |
 | Speed-to-lead AI call | Built, off (`calls_live`) |
