@@ -133,7 +133,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -245,7 +246,8 @@
       "position": [
         960,
         300
-      ]
+      ],
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -327,7 +329,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
