@@ -6,6 +6,7 @@
 # again, never changes an order and never approves it; the list says who may decide; the timed job starts off;
 # grants; the rollback refuses while a partner approved order is open, then restores the functions exactly.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_numorders}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # zella_number_order_approvers is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_number_order_approvers}
 . "$REPO/tests/lib/aiphone_fixtures.sh"

@@ -78,7 +78,7 @@ secret() { q "insert into vault.secrets (name, secret) values ('zella_contact_ha
 nosecret() { q "delete from vault.secrets where name = 'zella_contact_hash_key'" > /dev/null; }
 behavior() {   # $1 behavior file: ALL PASSED and its PASS count, or the first failure (the stop line's brings its own secret)
   nosecret; local out; out=$("${P[@]}" -d "$DB" -f "$1" 2>&1); secret
-  echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" || echo "$out" | grep -m1 -E 'FAILED|ERROR'; }
+  grep -qx 'ALL PASSED' <<< "$out" && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" || echo "$out" | grep -m1 -E 'FAILED|ERROR'; }
 
 claim "$DB"
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; rc=$?; mark "$DB"; [ $rc = 0 ] || { bad "build"; finish; }

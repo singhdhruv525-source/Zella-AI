@@ -31,8 +31,9 @@ test("staff see the assignee as text; only owners, admins and managers get the p
   assert.match(sql, /raise exception 'ASSIGN_NOT_ALLOWED'/);
   assert.match(records, /const canAssign = \["owner", "admin", "manager"\]\.includes\(workspace\.role\);/);
   const start = records.indexOf("{canAssign ? (");
-  const picker = records.slice(start, records.indexOf('<Field label="Due">'));
-  assert.ok(start > 0, "the picker is shown only when canAssign");
+  const end = records.indexOf('<Field label="Due"', start);
+  const picker = records.slice(start, end);
+  assert.ok(start > 0 && end > start, "the picker is shown only when canAssign, and ends where the due date starts");
   assert.match(picker, /<select value=\{assignee\}/, "owners, admins and managers get the picker");
   assert.match(picker, /<Field label="Assigned to" bare hint=/, "staff get plain text, not a form control");
   assert.match(picker, /<Assignee id=\{record\?\.assigned_to\} nameOf=\{roster\.nameOf\} \/>/);

@@ -33,19 +33,19 @@ mk "$DB"
 [ "$(md5of "$PREP")" = 169dc4af51e2bff9f527bcb3fd9e7d84 ] && ok "the copy's zella_prepare_email is production's version" || { bad "the copy is not production's version"; exit 1; }
 LOG_BASE=$(md5of "$LOG"); [ "$LOG_BASE" = d524ef783e77b316130bc169d036f18c ] || { bad "zella_log_outbound_email is not production's version"; exit 1; }
 
-out=$(apply "$MIG"); echo "$out" | grep -q "apply sql/zella_business_email.sql first" && [ "$(md5of "$PREP")" = 169dc4af51e2bff9f527bcb3fd9e7d84 ] \
+out=$(apply "$MIG"); grep -q "apply sql/zella_business_email.sql first" <<< "$out" && [ "$(md5of "$PREP")" = 169dc4af51e2bff9f527bcb3fd9e7d84 ] \
   && ok "refused before sql/zella_business_email.sql; nothing changed" || bad "applied without its prerequisite: $out"
 apply "$REPO/sql/zella_business_email.sql" > /dev/null || { bad "prerequisite"; exit 1; }
 # a version it wasn't written for
 q "select public.zella_patch_function('$PREP', '/* someone else */', 'v_subject := left(trim(v_subject), 200);', 'v_subject := left(trim(v_subject), 199); /* someone else */')" > /dev/null
-out=$(apply "$MIG"); echo "$out" | grep -q VERSION_MISMATCH && [ "$(md5of "$LOG")" = "$LOG_BASE" ] \
+out=$(apply "$MIG"); grep -q VERSION_MISMATCH <<< "$out" && [ "$(md5of "$LOG")" = "$LOG_BASE" ] \
   && ok "a zella_prepare_email it wasn't written for is refused, and nothing changes" || bad "foreign version not refused: $out"
 mk "$DB"; apply "$REPO/sql/zella_business_email.sql" > /dev/null
 for i in 1 2; do out=$(apply "$MIG") || { bad "apply (run $i): $(echo "$out" | grep -m2 ERROR)"; exit 1; }; done
 [ "$(md5of "$PREP") $(md5of "$LOG")" = "5477af97583514bab9f3c3d6cffa98be 3f878d87e3a4c13ee234b912b12f9e87" ] && ok "applies twice; both functions are this file's version" || bad "unexpected versions"
 [ "$(q "select count(*) from zella_function_archive where migration = 'zella_business_email_send'")" = 2 ] && ok "both originals archived for the exact rollback" || bad "archive"
 out=$("$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_business_email_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
-echo "$out" | grep -q IN_USE && ok "the data model's rollback refuses while sending uses it" || bad "data model rollback did not refuse: $out"
+grep -q IN_USE <<< "$out" && ok "the data model's rollback refuses while sending uses it" || bad "data model rollback did not refuse: $out"
 
 # test data only
 A=b2000000-0000-4000-8000-000000000001; B=b2000000-0000-4000-8000-000000000002; OWN=a2000000-0000-4000-8000-000000000001
@@ -105,7 +105,7 @@ for i in 1 2; do out=$(rollback "$RB") || bad "rollback (run $i): $out"; done
 [ "$(md5of "$PREP") $(md5of "$LOG")" = "169dc4af51e2bff9f527bcb3fd9e7d84 $LOG_BASE" ] && ok "rollback (twice) restores both functions exactly" || bad "rollback did not restore"
 out=$(apply "$MIG") && [ "$(md5of "$PREP")" = 5477af97583514bab9f3c3d6cffa98be ] && ok "applies again after the rollback" || bad "re-apply: $out"
 q "select public.zella_patch_function('$LOG', '/* drift */', 'returning * into r;', 'returning * into r; /* drift */')" > /dev/null
-out=$(rollback "$RB"); echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(md5of "$PREP")" = 5477af97583514bab9f3c3d6cffa98be ] \
+out=$(rollback "$RB"); grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(md5of "$PREP")" = 5477af97583514bab9f3c3d6cffa98be ] \
   && ok "the rollback refuses a changed function and changes nothing (all or nothing)" || bad "drift not refused: $out"
 
 # caller verification's version of zella_prepare_email

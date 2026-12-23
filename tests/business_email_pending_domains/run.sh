@@ -28,12 +28,12 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 STA=public.zella_business_email_status\(uuid\)
 
 for f in "${STACK[@]}"; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
-out=$(apply "$MIG"); echo "$out" | grep -q "VERSION_MISMATCH" && [ "$(q "select to_regclass('public.business_email_domain_removals') is null")" = t ] \
+out=$(apply "$MIG"); grep -q "VERSION_MISMATCH" <<< "$out" && [ "$(q "select to_regclass('public.business_email_domain_removals') is null")" = t ] \
   && ok "refused before sql/zella_business_email_mailbox_link.sql; nothing created" || bad "applied without the link file: $out"
 apply "$REPO/sql/zella_business_email_mailbox_link.sql" > /dev/null || { bad "prerequisite link"; exit 1; }
 B_STA=$(md5of "$STA")
 q "select public.zella_patch_function('$STA', '/* other */', '-- the route set up', '/* other */ -- the route set up')" > /dev/null
-out=$(apply "$MIG"); echo "$out" | grep -q VERSION_MISMATCH && [ "$(q "select count(*) from information_schema.columns where table_name = 'business_email_senders' and column_name = 'domain_pending_since'")" = 0 ] \
+out=$(apply "$MIG"); grep -q VERSION_MISMATCH <<< "$out" && [ "$(q "select count(*) from information_schema.columns where table_name = 'business_email_senders' and column_name = 'domain_pending_since'")" = 0 ] \
   && ok "a status read it wasn't written for is refused; nothing changes" || bad "foreign status not refused: $out"
 q "select public.zella_patch_function('$STA', 'zzz_never', '/* other */ -- the route set up', '-- the route set up')" > /dev/null
 
@@ -102,7 +102,7 @@ r=$(run); run > /dev/null
 [ "$(notes $A business_email_domain_pending)" = 1 ] && [ "$(q "select severity || ' ' || title from staff_notifications where business_id = '$A' and kind = 'business_email_domain_pending'")" = "warning Your email domain isn't verified yet" ] \
   && ok "job: day 2, one reminder (a warning, so it is emailed), not twice" || bad "day 2: $r"
 until2=$(q "select to_char((domain_pending_since + interval '7 days') at time zone 'America/Denver', 'FMDD Mon YYYY') from business_email_senders where business_id = '$A'")
-q "select body from staff_notifications where business_id = '$A' and kind = 'business_email_domain_pending'" | grep -q "verified by $until2, it is removed" \
+grep -q "verified by $until2, it is removed" <<< "$(q "select body from staff_notifications where business_id = '$A' and kind = 'business_email_domain_pending'")" \
   && ok "job: the reminder says the date it is removed, in the business's time zone" || bad "reminder date"
 [ "$(notes $C business_email_domain_pending) $(since $C | cut -c1-4)" != "0 none" ] && [ "$(q "select domain_reminded_day5_at is not null and route = 'domain' from business_email_senders where business_id = '$C'")" = t ] \
   && ok "job: a domain already past day 7 with no warning (the job was off) gets the day 5 reminder first, and is not removed" || bad "late job removed without warning"
@@ -188,9 +188,9 @@ q "update cron.job set active = false where jobname = 'zella_business_email_pend
 
 # the rollback
 q "insert into business_email_domain_removals (business_id, domain, resend_domain_id, reason) values ('$C', 'late.example.test', 're_late', 'expired')" > /dev/null
-out=$(rollback); echo "$out" | grep -q REMOVALS_WAITING && ok "rollback: refused while a removal is waiting" || bad "rollback with waiting: $out"
+out=$(rollback); grep -q REMOVALS_WAITING <<< "$out" && ok "rollback: refused while a removal is waiting" || bad "rollback with waiting: $out"
 q "update business_email_domain_removals set status = 'done', done_at = now() where status in ('pending', 'sending')" > /dev/null
-out=$(rollback); echo "$out" | grep -q REMOVALS_RECORDED && ok "rollback: refused while finished removals are recorded (nothing is deleted)" || bad "rollback with records: $out"
+out=$(rollback); grep -q REMOVALS_RECORDED <<< "$out" && ok "rollback: refused while finished removals are recorded (nothing is deleted)" || bad "rollback with records: $out"
 q "delete from business_email_domain_removals" > /dev/null
 for i in 1 2; do out=$(rollback) || bad "rollback (run $i): $out"; done
 [ "$(md5of "$STA")" = "$B_STA" ] && [ "$(q "select count(*) from information_schema.columns where table_name = 'business_email_senders' and column_name in ('domain_pending_since', 'domain_reminded_day2_at', 'domain_reminded_day5_at')")" = 0 ] \

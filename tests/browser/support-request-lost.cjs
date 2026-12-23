@@ -80,11 +80,12 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
 
     // Feedback keeps its own (CodeAnt on #959): locked there after leaving, while Support requests stays open for another
     await p.goto(k.APP + "/app/settings/help/feedback"); await subj.waitFor();
+    const type = p.locator(".zs-field:has-text('Type') select").first(); await type.selectOption("issue");
     await fill(`Feedback ${id}`); send = "stored"; list = "down"; await main.click(); await p.waitForSelector("text=/so we can't tell if your request was sent/");
     await visit("/app/settings/help/tickets"); await subj.waitFor();
     k.check(`${tag}: feedback that isn't known doesn't lock Support requests`, (await subj.inputValue()) === "" && await subj.isEditable());
     await visit("/app/settings/help/feedback"); await subj.waitFor();
-    k.check(`${tag}: and is locked on Feedback after coming back`, (await subj.inputValue()) === `Feedback ${id}` && await locked(subj) && (await main.innerText()) === "Check again");
+    k.check(`${tag}: and is locked on Feedback after coming back, whatever Type was chosen`, (await subj.inputValue()) === `Feedback ${id}` && (await type.inputValue()) === "issue" && await type.isDisabled() && await locked(subj) && (await main.innerText()) === "Check again");
     list = "ok"; await main.click(); await p.waitForSelector("text=The connection dropped, but your request arrived.");
     k.check(`${tag}: feedback is stored once`, count(`Feedback ${id}`) === 1);
 
@@ -122,6 +123,8 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1", OWNER = "own-a@b3.test", VIE
     k.check(`${tag}: cancellation that didn't arrive: Try again, the reason kept`, (await go.innerText()) === "Try again" && (await reason.inputValue()) === `Moving away ${id}` && cancels() === 1);
     await dialog.getByRole("button", { name: "Cancel" }).click(); await p.click('button:has-text("Request cancellation")'); await dialog.waitFor();
     k.check(`${tag}: cancellation: closed and opened again, it still says why, with the reason and Try again`, (await go.innerText()) === "Try again" && (await reason.inputValue()) === `Moving away ${id}` && await reason.isEditable() && /your request didn't arrive/.test(await dialog.innerText()), await dialog.innerText());
+    await reason.fill(`Moving away soon ${id}`); await dialog.getByRole("button", { name: "Cancel" }).click(); await p.click('button:has-text("Request cancellation")'); await dialog.waitFor();
+    k.check(`${tag}: cancellation: a reason edited after the failure is kept too`, (await reason.inputValue()) === `Moving away soon ${id}` && await reason.isEditable(), await reason.inputValue());
     k.check(`${tag}: no page errors`, p.errors.length === 0, p.errors.join(" | "));
     await ctx.close();
   }
