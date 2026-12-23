@@ -53,6 +53,7 @@ test("a caller is a name, never a phone number", () => {
 
 test("the receptionist is the business's own; without a name, the starting name", () => {
   assert.equal(receptionistOf({ receptionist: { name: " Nora " } }), "Nora");
+  assert.equal(DEFAULT_RECEPTIONIST, "Siva", "owner, 23 Dec 2026");
   for (const w of [{}, { receptionist: null }, { receptionist: { name: " " } }]) assert.equal(receptionistOf(w), DEFAULT_RECEPTIONIST);
 });
 
@@ -122,7 +123,7 @@ test("nothing is written for a viewer or during the payment stop, and no name fo
   const view = src("calls/CallView.jsx");
   assert.match(view, /const canWrite = workspace\.role !== "viewer" && !stopped;/);
   assert.match(src("calls/AttentionList.jsx"), /show === "open" && canWrite && <Button/);
-  for (const f of ["CallsHub", "CallList", "CallView", "AttentionList", "CallSuggestions"]) assert.doesNotMatch(src(`calls/${f}.jsx`), /\b(Lez|Ava)\b/, f);
+  for (const f of ["CallsHub", "CallList", "CallView", "AttentionList", "CallSuggestions"]) assert.doesNotMatch(src(`calls/${f}.jsx`), /\b(Siva|Lez|Ava)\b/, f);
 });
 
 test("a suggestion says what was found in words, for every key the database can save", () => {
