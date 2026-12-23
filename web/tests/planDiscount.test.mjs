@@ -9,6 +9,10 @@ import { readFileSync } from "node:fs";
 import { DISCOUNT_NOTE, bpText, discountKey, discountLines, discountSaveText, percentToBp, readPlanPricing } from "../src/admin/planDiscount.js";
 import { discountSaveWords } from "../src/plan/planModel.js";
 
+// the dates below are days in one zone: the check must not depend on the machine's time zone (UTC+14 or UTC-11)
+import { setViewerZone } from "../src/lib/time.js";
+const inNewYork = (fn) => () => { setViewerZone("America/New_York"); try { fn(); } finally { setViewerZone(null); } };
+
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const pricing = {
   available: true, business_id: "b1", currency: "USD", rounding: "half_up_cents",
@@ -47,7 +51,7 @@ test("business_plan_pricing: unavailable is null; a malformed answer is an error
   }
 });
 
-test("the lines are the server's numbers: list, discount, fee after it, setup fee unchanged, who entered it", () => {
+test("the lines are the server's numbers: list, discount, fee after it, setup fee unchanged, who entered it", inNewYork(() => {
   const rows = Object.fromEntries(discountLines(readPlanPricing(pricing)));
   assert.equal(rows["Plan fee before the discount"], "$499.00/month");
   assert.equal(rows["Discount on the plan fee"], "10%, $49.90 off");
@@ -56,7 +60,7 @@ test("the lines are the server's numbers: list, discount, fee after it, setup fe
   assert.match(rows["Entered by"], /^admin@example\.com, Dec 2, 2026$/);
   // owner decision, 4 Dec 2026: every discount needs an approver (zella_can_approve), and the card says so
   assert.equal(DISCOUNT_NOTE, "Plan fee only, never the setup fee, usage, packs or add ons. Every discount needs approval from an approver (a Zella Voice owner or an admin the owners chose).");
-});
+}));
 
 test("no plan saved, no discount entered: each says so in words", () => {
   const none = Object.fromEntries(discountLines(readPlanPricing({ ...pricing, plan: null, plan_fee: null, setup_fee: null, discount: null })));
@@ -109,7 +113,8 @@ test("the plan step saves with plan_discount_save in basis points and reads busi
   assert.doesNotMatch(s, /discount_percent/);
   // the discount's own button is secondary: the step's one primary action is in the summary
   assert.doesNotMatch(s, /owner-primary-button/);
-  assert.match(s, /className="owner-secondary-button" onClick=\{save\}/);
+  // the kit's outline button (owner approved mock-up create-plan, 15 Dec 2026)
+  assert.match(s, /<Button type="button" variant="outline"[^>]*onClick=\{save\}/);
   // a discount waiting for approval is never called saved
   assert.match(s, /discountSaveWords\(answer\)/);
 });

@@ -5,6 +5,7 @@
 // section. Money only from integer minor units (BIL-7, DB-11); a limit the documents don't state is "Not stated",
 // never 0; a limit the system doesn't enforce yet keeps its value and says "Not built yet" (UX-1, UX-14).
 //   cd web && node --test tests/priceList.test.mjs
+import { tabFrom } from "../src/admin/plansKit/plansKit.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -58,9 +59,9 @@ test("readPriceList: unavailable is null, a malformed answer is an error, never 
 
 test("plan chips: each plan with its monthly price, then All plans", () => {
   const chips = planChips(catalog());
-  assert.deepEqual(chips.map((c) => [c.key, c.name, c.price]), [["core", "Core", "$239"], ["nova", "Nova", "$499"], ["apex", "Apex", "$1,099"], ["custom", "Custom", "from $2,499"], [ALL, "All plans", ""]]);
+  assert.deepEqual(chips.map((c) => [c.key, c.name, c.price]), [["core", "Core", "$239"], ["nova", "Nova", "$499"], ["apex", "Apex", "$1,099"], ["custom", "Custom", ""], [ALL, "All plans", ""]]);
   assert.equal(chips[0].aria, "Core, $239 a month");
-  assert.equal(chips[3].aria, "Custom, from $2,499 a month");
+  assert.equal(chips[3].aria, "Custom");
 });
 
 test("the rail: Plan, Add ons, Usage and Automations groups; a section can be linked by #hash", () => {
@@ -72,13 +73,15 @@ test("the rail: Plan, Add ons, Usage and Automations groups; a section can be li
   assert.equal(sectionFromHash("#limits"), "limits");
   assert.equal(sectionFromHash("#nothing"), "summary");
   assert.equal(sectionFromHash(""), "summary");
-  // a link to a price list section opens the Price list tab (PlansPage reads it)
-  assert.match(src("PlansPage.jsx"), /SECTION_KEYS/);
+  // a link to a price list section opens the Price list tab, at that section (the Plans and offers page reads it)
+  assert.equal(tabFrom("/plans", "#limits"), "price");
+  assert.equal(tabFrom("/plans", "#nothing"), "overview");
+  assert.match(src("admin/plansKit/PlansTabs.jsx"), /useState\(\(\) => sectionFromHash\(window\.location\.hash\)\)/);
 });
 
 test("identity: the plan's price lines; Custom's who it's for; All plans says what it is", () => {
   assert.deepEqual(planIdentity(catalog(), "core"), { name: "Core", lines: ["$239 a month", "$2,390 a year", "Setup fee $199, once", "Activation in 3 business days"] });
-  assert.deepEqual(planIdentity(catalog(), "custom").lines, ["From $2,499 a month", "Yearly quoted per business", "Setup fee from $1,999, once",
+  assert.deepEqual(planIdentity(catalog(), "custom").lines, ["Price agreed per business", "Setup fee agreed per business",
     "For businesses with 10 or more users and 4 or more locations or 3,000 or more minutes a month"]);
   assert.deepEqual(planIdentity(catalog(), ALL), { name: "All plans", lines: ["Core, Nova, Apex and Custom side by side."] });
 });
@@ -97,9 +100,9 @@ test("summary of one plan: prices, usage, overage, activation and automations", 
     Monthly: "$239 a month", Yearly: "$2,390 a year", "Setup fee": "$199, once", Minutes: "200 a month", Texts: "400 a month", Emails: "1,000 a month",
     "Extra minute": "$0.40", "Extra text": "$0.05", "Extra email": "$0.003", Activation: "3 business days", Automations: "9 included, 3 packs to add" });
   const custom = values("custom", "summary");
-  assert.equal(custom.Monthly, "From $2,499 a month");
-  assert.equal(custom.Yearly, "Quoted per business");
-  assert.equal(custom["Setup fee"], "From $1,999, once");
+  assert.equal(custom.Monthly, "Agreed per business");
+  assert.equal(custom.Yearly, "Agreed per business");
+  assert.equal(custom["Setup fee"], "Agreed per business");
   assert.equal(custom["Extra text"], "Priced in the contract");
   assert.equal(custom.Activation, "10 to 15 business days");
   assert.equal(values("apex", "summary").Automations, "44 included");
@@ -223,9 +226,10 @@ test("All plans: one table per section; money right aligned; shared prices in on
 });
 
 test("the page never shows internal costs, margins or vendor rates; reads pricing_catalog; no selection tint on a card", () => {
-  const s = src("admin/priceList.js") + src("admin/PriceList.jsx");
+  const page = src("admin/plansKit/PlansOffersPage.jsx"), tabs = src("admin/plansKit/PlansTabs.jsx");
+  const s = src("admin/priceList.js") + page + tabs;
   assert.doesNotMatch(s, /margin|cost_|vendor|profit/i);
-  assert.match(src("admin/PriceList.jsx"), /"pricing_catalog"/);
-  assert.match(src("admin/PriceList.jsx"), /isUnknownAction/);
+  assert.match(page, /maybe\("pricing_catalog"\)/);
+  assert.match(src("admin/plansKit/io.js"), /isUnknownAction/);
   assert.doesNotMatch(src("PlansPage.css"), /\.pr-card\.is-custom/);
 });

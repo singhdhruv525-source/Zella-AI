@@ -1,5 +1,5 @@
-// The terminology table (singular and plural words per term) shared by the setup wizard's terminology step and the
-// industry configuration page. Renders on the server through Vite (needs web/node_modules: npm ci).
+// The terminology table (singular and plural words per term) of the industry configuration page (the setup wizard's
+// terminology step was removed with CRM setup, 16 Dec 2026). Renders on the server through Vite (needs web/node_modules: npm ci).
 // Run: node web/src/termTable.test.mjs
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -11,18 +11,7 @@ import { createServer } from "vite";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const vite = await createServer({ root, configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false } });
 after(() => vite.close());
-const { TerminologyStep } = await vite.ssrLoadModule("/src/wizard/TerminologyStep.jsx");
 const ROWS = [{ singular: "customer", plural: "customers", label: "Customers", hint: "People the business serves" }];
-
-// The wizard step as it rendered before the table was shared (5 Dec 2026), pinned so the move changes nothing.
-test("wizard terminology step: the table rows, labels, values and industry placeholders", () => {
-  const out = renderToStaticMarkup(h(TerminologyStep, { value: { overrides: { customer: "Client" }, industry: { customers: "Patients" } }, onChange: () => {} }));
-  assert.ok(out.includes('<div class="wiz-term-table"><div class="wiz-term-head"><span>Term</span><span>Singular</span><span>Plural</span></div>'
-    + '<div class="wiz-term-row"><div><strong>Customers</strong><small>People the business serves</small></div>'
-    + '<input aria-label="Customers singular" placeholder="Customer" value="Client"/><input aria-label="Customers plural" placeholder="Patients" value=""/></div>'), out);
-  assert.equal((out.match(/class="wiz-term-row"/g) || []).length, 6);
-  assert.ok(out.includes('<small>Each time a customer comes in or is visited</small>'));
-});
 
 test("term table: rows given, values shown, no placeholder unless asked for", async () => {
   const { TermTable } = await vite.ssrLoadModule("/src/wizard/TermTable.jsx");

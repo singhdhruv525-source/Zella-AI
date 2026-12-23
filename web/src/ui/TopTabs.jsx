@@ -85,7 +85,7 @@ function useHeaderHeight(ref) {
 // A sideways row (tabs or steps): the fade on the edge that has more, and the current item scrolled into the row only
 // (never the page). selector: the current item; key: what changes it. The current item is brought back into the row
 // when it changes and when the row's width changes (a resize, a phone turned); scrolling the row by hand never moves it.
-function useRow(selector, key) {
+export function useRow(selector, key) {
   const row = useRef(null);
   const [fade, setFade] = useState({ start: false, end: false });
   const want = useRef(selector);
@@ -119,7 +119,7 @@ function useRow(selector, key) {
   return [row, fade];
 }
 
-const fadeClass = (fade) => `${fade.start ? " has-start" : ""}${fade.end ? " has-end" : ""}`;
+export const fadeClass = (fade) => `${fade.start ? " has-start" : ""}${fade.end ? " has-end" : ""}`;
 
 // One row of grouped pill tabs (role tablist). groups: [{ key, label, tabs: [{ key, label, hint, quiet }] }]; current:
 // the open tab's key; onSelect(key): open it. idPrefix names each tab `${idPrefix}-tab-${key}`; controls(key) the panel

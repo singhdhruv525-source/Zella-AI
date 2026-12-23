@@ -6,6 +6,9 @@
 -- only for erased customers). The erased customer's row takes no new personal detail (zella_erased_customer_row_guard),
 -- while opt-out flags still change (NN-8). Isolated test database only (QA-1); fake values.
 begin;
+-- recording counts as on for this transaction, so a report's transcript is kept (zella_recording_calls_trg, D-294): with it off,
+-- a late transcript would be dropped for that reason and prove nothing here
+create or replace function public.zella_recording_effective(p_business uuid) returns boolean language sql stable as $f$ select true $f$;
 do $$
 declare
   owner_id constant uuid := gen_random_uuid();
@@ -14,7 +17,7 @@ declare
   after_erasure jsonb; n_callbacks bigint; n_customers bigint; n_leads bigint; n_calls bigint;
 begin
   set local session_replication_role = replica;   -- the fixture only; everything below runs with every trigger
-  insert into public.businesses (name, industry_id, is_active) select 'Late report test', id, true from public.industries limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Late report test', id, true from public.industries where launch_state = 'launched' order by slug limit 1 returning id into biz;
   insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'late-owner-' || owner_id || '@example.com', now());
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner_id, 'owner', 'active');
   -- the target is already do not contact (an opt-out recorded earlier), so production's do-not-contact trigger does not

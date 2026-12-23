@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # Zella Voice: zella_erase_customer_export_copies on the isolated build of production's schema (QA-1; never production). Each case applies the
-# files it stacks on first (PR #680, #684, #686 and the earlier follow ups), on production's version of
-# zella_erase_customer and on main's pending #215, #223 and both. The flow (flow.sql) fails before this file (QA-3) and
+# file it stacks on first (follow up 1). The flow (flow.sql) fails before this file (QA-3) and
 # passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. The rollback restores every
 # changed function exactly (definition, owner, grants). race.sh copies a table in a second session during the
 # erasure, finishes one during it, and copies a table of a new export copying a table after the erasure began. The
-# rollback refuses while an export an erasure marked is still being made (ROLLBACK_BLOCKED). "with #283 first": #283's
-# file (a verbatim copy, as_283.sql), then this file: zella_export_rows b70d20cf, restored to #283's c35c7bc3. Run-unique database and template names, claimed for
+# rollback refuses while an export an erasure marked is still being made (ROLLBACK_BLOCKED). Run-unique database and template names, claimed for
 # the whole run; only what the run made is dropped, by its OID.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -21,7 +19,8 @@ MIG="$REPO/sql/zella_erase_customer_export_copies.sql"
 RB="$REPO/sql/rollback/zella_erase_customer_export_copies_rollback.sql"
 FLOW="$REPO/tests/erase_customer_export_copies/flow.sql"
 EVERYTHING="$REPO/tests/erase_customer_everything/flow.sql"
-STACK="sql/zella_erase_customer_qualification.sql sql/zella_erase_customer_lost_reason.sql sql/zella_erase_customer_everything.sql sql/zella_erase_customer_call_metadata.sql"
+# production already has #680, #684, #686, #215, #223 and #283 (sql/MANIFEST), so only follow up 1 is applied first (23 Dec 2026)
+STACK="sql/zella_erase_customer_call_metadata.sql"
 pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
@@ -35,14 +34,9 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
   || zclaim_fail "the functions' md5s could not be read"; }
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
-# | zella_export_rows before and after this file (production's, or #283's when #283 goes first: as_283.sql is a verbatim
-# copy of #283's sql/zella_export_no_model.sql)
+# | zella_export_rows before and after this file
 cases=(
-  "production||4897a9642fe7f31498602ce9081ae84f a212e45aabb4b3e7b50ed4c1dae9a4f1|4adac74824a52691f0c50d87b4109dbb 2c71d4046478bb08a031a91c4257d9c7"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|68d8430c5ae02ca854091747063ee719 a212e45aabb4b3e7b50ed4c1dae9a4f1|4adac74824a52691f0c50d87b4109dbb 2c71d4046478bb08a031a91c4257d9c7"
-  "with #223|sql/zella_customer_erasure_hold.sql|7a979a8562de6629cb51330a63f7e58a a212e45aabb4b3e7b50ed4c1dae9a4f1|4adac74824a52691f0c50d87b4109dbb 2c71d4046478bb08a031a91c4257d9c7"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 a212e45aabb4b3e7b50ed4c1dae9a4f1|4adac74824a52691f0c50d87b4109dbb 2c71d4046478bb08a031a91c4257d9c7"
-  "with #283 first|tests/erase_customer_export_copies/as_283.sql|4897a9642fe7f31498602ce9081ae84f a212e45aabb4b3e7b50ed4c1dae9a4f1|c35c7bc3e6fccea14805b970a03dd3b1 b70d20cf0b4e69e054c6c666cede5abe"
+  "production||0bb61f0be7e5e1dd13023d36e9647336 a212e45aabb4b3e7b50ed4c1dae9a4f1|c35c7bc3e6fccea14805b970a03dd3b1 b70d20cf0b4e69e054c6c666cede5abe"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want rows <<< "$c"; want=$(echo $want); read -r rows_before rows_after <<< "$rows"
@@ -93,7 +87,7 @@ do $$
 declare o uuid := gen_random_uuid(); biz uuid; t uuid; j uuid;
 begin
   insert into auth.users (id, email, email_confirmed_at) values (o, 'ex-pend-' || o || '@example.com', now());
-  insert into public.businesses (name, industry_id, is_active) select 'Pending export', id, true from public.industries limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Pending export', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
   insert into public.business_members (business_id, user_id, role, status) values (biz, o, 'owner', 'active');
   insert into public.customers (business_id, first_name, phone, created_at) values (biz, 'PENDSECRET', '+15555550186', now() - interval '1 day') returning id into t;
   insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, attempts, claim_token, claimed_at, started_at, progress)

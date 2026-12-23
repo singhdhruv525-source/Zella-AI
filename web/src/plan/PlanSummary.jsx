@@ -1,10 +1,13 @@
 // One summary, four parts: what the owner pays, the profit check (the Zella Voice owner and the partner only, D-72),
 // where the save stands, and the one primary action. On a narrow screen the action moves to a bar pinned to the bottom. Amounts are worked out from the
 // price list's prices in integer cents (planModel.summaryView); nothing is shown as saved until the database says so
-// (UX-2). Shared pieces: the owner buttons and Badge.
+// (UX-2). Built from the owner's shadcn UI Kit (owner approved mock-up create-plan, 15 Dec 2026): Card, Button and the
+// status badge.
 import { useId } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { StatusBadge as Badge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "../Icon";
-import { Badge } from "../wizard/fields";
 import { formatInstant, viewerZone } from "../lib/time";
 import { moneyText } from "../lib/money.js";
 import { tierLabel } from "../lib/tiers.js";
@@ -102,7 +105,7 @@ export function Said({ said, onReload }) {
   return (
     <div className="ps-said is-bad" role="alert">
       <p>{said.text}</p>
-      {(said.kind === "lost" || said.reload) && onReload && <button type="button" className="owner-secondary-button sm" onClick={onReload}>Reload</button>}
+      {(said.kind === "lost" || said.reload) && onReload && <Button type="button" variant="outline" size="sm" onClick={onReload}>Reload</Button>}
     </div>
   );
 }
@@ -110,16 +113,18 @@ export function Said({ said, onReload }) {
 export function PlanSummary({ phase, s, margin, costsVisible, plan, versions, dirty, custom, action, busy, onAction, said, onReload, justSaved = "" }) {
   const id = useId();
   return (
-    <aside className="ps-card ps-summary" aria-label="Summary">
-      <div className="ps-sec"><h2>What the owner pays</h2><Pay phase={phase} s={s} /></div>
+    <aside className="ps-summary" aria-label="Summary">
+     <Card className="tw:gap-0 tw:overflow-hidden tw:py-0">
+      <div className="ps-sec"><h2 className="tw:text-base">What the owner pays</h2><Pay phase={phase} s={s} /></div>
       {costsVisible && phase === "ready" && margin && <Profit m={margin} />}
       {phase === "ready" && <SaveState plan={plan} versions={versions} dirty={dirty} custom={custom} said={said} justSaved={justSaved} />}
       <div className="ps-act">
-        <button type="button" className="owner-primary-button is-wide" aria-disabled={action.disabled || busy || undefined} aria-describedby={action.why ? `${id}-why` : undefined}
-          onClick={() => { if (!action.disabled && !busy) onAction(); }}>{busy ? "Saving…" : action.label}</button>
+        <Button type="button" className="tw:w-full" aria-disabled={action.disabled || busy || undefined} aria-describedby={action.why ? `${id}-why` : undefined}
+          onClick={() => { if (!action.disabled && !busy) onAction(); }}>{busy ? "Saving…" : action.label}</Button>
         {action.why && <p className="ps-why" id={`${id}-why`}>{action.disabled && <Icon name="info" />}{action.why}</p>}
         <Said said={said} onReload={onReload} />
       </div>
+     </Card>
     </aside>
   );
 }
@@ -133,8 +138,8 @@ export function PhoneBar({ bar, action, busy, onAction, said, onReload }) {
       </div>
       <div className="ps-bar" role="region" aria-label="Plan total">
         <div className="ps-bar-what"><span>{bar.what}</span><strong>{bar.amount}</strong></div>
-        <button type="button" className="owner-primary-button" aria-disabled={action.disabled || busy || undefined} title={action.why || undefined}
-          onClick={() => { if (!action.disabled && !busy) onAction(); }}>{busy ? "Saving…" : action.phone}</button>
+        <Button type="button" aria-disabled={action.disabled || busy || undefined} title={action.why || undefined}
+          onClick={() => { if (!action.disabled && !busy) onAction(); }}>{busy ? "Saving…" : action.phone}</Button>
       </div>
     </>
   );

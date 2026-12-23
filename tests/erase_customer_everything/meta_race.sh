@@ -30,7 +30,7 @@ case "$RPC" in
 esac
 page="9$(printf '%09d' $((RANDOM * 32768 + RANDOM)))"
 ids=$("${P[@]}" <<SQL
-with i as (select id from public.industries limit 1),
+with i as (select id from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1),
      b as (insert into public.businesses (name, industry_id, is_active) select 'Meta race test', id, true from i returning id),
      u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'meta-race-' || gen_random_uuid() || '@example.com', now()) returning id),
      m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),

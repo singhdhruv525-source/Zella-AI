@@ -4,6 +4,13 @@
 -- IDs: businesses 7e000000-0000-4000-8000-00000000000{a,b,c}; users ...0000{a,b,c}{1..5} (1 owner, 2 admin,
 -- 3 manager, 4 staff, 5 viewer); customers ...00000c{a,b,c}; calls ...0001c{a,b,c}; appointments ...0002c{a,b,c}.
 insert into public.industries (id, name, slug) values ('7e000000-0000-4000-8000-000000000001', 'Tenant suite industry', 'zti-suite') on conflict do nothing;
+-- launched where the launch gate exists: since zella_industry_launch_gate a business can't be made in an industry that
+-- isn't (INDUSTRY_NOT_LAUNCHED); a copy from before the gate has no launch_state yet
+do $zti$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    execute $q$update public.industries set launch_state = 'launched' where id = '7e000000-0000-4000-8000-000000000001'$q$;
+  end if;
+end $zti$;
 insert into auth.users (id, email, email_confirmed_at)
 select ('7e000000-0000-4000-8000-0000000000' || b || r)::uuid, 'user-' || b || r || '@example.com', now()
   from unnest(array['a', 'b', 'c']) b, generate_series(1, 5) r;

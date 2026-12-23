@@ -2,7 +2,7 @@ import { TodayTopSlot, usePhoneUi } from "./navigation/phoneContext";
 import { usePendingViews } from "./navigation/PhoneNav";
 import { createPendingStore, deferChange, pendingToastText, undoAll } from "./navigation/phoneHelpers";
 import { keepaliveReady, sendKeepalive } from "./navigation/keepalive";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import UsageLive from "./UsageLive";
 import { supabase } from "./supabase";
 import { Icon, Pill, personName } from "./BusinessUI";
@@ -16,6 +16,8 @@ import { CONNECT, todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
+import { EmptyState } from "./ui/EmptyState";
+import { ZellaLoader } from "./ui/ZellaLoader";
 
 // Today dashboard, built only from this business's real records, read with the member's own session so row level
 // security returns this business's data only. Words follow the industry (Reservations, Patients, Technicians ...)
@@ -49,7 +51,7 @@ function stage(a, now) {
 // Change against the same day last week. upIsGood decides the colour; the words always say which way it went.
 function trend(cur, prev, upIsGood = true) {
   if (cur === null || prev === null || prev === undefined) return null;
-  if (prev === 0 && cur === 0) return { text: "Same as last week", tone: "" };
+  if (prev === 0 && cur === 0) return null;   // nothing either week: a "same as last week" under a 0 says nothing
   if (prev === 0) return { text: "New vs last week", tone: upIsGood ? "up" : "down", arrow: "arrow_upward" };
   const pct = Math.round(((cur - prev) / prev) * 100);
   if (pct === 0) return { text: "Same as last week", tone: "" };
@@ -57,14 +59,14 @@ function trend(cur, prev, upIsGood = true) {
   return { text: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, label: `${up ? "Up" : "Down"} ${Math.abs(pct)}% vs last week`, tone: up === upIsGood ? "up" : "down", arrow: up ? "arrow_upward" : "arrow_downward" };
 }
 
-function Kpi({ icon, label, value, change, loading, unavailable }) {
+function Kpi({ icon, label, value, change, loading, unavailable, unavailableText = "Couldn't load" }) {
   return (
     <div className="ba-kpi td-kpi">
       <span className="td-kpi-icon"><Icon name={icon} /></span>
       <div className="td-kpi-body">
         <span className="td-kpi-label">{label}</span>
         <div className="td-kpi-row">
-          <span className="ba-kpi-value">{loading ? "…" : unavailable ? "Not available" : <CountUp value={value} />}</span>
+          <span className="ba-kpi-value">{loading ? "…" : unavailable ? <span className="td-kpi-failed">{unavailableText}</span> : <CountUp value={value} />}</span>
           {change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
@@ -82,41 +84,50 @@ const SPAM_ROLES = ["owner", "admin", "manager"];
 function SpamKpi({ workspace, day, tz, refresh, onOpen }) {
   const [state, setState] = useState({ loading: true });
   const allowed = SPAM_ROLES.includes(workspace.role);
+  // the answer names the query it belongs to, so a new day, business or refresh shows the loader from its first draw
+  const queryKey = `${workspace.id}|${day}|${tz}|${refresh}`;
   useEffect(() => {
     if (!allowed) return undefined;
     let live = true;
+    setState({ key: queryKey, loading: true });   // a new day, refresh or business: never the last query's count shown as current
     const cur = dayBounds(day, tz);
     const prev = dayBounds(addDays(day, -7), tz);
     const ask = (b) => supabase.rpc("zella_spam_overview", { p_business_id: workspace.id, p_from: b.start.toISOString(), p_to: b.end.toISOString() });
     Promise.all([ask(cur), ask(prev)]).then(([a, b]) => {
       if (!live) return;
       if (a.error) {
-        const missing = a.error.code === "PGRST202" || /could not find the function/i.test(a.error.message ?? "");
-        setState({ loading: false, missing, failed: !missing });
+        // not deployed yet: the function (PGRST202) or the table behind it (42P01) is missing
+        const missing = a.error.code === "PGRST202" || a.error.code === "42P01" || /could not find the function/i.test(a.error.message ?? "");
+        setState({ key: queryKey, loading: false, missing, failed: !missing });
       } else {
-        setState({ loading: false, data: a.data, prev: b.error ? null : b.data });
+        setState({ key: queryKey, loading: false, data: a.data, prev: b.error ? null : b.data });
       }
     });
     return () => { live = false; };
+    // queryKey is made of these same inputs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, workspace.id, day, tz, refresh]);
   if (!allowed) return null;
-  const d = state.data;
-  const change = d && state.prev && trend(d.total, state.prev.total, false);
+  const current = state.key === queryKey ? state : { loading: true };
+  const d = current.data;
+  const change = d && current.prev && trend(d.total, current.prev.total, false);
   return (
     <button type="button" className="ba-kpi td-kpi td-kpi-link td-kpi-spam" onClick={onOpen}
-      aria-label={d ? `Spam: ${d.total} suspected, ${d.unreviewed} to review. Open Spam protection` : "Open Spam protection"}>
+      aria-label={d ? `Spam: ${d.total} suspected, ${d.unreviewed} to review. Open Spam protection`
+        : current.loading ? "Spam: loading. Open Spam protection"
+        : current.missing ? "Spam: not set up yet. Open Spam protection" : "Spam: couldn't load. Open Spam protection"}>
       <span className="td-kpi-icon"><Icon name="gpp_maybe" /></span>
       <div className="td-kpi-body">
         <span className="td-kpi-label">Spam</span>
         <div className="td-kpi-row">
-          <span className="ba-kpi-value">{state.loading ? "…" : d ? <CountUp value={d.total} /> : "Not available"}</span>
+          {(current.loading || d) && <span className="ba-kpi-value">{current.loading ? "…" : <CountUp value={d.total} />}</span>}
           {d && d.unreviewed > 0 && <span className="td-spam-new">{d.unreviewed} to review</span>}
           {d && !d.unreviewed && change && (
             <span className={`td-trend ${change.tone}`} aria-label={change.label ?? change.text}>
               {change.arrow && <Icon name={change.arrow} size="sm" />}{change.text}
             </span>
           )}
-          {!state.loading && !d && <span className="td-trend">{state.missing ? "Not set up yet" : "Didn't load"}</span>}
+          {!current.loading && !d && <span className="td-kpi-failed">{current.missing ? "Not set up yet" : "Couldn't load"}</span>}
         </div>
       </div>
     </button>
@@ -130,8 +141,9 @@ function TableLayoutCard({ workspace, tz, refresh, onGo }) {
   const [section, setSection] = useState(null);
   useEffect(() => {
     let live = true;
+    setState((s) => ({ ...s, loading: true }));   // a refresh: the last floor plan stays, dimmed and marked busy
     supabase.rpc("zella_table_board", { p_business_id: workspace.id }).then(({ data, error }) => {
-      if (live) setState({ data: error ? null : data, error: error ? friendly(error) : "" });
+      if (live) setState({ data: error ? null : data, error: error ? friendly(error) : "", loading: false });
     });
     return () => { live = false; };
   }, [workspace.id, refresh]);
@@ -145,10 +157,10 @@ function TableLayoutCard({ workspace, tz, refresh, onGo }) {
           {secs.map((x) => <button key={x} type="button" role="tab" aria-selected={show === x} className={show === x ? "active" : ""} onClick={() => setSection(x)}>{x}</button>)}
         </div>
       ) : null}>
-      {state.error ? <Empty title="Couldn't load the tables">{state.error}</Empty>
-        : !state.data ? <Empty title="Loading…" />
-        : !tables.length ? <Empty title="No tables yet">Add them in Settings → Tables and seating.</Empty>
-        : <FloorPlan compact tables={tables.filter((t) => t.section === show)} onSelect={() => onGo("tables")} label={`${show} floor plan`} tz={tz} formatTime={formatTime} />}
+      {state.error && !state.loading ? <Empty icon="error" title="Couldn't load the tables">{state.error}</Empty>
+        : !state.data || (state.error && state.loading) ? <Empty title={LOADING} />
+        : !tables.length ? <Empty icon="table_restaurant" title="No tables yet">Add them in Settings → Tables and seating.</Empty>
+        : <div className={state.loading ? "td-layout-busy" : undefined} aria-busy={state.loading || undefined}><FloorPlan compact tables={tables.filter((t) => t.section === show)} onSelect={() => onGo("tables")} label={`${show} floor plan`} tz={tz} formatTime={formatTime} /></div>}
     </Card>
   );
 }
@@ -187,14 +199,14 @@ function WeekChart({ week, loading, selected, onOpen }) {
           <p className="td-week-sum">{total} {total === 1 ? "call" : "calls"}, {week.reduce((n, d) => n + d.ai, 0)} answered by your AI receptionist, {week.reduce((n, d) => n + d.missed, 0)} missed</p>
         </>
       ) : (
-        <Empty title={loading ? "Loading…" : "No calls in the last 7 days"}>{!loading && "Each day's calls appear here as a bar."}</Empty>
+        <Empty icon="call" title={loading ? LOADING : "No calls in the last 7 days"}>{!loading && "Each day's calls appear here as a bar."}</Empty>
       )}
     </Card>
   );
 }
 
 // Open work across this business's own record types: open, overdue and due today, each opening its list.
-function WorkCard({ work, operations, loading, wide, onGo }) {
+function WorkCard({ work, operations, loading, failed, wide, onGo }) {
   const rows = work ?? [];
   return (
     <Card title="Open work" className={wide ? "td-span2" : ""}>
@@ -212,8 +224,8 @@ function WorkCard({ work, operations, loading, wide, onGo }) {
           ))}
         </ul>
       ) : (
-        <Empty title={loading ? "Loading…" : work === null ? "Open work isn't available yet" : operations.some((t) => t.enabled) ? "Nothing open" : "No records set up yet"}>
-          {!loading && work !== null && !operations.some((t) => t.enabled) && "Your record types appear here once your industry setup is done."}
+        <Empty icon={failed ? "error" : "assignment"} title={loading ? LOADING : failed ? "Couldn't load open work" : work === null ? "Open work isn't available yet" : operations.some((t) => t.enabled) ? "Nothing open" : "No records set up yet"}>
+          {!loading && !failed && work !== null && !operations.some((t) => t.enabled) && "Your record types appear here once your industry setup is done."}
         </Empty>
       )}
     </Card>
@@ -252,14 +264,21 @@ function NeedsRecordCard({ workspace, tz, canEdit, onGo, onNotice }) {
   );
 }
 
-function Empty({ title, children }) {
-  return <div className="ba-empty">{title && <strong>{title}</strong>}{children}</div>;
+// Today's cards share the one empty state (ui/EmptyState.jsx) and the Zella Voice loader while a card waits.
+const LOADING = "Loading…";
+// true when Today's main read failed: every card built from it says so instead of looking empty (UX-1)
+const TodayFailed = createContext(false);
+function Empty({ title, children, icon = "inbox", action }) {
+  const failed = useContext(TodayFailed);
+  if (title === LOADING) return <ZellaLoader />;
+  if (failed) return <EmptyState compact alert icon="error" title="Couldn't load this card">Nothing was changed. Use Try again at the top of the page.</EmptyState>;
+  return <EmptyState compact icon={icon} title={title} action={action} alert={icon === "error"}>{children}</EmptyState>;
 }
 
 // refresh: changes when the workspace asks for fresh data (Refresh, pull to refresh); Today reads again without being
 // remounted, so its chosen day and filter stay. onTaskDone: after a task is completed here (the bell and "Needs you
 // now" read again).
-export default function BusinessToday({ workspace, industry, operations = [], capabilities, canEdit = true, onAddLead, onBook, onGo, onNotice, onOpenPerson, refresh = 0, onTaskDone }) {
+export default function BusinessToday({ workspace, industry, operations = [], capabilities, canEdit = true, paymentStop = null, onAddLead, onBook, onGo, onNotice, onOpenPerson, refresh = 0, onTaskDone, onDayChange }) {
   // What this business does (zella_capabilities). A shop or a firm without bookings gets no booking cards or buttons.
   const scheduling = capabilityOn(capabilities, "scheduling");
   const checkinsOn = scheduling && capabilityOn(capabilities, "checkins");
@@ -277,14 +296,23 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const tz = workspace.timezone;
   const term = makeTerm(workspace);
   const cfg = todayConfig(industry);
-  const agent = receptionistState(workspace);
+  const agent = receptionistState(workspace, paymentStop);
 
   const today = todayInput(tz);
   const [day, setDay] = useState(today);
+  // the app's phone New booking books on the day shown here
+  useEffect(() => { onDayChange?.(day); }, [day, onDayChange]);
   const [tab, setTab] = useState("all");
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [loaded, setData] = useState(null);
+  // the data names its own day: on the first render after another day is chosen it is already hidden, before any load
+  const data = loaded?.day === day ? loaded : null;
+  // a new day counts as loading from its first render, before its load starts, so no card says Couldn't load
+  const [loadingState, setLoading] = useState(true);
+  // the failure names its day too: an older day's failure never shows on a newly chosen day
+  const [failure, setFailure] = useState(null);
+  const error = failure?.day === day ? failure.text : "";
+  // ...until that day's load fails: then the failure shows instead of a loader that never ends
+  const loading = loadingState || (data === null && failure?.day !== day);
   const [actionError, setActionError] = useState("");
   const [working, setWorking] = useState(null);
   const [moving, setMoving] = useState(null);
@@ -301,7 +329,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
     const request = ++loadSeq.current;
     const settledBefore = store.settledSnapshot();   // acknowledged once this read's data is on screen
     setLoading(true);
-    setError("");
+    setFailure(null);
     const id = workspace.id;
     const cur = dayBounds(day, tz);
     const prev = dayBounds(addDays(day, -7), tz);
@@ -318,7 +346,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         supabase.from("calls_view").select("id, status, ai_handled, metadata").eq("business_id", id).gte("created_at", iso(cur.start)).lt("created_at", iso(cur.end)).limit(2000),
         supabase.from("calls_view").select("id, status, ai_handled").eq("business_id", id).gte("created_at", iso(prev.start)).lt("created_at", iso(prev.end)).limit(2000),
         // Receptionist activity: the latest calls and AI-handled conversations, whatever the date.
-        supabase.from("calls_view").select("id, status, direction, ai_handled, needs_human, from_number, customer_id, created_at, summary, outcome, metadata").eq("business_id", id)
+        supabase.from("calls_view").select("id, status, answered, direction, ai_handled, needs_human, from_number, customer_id, created_at, summary, outcome, metadata").eq("business_id", id)
           .order("created_at", { ascending: false }).limit(8),
         supabase.from("conversations").select("id, subject, channel, status, last_message_at, customer_id, ai_handled").eq("business_id", id)
           .order("last_message_at", { ascending: false, nullsFirst: false }).limit(8),
@@ -342,7 +370,10 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       const prevLeadCount = results[3].count ?? 0;
       // Open work per enabled record type (zella_today_operations). Before that update is applied: none.
       const ops = await supabase.rpc("zella_today_operations", { p_business_id: id });
+      // not deployed yet (null, "isn't available yet") is told apart from a failed read ("Couldn't load")
+      const workMissing = !!ops.error && (ops.error.code === "PGRST202" || /could not find the function/i.test(ops.error.message ?? ""));
       const work = ops.error ? null : ops.data ?? [];
+      const workFailed = !!ops.error && !workMissing;
 
       const visitCount = {};
       for (const v of visits) visitCount[v.customer_id] = (visitCount[v.customer_id] ?? 0) + 1;
@@ -365,6 +396,9 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       if (request !== loadSeq.current) return;
       store.clearSettledSnapshot(settledBefore, "today");
       setData({
+        day,
+        workFailed,
+        workMissing,
         appts: appts.map((a) => ({ ...withPerson(a), forTitle: forTitle[a.record_id] })),
         prev: {
           bookings: prevAppts.length, guests: prevAppts.reduce((n, a) => n + (a.party_size ?? 0), 0), leads: prevLeadCount,
@@ -391,7 +425,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         }),
       });
     } catch (err) {
-      if (request === loadSeq.current) setError(friendly(err));
+      if (request === loadSeq.current) setFailure({ day, text: friendly(err) });
     } finally {
       if (request === loadSeq.current) setLoading(false);
     }
@@ -446,6 +480,10 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
     return undefined;
   };
   const todayTasks = (data?.tasks ?? []).filter((t) => !views.get(t.id)?.hidden);
+  // tasks ticked on a phone are hidden while their Undo is offered, and after it is sent until Today reads again: the card
+  // says so instead of "Nothing to follow up", and offers Undo only while a change still waits (store.has)
+  const hiddenTasks = (data?.tasks ?? []).filter((t) => views.get(t.id)?.hidden);
+  const tasksWaitingUndo = hiddenTasks.some((t) => store.has(t.id));
   const person = (id, label) => (id && onOpenPerson ? <button type="button" className="ba-namebtn" onClick={() => onOpenPerson(id)}>{label}</button> : <span>{label}</span>);
 
   const now = Date.now();
@@ -467,6 +505,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const opsTypes = operations.filter((t) => opsKeys.includes(t.key));
 
   return (
+    <TodayFailed.Provider value={!loading && !data}>
     <>
       <div className="ba-page-head td-head">
         <div>
@@ -482,7 +521,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
             <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label="Day to show" />
           </label>
           {!isToday && <button type="button" className="ba-btn" onClick={() => setDay(today)}>Today</button>}
-          {canEdit && scheduling && <button type="button" className="ba-btn primary" onClick={() => onBook()}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</button>}
+          {canEdit && scheduling && <button type="button" className="ba-btn primary" onClick={() => onBook({ date: day })}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</button>}
           {canEdit && (scheduling && cfg.walkIn
             ? <button type="button" className="ba-btn" onClick={() => onBook({ walkIn: true })}><Icon name="directions_walk" size="sm" />Walk in</button>
             : <button type="button" className={`ba-btn ${scheduling ? "" : "primary"}`} onClick={onAddLead}><Icon name="person_add" size="sm" />Add lead</button>)}
@@ -490,7 +529,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
         </div>
       </div>
 
-      {error && <div className="ba-banner error">Couldn't load everything: {error} <button type="button" className="ba-link" onClick={reloadAll}>Try again</button></div>}
+      {error && <div className="ba-banner error" role="alert">Couldn't load everything: {error}{data ? " Showing the last figures loaded." : ""} <button type="button" className="ba-link" onClick={reloadAll}>Try again</button></div>}
       {actionError && <div className="ba-banner error" role="alert">{actionError}</div>}
       {/* On a phone: "Needs you now" (approved 25 Nov 2026, P14). Nothing on a tablet or desktop. */}
       <TodayTopSlot />
@@ -498,7 +537,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
 
       <div className="td-kpis">
         {scheduling && <Kpi icon="event" label={`${bookingWord} ${isToday ? "today" : ""}`.trim()} value={active.length} loading={loading && !data} unavailable={!data && !loading} change={p && trend(active.length, p.bookings)} />}
-        {!scheduling && <Kpi icon="pending_actions" label="Open work" value={(data?.work ?? []).reduce((n, w) => n + w.open, 0)} loading={loading && !data} unavailable={!data && !loading} />}
+        {!scheduling && <Kpi icon="pending_actions" label="Open work" value={(data?.work ?? []).reduce((n, w) => n + w.open, 0)} loading={loading && !data} unavailable={(!data && !loading) || (data != null && data.work === null)} unavailableText={data?.workMissing ? "Not set up yet" : "Couldn't load"} />}
         {scheduling && showGuests && <Kpi icon="groups" label={`Total ${term("customers").toLowerCase()}`} value={guests} loading={loading && !data} unavailable={!data && !loading} change={p && trend(guests, p.guests)} />}
         <Kpi icon="person_add" label="New leads" value={data?.leads.length ?? 0} loading={loading && !data} unavailable={!data && !loading} change={p && trend(data.leads.length, p.leads)} />
         <Kpi icon="smart_toy" label="AI answered calls" value={data?.aiCalls ?? 0} loading={loading && !data} unavailable={!data && !loading} change={p && trend(data.aiCalls, p.aiCalls)} />
@@ -507,7 +546,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       </div>
 
       <div className="td-grid">
-        {!scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} wide onGo={onGo} />}
+        {!scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} failed={!loading && (!data || data.workFailed)} wide onGo={onGo} />}
         {scheduling && <Card className="td-span2" title={isToday ? `Today's ${bookingWord.toLowerCase()}` : bookingWord}
           action={<button type="button" className="ba-btn sm" onClick={() => onGo("calendar")}>View calendar</button>}
           tabs={
@@ -533,7 +572,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                     const busy = working === `appt-${a.id}`;
                     const mins = minutes(a);
                     const note = a.description || a.internal_notes || a.location || "";
-                    const tableName = !(a.table_ids ?? []).length ? "Not set" : tableNames === null ? "…" : tableNames === "failed" ? "Not available" : a.table_ids.map((id) => tableNames[id] ?? "Not available").join(" + ");
+                    const tableName = !(a.table_ids ?? []).length ? "Not set" : tableNames === null ? "…" : tableNames === "failed" ? "Couldn't load" : a.table_ids.map((id) => tableNames[id] ?? "Table").join(" + ");
                     const staffName = showStaff ? data.staff[a.staff_id] ?? "Not set" : "";
                     // on a phone the folded columns read under the name instead
                     const folded = [showGuests ? (a.party_size ? `${a.party_size} ${term("customers").toLowerCase()}` : `${term("customers")}: None`) : "",
@@ -572,8 +611,10 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               </table>
             </div>
           ) : (
-            <Empty title={loading && !data ? "Loading…" : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}>
-              {!loading && tab === "all" && canEdit && `Book one with New ${oneBooking.toLowerCase()}.`}
+            <Empty icon={!loading && !data ? "error" : "event"} title={loading && !data ? LOADING : !data ? `Couldn't load ${bookingWord.toLowerCase()}` : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}
+              action={!loading && data && tab === "all" && canEdit
+                ? <button type="button" className="ba-btn sm" onClick={() => onBook({ date: day })}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</button> : null}>
+              {!loading && data && tab === "all" && canEdit && "Bookings your AI receptionist or your team make show up here."}
             </Empty>
           )}
         </Card>}
@@ -587,7 +628,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                   ? ["sms", "", `Replied by ${x.channel === "email" ? "email" : "text"} to ${who}`, x.subject]
                   : x.status === "missed" ? ["phone_missed", "rose", `Missed call from ${who}`, x.metadata?.followed_up_at ? "Followed up" : "Waiting for a call back"]
                     : x.needs_human ? ["support_agent", "amber", `Handed ${who} to a person`, x.summary]
-                      : !isAnswered(x.status) ? ["call", "", `Call with ${who}: ${callResult(x.status).label.toLowerCase()}`, x.summary || x.outcome] : ["call", "", `${x.ai_handled ? "Answered" : "Call with"} ${who}`, x.summary || x.outcome];
+                      : !isAnswered(x) ? ["call", "", `Call with ${who}: ${callResult(x).label.toLowerCase()}`, x.summary || x.outcome] : ["call", "", `${x.ai_handled ? "Answered" : "Call with"} ${who}`, x.summary || x.outcome];
                 return (
                   <li key={`${x.kind}-${x.id}`}>
                     <span className={`ba-kpi-icon ${tone}`}><Icon name={icon} size="sm" /></span>
@@ -598,15 +639,15 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               })}
             </ul>
           ) : (
-            <Empty title={loading && !data ? "Loading…" : "No activity yet"}>{!loading && (agent.live ? "Calls and messages your AI receptionist handles appear here." : "Starts once your AI receptionist is live.")}</Empty>
+            <Empty icon={!loading && !data ? "error" : "smart_toy"} title={loading && !data ? LOADING : !data ? "Couldn't load activity" : "No activity yet"}>{!loading && data && (agent.note ?? (agent.live ? "Calls and messages your AI receptionist handles appear here." : "Starts once your AI receptionist is live."))}</Empty>
           )}
         </Card>
 
-        {tablesOn && <TableLayoutCard workspace={workspace} tz={tz} refresh={data} onGo={onGo} />}
+        {tablesOn && <TodayFailed.Provider value={false}><TableLayoutCard workspace={workspace} tz={tz} refresh={`${refresh}:${tableRound}`} onGo={onGo} /></TodayFailed.Provider>}
 
         <WeekChart week={data?.week} loading={loading && !data} selected={day} onOpen={() => onGo("calls")} />
 
-        {scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} onGo={onGo} />}
+        {scheduling && <WorkCard work={data?.work} operations={operations} loading={loading && !data} failed={!loading && (!data || data.workFailed)} onGo={onGo} />}
         {scheduling && <NeedsRecordCard workspace={workspace} tz={tz} canEdit={canEdit} onGo={onGo} onNotice={onNotice} />}
 
         {opsTypes.map((t) => {
@@ -622,7 +663,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                     </li>
                   ))}
                 </ul>
-              ) : <Empty title={loading && !data ? "Loading…" : `No open ${t.plural.toLowerCase()}`} />}
+              ) : <Empty icon="assignment" title={loading && !data ? LOADING : `No open ${t.plural.toLowerCase()}`} />}
             </Card>
           );
         })}
@@ -638,7 +679,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 </li>
               ))}
             </ul>
-          ) : <Empty title={loading && !data ? "Loading…" : "No completed visits yet"}>{!loading && `Ranked by completed ${bookingWord.toLowerCase()} in the last 90 days.`}</Empty>}
+          ) : <Empty icon="star" title={loading && !data ? LOADING : "No completed visits yet"}>{!loading && `Ranked by completed ${bookingWord.toLowerCase()} in the last 90 days.`}</Empty>}
         </Card>}
 
         <Card title="Tasks and follow ups" action={<button type="button" className="ba-btn sm" onClick={() => onGo("tasks")}>View all</button>}>
@@ -658,7 +699,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 );
               })}
             </ul>
-          ) : <Empty title={loading && !data ? "Loading…" : "Nothing to follow up"}>{!loading && "Tasks from calls, leads and your team appear here."}</Empty>}
+          ) : <Empty icon="task_alt" title={loading && !data ? LOADING : hiddenTasks.length ? "Marked done" : "Nothing to follow up"}>{!loading && (tasksWaitingUndo ? "Saving. While the message below still shows Undo, you can bring a task back." : hiddenTasks.length ? "Saved. The list updates when Today reads again." : "Tasks from calls, leads and your team appear here.")}</Empty>}
         </Card>
 
         {scheduling && <Card title={`Upcoming ${bookingWord.toLowerCase()}`} action={<button type="button" className="ba-btn sm" onClick={() => onGo("calendar")}>View all</button>}>
@@ -671,7 +712,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 </li>
               ))}
             </ul>
-          ) : <Empty title={loading && !data ? "Loading…" : "Nothing in the next 7 days"} />}
+          ) : <Empty icon="event_upcoming" title={loading && !data ? LOADING : "Nothing in the next 7 days"} />}
         </Card>}
 
         {cfg.connect.filter((key) => !(key === "tables" && tablesOn)).map((key) => {   // the live layout replaces the placeholder
@@ -695,5 +736,6 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
           onClose={() => setMoving(null)} onSaved={(message) => { setMoving(null); onNotice(message); load(); }} />
       )}
     </>
+    </TodayFailed.Provider>
   );
 }

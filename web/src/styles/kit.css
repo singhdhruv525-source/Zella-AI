@@ -1,0 +1,22 @@
+/* =========================================================
+   The admin dashboard's and the CRM's Tailwind and shadcn styles
+   (the kit, D-281). Loaded by kitLoad.js only for the admin
+   dashboard, the CRM and the development pages, never by sign-in
+   or customer link pages, which ship without admin code (UX-22,
+   REQ-WEB-01).
+
+   Tailwind for shadcn components, without its page reset,
+   so existing pages keep their own base styles. Every utility carries
+   the "tw:" prefix (tw:flex, tw:bg-primary), so no older class name such
+   as "hidden" or "border" can pick up new styling, and utilities sit in
+   a cascade layer, so unlayered page CSS still wins. Because every rule
+   here is in a cascade layer or only declares variables (the bridge's
+   shadcn names, which no other stylesheet reads), loading it after the
+   page's own CSS changes nothing else.
+   ========================================================= */
+@layer theme, base, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(tw);
+@import "tw-animate-css";
+@import "./shadcn-bridge.css";
+@import "./zv-base.css";

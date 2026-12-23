@@ -1,0 +1,2 @@
+sql: sql/zrrfx_log.sql
+keeps: zrrfx_log, zrrfx_items.checked_at; a rollback never deletes data (DB-4)

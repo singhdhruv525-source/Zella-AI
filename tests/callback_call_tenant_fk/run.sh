@@ -34,18 +34,21 @@ ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 err() { sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1; }
+# production just before #678: before zella_message_caller_match once sql/MANIFEST lists it (#729); main's manifest has
+# no 7 Dec file yet, so there it is the state before the 8 Dec 2026 deploy (its first file, zella_rollback_approvals)
+BEFORE678=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qx zella_message_caller_match && echo zella_message_caller_match || echo zella_rollback_approvals)
 # production's state before #678: the same with main's sql/MANIFEST and with #729's (which lists #678, #725 and #727),
 # so main's earlier files apply in their own order below; after_callback_customer.sh covers #725's versions
 build() { dropmade || exit 1
   [ -z "$(dboid "$DB")" ] && "${PD[@]}" -c "create database \"$DB\"" > /dev/null 2>&1 \
     || { echo "REFUSED: $DB already exists (or could not be made); this suite uses only a database it creates" >&2; exit 1; }
-  MADE=$(dboid "$DB"); "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?
+  MADE=$(dboid "$DB"); "$REPO/tests/lib/build_live.sh" "$DB" --until "$BEFORE678" > /dev/null; local rc=$?
   MADE=$(dboid "$DB") || { echo "FAIL $DB: its OID could not be read; drop it by this exact name"; exit 1; }
   [ $rc = 0 ] || { echo "FAIL build"; exit 1; }; }
 cbmd5() { "${P[@]}" -c "select md5(pg_get_functiondef($CB))"; }
 CB="'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure"
 # the read only pre-apply check of docs/admin/DEPLOY_ORDER.md, "Callback call links", taken from the doc itself
-CHECK=$(awk '/^ *<!-- callback-call-links-check -->$/ {f = 1; next} f && /^ *```sql$/ {g = 1; next} g && /^ *```$/ {exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
+CHECK=$(awk '/^ *<!-- callback-call-links-check -->$/ {f = 1; next} f && /^ *```sql$/ {g = 1; next} g && /^ *```$/ {exit} g' <(cat "$REPO/docs/admin/DEPLOY_ORDER.md" "$REPO"/docs/admin/deploy-steps/*.md))
 [ -n "$CHECK" ] || { echo "FAIL the pre-apply check is missing from docs/admin/DEPLOY_ORDER.md"; exit 1; }
 counts() { "${P[@]}" -F' ' -c "$CHECK"; }
 

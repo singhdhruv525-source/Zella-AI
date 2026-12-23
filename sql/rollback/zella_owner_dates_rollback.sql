@@ -2,6 +2,12 @@
 -- when a function has changed since. Notes and notices already written keep their words; no row is changed (DB-4).
 -- Safe to run twice.
 begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 
 do $$
@@ -23,7 +29,7 @@ begin
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
     v := md5(pg_get_functiondef(to_regprocedure(s)));
     if v = replaced ->> s then n_after := n_after + 1;
-    elsif v = (select r.before from (values ('public.zella_decide_time_off(uuid,boolean)', '2cdb807f2fa95ae26db1b3634265fddd'), ('public.zella_capture_lead(uuid,text,text,text,text,text,text,jsonb)', '28b4fdb96a486818eab38e79c04462ca'), ('public.zella_add_lead_note(uuid,text)', 'c78c9070bba7739aa9b1cf8857889fdb'), ('public.zella_report_build(uuid,text,timestamp with time zone)', 'd3ee17d0a80bb8fd6874bcf75e76d47d'), ('public.zella_post_team_summaries()', '4cf5f193c0f98f306e06656f3383e652'), ('public.zella_table_board(uuid,timestamp with time zone)', '98ec8c26e251f06aba16b3484a3a0610'), ('public.zella_order_lookup_report(uuid,integer)', '880e3e75b6ae9c54810ab2441e22ca1e')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
+    elsif v = (select r.before from (values ('public.zella_decide_time_off(uuid,boolean)', '2cdb807f2fa95ae26db1b3634265fddd'), ('public.zella_capture_lead(uuid,text,text,text,text,text,text,jsonb)', '38f8b087a0eadc51cbeaa3ead115be72'), ('public.zella_add_lead_note(uuid,text)', 'c78c9070bba7739aa9b1cf8857889fdb'), ('public.zella_report_build(uuid,text,timestamp with time zone)', 'd3ee17d0a80bb8fd6874bcf75e76d47d'), ('public.zella_post_team_summaries()', '4cf5f193c0f98f306e06656f3383e652'), ('public.zella_table_board(uuid,timestamp with time zone)', '98ec8c26e251f06aba16b3484a3a0610'), ('public.zella_order_lookup_report(uuid,integer)', '880e3e75b6ae9c54810ab2441e22ca1e')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
     else raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
@@ -91,7 +97,7 @@ begin
   if v_m.certainty = 'uncertain' then
     insert into public.duplicate_reviews (business_id, customer_id, incoming)
     values (p_business_id, v_m.customer_id, jsonb_build_object('first_name', p_first_name, 'last_name', p_last_name, 'phone', p_phone, 'email', p_email, 'source', p_source, 'notes', p_notes, 'answers', p_answers));
-    perform public.zella_create_task(p_business_id, v_m.customer_id, 'duplicate_review', 'Possible duplicate: check ' || coalesce(v_name, 'a new enquiry'), 'Zella found more than one possible match, so nothing was created or changed.', 'normal', now() + interval '1 day', null, 'ai');
+    perform public.zella_create_task(p_business_id, v_m.customer_id, 'duplicate_review', 'Possible duplicate: check ' || coalesce(v_name, 'a new enquiry'), 'Zella Voice found more than one possible match, so nothing was created or changed.', 'normal', now() + interval '1 day', null, 'ai');
     perform public.zella_notify(p_business_id, 'duplicate', 'Possible duplicate to review', coalesce(v_name, 'A new enquiry') || ' may already be in your list.', 'info', 'tasks', v_m.customer_id);
     return jsonb_build_object('result', 'needs_review', 'customer_id', v_m.customer_id);
   end if;
