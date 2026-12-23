@@ -491,7 +491,9 @@ q "update public.billing_outbox set stripe_id = 'price_novaG', response = '{\"id
    select public.zella_stripe_after_renewal_price(b) from public.billing_outbox b where b.id = '$PG'" > /dev/null
 SC=$(q "select id from public.billing_outbox where kind = 'renewal_schedule' and local_id = '$CG'")
 [ -n "$SC" ] && ok "a subscription schedule is asked for" || bad "no schedule"
-END=$(q "select extract(epoch from current_period_start)::bigint || '|' || extract(epoch from (select period_start from public.renewal_checkouts where id = '$CG'))::bigint from public.subscriptions where business_id = '$G'")
+# (the period as Stripe has it, a month up to the renewal date: our own row already moved to the new period at payment, and
+# a phase that ends where it starts is refused since sql/zella_stripe_schedule_phases.sql)
+END=$(q "select extract(epoch from period_start - interval '1 month')::bigint || '|' || extract(epoch from period_start)::bigint from public.renewal_checkouts where id = '$CG'")
 q "update public.billing_outbox set stripe_id = 'sub_sched_G', status = 'sent', response = jsonb_build_object('id', 'sub_sched_G', 'phases', jsonb_build_array(jsonb_build_object(
      'start_date', ${END%%|*}, 'end_date', ${END##*|}, 'items', jsonb_build_array(jsonb_build_object('price', 'price_old_0000b0'))))) where id = '$SC';
    select public.zella_stripe_after_renewal_schedule(b) from public.billing_outbox b where b.id = '$SC'" > /dev/null
@@ -619,7 +621,8 @@ q "update public.billing_outbox set stripe_id = 'price_coreD', response = '{\"id
 sw=$(q "select body from public.billing_outbox where kind = 'renewal_switch' and local_id = '$CD'")
 [ "$(jq -r '[.items[0].id, .items[0].price, .proration_behavior, .billing_cycle_anchor] | join("|")' <<< "$sw")|$(q "select (select created_at from public.billing_outbox where kind = 'renewal_credit' and local_id = '$CD') < (select created_at from public.billing_outbox where kind = 'renewal_switch' and local_id = '$CD')")" = "si_0000a9|price_coreD|none|now|t" ] \
   && ok "the subscription switches to Core at once, no proration, after the credit that settles its invoice" || bad "switch: $sw"
-q "update public.billing_outbox set response = '{\"type\":\"invalid_request_error\"}'::jsonb where kind = 'renewal_switch' and local_id = '$CD';
+# (a refusal in the worker's own shape, with Stripe's status: without one the outcome is unknown and only held)
+q "update public.billing_outbox set response = '{\"status\":400,\"type\":\"invalid_request_error\"}'::jsonb where kind = 'renewal_switch' and local_id = '$CD';
    select public.zella_stripe_failed_renewal_switch(b) from public.billing_outbox b where b.kind = 'renewal_switch' and b.local_id = '$CD'" > /dev/null
 [ "$(q "select change_status from public.renewal_checkouts where id = '$CD'")|$(q "select count(*) from public.platform_alerts where kind = 'renewal_plan_change_failed' and business_id = '$D'")" = "failed|1" ] \
   && ok "Stripe refusing the switch: the checkout says so and a person gets one urgent alert" || bad "switch failed"
