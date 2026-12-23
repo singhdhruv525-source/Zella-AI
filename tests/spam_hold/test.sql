@@ -5,9 +5,13 @@ begin;
 insert into auth.users (id, email, email_confirmed_at) select ('5a110000-0000-4000-8000-00000000000' || n)::uuid, 'p' || n || '@hold.test', now() from generate_series(1, 3) n;
 insert into public.profiles (id) select id from auth.users where email like '%@hold.test' on conflict do nothing;
 -- a time zone where it is about noon now, so the calling hours never decide a check
-insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id)
-select ('5a110000-0000-4000-8000-0000000000' || b)::uuid, 'Hold ' || b, 'Etc/GMT' || case when h >= 0 then '+' else '' end || h, true, 'active', (select id from public.industries where slug = 'plumbing')
+insert into public.businesses (id, name, timezone, is_active, industry_id)
+select ('5a110000-0000-4000-8000-0000000000' || b)::uuid, 'Hold ' || b, 'Etc/GMT' || case when h >= 0 then '+' else '' end || h, true, (select id from public.industries where slug = 'plumbing')
   from unnest(array['a1', 'b1']) b, lateral (select extract(hour from now() at time zone 'UTC')::int - 12 as h) z;
+-- they go live as a real one does, with a fallback number (sql/zella_fallback_number_required.sql)
+with a as (insert into public.ai_agents (business_id, name, is_default, agent_type) select id, 'Receptionist', true, 'receptionist' from public.businesses where name like 'Hold %' returning id, business_id)
+insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) select id, business_id, '{"fallback_number": "+12125550111"}'::jsonb from a;
+update public.businesses set onboarding_status = 'active' where name like 'Hold %';
 insert into public.business_members (business_id, user_id, role, status) values
  ('5a110000-0000-4000-8000-0000000000a1', '5a110000-0000-4000-8000-000000000001', 'owner', 'active'), ('5a110000-0000-4000-8000-0000000000a1', '5a110000-0000-4000-8000-000000000002', 'staff', 'active'),
  ('5a110000-0000-4000-8000-0000000000b1', '5a110000-0000-4000-8000-000000000003', 'owner', 'active');
