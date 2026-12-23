@@ -13,7 +13,7 @@ follow-up 4 (`zella_erase_customer_other_refs.sql`) and after `zella_export_list
 - Before the business purge switch (`retention_purge_enabled`) is turned on, this file must be applied: `zella_business_purge_complete`
   keeps a deleted business's exports for this queue.
 - Check: `select public.zella_export_files_purge_claim(1);` answers `"live": false`; the md5 of `pg_get_functiondef` is
-  `6adb7087b9482ce73792250bc1d508bd` for `zella_erase_customer_records` and `d982c04ffb9871bcf33f56aa5596ef98` for the claim.
+  `0223a9173d8d1467428a89627286136f` for `zella_erase_customer_records` and `d982c04ffb9871bcf33f56aa5596ef98` for the claim.
 
 Rollback: `sql/rollback/zella_export_file_purge_rollback.sql`, before follow-up 4's. It refuses (`ROLLBACK_BLOCKED`) while the switch is on
 or an erased customer's export still has files. So first let the worker finish with the switch on

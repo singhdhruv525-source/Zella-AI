@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Zella Voice: a provider report, lead form or callback request that matches a customer by phone while their erasure
 # runs brings nothing about them back (D-232: late details for an erased customer are thrown away; found by review on
-# #690). Usage: link_race.sh <db> <call|lead|callback>, on a database built with sql/zella_erase_customer_call_metadata.sql
+# #690). Usage: link_race.sh <db> <call|call_new|status|status_new|lead|callback>, on a database built with sql/zella_erase_customer_call_metadata.sql
 # applied (isolated test server only, QA-1; called by run.sh after its guard). Fake values only (SEC-4).
 # The erasure goes first: session E, the owner, erases the customer and keeps its transaction open. Session B then sends
 # what arrives for the customer's number:
-#   call      the end-of-call report (zella_record_inbound_call) for a call not yet linked to anyone, from the
-#             customer's number, asking for a callback. It must be recorded ('recorded') unlinked: no customer on the
-#             call, no last contact on the customer, no callback and no new lead or customer for that number.
+#   call        the end-of-call report (zella_record_inbound_call) for a call not yet linked to anyone, from the customer's
+#               number, asking for a callback; call_new: the same for a call not recorded yet
+#   status      a status event (zella_record_call_status) that the unlinked call ended with an error, which makes a
+#               callback; status_new: the first event of a call not recorded yet (CodeAnt on #690)
+#             Each must be thrown away ('ignored'): the one call row is unlinked, marked and holds no number and no words, with
+#             no last contact on the customer, no callback and no new lead or customer; and the call's next event (ended
+#             with an error, once the erasure is done) is thrown away too.
 #   lead      a lead form (zella_capture_lead) with the number and a note. It must be refused (CUSTOMER_ERASED) and the
 #             note must not reach the erased customer's row.
 #   callback  a callback request staff enter (zella_create_callback) for the number (only a trusted number is matched to
@@ -21,7 +25,7 @@ set -uo pipefail
 DB=$1; MODE=$2
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 EAPP="zr_cm_link_e_$$_$RANDOM"; BAPP="zr_cm_link_b_$$_$RANDOM"; EXT="zr-cm-link-$$-$RANDOM"
-PHONE="+1555555$(printf '%04d' $((RANDOM % 10000)))"
+PHONE="+1555555$(printf '%04d' $((RANDOM % 10000)))"; LINE="+1555554$(printf '%04d' $((RANDOM % 10000)))"
 ELOG=$(mktemp); BLOG=$(mktemp); trap 'rm -f "$ELOG" "$BLOG"' EXIT
 ids=$("${P[@]}" <<SQL
 with i as (select id from public.industries where launch_state = 'launched' order by slug limit 1),
@@ -37,8 +41,12 @@ SQL
 )
 read -r biz cust owner call <<< "$ids"
 [ -n "${call:-}" ] || { echo "LINK_RACE_FAIL setup"; exit 1; }
+"${P[@]}" -c "insert into public.business_phone_numbers (business_id, e164) values ('$biz', '$LINE')" > /dev/null || { echo "LINK_RACE_FAIL setup (number)"; exit 1; }
+case "$MODE" in *_new) "${P[@]}" -c "delete from public.calls where id = '$call'" > /dev/null ;; esac
 case "$MODE" in
-  call) BSQL="select public.zella_record_inbound_call('$EXT', '+15555550199', null, '$PHONE', now() - interval '5 minutes', now(), 300,
+  status) BSQL="select public.zella_record_call_status('$EXT', 'ended', '$LINE', null, '$PHONE', 'inbound', now(), 'pipeline-error-provider-failed')" ;;
+  status_new) BSQL="select public.zella_record_call_status('$EXT', 'ringing', '$LINE', null, '$PHONE', 'inbound', now(), null)" ;;
+  call|call_new) BSQL="select public.zella_record_inbound_call('$EXT', '$LINE', null, '$PHONE', now() - interval '5 minutes', now(), 300,
           'customer-ended-call', 'LINKSECRET summary', 'https://example.com/LINKSECRET.mp3', 'LINKSECRET transcript', true)" ;;
   lead) BSQL="select public.zella_capture_lead('$biz', 'LINKSECRET', 'Lead', '$PHONE', null, 'website', 'LINKSECRET lead note')" ;;
   callback) BSQL="select public.zella_create_callback('$biz', '$PHONE', 'requested', 'normal', 'LINKSECRET callback summary', p_created_by => 'staff')" ;;
@@ -75,10 +83,15 @@ others=$("${P[@]}" -c "select count(*) from public.customers where business_id =
 cbs=$("${P[@]}" -c "select count(*) from public.callbacks where business_id = '$biz'")
 [ "$cust_row" = "||Deleted" ] || { echo "LINK_RACE_FAIL the erased customer's row took a late detail: $cust_row"; exit 1; }
 case "$MODE" in
-  call)
-    row=$("${P[@]}" -c "select coalesce(customer_id::text, 'none') from public.calls where id = '$call'")
-    if [ "$brc" != 0 ] || [ "$got" != recorded ]; then echo "LINK_RACE_FAIL the report was not recorded: $got $(head -1 "$BLOG")"
-    elif [ "$row" != none ]; then echo "LINK_RACE_FAIL the call was linked to the erased customer"
+  call|call_new|status|status_new)
+    # the call's next event, after the erasure
+    late=$("${P[@]}" -c "select public.zella_record_call_status('$EXT', 'ended', '$LINE', null, '$PHONE', 'inbound', now(), 'pipeline-error-provider-failed')" 2>&1)
+    row=$("${P[@]}" -c "select count(*) || ' ' || count(*) filter (where customer_id is null and from_number is null and to_number is null and metadata ->> 'erased' = 'true'
+                                                               and to_jsonb(k)::text !~ 'LINKSECRET|${PHONE#+1}') from public.calls k where business_id = '$biz'")
+    cbs=$("${P[@]}" -c "select count(*) from public.callbacks where business_id = '$biz'")
+    if [ "$brc" != 0 ] || [ "$got" != ignored ]; then echo "LINK_RACE_FAIL the event was not thrown away: $got $(head -1 "$BLOG")"
+    elif [ "$late" != ignored ]; then echo "LINK_RACE_FAIL the call's next event was not thrown away: $late"
+    elif [ "$row" != "1 1" ]; then echo "LINK_RACE_FAIL the call is linked, not marked or keeps the customer's details ($row)"
     elif [ "$cbs" != 0 ] || [ "$others" != 0 ]; then echo "LINK_RACE_FAIL a callback ($cbs) or a new customer ($others) was made for the erased customer's number"
     else echo LINK_RACE_OK; fi ;;
   lead|callback)

@@ -339,6 +339,9 @@ insert into zti_f10_never values
 insert into zti_f10_never select t, c, w from (values
   ('export_file_purges', 'job_id', 'an export and its purge both outlive their business with no business_id (D-229), so no key can pair it'))
   v(t, c, w) where to_regclass('public.' || t) is not null;
+-- sql/zella_google_profile_sign_in.sql isn't applied yet: its column counts once the table is there (without it, it read as "gone")
+insert into zti_f10_never select 'google_profile_connections', 'sign_in_id', 'a random name for the sign in itself, not another row (sql/zella_google_profile_sign_in.sql)'
+  where to_regclass('public.google_profile_connections') is not null;
 -- made by a file that is built, not applied: listed only where its table is, or the check for stale entries would name it
 insert into zti_f10_never select 'outbound_call_attempts', 'source_id', 'names a callback or a task, told by source' where to_regclass('public.outbound_call_attempts') is not null;
 do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; v_probed text[] := '{}'; v_stale text; begin

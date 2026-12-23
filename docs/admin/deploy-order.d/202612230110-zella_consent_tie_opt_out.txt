@@ -1,0 +1,4 @@
+# #728 (D-247): an opt-out wins a tie in every latest consent lookup. Needs the merge ledger and contact window (both applied).
+sql: sql/zella_consent_tie_opt_out.sql
+after: zella_contact_window
+after: zella_merge_ledger

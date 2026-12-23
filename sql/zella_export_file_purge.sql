@@ -59,8 +59,8 @@
 --      add nothing the grants don't already give; it can be done for every queue together if the owner wants it.
 -- VERSION GUARD (DB-3): each new function and the table must be absent or exactly this file's version; the functions it
 -- uses (zella_setting, zella_retention_on_hold, zella_platform_alert) and the business_export_jobs table must exist;
--- zella_erase_customer_records must be D-139 follow up 4's version 21e77c47176b2020938e375f9801005b
--- (-> 6adb7087b9482ce73792250bc1d508bd) or this file's (ORDER: right after sql/zella_erase_customer_other_refs.sql).
+-- zella_erase_customer_records must be D-139 follow up 4's version f4965e65e7cceebd9705f6fd56083272
+-- (-> 0223a9173d8d1467428a89627286136f) or this file's (ORDER: right after sql/zella_erase_customer_other_refs.sql).
 -- Otherwise VERSION_MISMATCH and nothing changes. Runs at read committed only, after the schema change lock.
 -- Also zella_export_left_out (sql/zella_export_list.sql, which goes first): the queue is named there, so no export holds it.
 -- sql/zella_google_profile_sign_in.sql (#267) and sql/zella_export_owner_delivery.sql (#269) add their own entries to the same
@@ -301,11 +301,11 @@ grant execute on function public.zella_export_files_purge_claim(integer), public
   public.zella_export_files_purge_dispatch(uuid, uuid) to service_role;
 
 -- D-264 (owner, 8 Dec 2026): the customer erasure queues the exports that held the customer at the front of this queue
--- (zella_erase_customer_records, D-139 follow up 4's version 21e77c47176b2020938e375f9801005b -> 6adb7087b9482ce73792250bc1d508bd, or this file's).
+-- (zella_erase_customer_records, D-139 follow up 4's version f4965e65e7cceebd9705f6fd56083272 -> 0223a9173d8d1467428a89627286136f, or this file's).
 do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_erase_customer_records(uuid,uuid)');
-  known constant jsonb := jsonb_build_object('21e77c47176b2020938e375f9801005b', '6adb7087b9482ce73792250bc1d508bd');
+  known constant jsonb := jsonb_build_object('f4965e65e7cceebd9705f6fd56083272', '0223a9173d8d1467428a89627286136f');
   d text; v text;
 begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;

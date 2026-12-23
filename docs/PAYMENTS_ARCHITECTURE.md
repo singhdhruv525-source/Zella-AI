@@ -613,6 +613,28 @@ subscription too. So:
   outcome** (no answer, a 5xx, a reused key) is held for a person and never treated as failed.
 - **When the next phase has started** the schedule is released (`schedule_done`): while one is attached Stripe refuses
   cancelling and any other schedule.
+- **Cancelling the plan while a schedule is attached** (`sql/zella_stripe_cancel_with_schedule.sql`, built, not applied):
+  Stripe refuses any change of `cancel_at_period_end` then. The schedule is released first (a finished schedule is
+  only released), and the cancelling is sent when Stripe confirms the release, from that answer. Only then is a scheduled
+  switch cancelled, today's plan kept in our records and the owner told the switch is gone: never while the release is queued,
+  refused or unclear. A release refused or with no clear answer is held with its one
+  alert and nothing is sent on a guess; "released already" counts as released. **A paid renewal's schedule isn't
+  released before the paid period starts:** one alert (`cancel_after_paid_renewal`) asks a person, and keeping the plan closes
+  it. Once that period has started the schedule did its work and is released (`schedule_done`), then the cancelling is sent. If
+  it has started but the paid change never reached Stripe (`change_status` still `pending`), nothing is released or sent
+  and the same alert asks a person; once that step is refused and nothing is attached, the cancelling is sent and the alert
+  closes. Changing one's mind before the release is confirmed ends in the last choice: a release not sent yet is taken back
+  and the switch stays scheduled; one already sent can't be, so the switch is gone and the owner is told how to choose it again.
+- **Cancelling never ends a plan before the end of a period that is paid for** (`zella_stripe_cancel_hold`, same file):
+  `cancel_at_period_end` ends it with the period Stripe is in, so while a paid renewal is ahead, with or without a plan
+  switch, the cancelling is held with the alert `cancel_after_paid_renewal` and sent by Stripe's first subscription event of
+  the paid period. Where Stripe's own period won't end with the paid one (paid after Stripe's renewal day, or a switch to
+  another interval or to a new period from today failed), a person decides; nothing is sent by itself. A cancelling Stripe
+  already has is taken back (`cancel_at_period_end: false`), and paying a renewal after cancelling moves `cancel_at` to the
+  end of the period paid for; the plan still ends then, and the "Continue my plan" link already sent still works for that
+  cancellation (`billing.cancel_end_moved` records the old end). The alert closes when the owner keeps the plan, when the cancelling
+  is sent, or when Stripe shows one a person set. A plan change is refused while the plan is cancelling
+  (`PLAN_CANCELLING`): Stripe takes the cancelling off once such a schedule's phases are set.
 - **Nothing else changes the items meanwhile:** a plan change (`CHANGE_OPEN`) or a new extra (`PLAN_CHANGE_OPEN`) is refused
   while a paid renewal's schedule waits, and a renewal checkout (`PLAN_CHANGE_OPEN`) while a plan change is under way.
 - **What Stripe bills beside the plan** (`zella_renewal_stripe_items`: the paid sign-up's add-ons, the active extra
@@ -1293,7 +1315,8 @@ same glass checkout (`GlassCheckout.jsx`) and its motion; "paid" shows only when
   made the period's invoice: with Auto pay off, at the renewal date, due within 3 days; with Auto pay on, Stripe
   charges it, so Pay now appears only if that charge fails. **Paying before the renewal invoice exists is not allowed**
   and no screen offers it. When nothing is open the overview shows, as information only, "Next payment: $249 on
-  <date>" with the Auto pay status.
+  <date>" with the Auto pay status; never while the subscription is past due or the payment stop has paused service
+  (no deadline or date that has gone by, #702).
 - **Stripe's hosted invoice page is an error fallback only (owner decision, 27 Nov 2026).** The CRM shows no "On
   Stripe" link on the invoice rows and no "Pay on Stripe's invoice page" line under the checkout. Only when Stripe.js
   fails to load or our checkout can't be shown does the error state offer "Pay on Stripe's secure page", using the
@@ -2320,6 +2343,9 @@ two extras at $15; every clock deleted after):
 | An upgrade renewing early | **Passed:** Stripe's preview $1,094.26 is what is charged; one invoice of exactly that, amount due $0, accepted; Stripe re-bills the add-on and extras for the new period less their unused days |
 | Discounts, tax rates and days until due | **Passed** with both phases carrying them: they stay on the subscription through the switch |
 | Cancelling at the period end while a schedule is attached | **Refused by Stripe** (400, "managed by the subscription schedule"); accepted once the schedule is released. Changing `collection_method` or an item's quantity is accepted, but a changed item is not carried into the next phase |
+| The owner cancels with a downgrade scheduled, without `sql/zella_stripe_cancel_with_schedule.sql` | **Failed:** the cancelling is held and the subscription is still active, and billed, after the period |
+| The same with the file | **Passed:** the schedule is released, then `cancel_at_period_end` is true on today's plan and items; after the period the subscription is `canceled` with no further invoice |
+| A schedule made on a plan that is cancelling | accepted, and it **takes the cancelling off** once its phases are set: refused by us (`PLAN_CANCELLING`) |
 | A second schedule while one is attached | **Refused by Stripe** (400) |
 | A yearly plan beside monthly items in one phase | accepted by Stripe (flexible billing), refused by us |
 

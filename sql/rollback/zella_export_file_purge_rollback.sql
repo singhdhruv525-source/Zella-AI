@@ -50,11 +50,11 @@ begin
     raise exception 'ROLLBACK_BLOCKED: export_file_purge_live is on; turn it off first';
   end if;
 end $$;
--- zella_erase_customer_records goes back to D-139 follow up 4's version exactly (6adb7087b9482ce73792250bc1d508bd -> 21e77c47176b2020938e375f9801005b), before the queue goes
+-- zella_erase_customer_records goes back to D-139 follow up 4's version exactly (0223a9173d8d1467428a89627286136f -> f4965e65e7cceebd9705f6fd56083272), before the queue goes
 do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_erase_customer_records(uuid,uuid)');
-  known constant jsonb := jsonb_build_object('6adb7087b9482ce73792250bc1d508bd', '21e77c47176b2020938e375f9801005b');
+  known constant jsonb := jsonb_build_object('0223a9173d8d1467428a89627286136f', 'f4965e65e7cceebd9705f6fd56083272');
   d text; v text;
 begin
   if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
