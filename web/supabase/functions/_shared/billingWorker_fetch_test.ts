@@ -28,3 +28,17 @@ Deno.test("a paid invoice is fetched as before, with no extra call", async () =>
   await fetchEventObject(s.client, { type: "invoice.paid", object_type: "invoice", object_id: "in_2" } as never);
   assertEquals(s.calls, [{ path: "/v1/invoices/in_2", query: { expand: ["payments"] } }]);
 });
+
+Deno.test("a sign-up hold's PaymentIntent is fetched with its latest charge (capture_before, the fraud check, the card's country)", async () => {
+  for (const type of ["payment_intent.amount_capturable_updated", "payment_intent.succeeded"]) {
+    const s = stripe({ "/v1/payment_intents/pi_h": { id: "pi_h", object: "payment_intent" } });
+    await fetchEventObject(s.client, { type, object_type: "payment_intent", object_id: "pi_h" } as never);
+    assertEquals(s.calls, [{ path: "/v1/payment_intents/pi_h", query: { expand: ["latest_charge"] } }]);
+  }
+});
+
+Deno.test("a cancelled PaymentIntent is fetched plain (nothing of the charge is needed)", async () => {
+  const s = stripe({ "/v1/payment_intents/pi_c": { id: "pi_c", object: "payment_intent" } });
+  await fetchEventObject(s.client, { type: "payment_intent.canceled", object_type: "payment_intent", object_id: "pi_c" } as never);
+  assertEquals(s.calls, [{ path: "/v1/payment_intents/pi_c", query: undefined }]);
+});

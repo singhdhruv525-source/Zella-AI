@@ -19,9 +19,8 @@
   border-radius: var(--zella-radius-md);
   background: var(--zella-alt);
 }
-/* the code stays black on white in every theme, so phones can read it */
+/* the code stays black on white, so phones can read it */
 .zv-authsetup-code img { display: block; padding: var(--zella-space-2); border-radius: var(--zella-radius-sm); background: var(--zella-on-primary); }
-html[data-zella-theme="glass"] .zv-authsetup-code img { background: var(--zella-text); }
 .zv-authsetup-code p { flex: 1 1 180px; margin: 0; color: var(--zella-text-secondary); font-size: var(--zella-text-sm); overflow-wrap: anywhere; }
 .zv-authsetup-code code {
   display: block;

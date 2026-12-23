@@ -1,6 +1,6 @@
 /* =========================================================
    Admin pages polish (owner approved 25 Nov 2026, "yes to all A and C"; docs/DESIGN_SYSTEM.md "Admin pages
-   polish"). Polish only: features, sections and their order stay; Glass, the dock, the picture palette, Classic and
+   polish"). Polish only: features, sections and their order stay; the dock and
    the Zella Voice look stay. Admin only: every rule is scoped to .owner-app, or to html:has(.owner-app) for dialogs
    that open in a portal outside it, so the CRM (.ba-root) never changes. Loaded last (main.jsx), so it wins ties.
    Item numbers (A6, A7, ...) are the owner's approved list.
@@ -9,7 +9,7 @@
 /* ---------- A22: corner and shadow steps ----------
    Panels 16, stat cards 12, notes and small boxes 8, items nested inside a panel or note take the outer radius minus
    its padding, never under 4 (every admin panel pads 12 or more, so nested items are 4). */
-.owner-app :is(.owner-panel, .zs-card, .ao-panel, .sa-panel) { border-radius: var(--zella-radius-panel); }
+.owner-app :is(.owner-panel, .zs-card, .ao-panel) { border-radius: var(--zella-radius-panel); }
 /* dialogs too, except on a phone, where they open as a sheet with only its top corners rounded */
 @media (min-width: 601px) {
   html:has(.owner-app) :is(.owner-modal, .bd-confirm, .zs-dialog, .sa-drawer) { border-radius: var(--zella-radius-panel); }
@@ -26,7 +26,7 @@ html:has(.owner-app) :is(.owner-modal, .bd-confirm, .zs-dialog) :is(.owner-form-
   box-shadow: none;
 }
 
-.owner-app :is(.bac-row, .ao-alert, .ao-provider, .op-json-grid pre, .al-changes),
+.owner-app :is(.ao-alert, .ao-provider, .op-json-grid pre, .al-changes),
 .owner-app :is(.owner-panel, .zs-card) :is(.zs-empty-box, .ao-unavailable, .wiz-doc) {
   border-radius: var(--zella-radius-nested);
   box-shadow: none;
@@ -46,7 +46,7 @@ html:has(.owner-app) :is(.owner-modal, .bd-confirm, .zs-dialog) :is(.owner-form-
 .owner-app :is(.owner-brand-caption, .zv-brand-caption, .owner-profile-role, .owner-workspace-copy span,
   .owner-sidebar-bottom span, .owner-search kbd, .owner-stat-note, .owner-table th, .owner-table-secondary,
   .owner-status, .owner-field small, .owner-feature-row p, .owner-panel-footer, .owner-business-cell span, .op-pill,
-  .op-tag-list li, .op-json-grid h4, .op-json-grid pre, .op-detail-row p, .ic-list li span, .ic-module-side, .mo-sub,
+  .op-json-grid h4, .op-json-grid pre, .op-detail-row p, .ic-list li span, .ic-module-side, .mo-sub,
   .in-need, .st-notes h4, .st-notes li span, .ao-tab-count, .wiz-stepper button, .wiz-step-num, .wiz-hint, .wiz-badge,
   .wiz-choice span, .wiz-term-head, .wiz-term-row small, .wiz-preview-label, .wiz-module small, .wiz-chip,
   .wiz-done-grid span:first-child, .zs-pill, .zs-table th, .zs-table code) {
@@ -138,20 +138,13 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
 }
 .owner-app .vq-stat-icon .ba-icon { font-size: 22px; }
 
-/* ---------- A39: the selected count card is quiet, like the selected tab ---------- */
+/* ---------- A39: count cards are quiet ---------- */
 .owner-app .vq-stat { border-color: var(--zella-border); box-shadow: var(--zella-shadow-sm); }
 .owner-app .vq-stat:not(.sa-stat):hover { border-color: var(--zella-border-strong); box-shadow: var(--zella-shadow-sm); }
-.owner-app .vq-stat.active,
-.owner-app .vq-stat.active:hover {
-  border-color: var(--zella-primary-border);
-  background: var(--zella-primary-soft);
-  box-shadow: inset 0 0 0 1px var(--zella-primary-border);
-}
 .owner-app .vq-stat strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 
 /* ---------- A12: danger actions on a row are quiet buttons with red text; full red only on the confirm button ---------- */
-.owner-app :is(.bd-danger-button, .wiz-link-danger.bd-inline):not(:is(.owner-modal, .bd-confirm, [role="dialog"]) *),
-.owner-app .bd-row-actions .wiz-link-danger {
+.owner-app :is(.bd-danger-button, .wiz-link-danger.bd-inline):not(:is(.owner-modal, .bd-confirm, [role="dialog"]) *) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -167,14 +160,12 @@ html:has(.owner-app) .pp-drawer .pp-banner :is(strong, p) { color: var(--zella-t
   white-space: nowrap;
   cursor: pointer;
 }
-.owner-app :is(.bd-danger-button, .wiz-link-danger.bd-inline):not(:is(.owner-modal, .bd-confirm, [role="dialog"]) *):hover:not(:disabled),
-.owner-app .bd-row-actions .wiz-link-danger:hover:not(:disabled) {
+.owner-app :is(.bd-danger-button, .wiz-link-danger.bd-inline):not(:is(.owner-modal, .bd-confirm, [role="dialog"]) *):hover:not(:disabled) {
   border-color: var(--zella-danger-border);
   background: var(--zella-danger-bg);
   color: var(--zella-danger);
 }
-.owner-app .bd-row-actions { display: flex; align-items: center; gap: var(--zella-space-2); }
-html[data-zella-theme="zella"] .owner-app :is(.wiz-link-danger.bd-inline, .bd-row-actions .wiz-link-danger) { border-radius: 999px; }
+html:root .owner-app :is(.wiz-link-danger.bd-inline) { border-radius: var(--zella-radius-control); }
 
 /* ---------- A13: the confirm box for a dangerous action keeps its normal border; only its button is red ---------- */
 html:has(.owner-app) .bd-confirm.danger { border-color: var(--zella-border); }
@@ -215,22 +206,12 @@ html:has(.owner-app) .bd-confirm.danger { border-color: var(--zella-border); }
 .owner-app .in-page .in-need { display: inline-block; padding-left: 16px; text-indent: -16px; white-space: normal; }
 .owner-app .in-needs { flex-direction: column; gap: 2px; }
 
-/* ---------- A35: switched on modules keep the normal border; the switch says on or off ---------- */
-.owner-app .bac-row.on { border-color: var(--zella-border); }
-
-/* ---------- A37: the fallback number is the Phone numbers card's last row ---------- */
-.owner-app .op-fallback-row strong { font-weight: 500; }
-
 /* ---------- A44: the offer form's Save and Cancel stay at the bottom of the window while it scrolls ---------- */
 html:has(.owner-app) .owner-modal.of-modal .owner-modal-footer {
   position: sticky;
   bottom: 0;
   z-index: 2;
-  background: var(--glass-solid, var(--zella-alt));
-}
-/* Glass: the footer is solid (the glass colour over the picture's base), so the fields never show through the buttons */
-html[data-zella-theme="glass"]:has(.owner-app) .owner-modal.of-modal .owner-modal-footer {
-  background: linear-gradient(var(--glass-solid), var(--glass-solid)), var(--zella-glass-base, #1b1613);
+  background: var(--zella-alt);
 }
 
 /* ---------- A45 and A46: the AI receptionists table fits at 1440 ---------- */

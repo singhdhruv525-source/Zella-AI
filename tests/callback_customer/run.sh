@@ -43,7 +43,7 @@ dropmade() { local o rec=${MADE[$1]:-}; unset "MADE[$1]"; [[ "$rec" =~ ^[0-9]+$ 
 trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
 # every name this run will make (the longest suffix is _n678), checked before anything is built: a name too long or one
 # that already exists stops the suite here, never halfway
-for n in "$DB" "${DB}_n678" "${DB}_nd" "${DB}_ps1" "${DB}_ps2" "${DB}_se" "${DB}_v1" "${DB}_v2" "${DB}_v3" "${DB}_v4" "${DB}_v5" "${DB}_v6" "${DB}_v7" "${DB}_v8"; do
+for n in "$DB" "${DB}_n678" "${DB}_nd" "${DB}_ps1" "${DB}_ps2" "${DB}_se" "${DB}_v1" "${DB}_v2" "${DB}_v3" "${DB}_v4" "${DB}_v5" "${DB}_v6" "${DB}_v7" "${DB}_v8" "${DB}_now"; do
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$n" || { echo "REFUSED: ZTEST_DB is too long for the names this suite derives from it ($n)" >&2; exit 1; }
   [ -z "$(dboid "$n")" ] || { echo "REFUSED: $n already exists; this suite uses only databases it creates: set ZTEST_DB to a new name" >&2; exit 1; }
 done
@@ -83,7 +83,9 @@ two_messages() {   # $1 database; echoes "count:second-message-kept"
 # path never trusts a spoken number; this file requires it, CodeAnt P1 on #725). $2: "se" for production plus
 # scheduling_edit only (the caller then applies #678 in its place in a chain), "bare" for production alone
 SE="$REPO/sql/zella_callback_scheduling_edit.sql"; MCM="$REPO/sql/zella_message_caller_match.sql"
-fresh() { claim "$1"; "$REPO/tests/lib/build_live.sh" "$1" > /dev/null; local rc=$?; mark "$1"; [ $rc = 0 ] || { bad "build $1"; return 1; }
+# the base is production just before #678 (--until), as before both were applied on 7 Dec 2026 (sql/MANIFEST lists them):
+# this suite applies #678 itself, or leaves it out on purpose
+fresh() { claim "$1"; "$REPO/tests/lib/build_live.sh" "$1" --until zella_message_caller_match > /dev/null; local rc=$?; mark "$1"; [ $rc = 0 ] || { bad "build $1"; return 1; }
   [ "${2:-}" = bare ] || [ -z "$(err "$1" "$SE")" ] || { bad "scheduling_edit on $1"; return 1; }
   [ -n "${2:-}" ] || [ -z "$(err "$1" "$MCM")" ] || { bad "message_caller_match on $1"; return 1; }; }
 
@@ -272,7 +274,8 @@ q "$DB" "insert into public.businesses (id, name, timezone, is_active, onboardin
     ('${X}f4', '${X}a1', null, '${X}d1', 'after_hours', 'completed', '+15555550684', 'Done already', now(), 'ai'),
     ('${X}f5', '${X}a1', null, null, 'other', 'scheduled', '+15555550685', 'No call', now(), 'staff'),
     ('${X}f6', '${X}a2', null, '${X}d4', 'needs_human', 'scheduled', '+15555550686', 'Another business, said number', now(), 'ai'),
-    ('${X}f7', '${X}a1', null, '${X}d4', 'requested', 'scheduled', '+15555550679', 'Linked to another business''s call', now(), 'ai'),
+    -- no row linked to another business's call: since 8 Dec 2026 (sql/zella_callback_call_tenant_fk.sql, card 03) the
+    -- database refuses one, and production had none; the test never loosens the key to make one
     -- a withheld caller whose number is digitless too: no digits never verify each other (CodeAnt P2 on #725)
     ('${X}f9', '${X}a1', null, '${X}d5', 'missed_call', 'scheduled', 'anonymous', 'Withheld, no digits', now(), 'system')" > /dev/null
 owner_call="select public.zella_create_callback('${X}a1', '+15555550681', 'needs_human', 'high', 'The number''s real owner', null, null, '${X}d3', null, 'system')"
@@ -284,9 +287,9 @@ before_rows=$(q "$DB" "$rows_hash"); before_flags=$(q "$DB" "$flags")
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$BF" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
   && [ "$(q "$DB" "$flags")" = "$before_flags" ] && ok "the backfill refuses outside read committed, changing nothing" || bad "backfill isolation"
 [ "$(err "$DB" "$BF")" = "" ] && [ "$(err "$DB" "$BF")" = "" ] && ok "the backfill applies, and again (DB-2)" || bad "backfill apply"
-[ "$(q "$DB" "$flags")" = "f1=true,f2=false,f3=false,f4=false,f5=false,f6=true,f7=true,f9=true" ] \
-  && [ "$(q "$DB" "select string_agg(right(callback_id::text, 2) || '@' || right(business_id::text, 2), ',' order by callback_id) from public.zella_callback_unverified_backfill")" = "f1@a1,f6@a2,f7@a1,f9@a1" ] \
-  && ok "it marks only live callbacks with no customer whose number isn't their own call's caller ID (a said number, no call, or another business's call), never a number staff typed in, and records each once" || bad "backfill marks: $(q "$DB" "$flags")"
+[ "$(q "$DB" "$flags")" = "f1=true,f2=false,f3=false,f4=false,f5=false,f6=true,f9=true" ] \
+  && [ "$(q "$DB" "select string_agg(right(callback_id::text, 2) || '@' || right(business_id::text, 2), ',' order by callback_id) from public.zella_callback_unverified_backfill")" = "f1@a1,f6@a2,f9@a1" ] \
+  && ok "it marks only live callbacks with no customer whose number isn't their own call's caller ID (a said number or no call), never a number staff typed in, and records each once" || bad "backfill marks: $(q "$DB" "$flags")"
 [ "$(q "$DB" "$rows_hash")" = "$before_rows" ] && ok "it changes nothing else on any callback" || bad "backfill changed other columns"
 [ "$(q "$DB" "select has_table_privilege('service_role', 'public.zella_callback_unverified_backfill', 'select') or has_table_privilege('authenticated', 'public.zella_callback_unverified_backfill', 'select')
         or not (select relrowsecurity from pg_class where oid = 'public.zella_callback_unverified_backfill'::regclass)")" = f ] \
@@ -327,7 +330,7 @@ lf=$(q "$DB" "$flags")
   && ok "the backfill rollback refuses when a marked callback, since linked to a customer, would collide with that customer's live callback (BACKFILL_CONFLICT), changing nothing" || bad "linked backfill conflict: $(err "$DB" "$BR")"
 q "$DB" "delete from public.callbacks where id = '${X}f8'; update public.callbacks set customer_id = null where id = '${X}f1'" > /dev/null
 [ "$(err "$DB" "$BR")" = "" ] && [ "$(err "$DB" "$BR")" = "" ] && [ "$(q "$DB" "$flags" | sed -E 's/,?[0-9a-f]{2}=false$//')" != "" ] \
-  && [ "$(q "$DB" "select string_agg(right(id::text, 2) || '=' || contact_unverified, ',' order by id) from public.callbacks where id::text like '${X}f%'")" = "f1=false,f2=false,f3=false,f4=false,f5=false,f6=false,f7=false,f9=false" ] \
+  && [ "$(q "$DB" "select string_agg(right(id::text, 2) || '=' || contact_unverified, ',' order by id) from public.callbacks where id::text like '${X}f%'")" = "f1=false,f2=false,f3=false,f4=false,f5=false,f6=false,f9=false" ] \
   && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill') is null and to_regclass('public.payment_stop_tables') is null and to_regclass('public.callbacks_business_id_id_key') is null")" = t ] \
   && ok "the backfill rollback, run twice, turns back exactly the rows it marked and drops its record (and the payment stop list it made)" || bad "backfill rollback: $(q "$DB" "$flags")"
 # an index callbacks_business_id_id_key the backfill didn't make (made before it) stays after the backfill's rollback
@@ -437,5 +440,15 @@ for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_ema
   fi
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
+
+# today's production (the full sql/MANIFEST: #678 and this file applied on 7 Dec 2026, then #727): its functions are this
+# file's, and with main's scheduling_edit (still pending) the behavior passes
+V="${DB}_now"; claim "$V"; "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; rc=$?; mark "$V"
+if [ $rc = 0 ]; then
+  got=$(q "$V" "select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_create_callback'::regproc))")
+  [ "$got" = "cf2dacc9d7958f11191ad1307821428c da0bf254779526bd621399be81e823ed" ] && [ -z "$(err "$V" "$SE")" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
+    && ok "on today's production (the full manifest) its functions are this file's and the behavior passes" || bad "on today's production: [$got] $(behavior "$V")"
+else bad "build of today's production"; fi
+dropmade "$V" || bad "cleanup of $V"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

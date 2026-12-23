@@ -6,8 +6,8 @@
 // the same transaction, so nothing is added to the audit here.
 //
 // Recording is off for every business until a Zella Voice owner records legal approval with the caller disclosure line
-// (both empty today, pending legal review, D-27). Nothing here changes the live call path: voice-rules and the
-// assistant config don't read the policy yet; connecting them is a separate change that needs its own approval.
+// (both empty today, pending legal review, D-27), in English and, beside it, Spanish (owner, 14 Dec 2026). Once
+// sql/zella_recording_per_plan.sql is applied, the assistant config and the opening follow the policy on every call.
 //
 // Retention periods start at the architecture's values, "pending legal review". The dry run lists what is past its
 // period and deletes nothing. No job is scheduled.
@@ -71,6 +71,8 @@ export const REFUSALS: Record<string, [string, number]> = {
   DECISION_REQUIRED: ["Choose on or off.", 400],
   BUSINESS_NOT_FOUND: ["That business wasn't found.", 404],
   RECORDING_NOT_APPROVED: ["Recording stays off until a Zella Voice owner records the legal review and the caller disclosure line.", 409],
+  // owner, 15 Dec 2026 (D-304): recording only while deletion at the voice provider (vapi_deletion_live) is on
+  RECORDING_NEEDS_PROVIDER_DELETION: ["Recording can't be turned on until deletion at the voice provider is switched on. Nothing was saved.", 409],
   DISCLOSURE_REQUIRED: ["Enter the caller disclosure line legal approved before switching approval on.", 400],
   RECORDING_SETTING_OWNER_ONLY: ["Only a Zella Voice owner changes this, from the recording policy.", 403],
   RETENTION_SWITCH_OWNER_ONLY: ["Only a Zella Voice owner changes this, from Data retention.", 403],
@@ -124,7 +126,18 @@ export function retentionHandlers(admin: SupabaseClient, fields: Json, kit: Plat
   const { text, InputError } = kit;
   const rpc = rpcWith(admin, kit);
 
-  const recording_policy_get = () => rpc("zella_recording_policies", { p_actor: userId });
+  // the policy, and whether deletion at the voice provider is on (vapi_deletion_live, a JSON true): recording can be
+  // switched on only then (owner, 15 Dec 2026, D-304). null when the setting couldn't be read; the database's own
+  // answer wins when it gives one, and it refuses either way (RECORDING_NEEDS_PROVIDER_DELETION)
+  const recording_policy_get = async () => {
+    const [policy, setting] = await Promise.all([
+      rpc("zella_recording_policies", { p_actor: userId }),
+      admin.rpc("zella_setting", { p_key: "vapi_deletion_live", p_default: false }).then((r) => r, () => ({ data: null, error: true })),
+    ]);
+    const p = (policy ?? {}) as Json;
+    const fromSetting = setting.error ? null : setting.data === true;
+    return { ...p, provider_deletion_on: typeof p.provider_deletion_on === "boolean" ? p.provider_deletion_on : fromSetting };
+  };
 
   const recording_policy_set = async () => {
     const businessId = kit.requireId(fields.businessId);
@@ -137,7 +150,10 @@ export function retentionHandlers(admin: SupabaseClient, fields: Json, kit: Plat
     if (role !== "zella_owner") throw new InputError(REFUSALS.OWNER_REQUIRED[0], 403);
     if (typeof fields.approved !== "boolean") throw new InputError("Choose approved or not approved.");
     if (fields.approved && text(fields.confirm, 20) !== LEGAL_APPROVED_WORD) throw new InputError(`Type ${LEGAL_APPROVED_WORD} to confirm.`);
-    return await rpc("zella_recording_legal_set", { p_actor: userId, p_approved: fields.approved, p_disclosure: text(fields.disclosure, 500), p_reason: text(fields.reason, 300) });
+    // the Spanish wording counsel approved goes beside the English one, with the same limit (owner, 14 Dec 2026;
+    // sql/zella_recording_per_plan.sql). Not sent: the four argument call, which leaves the saved Spanish wording alone
+    const spanish = fields.disclosureEs === undefined ? {} : { p_disclosure_es: text(fields.disclosureEs, 500) };
+    return await rpc("zella_recording_legal_set", { p_actor: userId, p_approved: fields.approved, p_disclosure: text(fields.disclosure, 500), ...spanish, p_reason: text(fields.reason, 300) });
   };
 
   const dataClass = () => {

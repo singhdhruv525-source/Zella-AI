@@ -8,9 +8,11 @@
 # U6 content reviewer (calls.content), U7 billing (billing.view, billing.manage). Every one has businesses.view.
 # Businesses: A and B (beauty salon, live), C (dental, live: a regulated industry), S (beauty salon, still in setup,
 # phone (512) 555-0100). Numbers: NA (A's), NB (B's), NS (S's).
+# AIPHONE_UNTIL=<file> (optional) builds production just before that applied file (build_live.sh --until), for a
+# suite whose own file is already in sql/MANIFEST; unset, the build is production now, as before.
 set -uo pipefail
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" ${AIPHONE_UNTIL:+--until "$AIPHONE_UNTIL"} || exit 1
 # a suite that drops only what it made records its database here, right after it is made and before anything else can fail
 declare -F zella_after_build > /dev/null && zella_after_build
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
@@ -23,7 +25,11 @@ finish() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
 nocron_cycle() { local rc=0; q "alter schema cron rename to zella_cron_hidden" > /dev/null || return 1
   "${P[@]}" -f "$1" > /dev/null 2>&1 && "${P[@]}" -f "$2" > /dev/null 2>&1 || rc=1
   q "alter schema zella_cron_hidden rename to cron" > /dev/null; return $rc; }
+# the files the build already holds (sql/MANIFEST, up to AIPHONE_UNTIL) are never applied again: production has them
+# since the 9 Dec 2026 deploy, and a second apply would meet later files' versions (VERSION_MISMATCH)
+IN_BUILD=" $(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$' | awk -v u="${AIPHONE_UNTIL:-}" '$0 == u {exit} {print}' | tr '\n' ' ') "
 for f in zella_admin_access_safety zella_live_switches zella_platform_approvers zella_ai_model_gate "$@"; do
+  case "$IN_BUILD" in *" $f "*) continue;; esac
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL needs $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
 done
 U=ca000000-0000-0000-0000-00000000000
@@ -39,11 +45,15 @@ q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@aiphone
      ('platform_operations','ai.configure'), ('platform_operations','platform.configure'), ('support_admin','businesses.view'), ('support_admin','support.manage'),
      ('read_only_admin','businesses.view'), ('security_admin','businesses.view'), ('security_admin','calls.content'),
      ('billing_admin','businesses.view'), ('billing_admin','billing.view'), ('billing_admin','billing.manage');
+   -- the launch gate (sql/zella_industry_launch_gate.sql, L6) keeps dental closed to new businesses; these stand for
+   -- businesses made before the gate (DB-5), so its trigger is off for this one insert only, when it exists
+   do \$\$ begin if exists (select 1 from pg_trigger where tgname = 'zella_business_industry_gate_trg' and tgrelid = 'public.businesses'::regclass) then alter table public.businesses disable trigger zella_business_industry_gate_trg; end if; end \$\$;
    insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
      ('$A', 'Maple Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550101', 'America/Chicago'),
      ('$B', 'Birch Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550102', 'America/Chicago'),
      ('$C', 'Cedar Test Dental', (select id from public.industries where slug = 'dental'), 'active', '+15125550103', 'America/Chicago'),
      ('$S', 'Setup Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'ai_setup', '(512) 555-0100', 'America/Chicago');
+   do \$\$ begin if exists (select 1 from pg_trigger where tgname = 'zella_business_industry_gate_trg' and tgrelid = 'public.businesses'::regclass) then alter table public.businesses enable trigger zella_business_industry_gate_trg; end if; end \$\$;
    insert into public.business_phone_numbers (id, business_id, e164, label, status, vapi_phone_number_id) values
      ('$NA', '$A', '+15125550201', 'Main', 'active', 'vapi-test-a'), ('$NB', '$B', '+15125550202', 'Main', 'active', 'vapi-test-b'),
      ('$NS', '$S', '+15125550204', 'Main', 'active', null)" > /dev/null || { echo "FAIL fixtures"; exit 1; }

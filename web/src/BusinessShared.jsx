@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { Icon } from "./BusinessUI";
+import { authErrorIs } from "./authCodes";
+import { EmptyState } from "./ui/EmptyState";
+import { ZellaLoader } from "./ui/ZellaLoader";
 import { humanize } from "./copy/labels";
 import { blockCovers } from "./schedulingLogic";
 import { countWord } from "./lib/format";
@@ -47,14 +49,13 @@ export function Segment({ value, onChange, options, label }) {
   );
 }
 
-export function Empty({ title, icon = "inbox", children }) {
-  return (
-    <div className="ba-empty">
-      {icon && <span className="ba-empty-icon"><Icon name={icon} /></span>}
-      {title && <strong>{title}</strong>}
-      {children}
-    </div>
-  );
+// A "Loading…" title is a wait, not an empty state: the CRM pages pass one while their data is pending.
+// alert: a failed load, announced at once with its retry (the empty state's role becomes alert). An "error" icon
+// means a failed load, so it is an alert unless the page says otherwise.
+// compact by default: the CRM shows its empty states inside panels and cards, so a second bordered card would nest.
+export function Empty({ title, icon = "inbox", children, action, alert = icon === "error", compact = true }) {
+  if (typeof title === "string" && /^loading\b/i.test(title)) return <ZellaLoader label={title.replace(/[.…]+$/, "")} />;
+  return <EmptyState compact={compact} icon={icon} title={title} action={action} alert={alert}>{children}</EmptyState>;
 }
 
 // `plain`: the error already says what didn't load ("Your receptionist's settings didn't load."), so it stands alone.
@@ -152,13 +153,21 @@ const CODES = {
   NOT_SIGNED_IN: "Your session has ended. Please sign in again.",
   REASON_REQUIRED: "Pick a reason first.",
   BAD_INPUT: "Something in the form isn't valid. Check it and try again.",
-  CAP_ABOVE_PLAN: "That's above your highest monthly limit. Nothing changed.",
+  CAP_ABOVE_PLAN: "That's above your monthly spend cap. Raise your spend cap in Billing and subscription first. Nothing changed.",
   APPROVAL_REQUIRED: "A second owner or admin must approve this first. A request has been sent to them.",
   NOT_CHANGED: "Nothing was changed. Your role may not allow this, or it was removed meanwhile.",
+  PLAN_ENDED: "Your plan's end date has passed, so it can't be continued here. Nothing was changed.",
   // the failed payment stop (sql/zella_payment_stop_writes.sql, D-124)
   PAYMENT_REQUIRED: "The Zella Voice plan payment failed, so nothing can be added or changed until it is paid. Nothing was saved. The owner can pay on the Billing page.",
+  FALLBACK_NUMBER_REQUIRED: "Your business needs a fallback number, a phone a person answers when your AI receptionist can't take a call. Ask Zella Voice support to add it, then try again. Nothing was changed.",
   // a fallback number is never a Zella Voice number (sql/zella_fallback_number_required.sql, D-273)
   FALLBACK_LOOPS: "That's a Zella Voice number, so it can't be your fallback number: calls sent there would come straight back. Use a phone a person answers, like your mobile or the front desk. Nothing was saved.",
+  // a team member's details (sql/zella_team_save_rules.sql, D-308): the same rule for Create Business and the CRM
+  STAFF_NAME_REQUIRED: "Enter the person's name. Nothing was saved.",
+  STAFF_NAME_TOO_LONG: "Use a name of up to 120 characters. Nothing was saved.",
+  STAFF_ROLE_TOO_LONG: "Use a role of up to 80 characters. Nothing was saved.",
+  STAFF_PHONE_NOT_US: "Enter a US phone number with its area code, or leave it empty. Nothing was saved.",
+  STAFF_EMAIL_INVALID: "Enter an email address like name@business.com, or leave it empty. Nothing was saved.",
 };
 
 // An update or delete that row-level security refuses comes back with no error and no rows changed. Ask for the
@@ -171,7 +180,7 @@ export async function changed(query) {
 export const friendly = (error) => {
   const message = error?.message ?? String(error);
   if (/does not exist|schema cache|Could not find the/i.test(message)) return NEEDS_UPDATE;
-  if (/JWT expired|invalid JWT|refresh token/i.test(message)) return CODES.NOT_SIGNED_IN;
+  if (authErrorIs(error, "sessionEnded")) return CODES.NOT_SIGNED_IN;
   if (/failed to fetch|network|load failed/i.test(message)) return "Couldn't reach Zella Voice. Check your internet connection and try again.";
   if (CODES[message.trim()]) return CODES[message.trim()];
   // an internal code no screen explains yet: say what happened and keep the code for support

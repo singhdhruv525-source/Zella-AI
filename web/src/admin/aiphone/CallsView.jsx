@@ -1,10 +1,10 @@
-// Calls (design 2.1 to 2.3, 2.8, 3.4): call counts for the chosen period, the call list (server paged, callers masked
-// to their last 4 digits) and one call's record in a side panel. Reads zella_admin_voice_overview, zella_admin_calls
+// Calls (design 2.1 to 2.3, 2.8, 3.4): call counts for the chosen period, the call list (server paged, callers'
+// numbers hidden, D-292) and one call's record in a side panel. Reads zella_admin_voice_overview, zella_admin_calls
 // and zella_admin_call_detail; the last 24 hours use the honest numbers of zella_aiphone_today. The daily charts,
 // failures by reason, tool latency per tool, calls at once and the step by step call explainer have no server read
 // yet, so each says "Not built yet" instead of a made up chart (NN-11).
 import { useState } from "react";
-import { can, pct, rpc, since } from "../adminOps.jsx";
+import { EmptyValue, can, pct, rpc, since } from "../adminOps.jsx";
 import { answerRateNote } from "../honestNumbers.js";
 import { CALL_FILTERS, callFilterArgs, callResult, failureWords, heroTiles, periodWords } from "../aiPhone.js";
 import { clock, useRead, useRegister } from "./useRead";
@@ -14,6 +14,8 @@ import { Popup } from "../../ui/Popup";
 import { Alert, Box, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem } from "../../ui/PopupParts";
 import { tagTone } from "../../ui/popupLogic.js";
 import { viewerZone } from "../../lib/time";
+import { callerWord } from "../../lib/callerNumber.js";
+import { K } from "./kit.js";
 
 const PAGE = 25;
 const PERIODS = [[1, "Last 24 hours"], [7, "Last 7 days"], [30, "Last 30 days"]];
@@ -37,14 +39,14 @@ export default function CallsView({ ctx }) {
 
   return (
     <>
-      <div className="ap-vhead">
-        <div><h1 tabIndex={-1}>Calls</h1><p>{PERIODS.find(([d]) => d === days)[1]}. Times are in your time zone.</p></div>
-        <label className="ap-inp"><span className="ap-sr">Period</span>
+      <div className={K.vhead}>
+        <div><h2 tabIndex={-1}>Calls</h2><p>{PERIODS.find(([d]) => d === days)[1]}. Times are in your time zone.</p></div>
+        <label className={K.inp}><span className={K.sr}>Period</span>
           <select value={days} onChange={(e) => { setDays(Number(e.target.value)); setOffset(0); }}>{PERIODS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}</select></label>
       </div>
-      <ReadState r={overview} what="call counts" skeleton={<div className="ap-nums">{[0, 1, 2, 3].map((i) => <Skel key={i} h={130} label="Loading a number" />)}</div>}>
+      <ReadState r={overview} what="call counts" skeleton={<div className={K.nums}>{[0, 1, 2, 3].map((i) => <Skel key={i} h={130} label="Loading a number" />)}</div>}>
         {(o) => (
-          <div className="ap-nums ap-apex">
+          <div className={K.nums}>
             {hero ? hero.map((h) => <Tile key={h.key} {...h} />) : (
               <>
                 <Tile label={`Inbound calls, ${periodWords(days)}`} value={o.inbound.toLocaleString("en-US")} lines={[`${o.completed.toLocaleString("en-US")} completed.${days === 1 ? " The 24 hour figures aren't available yet." : ""}`, answerRateNote(o, pct), `As of ${clock(o.to)}`]} />
@@ -56,43 +58,43 @@ export default function CallsView({ ctx }) {
           </div>
         )}
       </ReadState>
-      <div className="ap-two">
+      <div className={K.two}>
         <NotBuilt title="Answer rate, daily">Needs a daily call summary from the database, with days under 20 calls shown as gaps.</NotBuilt>
         <NotBuilt title="Failures by reason">Needs one server function that decides each call&apos;s reason, the same one the call explainer uses.</NotBuilt>
         <NotBuilt title="Daily tool response and the slowest tools">Needs a daily tool latency summary per tool against the 800 ms target.</NotBuilt>
         <NotBuilt title="Calls at once and businesses near their limit">Needs the voice provider account&apos;s limit and each business&apos;s peak.</NotBuilt>
       </div>
-      <div className="ap-sect"><h3>Call list</h3><span className="ap-muted">Callers show only their last 4 digits</span></div>
+      <div className={K.sect}><h3>Call list</h3><span className={K.muted}>Callers' numbers are hidden. Search by the last 4 digits a caller reads out.</span></div>
       <Chips label="Show calls" items={CALL_FILTERS.map(([key, label]) => ({ key, label }))} value={chip} onChange={(k) => { setChip(k); setOffset(0); }} />
-      <div className={`ap-ld ap-apex${picked ? " open" : ""}`}>
-        <div className="ap-lcol">
-          <label className="ap-inp"><span className="ap-sr">Last 4 digits of the caller</span>
+      <div className={K.ld}>
+        <div className={K.lcol}>
+          <label className={K.inp}><span className={K.sr}>Last 4 digits of the caller</span>
             <input type="search" inputMode="numeric" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} placeholder="Last 4 digits of the caller" maxLength={20} /></label>
           <ReadState r={list} what="calls" skeleton={<>{[0, 1, 2, 3, 4].map((i) => <Skel key={i} h={64} label="Loading a call" />)}</>}>
             {(d) => d.rows.length ? (
               <>
-                <ul className="ap-plain">
+                <ul className={K.plain}>
                   {d.rows.map((c) => {
                     const r = callResult(c);
                     return (
-                      <li key={c.id}><button type="button" className="ap-lrow" aria-current={c.id === picked ? "true" : undefined} onClick={() => setPicked(c.id)}>
+                      <li key={c.id}><button type="button" className={K.lrow} aria-current={c.id === picked ? "true" : undefined} onClick={() => setPicked(c.id)}>
                         <St tone={r.tone}>{r.word}</St><span className="r">{at(c.created_at)}</span>
                         <b>{c.business_name}</b>
-                        <small>{c.direction === "outbound" ? "Outbound call" : "Caller"} {c.caller ? `ending ${String(c.caller).replace(/\D/g, "").slice(-4)}` : "withheld"}.{c.failure_reason ? ` ${failureWords(c.failure_reason)}.` : ""}{c.duration_seconds ? ` ${secs(c.duration_seconds)}.` : ""}</small>
+                        <small>{c.direction === "outbound" ? "Outbound call" : "Caller"}, {callerWord(c).toLowerCase()}.{c.failure_reason ? ` ${failureWords(c.failure_reason)}.` : ""}{c.duration_seconds ? ` ${secs(c.duration_seconds)}.` : ""}</small>
                       </button></li>
                     );
                   })}
                 </ul>
-                <div className="ap-lfoot">
+                <div className={K.lfoot}>
                   <span>Showing {offset + 1} to {Math.min(offset + PAGE, d.total)} of {d.total.toLocaleString("en-US")}</span>
-                  <span className="ap-acts">
-                    <button type="button" className="ap-link" disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>Previous</button>
-                    <button type="button" className="ap-link" disabled={offset + PAGE >= d.total} onClick={() => setOffset(offset + PAGE)}>Next</button>
+                  <span className={K.acts}>
+                    <button type="button" className={K.link} disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>Previous</button>
+                    <button type="button" className={K.link} disabled={offset + PAGE >= d.total} onClick={() => setOffset(offset + PAGE)}>Next</button>
                   </span>
                 </div>
               </>
             ) : (
-              <div className="ap-nb" data-state="empty"><b>No call reached Zella Voice</b><span className="ap-muted">{chip !== "all" || digits ? "None match these filters in this period." : "No calls in this period."}</span></div>
+              <div className={K.nb} data-state="empty"><b>No call reached Zella Voice</b><span className={K.muted}>{chip !== "all" || digits ? "None match these filters in this period." : "No calls in this period."}</span></div>
             )}
           </ReadState>
         </div>
@@ -109,7 +111,7 @@ function CallPanel({ id, ctx, onBack }) {
   const r = useRead(() => rpc("zella_admin_call_detail", { p_call_id: id, p_with_content: content }), [id, content]);
   const c = r.data?.call;
   const res = c ? callResult(c) : null;
-  const caller = c ? (c.from ? `caller ending ${String(c.from).replace(/\D/g, "").slice(-4)}` : "caller withheld") : "";
+  const caller = c ? `${c.direction === "outbound" ? "customer called" : "caller"}, ${callerWord(c, c.direction === "outbound" ? c.to : c.from).toLowerCase()}` : "";
   const mayOpen = r.data?.content_allowed && c?.has_transcript && can(ctx.me, "telephony.manage");
   return (
     <Popup size="narrow" tint="nova" icon="graphic_eq" onClose={onBack} label="Call record"
@@ -126,7 +128,7 @@ function CallPanel({ id, ctx, onBack }) {
         {(d) => (
           <>
             <Minis>
-              <Mini tint="nova" label="Length" value={d.call.duration_seconds == null ? "None" : `${Math.floor(d.call.duration_seconds / 60)}:${String(d.call.duration_seconds % 60).padStart(2, "0")}`} note={d.call.duration_seconds == null ? "Not recorded" : "Minutes"} />
+              <Mini tint="nova" label="Length" value={d.call.duration_seconds == null ? <EmptyValue label="Not recorded" /> : `${Math.floor(d.call.duration_seconds / 60)}:${String(d.call.duration_seconds % 60).padStart(2, "0")}`} note={d.call.duration_seconds == null ? "Not recorded" : "Minutes"} />
               <Mini label="Answered by" value={d.call.ai_handled ? "AI" : "A person"} note={d.call.transfer_status ? failureWords(d.call.transfer_status) : "No transfer"} />
               <Mini tint="cust" label="Tools" value={d.tools?.length ? `${d.tools.filter((t) => t.status !== "failed").length} of ${d.tools.length}` : "None"} note={d.tools?.length ? "Answered" : "No tool calls"} />
             </Minis>

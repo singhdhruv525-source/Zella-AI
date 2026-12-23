@@ -1,10 +1,16 @@
 # Owner onboarding: the contract between the screens and the server
 
+> **Self sign-up (21 Dec 2026):** this contract covers the invited owner of a team-created business. A self signed-up
+> owner follows `docs/ARCHITECTURE.md` §10.21 instead: no password, plan chosen by the owner, payment before the ID
+> check, never a trial, and a Zella Voice owner's approval (D-324, D-321, D-79, D-320; designed, not built). The invite
+> flow here is unchanged.
+
 Status: **version 6, 27 Nov 2026.** Built on branch `claude/owner-onboarding-backend`; nothing is applied to
 production or deployed. Changes to this contract are listed here, newest first, and are additive unless marked.
 
 | Version | Date | Change |
 |---|---|---|
+| 7 | 15 Dec 2026 | Additive (D-307, built, not applied; `sql/zella_web_crm_gate.sql`): 5.9 `zella_web_crm(p_business_id)`, asked when the owner chooses Open my CRM at the end of setup. No call or field removed or renamed. |
 | 6 | 27 Nov 2026 | Owner decision (glass checkout with Stripe's card fields in the page, a Checkout Session with `ui_mode` custom; `sql/zella_stripe_embedded_checkout.sql`, `billing-api`). No database field removed or renamed, but `payment.checkout.url` is now always `null`: an in page session has no hosted page. The screen gets Stripe's form from `billing-api` `checkout_start` instead: `{ status: "open", client_secret, publishable_key, livemode, mode, amount_minor, currency, expires_at, billing_prefill }` (`billing_prefill`: the business's address to prefill Stripe's billing address fields, every part optional) or `{ status: "processing" }`, refusals `CHECKOUT_EXPIRED` (409, start again with a new key), `CHECKOUT_NOT_READY` (502), `PAYMENTS_MISCONFIGURED` (503, the keys are in different modes); `checkout_return` adds `card: { brand, last4 }` once confirmed, only when Stripe returns both, and `card.issuer` (the issuing bank, plain text, at most 40 characters) only when Stripe's `card.issuer` gives it. `processing` now also covers Stripe's form finishing in the page (`onComplete`), not only the return from a redirect. **Changed shape** for `checkout_start` (it no longer returns `url`). |
 | 5 | 17 Nov 2026 | Additive. (a) Each section carries `data_hash`, the fingerprint of the `data` shown; 5.4 takes it as `p_seen_hash`, and Looks right on details that changed since is refused with `DETAILS_CHANGED`. (b) A plan version saved after the owner accepted can be accepted from the plan screen (5.5) while the journey isn't finished; until it is, steps 6 and 7 answer `PLAN_CHANGED`. (c) `zella_activation_report`: for team members other than the owner, the `identity` and `payment` checks are replaced by one check, `owner_setup` ("The owner finished their setup"), so neither result can be told apart; Zella Voice admins with `businesses.view` can read the full report without being members. (e) The identity provider event carries the provider's id for the check (`p_subject`, a Persona inquiry): a declined check counts as one failed try however many declined events describe it. (d) Step 6 and the payment check of the go live gate: the owner's rule and how it changes once Stripe is live (sections 2 and 3). |
 | 4 | 16 Nov 2026 | Owner decision (`sql/zella_stripe_payment_gate.sql`): `rules.first_payment` is `pay_before_live` only while payments are live; otherwise `not_until_payments_live`, and `payment.required` is `false`: step 6 can be completed without a payment (status stays `waiting`, never `confirmed`) and the go live gate doesn't wait for one. |
@@ -14,8 +20,8 @@ production or deployed. Changes to this contract are listed here, newest first, 
 
 Where the invite link opens (owner, 4 Dec 2026; no change to the calls below): on a phone it first asks the owner to
 download the Zella Voice app, or opens it when installed, and the app runs the same steps against this contract; on a
-computer the steps run on the web and the app is offered too; after setup an Apex or Custom business lands on the web
-dashboard and a Core or Nova business is pointed to the app, as only Apex and Custom have the web CRM
+computer the steps run on the web and the app is offered too; after setup a Nova, Apex or Custom business lands on the web
+dashboard and a Core business is pointed to the app, as Core has no web CRM (D-278)
 (`docs/ARCHITECTURE.md` REQ-LC-03, REQ-MOB-01a).
 
 The screens (branch `claude/owner-onboarding-screens`) call only what is listed here. Every rule is decided by the
@@ -40,7 +46,9 @@ server key.
 (`business_members.role = 'owner'`, `status = 'active'`) of **that** business. An owner of another business, a team
 member of any role, a Zella Voice admin and an anonymous caller are all refused with `NOT_ALLOWED` (or
 `NOT_SIGNED_IN`). From step 3 on, every write also needs a session verified with the authenticator code (`aal2`),
-otherwise `MFA_REQUIRED`.
+otherwise `MFA_REQUIRED`. One exception, a read only: 5.9 `zella_web_crm` may be asked by any member of the business,
+whatever the role, or a Zella Voice admin with `businesses.view`, and refuses everyone else with `NOT_ALLOWED`, also
+without sign in (never `NOT_SIGNED_IN`); its own section says what it answers.
 
 **Before the first call.** The owner arrives on `/welcome` from the invitation email. After the link is confirmed
 (`verifyOtp`), call the existing `zella_accept_my_invitations()` so the owner's membership becomes active, then
@@ -228,8 +236,9 @@ Notes:
   the provider), `verified`, `try_again` (a document was rejected: `review_note` says why; upload a new copy),
   `in_review` (the allowed attempts are used up: Zella Voice reviews it by hand, no upload). Labels: Documents
   needed, Checking, Verified, Try again, In review.
-- `identity.upload_kinds` lists the document kinds the owner may upload now (`owner_identity`,
-  `business_registration`); empty unless `can_upload`.
+- `identity.upload_kinds` lists the document kinds the owner may upload now: `owner_identity` only since
+  `sql/zella_photo_id_only.sql` (D-296; a business registration is optional and nothing waits for it); empty unless
+  `can_upload`.
 - `plan.available` is false when no plan is saved (then `current` is `null`). `estimate` and margin warnings are never
   sent to the owner.
 - `payment.status`: `locked` (reason `identity_first`: identity isn't verified yet, so checkout can't open),
@@ -330,6 +339,15 @@ Files: PDF, JPG, PNG, WEBP or HEIC, at most 10 MB. Errors (HTTP status, `code`):
 `NOT_ALLOWED`, `MFA_REQUIRED`; 404 `NOT_FOUND`; 409 `UPLOAD_NOT_ALLOWED`, `STEP_LOCKED`, `BUSINESS_NOT_AVAILABLE`;
 400 `INVALID_INPUT` (with plain words in `error`, for example "Upload a PDF, JPG, PNG, WEBP or HEIC file"); 413
 request too large; 500 `SERVER_ERROR`.
+
+### 5.9 `zella_web_crm(p_business_id uuid)`: where setup sends the owner (D-307)
+
+Read only; a member of the business or a Zella Voice admin with `businesses.view`. Asked when the owner chooses Open my
+CRM on You're all set. `true`: the plan includes the web CRM (a saved Nova, Apex or Custom plan, or no saved plan), and
+the screen goes to `/app`. A Zella Voice admin always gets `true` (`source` `admin`; `plan_allows` still says what the plan includes). `false` with `WEB_CRM_NOT_IN_PLAN`: a saved Core plan, or a saved plan whose tier is anything
+else (an older tier such as `pro`, one that isn't known, or one that can't be read; it fails closed, `SEC-9`), and the screen shows the app words instead (until the app is published: "The Zella Voice app is coming soon.
+We'll email you as soon as it's ready."). Until the function is applied, the screen sends everyone to `/app` as before.
+Errors: `NOT_ALLOWED` (also without sign in), `NOT_FOUND` (after the access check).
 
 ## 6. Zella Voice admin calls (for the Businesses page and Verification)
 

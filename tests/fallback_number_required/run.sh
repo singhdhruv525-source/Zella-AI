@@ -44,7 +44,7 @@ fb() { q "select escalation_rules ->> 'fallback_number' from public.ai_agent_con
 inv() { q "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1; }
 invite() { q "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$1', '$2', 'Test Person', '${U}1', '$3')" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
 live() { q "update public.businesses set onboarding_status = 'active' where id = '$1'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
-VERIFY="$(sed -n '/^-- fallback-verify-start/,/^-- fallback-verify-end/p' "$REPO/docs/admin/DEPLOY_ORDER.md" | grep -v '^--')"
+VERIFY="$(sed -n '/^-- fallback-verify-start/,/^-- fallback-verify-end/p' "$REPO/docs/admin/deploy-steps/202612230130-fallback-number-required.md" | grep -v '^--')"
 GA=$(agent "$A" true '{"fallback_number": "+15125550999", "transfer_number": "+15125550990"}' | head -1)
 GB=$(agent "$B" true '{}' | head -1)
 GS=$(agent "$S" true '{}' | head -1)
@@ -65,7 +65,7 @@ setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitat
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 5 ] && ok "applies again (five triggers)" || bad "twice"
 # the DEPLOY_ORDER verify step names every function the file makes with its md5, and each matches what was applied
 # (backend review of #681): lines "- `public.<function>`: `<md5>`" between fallback-md5-start and fallback-md5-end
-PINS=$(sed -n '/fallback-md5-start/,/fallback-md5-end/p' "$REPO/docs/admin/DEPLOY_ORDER.md" | sed -nE 's/^ *- `(public\.[^`]+)`: `([0-9a-f]{32})`.*/\1 \2/p')
+PINS=$(sed -n '/fallback-md5-start/,/fallback-md5-end/p' "$REPO/docs/admin/deploy-steps/202612230130-fallback-number-required.md" | sed -nE 's/^ *- `(public\.[^`]+)`: `([0-9a-f]{32})`.*/\1 \2/p')
 r=""; while read -r fn want; do [ -n "$fn" ] && r="$r$fn=$([ "$(q "select md5(pg_get_functiondef('$fn'::regprocedure))")" = "$want" ] && echo ok || echo WRONG) "; done <<< "$PINS"
 [ "$r" = "public.zella_fallback_number(uuid,text)=ok public.zella_fallback_number_guard()=ok public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)=ok public.zella_deletion_freeze_mark()=ok public.zella_business_deletion_cancel(uuid)=ok " ] \
   && ok "the DEPLOY_ORDER verify step pins all five functions, each as applied" || bad "DEPLOY_ORDER pins: '$r'"
@@ -73,7 +73,7 @@ r=""; while read -r fn want; do [ -n "$fn" ] && r="$r$fn=$([ "$(q "select md5(pg
 # default with no settings row can't get an invalid fallback number by an insert; an insert without one (its other
 # settings) is allowed, as an unchanged missing number never blocks other edits; a valid one is allowed
 [ "$(inv "insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"+15125550201\"}')")" = FALLBACK_LOOPS ] \
-  && [ "$(inv "insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"not a number\"}')")" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(inv "insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"not a number\"}')")" = FALLBACK_NUMBER_NOT_ALLOWED ] \
   && ok "a first settings row for a live default receptionist can't bring an invalid fallback number (a Zella Voice number, or not a number)" || bad "insert invalid on a live default"
 [ "$(q "begin; insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{\"fallback_number\": \"+15125550975\"}') returning agent_id; rollback;" 2>&1 | head -1)" = "$GM" ] \
   && [ "$(q "begin; insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('$GM', '$NM', '{}') returning agent_id; rollback;" 2>&1 | head -1)" = "$GM" ] \
@@ -171,8 +171,10 @@ q "insert into public.business_invitations (business_id, email, owner_name, invi
   && [ "$(inv "update public.business_invitations set status = 'pending' where email = 'ownerb2@aiphone.test'")" = FALLBACK_NUMBER_REQUIRED ] \
   && ok "reactivating an owner invitation on a live business without a number is refused" || bad "live reactivate"
 # 3. a live business's number: replaced, never cleared
-for v in null '""' '"not a number"' '"+15125550101"'; do
+for v in null '""' '"+15125550101"'; do
   [ "$(setfb "$GA" "$v")" = FALLBACK_NUMBER_REQUIRED ] || bad "cleared with $v"; done
+# not a US phone number: production's own guard (zella_agent_routing_guard, sql/zella_transfer_numbers_us.sql) refuses it first
+[ "$(setfb "$GA" '"not a number"')" = FALLBACK_NUMBER_NOT_ALLOWED ] || bad "cleared with not a number"
 [ "$(setfb "$GA" '"+15125550202"')" = FALLBACK_LOOPS ] || bad "made a Zella Voice number"   # D-273: its own code
 [ "$(fb "$GA")" = "+15125550999" ] && ok "a live number can't be cleared, emptied, made invalid, a Zella Voice number or its own forwarding line" || bad "kept $(fb "$GA")"
 [ "$(q "update public.ai_agent_configs set escalation_rules = escalation_rules - 'fallback_number' where agent_id = '$GA'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1)" = FALLBACK_NUMBER_REQUIRED ] && ok "removing the key is refused too" || bad "remove key"

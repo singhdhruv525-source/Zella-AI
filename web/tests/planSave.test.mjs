@@ -30,7 +30,11 @@ test("a saved plan says its version and locks; a Custom price waiting for approv
 
 import { pendingRequestText, planAcknowledgements, replaceNeeded } from "../src/admin/planDiscount.js";
 
-test("a Custom price waiting for approval is shown, and a new Custom price asks before it replaces it (no silent withdraw)", () => {
+// the dates below are days in one zone: the check must not depend on the machine's time zone (UTC+14 or UTC-11)
+import { setViewerZone } from "../src/lib/time.js";
+const inNewYork = (fn) => () => { setViewerZone("America/New_York"); try { fn(); } finally { setViewerZone(null); } };
+
+test("a Custom price waiting for approval is shown, and a new Custom price asks before it replaces it (no silent withdraw)", inNewYork(() => {
   const info = { pending_request: { id: "r9", requested_at: "2026-12-03T15:00:00Z", requested_by: { email: "dana@example.com" },
     values: { tier: "custom", price_cents: 260000, billing_interval: "monthly" } } };
   assert.equal(pendingRequestText(info), "A Custom price of $2,600.00 a month, asked for by dana@example.com on Dec 3, 2026, is waiting for approval.");
@@ -54,4 +58,4 @@ test("a Custom price waiting for approval is shown, and a new Custom price asks 
   assert.match(src("plan/PlanDialogs.jsx"), /disabled=\{busy \|\| checking\}/);
   assert.match(s, /replaceId: dialog\.id/);
   assert.match(src("plan/planModel.js"), /case "PENDING_REQUEST_EXISTS": return r\([^)]*"replace"/);
-});
+}));

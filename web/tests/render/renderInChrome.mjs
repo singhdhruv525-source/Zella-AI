@@ -14,7 +14,8 @@ export async function renderInChrome(entry) {
   if (!chrome) return null;
   const bundle = await rolldown({
     input: entry, platform: "browser",
-    transform: { jsx: { runtime: "automatic" }, define: { "process.env.NODE_ENV": '"production"' } },
+    resolve: { alias: { "@": fileURLToPath(new URL("../../src", import.meta.url)) } },   // as vite.config.js
+    transform: { jsx: { runtime: "automatic" }, define: { "process.env.NODE_ENV": '"production"', "import.meta.env": '{"DEV":false,"PROD":true}' } },
     plugins: [{
       name: "stub",
       resolveId(id) {

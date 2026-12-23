@@ -1,0 +1,14 @@
+# Retire the 5-day pause and D5; true words about the payment stop (#699 rebuilt on production's state, 20 Dec 2026;
+# D-63, D-123, D-136, D-142, D-197). Its prerequisites (zella_stripe_renewals, zella_billing_email_fixes,
+# zella_platform_email_actions, zella_money_dates, zella_payment_stop) are applied (sql/MANIFEST).
+# It retires the only nonpayment pause production has today (past_due -> paused_nonpayment after 5 days, run by the
+# billing worker while payments_live is on), so it follows the payment stop chain that replaces it: the writes file,
+# #682 v2 (automations), #683 v2 (notice) and the renewal stop (#691 v2), so no failed payment goes unpaused between them.
+sql: sql/zella_billing_stop_words.sql
+after: zella_payment_stop_writes
+after: zella_payment_stop_automations
+after: zella_payment_stop_notice
+after: zella_payment_stop_renewal
+# Released for the one payments go-live (owner, 21 Dec 2026): the Renew plan screen (#905) exists, and it goes in the same batch as
+# zella_payment_stop_renewal, after the Stripe test-mode checks pass. It retires the 5-day pause, so apply it in the same window as
+# turning payment_stop_live on, or after, never long before (deploy step 202612202300-billing-stop-words.md).

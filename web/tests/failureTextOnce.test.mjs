@@ -23,7 +23,7 @@ test("a refusal without its own outcome says Nothing was changed; a lost answer 
   assert.match(failureText(new Error("Nothing was changed, probably")), /couldn't confirm/);
 });
 test("the three admin paths use failureText, never words plus failureNote by hand", () => {
-  for (const f of ["../src/admin/AccessRequests.jsx", "../src/settings/AdminPanels.jsx", "../src/admin/aiPhone.js"]) {
+  for (const f of ["../src/admin/AccessRequests.jsx", "../src/admin/RolesAccess.jsx", "../src/admin/aiPhone.js"]) {
     const src = readFileSync(new URL(f, import.meta.url), "utf8");
     assert.doesNotMatch(src, /\$\{e(?:\?)?\.message[^}]*\} \$\{failureNote\(e\)\}/, f);
     assert.match(src, /failureText\(e/, f);

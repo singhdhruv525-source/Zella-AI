@@ -153,7 +153,7 @@ export function ActionConfirm({ body = null, button, reason = null, onRun, onDon
 
 // Asked before leaving a wizard step with unsaved changes (it was wizard/UnsavedDialog.jsx): save, discard or stay.
 // Save takes focus first; Escape and the scrim mean stay; focus stays inside and goes back where it was.
-export function UnsavedConfirm({ stepLabel, closing, onSave, onDiscard, onStay }) {
+export function UnsavedConfirm({ stepLabel, closing, problem, onSave, onDiscard, onStay }) {
   return (
     <Popup size="dialog" tint="calm" icon="edit_note" role="alertdialog" closeButton={false} title={`Save changes to ${stepLabel}?`}
       eyebrow={<Tag tone="w">Not saved</Tag>} onClose={onStay}
@@ -165,6 +165,8 @@ export function UnsavedConfirm({ stepLabel, closing, onSave, onDiscard, onStay }
       </>}>
       <p className="zp-p">You changed this step but haven&apos;t saved it. {closing ? "Closing" : "Moving to another step"} without saving loses those changes.</p>
       <IconRows><IconRow icon="edit_note" label="Step" value={stepLabel} right={<Tag tone="c">Changed</Tag>} /></IconRows>
+      {/* why Save changes couldn't save: the step's own check (CreateBusinessWizard.jsx saveAndLeave) */}
+      {problem && <p className="zp-p" role="alert">{problem}</p>}
     </Popup>
   );
 }

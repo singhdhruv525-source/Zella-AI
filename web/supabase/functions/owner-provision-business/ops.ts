@@ -7,12 +7,16 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { type FetchLike, n8nStatus } from "./n8n.ts";
+import { providerHistory, providerUsage } from "./provider_usage.ts";
 
 type Json = Record<string, unknown>;
 
 export const OPS_PERMISSIONS: Record<string, string> = {
   go_live_checklist: "businesses.view",
   n8n_status: "businesses.view",
+  // the Providers page (provider_usage.ts): counts only, and each service's own changes from audit_logs
+  provider_usage: "businesses.view",
+  provider_history: "audit.view",
 };
 
 // Every server secret Zella Voice reads (Supabase secrets are project wide, so this function can see them all).
@@ -22,9 +26,12 @@ export const SERVER_SECRETS: ServerSecret[] = [
   { key: "ZELLA_APP_URL", label: "App URL for invitation links", required: true, group: "core" },
   { key: "ZELLA_SERVER_SECRET_KEY", label: "Server key for public pages and webhooks", required: true, group: "core" },
   { key: "ZELLA_ALLOWED_ORIGINS", label: "Websites allowed to call Zella Voice (set at go live)", required: false, group: "core" },
+  { key: "STRIPE_SECRET_KEY", label: "Stripe (plans, payments and refunds)", required: false, group: "providers" },
   { key: "STRIPE_WEBHOOK_SECRET", label: "Payment provider webhook signature", required: false, group: "providers" },
   { key: "TELNYX_API_KEY", label: "Telnyx (phone numbers)", required: false, group: "providers" },
   { key: "VAPI_API_KEY", label: "Vapi (voice agents)", required: false, group: "providers" },
+  // voice-sample (web/supabase/functions/voice-sample) reads these two for the voice carousel's samples
+  { key: "CARTESIA_API_KEY", label: "Cartesia (voice samples)", required: false, group: "providers" },
   { key: "N8N_WEBHOOK_URL", label: "n8n (automations and emails)", required: false, group: "automations" },
   // n8n's own API, read only, for workflow activation and executions (n8n.ts)
   { key: "N8N_API_KEY", label: "n8n API key (reads workflow status)", required: false, group: "automations" },
@@ -79,6 +86,8 @@ export function opsHandlers(admin: SupabaseClient, _fields: Json, env: (name: st
     go_live_checklist: goLiveChecklist,
     // n8n's own status per Zella Voice workflow; "configured: false" until the owner sets the key and address
     n8n_status: () => n8nStatus(env, fetchImpl),
+    provider_usage: () => providerUsage(admin),
+    provider_history: () => providerHistory(admin, _fields),
   };
   // reads only so far: nothing to audit
   const audited: Record<string, (result: Json) => unknown> = {};

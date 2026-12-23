@@ -1,6 +1,7 @@
 // D-131: the database refuses FALLBACK_NUMBER_REQUIRED when the owner is invited, a business goes live, or a live
 // business's fallback number is cleared. Admin screens say what happened and what to do (UX-10). Whether it was saved is
 // said once, by the dialog (failureNote), never by these words as well (CodeAnt nitpick on #681).
+import { authErrorIs } from "../src/authCodes.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -124,12 +125,13 @@ test("a refusal with a known code never gets the generic couldn't confirm note, 
 const ownerSource = readFileSync(new URL("../src/BusinessShared.jsx", import.meta.url), "utf8");
 const ownerStart = ownerSource.indexOf("const NEEDS_UPDATE");
 const ownerEnd = ownerSource.indexOf("return message;\n};", ownerStart) + "return message;\n};".length;
-const owner = vm.createContext({});
+const owner = vm.createContext({ authErrorIs });
 vm.runInContext(`${ownerSource.slice(ownerStart, ownerEnd).replaceAll("export ", "")}; this.friendly = friendly;`, owner);
 test("D-273: FALLBACK_LOOPS reads as words for the admin and for the owner", () => {
   const admin = context.friendlyError({ message: "FALLBACK_LOOPS" });
   assert.equal(admin, "That number is a Zella Voice number (this business's or another's, even one that is paused or belongs to a suspended business), so it can't be a fallback number: calls sent there would come straight back. Use a phone a person answers.");
   const words = owner.friendly({ message: "FALLBACK_LOOPS" });
+  assert.match(owner.friendly({ message: "FALLBACK_NUMBER_REQUIRED" }), /^Your business needs a fallback number.*Nothing was changed\.$/);   // Go live without one
   assert.equal(words, "That's a Zella Voice number, so it can't be your fallback number: calls sent there would come straight back. Use a phone a person answers, like your mobile or the front desk. Nothing was saved.");
   for (const w of [admin, words]) assert.doesNotMatch(w, /FALLBACK_LOOPS|[—–]/);
   assert.equal(context.guardErrorText(context.rpcError({ message: "FALLBACK_LOOPS" }, 400), failureNote), `${admin} Nothing was changed.`);

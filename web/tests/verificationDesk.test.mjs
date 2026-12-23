@@ -3,19 +3,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ageTone, ageWords, CHECKS, checksComplete, decidedWords, decideError, kindLabel, previewKind } from "../src/admin/verification.js";
+import { ageWords, CHECKS, checksComplete, decidedWords, decideError, kindLabel, previewKind } from "../src/admin/verification.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
-test("how long a document has waited, in words, and its tone (grey under a day, amber to 3 days, red after)", () => {
+test("how long a document has waited, in words (the kit table shows it as plain text, owner approved mock-up 13 Dec 2026)", () => {
   assert.equal(ageWords(40 * 60), "40 minutes");
   assert.equal(ageWords(3 * 3600), "3 hours");
   assert.equal(ageWords(86400), "1 day");
   assert.equal(ageWords(5 * 86400), "5 days");
   assert.equal(ageWords(null), "");
-  assert.equal(ageTone(3 * 3600), "neutral");
-  assert.equal(ageTone(2 * 86400), "warning");
-  assert.equal(ageTone(4 * 86400), "danger");
 });
 
 test("the checklist: the three keys the database requires, all ticked before Verify", () => {
@@ -41,10 +38,17 @@ test("kinds in words; images show inline, other files open in a new tab (the sec
   assert.equal(previewKind("application/pdf"), "link");
 });
 
-test("the desk: documents_page, the old screen as the fallback, decisions with the status the admin saw", () => {
+test("the desk: documents_page, no older screen to fall back to, decisions with the status the admin saw", () => {
   const d = src("admin/VerificationDesk.jsx");
   assert.match(d, /callOwnerFunction\("documents_page", /);
-  assert.match(d, /if \(answer && answer\.available === false\) return <VerificationQueue/);
+  // every server has documents_page since 9 Dec 2026 (applied): the earlier screen is gone, and a server without it is
+  // said in words, never as an empty list
+  assert.doesNotMatch(d, /VerificationQueue/);
+  assert.match(d, /const OUTDATED = "The Verification desk needs the latest Zella Voice update\. Nothing was changed\.";/);
+  assert.match(d, /setError\(isUnknownAction\(e\) \? OUTDATED : friendlyError\(e\)\);/);
+  // an edge function whose database lacks zella_admin_documents_page answers { available: false }: the same words, never
+  // a loading skeleton that never ends
+  assert.match(d, /if \(a\?\.available === false\) \{ setAnswer\(null\); setError\(OUTDATED\); return; \}/);
   assert.match(d, /callOwnerFunction\("document_decide", \{ documentId: doc\.id, decision, expectedStatus: doc\.status/);
   assert.match(d, /disabled=\{busy \|\| !checksComplete\(checks\)\}/);
   // reject asks for a reason in a dialog (the pop-up system's danger dialog); the reason must be 10 to 500 characters
@@ -64,15 +68,16 @@ test("a document that can't be shown says so in its own words, with Try again (n
 
 // review fix pass (screen 2): I1 to I7, M1 to M5
 import { deskState, outcomeUnknown } from "../src/admin/verification.js";
+import { tabKeyTarget } from "../src/business/tabs.js";
 
-test("I1: a failed first load is an error, never 'Nothing is waiting'; an older server's Unknown action is the fallback", () => {
+test("I1: a failed first load is an error, never 'Nothing is waiting'; an older server's Unknown action is an error too", () => {
   assert.equal(deskState({ answer: null, error: "x", loading: false }), "error");
   assert.equal(deskState({ answer: null, error: "", loading: true }), "loading");
   assert.equal(deskState({ answer: { rows: [] }, error: "", loading: false }), "empty");
   assert.equal(deskState({ answer: { rows: [{ id: 1 }] }, error: "x", loading: false }), "stale");
   assert.equal(deskState({ answer: { rows: [{ id: 1 }] }, error: "", loading: false }), "ready");
   const d = src("admin/VerificationDesk.jsx");
-  assert.match(d, /isUnknownAction\(e\)\) \{ setAnswer\(\{ available: false \}\)/);
+  assert.doesNotMatch(d, /setAnswer\(\{ available: false \}\)/);
 });
 
 test("M1: rows from the previous list can't be opened while the next one loads", () => {
@@ -81,8 +86,14 @@ test("M1: rows from the previous list can't be opened while the next one loads",
   assert.match(d, /const rows = current && Array\.isArray\(answer\?\.rows\) \? answer\.rows : \[\];/);
 });
 
-test("I2: the list chips move with the arrow keys, Home and End", () => {
-  assert.match(src("admin/VerificationDesk.jsx"), /onKeyDown=\{chipKeys\}/);
+test("I2: the list tabs move with the arrow keys, Home and End", () => {
+  // the kit tabs (admin/VerificationKit.jsx, DocumentTabs) move with tabKeyTarget; the desk passes its tab choice to them
+  assert.match(src("admin/VerificationDesk.jsx"), /<DocumentTabs status=\{status\} totals=\{answer\?\.totals\} onPick=\{pick\} idBase="verif" \/>/);
+  assert.match(src("admin/VerificationKit.jsx"), /onKeyDown=\{\(e\) => \{\s*const next = tabKeyTarget\(e\.key, i, tabs\.length, "horizontal"\);/);
+  assert.equal(tabKeyTarget("ArrowRight", 4, 5, "horizontal"), 0);
+  assert.equal(tabKeyTarget("ArrowLeft", 0, 5, "horizontal"), 4);
+  assert.equal(tabKeyTarget("Home", 3, 5, "horizontal"), 0);
+  assert.equal(tabKeyTarget("End", 1, 5, "horizontal"), 4);
 });
 
 test("I3: the panel isn't sticky; the decision bar stays in view", () => {
@@ -140,8 +151,8 @@ test("a decision says what the server recorded: a first approval is never shown 
   assert.match(src("admin/VerificationDesk.jsx"), /decidedWords\(decision, answer, doc\)/);
 });
 
-test("both Verification pages show the checklist as the fill bar and three ticks, and the reject reason needs 10 characters", () => {
-  for (const f of ["admin/VerificationDesk.jsx", "VerificationQueue.jsx"]) {
+test("the Verification desk shows the checklist as the fill bar and three ticks, and the reject reason needs 10 characters", () => {
+  for (const f of ["admin/VerificationDesk.jsx"]) {
     const d = src(f);
     assert.match(d, /<Fill label="Before you verify"/, f);
     assert.match(d, /\{CHECKS\.map\(\(c\) => \(\s*<CheckRow key=\{c\.key\} checked=\{checks\[c\.key\] === true\}/, f);
@@ -172,7 +183,7 @@ test("a link with ?business=<id> shows that business only, with Show all; an ans
   assert.match(d, /new URLSearchParams\(window\.location\.search\)\.get\("business"\)/);
   assert.match(d, /callOwnerFunction\("documents_page", \{ status: status === "missing" \? "pending_review" : status, page, size: SIZE, \.\.\.\(business \? \{ businessId: business \} : \{\}\) \}\)/);
   assert.match(d, /const answer = sameBusiness\(reply, business\) \? reply : null;/);
-  assert.match(d, />Show all<\/button>/);
+  assert.match(d, /onClick=\{showAll\}>Show all<\/Button>/);
 });
 
 test("a decision that ends after the admin changed the list reloads the list now chosen, not the one it started on", () => {
@@ -190,8 +201,6 @@ test("STALE, REPLACED and NOT_FOUND reload the list and close the dialog in both
   for (const code of ["STALE", "REPLACED", "NOT_FOUND"]) assert.equal(listOutdated({ code }), true, code);
   for (const code of ["NO_CHANGE", "CHECKS_INCOMPLETE", "REASON_REQUIRED", "NOT_ALLOWED", "MFA_REQUIRED", "INVALID_INPUT", undefined]) assert.equal(listOutdated({ code }), false, String(code));
   assert.equal(listOutdated(null), false);
-  const q = src("VerificationQueue.jsx");
-  assert.match(q, /if \(listOutdated\(err\)\) \{\n\s+const words = decideError\(err\);\n\s+setReason\(""\); returnFocus\.current = heading\.current; closeDialog\(\);\n\s+await load\(\);\n\s+setError\(\(cur\) => \(cur \? `\$\{words\} \$\{cur\}` : words\)\);/);
   assert.match(src("admin/VerificationDesk.jsx"), /if \(listOutdated\(e\)\) await onDecided\(words\);/);
 });
 
@@ -202,9 +211,21 @@ test("feedback for an open document stays inside its pop-up; the page notice sho
   assert.match(d, /const tell = \(message\) => setNotice\(message\);/, "no focus move while the pop-up is open");
   assert.match(d, /const say = \(message\) => \{ focusNotice\.current = true; setNotice\(message\); \};/);
   assert.match(d, /onDecided=\{decided\} onUnsure=\{unsure\} onNotice=\{tell\} notice=\{notice\} \/>/);
-  assert.match(d, /\{notice && !shown && <div className="ic-notice op-gap" role="status" tabIndex=\{-1\} ref=\{noticeRef\}>\{notice\}<\/div>\}/);
+  assert.match(d, /\{notice && !shown && <Notice icon="info" tabIndex=\{-1\} ref=\{noticeRef\}>\{notice\}<\/Notice>\}/);
+  // the kit notice is a status that can take focus (components/zv/Notice.jsx passes role, tabIndex and ref through)
+  assert.match(src("components/zv/Notice.jsx"), /<div role="status" \{\.\.\.rest\}/);
   assert.match(d, /function DocumentPanel\(\{ doc, onBack, onOpenBusiness, onDecided, onUnsure, onNotice, notice \}\)/);
   assert.match(d, /\{notice && <div tabIndex=\{-1\} ref=\{noticeBox\}><Alert tone="n" role="status">\{notice\}<\/Alert><\/div>\}/);
   // the button that asked waits while saving and loses focus; focus goes to the notice inside the pop-up, never the page
   assert.match(d, /useEffect\(\(\) => \{ if \(notice\) noticeBox\.current\?\.focus\(\); \}, \[notice\]\);/);
+});
+
+test("CodeAnt on #807: the tab panel is a tab stop, so an empty list's words can be reached by keyboard (WAI-ARIA tabs)", () => {
+  assert.match(src("admin/VerificationDesk.jsx"), /<div id="verif-panel" role="tabpanel" tabIndex=\{0\} aria-labelledby=/);
+});
+
+test("Notice keeps a caller's className next to its own classes", () => {
+  const n = src("components/zv/Notice.jsx");
+  assert.match(n, /export function Notice\(\{ tone = "info", icon, title, children, action, className, \.\.\.rest \}\)/);
+  assert.match(n, /NOTICE_TONES\[tone\], className\)\}>/);
 });

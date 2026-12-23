@@ -96,7 +96,7 @@ declare t regclass := to_regclass('public.payment_stop_tables'); v_shape text; v
 begin
   if t is not null then
     perform set_config('search_path', 'public', true);   -- the definitions below print names the same way wherever it runs
-    select md5(string_agg(x, ',' order by x)) into v_shape from (
+    select md5(string_agg(x, ',' order by x collate "C")) into v_shape from (
       select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
         from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
        where a.attrelid = t and a.attnum > 0 and not a.attisdropped
