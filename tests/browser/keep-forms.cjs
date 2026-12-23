@@ -43,7 +43,7 @@ async function open(browser, path, now, start = session()) {
     p.reads.push(k);
     const body = JSON.parse(r.request().postData() || "{}");
     const v = now[k];
-    if (v !== undefined) { const x = typeof v === "function" ? v(body) : v; return x?.fail ? answer({ message: x.message ?? "Server error", code: x.code ?? "" }, x.fail) : answer(x); }
+    if (v !== undefined) { const x = typeof v === "function" ? await v(body) : v; return x?.fail ? answer({ message: x.message ?? "Server error", code: x.code ?? "" }, x.fail) : answer(x); }
     if (k === "zella_workspace_navigation") return answer(nav(body.p_business_id));
     if (k === "zella_web_crm") return answer({ web_crm: true });
     if (k.startsWith("zella_accept")) return answer(k.endsWith("v2") ? { accepted: 0, needs_email_link: 0, errors: [] } : 0);
@@ -79,7 +79,7 @@ const text = (p) => p.locator("body").innerText();
     return o;
   }
   const base = (more = {}) => ({ zella_my_workspaces: list, refresh: () => session(), ...more });
-  const NOTICE = /couldn't check your sign in/i;
+  const NOTICE = /couldn't check your access/i;   // the sign in, the businesses or the plan: true for each
 
   // ---- 1. the CRM keeps what was typed
   {
@@ -184,6 +184,49 @@ const text = (p) => p.locator("body").innerText();
     await comeBack(p, { as: session({ id: B }) });
     check("signup, lock: another person never sees the first one's answers when their own read fails", !(await p.getByText("Sam's Salon").count()) && (await f.count()) === 0, await text(p));
     await ctx.close();
+  }
+
+  // another person signs in: nothing of the first one is on screen while the second one's own read is still going, and an
+  // answer to the first one that arrives later is dropped (CodeAnt on #960)
+  {
+    const sams = { available: true, next: "business", application: { status: "draft", business: { name: "Sam's Salon" }, locations: "one" } };
+    const kims = { available: true, next: "business", application: { status: "draft", business: { name: "Kim's Bakery" }, locations: "one" } };
+    const catalog = { ok: true, available: true, industries: [{ id: "i1", name: "Hair salon", open: true }], voices: [], plans: [], consents: {} };
+    const gate = () => { let open; const shut = new Promise((r) => { open = r; }); return { shut, open }; };
+    const asKim = async (p, now) => { now.user = session({ id: B }).user; now.refresh = () => session({ id: B }); await comeBack(p, { as: session({ id: B }) }); };
+    const sees = async (p) => { const v = await p.locator("input:visible").evaluateAll((all) => all.map((x) => x.value)); return `${v.join(" ")} ${await text(p)}`; };
+    const start = async () => { const now = { refresh: () => session(), zella_signup_status: sams, zella_signup_draft_marks: [], "signup-check": catalog }; const o = await open(browser, "/signup/business", now); await o.p.getByLabel(/business name/i).first().waitFor(); return { now, ...o }; };
+    {
+      const { now, ctx, p, errors } = await start(), g = gate();
+      check("signup, another person: the first one's answers were on screen before", /Sam's Salon/.test(await sees(p)));
+      now.zella_signup_status = () => g.shut.then(() => kims);
+      await asKim(p, now);
+      check("signup, another person: nothing of the first one while their own read is going", !/Sam's Salon/.test(await sees(p)) && !(await p.getByLabel(/business name/i).count()), await sees(p));
+      g.open(); await p.getByLabel(/business name/i).first().waitFor({ timeout: 4000 }).catch(() => {});
+      check("signup, another person: then their own", /Kim's Bakery/.test(await sees(p)) && !/Sam's Salon/.test(await sees(p)) && !errors.length, `${errors} ${await sees(p)}`);
+      await ctx.close();
+    }
+    {   // the first one's own save is still being answered when the second one signs in
+      const { now, ctx, p } = await start(), g = gate(); let reads = 0;
+      now.zella_signup_status = () => { reads++; return reads === 1 ? g.shut.then(() => ({ ...sams, next: "teach" })) : kims; };
+      await p.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await comeBack(p, { due: true });
+      const waiting = reads;
+      await asKim(p, now);
+      await p.getByLabel(/business name/i).first().waitFor({ timeout: 4000 }).catch(() => {});
+      g.open(); await p.waitForTimeout(800);
+      check("signup, another person: a late answer to the first one is dropped", waiting === 1 && /Kim's Bakery/.test(await sees(p)) && !/Sam's Salon/.test(await sees(p)), `${waiting} ${reads} ${await sees(p)}`);
+      await ctx.close();
+    }
+    {   // signed out: the first one's status goes too
+      const { now, ctx, p } = await start(), g = gate();
+      now["signup-check"] = (b) => (b.action === "available" ? g.shut.then(() => ({ ok: true, available: true })) : catalog);
+      now.refresh = null; await comeBack(p, { due: true });
+      check("signup, signed out: nothing of the first one while it is read whether signups are open", !/Sam's Salon/.test(await sees(p)) && !(await p.getByLabel(/business name/i).count()), await sees(p));
+      g.open(); await p.waitForTimeout(800);
+      check("signup, signed out: then the account step", p.url().endsWith("/signup/account") && !/Sam's Salon/.test(await sees(p)), `${p.url()} ${await sees(p)}`);
+      await ctx.close();
+    }
   }
 
   // ---- 4. the admin dashboard, a half typed field

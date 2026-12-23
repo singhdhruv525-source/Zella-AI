@@ -597,7 +597,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           {maintenance && <div className="ba-banner" role="status"><span>{maintenance}</span></div>}
           {checkFailing && (
             <div className="ba-banner" role="status" data-sign-in-check>
-              <span>We couldn&apos;t check your sign in just now. We&apos;ll keep trying, and what you typed stays here.</span>
+              <span>We couldn&apos;t check your access just now. We&apos;ll keep trying, and what you typed stays here.</span>
               <button type="button" className="ba-btn sm" onClick={onCheckAgain}>Try again</button>
             </div>
           )}

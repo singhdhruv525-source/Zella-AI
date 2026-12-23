@@ -11,3 +11,6 @@
   needed, no longer in the business, suspended, refused by the server, or a plan without the web CRM (now asked again
   each time the businesses are read). The server's own checks are unchanged.
 - The admin dashboard doesn't have the fault.
+- **Signup, another person (CodeAnt on #960, 23 Dec 2026):** when someone else signed in on the same tab, the first person's
+  answers stayed in the form, even after the second one's own status arrived. Everything on `/signup` that belongs to a
+  person now lives in one part made new for each person (`PersonSignup`), so a late answer or save can't reach the next one.

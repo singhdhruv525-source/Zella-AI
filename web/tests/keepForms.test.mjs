@@ -3,6 +3,7 @@
 // treated as passed. The same cases run in a real browser in tests/browser/keep-forms.cjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { gateIsOpen, gateNext, gateState } from "../src/mfaGate.js";
 import { AFTER, couldNotLoad, retryDelay } from "../src/lib/recheck.js";
 
@@ -46,4 +47,13 @@ test("it is tried again by itself, less often as it goes on, and said from the s
   const waits = [1, 2, 3, 4, 9].map(retryDelay);
   assert.deepEqual(waits, [5000, 15000, 30000, 60000, 60000]);
   assert.equal(AFTER, 2);
+});
+
+test("signup: everything read or typed belongs to one person's page, made new for the next one", () => {
+  const src = readFileSync(new URL("../src/signup/SignupApp.jsx", import.meta.url), "utf8");
+  const [outer, inner] = src.split("function PersonSignup(");
+  assert.match(outer, /const who = session\?\.user\?\.id \?\? null;\s+return <PersonSignup key=\{who \?\? "signed out"\}/);
+  // the part that outlives a person holds the address and the session, nothing else
+  assert.deepEqual([...outer.matchAll(/const \[(\w+), \w+\] = useState/g)].map((m) => m[1]), ["path", "session"]);
+  assert.match(inner, /if \(here\.current\) goTo\(/);
 });
