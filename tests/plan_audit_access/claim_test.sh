@@ -33,7 +33,7 @@ TOID=$(dboid "$TPL")
 coproc HOLD { exec "${PQ[@]}"; }
 echo "select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$TPL', 0));" >&"${HOLD[1]}"
 got=""; read -r -t 10 got <&"${HOLD[0]}"; [ "$got" = t ] || { echo "FAIL could not take the claim on $TPL: $got"; exit 1; }
-out=$(DB=$DB ZPG_TEMPLATE=$TPL timeout 300 bash "$REPO/tests/plan_audit_access/run.sh" 2>&1); rc=$?
+out=$(NOW=1 ZPAM_DB=$DB ZPG_TEMPLATE=$TPL timeout 300 bash "$REPO/tests/plan_audit_access/run.sh" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"REFUSED: another run is using the name $TPL"* ]] \
   && ok "an existing template another run has claimed: run.sh refuses" || bad "claimed existing template (rc $rc): $(echo "$out" | head -3)"
 [ "$(dboid "$TPL")" = "$TOID" ] && [ -z "$(dboid "$DB")" ] \
@@ -50,7 +50,7 @@ if [[ "\$*" == *"create database \\"$DB2\\" template $TPL2"* ]]; then echo "psql
 exit \$rc
 WRAPEOF
 chmod +x "$WRAP/psql"
-out=$(DB=$DB2 ZPG_TEMPLATE=$TPL2 PATH="$WRAP:$PATH" timeout 600 bash "$REPO/tests/plan_audit_access/run.sh" 2>&1); rc=$?
+out=$(NOW=1 ZPAM_DB=$DB2 ZPG_TEMPLATE=$TPL2 PATH="$WRAP:$PATH" timeout 600 bash "$REPO/tests/plan_audit_access/run.sh" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"FAIL build"* ]] && ok "a build that fails after making both: the run fails" || bad "failed build (rc $rc): $(echo "$out" | tail -3)"
 [[ "$out" != *"no recorded OID"* ]] && [ -z "$(dboid "$DB2")" ] && [ -z "$(dboid "$TPL2")" ] \
   && ok "and leaves neither the database nor the template it made" \

@@ -39,7 +39,7 @@ for i in 1 2; do run zvoice < "$REPO/sql/zella_voice_assistant.sql" > "$WORK/va.
 for i in 1 2; do run zvoice < "$REPO/sql/zella_call_usage.sql" > "$WORK/cu.log" 2>&1 || fail "usage migration run $i: $(grep -m1 ERROR "$WORK/cu.log")"; done
 [ "$(q zvoice "select count(*) from jsonb_each(zella_call_usage_status()) where value = 'true'::jsonb")" = 6 ] && pass "calling-usage migration applied twice; all 6 parts in place" || fail "usage status: $(q zvoice "select zella_call_usage_status()")"
 echo "== Vapi request authentication (database check)"
-out=$(run zvoice < auth_test.sql 2>&1); echo "$out" | grep -o 'PASS.*'; echo "$out" | grep -q 'ERROR' && fail "auth_test: $(echo "$out" | grep ERROR | head -1)"
+out=$(run zvoice < auth_test.sql 2>&1); echo "$out" | grep -o 'PASS.*'; grep -q 'ERROR' <<< "$out" && fail "auth_test: $(echo "$out" | grep ERROR | head -1)"
 
 count() { q "$1" "$2"; }
 race() { ./race.sh "$1" "$2" "$3" > "$WORK/race.out" 2>&1; }
@@ -78,7 +78,7 @@ done
 echo "== rules, lifecycle, transfer, phase 4 (assertions inside)"
 for t in rules_test lifecycle_test transfer_test phase4_test usage_test; do
   run zvoice < fixture.sql; run zvoice < phase4_reference.sql
-  out=$(run zvoice < $t.sql 2>&1); echo "$out" | grep -o 'PASS.*' ; echo "$out" | grep -q 'ERROR' && fail "$t: $(echo "$out" | grep ERROR | head -1)"
+  out=$(run zvoice < $t.sql 2>&1); echo "$out" | grep -o 'PASS.*' ; grep -q 'ERROR' <<< "$out" && fail "$t: $(echo "$out" | grep ERROR | head -1)"
 done
 echo "== calling usage: the same call processed by 10 sessions at the same instant"
 run zvoice < fixture.sql
@@ -97,7 +97,7 @@ for B in aaaaaaaa-0000-4000-8000-000000000001 bbbbbbbb-0000-4000-8000-0000000000
   printf 'import type { Vapi } from "npm:@vapi-ai/server-sdk@3.0.0";\nexport const assistant: Vapi.CreateAssistantDto = %s;\n' "$(q zvoice "select zella_assistant_config('$B') -> 'assistant'")" > "$WORK/assistant_$B.ts"
 done
 if out=$(cd "$WORK" && "$DENO" check assistant_*.ts 2>&1); then pass "both generated assistants type-check as Vapi CreateAssistantDto (tools in model.tools, server + credential, transfer tool, model, voice, transcriber, max duration)"
-elif echo "$out" | grep -q "TS[0-9]"; then fail "generated assistant does not match Vapi's types: $(echo "$out" | grep -m1 TS)"
+elif grep -q "TS[0-9]" <<< "$out"; then fail "generated assistant does not match Vapi's types: $(echo "$out" | grep -m1 TS)"
 else echo "skip  Vapi type check (npm registry not reachable)"; fi
 q zvoice "delete from platform_settings where key in ('vapi_server_url', 'vapi_credential_id', 'voice_llm_model', 'voice_llm_vapi_models', 'voice_tts_voice_id')" > /dev/null
 echo "== Brain Tools code nodes against the patched functions"

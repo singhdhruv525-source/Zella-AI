@@ -7,6 +7,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZER_DB:-zer_erase_q_$$}
+. "$REPO/tests/lib/own_state.sh" zella_erase_customer_qualification zella_erase_customer_resolution_note   # before the pending files of its cases
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 trap '"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
@@ -20,6 +21,13 @@ q() { "${P[@]}" -d "$DB" "$@"; }
 snapshot() { q -c "select pg_get_functiondef(oid), proowner, proacl from pg_proc where oid = 'public.zella_erase_customer(uuid,uuid)'::regprocedure"; }
 fmd5() { q -c "select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure))"; }
 
+if zown_now; then   # what an erasure does today, whatever replaced the function since
+  bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+  . "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries "$DB"
+  out=$(q -f "$FLOW" 2>&1) && ok "production now: the erasure completes and clears what this file is about, other customers and business untouched, wrong roles refused" || bad "production now: flow: $out"
+    echo "erase_customer_qualification: $pass passed, $fail failed"; [ "$fail" -eq 0 ]; exit
+fi
+
 # label, files applied first (main's pending versions), md5 expected after this file
 cases=(
   "production|                                                                                          |ba909e6c5fb325f92c7e943739f322c8"
@@ -29,7 +37,7 @@ cases=(
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=${want// /}
-  bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { bad "$label: build"; continue; }
+  bash "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { bad "$label: build"; continue; }
   for f in $pre; do q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"; done
   before=$(snapshot)
   out=$(q -f "$FLOW" 2>&1)

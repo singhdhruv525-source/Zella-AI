@@ -9,12 +9,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-ztsfc_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_setup_finish_check   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztsfc_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_setup_finish_check > /dev/null 2>&1 || { echo "FAIL the pending files before this one"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_setup_finish_check.sql"; RB="$REPO/sql/rollback/zella_setup_finish_check_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
@@ -73,20 +73,24 @@ checks() {   # each must FAIL before the file (the function is missing) and PASS
      update public.businesses set setup_data = '{}' where id = '$A'" > /dev/null
 }
 
+if ! zown_now; then
 echo "-- before the file (each of these must FAIL)"
 out=$(checks before); echo "$out" | sed 's/^/   /'
 nb=$(echo "$out" | grep -c '^PASS' || true)
 if [ "$nb" = "0" ]; then ok "every check fails before the file"; else bad "$nb checks passed before the file"; fi
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+fi
 echo "-- after the file"
 checks after
 q "create or replace function public.zella_finish_e164(p_value text) returns text language sql immutable as \$\$ select p_value \$\$" > /dev/null
+if ! zown_now; then
 chk "the rollback refuses a changed function (ROLLBACK_DRIFT)" "$("${P[@]}" -f "$RB" 2>&1 | grep -o "ERROR: *ROLLBACK_DRIFT" | head -1 | sed "s/ERROR: *//")" "ROLLBACK_DRIFT"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1; q "drop function public.zella_finish_e164(text)" > /dev/null; "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies again after a missing helper" || bad "applies again after a missing helper"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback drops both functions" "$(q "select count(*) from pg_proc where proname in ('zella_setup_finish_problems', 'zella_finish_e164')")" "0"
+fi
 echo "setup_finish_check: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1
 exit $ZCLAIM_STATUS
