@@ -28,8 +28,8 @@ test("known routes open the same page as before, on every host", () => {
       "/app": "business", "/app/": "business", "/app/settings/team": "business", "/welcome": "business", "/welcome/setup": "business",
       "/continue-plan": "continue", "/continue-plan/": "continue",
       "/status": "status", "/status/": "status", "/privacy": "privacy", "/terms/": "terms", "/documents": "documents", "/documents/": "documents",
-      [`/r/${R64}`]: "reschedule", [`/u/${U32}/`]: "unsubscribe", [`/w/${R64}`]: "waitlist",
-      "/r/": "broken-link", "/r": "broken-link", "/u/abc": "broken-link", [`/w/${R64}/x`]: "broken-link",
+      [`/r/${R64}`]: "reschedule", [`/u/${U32}/`]: "unsubscribe", [`/u/${R64}`]: "unsubscribe", [`/u/${R64}/`]: "unsubscribe", [`/w/${R64}`]: "waitlist",
+      "/r/": "broken-link", "/r": "broken-link", "/u/abc": "broken-link", [`/u/${R64.slice(1)}`]: "broken-link", [`/u/${R64}a`]: "broken-link", [`/u/${U32}0`]: "broken-link", [`/w/${R64}/x`]: "broken-link",
       "/businesses": "admin", "/businesses/new": "admin", "/settings/profile/appearance": "admin", "/voice/numbers": "admin", "/agents": "admin", "/ai-phone": "admin", "/ai-phone/calls": "admin",
       "/audit-logs": "admin", "/security-abuse": "admin", "/help-assistant": "admin", "/automations/failed": "admin", "/integrations": "admin", "/operations/go-live": "admin",
     };
