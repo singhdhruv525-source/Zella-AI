@@ -82,7 +82,7 @@ for M in "${FILES[@]}"; do echo "-- $M"
   # and changes nothing: only these, each named, so a missing prerequisite or other drift still fails)
   if in_production $M; then S_M=$(snapshot); apply $M; rc=$?
     case $M in zella_email_number_moves) superseded='public.zella_email_number_move_trg()';;
-      zella_support_access) superseded='public.zella_support_access_read(uuid,text,integer,integer)';; *) superseded='';; esac   # sql/zella_support_access_mask.sql changed it
+      zella_support_access) superseded='public.zella_support_access_list(uuid)';; *) superseded='';; esac   # sql/zella_support_access_admin_end.sql changed it
     { [ $rc = 0 ] || { [ -n "$superseded" ] && grep -qF "VERSION_MISMATCH: $superseded is not the version this file makes" <<< "$(apply_err $M)"; }; } \
       && [ "$(snapshot)" = "$S_M" ] && ok "in production: applying it again changes nothing" || bad "$M reapply: $(apply_err $M)"
   else apply_cycle $M; fi
