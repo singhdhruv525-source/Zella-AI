@@ -2,7 +2,8 @@
 
 Owner decision, 4 Dec 2026: a business's export is its own; Zella Voice staff never open or download it. No database
 change: the database already gives staff no way in (`tests/export_staff_access/run.sh`). The change is in the edge
-function and the admin web app. Each step needs the owner's approval on its own (`NN-4`, `DEC-1`):
+functions (steps 1 and 4, both with `_shared/path_free_error.ts`) and the admin web app. Each step needs the owner's
+approval on its own (`NN-4`, `DEC-1`):
 
 1. Deploy `owner-provision-business` first (removes `export_download`; `export_status` returns named fields only), so
    no new staff link can be signed from this moment. Verify with a harmless request: `export_download` answers
@@ -19,7 +20,10 @@ function and the admin web app. Each step needs the owner's approval on its own 
    them when they expire once its switch is on).
 3. Deploy the web app (the Whole business export card has no Download button and says Zella Voice can't open it).
    Deploy step 1 first: the button's absence alone doesn't stop the old server from answering a download request.
-4. Rollback: redeploy the previous `owner-provision-business` and web app. That brings the staff download back, which
+4. Deploy `business-export` (its own approval): an error it reports no longer carries a stored file's address. It can go before or after step 1;
+   the exports list removes the address from errors recorded earlier. Error texts already in the audit log are not
+   changed (audit rows are never edited).
+5. Rollback: redeploy the previous `owner-provision-business` and web app. That brings the staff download back, which
    undoes the owner's decision, so it is its own owner approval, named as such, and only to undo a broken deploy;
    fixing forward is preferred. Rolling back the web app alone is safe: its Download button gets "Unknown action".
 

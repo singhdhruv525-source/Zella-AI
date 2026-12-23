@@ -6,6 +6,8 @@
 // Progress is saved after each page, each table and every 20 files, so a run that stops resumes where it left off. Out
 // of time, the job is paused (not a failed try); a failure hands it back (approved), and it ends failed after 3 tries.
 
+import { pathFreeError } from "../_shared/path_free_error.ts";
+
 type Json = Record<string, unknown>;
 export type FileRef = { bucket: string; path: string };
 export type Deps = {
@@ -26,17 +28,10 @@ type Progress = {
   tables_total: number | null;
 };
 
-// A file error without the file's path ("file read failed (500): <path>" -> "file read failed (500)"); other errors
-// carry table names only. Pure, so it is tested without the worker.
-export function pathFreeError(raw: string): string {
-  // a request that never got an answer names its address, the stored file's path in it ("error sending request for url (...)")
-  return raw.replace(/^(file read failed(?: \(\d{3}\))?|file upload failed):[\s\S]*$/, "$1").replace(/\bhttps?:\/\/[^\s)]+/gi, "[address removed]");
-}
-
 export async function runExport(d: Deps): Promise<Result> {
   const now = d.now ?? Date.now, started = now(), budget = d.budgetMs ?? 120_000;
   const claimed = await d.rpc("zella_export_claim", {});
-  if (claimed.error) return { job: null, status: "try_again", error: claimed.error.message };
+  if (claimed.error) return { job: null, status: "try_again", error: pathFreeError(claimed.error.message ?? "claim") };
   const c = (claimed.data ?? null) as Json | null;
   if (!c?.id) return { job: null, status: "nothing_to_do" };
   const job = String(c.id), token = String(c.token);

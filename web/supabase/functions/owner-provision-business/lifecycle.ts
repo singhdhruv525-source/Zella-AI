@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DOCUMENT_BUCKET, REQUIRED_DOCUMENTS, missingDocuments, missingTable } from "./onboarding.ts";
 import { renderEmail } from "../_shared/businessEmails.js";
+import { pathFreeError } from "../_shared/path_free_error.ts";
 
 type Json = Record<string, unknown>;
 
@@ -36,13 +37,14 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
 export const EXPORT_DAYS = 7;
 
 // The worker's failure text can name a stored file ("file read failed (500): <path>", business-export/index.ts and
-// logic.ts). The status list keeps what went wrong, never the file's path (PRV-7, BE-5).
+// logic.ts), and a job that failed before the worker removed addresses still holds one. The status list keeps what went
+// wrong, never a stored file's address (PRV-7, BE-5; CodeAnt on #258).
 export function exportFailureText(raw: unknown): string | null {
   if (typeof raw !== "string" || !raw) return null;
-  const read = /^file read failed(?: \((\d{3})\))?(?::|$)/.exec(raw);
+  const read = /file read failed(?: \((\d{3})\))?(?::|$)/.exec(raw);
   if (read) return read[1] ? `A stored file couldn't be read (${read[1]}).` : "A stored file couldn't be read.";
-  if (/^file upload failed(?::|$)/.test(raw)) return "A stored file couldn't be copied.";
-  return raw;
+  if (/file upload failed(?::|$)/.test(raw)) return "A stored file couldn't be copied.";
+  return pathFreeError(raw);
 }
 
 // SET-ONB-RETRY default (owner can change): only these internal database steps are retried, by a person here or by
