@@ -1590,8 +1590,8 @@ sending again can help ([Stripe: advanced error handling](https://docs.stripe.co
 | Stripe's answer | What we do |
 |---|---|
 | none (network, timeout), 429, `idempotency_key_in_use` | wait and send the same body with the same key, up to 8 sends, then held |
-| 5xx, or `Stripe-Should-Retry: true` | the same |
-| a 5xx with `Idempotent-Replayed: true` or `Stripe-Should-Retry: false` | **held** at once with one alert: a resend gives the same answer, and a new key could do it twice |
+| a new 5xx, or another new answer with `Stripe-Should-Retry: true` (a 409 `lock_timeout`, for example) | the same |
+| the same answers with `Idempotent-Replayed: true` (even with `Stripe-Should-Retry: true`), or a 5xx with `Stripe-Should-Retry: false` | **held** at once with one alert: a resend gives the same answer, and a new key could do it twice |
 | a definite refusal (another 4xx) | held; the operation's own "it was refused" step runs |
 
 A held command without a definite refusal has an **unknown outcome**. For a command that may have moved money (upgrade, extras,
@@ -1624,7 +1624,7 @@ stateDiagram-v2
   [*] --> pending: written in the same transaction as the business change (body + key stored)
   pending --> sending: worker claims (SKIP LOCKED) · lease set
   sending --> sent: Stripe answered · object id stored
-  sending --> retry_wait: 429, a new 5xx, key in use or timeout
+  sending --> retry_wait: 429, a new 5xx, a new answer Stripe marks Should-Retry true, key in use or timeout
   retry_wait --> sending: back-off ends · SAME body and key
   sending --> reconcile: lease expired · reply lost
   reconcile --> sent: object found (same key within 24 h, or metadata search)
@@ -1861,7 +1861,7 @@ p95 < 20 ms; outbox queue age < 60 s; zero unreconciled payments older than 24 h
 | Our database down | Nothing can be granted | Stripe retries webhooks for up to 3 days; inbox applies them when back. |
 | Duplicate charge by the provider | Customer charged twice | Daily reconciliation finds it; a full **refund request** is raised at once and sent after the Zella Voice owner's approval (`REQ-BIL-45`), within the 5–10 business days of `REQ-BIL-43`. |
 | Worker crash mid-send | Unknown outcome | Lease expiry → reconcile with the per-operation lookup (§8.1: same key within 24 hours, otherwise the `metadata` search), never blind retry; held and alerted if still unclear. |
-| Stripe API error | Call not done or unknown | `429`, `5xx` and timeouts: retry the **stored request with the same key** with exponential back-off and jitter (§8.1); `409` / `idempotency_error` and other `4xx`: no retry, the row is held and alerted. |
+| Stripe API error | Call not done or unknown | `429`, a new `5xx`, a key in use, any new answer with `Stripe-Should-Retry: true` and timeouts: retry the **stored request with the same key** with exponential back-off and jitter (§8.1); a replayed answer, `idempotency_error` and other `4xx`: no retry, the row is held and alerted. |
 | Clock skew | Wrong period boundaries | All periods computed in the database clock, stored in UTC. |
 | Secret leaked | Forged webhooks possible | Incident: revoke the old secret immediately (no overlap), set a new one, quarantine events from the exposure window and apply only those confirmed by fetching the object from Stripe; rotate the API key too if it may be exposed; review grants made in the window. |
 
