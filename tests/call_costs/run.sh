@@ -15,12 +15,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zcco_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_call_costs   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zcco_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_call_costs || { echo "FAIL the pending files before this one"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_call_costs.sql"; RB="$REPO/sql/rollback/zella_call_costs_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
@@ -40,11 +40,15 @@ q "insert into auth.users (id, email, invited_at) values ('$OWNER', 'owner@costs
      select '$R', 'inbound', 'answered', 'vapi-r' || g, now() - interval '5 minutes' from generate_series(1, 6) g" > /dev/null 2>&1 \
   || { echo "FAIL fixtures $(q "select 1")"; ZCLAIM_STATUS=1; exit 1; }
 
+if ! zown_now; then
 [ "$(q "select to_regclass('public.call_costs') is null")" = t ] && ok "before: nowhere to keep a call's cost (the gap)" || bad "before"
+fi
 RCSIG="public.zella_reconcile_call(text,integer,jsonb)"; RC_BEFORE=8c7d4a8a469f4964d0fea9ca6b8a080a; RC_AFTER=640e83020f7a5f2799aa7860917ef605
 md() { q "select md5(pg_get_functiondef(to_regprocedure('$1')))"; }
+if ! zown_now; then
 [ "$(md "$RCSIG")" = $RC_BEFORE ] && ok "before: zella_reconcile_call is the version at this file's place (production's plus zella_call_answered)" || bad "before: reconcile $(md "$RCSIG")"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies, and applies again" || bad "apply $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m1 ERROR)"
+fi
 
 rec() { srv "select public.zella_record_call_cost('$1', $2, 10000, 20000, 30000, $3, 50000, $4, $5) ->> 'result'"; }
 [ "$(rec vapi-a1 123457 41235 "'cartesia'" 812)" = recorded ] && ok "a call's cost is recorded" || bad "record $(rec vapi-a1 1 1 null null)"
@@ -58,7 +62,7 @@ v=$(q "insert into public.call_costs (business_id, call_id, provider_call_id, to
 q "delete from public.call_costs where provider_call_id = 'forged'" > /dev/null
 
 # reconciliation: a call whose report was lost gets its cost from Vapi's provider record (owner, 15 Dec 2026)
-[ "$(md "$RCSIG")" = "$RC_AFTER" ] && ok "zella_reconcile_call is this file's version after two applies" || bad "reconcile after apply $(md "$RCSIG")"
+[ "$(md "$RCSIG")" = "$RC_AFTER" ] && ok "zella_reconcile_call is this file's version$(zown_now || echo " after two applies")" || bad "reconcile after apply $(md "$RCSIG")"
 END='"status": "ended", "startedAt": "2026-12-15T10:00:00Z", "endedAt": "2026-12-15T10:03:00Z", "endedReason": "customer-ended-call"'
 rc() { srv "select public.zella_reconcile_call('$1', 200, '{\"id\": \"$1\", $END, $2}'::jsonb)"; }
 row() { q "select coalesce(total_micros::text, '-') || '|' || coalesce(transport_micros::text, '-') || '|' || coalesce(stt_micros::text, '-') || '|' || coalesce(llm_micros::text, '-') || '|' || coalesce(tts_micros::text, '-') || '|' || coalesce(vapi_micros::text, '-') || '|' || coalesce(voice_provider, '-') || '|' || coalesce(tts_characters::text, '-') || '|' || (business_id = '$R') from public.call_costs where provider_call_id = '$1'"; }
@@ -110,6 +114,7 @@ for role in authenticated anon; do
 done
 [ "$(q "select relrowsecurity from pg_class where oid = 'public.call_costs'::regclass")" = t ] && ok "row security on (TEN-2)" || bad "rls"
 
+if ! zown_now; then
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *COSTS_RECORDED* ]] && ok "the rollback refuses while costs are recorded (DB-4)" || bad "rb refuse $v"
 q "delete from public.call_costs" > /dev/null
 # a cost written while the rollback runs (CodeAnt on #824): the rollback locks the table before it looks, so a write
@@ -134,6 +139,7 @@ v=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1)
   && ok "(f) another version of zella_reconcile_call is refused (VERSION_MISMATCH) and nothing changes" || bad "(f) $(echo "$v" | grep -m1 ERROR) $OTHER"
 "${P[@]}" -d "$DB" -c "$ORIG" > /dev/null 2>&1; [ "$(md "$RCSIG")" = $RC_BEFORE ] || bad "(f) could not put the tested version back"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(md "$RCSIG")" = "$RC_AFTER" ] && ok "applies again after the rollback" || bad "reapply"
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

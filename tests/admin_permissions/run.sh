@@ -7,10 +7,12 @@
 # restores every function exactly and removes the policy and triggers; applying again after the rollback works.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zadminperms; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zadminperms_$$}
+. "$REPO/tests/lib/own_state.sh" zella_admin_permissions   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 FUNCS="'zella_admin_acknowledge_alert','zella_automation_readiness','zella_business_readiness','zella_capabilities','zella_set_capability','zella_set_business_size','zella_platform_health_summary','zella_open_incident','zella_resolve_incident','zella_set_incident_public','zella_offers_list','zella_offer_detail','zella_offer_audience','zella_offer_monitor','zella_offer_report','zella_offer_rules_list','zella_offer_save','zella_offer_transition','zella_offer_apply_admin','zella_offer_cancel_claim','zella_offer_set_redemption','zella_offer_retry','zella_offer_log','zella_retry_event'"
@@ -26,10 +28,12 @@ q "insert into public.platform_role_permissions (role, permission) values
   ('security_admin','audit.view'),('security_admin','businesses.view'),('security_admin','security.manage'),('security_admin','security.view'),
   ('support_admin','analytics.view'),('support_admin','businesses.view'),('support_admin','support.manage') on conflict do nothing" > /dev/null || exit 1
 q "insert into auth.users (id, email, email_confirmed_at) select ('f0000000-0000-0000-0000-00000000000' || n)::uuid, r || '@perm.test', now()
-     from (values (1,'zella_owner'),(2,'super_admin'),(3,'billing_admin'),(4,'platform_operations'),(5,'support_admin'),(6,'read_only_admin'),(7,'security_admin'),(8,'member'),(9,'other_owner')) x(n, r)" > /dev/null || exit 1
+     from (values (1,'zella_owner'),(2,'super_admin'),(3,'billing_admin'),(4,'platform_operations'),(5,'support_admin'),(6,'read_only_admin'),(7,'security_admin'),(8,'member'),(9,'other_owner')) x(n, r);
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id)" > /dev/null || exit 1
 q "insert into public.platform_admins (user_id, role) select ('f0000000-0000-0000-0000-00000000000' || n)::uuid, r
      from (values (1,'zella_owner'),(2,'super_admin'),(3,'billing_admin'),(4,'platform_operations'),(5,'support_admin'),(6,'read_only_admin'),(7,'security_admin')) x(n, r)" > /dev/null || exit 1
-BIZ=$(q "insert into public.businesses (name, industry_id) select 'Perm Test', id from public.industries limit 1 returning id" | head -1)
+BIZ=$(q "insert into public.businesses (name, industry_id) select 'Perm Test', id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1 returning id" | head -1)
 q "insert into public.business_members (business_id, user_id, role, status) values ('$BIZ', 'f0000000-0000-0000-0000-000000000008', 'owner', 'active')" > /dev/null || exit 1
 
 # who gets past each function's permission check (NOT_ALLOWED = refused; anything else, error or not, = let through)
@@ -89,11 +93,13 @@ expected_after() {
     ('zella_offers_list', 'owner,super,billing,read_only'), ('zella_offer_detail', 'owner,super,billing,read_only'),
     ('zella_offer_audience', 'owner,super,billing,read_only'), ('zella_offer_monitor', 'owner,super,billing,read_only'),
     ('zella_offer_report', 'owner,super,billing,read_only'), ('zella_offer_rules_list', 'owner,super,billing,read_only'),
-    ('zella_offer_save', 'owner,super,billing'), ('zella_offer_transition', 'owner,super,billing'), ('zella_offer_apply_admin', 'owner,super,billing'),
+    -- making an offer and applying one: the owners only since zella_offers_owner_only.sql (production now)
+    ('zella_offer_save', '$(zown_now && echo owner || echo owner,super,billing)'), ('zella_offer_transition', '$(zown_now && echo owner || echo owner,super,billing)'), ('zella_offer_apply_admin', '$(zown_now && echo owner || echo owner,super,billing)'),
     -- a missing claim answers NOT_FOUND before the permission check, so the probe lets everyone through; the check
     -- itself is exercised with existing claims in both businesses below
     ('zella_offer_cancel_claim', 'owner,super,billing,platform_operations,support_admin,read_only,security,member'), ('zella_offer_set_redemption', 'owner,super,billing'), ('zella_offer_retry', 'owner,super,billing'),
-    ('zella_retry_event', 'owner,super')) x(fn, roles)"
+    -- zella_retry_event_safe.sql (applied before this file) already asks integrations.manage
+    ('zella_retry_event', 'owner,super,platform_operations')) x(fn, roles)"
 }
 got() {
   q "select string_agg(fn || ':' || roles, ' ' order by fn) from (select fn, string_agg(case who when 'zella_owner' then 'owner' when 'super_admin' then 'super' when 'billing_admin' then 'billing'
@@ -102,7 +108,8 @@ got() {
 }
 
 probe
-n=$(q "select count(*) from public._probe where allowed and who not in ('zella_owner','super_admin') and fn <> 'zella_offer_cancel_claim'")
+n=$(q "select count(*) from public._probe where allowed and who not in ('zella_owner','super_admin') and fn not in ('zella_offer_cancel_claim', 'zella_retry_event')")
+if ! zown_now; then
 [ "$n" = "0" ] && ok "before: every restricted role is refused by these functions (the bug the audit found)" || bad "before: $n unexpected"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_admin_permissions.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_admin_permissions.sql" 2>&1 | tail -3; exit 1; }
@@ -119,12 +126,13 @@ for sig in 'public.zella_offers_list()' 'public.zella_offer_log(uuid,text,text,t
   fi
   q "alter function $sig cost 100" > /dev/null || exit 1
 done
+fi
 probe; after=$(got); want=$(expected_after)
 [ "$after" = "$want" ] && ok "each role gets exactly what its permissions allow (business member: nothing)" || { bad "access matrix"; diff <(tr ' ' '\n' <<<"$want") <(tr ' ' '\n' <<<"$after"); }
 n=$(q "select count(*) from public._probe where allowed and who = 'member' and fn <> 'zella_offer_cancel_claim'")
 [ "$n" = "0" ] && ok "a business member who isn't an admin gets none of them" || bad "member let through $n"
 # Real pending claims in two businesses exercise ownership and admin authorization.
-BIZ2=$(q "insert into public.businesses (name, industry_id) select 'Other Perm Test', id from public.industries limit 1 returning id") || exit 1
+BIZ2=$(q "insert into public.businesses (name, industry_id) select 'Other Perm Test', id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1 returning id") || exit 1
 q "insert into public.business_members (business_id, user_id, role, status) values ('$BIZ2', 'f0000000-0000-0000-0000-000000000009', 'owner', 'active')" > /dev/null || exit 1
 q "insert into public.offers (id, name, status, needs_approval) values ('f1000000-0000-0000-0000-000000000001', 'Perm offer', 'pending_approval', true)" > /dev/null || exit 1
 q "insert into public.offers (id, name) values ('f1000000-0000-0000-0000-000000000002', 'Cancel fixture')" > /dev/null || exit 1
@@ -155,7 +163,7 @@ begin
     end loop;
   end loop;
 end \$\$" > /dev/null && ok "claim cancellation: own business and billing admin allowed; other business owner and read only admin refused (both businesses)" || bad "claim cancellation authorization"
-seen_as() { q "do \$\$ declare n int; begin perform set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal1')::text, true); set local role authenticated; select count(*) into n from public.platform_incidents; reset role; raise notice 'N=%', n; end \$\$" 2>&1 | sed -n 's/.*N=//p'; }
+seen_as() { q "do \$\$ declare n int; begin perform set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', '${2:-aal2}')::text, true); set local role authenticated; select count(*) into n from public.platform_incidents; reset role; raise notice 'N=%', n; end \$\$" 2>&1 | sed -n 's/.*N=//p'; }
 
 # offer approval stays owner only
 if q "do \$\$ begin
@@ -184,6 +192,8 @@ inc=$(q "select id from public.platform_incidents where title = 'Texts delayed (
 [ -n "$inc" ] && ok "a support admin can open an incident" || bad "incident not opened"
 seen=$(seen_as f0000000-0000-0000-0000-000000000006)
 [ "$seen" = "1" ] && ok "a read only admin can read incidents" || bad "read only admin sees $seen incidents"
+if zown_now; then seen=$(seen_as f0000000-0000-0000-0000-000000000006 aal1)   # sql/zella_admin_mfa.sql, applied since
+[ "$seen" = "0" ] && ok "without the two step code the same admin reads none" || bad "at aal1 the admin sees $seen incidents"; fi
 seen=$(seen_as f0000000-0000-0000-0000-000000000008)
 [ "$seen" = "0" ] && ok "a business member can't read incidents" || bad "member sees $seen incidents"
 q "do \$\$ begin
@@ -216,6 +226,7 @@ a=$(q "select string_agg(action || ':' || right(user_id::text, 1), ',' order by 
 [ "$a" = "offer.claim_cancelled:3" ] && ok "an admin's claim action is audited; a business's own claim is not ($a)" || bad "claim audit: $a"
 
 # rollback, twice, restores every function exactly; then applies again
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_admin_permissions_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_admin_permissions_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fingerprint)" = "$before" ] && ok "rollback restores every function exactly" || bad "fingerprints differ after rollback"
 left=$(q "select (select count(*) from pg_policies where policyname = 'platform_incidents_admin_view') + (select count(*) from pg_trigger where tgname in ('zella_audit_admin_incident','zella_audit_admin_alert')) + (select count(*) from public.zella_function_archive where migration = 'zella_admin_permissions')")
@@ -228,6 +239,7 @@ q "create or replace function public.zella_offers_list() returns jsonb language 
 q "create or replace function public.zella_offers_list() returns jsonb language plpgsql as \$f\$ begin if not public.is_platform_admin() then raise exception 'NOT_ALLOWED'; end if; return '[]'::jsonb; end \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_admin_permissions.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a function that isn't production's version stops the file (VERSION_MISMATCH)" || bad "drift not caught: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

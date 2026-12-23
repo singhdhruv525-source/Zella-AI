@@ -6,11 +6,15 @@
 # step 6 shows waiting (payments not connected, not required, never "confirmed"), the owner can pass it, and the go
 # live gate's payment check passes. Payments on: the rule is pay before going live, the check fails and step 6 refuses
 # until a bound Stripe payment exists, then both pass. An unbound payments row never counts.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_payment_gate   # applied (sql/MANIFEST): the state before it, then production now
+ZF_OWN=1; . "$HERE/../stripe_pipeline/lib.sh"
 zf_build zlf_t_gate zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout zella_stripe_renewals zella_stripe_packs zella_stripe_refunds zella_stripe_cancel zella_stripe_invoices zella_stripe_disputes zella_stripe_emails zella_stripe_reconcile zella_stripe_plan_change
 b=$(zf_business "Gate One"); u=$(owner_of "$b"); zf_plan "$b" 29900 0 > /dev/null; zf_at_payment "$b"
 check() { q "select (x ->> 'ok') from jsonb_array_elements(public.zella_activation_checks('$b') -> 'checks') x where x ->> 'key' = 'payment'"; }
+if ! zown_now; then
 [ "$(check)" = "false" ] && [ "$(as_user_e "$u" aal2 "select public.zella_owner_onboarding_complete_step('$b', 'payment')")" = "PAYMENT_NOT_CONFIRMED" ] && ok "before: payments off, yet go live waits for a payment and step 6 can't be passed" || bad "before"
+fi
 zf_cycle zella_stripe_payment_gate zella_stripe_payment_gate_rollback 'public.zella_onboarding_payment_passed(uuid)' '^zella_(onboarding_(rules|payment|payment_passed)|activation_checks|request_activation|owner_onboarding_complete_step)$'
 # payments off (the default)
 [ "$(q "select public.zella_payments_live()")" = "f" ] && [ "$(as_user "$u" aal2 "select public.zella_owner_onboarding_get('$b') -> 'rules' ->> 'first_payment'")" = "not_until_payments_live" ] && ok "off: the rule is not until payments are live" || bad "off rule"

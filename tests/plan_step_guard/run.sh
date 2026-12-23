@@ -6,15 +6,10 @@
 # id and reason below is fake (SEC-4). Nothing calls Stripe: "Stripe" subscriptions are plain rows.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
-# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
-# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
-if [ -z "${ZBASE:-}" ]; then
-  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
-fi
-UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
+. "$REPO/tests/lib/own_state.sh" zella_plan_step_guard zella_message_caller_match   # applied (sql/MANIFEST): the state before it, then production now
+ZBASE=$(zown_now && echo today || echo before); UNTIL=(${zown_until:+--until "$zown_until"})
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zplan_step}
+DB=${ZT_DB:-zplan_step_$$}
 . "$REPO/tests/lib/isolated_guard.sh"
 for d in "$DB" "${DB}_rb" "${DB}_wv"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done
 PP=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
@@ -22,6 +17,7 @@ CHAIN=(zella_admin_plans_page zella_pricing_v11 zella_offers_owner_only zella_of
        zella_plan_catalog_lock zella_plans_offers_reads zella_discount_controls zella_pricing_versions)
 F="$REPO/sql/zella_plan_step_guard.sql"; RB="$REPO/sql/rollback/zella_plan_step_guard_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+trap 'for d in "$DB" "${DB}_wv" "${DB}_rb"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
 build() { "$REPO/tests/lib/build_live.sh" "$1" "${UNTIL[@]}" || { echo "FAIL build $1"; exit 1; }; }
 chain() { local f; for f in "${CHAIN[@]}"; do "${PP[@]}" -d "$1" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }; done; }
 # the structure the app owns (every public function body, column, trigger, policy, index; sql/live/fingerprint.sql)
@@ -42,6 +38,7 @@ err() { local o; o=$("${PP[@]}" -d "$1" -f "$2" 2>&1) && return 0; echo "$o" | g
 # ---------------------------------------------------------------------------------------------------------------
 build "${DB}_wv"
 S0=$(snap "${DB}_wv")
+if ! zown_now; then
 [[ "$(err "${DB}_wv" "$F")" == VERSION_MISMATCH* ]] && [ "$(snap "${DB}_wv")" = "$S0" ] \
   && ok "refuses production as it is (no catalog lock): VERSION_MISMATCH, nothing changed" || bad "applied without the catalog lock"
 chain "${DB}_wv"
@@ -76,12 +73,15 @@ for f in zella_plan_step_guard $(printf '%s\n' "${CHAIN[@]}" | tac); do
 done
 [ $rbok = 1 ] && [ "$(fp "${DB}_rb")" = "$PROD" ] && ok "full chain rolled back newest first: production's fingerprint exactly" || bad "full chain rollback differs from production"
 "${PP[@]}" -d postgres -c "drop database if exists ${DB}_rb" > /dev/null
+fi
 
 # ---------------------------------------------------------------------------------------------------------------
 # 3. Rehearsal on the chain: apply, twice, roll back, twice, re-apply; the old guard and the catalog lock rollback
 # ---------------------------------------------------------------------------------------------------------------
-build "$DB"; chain "$DB"
+build "$DB"; zown_now || chain "$DB"   # today has every one of them
 P=("${PP[@]}" -d "$DB"); q() { "${P[@]}" -c "$1"; }
+CV=$(q "select version from public.pricing_catalog_versions where is_current" | tail -1)   # the current price list: v11 when the file was applied, production's own today
+if ! zown_now; then
 B=$(snap "$DB")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $(err "$DB" "$F")"; echo "$passes passed, $fails failed"; exit 1; }
 A=$(snap "$DB")
@@ -140,6 +140,7 @@ waitlock "$R2" false && q2=yes || q2=no
 wait $hp; wait $p1; r1=$?; wait $p2; r2=$?
 [ "$q1$q2" = yesyes ] && [ "$r1 $r2" = "0 0" ] && [ "$(snap "$DB")" = "$A" ] \
   && ok "the rollback and the apply overlapping: both waited for the billing chain lock, ran in turn, and end applied exactly" || bad "lock race: queued $q1/$q2, rc $r1 $r2"
+fi
 
 # ---------------------------------------------------------------------------------------------------------------
 # 4. People and businesses (fake)
@@ -184,8 +185,8 @@ COSTKEYS='monthly_cost_cents|margin_percent|target_margin_percent|margin_after_d
 G=$(as 3 "select public.zella_admin_plan_get('$BA')")
 [ "$(echo "$G" | jq -r '.stripe_managed')" = false ] && [ "$(echo "$G" | jq -r '.read_only_reason')" = null ] && [ "$(echo "$G" | jq -r '.can_edit')" = true ] \
   && ok "billing admin: can_edit, not Stripe managed, no read only reason" || bad "read basics: $(echo "$G" | jq -c '{can_edit,stripe_managed,read_only_reason}')"
-[ "$(echo "$G" | jq -r '.options.plans | map(.tier) | join(",")')" = "core,nova,apex" ] && [ "$(echo "$G" | jq -r '.options.catalog_version')" = v11 ] \
-  && ok "options: Core, Nova and Apex from price list v11" || bad "options: $(echo "$G" | jq -c .options)"
+[ "$(echo "$G" | jq -r '.options.plans | map(.tier) | join(",")')" = "core,nova,apex" ] && [ "$(echo "$G" | jq -r '.options.catalog_version')" = $CV ] \
+  && ok "options: Core, Nova and Apex from price list $CV" || bad "options: $(echo "$G" | jq -c .options)"
 [ "$(echo "$G" | jq -r '[.options.plans[0].monthly.price_cents, .options.plans[0].monthly.setup_fee_cents, .options.plans[0].monthly.minutes, .options.plans[1].yearly.price_cents, .options.plans[2].monthly.price_cents] | join(",")')" = "23900,19900,200,499000,109900" ] \
   && ok "prices and limits come from the evaluator (Core 239.00 + 199.00 setup, 200 min; Nova 4,990.00 a year; Apex 1,099.00)" || bad "prices: $(echo "$G" | jq -c '.options.plans[0]')"
 [ "$(echo "$G" | jq -r '[.options.custom.from.monthly_price_cents, .options.custom.from.yearly_price_cents, .options.custom.from.setup_fee_cents, .options.custom.needs_approval, .options.custom.eligibility.min_users, .options.custom.eligibility.min_locations, .options.custom.eligibility.min_minutes] | join(",")')" = "249900,2499000,199900,true,10,4,3000" ] \
@@ -194,14 +195,14 @@ G=$(as 3 "select public.zella_admin_plan_get('$BA')")
 [ "$(echo "$G" | jq -r '.options.custom.defaults.minutes')" = 4000 ] && ok "Custom defaults from the price list" || bad "custom defaults"
 [ "$(echo "$G" | jq -r '[.can_set_trial, .costs_visible, .can_approve] | join(",")')" = "false,false,false" ] \
   && ok "billing admin: no trial switch, no costs, not an approver" || bad "flags: $(echo "$G" | jq -c '{can_set_trial,costs_visible,can_approve}')"
-echo "$G" | grep -Eq "$COSTKEYS" && bad "a cost field reaches a billing admin" || ok "no cost or margin field in the read for a billing admin"
+grep -Eq "$COSTKEYS" <<< "$G" && bad "a cost field reaches a billing admin" || ok "no cost or margin field in the read for a billing admin"
 [ "$(as 1 "select public.zella_admin_plan_get('$BA') -> 'can_set_trial'")" = true ] && [ "$(as 1 "select public.zella_admin_plan_get('$BA') -> 'costs_visible'")" = true ] \
   && ok "owner: trial switch and costs" || bad "owner flags"
 # D-72 (owner, 4 Dec 2026): costs and profit only for the Zella Voice owner and the partner, never a delegated approver
 G2=$(as 2 "select public.zella_admin_plan_get('$BA')")
 [ "$(echo "$G2" | jq -r '[.can_set_trial, .costs_visible, .can_approve] | join(",")')" = "true,false,true" ] \
   && ok "delegated approver: trial switch and approves, but no costs (D-72)" || bad "delegated approver flags: $(echo "$G2" | jq -c '{can_set_trial,costs_visible,can_approve}')"
-echo "$G2" | grep -Eq "$COSTKEYS" && bad "a cost field reaches a delegated approver" || ok "no cost or margin field in the read for a delegated approver"
+grep -Eq "$COSTKEYS" <<< "$G2" && bad "a cost field reaches a delegated approver" || ok "no cost or margin field in the read for a delegated approver"
 [ "$(as 8 "select public.zella_admin_plan_get('$BA') -> 'costs_visible'")" = false ] \
   && ok "fails closed: with no partner rule applied (zella_platform_approver_kind absent), only the owner sees costs" || bad "partner to be sees costs before the partner rule"
 GS=$(as 3 "select public.zella_admin_plan_get('$BS')")
@@ -212,8 +213,8 @@ GS=$(as 3 "select public.zella_admin_plan_get('$BS')")
 
 # the evaluator: costs only for the owner and the partner (D-72)
 E3=$(as 3 "select public.zella_plan_evaluate('$CUST')"); E2=$(as 2 "select public.zella_plan_evaluate('$CUST')"); E1=$(as 1 "select public.zella_plan_evaluate('$CUST')")
-echo "$E3" | grep -Eq "$COSTKEYS" && bad "evaluate gives a billing admin costs" || ok "evaluate: no cost for a billing admin (costs_visible $(echo "$E3" | jq -r .costs_visible))"
-[ "$(echo "$E2" | jq -r .costs_visible)" = false ] && ! echo "$E2" | grep -Eq "$COSTKEYS" && ok "evaluate: no cost for a delegated approver (D-72)" || bad "delegated approver evaluate: $E2"
+grep -Eq "$COSTKEYS" <<< "$E3" && bad "evaluate gives a billing admin costs" || ok "evaluate: no cost for a billing admin (costs_visible $(echo "$E3" | jq -r .costs_visible))"
+[ "$(echo "$E2" | jq -r .costs_visible)" = false ] && ! grep -Eq "$COSTKEYS" <<< "$E2" && ok "evaluate: no cost for a delegated approver (D-72)" || bad "delegated approver evaluate: $E2"
 [ "$(echo "$E1" | jq -r .costs_visible)" = true ] && echo "$E1" | jq -e '.estimate | has("monthly_cost_cents")' > /dev/null && ok "evaluate: the owner sees the cost estimate" || bad "owner evaluate: $E1"
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -227,7 +228,7 @@ R1=$(as 3 "select public.zella_admin_plan_save('$BA', '$CORE', '{}', 'key-core-0
 R2=$(as 3 "select public.zella_admin_plan_save('$BA', '$CORE', '{}', 'key-core-0001') ->> 'result'")
 [ "$R1/$R2" = "saved/duplicate" ] && [ "$(q "select count(*) from business_plans where business_id = '$BA'")" = 1 ] \
   && ok "Core saved at its list price; the retry answers duplicate with one version (BE-4)" || bad "save/retry $R1/$R2"
-[ "$(q "select price_cents || ',' || setup_fee_cents || ',' || catalog_version from business_plans where business_id = '$BA'")" = "23900,19900,v11" ] && ok "the saved version holds the price list's values" || bad "saved values"
+[ "$(q "select price_cents || ',' || setup_fee_cents || ',' || catalog_version from business_plans where business_id = '$BA'")" = "23900,19900,$CV" ] && ok "the saved version holds the price list's values" || bad "saved values"
 [ "$(as 3 "select public.zella_admin_plan_save('$BA', '$NOVA', '{}', 'key-core-0001')")" = IDEMPOTENCY_CONFLICT ] && ok "same key, another plan: IDEMPOTENCY_CONFLICT" || bad "conflict"
 [ "$(as 3 "select public.zella_admin_plan_get('$BA') -> 'versions' -> 0 ->> 'id'")" = "$(q "select id from business_plans where business_id = '$BA'")" ] && ok "versions carry their id" || bad "version id"
 [ "$(as 3 "select public.zella_admin_plan_save('$BS', '$CORE', '{}', 'key-strp-0001')")" = STRIPE_PLAN_MANAGED ] && ok "a Stripe-billed business: save refused STRIPE_PLAN_MANAGED" || bad "stripe save"
@@ -361,9 +362,9 @@ RB_ID=$(echo "$SR" | jq -r .request_id)
   && [ "$(as 2 "select public.zella_admin_approvals_page('{}')" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail.custom_reason')" = "Fake: needs a bespoke contract" ] \
   && [ "$(as 3 "select public.zella_admin_plan_get('$BB') -> 'custom_request' -> 'values' ->> 'custom_reason'")" = "Fake: needs a bespoke contract" ] \
   && ok "\"Why Custom\" is kept on the request, in the audit, in the approvers' list and in the read" || bad "custom_reason stored"
-echo "$(as 3 "select public.zella_admin_approvals_page('{}')")" | grep -Eq "$COSTKEYS" && bad "approvals list gives a billing admin costs" || ok "approvals list: no cost for a billing admin"
+grep -Eq "$COSTKEYS" <<< "$(as 3 "select public.zella_admin_approvals_page('{}')")" && bad "approvals list gives a billing admin costs" || ok "approvals list: no cost for a billing admin"
 AP2=$(as 2 "select public.zella_admin_approvals_page('{}')")
-[ "$(echo "$AP2" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | [.can_decide, (.detail | has("estimate"))] | join(",")')" = "true,false" ] && ! echo "$AP2" | grep -Eq "$COSTKEYS" \
+[ "$(echo "$AP2" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | [.can_decide, (.detail | has("estimate"))] | join(",")')" = "true,false" ] && ! grep -Eq "$COSTKEYS" <<< "$AP2" \
   && ok "approvals list: a delegated approver can decide but sees no cost (D-72)" || bad "approvals list for a delegated approver: $(echo "$AP2" | jq -c --arg id "$RB_ID" '.rows[] | select(.id == $id)')"
 [ "$(as 1 "select public.zella_admin_approvals_page('{}')" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail | has("estimate")')" = true ] \
   && ok "approvals list: the owner sees the estimate" || bad "approvals list estimate for the owner"
@@ -540,7 +541,7 @@ as 2 "select public.zella_admin_discount_decide('$(echo "$D7" | jq -r .approval.
 BK=$(mk 'Test Step Catalog')
 [ "$(as 3 "select public.zella_admin_plan_save('$BK', '$(echo "$NOVA" | jq -c '.catalog_version = "v10"')', '{}', 'key-catv-0001')")" = PRICE_LOCKED ] \
   && [ "$(q "select count(*) from public.business_plans where business_id = '$BK'")" = 0 ] && ok "a save from another price list version is refused PRICE_LOCKED, nothing saved" || bad "stale catalog version saved"
-[ "$(as 3 "select public.zella_admin_plan_save('$BK', '$(echo "$NOVA" | jq -c '.catalog_version = "v11"')', '{}', 'key-catv-0002') ->> 'result'")" = saved ] && ok "the version shown saves as before" || bad "current catalog version refused"
+[ "$(as 3 "select public.zella_admin_plan_save('$BK', '$(echo "$NOVA" | jq -c --arg v "$CV" '.catalog_version = $v')', '{}', 'key-catv-0002') ->> 'result'")" = saved ] && ok "the version shown saves as before" || bad "current catalog version refused"
 [ "$(as 3 "select public.zella_admin_plan_save('$BK', '$(echo "$NOVA" | jq -c '.catalog_version = 11')', '{}', 'key-catv-0003')")" = PRICE_LOCKED ] && ok "a catalog version that isn't text is refused too" || bad "number catalog version"
 
 # the published limits the cards and Compare plans show come with the options, from the same price list; unlimited is
@@ -549,14 +550,14 @@ G=$(as 3 "select public.zella_admin_plan_get('$BA')")
 [ "$(echo "$G" | jq -c '.options.plans[0].monthly | [.price_cents, .concurrent_calls, .crm_contacts, .max_call_minutes, .automation_runs, .custom_fields, .spend_limit_cents]')" = "[23900,2,1000,10,1000,0,10000]" ] \
   && [ "$(echo "$G" | jq -c '.options.plans[2].yearly | [.price_cents, .custom_fields, .crm_contacts]')" = '[1099000,"unlimited",50000]' ] \
   && ok "options carry the published limits (Core 2 calls at once, 1,000 CRM contacts; Apex custom fields unlimited)" || bad "limits: $(echo "$G" | jq -c '.options.plans[0].monthly')"
-[ "$("${P[@]}" -c "begin; set local session_replication_role = replica; delete from public.pricing_plan_limits l using public.pricing_plans p where p.plan_code = l.plan_code and p.catalog_version = l.catalog_version and p.tier = 'core' and l.limit_key = 'concurrent_calls' and p.catalog_version = 'v11';
+[ "$("${P[@]}" -c "begin; set local session_replication_role = replica; delete from public.pricing_plan_limits l using public.pricing_plans p where p.plan_code = l.plan_code and p.catalog_version = l.catalog_version and p.tier = 'core' and l.limit_key = 'concurrent_calls' and p.catalog_version = '$CV';
    select (public.zella_plan_step_options() #> '{plans,0,monthly}') ? 'concurrent_calls'; rollback;")" = f ] && ok "a limit the price list doesn't set is absent, never 0" || bad "absent limit"
 
 # CodeAnt on #227: a save holds the current price list until it commits, so a publish waits for it: the version the
 # save checked and the prices it evaluated are one list. A save left open for 3 seconds: the publish's wait is measured
 BPUB=$(mk 'Test Step Publish Race')
 "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}3', 'role', 'authenticated', 'aal', 'aal2')::text, true);
-  set local role authenticated; select public.zella_admin_plan_save('$BPUB', '$(echo "$NOVA" | jq -c '.catalog_version = "v11"')', '{}', 'key-race-0001'); reset role; select pg_sleep(3); commit;" > /dev/null 2>&1 &
+  set local role authenticated; select public.zella_admin_plan_save('$BPUB', '$(echo "$NOVA" | jq -c --arg v "$CV" '.catalog_version = $v')', '{}', 'key-race-0001'); reset role; select pg_sleep(3); commit;" > /dev/null 2>&1 &
 sleep 1
 LOCKED=$(q "select count(*) from pg_locks l join pg_class c on c.oid = l.relation where c.relname = 'pricing_catalog_versions' and l.mode = 'RowShareLock' and l.granted and l.pid <> pg_backend_pid()")
 BLOCK=$("${P[@]}" -c "select 1 from public.pricing_catalog_versions where is_current for update nowait" 2>&1 | grep -c "could not obtain lock"); wait
@@ -574,6 +575,7 @@ R500=$(as 3 "select public.zella_admin_plan_save('$BLR', '$SMALL', '{\"custom_be
 # the rollback with no archive table: it refuses while this file's helpers are installed (it would drop helpers the
 # installed functions still call) and changes nothing
 q "alter table public.zella_function_archive rename to zella_function_archive_moved" > /dev/null
+if ! zown_now; then
 [[ "$(err "$DB" "$RB")" == ROLLBACK_DRIFT* ]] && [ "$(q "select to_regprocedure('public.zella_business_actuals(uuid)') is not null and to_regprocedure('public.zella_can_see_costs()') is not null")" = t ] \
   && ok "rollback refuses with no archive table while this file's helpers are installed (ROLLBACK_DRIFT), nothing dropped" || bad "rollback without archive: $(err "$DB" "$RB")"
 q "alter table public.zella_function_archive_moved rename to zella_function_archive" > /dev/null
@@ -589,6 +591,7 @@ EXPR=$(coldef)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(coldef)" = "$EXPR" ] && ok "an expression default comes back exactly ($EXPR)" || bad "expression default restored as: $(coldef)"
 q "alter table public.billing_discount_policy alter column approval_above_bp set default $DEF0" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(coldef)" = "$DEF0" ] && ok "a plain default comes back as before ($DEF0)" || bad "plain default restored as: $(coldef)"
+fi
 
 echo "$passes passed, $fails failed"
 "${PP[@]}" -d postgres -c "drop database if exists $DB" > /dev/null

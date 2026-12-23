@@ -8,11 +8,17 @@ do $$
 declare r jsonb; v_id uuid; v_err text;
 begin
   r := zella_public_status();
-  assert r ->> 'overall' = 'operational' and (select count(*) from jsonb_array_elements(r -> 'components') x where x ->> 'state' = 'unknown') = 4, r::text;
-  raise notice 'PASS before anything is monitored: the app shows as working and every other part as "not monitored yet", never as broken';
+  assert r ->> 'overall' = 'partial' and (select count(*) from jsonb_array_elements(r -> 'components') x where x ->> 'state' = 'unknown') = 4, r::text;
+  raise notice 'PASS before anything is monitored: the app shows as working and every other part as "not monitored yet", so the whole is "partial", never "operational" and never broken';
 
   update platform_settings set value = 'true' where key = 'provider_checks_live';
   update platform_settings set value = '"https://n8n.example"' where key = 'n8n_base_url';
+  -- reminders count as working only when the dispatcher may call n8n and its timed job ran lately
+  insert into platform_settings (key, value) values ('n8n_dispatch_enabled', 'true') on conflict (key) do update set value = excluded.value;
+  assert (select x ->> 'state' from jsonb_array_elements(zella_public_status() -> 'components') x where x ->> 'key' = 'automations') = 'unknown', 'no job ran yet';
+  delete from cron.job where jobname = 'zella_dispatch';
+  insert into cron.job (schedule, command, jobname, active) values ('* * * * *', 'select 1', 'zella_dispatch', true);
+  insert into cron.job_run_details (jobid, status, start_time, end_time) select jobid, 'succeeded', now(), now() from cron.job where jobname = 'zella_dispatch';
   insert into provider_health (provider, ok, detail, checked_at, consecutive_failures) values
     ('vapi', true, 'ok', now() - interval '1 hour', 0), ('telnyx', false, 'HTTP 503 from api.telnyx.com secret detail', now() - interval '10 minutes', 3),
     ('resend', false, 'timeout', now() - interval '5 minutes', 1);
@@ -43,6 +49,11 @@ begin
 
   -- uptime: checks stopped for 6 hours -> urgent alert; back -> resolved
   update provider_health set checked_at = now() - interval '7 hours';
+  perform zella_check_uptime();
+  assert not exists (select 1 from platform_alerts where kind = 'automation_heartbeat' and status <> 'resolved'), 'the checks were only just switched on';
+  perform set_config('session_replication_role', 'replica', true);
+  update platform_settings set updated_at = now() - interval '8 hours' where key = 'provider_checks_live';
+  perform set_config('session_replication_role', 'origin', true);
   perform zella_check_uptime();
   assert (select count(*) from platform_alerts where kind = 'automation_heartbeat' and status <> 'resolved' and severity = 'urgent') = 1;
   r := zella_public_status();

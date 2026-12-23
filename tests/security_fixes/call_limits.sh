@@ -7,7 +7,7 @@
 # but reports would_close; owners are reminded at most once every 6 hours; unknown raises a platform alert; the call
 # limit refuses the next call at the cap, counts only calls not ended, and a business override wins; applies twice;
 # rollback twice restores both functions exactly; drift stops the file and the rollback.
-. "$(dirname "$0")/lib.sh"; fresh_db call_limits
+. "$(dirname "$0")/lib.sh"; fresh_db call_limits zella_call_limits
 SIGS="'public.zella_call_gate(uuid)','public.zella_assistant_for_call(text,text,text)'"
 fp() { q "select string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s) from unnest(array[$SIGS]) s"; }; before=$(fp)
 BIZ=$(q "insert into public.businesses (name, industry_id, is_active) select 'Limits Test', id, true from public.industries limit 1 returning id" | head -1)
@@ -22,6 +22,7 @@ gate() { q "select public.zella_call_gate('$BIZ')"; }
 afc() { q "select public.zella_assistant_for_call('+15550009999', null, '$1')"; }
 js() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get('$1'))" "$2"; }
 q "update public.platform_settings set value = '{\"calls\": true, \"messages\": false}' where key = 'usage_enforcement'" > /dev/null
+if ! zown_now; then
 [ "$(js action "$(gate)")" = answer ] && ok "before: used up with no forward number keeps the AI answering (the gap)" || bad "before exhausted: $(gate)"
 q "update public.zz_stub set v = 'not_configured' where k = 'status'" > /dev/null
 [ "$(js action "$(gate)")" = answer ] && ok "before: an unknown allowance keeps the AI answering (the gap)" || bad "before unknown"
@@ -29,7 +30,7 @@ q "update public.zz_stub set v = 'not_configured' where k = 'status'" > /dev/nul
 out=$(apply "$REPO/sql/zella_call_limits.sql") && ok "applies" || { bad "applies: $out"; finish; }
 out=$(apply "$REPO/sql/zella_call_limits.sql") && ok "applies again" || bad "second apply: $out"
 [ "$(fp)" = "03ee44c36607ca56782820a30bffee82,90a0a69e06ec14294b9eb83a4dd1da34" ] && ok "new fingerprints are the recorded ones" || bad "fingerprints $(fp)"
-
+fi
 for s in not_configured error exhausted inactive; do
   q "update public.zz_stub set v = '$s' where k = 'status'" > /dev/null
   [ "$(js action "$(gate)")" = closed ] || bad "$s: $(gate)"; done; ok "used up, inactive, not set up or unreadable: closed when there is no number"
@@ -37,7 +38,12 @@ q "update public.zz_stub set v = 'active' where k = 'status'" > /dev/null; [ "$(
 q "update public.zz_stub set v = 'exhausted' where k = 'status'" > /dev/null
 q "update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": \"+15125550100\"}' where agent_id = '$AG'" > /dev/null
 r=$(gate); [ "$(js action "$r")$(js number "$r")" = "forward+15125550100" ] && ok "used up with a valid number: forward" || bad "forward: $r"
-q "update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": \"+15550009999\"}' where agent_id = '$AG'" > /dev/null
+LOOP="update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": \"+15550009999\"}' where agent_id = '$AG'"
+if zown_now; then   # since then such a number can't be saved at all; one saved before is written with triggers off
+  r=$(q "$LOOP" 2>&1); [[ "$r" == *FALLBACK_NUMBER_NOT_ALLOWED* ]] && ok "a forward number that rings back into Zella Voice can't be saved" || bad "loop saved: $r"
+  LOOP="set session_replication_role = replica; $LOOP"
+fi
+q "$LOOP" > /dev/null
 [ "$(js action "$(gate)")" = closed ] && ok "a forward number that rings back into Zella Voice is not used" || bad "loop"
 q "update public.ai_agent_configs set escalation_rules = '{}' where agent_id = '$AG'" > /dev/null
 # auto reload and pay as you go, with the payments switch, the subscription and the plan in force stubbed here
@@ -98,9 +104,12 @@ q "update public.assistant_deliveries set created_at = now() - interval '11 minu
 q "update public.zz_stub set v = 'exhausted' where k = 'status'; update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": \"+15125550100\"}' where agent_id = '$AG'" > /dev/null
 r=$(afc live-7); [ "$(js outcome "$r")$(js forward_number "$r")" = "forward+15125550100" ] && ok "at the limit and out of minutes with a number: forwarded, not closed" || bad "cap forward: $r"
 q "update public.zz_stub set v = 'active' where k = 'status'" > /dev/null
+if ! zown_now; then
 out=$(apply "$REPO/sql/rollback/zella_call_limits_rollback.sql"); [[ "$out" == *OVERRIDES_SET* ]] && ok "the rollback refuses while a business has its own limit saved" || bad "overrides: $out"
+fi
 q "update public.businesses set voice_max_concurrent_calls = null" > /dev/null
 
+if ! zown_now; then
 apply "$REPO/sql/rollback/zella_call_limits_rollback.sql" > /dev/null && apply "$REPO/sql/rollback/zella_call_limits_rollback.sql" > /dev/null && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "rollback restores both functions exactly" || bad "after rollback"
 [ "$(q "select count(*) from public.assistant_deliveries where outcome = 'over_call_limit'")" = 1 ] && [ "$(q "select convalidated from pg_constraint where conname = 'assistant_deliveries_outcome_check'")" = f ] && ok "rollback keeps the call history (check put back as not valid)" || bad "history"
@@ -111,4 +120,5 @@ q "create or replace function public.zella_call_gate(p_business_id uuid) returns
 out=$(apply "$REPO/sql/rollback/zella_call_limits_rollback.sql"); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "the rollback refuses a changed function" || bad "rollback drift: $out"
 q "delete from public.zella_function_archive where migration = 'zella_call_limits'" > /dev/null
 out=$(apply "$REPO/sql/zella_call_limits.sql"); [[ "$out" == *VERSION_MISMATCH* ]] && ok "an unknown version stops the file" || bad "drift: $out"
+fi
 finish

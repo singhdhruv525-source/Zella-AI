@@ -38,7 +38,7 @@ rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U 
 FINDING="FAILED: a registered number can't be changed in place"
 before=$(fp)
 [[ "$before" == *"|none" && "$before" == *zella_phone_capacity_trg* ]] && ok "the copy has no guard yet" || bad "unexpected start: $before"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "before: a registered number is changed in place (the finding)" || bad "before: behavior test did not fail as expected"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "before: a registered number is changed in place (the finding)" || bad "before: behavior test did not fail as expected"
 
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG"; } | "${P[@]}" -d "$DB" -f - 2>&1)
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
@@ -73,7 +73,7 @@ out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgre
 q "drop trigger zella_released_number_guard on public.business_phone_numbers; drop function public.zella_released_number_guard()" > /dev/null
 rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "the rollback leaves the table's triggers exactly as before" || bad "fingerprint after rollback: $(fp)"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
