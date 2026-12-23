@@ -22,7 +22,7 @@ grep -qx zella_consent_tie_opt_out <<< "$PENDING" || grep -qx zella_consent_tie_
 check() { # file, the function of #728's it redefines
   local f=$1 fn=$2
   defines "$f" "$fn" || { bad "$f: no longer redefines $fn (update this list)"; return; }
-  names "$REPO/docs/admin/before-baseline.txt" | grep -qx "$f" && ! names "$REPO/sql/MANIFEST" | grep -qx "$f" \
+  grep -qx "$f" <<< "$(names "$REPO/docs/admin/before-baseline.txt")" && ! grep -qx "$f" <<< "$(names "$REPO/sql/MANIFEST")" \
     && ! grep -qx "$f" <<< "$PENDING" \
     && ok "$f (redefines $fn): before the baseline, never pending (not in sql/MANIFEST or docs/admin/deploy-order.d)" \
     || bad "$f (redefines $fn): must stay in docs/admin/before-baseline.txt only; run again after #728 it would undo #728's $fn"
@@ -64,7 +64,7 @@ for f in $(names "$REPO/docs/admin/before-baseline.txt"); do
   [ -f "$REPO/sql/$f.sql" ] || continue
   for fn in $FNS; do
     defines "$f" "$fn" || continue
-    n=$((n + 1)); printf '%s\n' "${PINNED[@]}" | grep -qx "$f $fn" || missing="$missing $f:$fn"
+    n=$((n + 1)); grep -qx "$f $fn" <<< "$(printf '%s\n' "${PINNED[@]}")" || missing="$missing $f:$fn"
   done
 done
 [ -z "$missing" ] && [ "$n" = "${#PINNED[@]}" ] && ok "the list is complete: all $n files before the baseline that redefine one of #728's $(echo "$FNS" | wc -l) functions are pinned" \

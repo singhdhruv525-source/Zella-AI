@@ -76,10 +76,11 @@ ST="select string_agg(right(x.id::text, 2) || '=' || coalesce(public.zella_conse
 . "$REPO/tests/lib/messaging_safety_base.sh"
 zella_messaging_safety_base "$DB" || { bad "messaging safety base"; finish; }
 for f in zella_merge_ledger zella_consent_tie_opt_out; do [ -z "$(err "$REPO/sql/$f.sql")" ] || { bad "$f: $(err "$REPO/sql/$f.sql")"; finish; }; done
-"${P[@]}" -d "$DB" -f "$HERE/fixture.sql" 2>&1 | grep -qx 'FIXTURE OK' || { bad "fixture (merges with production's zella_merge_customers)"; finish; }
+out=$("${P[@]}" -d "$DB" -f "$HERE/fixture.sql" 2>&1); grep -qx 'FIXTURE OK' <<< "$out" || { bad "fixture (merges with production's zella_merge_customers)"; finish; }
 
 # the read-only sizing check, on production's state (before any #728 merge file)
-if grep -v '^[[:space:]]*--' "$CNT" | grep -qiwE 'insert|update|delete|create|alter|drop|grant|revoke|truncate|perform|call|copy|lock|set'; then bad "the sizing check holds a writing statement"; fi
+code=$(grep -v '^[[:space:]]*--' "$CNT"); [ -n "$code" ] || bad "the sizing check could not be read"
+if grep -qiwE 'insert|update|delete|create|alter|drop|grant|revoke|truncate|perform|call|copy|lock|set' <<< "$code"; then bad "the sizing check holds a writing statement"; fi
 c=$("${P[@]}" -d "$DB" -c "begin read only" -f "$CNT" -c "rollback" 2>&1)
 [ "$c" = "10|2|6|2" ] && ok "the sizing check (read only, no writing statement): 10 earlier merges, 2 opt-ins to mark, 6 opt-outs to carry, 2 businesses" || bad "sizing check: [$c]"
 # before #728's merge file: refused, nothing changed

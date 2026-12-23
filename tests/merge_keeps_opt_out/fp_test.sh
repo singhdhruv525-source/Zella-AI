@@ -29,7 +29,8 @@ done
 # the three suites hold their name claim on a coprocess (a background job, tests/lib/name_claim.sh): a bare wait would
 # wait for it forever
 for s in tests/merge_keeps_opt_out/run.sh tests/consent_tie_opt_out/run.sh tests/merge_opt_out_backfill/run.sh; do
-  sed -e 's/#.*//' "$REPO/$s" | grep -qE '(^|[;&|[:space:]])wait[[:space:]]*(;|$)' && bad "$s: a bare wait (it would wait for the claim session forever)" \
+  code=$(sed -e 's/#.*//' "$REPO/$s") && [ -n "$code" ] || { bad "$s: could not be read"; continue; }
+  grep -qE '(^|[;&|[:space:]])wait[[:space:]]*(;|$)' <<< "$code" && bad "$s: a bare wait (it would wait for the claim session forever)" \
     || ok "$s: every wait names its job (never the claim session)"
 done
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

@@ -385,7 +385,7 @@ mixed=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from 
   where p.pronamespace = 'public'::regnamespace and m.c[1] !~ 'purpose'")
 [ -z "$mixed" ] && ok "no latest-consent lookup mixes purposes (every one names the purpose it reads)" || bad "lookups that mix purposes: $mixed"
 for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PASSED") ;; *) bad "$f with every file: $(behavior "$DB2" $f)";; esac; done
-"${P[@]}" -d "$DB2" -f "$REPO/tests/merge_keeps_opt_out/behavior.sql" 2>&1 | grep -q '^ALL PASSED$' && ok "with every file applied, the tie, callback and merge behaviors all pass" || bad "merge behavior with every file"
+out=$("${P[@]}" -d "$DB2" -f "$REPO/tests/merge_keeps_opt_out/behavior.sql" 2>&1); grep -q '^ALL PASSED$' <<< "$out" && ok "with every file applied, the tie, callback and merge behaviors all pass" || bad "merge behavior with every file"
 # zella_claim_callbacks and the deploy order (ruling on #728, CodeAnt 4835721674): the tie files go after live switches
 # (#730) and contact window (#731), and give it the rule on contact window's version only (a02b3cdd -> 31f7d800). On
 # production's and live switches' versions this file refuses, naming both, and changes nothing; so live switches and
