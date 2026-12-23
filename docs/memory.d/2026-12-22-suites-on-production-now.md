@@ -15,6 +15,7 @@ production write.
   - A script that stops processes by name stops other runs too. Keep the process id and stop that one.
   - Fixtures follow today's rules (a launched industry, a verified admin email, an
     own number with an approved registration, a discount approved by the owner), and the closed way is checked to be refused.
+  - What a build keeps is named after everything it was built from, the building scripts too (`tests/build_fingerprint`, CodeAnt on #953).
 - **Time:** 340 suites, 4 at a time, took 23 minutes on 4 processors and 15 GB with nothing else running (87 suite minutes;
   the longest is `security`, 3 minutes 17 seconds). A copy of production is 50 MB. A past state takes about 50 seconds to
   build and 2 seconds to copy once kept.
