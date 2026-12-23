@@ -7,7 +7,7 @@ const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const done = (rpc, body) => ({ json: { task_id: d.task_id, finish: { rpc, body } } });
 const complete = (outcome, notes) => done('zella_complete_followup_task', { p_task_id: d.task_id, p_outcome: outcome, p_notes: notes, p_retry_in_minutes: 15 });
 
-if (!(status >= 200 && status < 300)) return complete('failed', 'The database call zella_log_outbound_email returned ' + status + '.');
+if (!(status >= 200 && status < 300)) return complete('failed', 'The database call zella_log_outbound_email' + (status ? ' returned ' + status : ' gave no answer') + '.');
 // logged by an earlier try that was never answered: the same email under the same key, whatever this run brings
 // (zella_email_send_begin decides; ARC-4)
 const again = b.duplicate === true && b.status === 'queued';
