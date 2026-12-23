@@ -5388,7 +5388,9 @@ The frame every industry shares, and Home. The other pages keep their older look
 lists its pages; each page keeps the gate it had (module, capability, role), proved for every role, plan and kind of work
 by `web/tests/crmNav.test.mjs`. An item opens the first of its pages the person has; if that isn't its own page it takes
 that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`). Addresses
-are unchanged (`/app` is Home). Tables and Dispatch sit with the industry's own work. Hiding is presentation only; the
+are unchanged (`/app` is Home). By role (D-352, §27; 23 Dec 2026): transcripts are for staff and up, the receptionist's
+settings and Automations for a manager and up, Team and Settings for an owner or Admin; `/app/settings` still opens for
+everyone from the account menu, for their own profile and sign in. Tables and Dispatch sit with the industry's own work. Hiding is presentation only; the
 database decides (`NN-6`).
 
 **Frame.** `components/zv/AppShell.jsx` (the kit's sidebar) from 1024px, a sheet below; `navigation/CrmHeader.jsx`. The

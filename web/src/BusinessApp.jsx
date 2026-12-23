@@ -324,7 +324,9 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   }
 
   const allItems = flatten(groups);
-  const found = route.extra ? null : allItems.find((i) => i.page === page);
+  // Settings holds everyone's own profile and sign in (the account menu), so it opens for every role, in the menu or not
+  const found = route.extra ? null : allItems.find((i) => i.page === page)
+    ?? (page === "settings" && nav.status === "ready" ? { page, label: "Settings" } : undefined);
   // Shown in place of a page: the menu or record types still loading, the configuration failed to load, not allowed
   // for this role, plan or industry, or unknown.
   const missing = found ? null

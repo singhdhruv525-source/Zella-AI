@@ -17,6 +17,21 @@ test("integrations and lead sources are shown to an owner or admin only; reports
   for (const role of ["staff", "viewer"]) assert.deepEqual(["integrations", "lead-sources", "reports"].filter((p) => pages(role).has(p)), [], role);
 });
 
+test("each role's menu has the approved pages (D-352): transcripts, the receptionist, automations, team and settings", () => {
+  const gated = ["transcripts", "receptionist", "automations", "team", "settings"];
+  const shown = (role) => gated.filter((p) => pages(role).has(p));
+  assert.deepEqual(shown("owner"), gated);
+  assert.deepEqual(shown("admin"), gated);
+  assert.deepEqual(shown("manager"), ["transcripts", "receptionist", "automations"]);
+  assert.deepEqual(shown("staff"), ["transcripts"]);
+  assert.deepEqual(shown("viewer"), []);
+});
+
+test("Settings opens by its address for every role: their own profile and sign in are there", () => {
+  assert.match(src("BusinessApp.jsx"), /page === "settings" && nav\.status === "ready" \? \{ page, label: "Settings" \}/);
+  assert.match(src("navigation/CrmHeader.jsx"), /settings\/me\/profile/);
+});
+
 test("a manager still sees automations, the receptionist and knowledge", () => {
   for (const p of ["automations", "receptionist", "knowledge", "failed", "spam"]) assert.ok(pages("manager").has(p), p);
 });
