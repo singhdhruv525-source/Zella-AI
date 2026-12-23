@@ -8,16 +8,15 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zdrk_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_assistant_sync_wake   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdrk_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # production has files applied that the records still list as pending: the suite runs on what production really is
 "$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
-for f in sql/zella_provider_deletions_assistant.sql sql/zella_dedicated_receptionist.sql sql/zella_assistant_sync_queue.sql \
-         sql/zella_dedicated_receptionist_calls.sql sql/zella_assistant_sync_worker.sql sql/zella_dedicated_receptionist_outbound.sql \
-         tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql tests/assistant_sync_queue/fixtures.sql; do
+for f in tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql tests/assistant_sync_queue/fixtures.sql; do
   "${P[@]}" -d "$DB" -f "$REPO/$f" > /dev/null 2>&1 || { echo "FAIL setup $f"; ZCLAIM_STATUS=1; exit 1; }
 done
 [ "$("${P[@]}" -d "$DB" -c "select count(*) from pg_proc where oid = to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') and prosrc like '%insert into net.http_requests%'")" = 1 ] \
@@ -44,6 +43,7 @@ q "update public.platform_settings set value = 'true' where key = 'dedicated_rec
    delete from net.http_requests" > /dev/null
 
 # before (red): marking work wakes nothing; the worker would only find it on a timer
+if ! zown_now; then
 insync; v=$(dirty $A); [ "$v" = t ] && [ "$(reqs)" = 0 ] && [ "$(m5 'zella_assistant_mark_dirty(uuid,text)')" = "$D0" ] && ok "before (red): marking A dirty makes no call at all (only a timer would find it)" || bad "red $v $(reqs)"
 
 for f in "$FILE" "$RB"; do
@@ -54,6 +54,7 @@ grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$FI
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 W1=$(m5 'zella_assistant_mark_wanted(uuid)'); D1=$(m5 'zella_assistant_mark_dirty(uuid,text)')
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(m5 'zella_assistant_mark_wanted(uuid)')|$(m5 'zella_assistant_mark_dirty(uuid,text)')" = "$W1|$D1" ] && [ "$W1" != "$W0" ] && [ "$D1" != "$D0" ] && ok "applies again (the same versions)" || bad "second apply"
+fi
 [ "$(q "select string_agg(signature, ',' order by signature) from public.zella_function_archive where migration = 'zella_assistant_sync_wake'")" = "created: cron zella_assistant_sync_orphans,created: cron zella_assistant_sync_safety,created: vault zella_assistant_sync_secret,public.zella_assistant_mark_dirty(uuid,text),public.zella_assistant_mark_wanted(uuid)" ] && ok "both mark functions archived once; the Vault secret and both jobs recorded as made here" || bad "archive"
 [ "$(q "select string_agg(jobname || ':' || schedule || ':' || active, ',' order by jobname) from cron.job where jobname like 'zella_assistant_sync%'")" = "zella_assistant_sync_orphans:17 3 * * *:false,zella_assistant_sync_safety:*/15 * * * *:false" ] && ok "the safety net: every 15 minutes and a daily orphan sweep, both created switched off" || bad "cron $(q "select string_agg(jobname || active, ',') from cron.job")"
 [ "$(q "select length(decrypted_secret) >= 32 from vault.decrypted_secrets where name = 'zella_assistant_sync_secret'")|$(q "select value from public.platform_settings where key = 'assistant_sync_url'")" = 't|""' ] && ok "a call secret made inside Vault; the address left empty" || bad "secret or url"
@@ -120,6 +121,7 @@ v=$(srv "select public.zella_assistant_sync_check('$SECRET') || '|' || public.ze
 
 # rollback
 q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_assistant_sync_wake' and signature like '%dirty%'" > /dev/null
+if ! zown_now; then
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *ROLLBACK_DRIFT* ]] && [ "$(m5 'zella_assistant_mark_wanted(uuid)')" = "$W1" ] && ok "rollback refuses an archive that isn't the original; nothing rolled back" || bad "rb drift $v"
 q "update public.zella_function_archive set definition = rtrim(definition, ' ') where migration = 'zella_assistant_sync_wake'" > /dev/null
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && [ "$(m5 'zella_assistant_mark_wanted(uuid)')|$(m5 'zella_assistant_mark_dirty(uuid,text)')" = "$W0|$D0" ] \
@@ -138,6 +140,7 @@ q "select cron.schedule('zella_assistant_sync_orphans', '5 4 * * *', 'select 1')
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 \
   && [ "$(q "select string_agg(jobname || ':' || schedule, ',' order by jobname) from cron.job where jobname like 'zella_assistant_sync%'")" = "zella_assistant_sync_orphans:5 4 * * *" ] \
   && ok "a job of that name made before the file is kept by its rollback; only the file's own job is removed" || bad "foreign job $(q "select string_agg(jobname || ':' || schedule, ',') from cron.job")"
+fi
 q "select cron.unschedule('zella_assistant_sync_orphans')" > /dev/null
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"

@@ -9,7 +9,9 @@
 # period's balances, posts a balanced ledger once, and passes the go live gate; a redelivered event grants nothing more;
 # the saved card trial (rule trial_with_card) starts a trial with Stripe's dates and puts the setup fee on the first
 # paid invoice; the rollback refuses while a checkout exists.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_checkout   # applied (sql/MANIFEST): the state before it, then production now
+ZF_OWN=1; . "$HERE/../stripe_pipeline/lib.sh"
 zf_build zlf_t_checkout zella_stripe_pipeline zella_owner_onboarding
 b=$(zf_business "Checkout One"); u=$(owner_of "$b"); plan=$(zf_plan "$b" 29900 59900)
 b2=$(zf_business "Checkout Two"); u2=$(owner_of "$b2")
@@ -17,33 +19,38 @@ staff=$(q "insert into auth.users (id, email, aud, role) values (gen_random_uuid
 q "insert into public.business_members (business_id, user_id, role, status) values ('$b', '$staff', 'staff', 'active')" > /dev/null
 q "insert into public.platform_settings (key, value) values ('app_base_url', '\"https://app.example.test\"') on conflict (key) do update set value = excluded.value" > /dev/null
 zf_at_payment "$b"
+if ! zown_now; then
 [ "$(as_user "$u" aal2 "select public.zella_owner_onboarding_payment_status('$b') ->> 'reason'")" = "payments_not_connected" ] && ok "before: payment shows not connected" || bad "before reason"
+fi
 q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at) values ('$b', 1, 100, 'usd', 'succeeded', 'stripe', 'pi_unbound', now())" > /dev/null
+if ! zown_now; then
 [ -n "$(q "select public.zella_onboarding_payment_confirmed_at('$b')")" ] && ok "before: any succeeded payments row with a provider passed the go live gate (not bound to our Checkout)" || bad "before gate"
+fi
 q "delete from public.payments" > /dev/null
 
 zf_cycle zella_stripe_checkout zella_stripe_checkout_rollback 'public.zella_stripe_grant_subscription_create(jsonb,jsonb)' '^zella_(onboarding_(rules|payment)|billing_checkout|owner_billing|stripe_(after|failed|on_checkout|grant))'
+if zown_now; then [ "$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', 'chk-old-0009')" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "the owner can't start a checkout without the words they agreed to (the form without them is the server's)" || bad "old form"; fi
 q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at) values ('$b', 1, 100, 'usd', 'succeeded', 'stripe', 'pi_unbound', now())" > /dev/null
 [ "$(q "select public.zella_onboarding_payment_confirmed_at('$b') is null")" = "t" ] && ok "after: an unbound payments row no longer passes the gate" || bad "unbound counts"
 q "delete from public.payments" > /dev/null
 [ "$(as_user "$u" aal2 "select public.zella_owner_onboarding_get('$b') -> 'rules' ->> 'payments_connected'")" = "false" ] && ok "payments_connected follows the switch (off)" || bad "rules off"
 
 key=chk-key-0001
-[ "$(q "set role anon; select public.zella_owner_billing_checkout_start('$b', '$key')" 2>&1 | grep -c 'permission denied')" = "1" ] && ok "anonymous can't start Checkout" || bad "anon"
-[ "$(as_user_e "$u2" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key')")" = "NOT_ALLOWED" ] && ok "another business's owner is refused" || bad "other owner"
-[ "$(as_user_e "$staff" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key')")" = "NOT_ALLOWED" ] && ok "a team member who isn't the owner is refused" || bad "staff"
-[ "$(as_user_e "$u" aal1 "select public.zella_owner_billing_checkout_start('$b', '$key')")" = "MFA_REQUIRED" ] && ok "a session without the authenticator code is refused" || bad "aal1"
-[ "$(as_user_e "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key')")" = "PAYMENTS_NOT_LIVE" ] && ok "nothing starts while payments are off" || bad "off"
+[ "$(q "set role anon; select public.zella_owner_billing_checkout_start('$b', '$key'$(zf_checkout_agreed "$b"))" 2>&1 | grep -c 'permission denied')" = "1" ] && ok "anonymous can't start Checkout" || bad "anon"
+[ "$(as_user_e "$u2" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key'$(zf_checkout_agreed "$b"))")" = "NOT_ALLOWED" ] && ok "another business's owner is refused" || bad "other owner"
+[ "$(as_user_e "$staff" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key'$(zf_checkout_agreed "$b"))")" = "NOT_ALLOWED" ] && ok "a team member who isn't the owner is refused" || bad "staff"
+[ "$(as_user_e "$u" aal1 "select public.zella_owner_billing_checkout_start('$b', '$key'$(zf_checkout_agreed "$b"))")" = "MFA_REQUIRED" ] && ok "a session without the authenticator code is refused" || bad "aal1"
+[ "$(as_user_e "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key'$(zf_checkout_agreed "$b"))")" = "PAYMENTS_NOT_LIVE" ] && ok "nothing starts while payments are off" || bad "off"
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 [ "$(as_user "$u" aal2 "select public.zella_owner_onboarding_get('$b') -> 'rules' ->> 'payments_connected'")" = "true" ] && ok "payments_connected on with the switch" || bad "rules on"
 q "update public.owner_onboarding set current_step = 'plan' where business_id = '$b'" > /dev/null
-[ "$(as_user_e "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key')")" = "STEP_LOCKED" ] && ok "only on the payment step" || bad "step"
+[ "$(as_user_e "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key'$(zf_checkout_agreed "$b"))")" = "STEP_LOCKED" ] && ok "only on the payment step" || bad "step"
 q "update public.owner_onboarding set current_step = 'payment' where business_id = '$b'" > /dev/null
-r=$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key')")
+r=$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key'$(zf_checkout_agreed "$b"))")
 cid=$(echo "$r" | python3 -c "import json,sys; print(json.load(sys.stdin)['checkout_id'])")
 [ "$(echo "$r" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['amount_minor'], d['mode'])")" = "89800 pay" ] && ok "the amount is the accepted plan's price plus setup fee, from the database" || bad "amount: $r"
-[ "$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key') ->> 'checkout_id'")" = "$cid" ] && ok "a double click gets the same Checkout" || bad "double click"
-[ "$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', 'chk-key-0002') ->> 'checkout_id'")" = "$cid" ] && ok "a second tab gets the same Checkout" || bad "two tabs"
+[ "$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', '$key'$(zf_checkout_agreed "$b")) ->> 'checkout_id'")" = "$cid" ] && ok "a double click gets the same Checkout" || bad "double click"
+[ "$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', 'chk-key-0002'$(zf_checkout_agreed "$b")) ->> 'checkout_id'")" = "$cid" ] && ok "a second tab gets the same Checkout" || bad "two tabs"
 [ "$(q "select count(*) from public.audit_logs where action = 'billing.checkout_started'")" = "1" ] && ok "the start is audited once" || bad "audit"
 [ "$(as_user "$u" aal2 "select public.zella_billing_checkout_continue('$cid', false)" 2>&1 | grep -c 'permission denied')" = "1" ] && ok "only the server queues Stripe commands" || bad "continue as owner"
 q "select public.zella_billing_checkout_continue('$cid', false)" > /dev/null
@@ -62,7 +69,7 @@ e=$(ev evt_cs_1 checkout.session.completed cs_T1 checkout.session)
 [ "$(app "$e" '{"id":"cs_T1","object":"checkout.session","livemode":false,"status":"complete","customer":"cus_T1","mode":"subscription","subscription":"sub_T1"}')" = "applied" ] \
   && [ "$(q "select status || ',' || external_subscription_id from public.subscriptions where business_id = '$b'")" = "pending_payment,sub_T1" ] && ok "our completed session links the subscription; still unpaid" || bad "session completed"
 [ "$(as_user "$u" aal2 "select public.zella_owner_onboarding_payment_status('$b') ->> 'reason'")" = "processing" ] && ok "back from Stripe the owner sees processing, not paid" || bad "processing"
-[ "$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', 'chk-key-0003') ->> 'checkout_id'")" = "$cid" ] && ok "a start while Stripe's payment is being confirmed returns that Checkout, never a second one" || bad "processing start"
+[ "$(as_user "$u" aal2 "select public.zella_owner_billing_checkout_start('$b', 'chk-key-0003'$(zf_checkout_agreed "$b")) ->> 'checkout_id'")" = "$cid" ] && ok "a start while Stripe's payment is being confirmed returns that Checkout, never a second one" || bad "processing start"
 for fn in "zella_onboarding_payment('$b')" "zella_onboarding_payment_confirmed_at('$b')"; do
   [ "$(as_user "$u2" aal2 "select public.$fn" 2>&1 | grep -c 'permission denied')" = "1" ] && ok "a signed in user can't call $fn directly (another business's link or payment time)" || bad "direct $fn"
 done
@@ -83,35 +90,36 @@ e=$(ev evt_in_again invoice.paid in_T3 invoice); app "$e" "$(inv in_T3 89800 pri
 
 # a Checkout open for a plan that changed: Stripe expires the old session first; a new one only after Stripe confirms
 b4=$(zf_business "Checkout Four"); u4=$(owner_of "$b4"); zf_plan "$b4" 19900 0 > /dev/null; zf_at_payment "$b4"
-c4=$(as_user "$u4" aal2 "select public.zella_owner_billing_checkout_start('$b4', 'chk-four-0001') ->> 'checkout_id'")
+c4=$(as_user "$u4" aal2 "select public.zella_owner_billing_checkout_start('$b4', 'chk-four-0001'$(zf_checkout_agreed "$b4")) ->> 'checkout_id'")
 q "select public.zella_billing_checkout_continue('$c4', false)" > /dev/null
 zf_sent "$b4" cus_F4 > /dev/null; zf_sent "$b4" prod_F4 > /dev/null; zf_sent "$b4" price_F4 '{"unit_amount":19900}' > /dev/null
 zf_sent "$b4" cs_F4 "{\"url\":\"https://checkout.example.test/cs_F4\",\"amount_total\":19900,\"expires_at\":$(date -d '+1 day' +%s)}" > /dev/null
 zf_plan "$b4" 24900 0 monthly false 2 > /dev/null; q "update public.owner_onboarding set plan_accepted_version = 2 where business_id = '$b4'" > /dev/null
-r4=$(as_user "$u4" aal2 "select public.zella_owner_billing_checkout_start('$b4', 'chk-four-0002')")
-[ "$(echo "$r4" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['checkout_id'], d['status'], d['url'])")" = "$c4 expiring None" ] \
+r4=$(as_user "$u4" aal2 "select public.zella_owner_billing_checkout_start('$b4', 'chk-four-0002'$(zf_checkout_agreed "$b4"))")
+[ "$(echo "$r4" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['checkout_id'], d['status'], d.get('url'))")" = "$c4 expiring None" ] \
   && [ "$(q "select method || ' ' || path from public.billing_outbox where business_id = '$b4' and kind = 'checkout_expire'")" = "POST /v1/checkout/sessions/cs_F4/expire" ] \
   && ok "a changed plan with a session still payable at Stripe: Stripe expires it first, no new link yet" || bad "expiring: $r4"
 zf_sent "$b4" cs_F4 '{"object":"checkout.session","status":"expired"}' > /dev/null
-c4b=$(as_user "$u4" aal2 "select public.zella_owner_billing_checkout_start('$b4', 'chk-four-0003') ->> 'checkout_id'")
+c4b=$(as_user "$u4" aal2 "select public.zella_owner_billing_checkout_start('$b4', 'chk-four-0003'$(zf_checkout_agreed "$b4")) ->> 'checkout_id'")
 [ "$(q "select status from public.billing_checkouts where id = '$c4'")" = "expired" ] && [ -n "$c4b" ] && [ "$c4b" != "$c4" ] \
   && [ "$(q "select first_amount_minor from public.billing_checkouts where id = '$c4b'")" = "24900" ] && ok "once Stripe confirms the expiry, the new plan gets a new Checkout" || bad "after expiry: $c4b"
 # a setup command Stripe refuses for good fails the Checkout (the owner can start again), never leaves it preparing
 b5=$(zf_business "Checkout Five"); u5=$(owner_of "$b5"); zf_plan "$b5" 19900 0 > /dev/null; zf_at_payment "$b5"
-c5=$(as_user "$u5" aal2 "select public.zella_owner_billing_checkout_start('$b5', 'chk-five-0001') ->> 'checkout_id'")
+c5=$(as_user "$u5" aal2 "select public.zella_owner_billing_checkout_start('$b5', 'chk-five-0001'$(zf_checkout_agreed "$b5")) ->> 'checkout_id'")
 q "select public.zella_billing_checkout_continue('$c5', false)" > /dev/null; zf_sent "$b5" cus_F5 > /dev/null
 o5=$(q "select id from public.billing_outbox where business_id = '$b5' and kind = 'product'"); q "select id from public.zella_billing_outbox_claim(1, '$o5')" > /dev/null
 q "select public.zella_billing_outbox_result('$o5', false, null, '{\"type\":\"invalid_request_error\"}', 'refused', false, false, 1)" > /dev/null
 [ "$(q "select status from public.billing_checkouts where id = '$c5'")" = "failed" ] && ok "a product command refused for good fails the Checkout" || bad "held product: $(q "select status from public.billing_checkouts where id = '$c5'")"
-c5b=$(as_user "$u5" aal2 "select public.zella_owner_billing_checkout_start('$b5', 'chk-five-0002') ->> 'checkout_id'")
+c5b=$(as_user "$u5" aal2 "select public.zella_owner_billing_checkout_start('$b5', 'chk-five-0002'$(zf_checkout_agreed "$b5")) ->> 'checkout_id'")
 q "select public.zella_billing_checkout_continue('$c5b', false)" > /dev/null
 [ "$(q "select status from public.billing_checkouts where id = '$c5b'")" = "failed" ] && ok "a new start meets the same held command: that attempt fails too (a person checks the alert), never stuck preparing" || bad "again: $(q "select status from public.billing_checkouts where id = '$c5b'")"
 
 # the saved card trial, under the other rule value (on a copy: the rule is a constant in the file)
-"${P[@]}" -d postgres -c "drop database if exists zlf_t_checkout_trial" -c "create database zlf_t_checkout_trial template $DB" > /dev/null; DB=zlf_t_checkout_trial
-q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_onboarding_rules()'::regprocedure), '''pay_before_live'',', '''trial_with_card'','); end \$\$" > /dev/null
+MAIN=$DB; ZF_MADE="$ZF_MADE ${DB}_trial"; "${P[@]}" -d postgres -c "create database ${DB}_trial template $DB" > /dev/null; DB=${DB}_trial
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_onboarding_rules()'::regprocedure), '''pay_before_live''', '''trial_with_card'''); end \$\$" > /dev/null
+[ "$(q "select public.zella_onboarding_rules() ->> 'first_payment'")" = trial_with_card ] || bad "the other rule value"
 t=$(zf_business "Trial One"); tu=$(owner_of "$t"); zf_plan "$t" 19900 10000 monthly true > /dev/null; zf_at_payment "$t"
-r=$(as_user "$tu" aal2 "select public.zella_owner_billing_checkout_start('$t', 'trial-key-001')"); tc=$(echo "$r" | python3 -c "import json,sys; print(json.load(sys.stdin)['checkout_id'])")
+r=$(as_user "$tu" aal2 "select public.zella_owner_billing_checkout_start('$t', 'trial-key-001'$(zf_checkout_agreed "$t"))"); tc=$(echo "$r" | python3 -c "import json,sys; print(json.load(sys.stdin)['checkout_id'])")
 [ "$(q "select mode || ',' || first_amount_minor || ',' || (trial_end_at::date - now()::date) from public.billing_checkouts where id = '$tc'")" = "trial,0,5" ] && ok "trial: nothing to pay now, 5 days" || bad "trial checkout"
 q "select public.zella_billing_checkout_continue('$tc', false)" > /dev/null
 zf_sent "$t" cus_TR > /dev/null; zf_sent "$t" prod_TR > /dev/null; zf_sent "$t" price_TR '{"unit_amount":19900}' > /dev/null; zf_sent "$t" price_TRfee '{"unit_amount":10000}' > /dev/null
@@ -125,7 +133,9 @@ e=$(ev evt_tr_in invoice.paid in_TR invoice)
 [ "$(q "select string_agg(resource || ':' || granted::int, ',' order by resource) from public.allowance_buckets where business_id = '$t'")" = "emails:5,minutes:20,texts:5" ] && ok "trial balances: 20 minutes, 5 texts, 5 emails" || bad "trial buckets"
 [ "$(q "select (body ->> 'amount') || ',' || (body ->> 'subscription') from public.billing_outbox where idempotency_key = 'setupfee:$tc'")" = "10000,sub_TR" ] && ok "the setup fee is queued for the first paid invoice" || bad "setup fee item"
 [ "$(q "select count(*) from public.payments where business_id = '$t'")" = "0" ] && [ -n "$(q "select public.zella_onboarding_payment_confirmed_at('$t')")" ] && ok "a trial confirms step 6 under trial_with_card, with no payment" || bad "trial confirms"
-DB=zlf_t_checkout; "${P[@]}" -d postgres -c "drop database zlf_t_checkout_trial" > /dev/null
+DB=$MAIN
+if ! zown_now; then   # (a rollback is never run on production now: later files changed the same functions)
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_stripe_checkout_rollback.sql" 2>&1)
 [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while a checkout exists" || bad "rollback with data"
+fi
 echo "$fails failed"; [ "$fails" = 0 ]

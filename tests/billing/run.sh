@@ -3,17 +3,23 @@
 # checks in test.sql, then the rollback (compared exactly with the state before) and a second apply. Never production.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zbilling
+. "$REPO/tests/lib/own_state.sh" zella_billing_allowances   # applied (sql/MANIFEST): the state before it, then production now
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zbilling_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
 # what production has on top of the 5 Nov state (tests/deploy/run_all.sh PENDING + LATER)
 LIVE=(zella_platform_roles_fix zella_booking_buffers zella_channel_review zella_escalation_rules zella_knowledge_live zella_order_lookup_v2 zella_config_migration
   zella_report_schedules zella_knowledge_learning zella_assistant_delivery zella_plan_languages
   zella_holiday_availability zella_delivery_evidence zella_arrival_windows zella_tables zella_relationships zella_scheduling zella_slots_resource_blocks zella_record_workflows
   zella_batch1_security zella_batch3_pagination zella_brand_name zella_rollback_security zella_n8n_webhook_auth zella_record_files_purge_retry zella_replace_business_hours
   zella_order_lookup_reservations zella_review_sql_fixes zella_seating_handoff)
+if zown_now; then "$REPO/tests/lib/build_live.sh" $DB > /dev/null || { echo "FAIL build"; exit 1; }; . "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries
+else
 "$REPO/tests/lib/build_full.sh" $DB "$REPO/tests/channel/fixture.sql" $(for m in "${LIVE[@]}"; do echo "$REPO/sql/$m.sql"; done) || exit 1
+fi
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+if ! zown_now; then
 STATE="select md5(string_agg(x, ',' order by x)) from (
   select 'f:' || p.oid::regprocedure::text || ':' || md5(pg_get_functiondef(p.oid)) x from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f'
      and p.proname <> 'zella_billing_immutable_trg'   -- kept on purpose: the archived history stays append-only
@@ -28,7 +34,8 @@ HAVE=$("${P[@]}" -d $DB -c "select string_agg(regexp_replace(p.oid::regprocedure
 before=$("${P[@]}" -d $DB -c "$STATE")
 for i in 1 2; do out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_billing_allowances.sql" 2>&1) || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; exit 1; }; done
 ok "applies twice (safe to re-run)"
-out=$("${P[@]}" -d $DB -f "$HERE/test.sql" 2>&1); code=$?
+fi
+out=$("${P[@]}" -d $DB -v now=$(zown_now && echo 1 || echo 0) -f "$HERE/test.sql" 2>&1); code=$?
 echo "$out" | grep -o 'PASS .*' ; [ $code -ne 0 ] && bad "test.sql: $(echo "$out" | grep -m3 -E 'ERROR|CONTEXT|DETAIL' | tr '\n' ' ')"
 # concurrency: 20 sessions at once, each subtracting 30 minutes from one business (500 minutes), and 10 sessions sending
 # the same key: the period lock serialises them, nothing is subtracted twice and no balance is overdrawn
@@ -43,6 +50,7 @@ r=$("${P[@]}" -d $DB -c "select (select count(*) from public.usage_charges where
   (select coalesce(sum(over_quantity), 0) from public.usage_charges where business_id = '$X' and resource = 'minutes') || '/' ||
   (select count(*) from public.allowance_buckets where business_id = '$X' and used > granted)")
 [ "$r" = "21/607.0000/500.0000/112.0000/0" ] && ok "concurrency: 20 + 10 sessions at once: 21 charges (one for the shared key), 607 minutes recorded, 500 used, 112 over, no balance overdrawn" || bad "concurrency: $r"
+if ! zown_now; then
 # a rollback needs every subscription on a shared plan again (it refuses otherwise): give the test ones a test plan
 "${P[@]}" -d $DB -c "insert into public.plans (id, name, slug) values ('b1900000-0000-4000-8000-000000000001', 'TEST rollback plan', 'test-rollback') on conflict do nothing" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_billing_allowances_rollback.sql" 2>&1) && bad "rollback ran with subscriptions on no shared plan" || ok "rollback refuses while a subscription has no shared plan (nothing changed)"
@@ -60,4 +68,5 @@ r=$("${P[@]}" -d $DB -c "select string_agg(c.relname || '>' || t.relname, ',' or
   where c.relname in ('allowance_buckets_once_idx', 'business_plans_pkey', 'usage_charges_idempotency_key_key', 'billing_periods_business_id_period_start_key')")
 [ "$r" = "allowance_buckets_once_idx>allowance_buckets,billing_periods_business_id_period_start_key>billing_periods,business_plans_pkey>business_plans,usage_charges_idempotency_key_key>usage_charges" ] \
   && ok "after re-apply the live tables own their unique keys and indexes" || bad "indexes after re-apply: $r"
+fi
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

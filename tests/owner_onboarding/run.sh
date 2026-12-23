@@ -11,11 +11,13 @@
 # functions exactly (run twice), keeps every onboarding row in an archive, and the file applies again.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zonb_test}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zonb_test_$$}
+. "$REPO/tests/lib/own_state.sh" zella_owner_onboarding   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 [[ "$DB" == zonb_* ]] || { echo "REFUSED: this suite only builds zonb_* databases" >&2; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null 2>&1 || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1" 2>&1; }
 MIG="$REPO/sql/zella_owner_onboarding.sql"; RB="$REPO/sql/rollback/zella_owner_onboarding_rollback.sql"
@@ -44,18 +46,22 @@ q "insert into auth.users (id, email, email_confirmed_at, encrypted_password) va
    ('$STAFF', 'staff@onboarding.test', now(), 'x'), ('$BADMIN', 'badmin@onboarding.test', now(), 'x'),
    ('$ZADMIN', 'zadmin@onboarding.test', now(), 'x'), ('$SUPPORT', 'support@onboarding.test', now(), 'x'),
    ('$NOPASS', 'nopass@onboarding.test', now(), null);
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
  insert into public.businesses (id, name, industry_id, timezone, phone, email, onboarding_status)
    select v.id::uuid, v.name, i.id, 'America/Chicago', '+15555550100', 'hello@glow.test', 'testing'
-     from (values ('$BIZ', 'Glow Test Studio'), ('$BIZ2', 'Other Test Shop')) v(id, name), (select id from public.industries order by slug limit 1) i;
+     from (values ('$BIZ', 'Glow Test Studio'), ('$BIZ2', 'Other Test Shop')) v(id, name), (select id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1) i;
  insert into public.business_members (business_id, user_id, role, status) values
    ('$BIZ', '$OWNER', 'owner', 'active'), ('$BIZ2', '$OWNER2', 'owner', 'active'), ('$BIZ', '$STAFF', 'staff', 'active'),
-   ('$BIZ', '$BADMIN', 'admin', 'active'), ('$BIZ2', '$NOPASS', 'owner', 'active');
+   ('$BIZ', '$BADMIN', 'admin', 'active');
  insert into public.platform_admins (user_id, role, is_active) values ('$ZADMIN', 'zella_owner', true), ('$SUPPORT', 'support_admin', true);
  insert into auth.mfa_factors (id, user_id, factor_type, status, created_at, updated_at) values
    (gen_random_uuid(), '$ZADMIN', 'totp', 'verified', now(), now()), (gen_random_uuid(), '$SUPPORT', 'totp', 'verified', now(), now());
  insert into public.business_hours (business_id, weekday, opens, closes) values ('$BIZ', 1, '09:00', '17:00');
  insert into public.staff_members (business_id, name, title, email, phone) values ('$BIZ', 'Sam Test', 'Stylist', 'sam@glow.test', '+15555550111');" > "$HERE/.fixtures.log" \
   || { echo "fixtures failed: $(cat "$HERE/.fixtures.log")"; exit 1; }
+# a second owner, as a business could have before zella_one_active_owner.sql: written past that rule's triggers
+q "set session_replication_role = replica; insert into public.business_members (business_id, user_id, role, status) values ('$BIZ2', '$NOPASS', 'owner', 'active')" > /dev/null || { echo "fixtures failed"; exit 1; }
 rm -f "$HERE/.fixtures.log"
 # go live prerequisites that already existed before this file (REQ-LC-14), so the new gate is the only thing missing
 FIX=$(q "with ag as (insert into public.ai_agents (business_id, name, agent_type, is_default) values ('$BIZ', 'Ava', 'receptionist', true) returning id)
@@ -67,6 +73,7 @@ FIX=$(q "with ag as (insert into public.ai_agents (business_id, name, agent_type
  insert into public.automations (business_id, name, trigger_type, status) values ('$BIZ', 'Missed call text', 'missed_call', 'paused');
  insert into public.activation_tests (business_id, ok) values ('$BIZ', true);")
 [[ "$FIX" == *ERROR* ]] && { echo "go live fixtures failed: $FIX"; exit 1; }
+if ! zown_now; then
 before=$(q "select public.zella_activation_report('$BIZ') ->> 'ready'")
 expect "before: the existing go live checks all pass for the test business" "$before" "true"
 
@@ -81,6 +88,7 @@ q "do \$\$ begin execute (select d from public.zonb_saved); end \$\$; drop table
 
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | grep -v NOTICE | tail -5; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 expect "both production functions archived once" "$(q "select count(*) || ':' || count(distinct signature) from public.zella_function_archive where migration = 'zella_owner_onboarding'")" "2:2"
 expect "the archived copies are production's" "$(q "select string_agg(definition_md5, ',' order by signature) from public.zella_function_archive where migration = 'zella_owner_onboarding'")" "65d1ba6e6671bbfe2fc1b2ea304475d8,0db1467ab6c0c6cba7bc300bbb5946f5"
 
@@ -111,7 +119,14 @@ expect "list: staff own nothing" "$(as $STAFF aal1 "select public.zella_owner_on
 
 # ---- step 1, and the state before anything ----
 expect "a new journey starts at welcome, not started" "$(as $OWNER aal1 "select concat_ws(',', g ->> 'current_step', g ->> 'current_step_number', g ->> 'steps_total', g ->> 'started') from public.zella_owner_onboarding_get('$BIZ') g")" "welcome,1,7,false"
-expect "rules carry the four defaults" "$(as $OWNER aal1 "select concat_ws(',', r ->> 'identity_provider', r ->> 'plan_choice', r ->> 'first_payment', r ->> 'failed_check', r ->> 'identity_attempts', r ->> 'payments_connected') from (select public.zella_owner_onboarding_get('$BIZ') -> 'rules' r) x")" "none,accept_only,pay_before_live,retry_then_review,2,false"
+# today payment is asked for only once payments are live (the owner's switch, off in this copy)
+PAYRULE=pay_before_live; zown_now && PAYRULE=not_until_payments_live
+expect "rules carry the four defaults" "$(as $OWNER aal1 "select concat_ws(',', r ->> 'identity_provider', r ->> 'plan_choice', r ->> 'first_payment', r ->> 'failed_check', r ->> 'identity_attempts', r ->> 'payments_connected') from (select public.zella_owner_onboarding_get('$BIZ') -> 'rules' r) x")" "none,accept_only,$PAYRULE,retry_then_review,2,false"
+if zown_now; then   # the payment steps below are tested as they are once payments are live, with every other rule as it is
+  q "create or replace function public.zella_onboarding_rules() returns jsonb language sql stable set search_path = '' as \$f\$
+     select jsonb_build_object('identity_provider', 'none', 'plan_choice', 'accept_only', 'first_payment', 'pay_before_live',
+       'failed_check', 'retry_then_review', 'identity_attempts', 2, 'payments_connected', false) \$f\$" > /dev/null
+fi
 expect "a later step is locked" "$(as $OWNER aal2 "select public.zella_owner_onboarding_complete_step('$BIZ', 'details')::text")" "ERR:STEP_LOCKED"
 expect "an unknown step is invalid" "$(as $OWNER aal2 "select public.zella_owner_onboarding_complete_step('$BIZ', 'nope')::text")" "ERR:INVALID_INPUT"
 expect "welcome completes" "$(as $OWNER aal1 "select concat_ws(',', r ->> 'changed', r #>> '{state,current_step}') from public.zella_owner_onboarding_complete_step('$BIZ', 'welcome') r")" "true,security"
@@ -188,7 +203,9 @@ expect "resume again changes nothing" "$(as $OWNER aal2 "select public.zella_own
 expect "both are audited" "$(q "select count(*) from public.audit_logs where business_id = '$BIZ' and action in ('onboarding.finish_later', 'onboarding.resumed') and old_data is not null and new_data is not null")" "2"
 
 # ---- step 4: identity (manual upload, checked in Verification) ----
-expect "no documents yet: needed, both kinds may be uploaded" "$(as $OWNER aal2 "select concat_ws(',', i ->> 'status', i ->> 'can_upload', i -> 'upload_kinds') from public.zella_owner_onboarding_identity_status('$BIZ') i")" 'needed,true,["owner_identity", "business_registration"]'
+# today only the photo ID is asked for (sql/zella_photo_id_only.sql); the business registration is refused
+KINDS='["owner_identity", "business_registration"]'; zown_now && KINDS='["owner_identity"]'
+expect "no documents yet: needed, $KINDS may be uploaded" "$(as $OWNER aal2 "select concat_ws(',', i ->> 'status', i ->> 'can_upload', i -> 'upload_kinds') from public.zella_owner_onboarding_identity_status('$BIZ') i")" "needed,true,$KINDS"
 expect "payment is locked until identity is verified" "$(as $OWNER aal2 "select concat_ws(',', p ->> 'status', p ->> 'reason', p ->> 'checkout_available') from public.zella_owner_onboarding_payment_status('$BIZ') p")" "locked,identity_first,false"
 expect "identity can't be finished yet" "$(as $OWNER aal2 "select public.zella_owner_onboarding_complete_step('$BIZ', 'identity')::text")" "ERR:IDENTITY_NOT_VERIFIED"
 expect "the upload check: owner only" "$(as $STAFF aal2 "select public.zella_owner_identity_upload_check('$BIZ', 'owner_identity')::text")" "ERR:NOT_ALLOWED"
@@ -201,15 +218,20 @@ add() { # kind, user, path suffix
 expect "recording a document: the owner of this business only" "$(q "set role service_role; select public.zella_owner_identity_document_add('$BIZ', '$OWNER2', 'owner_identity', '$BIZ/owner_identity/00000000-0000-4000-8000-000000000001.jpg', 'id.jpg', 'image/jpeg', 2048)" | grep -o NOT_ALLOWED)" "NOT_ALLOWED"
 expect "recording a document: a path this business was given" "$(q "set role service_role; select public.zella_owner_identity_document_add('$BIZ', '$OWNER', 'owner_identity', '$BIZ2/owner_identity/00000000-0000-4000-8000-000000000001.jpg', 'id.jpg', 'image/jpeg', 2048)" | grep -o INVALID_INPUT)" "INVALID_INPUT"
 expect "the owner can't call the recorder directly" "$(as $OWNER aal2 "select public.zella_owner_identity_document_add('$BIZ', '$OWNER', 'owner_identity', '$BIZ/owner_identity/00000000-0000-4000-8000-000000000001.jpg', 'id.jpg', 'image/jpeg', 2048)::text")" "ERR:permission denied for function zella_owner_identity_document_add"
+if ! zown_now; then
 expect "one document uploaded: still needed (the other is missing)" "$(add owner_identity $OWNER 00000000-0000-4000-8000-000000000001)" "needed"
 expect "both uploaded: checking, no more uploads" "$(add business_registration $OWNER 00000000-0000-4000-8000-000000000002)" "checking"
+else
+expect "the photo ID uploaded: checking" "$(add owner_identity $OWNER 00000000-0000-4000-8000-000000000001)" "checking"
+expect "a business registration is no longer taken" "$(q "set role service_role; select public.zella_owner_identity_document_add('$BIZ', '$OWNER', 'business_registration', '$BIZ/business_registration/00000000-0000-4000-8000-000000000002.jpg', 'id.jpg', 'image/jpeg', 2048)" | grep -o UPLOAD_NOT_ALLOWED)" "UPLOAD_NOT_ALLOWED"
+fi
 expect "uploading while checking is refused" "$(as $OWNER aal2 "select public.zella_owner_identity_upload_check('$BIZ', 'owner_identity')::text")" "ERR:UPLOAD_NOT_ALLOWED"
-expect "the upload is audited" "$(q "select count(*) from public.audit_logs where business_id = '$BIZ' and action = 'onboarding.document_uploaded' and old_data ? 'identity_status' and new_data ? 'document_id'")" "2"
+expect "the upload is audited" "$(q "select count(*) from public.audit_logs where business_id = '$BIZ' and action = 'onboarding.document_uploaded' and old_data ? 'identity_status' and new_data ? 'document_id'")" "$(zown_now && echo 1 || echo 2)"
 # Zella Voice rejects the identity document in Verification (the same update the admin's document_review makes)
-review() { q "update public.business_verification_documents set status = '$2', review_note = nullif('$3', ''), reviewed_at = now(), updated_at = now()
+review() { q "update public.business_verification_documents set status = '$2', review_note = nullif('$3', ''), reviewed_by = '$ZADMIN', reviewed_at = now(), updated_at = now()
                where business_id = '$BIZ' and kind = '$1' and status <> 'replaced'" > /dev/null; }
 review owner_identity rejected "The photo is blurred."
-expect "a rejected document: try again, one attempt used, that kind may be uploaded" "$(as $OWNER aal2 "select concat_ws(',', i ->> 'status', i ->> 'attempts_used', i -> 'upload_kinds', i #>> '{documents,1,review_note}') from public.zella_owner_onboarding_identity_status('$BIZ') i")" 'try_again,1,["owner_identity"],The photo is blurred.'
+expect "a rejected document: try again, one attempt used, that kind may be uploaded" "$(as $OWNER aal2 "select concat_ws(',', i ->> 'status', i ->> 'attempts_used', i -> 'upload_kinds', i #>> '{documents,$(zown_now && echo 0 || echo 1),review_note}') from public.zella_owner_onboarding_identity_status('$BIZ') i")" 'try_again,1,["owner_identity"],The photo is blurred.'
 expect "no manual review alert yet" "$(q "select count(*) from public.platform_alerts where kind = 'onboarding_identity_review' and business_id = '$BIZ'")" "0"
 expect "the new copy replaces the rejected one: checking" "$(add owner_identity $OWNER 00000000-0000-4000-8000-000000000003)" "checking"
 review owner_identity rejected "Still blurred."
@@ -252,6 +274,8 @@ q "insert into public.payments (business_id, amount, currency, status, provider,
      ('$BIZ', 129, 'usd', 'succeeded', null, now())" > /dev/null
 expect "a pending payment, or one with no provider, doesn't count" "$(gate)" "false,payment"
 q "insert into public.payments (business_id, amount, currency, status, provider, paid_at) values ('$BIZ', 129, 'usd', 'succeeded', 'stripe', now())" > /dev/null
+zown_now && expect "a payment not tied to this business's own checkout doesn't count" "$(gate)" "false,payment"   # sql/zella_stripe_checkout.sql
+q "update public.payments set metadata = coalesce(metadata, '{}'::jsonb) || '{\"bound\": true}' where business_id = '$BIZ' and status = 'succeeded' and provider = 'stripe'" > /dev/null
 expect "a confirmed payment: every check passes" "$(gate)" "true"
 expect "step 6 can't finish while a newer plan isn't accepted" "$(as $OWNER aal2 "select public.zella_owner_onboarding_complete_step('$BIZ', 'payment')::text")" "ERR:PLAN_CHANGED"
 as $OWNER aal2 "select public.zella_owner_onboarding_plan_accept('$BIZ', 4) ->> 'changed'" > /dev/null
@@ -306,9 +330,12 @@ expect "a redelivery of it is a duplicate" "$(evs evt_d2 inq_1),$(attempts2)" "d
 expect "a declined event without the provider's check id counts nothing" "$(q "set role service_role; select public.zella_identity_provider_event('persona', 'evt_d0', '$REF2', 'declined', now()) ->> 'result'" | tail -1),$(attempts2)" "applied,1"
 expect "a second check declined: two tries, and Zella Voice reviews by hand" "$(evs evt_d3 inq_2),$(attempts2),$(q "select count(*) from public.platform_alerts where kind = 'onboarding_identity_review' and business_id = '$BIZ2'")" "applied,2,1"
 expect "signed in people can't read the provider events" "$(as $OWNER aal2 "select count(*)::text from public.identity_verification_events")" "ERR:permission denied for table identity_verification_events"
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "reapplying the file puts the rules back" || bad "reapply after rules change"
 expect "the provider is off again" "$(q "select public.zella_onboarding_rules() ->> 'identity_provider'")" "none"
+fi
 
+if ! zown_now; then
 # ---- rollback ----
 "${P[@]}" -d $DB -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback: $("${P[@]}" -d $DB -f "$RB" 2>&1 | tail -2)"
 expect "both activation functions are production's again" "$(q "select md5(pg_get_functiondef('public.zella_activation_report(uuid)'::regprocedure)) || ',' || md5(pg_get_functiondef('public.zella_request_activation(uuid)'::regprocedure))")" "65d1ba6e6671bbfe2fc1b2ea304475d8,0db1467ab6c0c6cba7bc300bbb5946f5"
@@ -325,6 +352,7 @@ expect "grants on the restored functions are kept" "$(q "select has_function_pri
 q "create or replace function public.zella_request_activation(p_business_id uuid) returns jsonb language plpgsql security definer set search_path = public as \$f\$ begin return '{}'::jsonb; end \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1)
 [[ "$out" == *"ROLLBACK_DRIFT"* ]] && ok "a changed function stops the rollback (nothing undone)" || bad "drift not caught: $(echo "$out" | tail -2)"
+fi
 expect "and the tables are still there" "$(q "select to_regclass('public.owner_onboarding') is not null")" "t"
 
 echo

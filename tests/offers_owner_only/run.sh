@@ -5,19 +5,21 @@
 # Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4); nothing calls Stripe.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_offers_owner_only   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 # run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop
 # fails the run (tests/lib/name_claim.sh: CodeAnt on #776 kept finding edge cases in a hand-written cleanup)
 DB=${ZT_DB:-zt_offers_owner_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_offers_owner_tpl_$$_$RANDOM}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
-zclaim_build --until zella_offers_owner_only || exit 1   # applied 9 Dec (sql/MANIFEST): the state just before it
+zclaim_build ${zown_until:+--until "$zown_until"} || exit 1   # applied 9 Dec (sql/MANIFEST): the state just before it
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_offers_owner_only.sql"; RB="$REPO/sql/rollback/zella_offers_owner_only_rollback.sql"
 SIGS="'public.zella_offer_save(uuid,jsonb)','public.zella_offer_transition(uuid,text,text)','public.zella_offer_apply_admin(uuid,uuid,text,text)','public.zella_offer_redeem_core(uuid,uuid,text,text,text)','public.zella_offer_reason_text(text)'"
 fp() { q "select md5(string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s)) from unnest(array[$SIGS]) s"; }
+if ! zown_now; then
 ORIG=$(fp)
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" != "$ORIG" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 NEW=$(fp)
@@ -25,7 +27,7 @@ NEW=$(fp)
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback restores all five functions exactly" || bad "rollback"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again after the rollback" || bad "re-apply"
-
+fi
 # people: 1 a Zella Voice owner, 2 a second Zella Voice owner, 3 a billing admin (billing.manage), 4 a business owner
 U=c8000000-0000-0000-0000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1','o1@offers.test',now()), ('${U}2','o2@offers.test',now()), ('${U}3','billing@offers.test',now()), ('${U}4','biz@offers.test',now())" > /dev/null
@@ -71,8 +73,10 @@ q "insert into public.offer_redemptions (offer_id, business_id, status, source, 
 [ "$(ap "$O1" "$BA" fake-key-0002 | jq -r .repeat)" = true ] && ok "a retry with the same key still answers the first result (BE-4)" || bad "retry"
 [ "$(q "select count(*) from public.offer_redemptions where business_id = '$BA' and status in ('pending','confirmed')")" = 1 ] && ok "Alpha holds exactly one" || bad "alpha count"
 
+if ! zown_now; then
 # ---- drift
 q "create or replace function public.zella_offer_reason_text(p_reason text) returns text language sql immutable as \$\$ select 'x' \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT)" || bad "rollback drift"
+fi
 echo "$fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"

@@ -33,6 +33,7 @@ DB=${DB:-zpb_stop_renewal_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_stop_ren
 # refuses any other build of a claimed name), and only what this run made is dropped, by its OID, in the library's
 # rename-then-drop step; a lost claim session, a failed drop or a failed fingerprint fails the run (CodeAnt on #679:
 # no harness keeps its own drop)
+. "$REPO/tests/lib/own_state.sh" zella_payment_stop_renewal zella_renewal_checkout   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
@@ -45,7 +46,7 @@ zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds 
   zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay zella_extra_line_money_rules \
   zella_payment_stop zella_payment_stop_automations zella_payment_stop_notice
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_renewal.sql"; RB="$REPO/sql/rollback/zella_payment_stop_renewal_rollback.sql"
 if [ "${BEFORE:-0}" = 1 ]; then F=$(mktemp); printf 'begin;\ncommit;\n' > "$F"; fi
 # Lock proofs (AI-12; CodeAnt on #679): a session with a run-unique application name holds its locks in an open
@@ -98,6 +99,7 @@ q "insert into auth.users (id, email, invited_at) values ('$OWN', 'own@aiphone.t
 switch false
 as_member() { "${P[@]}" -c "set role authenticated" -c "select set_config('request.jwt.claims', '{\"sub\": \"$1\", \"role\": \"authenticated\"}', false)" -c "$2" 2>&1 | grep -v '^CONTEXT\|^PL/pgSQL\|^SQL ' | tail -1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/'; }
 
+if ! zown_now; then
 # ---- before: the defect (D-137)
 [ "$(stop "$A" stopped)" = false ] && ok "before: auto pay off, renewal passed, not renewed: not stopped (the defect)" || bad "before $(stop "$A" stopped)"
 [ -f "$F" ] || { bad "sql/zella_payment_stop_renewal.sql does not exist yet"; finish; exit 1; }
@@ -183,6 +185,7 @@ lk_case "with a write held open on payment_stop_events, the rollback gives up wi
   "$LK_EV" "lock table public.payment_stop_events in row exclusive mode;" public.payment_stop_events RowExclusiveLock "$RB" "$FP1"
 lk_case "with a call's read of subscriptions held open (the gate's zella_payment_stop), the rollback's DROP INDEX gives up with a lock timeout within 4 seconds, changing nothing (AI-12)" \
   "$LK_GATE" "select public.zella_payment_stop('$A') is not null;" public.subscriptions AccessShareLock "$RB" "$FP1"
+fi
 
 # ---- the check (D-137)
 [ "$(stop "$A" stopped)/$(stop "$A" reason)/$(stop "$A" enforced)" = "true/renewal_unpaid/false" ] \
@@ -285,7 +288,12 @@ q "update public.subscriptions set status = 'past_due', past_due_since = now(), 
 # ---- D-327 (owner, 20 Dec 2026): a paid renewal checkout covering now is a paid renewal, even before Stripe's period
 # moves (its event can be late); a waiting, failed or ended one is not
 SA=$(q "select id from public.subscriptions where business_id = '$A'")
-q "insert into public.renewal_checkouts (subscription_id, status, period_start, period_end) values ('$SA', 'pending', now() - interval '10 minutes', now() + interval '30 days')" > /dev/null
+if zown_now; then   # the real table, a whole checkout (part 1 has a stand in with only the columns the stop reads)
+  q "insert into public.renewal_checkouts (business_id, subscription_id, kind, tier, billing_interval, amount_minor, plan_amount_minor, status, period_start, period_end, idempotency_key, consent_sha256)
+     values ('$A', '$SA', 'resume', 'nova', 'monthly', 49900, 49900, 'pending', now() - interval '10 minutes', now() + interval '30 days', 'stop-seed-0001', repeat('0', 64))" > /dev/null || bad "checkout seed"
+else
+  q "insert into public.renewal_checkouts (subscription_id, status, period_start, period_end) values ('$SA', 'pending', now() - interval '10 minutes', now() + interval '30 days')" > /dev/null
+fi
 [ "$(stop "$A" reason)" = renewal_unpaid ] && ok "a renewal checkout not paid yet: still stopped" || bad "pending checkout $(stop "$A" reason)"
 q "update public.renewal_checkouts set status = 'paid', period_start = now() - interval '40 days', period_end = now() - interval '10 minutes' where subscription_id = '$SA'" > /dev/null
 [ "$(stop "$A" reason)" = renewal_unpaid ] && ok "a paid checkout whose period has ended: still stopped" || bad "ended checkout $(stop "$A" reason)"
@@ -409,6 +417,7 @@ pfp() { q "select md5(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,
 switch true
 q "begin; select public.zella_payment_stop('$BP'); rollback" > /dev/null
 [ "$(stop "$BP" reason)/$(stop "$BP" enforced)" = "renewal_unpaid/true" ] && ok "packs: the business is paused (renewal_unpaid, enforced)" || bad "packs setup $(stop "$BP" reason)"
+if ! zown_now; then
 # sql/zella_payment_stop_packs.sql is applied on production since 21 Dec 2026 (sql/MANIFEST, #907), so the build holds it:
 # its own exact rollback takes the database back to the state before it (refused on any drift), so every check below
 # runs on the state the file was written for, unchanged; when the build does not hold it, nothing is rolled back
@@ -459,6 +468,7 @@ PFM=$(pfp); OUT=$("${P[@]}" -f "$PF" 2>&1)
   && ok "packs: re-run with an archived original gone: refused (VERSION_MISMATCH), changing nothing" || bad "packs missing archive accepted: $(grep -m1 ERROR <<< "$OUT")"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_packs' where migration = 'zpp_hidden'" > /dev/null
 [ "$(pfp)" = "$PFP1" ] || bad "packs archive not put back: $(pfp)"
+fi
 W0=$(cnt "$BP" stopped writes); A0=$(cnt "$BP" stopped automations)
 [ "$(buy "$BP" packs-key-0001)/$(packs "$BP")" = "PAYMENT_REQUIRED/0/0" ] && ok "paused (renewal_unpaid): the pack purchase is refused PAYMENT_REQUIRED, nothing recorded or queued for Stripe (D-210)" || bad "buy paused $(buy "$BP" packs-key-0001) $(packs "$BP")"
 # a refusal raises, so its own count rolls back with it
@@ -508,6 +518,7 @@ expired_request_rollback() {
   lk_end commit; wait "$pid" || rc=$?
   q "update public.live_switch_requests set status = 'expired' where reason = 'expiring request $2'" > /dev/null
   RQ="$h/$w/$rc"; }
+if zown_now; then finish; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"; fi   # production now: only what the file does is checked
 # rollback
 [[ "$("${P[@]}" -f "$PRB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(pfp)" = "$PFP1" ] && ok "packs rollback refuses while the stop is switched on, changing nothing" || bad "packs rollback on"
 switch false

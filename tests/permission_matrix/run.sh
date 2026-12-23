@@ -7,7 +7,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; N=zella_permission_matrix
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=zpermmx_$$; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpermmx_tpl_$$}
-. "$REPO/tests/lib/isolated_guard.sh"; for d in "$DB" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" && zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ZPG_TEMPLATE" template || exit 1
 PG=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtA -v ON_ERROR_STOP=1); P=("${PG[@]}" -d "$DB")
 trap '"${PG[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1; [ "$ZPG_TEMPLATE" != "zpermmx_tpl_$$" ] || "${PG[@]}" -d postgres -c "drop database if exists $ZPG_TEMPLATE" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" $(grep -qE "^$N( |$)" "$REPO/sql/MANIFEST" && echo "--until $N") > /dev/null || { echo "FAIL build"; exit 1; }
@@ -55,7 +55,12 @@ is "a Zella Voice admin still saves the voice and services" "$(q "select zpmt.tr
 live=$(q "select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.prorettype <> 'trigger'::regtype and p.provolatile = 'v' and has_function_privilege('authenticated', p.oid, 'execute') and p.proname !~ '^zella_(admin|signup|owner)_'
   union select 'table ' || t from (select distinct tablename t from pg_policies where schemaname = 'public' and cmd <> 'SELECT' and permissive = 'PERMISSIVE') x where has_table_privilege('authenticated', to_regclass('public.' || quote_ident(t)), 'insert,update,delete') or has_any_column_privilege('authenticated', to_regclass('public.' || quote_ident(t)), 'insert,update')
   union select 'storage ' || policyname from pg_policies where schemaname = 'storage' and cmd <> 'SELECT'" | LC_ALL=C sort -u)
-list() { sed -e 's/#.*//' "$HERE/writes.txt" | awk -F'|' 'NF > 1 {for (i = 1; i <= 3; i++) gsub(/^ +| +$/, "", $i); print $1 "|" $2 "|" $3}'; }
+# a 4th part, "after <file>", is for a function made by a file that isn't applied yet: it counts once that file is in sql/MANIFEST
+applied() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -xF -- "$1" > /dev/null; }
+r=$(sed -e 's/#.*//' "$HERE/writes.txt" | awk -F'|' 'NF > 3 {gsub(/^ +| +$/, "", $4); print $4}' | sort -u | while read -r a f x; do [ "$a" = after ] && [ -z "$x" ] && [ -f "$REPO/sql/$f.sql" ] || echo "[$a $f $x]"; done)
+[ -z "$r" ] && ok "each \"after\" names a file of sql/" || bad "writes.txt: write it as \"after <file without .sql>\": $r"
+list() { sed -e 's/#.*//' "$HERE/writes.txt" | awk -F'|' 'NF > 1 {for (i = 1; i <= 4; i++) gsub(/^ +| +$/, "", $i); print $1 "|" $2 "|" $3 "|" $4}' \
+  | while IFS='|' read -r n w r a; do [ -z "$a" ] || applied "${a#after }" || continue; echo "$n|$w|$r"; done; }
 placed=$(list | cut -d'|' -f1 | LC_ALL=C sort -u)
 r=$(LC_ALL=C comm -23 <(echo "$live") <(echo "$placed") | tr '\n' ' '); [ -z "$r" ] && ok "every way a member can write is placed in writes.txt ($(wc -l <<< "$live"))" || bad "say in writes.txt which row of section 27 these belong to: $r"
 r=$(LC_ALL=C comm -13 <(echo "$live") <(echo "$placed") | tr '\n' ' '); [ -z "$r" ] && ok "and nothing in it is gone" || bad "remove from writes.txt: $r"

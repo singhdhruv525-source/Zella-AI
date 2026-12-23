@@ -10,6 +10,7 @@
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zapc_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zapc_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/own_state.sh" zella_autopay_consent   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
@@ -20,7 +21,9 @@ F="$REPO/sql/zella_autopay_consent.sql"; RB="$REPO/sql/rollback/zella_autopay_co
 if [ "${BEFORE:-0}" = 1 ]; then F=$(mktemp); printf 'begin;\ncommit;\n' > "$F"; fi
 code() { sed -nE 's/^(psql:[^:]*:[0-9]+: )?ERROR: +([A-Z_]+).*/\2/p' | head -1; }
 as() { q "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" | tail -n +2; }
-aserr() { "${P[@]}" -c "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" 2>&1 | grep -q 'permission denied' && echo DENIED || "${P[@]}" -c "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" 2>&1 | code; }
+aserr() { local o   # read whole, then searched: a pipe into grep -q can end psql early and lose the answer (pipefail)
+  o=$("${P[@]}" -c "set role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 'aal2')::text, false); $2" 2>&1)
+  if grep -q 'permission denied' <<< "$o"; then echo DENIED; else code <<< "$o"; fi; }
 OFF_WORDS="I agree to turn automatic payment off. I will renew my plan myself before each renewal date, and if I don't, my service stops until I pay."
 ON_WORDS="I agree to the Terms and Privacy Policy and authorize Zella Voice to charge my saved card for my plan on each renewal date, until I turn automatic payment off or cancel."
 sha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
@@ -40,9 +43,11 @@ q "insert into auth.users (id, email, invited_at) values ('$O', 'autopay-owner@t
      values ('$B', 'active', 'stripe', 'sub_autopay1', 'monthly', now() - interval '10 days', now() + interval '20 days', '{}'::jsonb)" > /dev/null || { bad "fixtures"; finish; exit 1; }
 FP0=$(fp)
 [ "$(as "$O" "select public.zella_owner_autopay_status('$B') ->> 'on'")" = true ] && ok "a new subscription: automatic payment is on (everyone's default)" || bad "default"
+if ! zown_now; then
 [ "$(PGOPTIONS="-c default_transaction_isolation=repeatable\\ read" "${P[@]}" -f "$REPO/sql/zella_autopay_consent.sql" 2>&1 | code)" = ISOLATION_REQUIRED ] && ok "refuses repeatable read" || bad "repeatable read"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies twice" || bad "second apply"
+fi
 [ "$(q "select public.zella_billing_autopay_consent_text(false)")" = "$OFF_WORDS" ] && [ "$(q "select public.zella_billing_autopay_consent_text(true)")" = "$ON_WORDS" ] \
   && ok "the pop up's words, one for each direction (the same as paymentConsent.js)" || bad "words"
 # off
@@ -71,6 +76,7 @@ q "update public.subscriptions set metadata = metadata || '{\"collection_method\
 # Stripe sandbox, 21 Dec 2026, check 11: the email billing-api gives Stripe's customer before invoices are sent
 [ "$(q "select public.zella_billing_customer_email('$B')")" = "autopay-owner@test.invalid" ] && ok "the billing email is the active owner's sign in email, never a staff member's" || bad "billing email: $(q "select public.zella_billing_customer_email('$B')")"
 [ "$("${P[@]}" -c "set role authenticated; select public.zella_billing_customer_email('$B')" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "the billing email is the server's only" || bad "billing email readable by signed in people"
+if zown_now; then finish; exit; fi   # production now: only what the file does is checked
 # drift and rollback
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback is exact (functions and grants)" || bad "rollback not exact: $(fp)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "second rollback"

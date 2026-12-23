@@ -36,10 +36,10 @@ mkdir -p "$T/repo/sql/baseline" "$T/repo/tests/calls"; printf '#!/usr/bin/env ba
 [ "$code" != 0 ] && [[ "$out" == *FAIL* ]] && [[ "$out" != *"went on"* ]] \
   && ok "a failed industry seed stops the calling script with a FAIL line" || bad "seed failure: exit $code; $out"
 
-# zella_admin_copy prints its FAIL line when the copy can't be recreated from the template
-: > "$STUB_LOG"; out=$(REPO="$REAL_REPO" DB=zc5stub TEMPLATE=zc5stubtpl STUB_FAIL="create database" bash -c 'P=(psql -qtAX); . "$0"; zella_admin_copy /dev/null; echo "went on"' "$REAL_REPO/tests/lib/admin_copy.sh" 2>&1); code=$?
+# zella_admin_copy prints its FAIL line when the copy can't be built
+: > "$STUB_LOG"; out=$(REPO="$REAL_REPO" DB=zc5stub STUB_FAIL="create database" bash -c 'P=(psql -qtAX); . "$0"; zella_admin_copy /dev/null; echo "went on"' "$REAL_REPO/tests/lib/admin_copy.sh" 2>&1); code=$?
 [ "$code" != 0 ] && [[ "$out" == *FAIL* ]] && [[ "$out" != *"went on"* ]] \
-  && ok "a copy that can't be recreated stops the script with a FAIL line" || bad "admin copy: exit $code; $out"
+  && ok "a copy that can't be built stops the script with a FAIL line" || bad "admin copy: exit $code; $out"
 
 # the tenant business id suite names its scratch databases after DB, so two runs with different DB never share one
 ! grep -q "ztenantbizorphan\|ztenantbizrb" "$REAL_REPO/tests/tenant_business_id/run.sh" \

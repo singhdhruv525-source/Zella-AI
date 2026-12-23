@@ -6,6 +6,7 @@
 # a regression holds it with an alert; after 48 hours it waits for the owner again; nothing changes any setting;
 # grants; rollback refuses while a rollout is open, then keeps every row.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_rollouts}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # zella_ai_rollouts is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_ai_rollouts}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
