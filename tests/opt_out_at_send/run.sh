@@ -107,6 +107,13 @@ is "its message stays as it was" "$(msgs email_messages 14 queued)" 1
 person 15 > /dev/null; task 115 15 quote_follow_up email in_progress > /dev/null; mail 115 15 task gmail > /dev/null; quiet "update public.customers set do_not_email = true where id = '$(id 15)'"
 has "the business's own mailbox gets no key for it" "$(q "select public.zella_business_email_mailbox_credentials('$(mid 115 task)')")" '"reason": "opted_out"'
 is "and the message is blocked" "$(msgs email_messages 15 blocked)" 1
+# CodeAnt on PR 950: a try through the mailbox that was never answered never goes out again through Resend, opted out meanwhile or not
+person 90 > /dev/null; task 190 90 quote_follow_up email in_progress > /dev/null; mail 190 90 task gmail > /dev/null
+has "a lost mailbox try: the next run is told it is still waiting" "$(mail 190 90 task resend)" '"status": "queued", "duplicate": true'
+has "and the step before Resend holds it" "$(q "select public.zella_email_send_begin('$(mid 190 task)', '$(req 90)')")" '"state": "hold"'
+quiet "update public.customers set do_not_email = true where id = '$(id 90)'"
+has "opted out since: still held, as it may have gone out" "$(q "select public.zella_email_send_begin('$(mid 190 task)', '$(req 90)')")" '"state": "hold"'
+is "and never called blocked" "$(msgs email_messages 90 queued)" 1
 person 16 > /dev/null; q "select public.zella_record_consent('$A', 'email', 'opted_in', 'web_form', '$(id 16)', null, '$(EM 16)', 'marketing')" > /dev/null
 task 116 16 lead_reactivation email in_progress > /dev/null; rem 117 16 email sending > /dev/null; unsub 16 > /dev/null
 has "an unsubscribe stops the marketing email" "$(mail 116 16 task)" opted_out
