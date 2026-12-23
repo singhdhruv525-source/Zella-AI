@@ -112,12 +112,14 @@ export function CallsSection({ page, workspace, base, can, todo, refreshKey, onN
   useEffect(() => {
     if (!shown) return undefined;
     const active = box.current?.querySelector('[role="tab"][aria-selected="true"]');
-    active?.scrollIntoView({ block: "nearest", inline: "center" });
     if (!focusView) return undefined;
     // after the browser has finished the press itself, which would move focus to the choice that was just hidden
     const timer = setTimeout(() => { focusView = false; active?.focus({ preventScroll: true }); }, 0);
     return () => clearTimeout(timer);
   }, [view, shown]);
+  // on a phone the open choice is brought into view, again once the counts have made the row wider
+  const counted = `${todo.rows?.length}|${spam.data}`;
+  useEffect(() => { if (shown) box.current?.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [view, shown, counted]);
 
   const list = { businessId, tz, refreshKey: refresh, receptionist, hrefOf, isOpen, onOpen: open, onFirst };
   const calls = view === "all" || view === "missed", searchable = calls ? !basic : view === "todo" && show === "open";
