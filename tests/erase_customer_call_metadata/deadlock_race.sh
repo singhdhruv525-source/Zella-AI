@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Zella Voice: a voice-path writer that meets an erasure never deadlocks with it (D-232; found by review on #690, the
-# reviewer's probe scratchpad/ec/dl_race.sh). Usage: deadlock_race.sh <db> <status|cbresult|cbattempt>, on a database
+# reviewer's probe scratchpad/ec/dl_race.sh). Usage: deadlock_race.sh <db> <status|ustatus|ureport|cbresult|cbattempt>, on a database
 # built with sql/zella_erase_customer_call_metadata.sql applied (isolated test server only, QA-1; called by run.sh
 # after its guard). Fake values only (SEC-4).
 # The erasure (session E) locks the customer row before its first write, then writes the customer's rows (texts,
@@ -8,6 +8,8 @@
 # the customer. Session R then runs the real writer:
 #   status      zella_record_call_status: the call ends with an error, so zella_call_integrity_trg makes a callback
 #               (which needs the customer);
+#   ustatus     the same status event, for a call not linked to anyone yet from the customer's number (CodeAnt on #690);
+#   ureport     the end-of-call report asking for a callback, for that unlinked call;
 #   cbresult    zella_record_call_result for the customer's callback at its last attempt, with the fallback text on
 #               (zella_record_callback_attempt adds a follow-up text for the customer);
 #   cbattempt   zella_record_callback_attempt itself, the same way.
@@ -44,9 +46,11 @@ SQL
 )
 read -r biz cust owner call cb <<< "$ids"
 [ -n "${cb:-}" ] || { echo "DL_RACE_FAIL setup"; exit 1; }
-[ "$CASE" = status ] && "${P[@]}" -c "delete from public.callbacks where id = '$cb'" > /dev/null
+case $CASE in status|ustatus|ureport) "${P[@]}" -c "delete from public.callbacks where id = '$cb'" > /dev/null ;; esac
+case $CASE in ustatus|ureport) "${P[@]}" -c "update public.calls set customer_id = null where id = '$call'" > /dev/null ;; esac
 case $CASE in
-  status)    ACT="select public.zella_record_call_status('$EXT', 'ended', '+15555550199', null, '+15555550179', 'inbound', now(), 'pipeline-error-openai-llm-failed')" ;;
+  status|ustatus) ACT="select public.zella_record_call_status('$EXT', 'ended', '+15555550199', null, '+15555550179', 'inbound', now(), 'pipeline-error-openai-llm-failed')" ;;
+  ureport)   ACT="select public.zella_record_inbound_call('$EXT', '+15555550199', null, '+15555550179', now() - interval '1 minute', now(), 60, 'customer-ended-call', 'DLSECRET summary', null, 'DLSECRET transcript', true)" ;;
   cbresult)  ACT="select public.zella_record_call_result('callback', '$cb', 'no_answer', 'prov-$EXT', 'DLSECRET note')" ;;
   cbattempt) ACT="select public.zella_record_callback_attempt('$cb', 'no_answer', 'prov-$EXT', null, 'DLSECRET note')" ;;
   *) echo "DL_RACE_FAIL unknown case $CASE"; exit 1 ;;
@@ -86,6 +90,7 @@ wait
 erased=$("${P[@]}" -c "select count(*) from public.audit_logs where entity_type = 'customer' and action = 'customer_erased' and entity_id = '$cust'")
 late=$("${P[@]}" -c "select (select count(*) from public.callbacks where business_id = '$biz' and status not in ('cancelled', 'completed'))
                          + (select count(*) from public.followup_tasks where business_id = '$biz' and status <> 'cancelled')
+                         + (select count(*) from public.calls where business_id = '$biz' and (from_number is not null or to_jsonb(calls)::text ~ 'DLSECRET'))
                          + (select count(*) from public.callback_attempts where business_id = '$biz')")
 if grep -qi deadlock "$ELOG" "$RLOG"; then echo "DL_RACE_FAIL deadlock: E: $(grep -m1 ERROR "$ELOG") R: $(grep -m1 ERROR "$RLOG")"
 elif ! grep -qx 'e 0' "$ELOG" || [ "$erased" != 1 ]; then echo "DL_RACE_FAIL the erasure: $(grep -m1 ERROR "$ELOG")"

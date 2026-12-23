@@ -1,3 +1,5 @@
+import { UNSUBSCRIBE_PATH } from "./unsubscribeLink.js";
+
 // Which top level page the address opens (App.jsx). Pure, so it is tested without a browser (publicRoute.test.mjs).
 //
 //   "app-home"    app.<domain>/ : the front page of the business CRM host opens /app
@@ -23,13 +25,13 @@ export function publicRoute(pathname, hostname = "") {
   const path = typeof pathname === "string" && pathname ? pathname : "/";
   if (path === "/") return /^app\./i.test(String(hostname)) ? "app-home" : "admin";
   if (path.startsWith("/continue-plan")) return "continue";
-  if (/^\/(r|u|w)(\/|$)/.test(path) && !/^\/(r|w)\/[0-9a-fA-F]{64}\/?$|^\/u\/[0-9a-fA-F]{32}\/?$/.test(path)) return "broken-link";
+  if (/^\/(r|u|w)(\/|$)/.test(path) && !/^\/(r|w)\/[0-9a-fA-F]{64}\/?$/.test(path) && !UNSUBSCRIBE_PATH.test(path)) return "broken-link";
   if (/^\/r\/[0-9a-fA-F]{64}\/?$/.test(path)) return "reschedule";
   if (/^\/status\/?$/.test(path)) return "status";
   if (/^\/privacy\/?$/.test(path)) return "privacy";
   if (/^\/terms\/?$/.test(path)) return "terms";
   if (/^\/documents\/?$/.test(path)) return "documents";
-  if (/^\/u\/[0-9a-fA-F]{32}\/?$/.test(path)) return "unsubscribe";
+  if (UNSUBSCRIBE_PATH.test(path)) return "unsubscribe";
   if (/^\/w\/[0-9a-fA-F]{64}\/?$/.test(path)) return "waitlist";
   if (/^\/(app|welcome|pay)(\/|$)/.test(path)) return "business";   // /pay: older Pay now links, redirected into the CRM
   if (/^\/signup(\/(account|consent|business|teach|voice|plan|review|pay|checklist|status))?\/?$/.test(path)) return "signup";
