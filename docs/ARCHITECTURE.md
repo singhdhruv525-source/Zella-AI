@@ -6982,7 +6982,7 @@ no database rate limit yet, which SEC-6 asks for. Adding one is a production mig
 | `POST /links/{kind}` | customer pages (reschedule, waitlist, unsubscribe) | signed token |
 | `GET /oauth/{provider}/callback` | Google, Microsoft, Shopify | signed state |
 | `POST /billing/webhook` | payment provider | signature |
-| `POST /owner-onboarding` | the owner's onboarding screens (identity document upload) | the owner's session, checked by the database (`zella_owner_identity_upload_check`); the server key only signs the upload and records the file |
+| `POST /owner-onboarding` | the owner's onboarding screens (identity document upload) | the owner's session, checked by the database (`zella_owner_identity_upload_check`; for a new link `zella_owner_identity_upload_start`, 10 a day for each owner and business, `SEC-12`, built, not applied); the server key only signs the upload and records the file |
 | `POST /identity-webhook` | identity provider (Persona later) | HMAC signature over the raw body + timestamp + one event once; off by default (`IDENTITY_WEBHOOK_ENABLED`, and the database rule) |
 | `POST /invites`, `POST /provision` | web app | session + role / platform permission |
 | `POST /workers/{queue}` | scheduler wake-up to workers | shared secret + signed envelope |
