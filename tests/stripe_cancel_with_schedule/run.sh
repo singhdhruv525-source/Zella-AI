@@ -4,6 +4,8 @@
 # the sandbox gave on 22 Dec 2026. A subscription with a schedule attached refuses every cancelling change, so:
 #   1. cancelling releases the schedule first and is sent only once Stripe confirms the release
 #   2. a paid renewal's schedule is not released before its period starts: a person is asked, once
+#      and a cancelling never ends a plan before the end of a period that is paid for: held with an alert until Stripe's
+#      period is the paid one, or for a person when it never will be
 #   3. an unknown answer is held with one alert, and nothing is sent after it
 #   4. changing one's mind while the release is queued, on its way or answered ends in the last choice; the owner is told
 #      the switch is gone only once Stripe confirmed it
@@ -138,12 +140,61 @@ eq "$(sends "$r6")|$(open_paid "$r6")" "-|1:1" "its schedule is made but the pai
 refused "$r6" renewal_phases > /dev/null; eq "$(sends "$r6")" "renewal_release=release" "that step refused: its schedule is released"
 sent "$r6" renewal_release sub_sched_E6 > /dev/null; eq "$(sends "$r6")|$(open_paid "$r6")" "cancel=true|0:0" "then the cancelling is sent and the alert closed"
 read -r r7 k7 <<< "$(rw "Renew Refused Early" E7)"; cancel "$r7"; refused "$r7" renewal_schedule > /dev/null
-eq "$(rc "$k7" change_status)|$(sends "$r7")|$(open_paid "$r7")" "failed|-|1:1" "refused before the paid period starts: the person's question stays open, nothing is sent by itself"
+eq "$(rc "$k7" change_status)|$(sends "$r7")|$(open_paid "$r7" | cut -d: -f1)" "failed|-|1" "refused before the paid period starts: the person's question stays open, nothing is sent by itself"
 # a renewal whose switch failed: its release is on its way
 read -r r4 k4 <<< "$(rw "Renew Cancel Failed" E4)"
 sent "$r4" renewal_schedule sub_sched_E4 "$(sched "$(item price_AE4 1),$(item price_E4 1),$(item price_XE4 2)")" > /dev/null; refused "$r4" renewal_phases > /dev/null; cancel "$r4"
 eq "$(sends "$r4")" "renewal_release=release" "a renewal whose switch failed: its schedule's release is waited for"
-sent "$r4" renewal_release sub_sched_E4 > /dev/null; eq "$(sends "$r4")" "cancel=true" "then the cancelling is sent"
+sent "$r4" renewal_release sub_sched_E4 > /dev/null
+eq "$(sends "$r4")|$(open_paid "$r4" | cut -d: -f1)" "-|1" "released before the paid period starts: Stripe would end the plan too early, so the cancelling is held and a person is told"
+rolled() { zf_apply "$1" customer.subscription.updated "{\"id\":\"sub_$2\",\"object\":\"subscription\",\"status\":\"active\",\"cancel_at_period_end\":${3:-false},\"livemode\":false,\"items\":{\"data\":[]}}" > /dev/null; }   # Stripe's event
+rolled evt_r4a E4; eq "$(sends "$r4")" "-" "Stripe's events before that day don't send it either"
+started "$k4"; rolled evt_r4b E4
+eq "$(sends "$r4")|$(open_paid "$r4")" "cancel=true|0:0" "the paid period starts: now it ends the plan with the period paid for, so it is sent and the alert closed"
+
+# ---- 5b. a cancelling never ends a plan before the period paid for does --------------------------------------------
+endsat() { q "select b.cancel_at = r.period_end from public.businesses b join public.renewal_checkouts r on r.business_id = b.id where r.id = '$1'"; }
+wait_pay() { local b; b=$(rbiz "$1" "$2"); echo "$b $(rstart "$b" nova monthly "key-scs-$2-1" $((NOVA + OTHER)))"; }   # the same plan again, not paid yet
+paynow() { rpay "$1" "$2" "$3" $((NOVA + OTHER)) > /dev/null; }
+read -r p1 j1 <<< "$(wait_pay "Paid Ahead" P1)"; paynow "$p1" P1 "$j1"; cancel "$p1"
+eq "$(sends "$p1")|$(open_paid "$p1")|$(endsat "$j1")" "-|1:1|t" "the next period is paid, no plan switch: the cancelling is held, not sent for the period running now"
+keep "$p1"; eq "$(sends "$p1")|$(open_paid "$p1")" "cancel=false|0:0" "kept meanwhile: the alert is closed and Stripe is told to go on"
+capdone "$p1" P1 false > /dev/null; cancel "$p1"; rolled evt_p1a P1; started "$j1"; rolled evt_p1b P1
+eq "$(sends "$p1")|$(open_paid "$p1")" "cancel=true|0:0" "cancelled again: sent when the paid period starts"
+# cancelled first, then the checkout still open is paid
+read -r p2 j2 <<< "$(wait_pay "Cancelled Then Paid" P2)"; cancel "$p2"; capdone "$p2" P2 true > /dev/null; paynow "$p2" P2 "$j2"
+eq "$(sends "$p2")|$(endsat "$j2")|$(open_paid "$p2")" "cancel=false|t|1:1" "Stripe had the cancelling when the next period was paid: it is taken back there, and our own end moves to the end of what is paid"
+capdone "$p2" P2 false > /dev/null; eq "$(sends "$p2")" "-" "then it waits"
+started "$j2"; rolled evt_p2 P2; eq "$(sends "$p2")|$(open_paid "$p2")" "cancel=true|0:0" "and is sent again when the paid period starts"
+read -r p3 j3 <<< "$(wait_pay "Cancel Queued Then Paid" P3)"; cancel "$p3"; paynow "$p3" P3 "$j3"
+eq "$(sends "$p3")|$(open_paid "$p3")" "-|1:1" "paid while the cancelling was still queued: it isn't sent"
+read -r p4 j4 <<< "$(wait_pay "Cancel Sending Then Paid" P4)"; cancel "$p4"; o4=$(taking "$p4" cancel); paynow "$p4" P4 "$j4"; eq "$(sends "$p4")" "-" "paid while it was being sent: its answer is waited for"
+q "select public.zella_billing_outbox_result('$o4', true, 'sub_P4', '{\"id\":\"sub_P4\",\"livemode\":false,\"cancel_at_period_end\":true}', null, false, false, 1)" > /dev/null
+eq "$(sends "$p4")" "cancel=false" "Stripe took it: taken back"
+read -r p5 j5 <<< "$(wait_pay "Cancelled At Stripe" P5)"; paynow "$p5" P5 "$j5"; cancel "$p5"; rolled evt_p5 P5 true
+eq "$(sends "$p5")" "cancel=false" "Stripe shows it would end before the paid period (a lost answer, or by hand): taken back"
+read -r pa ja <<< "$(wait_pay "Cancel Unclear Then Paid" PA)"; cancel "$pa"; unknown "$pa" cancel > /dev/null; paynow "$pa" PA "$ja"; eq "$(sends "$pa")" "-" "no clear answer to the cancelling, then paid: nothing on a guess"
+rolled evt_pa1 PA true; eq "$(sends "$pa")" "cancel=false" "Stripe's event shows it was done: taken back"
+refused "$pa" cancel > /dev/null; rolled evt_pa2 PA true; rolled evt_pa3 PA true
+eq "$(sends "$pa")|$(count "$pa" cancel "body ->> 'cancel_at_period_end' = 'false'")" "-|1" "Stripe refuses that: a person has its alert, it is never sent again and again"
+# paid after Stripe's own renewal day: Stripe's period ends before the paid one, and no date here is safe
+read -r p6 j6 <<< "$(wait_pay "Paid Late" P6)"; paynow "$p6" P6 "$j6"; q "update public.renewal_checkouts set period_start = paid_at where id = '$j6'" > /dev/null; cancel "$p6"; rolled evt_p6a P6
+eq "$(sends "$p6")|$(open_paid "$p6" | cut -d: -f1)" "-|1" "paid late: Stripe's period ends before the paid one, so a person decides"
+eq "$(q "select severity || ':' || (detail like '%by hand%') from public.platform_alerts where business_id = '$p6' and kind = 'cancel_after_paid_renewal'")" "urgent:true" "urgent, and it says what to do"
+rolled evt_p6b P6 true; eq "$(sends "$p6")|$(open_paid "$p6")" "-|0:0" "the person ends it in Stripe: nothing is sent over it, the alert is closed"
+# the switch to a yearly plan failed: Stripe still bills by the month
+read -r p7 k7y <<< "$(rw "Yearly Failed" P7)"; q "update public.renewal_checkouts set billing_interval = 'yearly', period_end = period_start + interval '1 year' where id = '$k7y'" > /dev/null
+refused "$p7" renewal_schedule > /dev/null; cancel "$p7"; started "$k7y"; rolled evt_p7 P7
+eq "$(rc "$k7y" change_status)|$(sends "$p7")|$(open_paid "$p7" | cut -d: -f1)" "failed|-|1" "a year is paid but Stripe still bills by the month: not sent even when it starts, a person decides"
+# no clear answer to the switch
+read -r p8 k8 <<< "$(rw "Switch Unclear" P8)"; unknown "$p8" renewal_schedule > /dev/null; cancel "$p8"; started "$k8"; rolled evt_p8 P8
+eq "$(rc "$k8" change_status)|$(sends "$p8")|$(open_paid "$p8" | cut -d: -f1)" "pending|-|1" "no clear answer to the switch: held before and after the paid period starts"
+keep "$p8"; eq "$(open_paid "$p8")" "0:0" "keeping the plan closes it"
+# an upgrade paid now, its switch still on its way: Stripe is still on the old period
+read -r p9 k9 <<< "$(rw "Upgrade Pending" P9)"; q "update public.renewal_checkouts set change_when = 'now', period_start = paid_at where id = '$k9'" > /dev/null; cancel "$p9"
+eq "$(sends "$p9")|$(open_paid "$p9" | cut -d: -f1)" "-|1" "a new period paid from today, the switch not done: held"
+q "update public.renewal_checkouts set change_status = 'done' where id = '$k9'" > /dev/null; rolled evt_p9 P9
+eq "$(sends "$p9")|$(open_paid "$p9")" "cancel=true|0:0" "the switch is done, Stripe's period is the paid one: sent"
 
 # ---- 6. a cancelling plan can't be switched -----------------------------------------------------------------------
 eq "$(begin_change_e "$b0" core)" "" "a plan that is kept can be switched"
