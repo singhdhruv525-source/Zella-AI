@@ -3,6 +3,10 @@
 -- for Business A can never finish Business B's reminder; a stale, replayed or replaced claim changes nothing; a late
 -- answer with the current token is still recorded (BIZ-5); a completion without a token is refused at once.
 -- Reminders ...0005c{a,b,c}, one per business, due now, on the fixture's appointments.
+-- it is midday at each business whatever time the suite runs: a reminder is claimed only inside the contact window
+update public.businesses set timezone = (select 'Etc/GMT' || case when h > 0 then '+' || h when h < 0 then h::text else '' end
+                                           from (select extract(hour from now() at time zone 'UTC')::int - 12 h) x)
+ where id in ('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-00000000000b', '7e000000-0000-4000-8000-00000000000c');
 insert into public.automations (business_id, name, trigger_type, status)
 select ('7e000000-0000-4000-8000-00000000000' || b)::uuid, 'Reminders', 'appointment_reminder', 'active' from unnest(array['a', 'b', 'c']) b;
 update public.appointment_reminders set status = 'cancelled' where status in ('pending', 'sending');   -- only this test's reminders are due

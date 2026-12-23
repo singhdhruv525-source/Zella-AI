@@ -209,8 +209,10 @@ fi
 keys=$(q "select string_agg(distinct tbl || ':' || (select string_agg(k, ',' order by k) from jsonb_object_keys(r) k), ' ') from znm_test.out where run = 'after' and tbl in ('call_insights', 'assistant_deliveries', 'agent_config_versions')")
 want=$(q "select string_agg(table_name || ':' || cols, ' ' order by table_name) from (select table_name, string_agg(column_name, ',' order by column_name) cols from information_schema.columns
           where table_schema = 'public' and table_name in ('call_insights', 'assistant_deliveries', 'agent_config_versions') and (table_name, column_name) not in (('call_insights', 'model'), ('assistant_deliveries', 'problems'), ('agent_config_versions', 'sync_error'))
+            and table_name = any (public.zella_export_tables())   -- production now leaves assistant_deliveries out (sql/zella_export_list.sql, D-185)
           group by table_name) x")
-[ "$keys" = "$want" ] && ok "the three tables keep every other column" || bad "columns: $keys | want $want"
+if zown_now; then [ "$(q "select 'assistant_deliveries' = any (public.zella_export_tables())")" = f ] && ok "production now exports no delivery record at all" || bad "assistant_deliveries is exported again: check it"; fi
+[ "$keys" = "$want" ] && ok "the tables keep every other column" || bad "columns: $keys | want $want"
 [ "$(q "select count(*) from znm_test.out o join public.call_insights i on i.id = (o.r ->> 'id')::uuid where o.run = 'after' and o.tbl = 'call_insights' and o.r = to_jsonb(i) - 'model'")" = "1" ] && ok "a call insight is exported whole, less the model" || bad "insight row"
 [ "$(q "select count(*) from znm_test.out o join public.assistant_deliveries d on d.id = (o.r ->> 'id')::bigint where o.run = 'after' and o.tbl = 'assistant_deliveries' and o.r = to_jsonb(d) - 'problems'")" = "1" ] && ok "a delivery record is exported whole, less its platform diagnostics" || bad "delivery row"
 [ "$(q "select count(*) from znm_test.out o join public.agent_config_versions v on v.id = (o.r ->> 'id')::uuid where o.run = 'after' and o.tbl = 'agent_config_versions' and o.r = to_jsonb(v) - 'sync_error' and o.r ->> 'sync_status' = 'failed'")" = "1" ] && ok "a receptionist version is exported whole (its sync status too), less the error text" || bad "version row"
