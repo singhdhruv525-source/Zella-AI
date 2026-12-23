@@ -8,3 +8,7 @@
 - Not covered: a location's own `transfers` setting (`zella_location_setting_check`) can still hold a Zella Voice number as its
   fallback. D-273 says a fallback is never one, so this needs a follow-up file.
 - The admin words moved with the redesign: the "Asked for ..." message is in `web/src/admin/RolesAccess.jsx` now.
+- **When it is recorded as applied (moved to `sql/MANIFEST`):** about 200 test files insert businesses that are already live, which its guard
+  refuses. `tests/lib/live_business_fixtures.sql` makes a test copy accept that insert, as production keeps the businesses that were
+  live before the file; every other check stays on. `tests/security/run.sh` runs it now (the rehearsal needs it); the pull request that
+  records the file as applied must run it in the other suites' builds too, except this file's own suite.
