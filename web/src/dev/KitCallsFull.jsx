@@ -1,6 +1,6 @@
-// Mock-up only (23 Dec 2026): Calls with everything that should be there, on the shadcn UI Kit's Mail page (folders, list, open item), after
+// Mock-up only (23 Dec 2026): Calls with everything that should be there, on the shadcn UI Kit's Mail page (list and open item), after
 // the owner's notes: "not organised", "transcript and the call recording should be on the same page", too much empty space, not like the
-// UI Kit. It holds how a call was passed on (REQ-VOX-06), spam (REQ-MC-13), outgoing calls and their tries (REQ-CRM-03), earlier calls, why a
+// UI Kit, and "i dont want another sidebaar": the folders are a row of tabs on top. It holds how a call was passed on (REQ-VOX-06), spam (REQ-MC-13), outgoing calls and their tries (REQ-CRM-03), earlier calls, why a
 // call was missed (§12.1) and voicemail (REQ-VOX-11). /dev/mockups/calls-*. Made-up data only; nothing reads or writes the server.
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { formatPhoneUs } from "@/lib/format.js";
@@ -17,61 +18,45 @@ const MUTED = "tw:text-sm tw:text-muted-foreground";
 const SMALL = "tw:text-xs tw:text-muted-foreground";
 const initials = (name) => name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
-const FOLDERS = [
-  [["todo", "To do", "checklist", 5]],
-  [["all", "All calls", "call"], ["missed", "Missed", "phone_missed", 2], ["callbacks", "Callbacks", "phone_callback", 1], ["outgoing", "Outgoing", "call_made"], ["voicemail", "Voicemail", "voicemail", 1]],
-  [["spam", "Spam", "gpp_maybe", 1]],
-];
-const nameOf = (id) => FOLDERS.flat().find(([f]) => f === id)[1];
+const VIEWS = [["todo", "To do", 5], ["all", "All calls"], ["missed", "Missed"], ["voicemail", "Voicemail"], ["spam", "Spam", 1]];
 
 // name, what it's about, the line under it, when, result, tone, direction
 const BEN = ["Ben Example", "Wants a refund for Saturday", "Front desk didn't pick up", "12:28 PM", "Needs a person", "danger"];
-const CARA = ["Cara Example", "Hung up before Siva answered", "Siva calls again at 2:25 PM", "11:51 AM", "Missed", "warning"];
+const CARA = ["Cara Example", "Hung up before Siva answered", "Siva tried once", "11:51 AM", "Missed", "warning"];
 const LEO = ["Leo Example", "Asked if gift cards expire", "Voicemail, 32 s", "Yesterday", "Voicemail", "info"];
 const MIA = ["Mia Example", "Wants a price for bridal hair", "You promised a call back", "11:20 AM", "Due at 3:00 PM", "warning"];
 const DAN = ["Dan Example", "Not happy with Friday's visit", "Asked for the manager", "1:13 PM", "Needs a person", "danger"];
 const ANA = ["Ana Example", "Booked a cut and color for Thursday", "2 min 14 s", "1:42 PM", "Answered by Siva", "success"];
+const waits = (c, words) => Object.assign([...c], { 4: words, of: c });
 const LISTS = {
-  todo: [["Needs a person", [BEN, DAN]], ["Call back", [MIA, CARA]], ["Voicemail", [LEO]]],
+  todo: [["Needs a person", [waits(BEN, "Waiting 1 h 20 min"), waits(DAN, "Waiting 35 min")]], ["Call back", [MIA, waits(CARA, "Siva calls at 2:25 PM")]], ["Voicemail", [waits(LEO, "Not answered")]]],
   all: [["Today", [ANA, DAN, BEN, ["Cara Example", "Siva called back, no answer", "Try 1 of 2", "11:55 AM", "No answer", "warning", "out"], CARA, ["Unknown caller", "Asked for opening hours", "48 s", "10:05 AM", "Answered by Siva", "success"]]], ["Yesterday", [LEO]]],
   missed: [["Today", [CARA, ["Unknown caller", "The line dropped", "Text sent", "9:40 AM", "Missed", "warning"]]], ["Yesterday", [["Mia Example", "Hung up before Siva answered", "Theo Example called back", "4:12 PM", "Followed up", "neutral"]]]],
   voicemail: [["Not answered", [LEO]], ["Done", [["Unknown caller", "Left a scarf at the salon", "Voicemail, 18 s", "Dec 21", "Called back", "success"], ["Mia Example", "Booked online, no need to call", "Voicemail, 9 s", "Dec 20", "Nothing to do", "neutral"]]]],
   spam: [["Please check", [["Unknown caller", "Silent for the whole call, twice", "Siva isn't sure", "9:14 AM", "Please check", "warning"]]], ["Spam", [["Unknown caller", "Six calls in three minutes", "Nobody spoke", "Yesterday", "Spam", "neutral"], ["Unknown caller", "Recorded sales message", "Marked by Theo Example", "Dec 21", "Spam", "neutral"]]]],
 };
 
-function Folders({ at }) {
+// the one row on top: the page's name, what to show, dates, filters and export. On a phone the choices scroll sideways.
+function Top({ at }) {
   return (
-    <nav aria-label="Calls" className="tw:hidden tw:w-48 tw:shrink-0 tw:flex-col tw:border-e tw:border-border tw:xl:flex">
-      <div className="tw:flex tw:h-14 tw:shrink-0 tw:items-center tw:border-b tw:border-border tw:px-4"><h1 className="tw:text-xl tw:font-bold">Calls</h1></div>
-      {FOLDERS.map((group, n) => (
-        <ul key={n} className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:border-b tw:border-border tw:p-2 tw:last-of-type:border-b-0">
-          {group.map(([id, label, icon, count]) => (
-            <li key={id}><Button variant={id === at ? "default" : "ghost"} aria-current={id === at ? "page" : undefined} className="tw:h-11 tw:w-full tw:justify-start tw:gap-3 tw:px-3">
-              <Icon name={icon} size="sm" />{label}{count ? <span className={`tw:ms-auto tw:text-xs tw:tabular-nums ${id === at ? "" : "tw:rounded-full tw:border tw:border-border tw:px-2"}`}>{count}</span> : null}
-            </Button></li>
-          ))}
-        </ul>
-      ))}
-      <div className="tw:mt-auto tw:p-2"><Button variant="ghost" className="tw:h-11 tw:w-full tw:justify-start tw:gap-3 tw:px-3"><Icon name="download" size="sm" />Export</Button></div>
-    </nav>
+    <div className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-x-4 tw:gap-y-1 tw:border-b tw:border-border tw:px-4 tw:py-2">
+      <h1 className="tw:text-xl tw:font-bold">Calls</h1>
+      <Tabs value={at} className="tw:min-w-0 tw:overflow-x-auto tw:max-sm:order-3 tw:max-sm:w-full"><TabsList className="tw:h-auto!">{VIEWS.map(([id, l, n]) => <TabsTrigger key={id} value={id} className="tw:min-h-11 tw:px-3">{l}{n ? <span className="tw:ms-1 tw:rounded-full tw:bg-secondary tw:px-1.5 tw:text-xs tw:tabular-nums">{n}</span> : null}</TabsTrigger>)}</TabsList></Tabs>
+      <div className="tw:ms-auto tw:flex">{[["calendar_today", "Choose dates"], ["filter_list", "Filters"], ["download", "Export"]].map(([i, l]) => <Button key={l} variant="ghost" size="icon" className="tw:size-11" aria-label={l}><Icon name={i} size="sm" /></Button>)}</div>
+    </div>
   );
 }
 
 function List({ at, open, phone }) {
   return (
-    <section aria-label={nameOf(at)} className={`tw:min-h-0 tw:w-full tw:flex-col tw:lg:flex tw:lg:w-80 tw:lg:shrink-0 tw:lg:border-e tw:lg:border-border ${phone === "open" ? "tw:hidden" : "tw:flex"}`}>
-      <div className="tw:flex tw:h-14 tw:shrink-0 tw:items-center tw:justify-between tw:gap-2 tw:border-b tw:border-border tw:px-4">
-        <h2 className="tw:hidden tw:text-xl tw:font-bold tw:xl:block">{nameOf(at)}</h2>
-        <span className="tw:xl:hidden"><NativeSelect aria-label="Which calls" defaultValue={at} className="tw:h-11 tw:font-semibold">{FOLDERS.flat().map(([id, l, , n]) => <NativeSelectOption key={id} value={id}>{l}{n ? ` (${n})` : ""}</NativeSelectOption>)}</NativeSelect></span>
-        <Button variant="ghost" size="icon" className="tw:size-11" aria-label="Choose dates"><Icon name="calendar_today" size="sm" /></Button>
-      </div>
+    <section aria-label={VIEWS.find(([id]) => id === at)[1]} className={`tw:min-h-0 tw:w-full tw:flex-col tw:lg:flex tw:lg:w-80 tw:xl:w-96 tw:lg:shrink-0 tw:lg:border-e tw:lg:border-border ${phone === "open" ? "tw:hidden" : "tw:flex"}`}>
       <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:gap-2 tw:overflow-y-auto tw:p-3">
         <InputGroup className="tw:h-11 tw:shrink-0"><InputGroupAddon><Icon name="search" size="sm" /></InputGroupAddon><InputGroupInput type="search" aria-label="Search calls" placeholder="Search" /></InputGroup>
         {LISTS[at].map(([title, rows]) => (
           <div key={title} className="tw:flex tw:flex-col tw:gap-2">
             <h3 className="tw:mt-1 tw:px-1 tw:text-xs tw:font-semibold tw:text-muted-foreground">{title}</h3>
             {rows.map((c) => (
-              <a key={c[0] + c[3]} href="#" aria-current={c === open ? "true" : undefined} className={`tw:flex tw:flex-col tw:gap-1 tw:rounded-[var(--zella-radius-md)] tw:border tw:p-3 tw:text-foreground tw:no-underline ${c === open ? "tw:border-border tw:lg:border-primary tw:lg:bg-secondary" : "tw:border-border"}`}>
+              <a key={c[0] + c[3]} href="#" aria-current={(c.of ?? c) === open ? "true" : undefined} className={`tw:flex tw:flex-col tw:gap-1 tw:rounded-[var(--zella-radius-md)] tw:border tw:p-3 tw:text-foreground tw:no-underline ${(c.of ?? c) === open ? "tw:border-border tw:lg:border-primary tw:lg:bg-secondary" : "tw:border-border"}`}>
                 <span className="tw:flex tw:items-center tw:justify-between tw:gap-2"><span className="tw:text-sm tw:font-semibold">{c[0]}</span><span className={SMALL}>{c[3]}</span></span>
                 <span className="tw:text-sm">{c[1]}</span>
                 <span className="tw:flex tw:items-center tw:justify-between tw:gap-2"><span className={`${SMALL} tw:truncate`}>{c[6] === "out" ? "Outgoing, " : ""}{c[2]}</span><StatusBadge tone={c[5]}>{c[4]}</StatusBadge></span>
@@ -156,8 +141,8 @@ function Open({ call, phone, about, number, sub, story, steps, heard, earlier, w
       </div>
       {!spam && (
         <div className="tw:grid tw:shrink-0 tw:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] tw:items-end tw:gap-2 tw:border-t tw:border-border tw:p-3">
-          <span className="tw:flex tw:min-w-0 tw:flex-col tw:gap-1 tw:sm:flex-row tw:sm:items-center tw:sm:gap-2 tw:[&_[data-slot=native-select-wrapper]]:w-full"><label htmlFor="m-who" className={`${SMALL} tw:shrink-0`}>Who has it</label><NativeSelect id="m-who" className="tw:h-11"><NativeSelectOption>{who}</NativeSelectOption></NativeSelect></span>
-          <span className="tw:flex tw:min-w-0 tw:flex-col tw:gap-1 tw:sm:flex-row tw:sm:items-center tw:sm:gap-2 tw:[&_[data-slot=native-select-wrapper]]:w-full"><label htmlFor="m-end" className={`${SMALL} tw:shrink-0`}>How it ended</label><NativeSelect id="m-end" className="tw:h-11"><NativeSelectOption>{ended}</NativeSelectOption></NativeSelect></span>
+          <span className="tw:flex tw:min-w-0 tw:flex-col tw:gap-1 tw:xl:flex-row tw:xl:items-center tw:xl:gap-2 tw:[&_[data-slot=native-select-wrapper]]:w-full"><label htmlFor="m-who" className={`${SMALL} tw:shrink-0`}>Who has it</label><NativeSelect id="m-who" className="tw:h-11"><NativeSelectOption>{who}</NativeSelectOption></NativeSelect></span>
+          <span className="tw:flex tw:min-w-0 tw:flex-col tw:gap-1 tw:xl:flex-row tw:xl:items-center tw:xl:gap-2 tw:[&_[data-slot=native-select-wrapper]]:w-full"><label htmlFor="m-end" className={`${SMALL} tw:shrink-0`}>How it ended</label><NativeSelect id="m-end" className="tw:h-11"><NativeSelectOption>{ended}</NativeSelectOption></NativeSelect></span>
           <Button variant="outline" className="tw:h-11">Save</Button>
         </div>
       )}
@@ -168,8 +153,9 @@ function Open({ call, phone, about, number, sub, story, steps, heard, earlier, w
 // the kit's Mail frame: as tall as the screen, each part scrolls by itself
 function Page({ at, call, phone, ...open }) {
   return (
-    <div className="tw:-mx-2 tw:-my-6 tw:flex tw:h-[calc(100dvh-64px-72px)] tw:overflow-hidden tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:lg:-mx-6 tw:lg:-my-4 tw:lg:h-[calc(100dvh-64px-32px)]">
-      <Folders at={at} /><List at={at} open={call} phone={phone} /><Open call={call} phone={phone} {...open} />
+    <div className="tw:-mx-2 tw:-my-6 tw:flex tw:h-[calc(100dvh-64px-72px)] tw:flex-col tw:overflow-hidden tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:lg:-mx-6 tw:lg:-my-4 tw:lg:h-[calc(100dvh-64px-32px)]">
+      <div className={`tw:shrink-0 ${phone === "open" ? "tw:hidden tw:lg:block" : ""}`}><Top at={at} /></div>
+      <div className="tw:flex tw:min-h-0 tw:flex-1"><List at={at} open={call} phone={phone} /><Open call={call} phone={phone} {...open} /></div>
     </div>
   );
 }
