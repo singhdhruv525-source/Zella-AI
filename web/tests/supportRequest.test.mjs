@@ -292,6 +292,15 @@ test("locked words are read only, not disabled, and a failed cancellation keeps 
   assert.match(cancel, /onClose=\{\(\) => setOpen\(false\)\}/);
 });
 
+// CodeAnt on #959: a reason edited in the dialog after a failed try was lost when the dialog closed
+test("what is typed in the cancellation dialog is kept as it is typed, not only when it is sent", () => {
+  const kit = readFileSync(new URL("../src/settings/SettingsKit.jsx", import.meta.url), "utf8");
+  assert.match(kit, /onChange=\{\(e\) => \{ setWhy\(e\.target\.value\); onReason\?\.\(e\.target\.value\); \}\}/);
+  assert.match(settings, /reasonText=\{typed\} reasonLocked=\{unsure\} errorText=\{failed\} onReason=\{setTyped\}/);
+  // every dialog that opens with an earlier reason keeps its edits too
+  assert.equal(settings.match(/reasonText=/g).length, settings.match(/onReason=/g).length);
+});
+
 test("BusinessSettings.jsx imports every React hook it uses", () => {
   const imported = settings.match(/^import \{([^}]+)\} from "react";/m)[1].split(",").map((x) => x.trim());
   const used = new Set([...settings.matchAll(/(?<![\w.])(useState|useEffect|useRef|useMemo|useCallback|useId)\(/g)].map((m) => m[1]));
