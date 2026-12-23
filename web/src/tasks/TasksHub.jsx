@@ -88,8 +88,9 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
     return { rows: data, total: count ?? data.length, people: await loadPeople(data.map((d) => d.customer_id)) };
   }, [workspace.id, refreshKey]);
 
-  // on a phone the open tab is brought into view
-  useEffect(() => { box.current?.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [tab]);
+  const counted = Boolean(todo.data);
+  // on a phone the open tab is brought into view, again once the counts have made the row wider
+  useEffect(() => { box.current?.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [tab, counted]);
 
   const openTasks = (todo.data?.rows ?? []).filter((t) => !views.get(t.id)?.hidden);
   const lists = Object.fromEntries(["mine", "today", "all"].map((k) => [k, listOf(k, openTasks, { me: workspace.user_id, tz })]));
