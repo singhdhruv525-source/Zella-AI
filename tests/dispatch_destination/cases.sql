@@ -135,10 +135,10 @@ select pg_temp.ok((select count(*) from public.email_messages where business_id 
 
 -- Opt-out still wins (NN-8), for the business the person opted out of only.
 -- 24-26: Ann texts STOP to Business A: recorded; A may no longer text her; B's customer with the same number is untouched
+-- (run as the database's owner, as the two number-bound paths that call the handler do: the server's key can no longer call
+-- it with a business of its choice, sql/zella_inbound_text_binding.sql, F-07)
 select set_config('request.jwt.claims', '', true);
-set local role service_role;
 select public.zella_handle_inbound_sms_keyword('7e000000-0000-4000-8000-00000000000a', '+15555550101', 'STOP');
-reset role;
 select pg_temp.ok(exists (select 1 from public.sms_messages where business_id = '7e000000-0000-4000-8000-00000000000a' and direction = 'inbound' and message_body = 'STOP'), 'STOP is recorded');
 select pg_temp.ok(not public.zella_can_contact('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'sms', 'transactional'), 'A may not text Ann after STOP');
 select pg_temp.ok(public.zella_can_contact('7e000000-0000-4000-8000-00000000000b', '7e000000-0000-4000-8000-0000000000cc', 'sms', 'transactional'), 'B''s customer with the same number is not opted out');
