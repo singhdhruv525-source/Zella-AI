@@ -73,9 +73,12 @@ do $$ declare c jsonb; begin
   begin perform public.zella_set_capability('e3000000-0000-0000-0000-0000000000b3', 'waitlist', true); raise exception 'waitlist on without scheduling';
   exception when others then if sqlerrm not like '%NEEDS:scheduling%' then raise; end if; end;
   assert (select count(*) from public.appointments where business_id = 'e3000000-0000-0000-0000-0000000000b3') = 1, 'turning scheduling off deletes nothing';
-  assert (select count(*) from public.audit_logs where action = 'capability_changed' and business_id in ('e3000000-0000-0000-0000-0000000000b1', 'e3000000-0000-0000-0000-0000000000b3')) = 2, 'changes audited';
 end $$;
 reset role;
+-- read as the server: signed-in people don't read audit_logs directly (D-363)
+do $$ begin
+  assert (select count(*) from public.audit_logs where action = 'capability_changed' and business_id in ('e3000000-0000-0000-0000-0000000000b1', 'e3000000-0000-0000-0000-0000000000b3')) = 2, 'changes audited';
+end $$;
 -- re-applying the industry defaults doesn't overwrite the business choice
 update public.industry_configurations set features = features || '{}'::jsonb;
 do $$ begin
