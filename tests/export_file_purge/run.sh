@@ -28,7 +28,7 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 WANT="d982c04ffb9871bcf33f56aa5596ef98 df174344c35a0ec7209cec56cfe29de7 143f23365396b5f13a74d8e702e280be 8cdd814285fa1a4884375a68292c4a79"
 CASES="$REPO/tests/export_file_purge/review_cases.sql"; NOW="$REPO/tests/export_file_purge/erasure_now.sql"; REVIEW="$REPO/tests/export_file_purge/erasure_review.sql"
 # the erasure files this file stacks on (it changes zella_erase_customer_records, D-264); production already has the rest
-STACK="sql/zella_staff_own_work.sql sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
+STACK="sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
 build() { zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null || return 1; done; }
 
 build || { bad "build"; exit 1; }
