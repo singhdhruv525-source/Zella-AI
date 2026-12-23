@@ -21,10 +21,10 @@ export function followLabel(f, stop) {
   if (f.status === "pending") return `Zella Voice will ${will} to offer a new time`;
   if (f.status === "in_progress") return `Zella Voice is ${doing} to offer a new time`;
   // the provider gave no answer (sql/zella_text_unknown.sql): it may have gone out, so never "sent", "failed" or "finished"
-  if (f.status === "unknown") return `${Noun} may have been sent: no answer came back`;
+  if (f.status === "unknown") return `${Noun} may have been ${f.channel === "sms" || f.channel === "email" ? "sent" : "made"}: no answer came back`;
   if (f.status === "cancelled") return `Follow up ${noun} canceled`;
   // the outcome follows the channel too (reviewer P3 on #682; the wording decided 9 Dec 2026)
-  const o = { rescheduled: `Rebooked after the follow up ${noun}`, wants_callback: "Asked for a call from the team", declined: "Declined a new time", no_answer: `No answer after ${tries}`, voicemail: `Voicemail after ${tries}`, failed: `${Noun} failed after ${tries}`, sms_sent: "Follow up text sent", email_sent: "Follow up email sent" };
+  const o = { rescheduled: `Rebooked after the follow up ${noun}`, wants_callback: "Asked for a call from the team", declined: "Declined a new time", no_answer: `No answer after ${tries}`, voicemail: `Voicemail after ${tries}`, failed: `${Noun} failed after ${tries}`, sms_sent: "Follow up text sent", email_sent: "Follow up email sent", call_made: "Follow up call made" };
   return o[f.outcome] ?? "Follow up finished";
 }
 

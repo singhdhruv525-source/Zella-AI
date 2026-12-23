@@ -7,7 +7,7 @@ const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const done = (rpc, body) => ({ json: { reminder_id: d.reminder_id, finish: { rpc, body } } });
 
 if (!(status >= 200 && status < 300)) {
-  return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: false, p_error: 'The database call zella_log_outbound_email returned ' + status + '.' });
+  return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: false, p_error: 'The database call zella_log_outbound_email' + (status ? ' returned ' + status : ' gave no answer') + '.' });
 }
 // logged by an earlier try that was never answered: the same email under the same key, whatever this run brings
 // (zella_email_send_begin decides; ARC-4)

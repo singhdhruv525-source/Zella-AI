@@ -1,0 +1,4 @@
+# A new refresh token from the mail or calendar provider replaces the one we keep (audit MS1, 22 Dec 2026). Before the
+# Calendar Sync, Email Sender and Follow-up Emails workflows that call it.
+sql: sql/zella_oauth_token_rotation.sql
+after: zella_send_unknown
