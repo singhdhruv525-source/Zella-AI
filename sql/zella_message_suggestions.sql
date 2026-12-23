@@ -141,6 +141,9 @@ create index if not exists text_suggestion_jobs_customer_idx on public.text_sugg
 alter table public.text_suggestion_jobs enable row level security;
 revoke all on public.text_suggestion_jobs from public, anon, authenticated;
 grant all on public.text_suggestion_jobs to service_role;
+drop policy if exists zella_mfa_required on public.text_suggestion_jobs;
+create policy zella_mfa_required on public.text_suggestion_jobs as restrictive for all to authenticated
+  using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()));
 
 alter table public.message_drafts add column if not exists conversation_id uuid, add column if not exists inbound_sms_id uuid;
 comment on column public.message_drafts.conversation_id is 'The text conversation this suggested reply belongs to (D-369); null for a follow up an automation drafted.';
