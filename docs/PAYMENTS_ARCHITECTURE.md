@@ -584,11 +584,43 @@ Nova or Apex, while a renewal is prepaid for the next period. On the confirmed p
 version is written, in effect from the period paid for; its Stripe Price is made through the outbox (`renewal_price`) and
 linked to that version (`plan_price`, so Stripe's renewal invoice grants the new plan's allowances). Renewing early:
 `renewal_schedule` makes a subscription schedule from the subscription and `renewal_phases` sets the current phase (as
-Stripe gave it) then the new Price for one period, `proration_behavior: none`, then releases it. Stopped:
+Stripe gave it, every item) then the same items with the new plan Price for one period, `proration_behavior: none`, then
+releases it (`zella_schedule_phases`, "Schedules" below). Stopped:
 `renewal_switch` sets the subscription's item to the new Price with `billing_cycle_anchor: now` and no proration, queued
 after the credit so its first invoice is settled from it. Each step has its own key, so a repeated event or send changes
 nothing; a refused step marks the checkout `change_status = failed` and raises one urgent alert for a person. The customer
-credit is the plan's part only; add-ons are granted from our own record (`business_addons`, the period paid for).
+credit is the plan's part and what Stripe bills beside it; the add-ons bought here are granted from our own record
+(`business_addons`, the period paid for) and are never on Stripe's invoice.
+
+**Schedules (audit S1, 22 Dec 2026; `sql/zella_stripe_schedule_phases.sql`, built, not applied).** Stripe replaces a
+schedule's phases with exactly what is sent and unsets what is left out, and changing the active phase changes the
+subscription too. So:
+- **One builder** (`zella_schedule_phases`, ARC-7) for a downgrade, a renewal and an extra released while either waits. The
+  current phase is the one Stripe answered when the schedule was made (`stripe_phase`): every item with its quantity,
+  discounts and tax rates, the dates, and the phase's own settings. The next phase is the same with only the plan's Price
+  swapped, found by its Price. **The one thing not taken from Stripe is how many extras there are:** in both phases an extra
+  location or number has the quantity still sold (its active `billing_extra_lines`), and one with none left is dropped, so
+  an extra just released can't come back. `duration` of one period; `proration_behavior: none` on the update and both phases. A
+  renewal's next phase has `billing_cycle_anchor: phase_start`; a downgrade keeps the billing day.
+- **Refused, nothing sent** when the plan's Price is missing, there twice or has another quantity, an item is not one we
+  know, one we sold is missing, a setting can't be carried over, or the interval changes while anything is billed beside
+  the plan.
+- **A refusal, ours or Stripe's, at either step:** the schedule already made is released and one urgent alert is raised. A
+  change still `preparing` is `failed` at once: a new one can start, and the owner is told the plan didn't change and
+  nothing was charged. One already `scheduled` (Stripe refused taking a released extra out) stays `scheduled` until Stripe
+  confirms the release; only then is it `failed`, today's plan put back in our records, and the owner told. A **renewal is already
+  paid**: it is never reset, `change_status = failed`, and the owner is told it is paid and being fixed. **An unknown
+  outcome** (no answer, a 5xx, a reused key) is held for a person and never treated as failed.
+- **When the next phase has started** the schedule is released (`schedule_done`): while one is attached Stripe refuses
+  cancelling and any other schedule.
+- **Nothing else changes the items meanwhile:** a plan change (`CHANGE_OPEN`) or a new extra (`PLAN_CHANGE_OPEN`) is refused
+  while a paid renewal's schedule waits, and a renewal checkout (`PLAN_CHANGE_OPEN`) while a plan change is under way.
+- **What Stripe bills beside the plan** (`zella_renewal_stripe_items`: the paid sign-up's add-ons, the active extra
+  locations and numbers) is in the renewal checkout's list, total, credit, quote and checks (`other_items`, `other_minor`).
+  Another interval is then refused (`EXTRAS_KEEP_INTERVAL`). Each has its `source`. `signup`: one purchase, so a record of
+  ours (`business_addons`) with the same code is the same add-on: never listed as running, charged or stopped here
+  (`ADDON_ACTIVE` if asked for). `extra`: bought one by one, so a running record of ours beside it is another unit and is
+  charged for itself; a new one isn't sold here.
 
 **To check in Stripe's test mode before go-live:**
 1. A `send_invoice` renewal invoice is created at the renewal moment, is settled in full from the customer balance
@@ -859,7 +891,9 @@ flow):**
 - R7 **Release during a scheduled downgrade:** the release also sends the schedule both phases again
   (`extra_schedule`, key `extra_schedule:<line>:<change>`, `proration_behavior: none`) with the extras still active, so
   the next phase can't bring the released one back. Both this and the downgrade itself build the phases with
-  `zella_extra_schedule_phases` (ARC-7). A refusal raises `billing_extra_schedule_failed`.
+  `zella_extra_schedule_phases` (ARC-7), from Stripe's own current phase, and a paid renewal's waiting schedule is updated
+  the same way ("Schedules", §6.3). Stripe refusing it undoes a downgrade (the schedule is released and the
+  plan in force kept); a paid renewal keeps its schedule and `billing_extra_schedule_failed` asks a person.
 - R8 **A paid extra number raises the number limit:** `zella_entitlement_allows(business, 'phone_numbers')` (the check of
   `sql/zella_plan_limits_closed.sql`) adds the business's paid extra numbers in force (active, or ending before its end,
   `zella_extra_numbers_paid`) to the plan's; `zella_plan_limit_state` shows the same sum.
@@ -2274,6 +2308,21 @@ dispute suspension is kept, the cancel still takes effect at period end); the fi
 | Cancel | `cancel_at_period_end` true then false keeps the subscription; true at period end sends `customer.subscription.deleted`; a fast cancel-continue-cancel sequence ends in the owner's last choice; the `main` invoice is finalised and paid at once; several late usage events before the close all land on one `late` invoice made at the close; usage after the close is counted but billed nowhere; a declined card on a final invoice follows the retries, then a finance task |
 | Refund | partial refund with an Idempotency-Key; a resend returns the same refund |
 | Webhooks | forged or stale signature rejected; duplicate and out-of-order events have no second effect |
+
+**Schedules, proven in the sandbox on 22 Dec 2026** (sandbox account, test clocks, API `2026-02-25.clover`; our own SQL
+functions on an isolated database, sent by the billing worker's own send step; plan $499 to $239, one add-on at $20 and
+two extras at $15; every clock deleted after):
+
+| Check | Result |
+|---|---|
+| The downgrade as production sends it today | **Failed:** the phases are refused, 400 `parameter_unknown` "phases[iterations]"; the command is held and the change stays `preparing` |
+| The downgrade with `sql/zella_stripe_schedule_phases.sql` | **Passed:** the add-on and both extras stay on the subscription for the current period, no new invoice and no proration line; at the period end one `subscription_cycle` invoice of $289.00 ($239 + $20 + $30), accepted, the Core period opened, the schedule released |
+| A renewal to a smaller plan (automatic payment off) | **Passed:** the owner is shown and pays $289.00; at the renewal one `subscription_update` invoice of $289.00 with all three lines, no proration, amount due $0 from the credit; accepted, the balance back to $0 |
+| An upgrade renewing early | **Passed:** Stripe's preview $1,094.26 is what is charged; one invoice of exactly that, amount due $0, accepted; Stripe re-bills the add-on and extras for the new period less their unused days |
+| Discounts, tax rates and days until due | **Passed** with both phases carrying them: they stay on the subscription through the switch |
+| Cancelling at the period end while a schedule is attached | **Refused by Stripe** (400, "managed by the subscription schedule"); accepted once the schedule is released. Changing `collection_method` or an item's quantity is accepted, but a changed item is not carried into the next phase |
+| A second schedule while one is attached | **Refused by Stripe** (400) |
+| A yearly plan beside monthly items in one phase | accepted by Stripe (flexible billing), refused by us |
 
 ### 16.9 Pages read (Stripe documentation, 13 Nov 2026)
 

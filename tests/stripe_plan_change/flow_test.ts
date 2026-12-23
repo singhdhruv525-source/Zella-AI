@@ -9,7 +9,9 @@ import { rpcClient, runWorkerOnce } from "../../web/supabase/functions/_shared/b
 import { ANON_KEY, atPaymentStep, BACKEND, newBusiness, savePlan, SERVER_KEY, sql, tokenFor } from "../stripe_pipeline/helpers.ts";
 
 const SECRET = "whsec_plan_change_test_only";
-const fake = startFakeStripe();
+// this suite runs an earlier version of the schedule (its files are named above): the real Stripe refuses that version's
+// phases[iterations] (sandbox, 22 Dec 2026), so the fake is told to take it here. Today's: tests/stripe_schedule_phases
+const fake = startFakeStripe({ oldSchedules: true });
 for (const [k, v] of Object.entries({ STRIPE_WEBHOOK_SECRET: SECRET, STRIPE_SECRET_KEY: "sk_test_change", ZELLA_SERVER_SECRET_KEY: SERVER_KEY,
   SUPABASE_URL: BACKEND, SUPABASE_ANON_KEY: ANON_KEY, STRIPE_API_BASE: fake.url })) Deno.env.set(k, v);
 const webhook = (await import("../../web/supabase/functions/billing-webhook/index.ts")).handle;
