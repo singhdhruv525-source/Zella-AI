@@ -82,10 +82,10 @@ q "insert into public.audit_logs (business_id, user_id, action, entity_type) val
 q "insert into public.audit_logs (business_id, user_id, action, entity_type) values ('$C','c3000000-0000-0000-0000-000000000004','customer.updated','customer')" > /dev/null
 q "insert into public.calls (business_id, direction, status, created_at, answered_at) values ('$A','inbound','completed', now(), now())" > /dev/null
 H=$(as 1 "select string_agg(e->>'code', ',') from jsonb_array_elements(public.zella_admin_happening_now(20)) e")
-echo "$H" | grep -q "business.went_live" && echo "$H" | grep -q "admin.action" && echo "$H" | grep -q "document.uploaded" && echo "$H" | grep -q "business.created" && ok "happening now holds real events: $H" || bad "happening now: $H"
+grep -q "business.went_live" <<< "$H" && grep -q "admin.action" <<< "$H" && grep -q "document.uploaded" <<< "$H" && grep -q "business.created" <<< "$H" && ok "happening now holds real events: $H" || bad "happening now: $H"
 [ "$(as 1 "select (public.zella_admin_happening_now(20)->0->>'code')")" = "admin.action" ] && [ "$(as 1 "select public.zella_admin_happening_now(20)->0->>'action'")" = "business.size_changed" ] && ok "newest first, with the admin action's name" || bad "order: $(as 1 "select public.zella_admin_happening_now(20)->0")"
 H20=$(as 1 "select string_agg(coalesce(e->>'action', e->>'code'), ',') from jsonb_array_elements(public.zella_admin_happening_now(20)) e")
-echo "$H20" | grep -qv "customer.updated" && ! echo "$H20" | grep -q "call.answered" && ok "only platform admins' actions, and no call events" || bad "happening sources: $H20"
+grep -qv "customer.updated" <<< "$H20" && ! grep -q "call.answered" <<< "$H20" && ok "only platform admins' actions, and no call events" || bad "happening sources: $H20"
 [ "$(as 2 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e->>'code' = 'admin.action'")" = 0 ] && ok "a role without audit.view sees no admin actions" || bad "billing admin sees admin actions"
 # document uploads are for admins who can open the Verification desk (businesses.manage; owner decision E9, 1 Dec 2026)
 [ "$(as 2 "select count(*) from jsonb_array_elements(public.zella_admin_happening_now(20)) e where e->>'code' = 'document.uploaded'")" = 0 ] && [ "$(as 2 "select jsonb_array_length(public.zella_admin_happening_now(20))")" -gt 0 ] && ok "a view only admin (no businesses.manage) gets no document uploads, but still other events" || bad "view only admin sees document uploads"

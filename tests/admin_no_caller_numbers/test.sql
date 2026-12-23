@@ -105,7 +105,8 @@ begin
   raise warning 'PASS texts: lists, details, bodies, errors and metadata show no customer digits; the business side stays';
   l := pg_temp.leaks(em) || pg_temp.leaks(ed);
   if pg_temp.leaks(em) is not null or pg_temp.leaks(ed) is not null then raise exception 'email shows customer digits: % %', em, ed; end if;
-  if ed #>> '{message,from}' <> 'pat@example.com' then raise exception 'email addresses are not phone numbers and stay as before'; end if;
+  -- (on production now sql/zella_admin_email_mask.sql masks the address too: never the whole of it, never a digit)
+  if ed #>> '{message,from}' <> (case when current_setting('zt.now', true) = '1' then 'p…@example.com' else 'pat@example.com' end) then raise exception 'email address: %', ed #>> '{message,from}'; end if;
   raise warning 'PASS emails: subject and body show no phone digits; addresses unchanged';
 end $$;
 reset role;

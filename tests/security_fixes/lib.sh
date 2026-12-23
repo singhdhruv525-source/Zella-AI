@@ -1,38 +1,27 @@
 #!/usr/bin/env bash
-# Shared by the security fix suites: each one makes its own isolated copy of the production schema (never production)
-# named zsec_fix_<suite>, from template zprod3. Test people only.
+# Shared by the security fix suites: each one makes its own isolated database (never production) named
+# zsec_fix_<suite>_<process>. Every one of these files is applied (sql/MANIFEST), so each suite runs twice
+# (tests/lib/own_state.sh): on production's structure just before its own file, then on production now with nothing
+# applied, where only its "after" checks run (wrap the rest in: if ! zown_now; then ... fi). Test people only.
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; BASE=${BASE:-zprod3}
-# main's state: zprod3 + sql/zella_writing_cleanup.sql + the production fixtures the schema regeneration loads, then
-# every migration docs/SCHEMA_STATUS.md lists as built, not applied, in order, except this branch's own files
-TEMPLATE=zsec_fix_main
-MINE="zella_create_business_revoke zella_admin_pause_sticky zella_caller_verification zella_oauth_states zella_website_fetch_guard zella_invitation_limits zella_call_limits zella_call_disclosure zella_privacy_retention zella_account_deletion"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-ensure_template() {
-  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
-  # rebuilt whenever its inputs change: the base, and every file it applies (their content), kept as the database comment
-  local want; want=$(cd "$REPO" && { echo "$BASE"; cat sql/zella_writing_cleanup.sql tests/industry_data/production_zella_sensitive_industry.sql tests/alert_rules_email/prod_claim_admin_alert_email.sql docs/SCHEMA_STATUS.md;
-    for m in $(cat docs/SCHEMA_STATUS.md docs/schema-status.d/*.md | grep "built, not applied" | sed -n 's/^| `\([^`]*\)\.sql`.*/\1/p'); do case " $MINE " in *" $m "*) ;; *) cat "sql/$m.sql";; esac; done; } | md5sum | cut -c1-32)
-  if [ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TEMPLATE'")" = "$want" ]; then return 0; fi
-  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $TEMPLATE" > /dev/null || exit 1
-  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists ${TEMPLATE}_build" -c "create database ${TEMPLATE}_build template $BASE" > /dev/null || exit 1
-  local m f
-  for f in sql/zella_writing_cleanup.sql tests/industry_data/production_zella_sensitive_industry.sql tests/alert_rules_email/prod_claim_admin_alert_email.sql; do
-    "${P[@]}" -d "${TEMPLATE}_build" -f "$REPO/$f" > /dev/null 2>&1 || { echo "template build failed at $f"; exit 1; }
-  done
-  for m in $(cat "$REPO/docs/SCHEMA_STATUS.md" "$REPO"/docs/schema-status.d/*.md | grep "built, not applied" | sed -n 's/^| `\([^`]*\)\.sql`.*/\1/p'); do
-    case " $MINE " in *" $m "*) continue;; esac
-    "${P[@]}" -d "${TEMPLATE}_build" -f "$REPO/sql/$m.sql" > /dev/null 2>&1 || { echo "template build failed at $m"; exit 1; }
-  done
-  "${P[@]}" -d postgres -c "alter database ${TEMPLATE}_build rename to $TEMPLATE" -c "comment on database $TEMPLATE is '$want'" > /dev/null || exit 1
+fresh_db() {   # fresh_db <name> <file without .sql>: sets DB and builds it as production was just before that file, then as production is now
+  . "$REPO/tests/lib/own_state.sh" "$2"
+  DB="zsec_fix_$1_$$"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+  grep -qxF -- "$2" <<< "$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST")" || { echo "FAIL sql/$2.sql is not in sql/MANIFEST: there is no state before it"; exit 1; }
+  SF_MADE="${SF_MADE:-} $DB"
+  trap '[ -n "${KEEP:-}" ] || for d in $SF_MADE; do "${P[@]}" -d postgres -c "drop database if exists $d with (force)" > /dev/null 2>&1; done' EXIT
+  "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build ${zown_until:+before }$2"; exit 1; }
+  if zown_now; then . "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries; fi   # today a business needs a launched industry
 }
-fresh_db() {   # fresh_db <name>: sets DB=zsec_fix_<name> and creates it from the template
-  DB="zsec_fix_$1"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; ensure_template
-  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
-}
+# the email addresses of test people, verified as the sign-in provider records it: an admin's must be
+# (zella_platform_admin_email_check); a confirmed date alone is not proof
+verified() { q "insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true)
+   from auth.users u where u.email like '$1' and not exists (select 1 from auth.identities i where i.user_id = u.id)" > /dev/null; }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 apply() { "${P[@]}" -d "$DB" -f "$1" 2>&1; }
 # as_user <uuid> <aal> <sql>: runs <sql> as the signed in role with that person's claims, prints NOTICE R=<value>

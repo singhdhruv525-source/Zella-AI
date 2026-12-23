@@ -97,11 +97,12 @@ test('mock REST rejects malformed bodies and identifiers before executing SQL', 
   assert.match(sql, /"select" => null/);
 });
 
-test('retry requires both a dismissed notice and an allowed saved sidebar', () => {
+// the journey presses the sidebar's dock button from the full list, so only the slim dock counts as saved (D-283)
+test('retry requires both a dismissed notice and the slim dock saved', () => {
   const expression = read('appearance-save.cjs').split('check("Try again from the notice saves and the notice goes away", ')[1].split('\n')[0].replace(/\);$/, '');
   const check = new Function('notice', 'account', `return (async () => (${expression}))()`);
   return Promise.all([0, 1].flatMap((count) => ['compact', 'full', 'other'].map(async (sidebar) => {
-    assert.equal(await check({ count: async () => count }, { meta: { crm: { sidebar } } }), count === 0 && sidebar !== 'other');
+    assert.equal(await check({ count: async () => count }, { meta: { crm: { sidebar } } }), count === 0 && sidebar === 'compact');
   })));
 });
 
@@ -115,5 +116,15 @@ test('batch1 reports applies twice only when both migration runs succeed', () =>
     assert.equal(result.stdout.includes('PASS sql/zella_batch1_security.sql applies twice'), failedRun === 0);
     assert.match(result.stdout, new RegExp(`fails=${failedRun === 0 ? 0 : 1}$`));
     if (failedRun) assert.match(result.stdout, new RegExp(`FAIL batch1 migration run ${failedRun}`));
+  }
+});
+
+test('record-assign refuses a backend or app that is not on this machine before it loads a browser (QA-1)', () => {
+  const { spawnSync } = require('node:child_process');
+  const script = path.join(__dirname, 'record-assign.cjs');
+  for (const env of [{ BACKEND: 'https://example.supabase.co' }, { BACKEND: 'http://localhost.example.com:54321' }, { APP: 'https://app.example.com' }]) {
+    const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { PATH: process.env.PATH, NODE_PATH: '/nonexistent', ...env } });
+    assert.equal(result.status, 2, JSON.stringify(env) + ': ' + result.stderr);
+    assert.match(result.stderr, /Refusing to run/);
   }
 });

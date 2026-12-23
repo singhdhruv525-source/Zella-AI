@@ -8,10 +8,12 @@
 # and emails; applies again; drift stops the file and the rollback.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_document_requests}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_document_requests_$$}
+. "$REPO/tests/lib/own_state.sh" zella_document_requests   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_document_requests.sql"; RB="$REPO/sql/rollback/zella_document_requests_rollback.sql"
@@ -24,9 +26,11 @@ req() { q "select public.zella_request_documents('$1', '$ADM', array['owner_iden
 emails() { q "select count(*) from public.platform_emails where business_id = '$B' and code = 'S4'"; }
 audits() { q "select count(*) from public.audit_logs where business_id = '$B' and action = 'business.documents_requested'"; }
 
+if ! zown_now; then
 [ -z "$(q "select to_regprocedure('public.zella_request_documents(uuid,uuid,text[],integer,text,text,text,text)')")" ] && ok "before: nothing makes a request one step (the gap)" || bad "before"
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 # the audit write fails: nothing is queued, and the next request isn't held back
 q "create function public.zq_fail_audit() returns trigger language plpgsql as \$f\$ begin if new.action = 'business.documents_requested' then raise exception 'audit down'; end if; return new; end \$f\$;
@@ -61,11 +65,13 @@ g2=$(q "select has_function_privilege('authenticated', 'public.zella_latest_audi
 g=$(q "select has_function_privilege('authenticated', 'public.zella_request_documents(uuid,uuid,text[],integer,text,text,text,text)', 'execute')::text || has_function_privilege('anon', 'public.zella_request_documents(uuid,uuid,text[],integer,text,text,text,text)', 'execute')::text")
 [ "$g" = "falsefalse" ] && ok "only the server may call it" || bad "grants: $g"
 
+if ! zown_now; then
 "${RBRUN[@]}" > /dev/null 2>&1 && "${RBRUN[@]}" > /dev/null 2>&1 && ok "rollback runs twice (through the rollback runner)" || bad "rollback"
 [ -z "$(q "select to_regprocedure('public.zella_request_documents(uuid,uuid,text[],integer,text,text,text,text)')")" ] && [ -z "$(q "select to_regprocedure('public.zella_latest_audit_at(uuid[],text)')")" ] && [ "$(audits)" = "3" ] && [ "$(emails)" = "2" ] && ok "rollback drops the function, keeps the audit rows and emails" || bad "after rollback"
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 q "create or replace function public.zella_request_documents(p_business uuid, p_actor uuid, p_missing text[], p_cooldown_hours integer, p_to text, p_subject text, p_html text, p_text text) returns jsonb language sql as \$f\$ select '{}'::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift: $out"
 out=$("${RBRUN[@]}" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "and stops the rollback" || bad "rollback drift: $out"
+fi
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -1,6 +1,8 @@
 // Zella Voice - Admin Alerts: turn the claimed platform alerts into one plain-text digest email for the Zella Voice admins.
 // The database only hands out alerts when email is switched on and a sender address is set.
 const r = $json;
+// an earlier digest the provider never answered: the same email under the same key, before anything new
+if (r.resume && r.resume.id) return { json: { skip: false, ids: Array.isArray(r.resume.ids) ? r.resume.ids : [], send_id: r.resume.id, resend: null, finish: null } };
 const alerts = Array.isArray(r.alerts) ? r.alerts.filter((a) => a && a.id && a.title) : [];
 const to = Array.isArray(r.to) ? r.to.filter((e) => typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)).slice(0, 20) : [];
 if (!alerts.length) return { json: { skip: true, why: r.why || 'nothing_waiting' } };
