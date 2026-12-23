@@ -36,7 +36,7 @@ kill $HOLD 2>/dev/null
 
 mk "${T}c"; hold "${T}c"
 out=$(ZT_DB="${T}c" ZPG_TEMPLATE="${T}c" "$REPO/tests/billing_migration_order/run.sh" 2>&1); rc=$?
-[ $rc -ne 0 ] && [[ "$out" == *"REFUSED: ${T}c is the template database"* ]] && intact "${T}c" && kill -0 $HOLD 2>/dev/null \
+[ $rc -ne 0 ] && [[ "$out" == *"REFUSED: ${T}c is the template database"* || "$out" == *"must not be the build template (${T}c)"* ]] && intact "${T}c" && kill -0 $HOLD 2>/dev/null \
   && ok "a run on the template's name is refused before anything: the template is untouched" || bad "template: rc $rc, $out"
 kill $HOLD 2>/dev/null; wait 2>/dev/null
 

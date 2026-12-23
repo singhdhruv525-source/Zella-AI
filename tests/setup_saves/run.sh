@@ -16,19 +16,26 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_setup_saves}
+. "$REPO/tests/lib/own_state.sh" zella_setup_saves zella_setup_actor   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 F="$REPO/sql/zella_setup_saves.sql"; RB="$REPO/sql/rollback/zella_setup_saves_rollback.sql"
 FA="$REPO/sql/zella_setup_actor.sql"; RBA="$REPO/sql/rollback/zella_setup_actor_rollback.sql"
+if ! zown_now; then
 [ -f "$F" ] && [ -f "$RB" ] && [ -f "$FA" ] && [ -f "$RBA" ] || { echo "FAIL the migrations and their rollbacks exist"; echo "1 failed"; exit 1; }
-q "truncate public.industries cascade" > /dev/null 2>&1
+fi
+# (never truncate: append only tables that belong to a business refuse it)
+q "delete from public.industries" > /dev/null || { echo "FAIL clearing the industries"; exit 1; }
 "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
+. "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries   # the fixtures use a regulated industry
 STEPS="business owner operations team receptionist integrations spam automations terminology"
 fns() { q "select count(*) from pg_proc where proname like 'zella\_setup\_save\_%' or proname in ('zella_setup_live_sync','zella_setup_transfer_patch','zella_setup_fallback_patch','zella_setup_automation_status','zella_setup_spam_write')"; }
 ALL_FNS=17   # nine saves, live sync, three rules, the four helpers (_authorize, _done, _mark, spam_write)
+if ! zown_now; then
 
 # ---- the actor fallback (sql/zella_setup_actor.sql): apply twice, roll back twice, apply; it comes first (a prerequisite)
 ACTOR_FNS="'zella_request_actor','zella_audit_privileged','zella_set_report_schedule','zella_knowledge_version_log','zella_knowledge_guard','zella_setup_language_apply'"
@@ -60,6 +67,7 @@ q "drop function public.zella_request_actor()" > /dev/null; "${P[@]}" -f "$FA" >
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fns)" = 0 ] && ok "rollback removes every function" || bad "rollback: $(fns)"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fns)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = $ALL_FNS ] && ok "applies again after the rollback" || bad "re-apply"
+fi
 FLAGS=$(q "select string_agg(distinct p.prosecdef::text || array_to_string(p.proconfig, ','), ' ') from pg_proc p where p.proname like 'zella\_setup\_save\_%'")
 [ "$FLAGS" = "truesearch_path=public" ] && ok "every save is security definer with its search_path pinned (SEC-5)" || bad "flags: $FLAGS"
 GRANTS=$(q "select string_agg(p.proname || '=' || has_function_privilege('authenticated', p.oid, 'execute')::text || '/' || has_function_privilege('anon', p.oid, 'execute')::text, ' ' order by p.proname)
@@ -67,6 +75,7 @@ GRANTS=$(q "select string_agg(p.proname || '=' || has_function_privilege('authen
 EXPECT=""
 for s in $STEPS; do EXPECT="$EXPECT zella_setup_save_$s=false/false"; done
 for s in _authorize _done _mark; do EXPECT="$EXPECT zella_setup_save$s=false/false"; done
+zown_now && EXPECT="$EXPECT zella_setup_save_ai_texting=false/false" && EXPECT="$EXPECT zella_setup_save_texting=false/false"   # two saves since: sql/zella_ai_texting.sql, sql/zella_texting_details.sql
 EXPECT="$EXPECT zella_setup_spam_write=false/false zella_setup_live_sync=false/false zella_setup_transfer_patch=false/false zella_setup_fallback_patch=false/false zella_setup_automation_status=false/false"
 [ "$(echo $GRANTS | tr ' ' '\n' | sort | tr '\n' ' ')" = "$(echo $EXPECT | tr ' ' '\n' | sort | tr '\n' ' ')" ] \
   && ok "no signed in user, admin or not, may call a save, a helper, a rule or the live sync; signed out nobody (SEC-6, SEC-7)" || bad "grants: $GRANTS"
@@ -133,7 +142,7 @@ IN[team]="'{\"team\":[{\"id\":\"\",\"key\":\"c7d00000-0000-4000-8000-0000000000a
   \"colors\":[\"#8a5a3c\",\"#3c6e8a\"],\"days\":[\"sun\",\"mon\",\"tue\",\"wed\",\"thu\",\"fri\",\"sat\"]}'::jsonb"
 IN[receptionist]="'{\"agent_name\":\"Riley\",\"personality\":\"professional\",\"tone\":\"Warm\",\"capabilities\":[\"take_messages\"],
   \"knowledge\":{\"faqs\":[{\"question\":\"Do you take walk ins?\",\"answer\":\"Yes, in the morning.\"}],\"policies\":{},\"restrictions\":[]},
-  \"escalation\":{\"triggers\":[\"angry_caller\"],\"transfer_to\":{\"type\":\"owner\",\"name\":\"\",\"phone\":\"\"}},
+  \"escalation\":{\"triggers\":[\"upset_customer\"],\"transfer_to\":{\"type\":\"owner\",\"name\":\"\",\"phone\":\"\"}},
   \"appointment\":{\"can_book\":false,\"can_reschedule\":false,\"can_cancel\":false,\"notes\":\"\"},
   \"voice_config\":{\"greeting\":\"Thanks for calling Alpha Dental. You are speaking with the Zella Voice AI receptionist.\",\"language\":\"en-US\",\"voice_id\":null},
   \"language\":null,\"greeting\":null,\"voice\":{\"changed\":false,\"voice_id\":null},\"audit\":{\"personality\":\"professional\"}}'::jsonb"
@@ -154,9 +163,12 @@ declare -A ACT=([business]=business.updated [owner]=owner.saved [operations]=bus
 # the saved-step marker each save records (spam shares Phone and integrations; terminology is the CRM step)
 declare -A MK=([business]=business [owner]=owner [operations]=operations [team]=team [receptionist]=receptionist [integrations]=integrations
   [spam]=integrations [automations]=automations [terminology]=crm)
+# known <business>: today the team save switches off only the members the screen says it loaded (zella_team_save_rules.sql),
+# so on production now each team save names the active ones, as the screen does; before that file the key means nothing
+known() { zown_now && printf ' || %s' "'{\"known\":$(q "select coalesce(jsonb_agg(id), '[]') from public.staff_members where business_id = '$1' and is_active")}'::jsonb"; }
 # call <step> <business> [actor digit]: the save as the edge function makes it, for that admin (1 by default)
 call() { local a="'${U}${3:-1}'"; [ "${3:-1}" = none ] && a=null; [ "${3:-1}" = stranger ] && a="'c7eeeeee-0000-4000-8000-000000000000'"
-  if [ "$1" = business ]; then echo "select public.zella_setup_save_business($a, '$2', ${IN[business]}, null, $CTX)"; else echo "select public.zella_setup_save_$1($a, '$2', ${IN[$1]}, $CTX)"; fi; }
+  if [ "$1" = business ]; then echo "select public.zella_setup_save_business($a, '$2', ${IN[business]}, null, $CTX)"; elif [ "$1" = team ]; then echo "select public.zella_setup_save_team($a, '$2', ${IN[team]}$(known "$2"), $CTX)"; else echo "select public.zella_setup_save_$1($a, '$2', ${IN[$1]}, $CTX)"; fi; }
 
 # ---- who may save (TEN-3, TEN-7, SEC-9): every step, every wrong caller refused, nothing changed
 BEFORE_A=$(snap "$BA")
@@ -248,7 +260,7 @@ AGAIN=$(snap "$BA"); srv "$(call team "$BA")" > /dev/null
 ALEX=$(q "insert into public.staff_members (business_id, name, sort_order) values ('$BA', 'Alex', 5) returning id" | head -1)
 ANN=$(q "select id from public.staff_members where business_id = '$BA' and is_active and name = 'Ann Alpha'"); NOTB=$(q "select id from public.staff_members where business_id = '$BA' and is_active and name = 'Not Bea'")
 TWO_ALEX="'{\"team\":[{\"id\":\"$ANN\",\"name\":\"Ann Alpha\",\"title\":\"Hygienist\",\"phone\":\"\",\"email\":\"ann@alpha.test\"},{\"id\":\"$NOTB\",\"name\":\"Not Bea\",\"title\":\"\",\"phone\":\"\",\"email\":\"\"},{\"id\":\"\",\"name\":\"Alex\",\"title\":\"New\",\"phone\":\"\",\"email\":\"\"},{\"id\":\"$ALEX\",\"name\":\"Alex\",\"title\":\"Old\",\"phone\":\"\",\"email\":\"\"}],\"colors\":[\"#8a5a3c\"],\"days\":[\"sun\",\"mon\",\"tue\",\"wed\",\"thu\",\"fri\",\"sat\"]}'::jsonb"
-R6=$(srv "select (r ->> 'team') || '/' || (r ->> 'added') from (select public.zella_setup_save_team('${U}1', '$BA', $TWO_ALEX, $CTX) r) x")
+R6=$(srv "select (r ->> 'team') || '/' || (r ->> 'added') from (select public.zella_setup_save_team('${U}1', '$BA', $TWO_ALEX $(known "$BA"), $CTX) r) x")
 [ "$R6" = 4/1 ] && [ "$(q "select string_agg(coalesce(title, '-'), ',' order by title) from public.staff_members where business_id = '$BA' and is_active and name = 'Alex'")" = New,Old ] \
   && [ "$(q "select title from public.staff_members where id = '$ALEX'")" = Old ] \
   && ok "team: a member named by id stays theirs; an entry without an id is a new member" || bad "two Alex: $R6 / $(q "select string_agg(coalesce(title, '-'), ',') from public.staff_members where business_id = '$BA' and is_active and name = 'Alex'")"
@@ -304,7 +316,7 @@ R1=$(srv "select public.zella_setup_save_automations('${U}1', '$BA', $REPORT, $C
   && [ "$(q "select string_agg(distinct coalesce(user_id::text, 'none'), ',') from public.audit_logs where business_id = '$BA' and action = 'report_schedule_changed'")" = "${U}1" ] \
   && ok "daily report on: saved as the server, and the schedule and its audit row name the admin" || bad "daily report: $R1 / $(q "select enabled, updated_by from public.business_report_schedules where business_id = '$BA'")"
 TEAM1=$(echo "${IN[team]}" | sed 's/{"id":"","key":"[^"]*","name":"Ann Alpha"[^}]*},//')
-R2=$(srv "select public.zella_setup_save_team('${U}1', '$BA', $TEAM1, $CTX) ->> 'removed'")
+R2=$(srv "select public.zella_setup_save_team('${U}1', '$BA', $TEAM1 $(known "$BA"), $CTX) ->> 'removed'")
 [ "$R2" -ge 1 ] 2>/dev/null && [ "$(q "select is_active from public.staff_members where business_id = '$BA' and name = 'Ann Alpha'")" = f ] \
   && ok "the team save switches off a member who has a future appointment (the server path of the availability rules)" || bad "staff with appointment: $R2"
 srv "$(call operations "$BA")" > /dev/null; srv "$(call receptionist "$BA")" > /dev/null
@@ -465,7 +477,7 @@ srv "select public.zella_setup_save_business('${U}1', '$BA', $SECRET_WEB, null, 
 srv "$(call business "$BA")" > /dev/null
 # a revoked owner invitation is left as it is; the save makes a new pending one (4794949526)
 RV=$(q "insert into public.businesses (name, industry_id, onboarding_status, setup_data) values ('Revoked Owner', '$DEN', 'owner_setup', '{}') returning id" | head -1)
-q "insert into public.business_invitations (business_id, email, owner_name, status, role) values ('$RV', 'old@revoked.test', 'Old', 'revoked', 'owner')" > /dev/null
+q "insert into public.business_invitations (business_id, email, owner_name, status, role, invited_by) values ('$RV', 'old@revoked.test', 'Old', 'revoked', 'owner', '${U}1')" > /dev/null || bad "revoked invitation fixture"
 REV_ROW=$(q "select to_jsonb(i)::text from public.business_invitations i where business_id = '$RV'")
 srv "select public.zella_setup_save_owner('${U}1', '$RV', '{\"name\":\"New Owner\",\"email\":\"new@revoked.test\",\"phone\":\"\"}'::jsonb, $CTX) is not null" > /dev/null
 [ "$(q "select to_jsonb(i)::text from public.business_invitations i where business_id = '$RV' and status = 'revoked'")" = "$REV_ROW" ] \
@@ -477,25 +489,25 @@ TB=$(q "insert into public.businesses (name, industry_id, onboarding_status, set
 OLD_ALEX=$(q "insert into public.staff_members (business_id, name, sort_order) values ('$TB', 'Alex', 0) returning id" | head -1)
 UPPER=$(echo "$OLD_ALEX" | tr a-f A-F)
 TEAM_J() { echo "'{\"team\":[$1],\"colors\":[\"#8a5a3c\"],\"days\":[\"sun\",\"mon\",\"tue\",\"wed\",\"thu\",\"fri\",\"sat\"]}'::jsonb"; }
-R=$(srv "select (r ->> 'team') || '/' || (r ->> 'added') from (select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"\",\"name\":\"Alex\",\"title\":\"New\"},{\"id\":\"$UPPER\",\"name\":\"Alex\",\"title\":\"Old\"}"), $CTX) r) x")
+R=$(srv "select (r ->> 'team') || '/' || (r ->> 'added') from (select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"\",\"name\":\"Alex\",\"title\":\"New\"},{\"id\":\"$UPPER\",\"name\":\"Alex\",\"title\":\"Old\"}") $(known "$TB"), $CTX) r) x")
 [ "$R" = 2/1 ] && [ "$(q "select title from public.staff_members where id = '$OLD_ALEX' and is_active")" = Old ] \
   && [ "$(q "select count(*) from public.staff_members where business_id = '$TB' and is_active and name = 'Alex'")" = 2 ] \
   && ok "team: an id in upper case is the same member; a new entry never takes that member's row" || bad "upper case id: $R / $(q "select string_agg(id || ':' || coalesce(title, '-') || ':' || is_active, ',') from public.staff_members where business_id = '$TB'")"
 TB_BEFORE=$(snap "$TB")
-[ "$(srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"$OLD_ALEX\",\"name\":\"Alex\"},{\"id\":\"$UPPER\",\"name\":\"Alex Two\"}"), $CTX)")" = INVALID_INPUT ] && [ "$(snap "$TB")" = "$TB_BEFORE" ] \
+[ "$(srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"$OLD_ALEX\",\"name\":\"Alex\"},{\"id\":\"$UPPER\",\"name\":\"Alex Two\"}") $(known "$TB"), $CTX)")" = INVALID_INPUT ] && [ "$(snap "$TB")" = "$TB_BEFORE" ] \
   && ok "team: one member's id named twice is refused (INVALID_INPUT) and nothing changes" || bad "repeated id"
 # Alex is removed and a different Alex is added in the same save: a new member, and the old one is switched off
-R=$(srv "select (r ->> 'added') || '/' || (r ->> 'removed') from (select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"\",\"name\":\"Alex\",\"title\":\"Replacement\"}"), $CTX) r) x")
+R=$(srv "select (r ->> 'added') || '/' || (r ->> 'removed') from (select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"\",\"name\":\"Alex\",\"title\":\"Replacement\"}") $(known "$TB"), $CTX) r) x")
 [ "$R" = 1/2 ] && [ "$(q "select is_active from public.staff_members where id = '$OLD_ALEX'")" = f ] \
   && [ "$(q "select count(*) from public.staff_members where business_id = '$TB' and is_active and name = 'Alex' and title = 'Replacement' and id <> '$OLD_ALEX'")" = 1 ] \
   && ok "team: a new Alex replacing a removed Alex is a new member (never the old one's row, appointments or hours)" || bad "replacement: $R"
 # a retry of a new member whose first answer was lost: the same client key, the same member
 KIM="{\"id\":\"\",\"key\":\"c7d00000-0000-4000-8000-0000000000b2\",\"name\":\"Kim\",\"title\":\"\"}"
-srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "$KIM"), $CTX) is not null" > /dev/null
-srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "$KIM"), $CTX) is not null" > /dev/null
+srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "$KIM") $(known "$TB"), $CTX) is not null" > /dev/null
+srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "$KIM") $(known "$TB"), $CTX) is not null" > /dev/null
 [ "$(q "select count(*) from public.staff_members where business_id = '$TB' and is_active and name = 'Kim'")" = 1 ] \
   && ok "team: a retried new member with the same client key is the same member" || bad "client key retry: $(q "select count(*) from public.staff_members where business_id = '$TB' and name = 'Kim'")"
-[ "$(srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"\",\"key\":\"not-a-uuid\",\"name\":\"Lee\"}"), $CTX)")" = INVALID_INPUT ] \
+[ "$(srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"\",\"key\":\"not-a-uuid\",\"name\":\"Lee\"}") $(known "$TB"), $CTX)")" = INVALID_INPUT ] \
   && ok "team: a client key that isn't a UUID is refused" || bad "bad key"
 # Phone choices without their spam settings: no marker and the ladder stays, so resume never skips the receptionist; the
 # spam save then completes Phone, keeping the ladder before it (4794949543)
@@ -515,6 +527,7 @@ srv "select public.zella_setup_save_owner('${U}1', '$BA', '{\"name\":\"Ada Alpha
 "${P[@]}" -c "begin; set local role service_role; select public.zella_setup_live_sync('$BA'); commit;" > /dev/null 2>&1
 [ -n "$SETUP_NUM" ] && [ "$(q "select escalation_rules ->> 'transfer_number' from public.ai_agent_configs where business_id = '$BA'")" = "+15555550999" ] \
   && ok "a transfer number changed in admin call routing stays when a later setup save picks another" || bad "admin transfer overwritten: $SETUP_NUM -> $(q "select escalation_rules ->> 'transfer_number' from public.ai_agent_configs where business_id = '$BA'")"
+if ! zown_now; then
 srv "$(call owner "$BA")" > /dev/null
 
 # ---- drift (DB-3): a changed function makes the apply and the rollback stop, changing nothing
@@ -529,4 +542,5 @@ q "alter function public.zella_setup_voice_apply(uuid, text, uuid) rename to zt_
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c 'VERSION_MISMATCH: a prerequisite')" -ge 1 ] && [ "$(fns)" = 0 ] && ok "apply refuses without a prerequisite (zella_setup_voice_apply) and changes nothing" || bad "prerequisite guard: $(fns)"
 q "alter function public.zt_voice_apply_away(uuid, text, uuid) rename to zella_setup_voice_apply" > /dev/null
 "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = $ALL_FNS ] && ok "applies once the prerequisite is back" || bad "apply after prerequisite"
+fi
 echo "$fails failed"; [ $fails -eq 0 ]

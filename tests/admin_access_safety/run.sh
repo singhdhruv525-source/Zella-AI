@@ -9,12 +9,14 @@
 # needs a reason, expiry, cancel; grants; the rollback refuses while anything would be lost, then removes it all.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_admin_access_safety   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zella_fixc}
+DB=${DB:-zella_fixc_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # sql/zella_admin_access_safety.sql is applied on production (sql/MANIFEST), and later files changed functions it guards, so a
-# build of production now refuses it (VERSION_MISMATCH). Every check below is about this file, so the copy is
-# production as it was just before the file (build_live --until), the state the file was written for and applied to.
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_admin_access_safety || exit 1
+# build of production now refuses it (VERSION_MISMATCH): it is applied only on the state just before it.
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_admin_access_safety.sql"; RB="$REPO/sql/rollback/zella_admin_access_safety_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -30,22 +32,24 @@ q "insert into auth.users (id, email, invited_at) values ('${U}1','owner1@access
    delete from public.platform_role_permissions where role in ('support_admin', 'read_only_admin');
    insert into public.platform_role_permissions (role, permission) values ('support_admin','security.view'), ('read_only_admin','businesses.view')" > /dev/null || exit 1
 
+if ! zown_now; then
 # the gap
 [ "$(q "select column_default from information_schema.columns where table_name = 'platform_admins' and column_name = 'role'")" = "'super_admin'::text" ] \
   && ok "before: a new admin defaults to Super admin (the gap)" || bad "before: default"
 v=$(srv "begin; insert into public.platform_admins (user_id, role) values ('${U}5', 'zella_owner'); insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'billing.manage'); select 'alone'; rollback")
 [ "$v" = "alone" ] && ok "before: the server key grants the owner role and changes the matrix alone (the gap)" || bad "before: $v"
-
+fi
 state() { q "select (select count(*) from pg_proc where proname in ('zella_actor_is_approver','zella_admin_access_guard','zella_role_permissions_guard','zella_admin_access_set',
   'zella_access_request','zella_access_decide','zella_access_cancel','zella_access_requests')) || '/' ||
   (select count(*) from information_schema.columns where table_name = 'platform_admins' and column_name = 'can_approve') || '/' ||
   (select column_default from information_schema.columns where table_name = 'platform_admins' and column_name = 'role')"; }
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "8/1/'read_only_admin'::text" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR) $(state)"; exit 1; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/0/'super_admin'::text" ] && ok "rollback removes it and restores the default" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "8/1/'read_only_admin'::text" ] && ok "applies again after the rollback" || bad "re-apply"
-
+fi
 # C2: read only by default
 [ "$(srv "begin; insert into public.platform_admins (user_id) values ('${U}5') returning role; rollback")" = "read_only_admin" ] && ok "a new admin defaults to read only" || bad "default insert"
 # guards on direct writes from the API roles
@@ -56,7 +60,12 @@ state() { q "select (select count(*) from pg_proc where proname in ('zella_actor
 [ "$(srv "insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'billing.manage')")" = "SECOND_PERSON_REQUIRED" ] && ok "nor add a permission to a role directly" || bad "direct matrix insert"
 [ "$(srv "delete from public.platform_role_permissions where role = 'read_only_admin'")" = "SECOND_PERSON_REQUIRED" ] && ok "nor remove one" || bad "direct matrix delete"
 [ "$(srv "begin; update public.platform_admins set role = 'billing_admin' where user_id = '${U}3'; select 'fine'; rollback")" = "fine" ] && ok "other role changes still work for the server (the owner function checks them)" || bad "plain role change"
+if ! zown_now; then
 [ "$(srv "begin; update public.platform_admins set role = 'support_admin' where user_id = '${U}1'; select 'demoted'; rollback")" = "demoted" ] && ok "removing the owner role isn't blocked by this guard (the last owner rule still applies)" || bad "demote"
+else
+  v=$(srv "begin; update public.platform_admins set role = 'support_admin' where user_id = '${U}1'; select 'demoted'; rollback")
+  [ "$v" = OWNER_CHANGE_NEEDS_REQUEST ] && ok "an owner is never demoted without the other owner (D-80)" || bad "demote: $v"
+fi
 
 # zella_admin_access_set
 set_() { srv "select public.zella_admin_access_set('$1', '$2', '$3', ${4:-true}, ${5:-null}, ${6:-null}, ${7:-null}, ${8:-null})${9:-}"; }
@@ -75,8 +84,17 @@ v=$(set_ "${U}1" "${U}5" super_admin true "'Runs the billing launch'" null "'rea
 [ "$(q "select new_data ->> 'reason' from public.audit_logs where action = 'admin.super_admin_granted' and entity_id = '${U}5' and user_id = '${U}1'")" = "Runs the billing launch" ] \
   && ok "the reason is in the audit (admin.super_admin_granted, by the owner)" || bad "super audit"
 [ "$(set_ "${U}1" "${U}5" super_admin true null null "'super_admin'" true "->> 'reason'")" = "" ] && ok "keeping an existing Super admin needs no new reason" || bad "super keep"
+if ! zown_now; then
 [ "$(set_ "${U}1" "${U}6" support_admin true null true null null "-> 'after' ->> 'can_approve'")" = "true" ] && ok "an owner makes an approving admin" || bad "approver set"
+else
+  # since sql/zella_platform_approvers.sql only the two owners approve: no admin is made an approver (AA1)
+  [ "$(set_ "${U}1" "${U}6" support_admin true null true)" = PARTNER_FUNCTION_REQUIRED ] && ok "an owner can't make an approving admin any more: only the two owners approve" || bad "approver set"
+fi
+if ! zown_now; then
 [ "$(q "select new_data ->> 'can_approve' from public.audit_logs where action = 'admin.approver_changed' and entity_id = '${U}6'")" = "true" ] && ok "audited (admin.approver_changed)" || bad "approver audit"
+else
+  [ "$(q "select count(*) from public.audit_logs where action = 'admin.approver_changed'")/$(q "select count(*) from public.platform_admins where can_approve")" = 0/0 ] && ok "the refusal changed nothing" || bad "approver audit"
+fi
 
 # requests for a second person
 req() { srv "select public.zella_access_request('$1', '$2', ${3:-null}, ${4:-null}, ${5:-null}, ${6:-null})"; }
@@ -98,7 +116,11 @@ R1=$(req "${U}1" owner_role "'${U}4'" null null "'Second owner for holidays'")
 [ "$(dec "${U}2" "$R1" true)" = "NOT_REQUESTED" ] && ok "a decided request can't be decided again" || bad "decide twice"
 # the person a request is about can't approve it, even when they are an approver
 R2=$(req "${U}1" owner_role "'${U}6'" null null "'Approver becomes owner'")
+if ! zown_now; then
 [ "$(dec "${U}6" "$R2" true)" = "OWN_REQUEST" ] && ok "the person it's about can't approve their own promotion" || bad "self promotion"
+else
+  [ "$(dec "${U}6" "$R2" true)" = APPROVER_REQUIRED ] && ok "the person it's about can't approve their own promotion" || bad "self promotion"
+fi
 [ "$(dec "${U}2" "$R2" false "'Not this quarter'" "->> 'status'")" = "rejected" ] && ok "another owner rejects it with a reason" || bad "reject"
 [ "$(q "select role from public.platform_admins where user_id = '${U}6'")" = "support_admin" ] && ok "a rejected request changes nothing" || bad "rejected applied"
 # the permission matrix
@@ -107,7 +129,11 @@ R2=$(req "${U}1" owner_role "'${U}6'" null null "'Approver becomes owner'")
 [ "$(req "${U}1" role_permissions null "'zella_owner'" "array['businesses.view']" "'Try'")" = "INVALID_ROLE" ] && ok "only restricted roles have a matrix" || bad "fixed role"
 [ "$(req "${U}1" role_permissions null "'read_only_admin'" "array['businesses.view']" "'Same'")" = "UNCHANGED" ] && ok "a request that changes nothing is refused" || bad "unchanged"
 R3=$(req "${U}1" role_permissions null "'read_only_admin'" "array['businesses.view','audit.view','audit.view']" "'Auditors read the log'")
+if ! zown_now; then
 [ "$(dec "${U}6" "$R3" true "'Fine'" "->> 'status'")" = "applied" ] && ok "an approving admin approves a matrix change (R1)" || bad "matrix approve"
+else
+  [ "$(dec "${U}6" "$R3" true "'Fine'")" = APPROVER_REQUIRED ] && [ "$(dec "${U}2" "$R3" true "'Fine'" "->> 'status'")" = applied ] && ok "a matrix change is approved by the other owner, not by an admin" || bad "matrix approve"
+fi
 [ "$(q "select string_agg(permission, ',' order by permission) from public.platform_role_permissions where role = 'read_only_admin'")" = "audit.view,businesses.view" ] \
   && ok "the role now has exactly the requested permissions" || bad "matrix applied"
 [ "$(q "select (old_data -> 'permissions')::text || ' ' || (new_data -> 'permissions')::text from public.audit_logs where action = 'admin.access_approved' and entity_type = 'platform_role'")" = '["businesses.view"] ["audit.view", "businesses.view"]' ] \
@@ -139,7 +165,11 @@ v=$(srv "select (j ->> 'approver') || '/' || jsonb_array_length(j -> 'requests')
 [ "$(srv "select (public.zella_access_requests('${U}7'))")" = "NOT_ALLOWED" ] && ok "someone who isn't an admin can't read the list" || bad "list access"
 # an approver whose role lacks security.view still lists what they may decide
 q "insert into public.platform_admins (user_id, role, can_approve) values ('${U}7', 'read_only_admin', true)" > /dev/null
+if ! zown_now; then
 [ "$(srv "select public.zella_access_requests('${U}7') ->> 'approver'")" = "true" ] && ok "an approver without security.view reads the list they decide" || bad "list approver"
+else
+  [ "$(srv "select public.zella_access_requests('${U}7')")" = NOT_ALLOWED ] && ok "a left over can_approve mark gives nothing: neither the list nor an approval" || bad "list approver"
+fi
 q "delete from public.platform_admins where user_id = '${U}7'" > /dev/null
 # an active restricted admin with neither security.view nor approval rights (${U}4 was made an owner above, so a new one;
 # review 6182355085: exactly NOT_ALLOWED, no owner alternative)
@@ -156,6 +186,7 @@ done
   || [ "$(srv "insert into public.platform_access_requests (kind, target_user, reason, requested_by) values ('owner_role', '${U}3', 'sneak', '${U}1')" | grep -c 'permission denied')" = "1" ] \
   && ok "the server key can't write requests directly" || bad "request table write"
 
+if ! zown_now; then
 # rollback refuses while something would be lost; drift
 [ "$(q "select count(*) from public.platform_admins where can_approve")" -ge 1 ] && [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: an approving admin exists')" = "1" ] \
   && [ "$(state)" = "8/1/'read_only_admin'::text" ] && ok "rollback refuses while an approving admin exists" || bad "rollback with an approving admin"
@@ -171,5 +202,6 @@ q "drop function public.zella_access_cancel(uuid, uuid)" > /dev/null; "${P[@]}" 
 n=$(q "select count(*) from public.platform_access_requests")
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/0/'super_admin'::text" ] && [ "$(q "select count(*) from public.platform_access_requests")" = "$n" ] \
   && ok "rollback removes it and keeps all $n requests" || bad "final rollback: $(state)"
+fi
 
 echo "$fails failed"; [ "$fails" = 0 ]

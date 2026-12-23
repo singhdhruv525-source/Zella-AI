@@ -9,7 +9,8 @@
 # exactly the two functions, keeps the stored runs (server only) for the next apply, and refuses a changed function; applies again; a changed function stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_ai_eval_admin}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_ai_eval_admin_$$}
+. "$REPO/tests/lib/own_state.sh" zella_ai_eval_admin   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 . "$REPO/tests/lib/admin_copy.sh"; zella_admin_copy "$HERE/fixtures.sql"
@@ -20,10 +21,12 @@ E() { echo "e0000000-0000-0000-0000-00000000000$1"; }
 fp() { q "select concat_ws(',', (select string_agg(p.oid::regprocedure::text, ',' order by 1) from pg_proc p where p.proname in ('zella_admin_eval_run', 'zella_admin_eval_overview')), to_regclass('public.ai_eval_runs'))"; }
 q "insert into public.platform_role_permissions (role, permission) values ('support_admin', 'businesses.manage') on conflict do nothing" > /dev/null
 
+if ! zown_now; then
 v=$(as "$SUPPORT" "select public.zella_brain_run_evals('$(E 1)')"); [[ "$v" == *NOT_ALLOWED* ]] && ok "before: a support admin with businesses.manage can't run a business's tests, and nothing is stored (the gap)" || bad "before $v"
 [ "$(fp)" = "" ] && ok "before: no admin AI testing functions or runs table" || bad "before fp $(fp)"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_ai_eval_admin.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_ai_eval_admin.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_ai_eval_admin.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 run() { as "$1" "select concat_ws('|', j ->> 'total', j ->> 'passed', j ->> 'business_passes', j -> 'failed' -> 0 ->> 'question') from (select public.zella_admin_eval_run('$2') j) x"; }
 v=$(run "$SUPPORT" "$(E 1)"); [ "$v" = "3|3|true" ] && ok "a support admin with businesses.manage runs it: 3 of 3, the business passes (\"should find nothing\" found nothing)" || bad "e1 $v"
@@ -51,6 +54,7 @@ v=$(as "$MEMBER" "select count(*) from public.ai_eval_runs"); [[ "$v" == *"permi
 v=$(run "$OWNER" "00000000-0000-0000-0000-000000000000"); [[ "$v" == *BUSINESS_NOT_FOUND* ]] && ok "an unknown business is not found" || bad "unknown $v"
 
 RUNS=$(q "select count(*) from public.ai_eval_runs")   # before the rollback
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_ai_eval_admin_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_ai_eval_admin_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "ai_eval_runs" ] && ok "rollback removes exactly the two functions" || bad "after rollback $(fp)"
 [ "$(q "select count(*) from public.ai_eval_runs")" = "$RUNS" ] && [ "$RUNS" -gt 0 ] && [ "$(q "select relrowsecurity from pg_class where oid = 'public.ai_eval_runs'::regclass")" = t ] \
@@ -63,6 +67,7 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_ai_eval_admin_rollback.sql" 
 [[ "$out" == *"ROLLBACK_DRIFT"* ]] && [ -n "$(fp)" ] && ok "the rollback refuses a changed function and changes nothing" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_ai_eval_admin.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a changed function stops the file" || bad "drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
