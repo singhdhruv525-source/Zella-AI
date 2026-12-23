@@ -306,11 +306,10 @@ rcmd5() { "${P[@]}" -c "select md5(pg_get_functiondef('public.zella_admin_messag
 rollback > /dev/null
 [ "$(rcmd5)" = 1c96546827e051508638022a1a65234c ] || { echo "FAIL the rollback did not give production's retry check back: $(rcmd5)"; exit 1; }
 echo "PASS the retry check on production's version ends at its pinned result, and the rollback gives production's back"
-# the policy trigger as sql/zella_text_unknown.sql (#950) leaves it: that file goes first (it refuses this one's version).
+# the policy trigger as sql/zella_text_unknown.sql (#950) leaves it, production's since that file was applied (23 Dec 2026).
 # The same result, twice; a check-in whose text may have gone counts as the visit's; the rollback gives that version back
 trgmd5() { "${P[@]}" -c "select md5(pg_get_functiondef($TRG))"; }
-"${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef($TRG), \$q\$f.status in ('pending', 'in_progress', 'done')\$q\$, \$q\$f.status in ('pending', 'in_progress', 'done', 'unknown')\$q\$); end \$\$" > /dev/null
-[ "$(trgmd5)" = 2674d2f58c42e96a38b9cae86f45e92a ] || { echo "FAIL fixture: not #950's trigger: $(trgmd5)"; exit 1; }
+[ "$(trgmd5)" = 2674d2f58c42e96a38b9cae86f45e92a ] || { echo "FAIL production's trigger is not #950's: $(trgmd5)"; exit 1; }
 unk_fp=$(fp)
 "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = "$after_fns" ] && "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file on #950's policy trigger: $(trgmd5)"; exit 1; }
 "${P[@]}" -f "$T" > /dev/null || { echo "FAIL the behavior checks failed on #950's version"; exit 1; }
@@ -325,8 +324,7 @@ u=$("${P[@]}" -c "begin; alter table public.followup_tasks drop constraint follo
 [ "$u" = "got skipped true" ] || { echo "FAIL a check-in whose text may have gone doesn't count: $u"; exit 1; }
 rollback > /dev/null; rollback > /dev/null
 [ "$(trgmd5)" = 2674d2f58c42e96a38b9cae86f45e92a ] && [ "$(fp)" = "$unk_fp" ] || { echo "FAIL the rollback did not give #950's trigger back"; exit 1; }
-"${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef($TRG), \$q\$'done', 'unknown')\$q\$, \$q\$'done')\$q\$); end \$\$" > /dev/null
-[ "$(fns)" = "$before_fns" ] || { echo "FAIL could not put production's trigger back"; exit 1; }
+[ "$(fns)" = "$before_fns" ] || { echo "FAIL production's functions are not back"; exit 1; }
 echo "PASS on the policy trigger sql/zella_text_unknown.sql leaves, the same result (twice), a check-in whose text may have gone counts as the visit's, and the rollback gives that version back"
 # the column message_drafts.review_request (review of bb880ca0): the rollback drops it only when this file created it.
 # One that was already there (a boolean) is used and kept by the rollback; one of another type stops the file
