@@ -1,4 +1,3 @@
-import { SidebarBrand } from "./navigation/SidebarBrand";
 import { ZellaLoader } from "./ui/ZellaLoader";
 import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
@@ -27,7 +26,6 @@ import { FollowThroughPage } from "./RecordWorkflow";
 import {
   AttentionPage, IntegrationsPage, LeadSourcesPage, ReportsPage,
 } from "./BusinessMore";
-import { DockToggle } from "./navigation/DockToggle";
 import { PaymentStopBanner } from "./PaymentStopBanner";
 import { retryPaymentStop, usePaymentStop } from "./usePaymentStop";
 import "./BusinessApp.css";
@@ -53,17 +51,22 @@ import { formatLongDate } from "./businessTime";
 import { friendly } from "./BusinessShared";
 import { makeTerm, receptionistState } from "./businessWorkspace";
 import { navigate, segments, usePath } from "./router";
-import { buildNavigation, capabilityOn, flatten } from "./navigation/navConfig";
+import { buildNavigation, capabilityOn, flatten, itemOf } from "./navigation/navConfig";
 import { useWorkspaceNavigation } from "./navigation/useWorkspaceNavigation";
-import { BusinessSwitcher, ProfileMenu, ReceptionistCard, SidebarNav, SidebarState, TestVoiceModal } from "./navigation/Sidebar";
-// Phone navigation (under 768 wide, approved 25 Nov 2026): bottom bar, side panel, sheets (navigation/PhoneNav.jsx).
-import { crmTabs, selectedTab } from "./navigation/phoneTabs";
+import { SidebarState, TestVoiceModal } from "./navigation/Sidebar";
+import { CommandSearch, CrmBrand, CrmHeader, PageFamily } from "./navigation/CrmHeader";
+import { AppShell } from "./components/zv/AppShell";
+import { lookOf, sidebarMode, updateAppearance, useAppearance } from "./appearance";
+import { useCrmLook } from "./crmLook";
+import { useMenuCounts } from "./home/useMenuCounts";
+// Phone navigation (under 768 wide, approved 25 Nov 2026): bottom bar, live strip, toasts (navigation/PhoneNav.jsx).
+import { badgeText, crmTabs } from "./navigation/phoneTabs";
 import { createTabMemory, crmStrip } from "./navigation/phoneHelpers";
 import { useKeyboardOpen, usePhoneLayout, usePhoneRoot, usePullToRefresh, useRootFlag } from "./navigation/usePhoneLayout";
-import { BottomBar, LiveStrip, PanelAccount, PhoneBottom, PhoneTopBar, PullIndicator, SidePanel, Skeleton, TabStack, Toast, scrollToTop, sendWaitingChanges, usePendingStore, useTabScroll, useToast } from "./navigation/PhoneNav";
+import { BottomBar, LiveStrip, PhoneBottom, PullIndicator, Skeleton, TabStack, Toast, scrollToTop, sendWaitingChanges, usePendingStore, useTabScroll, useToast } from "./navigation/PhoneNav";
 import { useSheetEnhancer } from "./navigation/BottomSheet";
-import { PhoneUi, TodayTop } from "./navigation/phoneContext";
-import { BusinessButton, NeedsYouNow, QuickActionsSheet, SwitcherSheet, useCrmSignals } from "./navigation/CrmPhone";
+import { ListTools, PhoneUi } from "./navigation/phoneContext";
+import { useCrmSignals } from "./navigation/useCrmSignals";
 import { NewTaskModal } from "./BusinessWork";
 import { todayConfig } from "./todayConfig";
 import { PaymentStopped } from "./paymentStopContext";
@@ -84,7 +87,7 @@ const KNOWN_PAGES = new Set([
   "access", "approvals", "failed", "security", "reports", "record-settings", "integrations", "settings", "spam", "reviews", "scorecards", "money",
 ]);
 
-// Address <-> page:  /app = Today, /app/<key>, /app/records/<type>, /app/settings/<section>.
+// Address <-> page:  /app = Home, /app/<key>, /app/records/<type>, /app/settings/<section>.
 // Paying inside the CRM (owner, 27 Nov 2026): /app/settings/billing/pay/<invoice id> and /app/settings/billing/pack/<code>
 // are their own pages in the CRM shell, opened from Billing and subscription, Invoices and payments.
 function readPage(path, base) {
@@ -194,25 +197,19 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const route = readPage(path, base);
   const page = route.key;
   const setPage = (key) => navigate(pageUrl(base, key));
-  // Phone-width menu: the sidebar opens as a drawer and closes as soon as the address changes.
-  const [navOpenAt, setNavOpenAt] = useState(null);
-  const navOpen = navOpenAt === path;
-  useEffect(() => {
-    if (!navOpen) return undefined;
-    const onKey = (e) => { if (e.key === "Escape") setNavOpenAt(null); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [navOpen]);
+  // The person's own look (Customize): on the page only while this workspace is on screen.
+  const appearance = useAppearance();
+  const look = lookOf(appearance);
+  useCrmLook(look);
   const [modal, setModal] = useState(null);
   // A walk-in is a booking that starts now; the form opens on today's date and the current time.
   const [bookInitial, setBookInitial] = useState(null);
-  const [todayDay, setTodayDay] = useState(null);   // the day Today is showing, so the phone's New booking books on it
   const openBooking = (opts) => {
     if (opts?.walkIn) {
       const [date, time] = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
         .format(new Date()).split(", ");
       setBookInitial({ date, time });
-    } else if (opts?.date) setBookInitial({ date: opts.date });   // a booking for the day being looked at (Today's chosen day)
+    } else if (opts?.date) setBookInitial({ date: opts.date });   // a booking for the day being looked at (Home's chosen day)
     else setBookInitial(opts?.record ? { record: opts.record, customer: opts.customer } : null);
     setModal("book");
   };
@@ -223,6 +220,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   // `phone` and `toaster` are set further down; this only runs later, from an event.
   const setNotice = (message) => (phone && message ? toaster.show(warm(message, workspace)) : setNoticeRaw(warm(message, workspace)));
   const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);   // the search box (⌘K)
   const [profileId, setProfileId] = useState(null);
   const [attentionState, setAttentionState] = useState(() => ({ ...ATTENTION_START, businessId: workspace.id }));
   const attention = attentionCount(attentionState);
@@ -238,6 +236,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     operationsLabel: nav.data.operations_label,
     configured: nav.data.configured,
     capabilities: nav.data.capabilities,
+    receptionist: workspace.receptionist?.name,
   }, term) : [];
   // Kinds of work this business does (zella_capabilities). Booking actions only where it takes bookings.
   const caps = nav.status === "ready" ? nav.data.capabilities : undefined;
@@ -334,18 +333,25 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         : !route.extra && (KNOWN_PAGES.has(page) || page.startsWith("rec:")) ? "unavailable" : "not-found";
   const current = found ? { key: found.page, label: found.label } : { key: "", label: missing === "not-found" ? "Page not found" : "Not available" };
   const canGo = (key) => allItems.some((i) => i.page === key);
-  // Selected state. A Settings shortcut (Call handling rules, Notifications) is selected on its own Settings page,
-  // and then the Settings item isn't.
+  // The page of the menu that is open. A Settings shortcut (Call handling rules, Notifications) is its own page, and then
+  // Settings itself isn't the open one.
   const settingsAt = page === "settings" ? `${route.section}/${route.sub}` : null;
-  const shortcutHere = settingsAt && allItems.some((i) => i.settings === settingsAt);
-  const isActive = (item) => (item.settings ? item.settings === settingsAt : item.page === page && !(page === "settings" && shortcutHere));
+  const here = allItems.find((i) => settingsAt && i.settings === settingsAt) ?? found;
+  const menuItem = itemOf(groups, here);
   const openItem = (item) => (item.settings ? navigate(`${base}/settings/${item.settings}`) : setPage(item.page));
+  const hrefOf = (item) => (item.settings ? `${base}/settings/${item.settings}` : pageUrl(base, item.page));
+  // links: an ordinary click opens the page in place; a new tab or window works as the browser does it
+  const openLink = (event, item) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
+    event.preventDefault();
+    openItem(item);
+  };
   const searchable = SEARCHABLE(current.key);
   const searchLabel = current.key === "leads" ? "leads"
     : current.key.startsWith("rec:") ? current.label.toLowerCase() : term("customers").toLowerCase();
 
   // ---------- Phone navigation (under 768 wide; P1 to P29, approved 25 Nov 2026) ----------
-  // Tablets and desktops never reach any of this: `phone` is false there and the sidebar and header draw as before.
+  // The bar, the live strip and the thumb zone button are for phones only: `phone` is false on tablets and desktops.
   const phone = usePhoneLayout();
   usePhoneRoot(phone, "crm");
   useKeyboardOpen(phone);
@@ -355,30 +361,30 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   // signing out sends the changes still waiting first (on purpose: a task marked done is never lost by signing out)
   const signOut = async () => { await sendWaitingChanges(pendingStore); return onSignOut(); };
   const [tabMemory] = useState(createTabMemory);
-  // a task changed on Tasks: the bell, Needs you now and the Today page kept in the background read again (Tasks reads
+  // a task changed on Tasks: the bell, Needs attention and the Home page kept in the background read again (Tasks reads
   // itself; the other pages are left alone)
   const [todayBump, setTodayBump] = useState(0);
   const tasksChanged = () => { signals.refresh(); setTodayBump((n) => n + 1); };
-  const [phoneSheet, setPhoneSheet] = useState(null);   // "switcher" | "quick"
-  const [searchOpen, setSearchOpen] = useState(false);
   const tabs = phone && nav.status === "ready"
-    ? crmTabs({ groups, capabilities: caps, industry: nav.data?.industry?.slug, recordTypes: records.types }) : [];
+    ? crmTabs(groups) : [];
   const onTab = tabs.some((t) => t.key === current.key);
-  const panelOpen = phone && navOpen;
   useTabScroll(phone, current.key, tabMemory, onTab);
   // read on every screen size: the bell shows "Needs you now" too (owner, 25 Nov 2026)
   const signals = useCrmSignals(workspace, { enabled: !navPreview, attention, refreshKey });
+  // the menu's counts beside the waiting callers: Home counts only what is urgent (owner, 22 Dec 2026)
+  const counts = useMenuCounts(workspace, { enabled: !navPreview, refreshKey });
+  const badges = { urgent: attention + (counts.callbacks ?? 0), attention, messages: counts.messages ?? 0 };
   const strip = phone && current.key !== "attention" ? crmStrip(attention, signals.oldest) : null;
   const canLead = workspace.role !== "viewer" && !stopped;
   const walkIn = canBook && todayConfig(nav.data?.industry?.slug).walkIn
     ? { key: "walkin", label: nav.data?.industry?.slug === "restaurant" ? "Seat a walk in" : "Add a walk in", icon: "directions_walk", onClick: () => openBooking({ walkIn: true }) } : null;
-  // P10: one main action per page, in the thumb zone
+  // P10: one main action per page, in the thumb zone (Home has its own buttons beside its title)
   const action = !phone ? null
-    : ["today", "calendar"].includes(current.key) && canBook ? { label: `New ${term("appointment").toLowerCase()}`, icon: "add", onClick: () => openBooking(current.key === "today" && todayDay ? { date: todayDay } : undefined) }
-      : current.key === "today" && canLead ? { label: "Add lead", icon: "person_add", onClick: () => setModal("lead") }
-        : current.key === "tables" && walkIn ? walkIn
-          : current.key === "tasks" && canLead ? { label: "New task", icon: "add_task", onClick: () => setModal("task") }
-            : current.key === "leads" && canLead ? { label: "Add lead", icon: "person_add", onClick: () => setModal("lead") } : null;
+    : current.key === "calendar" && canBook ? { label: `New ${term("appointment").toLowerCase()}`, icon: "add", onClick: () => openBooking() }
+      : current.key === "tables" && walkIn ? walkIn
+        : current.key === "tasks" && canLead ? { label: "New task", icon: "add_task", onClick: () => setModal("task") }
+          : current.key === "leads" && canLead ? { label: "Add lead", icon: "person_add", onClick: () => setModal("lead") } : null;
+  // what this person may add or do from anywhere: Home's More menu and the search
   const quick = [
     walkIn,
     canLead && { key: "lead", label: "Add lead", icon: "person_add", onClick: () => setModal("lead") },
@@ -393,7 +399,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   // and its spam and usage cards refresh too); one read each, no button clicks
   const pull = usePullToRefresh({ enabled: pullable, onRefresh: () => {
     setRefreshKey((k) => k + 1);
-    signals.refresh();   // the bell and "Needs you now" read again too
+    signals.refresh();   // the bell and "Needs attention" read again too
     return countAttention();
   } });
   // P15, P16: tap the open tab to go back to the top; each tab keeps its scroll and its search
@@ -408,7 +414,6 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     if (canGo(key) || key?.startsWith("settings/")) setPage(key);
     else if (key) setNotice("That page isn't available with your access. Ask an owner or admin if you need it.");
   };
-  const inboxKey = tabs.find((t) => ["inbox", "attention", "messages"].includes(t.key))?.key;
   const phoneUi = { phone, toast: toaster.show, pending: pendingStore };
 
   // Every page, by key: drawn once on a desktop; on a phone the tab pages stay drawn (hidden) so they keep their state.
@@ -416,7 +421,6 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     <>
       {key === "today" && (
         <BusinessToday
-          onDayChange={setTodayDay}
           refresh={`${refreshKey}:${todayBump}`}
           onTaskDone={signals.refresh}
           workspace={workspace}
@@ -427,8 +431,14 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           capabilities={caps}
           canEdit={workspace.role !== "viewer" && !stopped}
           paymentStop={paymentStop}
+          signals={signals}
+          urgent={badges.urgent}
+          actions={quick}
+          phone={nav.data?.phone}
+          can={canGo}
           onAddLead={() => setModal("lead")}
           onBook={(opts) => openBooking(opts)}
+          onTestVoice={() => setModal("test-voice")}
           onGo={(key) => (key.startsWith("settings/") ? navigate(`${base}/${key}`) : setPage(key))}
           onNotice={setNotice}
           onOpenPerson={openPerson}
@@ -485,112 +495,39 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     </>
   );
 
+  const listTools = searchable ? (
+    <div className="crm-list-tools">
+      <label className="ba-search">
+        <Icon name="search" size="sm" />
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} enterKeyHint="search" placeholder={`Search ${searchLabel}`} aria-label={`Search ${searchLabel}`} />
+      </label>
+      {!phone && canLead && current.key === "leads" && <button type="button" className="ba-btn primary" onClick={() => setModal("lead")}><Icon name="person_add" /><span>Add lead</span></button>}
+    </div>
+  ) : null;
+  // only the open page draws them: on a phone the other tabs stay drawn, hidden
+  const drawPage = (key) => <ListTools.Provider value={key === current.key ? listTools : null}>{pageView(key)}</ListTools.Provider>;
+
   return (
     <PaymentStopped.Provider value={stopped}>
     <PhoneUi.Provider value={phoneUi}>
-    <TodayTop.Provider value={phone ? <NeedsYouNow signals={signals} onGo={setPage} /> : null}>
     <div className="ba-root" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
-      {!phone && navOpen && <button type="button" className="zella-nav-backdrop" aria-label="Close menu" onClick={() => setNavOpenAt(null)} />}
-      {!phone && <aside id="ba-sidebar" className={`ba-sidebar ${navOpen ? "open" : ""}`} aria-label="Main navigation">
-        <SidebarBrand caption={`${nav.data?.industry?.name ?? workspace.industry ?? "Business"} CRM`} toggle={<DockToggle />} />
-
-        {/* Only the menu scrolls: the logo stays at the top and the footer at the bottom */}
-        <div className="ba-sidebar-scroll">
-          {nav.status === "ready"
-            ? <SidebarNav groups={groups} isActive={isActive} onOpen={openItem} badges={{ attention }} />
-            : <SidebarState status={nav.status} error={nav.error} onRetry={nav.retry} />}
-        </div>
-
-        <div className="ba-sidebar-foot">
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => setModal("test-voice")} />
-        </div>
-      </aside>}
-
-      {phone && (
-        <SidePanel open={panelOpen} onClose={() => setNavOpenAt(null)}
-          head={<SidebarBrand caption={`${nav.data?.industry?.name ?? workspace.industry ?? "Business"} CRM`} />}>
-          <BusinessButton variant="card" workspace={workspace} config={nav.data} onClick={() => setPhoneSheet("switcher")} />
-          {nav.status === "ready"
-            ? <SidebarNav groups={groups} isActive={isActive} onOpen={(item) => { setNavOpenAt(null); openItem(item); }} badges={{ attention }} />
-            : <SidebarState status={nav.status} error={nav.error} onRetry={nav.retry} />}
-          <ReceptionistCard workspace={workspace} agent={agent} term={term} stopped={stopped} onTest={() => { setNavOpenAt(null); setModal("test-voice"); }} />
-          <PanelAccount name={myName || email} detail={workspace.role} initials={(myName || email || "?").split(/[\s@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("")}
-            rows={[
-              { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate(`${base}/settings/me/profile`); } },
-              { label: "Password and security", icon: "lock", onClick: () => { setNavOpenAt(null); navigate(`${base}/settings/me/security`); } },
-              { label: "Appearance and theme", icon: "palette", onClick: () => { setNavOpenAt(null); navigate(`${base}/settings/me/appearance`); } },
-              { label: "Sign out", icon: "logout", onClick: () => { setNavOpenAt(null); signOut(); } },
-            ]} />
-        </SidePanel>
-      )}
-
-      <div className="ba-main" inert={panelOpen ? true : undefined}>
-        {phone && (
-          <PhoneTopBar searchOpen={searchOpen}
-            actions={<>
-              <button type="button" className="pn-iconbtn" aria-label={`Search ${searchLabel}`} aria-expanded={searchOpen} onClick={() => setSearchOpen((o) => !o)}>
-                <Icon name={searchOpen ? "close" : "search"} />
-              </button>
-              <NotificationsBell workspace={workspace} onGo={goFromBell} needsNow={signals} />
-            </>}
-            search={(
-              <label className="ba-search">
-                <Icon name="search" size="sm" />
-                <input autoFocus type="search" value={search} onChange={(e) => setSearch(e.target.value)} enterKeyHint="search"
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setSearchOpen(false);
-                    if (e.key === "Enter" && !searchable && search.trim()) setPage("customers");
-                  }}
-                  placeholder={`Search ${searchable ? searchLabel : term("customers").toLowerCase()}`} aria-label={`Search ${searchLabel}`} />
-              </label>
-            )}>
-            <BusinessButton workspace={workspace} config={nav.data} expanded={phoneSheet === "switcher"} onClick={() => setPhoneSheet("switcher")} />
-          </PhoneTopBar>
-        )}
-        {!phone && <header className="ba-header">
-          <button type="button" className="ba-btn ghost zella-menu-btn ba-menu-btn" aria-label="Open menu" aria-controls="ba-sidebar" aria-expanded={navOpen}
-            onClick={() => setNavOpenAt(navOpen ? null : path)}>
-            <Icon name="menu" />
-          </button>
-          <BusinessSwitcher workspace={workspace} workspaces={workspaces} config={nav.data} onSwitch={onSwitch}
-            onGo={(path) => navigate(`${base}/${path}`)} canManage={["owner", "admin"].includes(workspace.role)} />
-
-          <label className="ba-search">
-            <Icon name="search" size="sm" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              // On a page without a list, Enter opens the search results in the customer list.
-              onKeyDown={(e) => { if (e.key === "Enter" && !searchable && search.trim()) setPage("customers"); }}
-              placeholder={searchable ? `Search ${searchLabel}` : `Search ${term("customers").toLowerCase()}`}
-              aria-label={`Search ${searchLabel}`}
-            />
-          </label>
-
-          <div className="ba-header-actions">
-            {["owner", "admin", "manager"].includes(workspace.role) && !stopped && (
-              <button type="button" className="ba-btn" onClick={() => setModal("live-notice")} title="Tell callers about today">
-                <Icon name="campaign" /><span>Tell callers</span>
-              </button>
-            )}
-            <NotificationsBell workspace={workspace} needsNow={signals} onGo={(raw) => {
-              const key = raw?.startsWith("settings/") ? raw : pageFor(raw);   // older keys such as on_call open their page
-              if (canGo(key) || key?.startsWith("settings/")) setPage(key);
-              else if (key) setNotice("That page isn't available with your access. Ask an owner or admin if you need it.");
-            }} />
-            {workspace.role !== "viewer" && !stopped && (
-              <button type="button" className="ba-btn primary" onClick={() => setModal("lead")} title="Add lead">
-                <Icon name="person_add" /><span>Add lead</span>
-              </button>
-            )}
-            {canBook && <button type="button" className="ba-btn" onClick={() => openBooking()} title={`New ${term("appointment").toLowerCase()}`}>
-              <Icon name="event" /><span>New {term("appointment").toLowerCase()}</span>
-            </button>}
-            <ProfileMenu email={email} name={myName} role={workspace.role} onGo={(path) => navigate(`${base}/${path}`)} onSignOut={signOut} />
-          </div>
-        </header>}
-
-        <main className="ba-content">
+      <AppShell
+        nav={groups.map((g) => ({ label: g.label, notice: g.notice, items: g.items.map((i) => ({
+          id: i.id, label: i.label, icon: i.icon, href: hrefOf(i), onSelect: (e) => openLink(e, i), badge: badgeText(badges[i.badge]), badgeLabel: i.badge === "urgent" ? "urgent" : "waiting",
+        })) }))}
+        menu={nav.status === "ready" ? undefined : <SidebarState status={nav.status} error={nav.error} onRetry={nav.retry} />}
+        current={menuItem?.id}
+        collapsible={look.collapse} variant={look.variant}
+        open={sidebarMode(appearance) === "full"} onOpenChange={(open) => updateAppearance({ sidebar: open ? "full" : "compact" })}
+        
+        contentClassName={["ba-content", "tw:lg:px-10! tw:lg:pt-8!", look.layout === "centered" ? "tw:mx-auto tw:max-w-[1320px]!" : "tw:max-w-none!"].join(" ")}
+        brand={<CrmBrand onSearch={() => setSearchOpen(true)} />}
+        header={(
+          <CrmHeader
+            switcher={{ workspace, workspaces, config: nav.data, onSwitch, onGo: (to) => navigate(`${base}/${to}`), canManage: ["owner", "admin"].includes(workspace.role) }}
+            bell={<NotificationsBell workspace={workspace} onGo={goFromBell} needsNow={signals} />}
+            account={{ email, name: myName, role: workspace.role, onGo: (to) => navigate(`${base}/${to}`), onSignOut: signOut }} />
+        )}>
           {pullable && <PullIndicator distance={pull.distance} refreshing={pull.refreshing} />}
           <AppearanceSaveNotice />
           {signOutError && <p className="ba-error" role="alert">{signOutError}</p>}
@@ -628,7 +565,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
               <button type="button" className="ba-btn sm" onClick={countAttention}>Try again</button>
             </div>
           )}
-          {attention > 0 && current.key !== "attention" && !phone && (
+          {attention > 0 && !["attention", "today"].includes(current.key) && !phone && (
             <div className="ba-banner alert" role="alert">
               <span><strong>{attention === 1 ? "1 caller needs" : `${attention} callers need`} a person.</strong> Your AI receptionist handed them over.</span>
               <button type="button" className="ba-btn primary sm" onClick={() => setPage("attention")}>Open</button>
@@ -675,19 +612,24 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
                     ? "There's no page at this address. It may have moved, or the link may be incomplete."
                     : "Your role or this workspace's plan doesn't include this page. Ask an owner or admin if you need it."}
                 </p>
-                <button type="button" className="ba-btn primary" onClick={() => setPage("today")}>Go to Today</button>
+                <button type="button" className="ba-btn primary" onClick={() => setPage("today")}>Go to Home</button>
               </div>
             </section>
           )}
+          {found && !route.pay && !route.renew && <PageFamily item={menuItem} isActive={(p) => p === here} hrefOf={hrefOf} onOpen={openLink} />}
           {phone
             ? <>
-              <TabStack tabs={tabs} active={onTab ? current.key : null} render={pageView} />
-              {!onTab && pageView(current.key)}
+              <TabStack tabs={tabs} active={onTab ? current.key : null} render={drawPage} />
+              {!onTab && drawPage(current.key)}
             </>
-            : pageView(current.key)}
+            : drawPage(current.key)}
           </ErrorBoundary>
-        </main>
-      </div>
+      </AppShell>
+
+      <CommandSearch open={searchOpen} onOpenChange={setSearchOpen} customers={term("customers").toLowerCase()}
+        onFind={(words) => { setSearch(words); setPage("customers"); }} pages={allItems} onPage={openItem}
+        actions={[...(canBook ? [{ key: "book", label: `New ${term("appointment").toLowerCase()}`, icon: "event", onClick: () => openBooking() }] : []), ...quick,
+          ...(stopped ? [] : [{ key: "test", label: "Test your AI receptionist", icon: "call", onClick: () => setModal("test-voice") }])]} />
 
       {profileId && (
         <PersonProfile
@@ -705,34 +647,18 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {modal === "task" && <NewTaskModal workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
 
       {phone && (
-        <PhoneBottom hidden={panelOpen}
-          action={action && (
-            <>
-              <button type="button" className="ba-btn primary" onClick={action.onClick}><Icon name={action.icon} />{action.label}</button>
-              {current.key === "today" && quick.length > 0 && (
-                <button type="button" className="ba-btn pn-round" aria-label="Quick actions" aria-haspopup="dialog" onClick={() => setPhoneSheet("quick")}>
-                  <Icon name="bolt" />
-                </button>
-              )}
-            </>
-          )}
+        <PhoneBottom
+          action={action && <button type="button" className="ba-btn primary" onClick={action.onClick}><Icon name={action.icon} />{action.label}</button>}
           strip={strip && <LiveStrip {...strip} onAction={() => setPage("attention")} />}
           bar={(
-            <BottomBar label="Main" tabs={tabs.map((t) => ({ ...t, count: t.key === inboxKey ? attention : 0, countNoun: "waiting" }))}
-              selected={panelOpen ? "more" : selectedTab(tabs, current.key)} onSelect={selectTab}
-              onMore={() => setNavOpenAt(panelOpen ? null : path)} moreOpen={panelOpen} moreCount={signals.spam} moreNoun="to review" />
+            <BottomBar label="Main" more={false} tabs={tabs.map((t) => ({ ...t, count: badges[t.badge], countNoun: t.badge === "urgent" ? "urgent" : "waiting" }))}
+              selected={onTab ? current.key : tabs.find((t) => t.key === menuItem?.page)?.key} onSelect={selectTab} />
           )} />
       )}
       {/* the same toast store in every layout: an Undo still in its time stays reachable when the screen is resized past
           the phone width (its deadline unchanged) */}
       {(phone || toaster.toast) && <Toast toast={toaster.toast} onDismiss={toaster.dismiss} />}
-      {phone && phoneSheet === "switcher" && (
-        <SwitcherSheet workspace={workspace} workspaces={workspaces} canManage={["owner", "admin"].includes(workspace.role)}
-          onSwitch={onSwitch} onGo={(p) => { setNavOpenAt(null); navigate(`${base}/${p}`); }} onClose={() => setPhoneSheet(null)} />
-      )}
-      {phone && phoneSheet === "quick" && <QuickActionsSheet actions={quick} onClose={() => setPhoneSheet(null)} />}
     </div>
-    </TodayTop.Provider>
     </PhoneUi.Provider>
     </PaymentStopped.Provider>
   );

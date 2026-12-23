@@ -31,7 +31,7 @@ q() { "${Q[@]}" -c "$1" 2>&1; }
 # Supabase gives every new public table to anon, authenticated and service_role by default (service_role also bypasses
 # row security); the isolated build doesn't, so this database does it here, as production would
 q "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" > /dev/null
-code() { sed -E 's/^.*ERROR: +([A-Z_]+).*$/\1/' <<< "$1" | grep -m1 -E '^[A-Z_]+$' || echo "$1"; }
+code() { local c; c=$(sed -E 's/^.*ERROR: +([A-Z_]+).*$/\1/' <<< "$1"); grep -m1 -E '^[A-Z_]+$' <<< "$c" || echo "$1"; }
 F="$REPO/sql/zella_rollback_approvals.sql"; RB="$REPO/sql/rollback/zella_rollback_approvals_rollback.sql"
 MF="$REPO/sql/zella_admin_mfa_enrollment.sql"; MRB="$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
 fp() { "${Q[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }

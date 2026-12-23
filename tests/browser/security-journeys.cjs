@@ -40,6 +40,7 @@ async function session(b, scenario) {
     const body = r.request().postData() ? JSON.parse(r.request().postData()) : {};
     const s = scenario;
     if (fn === "zella_my_workspaces") return r.fulfill({ json: s.workspaces });
+    if (fn === "zella_web_crm") return r.fulfill({ json: { web_crm: true } });   // the plan has the web CRM (D-307)
     if (fn === "zella_workspace_navigation") return r.fulfill({ json: s.nav(body.p_business_id) });
     if (fn === "zella_my_profile") return r.fulfill({ json: { first_name: "Sam", last_name: "Lee" } });
     if (fn === "zella_accept_my_invitations") return r.fulfill({ json: 0 });
@@ -95,10 +96,10 @@ const owner = { workspaces: [ws(B1, "Glow Salon", "owner"), ws(B2, "Glow Downtow
     check("settings: direct link, Back, Forward, refresh", backUrl === "/app/settings/profile/info" && fwdUrl === "/app/settings/profile/hours" && new URL(p.url()).pathname === fwdUrl && errors.length === 0, `${backUrl} ${fwdUrl} ${errors.join("; ")}`);
     // in-app navigation then Back
     await p.goto(BASE + "/app"); await p.waitForTimeout(1500);
-    await p.locator("nav >> text=Calendar").first().click(); await p.waitForTimeout(700);
+    await p.locator('[data-slot="sidebar"] a[href="/app/calendar"]').first().click(); await p.waitForTimeout(700);
     const cal = new URL(p.url()).pathname;
     await p.goBack(); await p.waitForTimeout(700);
-    check("in-app link then Back returns to Today", cal === "/app/calendar" && new URL(p.url()).pathname === "/app", `${cal} -> ${new URL(p.url()).pathname}`);
+    check("in-app link then Back returns to Home", cal === "/app/calendar" && new URL(p.url()).pathname === "/app", `${cal} -> ${new URL(p.url()).pathname}`);
     errors.length = 0;
     await ctx.close();
   }
@@ -110,14 +111,14 @@ const owner = { workspaces: [ws(B1, "Glow Salon", "owner"), ws(B2, "Glow Downtow
     const { ctx, p, errors } = await session(b, scenario);
     await p.goto(BASE + "/app/access"); await p.waitForTimeout(1500);
     const staffSees = await p.locator("main").innerText();
-    await p.click(".ba-switcher-btn"); await p.click('.ba-menu-item:has-text("Glow Downtown")'); await p.waitForTimeout(1500);
+    await p.getByRole("button", { name: /Switch business/ }).click(); await p.getByRole("menuitem", { name: /Glow Downtown/ }).click(); await p.waitForTimeout(1500);
     const ownerSees = await p.locator("main").innerText();
     check("switching business re-checks the role (staff: not available, owner: Team access)", /isn't available/i.test(staffSees) && !/isn't available/i.test(ownerSees) && !/Something went wrong/.test(ownerSees), ownerSees.slice(0, 80).replace(/\n/g, " | "));
     await p.goto(BASE + "/app/settings/profile/info"); await p.waitForTimeout(1500);
     const input = p.locator(".zs-page input").first();
     await input.fill("Changed name");
     let asked = 0; p.on("dialog", (d) => { asked++; d.dismiss(); });
-    await p.locator("nav >> text=Calendar").first().click(); await p.waitForTimeout(600);
+    await p.locator('[data-slot="sidebar"] a[href="/app/calendar"]').first().click(); await p.waitForTimeout(600);
     const stayed = new URL(p.url()).pathname === "/app/settings/profile/info";
     await p.evaluate(() => history.back()); await p.waitForTimeout(800);
     check("unsaved changes: leaving by link and by Back asks, and staying keeps the page", asked >= 2 && stayed && new URL(p.url()).pathname === "/app/settings/profile/info", `asked ${asked}, at ${new URL(p.url()).pathname}`);
@@ -128,11 +129,12 @@ const owner = { workspaces: [ws(B1, "Glow Salon", "owner"), ws(B2, "Glow Downtow
   // 2b. A page that throws is contained: menu still works, and moving to another page recovers
   {
     const { ctx, p, errors } = await session(b, { ...owner, crashSettings: true });
-    await p.goto(BASE + "/app/settings/profile/info"); await p.waitForTimeout(1500);
+    await p.goto(BASE + "/app/settings/profile/info");
+    await p.getByText("Something went wrong on this page").waitFor({ timeout: 15000 }).catch(() => {});   // the page is loaded on demand
     const t = await p.locator("main").innerText();
-    const sidebar = await p.locator("nav >> text=Calendar").count();
+    const sidebar = await p.locator('[data-slot="sidebar"] a[href="/app/calendar"]').count();
     check("a crashing page shows the error panel inside the app, menu still there", /Something went wrong on this page/.test(t) && sidebar > 0 && errors.length === 0, t.slice(0, 80).replace(/\n/g, " | "));
-    await p.locator("nav >> text=Calendar").first().click(); await p.waitForTimeout(1000);
+    await p.locator('[data-slot="sidebar"] a[href="/app/calendar"]').first().click(); await p.waitForTimeout(1000);
     check("moving to another page clears the error panel", !/Something went wrong/.test(await p.locator("main").innerText()) && new URL(p.url()).pathname === "/app/calendar");
     await ctx.close();
   }
@@ -159,7 +161,7 @@ const owner = { workspaces: [ws(B1, "Glow Salon", "owner"), ws(B2, "Glow Downtow
     await p.goto(BASE + "/app"); await p.waitForTimeout(1800);
     const t = await p.locator("body").innerText();
     check("invitation failure: banner with Try again, workspace still open", /couldn't finish adding you/i.test(t) && /Glow Salon/.test(t));
-    await p.click('button:has-text("Try again")'); await p.waitForTimeout(1500);
+    await p.locator(".ba-banner", { hasText: "couldn't finish adding you" }).getByRole("button", { name: "Try again" }).click(); await p.waitForTimeout(1500);
     check("Try again clears the banner after success", !/couldn't finish adding you/i.test(await p.locator("body").innerText()) && n >= 2);
     check("no page errors (failure + retry)", errors.length === 0, errors.join("; "));
     await ctx.close();

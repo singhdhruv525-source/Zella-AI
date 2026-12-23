@@ -120,7 +120,7 @@ export function AddLeadModal({ workspace, term, onClose, onSaved }) {
     <Modal
       icon="trending_up"
       title="Add a lead"
-      description={`A new inquiry. They'll appear in your ${term("customers").toLowerCase()} and on Today.`}
+      description={`A new inquiry. They'll appear in your ${term("customers").toLowerCase()} and on Home.`}
       onClose={onClose}
       busy={busy}
       footer={

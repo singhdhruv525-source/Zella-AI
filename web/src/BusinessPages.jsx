@@ -68,7 +68,7 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
 
   return (
     <>
-      <PageHead crumb={`CRM / ${term("customers")}`} title={term("customers")}
+      <PageHead crumb={`Customers / ${term("customers")}`} title={term("customers")}
         sub={`Everyone your business has spoken with, with their ${term("appointments").toLowerCase()} and calls.`}>
         {workspace.role !== "viewer" && !stopped && (
           <button type="button" className="ba-btn primary" onClick={() => { setAdded(""); setAdding(true); }}>
@@ -91,7 +91,7 @@ function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
       <Notice error={list.status === "stale" ? `${list.error} Showing the last list loaded.` : list.error} onRetry={list.reload} />
       <section className="ba-panel">
         <div className="ba-toolbar">
-          <span className="ba-muted">Search by name, phone or email in the top bar.</span>
+          <span className="ba-muted">Search by name, phone or email above.</span>
           <ChipSelect label="Source" value={source} onChange={setSource} lead={<Icon name="hub" size="sm" />}
             options={[[ALL_SOURCES, "All sources"], ...sources.map((s) => [sourceKey(s), sourceLabel(s)])]} />
         </div>
@@ -521,7 +521,7 @@ export function CalendarPage({ workspace, industry, stopped = false, refreshKey,
 
   return (
     <>
-      <PageHead crumb="Workspace / Calendar" title="Calendar" sub={`${title}, ${formatTimeZone(tz)}`}>
+      <PageHead crumb="Schedule / Calendar" title="Calendar" sub={`${title}, ${formatTimeZone(tz)}`}>
         <div className="ba-segment" role="group" aria-label="Calendar view">
           {VIEWS.filter(([id]) => id !== "staff" || staff.length > 0).map(([id, label]) => (
             <button key={id} type="button" className={view === id ? "active" : ""} aria-pressed={view === id} onClick={() => setView(id)}>{id === "staff" ? term("staff_plural") : label}</button>
@@ -694,7 +694,7 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
   const rows = (data?.rows ?? []).filter((r) => filter === "all" || r.channel === filter);
   return (
     <>
-      <PageHead crumb="Calls and messages / Messages" title="Messages" sub="Conversations by text and email. Your AI receptionist answers the routine ones.">
+      <PageHead crumb="Messages / Messages" title="Messages" sub="Conversations by text and email. Your AI receptionist answers the routine ones.">
         {channels.length > 1 && (
           <Segment label="Channel" value={filter} onChange={setFilter} options={[["all", "All"], ...channels.map((c) => [c, humanize(c)])]} />
         )}
@@ -759,7 +759,7 @@ export function ReceptionistPage({ workspace, paymentStop = null, onNotice, onRe
 
   return (
     <>
-      <PageHead crumb="AI receptionist / Voice and setup" title={workspace.receptionist?.name ?? "AI receptionist"} sub="Answers your calls, books appointments and adds new people to your CRM.">
+      <PageHead crumb="Ava and growth / Voice and setup" title={workspace.receptionist?.name ?? "AI receptionist"} sub="Answers your calls, books appointments and adds new people to your CRM.">
         <Pill tone={agent.tone} dot={agent.live} pulse={agent.live}>{agent.label}</Pill>
       </PageHead>
       <Notice error={error} onRetry={reload} />

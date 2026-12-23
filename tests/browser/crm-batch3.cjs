@@ -30,19 +30,21 @@ async function login(b, email, { business = ALPHA, path = "/app", mobile = false
 const go = async (p, path) => { await p.goto(APP + path); await p.waitForTimeout(2200); };
 const text = (p, sel) => p.locator(sel).first().innerText().catch(() => "");
 const shot = (p, name) => OUT ? p.screenshot({ path: `${OUT}/${name}.png` }) : null;
+// the count beside Calls in the menu (the callers waiting for a person)
+const CALLS_BADGE = '[data-sidebar="menu-item"]:has(a[href="/app/calls"]) [data-sidebar="menu-badge"]';
 const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url().includes("needs_human=eq.true") && q.method() === "HEAD";
 
 (async () => {
   const b = await chromium.launch();
 
-  // ---------------- B3-01 escalation count
-  let s = await login(b, "own-a@b3.test");
+  // ---------------- B3-01 escalation count (Home says it in its Needs attention card; every other page has the banner)
+  let s = await login(b, "own-a@b3.test", { path: "/app/customers" });
   const banner = await text(s.p, ".ba-banner.alert");
   check(/3 callers need a person/.test(banner), "B3-01 three unresolved escalations show three", banner);
-  check((await text(s.p, ".ba-nav-item .ba-count")) === "3", "B3-01 the sidebar badge says 3");
+  check(/^3\b/.test(await text(s.p, CALLS_BADGE)), "B3-01 the sidebar badge says 3", await text(s.p, CALLS_BADGE));
   await s.ctx.close();
 
-  s = await login(b, "own-a@b3.test");
+  s = await login(b, "own-a@b3.test", { path: "/app/customers" });
   s.blocked.rules.push(isAttentionCount);
   await s.p.waitForTimeout(61500);                              // the 60-second check runs, and fails
   const stale = await s.p.locator('[data-attention="stale"]').count();
@@ -52,29 +54,29 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
   check(await s.p.locator("[data-attention]").count() === 0 && /3 callers/.test(await text(s.p, ".ba-banner.alert")), "B3-01 Try again restores the current count");
   await s.ctx.close();
 
-  s = await login(b, "own-a@b3.test", { block: [isAttentionCount] });
+  s = await login(b, "own-a@b3.test", { path: "/app/customers", block: [isAttentionCount] });
   check(await s.p.locator('[data-attention="unavailable"]').count() === 1 && await s.p.locator(".ba-banner.alert").count() === 0
-    && await s.p.locator(".ba-nav-item .ba-count").count() === 0, "B3-01 a first failure says the count can't be checked, with no number");
+    && await s.p.locator(CALLS_BADGE).count() === 0, "B3-01 a first failure says the count can't be checked, with no number");
   await shot(s.p, "b3-01-unavailable");
   await s.ctx.close();
 
   // valid zero: Beta has no escalations
-  s = await login(b, "own-b@b3.test", { business: BETA });
+  s = await login(b, "own-b@b3.test", { path: "/app/customers", business: BETA });
   check(await s.p.locator(".ba-banner.alert").count() === 0 && await s.p.locator("[data-attention]").count() === 0, "B3-01 a real zero shows no escalations and no warning");
   await s.ctx.close();
 
   // switching businesses: Alpha's 3 never shows on Beta
-  s = await login(b, "multi@b3.test");
+  s = await login(b, "multi@b3.test", { path: "/app/customers" });
   check(/3 callers/.test(await text(s.p, ".ba-banner.alert")), "B3-01 switching: Alpha shows 3");
   let switched = false;
   const sw = s.p.locator("select").filter({ has: s.p.locator("option", { hasText: "B3 Beta" }) }).first();
   if (await sw.count()) { await sw.selectOption({ label: "B3 Beta" }); switched = true; }
   else {
-    const btn = s.p.locator("button", { hasText: /B3 Alpha/ }).first();
+    const btn = s.p.getByRole("button", { name: /B3 Alpha.*Switch business/ }).first();
     if (await btn.count()) { await btn.click(); await s.p.waitForTimeout(300); const opt = s.p.locator("button, [role=menuitem], [role=option]", { hasText: "B3 Beta" }).first(); if (await opt.count()) { await opt.click(); switched = true; } }
   }
   await s.p.waitForTimeout(2500);
-  check(switched && await s.p.locator(".ba-banner.alert").count() === 0 && await s.p.locator(".ba-nav-item .ba-count").count() === 0,
+  check(switched && await s.p.locator(".ba-banner.alert").count() === 0 && await s.p.locator(CALLS_BADGE).count() === 0,
     "B3-01 switching to Beta shows no Alpha count", switched ? "" : "no business switcher found");
   await s.ctx.close();
 
@@ -130,7 +132,7 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
 
   // links whose lookup fails say so
   s = await login(b, "own-a@b3.test", { path: "/app/records/b3jobs", block: [(q) => q.url().includes("/rest/v1/crm_records") && q.url().includes("select=id%2Ctitle")] });
-  await go(s.p, "/app/records/b3jobs");
+  await go(s.p, "/app/records/b3jobs"); await s.p.locator(".ba-table tbody tr td:nth-child(3)", { hasText: "Couldn't load" }).first().waitFor({ timeout: 15000 }).catch(() => {});
   check(/Couldn't load/.test(await text(s.p, ".ba-table tbody tr td:nth-child(3)")), "B3-07 a failed title lookup shows 'Couldn't load', not a wrong title");
   await s.ctx.close();
 

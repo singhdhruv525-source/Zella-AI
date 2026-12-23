@@ -15,11 +15,14 @@ The sidebar hides what fails a check; the database refuses it anyway.
 
 ## Files
 
-- `web/src/navigation/navConfig.js`: every sidebar item (id, label, icon, page or Settings address, group, order,
-  module, roles, sub-items). Add a page here once it works.
+- `web/src/navigation/navConfig.js`: the six groups (D-352), their items and each item's pages (id, label, icon, page or
+  Settings address, module, capability, roles). Add a page here once it works.
 - `web/src/navigation/useWorkspaceNavigation.js`: loads `zella_workspace_navigation(business)` for the open business.
   It reloads on every business switch, and shows a loading state, or an error with Try again.
-- `web/src/navigation/Sidebar.jsx`: sidebar, business switcher, profile menu, AI receptionist card, Test AI Voice.
+- `web/src/components/zv/AppShell.jsx`: the frame and sidebar (the kit's). `web/src/navigation/CrmHeader.jsx`: business
+  switcher, account menu, search, and the row of links between an item's pages. `web/src/navigation/Sidebar.jsx`: the
+  menu's loading and error states, and the test call.
+- `web/src/navigation/phoneTabs.js`: the phone's bottom bar (Home, Calls, Messages, Calendar).
 - `web/src/settings/BusinessModulesPanel.jsx`: Settings > Industry and workflows > Modules.
 - `sql/zella_navigation.sql`: the navigation function, `zella_module_on`, and the module policies.
 

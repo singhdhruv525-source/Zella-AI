@@ -15,7 +15,7 @@ Colours come from the Zella Voice palette. The approved moodboard is `docs/super
 
 One palette for the whole product: the admin dashboard, the CRM, sign-in and every customer link page (owner, 13 Dec
 2026). Industries share it (section 7). Tokens live once, on `:root` in `web/src/styles/tokens.css` (`ARC-7`, `UX-13`);
-nothing re-points them. shadcn and Tailwind read them through `web/src/styles/shadcn-bridge.css`. The emails are their
+nothing re-points them, except the CRM themes a person picks in Customize (section 12), which live in the same file. shadcn and Tailwind read them through `web/src/styles/shadcn-bridge.css`. The emails are their
 own templates and keep their own colours. Never write a colour anywhere else.
 
 | Role | Token | Value | Use |
@@ -58,9 +58,13 @@ From the kit's dashboard shell (`components/zv/AppShell.jsx` on the shadcn sideb
 
 - **Sidebar**, 256px from 1024px wide, a sheet below that. Top: the Zella Voice logo and the workspace card. Middle: the
   menu, in groups, each item an icon and a word; a section with sub pages opens them in place. Bottom: platform status
-  (admin) or the receptionist card (CRM). The selected item is the coral tint with a coral side mark.
-- **Top bar**: breadcrumb on the left; business search (Cmd+K), alerts and the profile menu on the right.
-- **Content**: 24px padding on phones, 32 to 40px from 1024px; the page uses the full width.
+  (admin). Groups sit 8px apart with 20px labels, rows are 44px, and a count sits in the middle of its row, 8px from the
+  edge. The selected item is the coral tint with a coral side mark.
+- **CRM header** (owner approved 22 Dec 2026): the menu button, the business switcher; on the right notifications,
+  light and dark (when ready), Customize and the account menu. Search (Cmd+K) is at the top of the sidebar.
+- **Admin top bar**: breadcrumb on the left; business search (Cmd+K), alerts and the profile menu on the right.
+- **Content**: 24px padding on phones, 32 to 40px from 1024px; the page uses the full width (the CRM: a
+  1240px centered column, or the full width, as each person picks).
 - The menu is data (`navigation/adminSections.js` for the admin, `navigation/navConfig.js` and each industry's
   configuration for the CRM). No screen has a branch for one industry (`BIZ-10`).
 
@@ -143,6 +147,7 @@ unchanged.
 | `web/tests/kitCss.test.mjs` | Builds the app: the stylesheet every page links holds no Tailwind; the kit's stylesheet is fetched only by `kitLoad.js` (`UX-22`) |
 | `web/tests/industryOnePalette.test.mjs` | Industries drawn in the shared palette |
 | `web/tests/crmTapTargets.test.mjs` | Every CRM button and link-button (`.ba-btn`, `.zs-btn`, link-buttons, segmented and Today tabs) is 44px tall and wide on touch screens (`@media (pointer: coarse)`, `--zella-tap-min`); switches, floor-plan tables and breadcrumb links get an invisible 44px hit area (`::after`), and so does a month day with no bookings (a day with bookings gets 31px tall, so it never covers them; 44px wide), Today's date input padding with an equal negative margin, selects a 44px height; month booking chips reach the cell's edges and the gap below (never over the day or the next booking); menu items are 44px rows; calendar events keep their box (the time column books on a tap); the desktop sizes stay |
+| `web/tests/crmThemes.test.mjs` | Every CRM theme, light and dark: contrast of button text, text, focus ring, status words; exact palette names; 12px text and 44px targets at every scale; no fixed white or raw theme color as text; themes only in the signed in CRM |
 | `web/tests/oneLook.test.mjs` | One look: no theme attribute, Glass token or Glass stylesheet; every `--zella-*` token read is defined |
 | `tests/browser/foundation.cjs` | The parts rendered: axe, contrast, focus, states, 360px, reduced motion, an old saved look opening in the Zella Voice look |
 
@@ -150,7 +155,7 @@ unchanged.
 
 The Zella Voice look above is the product's only look (D-283). The older Classic and Glass looks are removed: the
 Glass stylesheet (`glass.css`), every rule for another look, the theme, background picture and picture colour choices
-in Settings, and the code that switched looks. There is no theme attribute on `<html>` any more. The palette is on
+in Settings, and the code that switched looks. The old theme attribute on `<html>` is gone. The palette is on
 `:root` in `tokens.css`; `zella-theme.css` keeps only the look's element rules for the two apps (headings, the control
 corner, the selected menu item, the top bar, field corners, search edges), which start with
 `html:root:has(.ba-root, .owner-app)` and weigh the same as the attribute they replaced.
@@ -162,10 +167,56 @@ corner, the selected menu item, the top bar, field corners, search edges), which
 - **Old saved choices.** A person who saved Classic or Glass gets the Zella Voice look. `appearance.js` keeps only the
   sidebar choice: an old theme, picture, dimming or palette is ignored, dropped from the browser's copy at start-up and
   from the account at the next save.
-- **What Appearance still holds.** The sidebar (full list or slim dock, `data-zella-sidebar`,
-  `styles/sidebar-dock.css`, also switched by the arrow beside the logo) and the notification sound.
-- **Light only.** There is no dark mode: the product is light only (`index.css`, `color-scheme: light`). Glass was
-  the only dark look.
+- **What Appearance still holds.** The sidebar (full list or slim dock; `data-zella-sidebar` and `styles/sidebar-dock.css` for the
+  admin, the kit sidebar's own folding for the CRM), the notification sound and, for the CRM, the look picked in Customize
+  (section 12).
+- **Light only for now.** The product is light only (`index.css`, `color-scheme: light`). The CRM's dark mode is built but
+  not offered (section 12).
 - **Guards.** `web/tests/oneLook.test.mjs` fails if a look attribute, a Glass token or the Glass stylesheet comes back,
   if Appearance offers a look again, or if a stylesheet reads a `--zella-*` token that nothing defines (`UX-16`);
   `web/tests/appearanceLoad.test.mjs` checks an old saved look gives the Zella Voice look.
+
+## 12. CRM themes (Customize)
+
+Owner, 22 Dec 2026 (D-357, D-358). Each person can change how the CRM looks for themselves: the UI Kit's own panel
+(`customize/CustomizePanel.jsx`), opened from the header.
+
+- **Where it applies.** Only the signed in CRM. `useCrmLook` (`crmLook.js`) puts `data-crm-*` attributes on `<html>` while
+  the workspace is on screen and takes them off when it leaves, so the admin dashboard, sign in, sign up, setup, payment
+  and customer pages never have a theme. No attribute is Zella Voice's own look (section 1), unchanged.
+- **Where it is kept.** On the person's sign in account, beside the sidebar choice (`appearance.js`,
+  `zella_appearance.crm.look`), with a copy in the browser. No database table. Every value is checked against the choices.
+- **Where the values are.** Only in `tokens.css`: `--zella-palette-<color>-<shade>` (17 colors, the kit's exact shades 600
+  to 200, and a darker one for text) and one rule per choice.
+
+| Choice | Token it changes | Notes |
+| --- | --- | --- |
+| Theme color | `--zella-primary`, `--zella-on-primary`, `--zella-primary-text`, `--zella-primary-ring`, `--zella-nav-active`, `--zella-nav-marker` | Dark button text on orange, amber, yellow, lime, green, emerald, teal, cyan and sky |
+| Chart colors | `--zella-chart-1` to `-5` | Yellow and lime lines are a little under 3:1 on white, so a chart always writes its totals too |
+| Font, display font | `--zella-font`, `--zella-display` | A font is downloaded only when picked |
+| Scale | the text sizes, `--zella-spacing` | XS never goes under 12px, and tightens spacing only with a mouse |
+| Radius | the corner tokens | 0, 4.8, 8, 16 or 24px for controls, the rest in proportion |
+| Layout, sidebar | none (props of `AppShell`) | Full or centered; folds to icons or away; sidebar, floating or inset |
+
+**Rules for new CRM styles.** Text or an icon in the action color uses `--zella-primary-text` (`tw:text-primary`), never
+`--zella-primary`. Words on a filled button use `--zella-on-primary` or `--zella-on-danger`, never a fixed white. Status
+colors never change with a theme. Spacing utilities read `--zella-spacing`.
+
+### Dark mode
+
+Built and measured (`:root[data-crm-mode="dark"]`), **not offered**: `DARK_READY` in `crmLook.js` is false, so the header
+button and the panel's row aren't drawn and a saved dark choice shows light. Checked on 22 Dec 2026 with dark forced on and
+made up data, measuring every piece of text on 34 pages:
+
+- **No unreadable text found, with rows on screen:** Home, Calendar, Callbacks, Check ins, Reports, Lead sources, Voice and
+  setup.
+- **No unreadable text found, but only the frame, empty or loading state could be seen:** Needs attention, Inbox, Messages,
+  Calls, Transcripts, Suggested messages, Sending failed, Spam protection, Leads, Customers, Tasks, Follow through,
+  Resources, Recurring visits, Waitlist, Knowledge base, Automations, Reviews, Money, Team, Scorecards, Team access,
+  Approvals, Security log, Integrations, Customize records.
+- **Not checked:** every Settings page (the made up answers didn't fill it), Tables, Dispatch, the industry record pages,
+  an open conversation, a customer's profile, and pop ups.
+- **Known fixed light colors left:** the floor plan's tables, staff and record colors, switch knobs, and the gold of
+  review stars and celebration notes (`BusinessApp.css`, `styles/crm-look.css`).
+
+Turn it on only when each of these is checked with real looking rows.
