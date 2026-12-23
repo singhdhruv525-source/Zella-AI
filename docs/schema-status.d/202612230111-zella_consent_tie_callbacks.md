@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_consent_tie_callbacks.sql` | The same rule, tie and date, reading service-call consent only (purpose 'transactional', as `zella_can_contact` does for a customer's callback), for `zella_claim_callbacks`'s lookup of a caller not in the CRM (D-247; NN-8). Accepts contact window's version only (a02b3cdd); before the messaging safety order's step 3 it refuses, naming the file to apply first | One function edited (31f7d800); **built, not applied**, after `zella_contact_window.sql`; rollback `sql/rollback/zella_consent_tie_callbacks_rollback.sql` (exact, before contact window's); tests `tests/consent_tie_opt_out/run.sh` |
