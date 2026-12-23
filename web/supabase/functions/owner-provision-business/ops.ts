@@ -44,6 +44,10 @@ export const SERVER_SECRETS: ServerSecret[] = [
   { key: "MICROSOFT_CALENDAR_CLIENT_ID", label: "Microsoft calendar app: client ID", required: false, group: "calendar" },
   { key: "MICROSOFT_CALENDAR_CLIENT_SECRET", label: "Microsoft calendar app: client secret", required: false, group: "calendar" },
   { key: "CALENDAR_REDIRECT_URL", label: "Calendar sign in return address (optional: the function's own address is used when unset)", required: false, group: "calendar" },
+  // google-profile (web/supabase/functions/google-profile): an owner linking their Google Business Profile (D-87)
+  { key: "GOOGLE_PROFILE_CLIENT_ID", label: "Google Business Profile app: client ID", required: false, group: "providers" },
+  { key: "GOOGLE_PROFILE_CLIENT_SECRET", label: "Google Business Profile app: client secret", required: false, group: "providers" },
+  { key: "GOOGLE_PROFILE_REDIRECT_URL", label: "Google Business Profile sign in return address (optional: the function's own address is used when unset)", required: false, group: "providers" },
   // business-email (web/supabase/functions/business-email): the business's own email address (architecture §14.4)
   { key: "RESEND_DOMAINS_API_KEY", label: "Resend key with domain permission (verifies business domains)", required: false, group: "email" },
   { key: "GOOGLE_MAIL_CLIENT_ID", label: "Gmail sending app: client ID", required: false, group: "email" },
