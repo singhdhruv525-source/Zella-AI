@@ -43,6 +43,8 @@ zella_refuse_template() {
 # zella_lock_dir <host> <port>: the folder of lock files for that server's databases. Names and roles belong to one server, so
 # each has its own (16 keeps the folder it always had). ZPG_LOCK_DIR replaces it, for a test of the locks
 zella_lock_dir() {
+  # the server is proved to be the isolated one before anything is asked of it or a folder is made for it (CodeAnt on #985)
+  zella_require_isolated "$1" "$2" "zlockdir_$$" >&2 || return 1
   local v; [ -z "${ZPG_LOCK_DIR:-}" ] || { echo "$ZPG_LOCK_DIR"; return 0; }
   v=$(psql -X -h "$1" -p "$2" -U postgres -d postgres -qtAX -c "select current_setting('server_version_num')::int / 10000") && [ -n "$v" ] || { echo "REFUSED: could not read the server's version" >&2; return 1; }
   if [ "$v" = 16 ]; then echo /tmp/zella-build-live-locks; else echo "/tmp/zella-build-live-locks-$v"; fi
