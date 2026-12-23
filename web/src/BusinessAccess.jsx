@@ -5,7 +5,7 @@ import { Field, Icon, Modal, Pill, initials } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, friendly, orThrow, plural, useLoad } from "./BusinessShared";
 import { MEMBER_ROLES, humanize } from "./copy/labels";
-import { byChannel, sendReason } from "./copy/sendReasons";
+import { byChannel, failedReason } from "./copy/sendReasons";
 import { INVITE_EMAILS_OFF_TEXT, emailsOffPopup, inviteOutcome, notEmailedYet } from "./copy/inviteOutcome";
 import { formatInstant } from "./lib/time";
 import { keepBrand } from "./ui/popupLogic";
@@ -372,7 +372,7 @@ export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
             {rows.map((r) => (
               <li key={`${r.kind}-${r.id}`} className="ba-failed-row">
                 <span className="ba-thread-icon"><Icon name="error" size="sm" /></span>
-                <div><strong>{r.label}{byChannel(r.channel)}</strong><small>{r.unknown ? "May have been sent. Check the conversation in your own inbox first" : sendReason(r.error)}. {timeAgo(r.at || r.due_at)}</small></div>
+                <div><strong>{r.label}{byChannel(r.channel)}</strong><small>{failedReason(r)}. {timeAgo(r.at || r.due_at)}</small></div>
                 <div className="ba-thread-meta">{r.unknown && <button type="button" className="ba-btn sm" disabled={busy(r)} onClick={() => markSent(r)}>{sending.has(sentKey(r)) ? "Saving…" : "It was sent"}</button>}<button type="button" className="ba-btn sm" disabled={busy(r)} onClick={() => retry(r)}>{sending.has(againKey(r)) ? "Sending again…" : "Send again"}</button></div>
               </li>
             ))}

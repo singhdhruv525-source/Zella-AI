@@ -14,6 +14,7 @@ const TOO_MANY = "Too many messages went out in a short time. Wait a while, then
 const TEXT_SETUP = "Your texting number isn't ready to send this. Contact Zella Voice";
 const SPAM = "The phone company blocked it as spam";
 const BAD_NUMBER = "The customer's phone number isn't valid. Check the number";
+const NEVER_FINISHED = "The last try never finished, so it was stopped";
 const MAILBOX_LIMIT = "Your mailbox reached its daily sending limit";
 const MAILBOX_RECONNECT = "Your mailbox needs to be reconnected before it can send";
 
@@ -46,6 +47,9 @@ const TEXTS = {
 const OWN = {
   cannot_build_request: "The message or the customer's account details were incomplete",
   no_token_reconnect_needed: RECONNECT,
+  no_valid_phone: BAD_NUMBER,
+  stuck: NEVER_FINISHED,
+  "Stopped after the last attempt never finished.": NEVER_FINISHED,
   sender_number_not_set: "Your business has no number to text from yet",
   sender_address_not_set: "Your business has no email address to send from yet",
   payment_stopped: "Sending was paused because of a payment problem",
@@ -66,6 +70,12 @@ export function sendReason(raw) {
   if (telnyx) return pick(TEXTS, telnyx[1]) ?? GENERAL_REASON;
   if (text.startsWith("Rate limited (429)")) return "The sending limit for texts was reached. Wait a while, then send again";
   return pick(OWN, text) ?? GENERAL_REASON;
+}
+
+// One row of Sending failed. A follow up's reason is on its task (error, sql/zella_send_unknown.sql); without one, its outcome says.
+export function failedReason(row) {
+  if (row.unknown) return "May have been sent. Check the conversation in your own inbox first";
+  return sendReason(row.error || row.outcome);
 }
 
 // " by Messenger", " by text message": a name keeps its capital, a plain word doesn't.

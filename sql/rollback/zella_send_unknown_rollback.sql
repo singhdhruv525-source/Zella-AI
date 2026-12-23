@@ -53,7 +53,7 @@ begin
   for e in select * from (values
       ('public.zella_followup_reconcile(uuid,boolean,text)', '83db0d3b723e73aeacc2d401ecf5a28e', '32d26876e524ecee6be864e24aaf5941'),
       ('public.zella_meta_claim_outbox(integer)', 'fdacfd8900136bf224b172d82ee1e97f', '0ac41e31fa6e7f32eab3a8251805ff00'),
-      ('public.zella_failed_work(uuid)', '405c08a02310544499d9d84f95cf6c9d', '7425523a2dda1a1e6cdee8239276062f'),
+      ('public.zella_failed_work(uuid)', '405c08a02310544499d9d84f95cf6c9d', '757f9b58abc740f4609d27b812177f86'),
       ('public.zella_retry_failed(uuid,text,uuid)', 'c561eae947474b14b90463d3898353ad', '8509ee5bd69794024f00b851e7ee2c5a'),
       ('public.zella_dispatch_n8n()', '49cd9b0019e88305b523db2b32414c9f', '0dd15c8cd70e2c0c316402ac5d06cabb')) v(sig, base, want) loop
     if to_regprocedure(e.sig) is null then raise exception 'ROLLBACK_DRIFT: % is missing', e.sig; end if;

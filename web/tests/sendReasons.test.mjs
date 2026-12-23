@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-const { sendReason, byChannel, GENERAL_REASON } = await import("../src/copy/sendReasons.js").catch(() => ({}));
+const { sendReason, failedReason, byChannel, GENERAL_REASON } = await import("../src/copy/sendReasons.js").catch(() => ({}));
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 
 test("the known Meta and Telnyx codes have a plain reason of their own", () => {
@@ -25,7 +25,7 @@ test("the same number means nothing for the other provider", () => {
 
 test("anything else gets the general sentence, never the raw text", () => {
   for (const raw of ["HTTP 400 code 999999", "HTTP none", "Telnyx returned 422 (code 10015).", "The email provider returned 422 (validation_error).",
-    "Gmail returned 400 (failedPrecondition).", "The database call zella_prepare_sms returned 500.", "vapi_400", "stuck", "failed", "constructor", "", null, undefined]) {
+    "Gmail returned 400 (failedPrecondition).", "The database call zella_prepare_sms returned 500.", "vapi_400", "failed", "constructor", "", null, undefined]) {
     assert.equal(sendReason(raw), GENERAL_REASON, String(raw));
   }
 });
@@ -51,10 +51,22 @@ test("channels: names keep their capital, plain words don't", () => {
   assert.equal(byChannel(null), "");
 });
 
+// CodeAnt on PR 951: a follow up has no "error"; its reason comes from the task (zella_failed_work), or from its outcome
+test("a failed follow up says why, like a failed reminder or social message", () => {
+  assert.match(failedReason({ kind: "task", outcome: "failed", error: "Telnyx returned 400 (code 40310)." }), /phone number isn't valid/);
+  assert.match(failedReason({ kind: "task", outcome: "failed", error: "no_valid_phone" }), /phone number isn't valid/);
+  assert.match(failedReason({ kind: "task", outcome: "failed", error: "Stopped after the last attempt never finished." }), /never finished/);
+  assert.match(failedReason({ kind: "task", outcome: "stuck", error: null }), /never finished/);
+  assert.match(failedReason({ kind: "task", outcome: "stuck" }), /never finished/);
+  assert.equal(failedReason({ kind: "task", outcome: "failed" }), GENERAL_REASON);
+  assert.match(failedReason({ kind: "social", error: "HTTP 400 code 190" }), /reconnect/i);
+  assert.match(failedReason({ kind: "social", unknown: true, error: "no_clear_answer_503" }), /^May have been sent/);
+});
+
 test("both owner screens use them", () => {
   const page = read("../src/BusinessAccess.jsx");
   assert.match(page, /\{r\.label\}\{byChannel\(r\.channel\)\}/);
-  assert.match(page, /sendReason\(r\.error\)/);
+  assert.match(page, /failedReason\(r\)/);
   assert.doesNotMatch(page, /words\(r\.outcome \|\| r\.error/);
   assert.match(read("../src/BookingMessages.jsx"), /row\.status === "failed"\) return \{[^\n]*sendReason\(reason\)/);
 });
