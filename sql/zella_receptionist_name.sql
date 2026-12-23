@@ -84,7 +84,6 @@ begin
   update public.platform_settings set value = '["What does Siva do?", "Which plan fits me?", "Why is my card held?", "I''m stuck on this step"]'::jsonb, updated_at = now()
    where key = 'support_chat_chips' and value = '["What does Ava do?", "Which plan fits me?", "Why is my card held?", "I''m stuck on this step"]'::jsonb;
 end $$;
-commit;
 
 -- texts someone has changed, or archived, that still have the old name: change them in the admin dashboard, Help assistant
 select 'article' as what, a.slug as which, a.status from public.help_articles a
@@ -92,3 +91,4 @@ select 'article' as what, a.slug as which, a.status from public.help_articles a
 union all
 select 'setting', s.key, null from public.platform_settings s where s.key like 'support\_chat\_%' and s.value::text ~ '\mAva\M'
 order by 1, 2;
+commit;
