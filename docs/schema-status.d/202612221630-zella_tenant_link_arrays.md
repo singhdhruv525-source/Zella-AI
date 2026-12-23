@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_tenant_link_arrays.sql` | **Built, not applied.** Lists of ids and newer links stay in one business (audit F-10, the part open to a mixed row): a guard on `appointments.table_ids`, `table_combinations.table_ids` and `recurring_plans.resource_ids`; the link guard on six links that have no key; nine more keys that include `business_id` on links made since 13 Dec. Version guarded, exact rollback, originals in `zella_function_archive` where a function changes. Tests `tests/tenant_isolation_fixes/run.sh` (isolated only). | Nine foreign keys and one unique index; no rows change |

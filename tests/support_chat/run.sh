@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Zella Voice Help chat (D-341, D-342; sql/zella_support_chat.sql; ARCHITECTURE §10.22), on an ISOLATED copy of
-# production's schema (tests/lib/build_live.sh plus every pending file before this one, in deploy order), never
+# production's schema (tests/lib/build_live.sh --until this file), never
 # production (QA-1). Made up people and businesses only (SEC-4); nothing reaches an AI provider: the assistant's
 # answers are written here as the support-assistant function would report them.
 # Checks: apply, apply again, the rollback exact (and twice), apply again; drift refused both ways; the switch off;
@@ -20,13 +20,12 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${DB:-zschat_run_$$}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zschat_live_tpl}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# sql/zella_support_chat.sql is applied (sql/MANIFEST): the copy is production just before it, so the file
+# still applies, rolls back and applies again here; no later file is in it.
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_support_chat > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
-for f in $(cd "$REPO" && node scripts/deploy_order.mjs 2>/dev/null | grep -v ' skip:' | sed -n '/^zella_support_chat$/q;p'); do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL prerequisite $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
-done
 F="$REPO/sql/zella_support_chat.sql"; RB="$REPO/sql/rollback/zella_support_chat_rollback.sql"
 pick() { local o; o=$(cat); if grep -q 'ERROR:' <<< "$o"; then grep -m1 'ERROR:' <<< "$o" | sed -E 's/^.*ERROR: +([A-Z_]+)([: ].*)?$/\1/; s/^.*ERROR: +(.*)$/\1/'; else grep -v '^$' <<< "$o" | tail -1; fi; }
 as() { "${P[@]}" -c "set client_min_messages = warning" -c "begin" \

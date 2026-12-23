@@ -15,13 +15,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { saveTeach } from "./signupApi";
-import { TEACH, TOP_QUESTIONS, cleanContent, contentEmpty, emptyContent, knownCount, quickDone, saveQueue, signupError, teachSeed } from "./signupModel";
+import { TEACH, TOP_QUESTIONS, cleanContent, contentEmpty, emptyContent, knownCount, quickDone, saveQueue, signupError, teachSeed, hoursReason } from "./signupModel";
+import { HoursDays } from "./HoursDays";
 import { SignupFrame, TAP } from "./SignupFrame";
 
 function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
   const content = value.content;
   const confirmed = value.confirmed;
-  const rows = content.items.length ? content.items : [];
+  const days = section.kind === "days";
+  const rows = !days && content.items?.length ? content.items : [];
   const setRow = (i, k, v) => onChange({ ...content, items: rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)) });
   const addRow = () => onChange({ ...content, items: [...rows, Object.fromEntries(section.fields.map(([k]) => [k, ""]))] });
   const box = useRef(null);
@@ -38,6 +40,8 @@ function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
   // a part whose rows need every field (the top questions: a question and its answer) can't be confirmed half filled
   const half = section.both && rows.some((r) => section.fields.some(([k]) => String(r[k] ?? "").trim()) && section.fields.some(([k]) => !String(r[k] ?? "").trim()));
   const full = section.max && rows.length >= section.max;
+  // the hours: Create Business's day picker and its checks (D-351); "That's right" waits for real times
+  const hoursProblem = days ? hoursReason(content.days) : "";   // always a reason while it's off; DayRow keeps the per-day detail
   const id = `teach-${section.key}`;
   return (
     <Card ref={box} className="tw:min-w-0 tw:gap-3 tw:shadow-none" aria-labelledby={`${id}-title`}>
@@ -49,7 +53,9 @@ function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
       {/* while Continue saves and moves on, the part is locked so nothing typed then is lost (CodeAnt on #919) */}
       <fieldset disabled={locked} aria-busy={locked || undefined} className="tw:contents">
       <CardContent className="tw:grid tw:gap-2 tw:text-sm">
-        {rows.length === 0 ? <p className="tw:rounded-[var(--zella-radius-md)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-4 tw:text-center tw:text-muted-foreground">{section.empty}</p> : null}
+        {days ? <HoursDays value={content.days} onChange={(d) => onChange({ ...content, days: d })} /> : null}
+        {days && hoursProblem ? <p role="status" className="tw:text-sm tw:text-muted-foreground">{hoursProblem}</p> : null}
+        {!days && rows.length === 0 ? <p className="tw:rounded-[var(--zella-radius-md)] tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-4 tw:text-center tw:text-muted-foreground">{section.empty}</p> : null}
         {rows.map((row, i) => (
           <div key={i} data-row className="tw:flex tw:items-start tw:gap-2">
             <div className={`tw:grid tw:min-w-0 tw:flex-1 tw:gap-2 ${section.fields.length > 1 ? "tw:sm:grid-cols-2" : ""}`}>
@@ -66,11 +72,11 @@ function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
         ) : null}
       </CardContent>
       <CardFooter className="tw:justify-between tw:gap-2 tw:border-t tw:pt-3">
-        {full ? <span className="tw:text-sm tw:text-muted-foreground">That's {section.max}. You can add more after payment.</span>
+        {days ? <span /> : full ? <span className="tw:text-sm tw:text-muted-foreground">That's {section.max}. You can add more after payment.</span>
           : <Button data-add variant="ghost" className={`tw:px-2 ${TAP}`} onClick={addRow}><Icon name="add" size="sm" />{section.add}</Button>}
         {confirmed
           ? <span className="tw:flex tw:items-center tw:gap-1 tw:text-sm tw:text-[var(--zella-success)]"><Icon name="check_circle" size="sm" />Confirmed</span>
-          : <Button variant="outline" className={TAP} disabled={(section.required && empty) || half} onClick={onConfirm}><Icon name="check" size="sm" />{empty ? "Nothing to add" : "That's right"}</Button>}
+          : <Button variant="outline" className={TAP} disabled={(section.required && empty) || half || Boolean(days && (empty || hoursProblem))} onClick={onConfirm}><Icon name="check" size="sm" />{empty && !days ? "Nothing to add" : "That's right"}</Button>}
       </CardFooter>
       </fieldset>
     </Card>
@@ -88,11 +94,14 @@ function TryIt() {
   );
 }
 
+// a saved part as the card edits it: an hours card saved before the day picker (words only) starts the week empty
+const cleanStored = (s, c) => (s.kind === "days" ? (c?.days ? cleanContent(s, c) : emptyContent(s)) : { ...emptyContent(s), ...c });
+
 // the saves of a set of Teach Ava parts: values, each part's save state, change, confirm, retry, and flush (every
 // waiting save done; false when one was refused)
 function useTeach(sections, stored, onSaved) {
   const [values, setValues] = useState(() => Object.fromEntries(sections.map((s) => [s.key, {
-    content: stored[s.key]?.content ? { ...emptyContent(s), ...stored[s.key].content } : emptyContent(s),
+    content: stored[s.key]?.content ? cleanStored(s, stored[s.key].content) : emptyContent(s),
     confirmed: Boolean(stored[s.key]?.confirmed) }])));
   const [states, setStates] = useState({});
   const [saving, setSaving] = useState(0);
