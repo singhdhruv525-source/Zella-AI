@@ -25,6 +25,7 @@ rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U 
 # functions whose code (comments left out) names the brand as "Zella" alone; identifiers and X-Zella headers aren't text
 BARE="select coalesce(string_agg(proname, ',' order by proname), '') from pg_proc p where p.pronamespace = 'public'::regnamespace
   and regexp_replace(pg_get_functiondef(p.oid), '--[^\n]*', '', 'g') ~ '(^|[^A-Za-z_-])Zella(\$|[^A-Za-z_ -]| [^V])' and proname <> 'zella_brand_name_pairs'"
+# what this file itself left, in the state it was built for only; nothing is excepted on production now
 LEFT="zella_review_ingest,zella_review_post_result"
 OTHER="select md5(string_agg(oid::regprocedure::text || md5(pg_get_functiondef(oid)) || coalesce(proacl::text, ''), ',' order by oid::regprocedure::text collate \"C\")) from pg_proc
   where pronamespace = 'public'::regnamespace and proname not in ('zella_admin_message_retry_check', 'zella_business_welcome', 'zella_calendar_mark_error', 'zella_capture_lead',
@@ -36,7 +37,11 @@ WELCOME="begin; insert into public.businesses (id, name, onboarding_status) valu
   update public.businesses set onboarding_status = 'active' where id = 'b1290000-0000-0000-0000-000000000001';
   select right(body, 50) from public.staff_notifications where business_id = 'b1290000-0000-0000-0000-000000000001' and kind = 'business_welcome'; rollback;"
 if zown_now; then   # later files have replaced several of these functions: none may bring the bare name back
-  [ "$(q "$BARE")" = "$LEFT" ] && ok "no function says \"Zella\" alone on production now, except the 2 left (Google reviews, not fixed since)" || bad "bare on production now: $(q "$BARE")"
+  # the two this file left are fixed by sql/zella_review_brand_name.sql, taken along until it is applied (sql/MANIFEST)
+  if ! grep -qxF zella_review_brand_name "$REPO/sql/MANIFEST"; then
+    "${A[@]}" -d "$DB" -f "$REPO/sql/zella_review_brand_name.sql" > /dev/null || bad "sql/zella_review_brand_name.sql"
+    echo "NOTE with sql/zella_review_brand_name.sql, built and not applied yet"; fi
+  [ "$(q "$BARE")" = "" ] && ok "no function says \"Zella\" alone on production now" || bad "bare on production now: $(q "$BARE")"
   [ "$(q "$WELCOME" | tail -1)" = " or messages, open Zella Voice and go to Settings." ] && ok "a business going live is told \"open Zella Voice and go to Settings.\"" || bad "welcome now: $(q "$WELCOME")"
 fi
 if ! zown_now; then
