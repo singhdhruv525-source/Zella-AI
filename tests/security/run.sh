@@ -73,6 +73,8 @@ for t in "$HERE"/*_test.sql; do
     # each migration must also be safe to run twice
     for m in "${extra[@]}"; do out=$({ echo "set check_function_bodies = off;"; cat "$m"; } | $PSQL -d "$db" -f - 2>&1) || fail "second run of $(basename "$m"): $(echo "$out" | grep -m1 ERROR)"; done
   fi
+  # fixtures insert live businesses (see the file); nothing changes unless the fallback number guard is there
+  out=$($PSQL -d "$db" -f "$REPO/tests/lib/live_business_fixtures.sql" 2>&1) || { fail "live business fixtures for $name: $(grep -m1 ERROR <<< "$out")"; continue; }
   SEC_RAN=$((SEC_RAN + 1))   # its setup worked: it runs now
   out=$($PSQL -d "$db" -f "$t" 2>&1); code=$?
   echo "$out" | grep -o 'PASS .*'
