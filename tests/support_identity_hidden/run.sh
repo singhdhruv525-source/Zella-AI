@@ -130,7 +130,7 @@ is "former staff, an admin action and any other: Zella Voice; as a team member: 
 is "former staff with that log deleted as well: an ordinary team member, but an admin's own entries stay hidden" \
   "$(q "begin; set local session_replication_role = replica; delete from public.audit_logs where entity_type in ('platform_admin', 'platform_admins');
         select public.zella_audit_person('$BA', '${U}10') || ':' || string_agg(public.zella_audit_by_zella(public.zella_audit_person('$BA', '${U}10'), a, n, b)::text, ',' order by i)
-          from (values (1, 'business.note_added', null::jsonb, null), (2, 'support.access_opened', null, null), (3, 'location.updated', '{\"by\":\"platform\"}', null),
+          from (values (1, 'business.note_added', null::jsonb, null), (2, 'support.access_opened', null, null), (3, 'staff_invited', '{\"by\":\"platform_admin\"}', null),
                        (4, 'hours.updated', null, 'Mozilla/5.0'), (5, 'setup.finished', null, null), (6, 'call.updated', null, null)) v(i, a, n, b); rollback" | tail -1)" \
   team:true,true,true,true,false,false
 is "both, written by the admin server function (it records a browser): Zella Voice" "$(who hours.updated)" "Zella Voice"
@@ -149,6 +149,12 @@ SQL
 # a word that ends in . or _ is the start of names built as the function runs: nothing on the list may start with it
 LEAK="select coalesce(string_agg(distinct l.a || ' by ' || o.fn, ', '), 'none') from sih_list l join sih_ours o on o.word = l.a or (o.word ~ '[._]\$' and starts_with(l.a, o.word))"
 is "both: no action that an admin, our server, or a trigger can write is on the member's list" "$(scan "$LEAK")" none
+# the files that wait to be deployed: their functions aren't in this copy yet. sih_right: a function that reads who is staff;
+# with a +, one signed-in people may call already
+PEND=$({ scan "select fn from sih_right union all select '+' || fn from sih_f where signed_in"; echo "$NAMES"; } | sort -u | node "$(dirname "$0")/pending_words.mjs" "$REPO" $M 2> "$ZLOG/pend")
+is "nor any that a file waiting to be deployed gives our side ($(cat "$ZLOG/pend"))" \
+  "$(scan "select a from sih_list" | sort -u | while read -r a; do grep -E " ${a//./\\.}\$" <<< "$PEND"; done)" ""
+[[ "$PEND" == *"zella_admin_staff_invite staff_invited"* || ! -e "$(echo "$REPO"/docs/admin/deploy-order.d/*-zella_admin_staff_invite.txt)" ]] && ok "and it does read them (the staff invitation made on the admin page)" || bad "pending: ${PEND:0:300}"
 is "the scan has enough to read (functions of ours over 250, of a member alone over 80, the list over 80)" \
   "$(scan "select (select count(distinct fn) > 250 from sih_ours) and (select count(distinct fn) > 80 from sih_member) and (select count(*) > 80 from sih_list)")" t
 is "and every action on it is really written by a member's function" \

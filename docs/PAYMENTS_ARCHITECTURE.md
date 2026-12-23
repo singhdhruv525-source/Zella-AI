@@ -466,6 +466,30 @@ invoice update and the ledger postings happen in **one transaction**, guarded by
 PaymentIntent and charge IDs and on the local operation (invoice, pack purchase), so the same money can never be
 applied twice.
 
+### 6.1a Add-ons paid for at sign-up
+
+**Built, not applied, 22 Dec 2026** (`sql/zella_signup_addons_recorded.sql`). Stripe charges them in the first payment and as
+items of the subscription. When that payment is captured, which only happens after the approval, each is recorded once in
+`business_addons` and marked with its checkout line (`checkout_addon_id`), so its limits and features work at once.
+A failed payment records none; a full refund of the first payment, while its period runs, or the end of the subscription leaves none.
+
+`stripe_want` is our choice, `stripe_on` what Stripe last confirmed. `zella_addon_stripe_next` sends the difference through the outbox,
+one command for each choice:
+
+| What happens | At Stripe | Our record |
+|---|---|---|
+| A team member stops it on the business page, or a new plan includes it or doesn't offer it | the item is deleted, `proration_behavior: none` | ends when the paid period does, once Stripe confirms |
+| Kept after all, before it ends | the item is added again, nothing charged | no end again, once Stripe confirms |
+| Changed again before the worker sent it (stopped then kept, or kept then stopped) | nothing: the unsent command is taken back | as before the first choice |
+| Changed again while it is being sent | its answer first, then the last choice's command; a refusal of the old choice raises no alert | the last choice, once Stripe confirms |
+| A smaller plan waits in a schedule | the schedule's phases are sent again without the item | the same |
+| A plan change, an extra or a schedule's release is under way, or the next period is paid with it | nothing yet; looked at again after every answer and event | unchanged |
+| A definite refusal | unchanged | goes on, one alert |
+| No clear answer | unknown; putting it back is never tried a second time while one is unclear, so it can't be billed twice | goes on, held with one alert, until a person or Stripe's next subscription event settles it; then the last choice is sent |
+
+Its quantity can't be changed (`ADDON_STRIPE_BILLED`), and saving the setup step never stops one. The renewal page and the
+schedules leave out what was taken off (`zella_renewal_stripe_items`, `zella_schedule_phases`). Owners have no screen for this yet.
+
 ### 6.2 Trial: card at the start, charged at the end (`REQ-BIL-11`, `REQ-BIL-12`)
 
 Owner, 4 Dec 2026: no plan includes a trial; only an approver (either of the two Zella Voice owners or an admin an owner chose,
@@ -613,6 +637,28 @@ subscription too. So:
   outcome** (no answer, a 5xx, a reused key) is held for a person and never treated as failed.
 - **When the next phase has started** the schedule is released (`schedule_done`): while one is attached Stripe refuses
   cancelling and any other schedule.
+- **Cancelling the plan while a schedule is attached** (`sql/zella_stripe_cancel_with_schedule.sql`, built, not applied):
+  Stripe refuses any change of `cancel_at_period_end` then. The schedule is released first (a finished schedule is
+  only released), and the cancelling is sent when Stripe confirms the release, from that answer. Only then is a scheduled
+  switch cancelled, today's plan kept in our records and the owner told the switch is gone: never while the release is queued,
+  refused or unclear. A release refused or with no clear answer is held with its one
+  alert and nothing is sent on a guess; "released already" counts as released. **A paid renewal's schedule isn't
+  released before the paid period starts:** one alert (`cancel_after_paid_renewal`) asks a person, and keeping the plan closes
+  it. Once that period has started the schedule did its work and is released (`schedule_done`), then the cancelling is sent. If
+  it has started but the paid change never reached Stripe (`change_status` still `pending`), nothing is released or sent
+  and the same alert asks a person; once that step is refused and nothing is attached, the cancelling is sent and the alert
+  closes. Changing one's mind before the release is confirmed ends in the last choice: a release not sent yet is taken back
+  and the switch stays scheduled; one already sent can't be, so the switch is gone and the owner is told how to choose it again.
+- **Cancelling never ends a plan before the end of a period that is paid for** (`zella_stripe_cancel_hold`, same file):
+  `cancel_at_period_end` ends it with the period Stripe is in, so while a paid renewal is ahead, with or without a plan
+  switch, the cancelling is held with the alert `cancel_after_paid_renewal` and sent by Stripe's first subscription event of
+  the paid period. Where Stripe's own period won't end with the paid one (paid after Stripe's renewal day, or a switch to
+  another interval or to a new period from today failed), a person decides; nothing is sent by itself. A cancelling Stripe
+  already has is taken back (`cancel_at_period_end: false`), and paying a renewal after cancelling moves `cancel_at` to the
+  end of the period paid for; the plan still ends then, and the "Continue my plan" link already sent still works for that
+  cancellation (`billing.cancel_end_moved` records the old end). The alert closes when the owner keeps the plan, when the cancelling
+  is sent, or when Stripe shows one a person set. A plan change is refused while the plan is cancelling
+  (`PLAN_CANCELLING`): Stripe takes the cancelling off once such a schedule's phases are set.
 - **Nothing else changes the items meanwhile:** a plan change (`CHANGE_OPEN`) or a new extra (`PLAN_CHANGE_OPEN`) is refused
   while a paid renewal's schedule waits, and a renewal checkout (`PLAN_CHANGE_OPEN`) while a plan change is under way.
 - **What Stripe bills beside the plan** (`zella_renewal_stripe_items`: the paid sign-up's add-ons, the active extra
@@ -1293,7 +1339,8 @@ same glass checkout (`GlassCheckout.jsx`) and its motion; "paid" shows only when
   made the period's invoice: with Auto pay off, at the renewal date, due within 3 days; with Auto pay on, Stripe
   charges it, so Pay now appears only if that charge fails. **Paying before the renewal invoice exists is not allowed**
   and no screen offers it. When nothing is open the overview shows, as information only, "Next payment: $249 on
-  <date>" with the Auto pay status.
+  <date>" with the Auto pay status; never while the subscription is past due or the payment stop has paused service
+  (no deadline or date that has gone by, #702).
 - **Stripe's hosted invoice page is an error fallback only (owner decision, 27 Nov 2026).** The CRM shows no "On
   Stripe" link on the invoice rows and no "Pay on Stripe's invoice page" line under the checkout. Only when Stripe.js
   fails to load or our checkout can't be shown does the error state offer "Pay on Stripe's secure page", using the
@@ -1573,6 +1620,24 @@ flowchart TB
 | Our webhook handler times out | Stripe retries with exponential back-off for **up to 3 days** in live mode (a few hours in a sandbox), and doesn't guarantee order. The handler only inserts, so it answers in milliseconds; events missed for longer are fetched by the reconciler from the Events API (events can be resent for up to 30 days). |
 | Two calls cross the threshold at once | The auto-reload row lock and the unique pending index allow one reload. |
 
+**What an error answer means** (audit S2, 22 Dec 2026; `web/supabase/functions/_shared/stripe.ts` and
+`sql/zella_stripe_retry_hold.sql`, built, not applied). Stripe saves its answer to a POST with a key, a 500 included, and gives
+the same one to every resend for at least 24 hours, marked `Idempotent-Replayed: true`. `Stripe-Should-Retry` says whether
+sending again can help ([Stripe: advanced error handling](https://docs.stripe.com/error-low-level)).
+
+| Stripe's answer | What we do |
+|---|---|
+| none (network, timeout), 429, `idempotency_key_in_use` | wait and send the same body with the same key, up to 8 sends, then held |
+| a new 5xx, or another new answer with `Stripe-Should-Retry: true` (a 409 `lock_timeout`, for example) | the same |
+| the same answers with `Idempotent-Replayed: true` (even with `Stripe-Should-Retry: true`), or a 5xx with `Stripe-Should-Retry: false` | **held** at once with one alert: a resend gives the same answer, and a new key could do it twice |
+| a definite refusal (another 4xx) | held; the operation's own "it was refused" step runs |
+
+A held command without a definite refusal has an **unknown outcome**. For a command that may have moved money (upgrade, extras,
+refund, the sign-up's charge and its subscription) nothing is marked failed or told to the customer; the alert says "A Stripe
+command had no clear answer: check it in Stripe before anything is sent again". Nothing makes a new key by itself: a held
+cancelling or automatic payment change waits for a person or for the owner's next choice. There is no admin button yet to
+settle a held command; a person checks Stripe and has the row corrected.
+
 **Per-operation rules:**
 
 | Operation | Idempotency | Recovery when the reply is lost |
@@ -1585,7 +1650,7 @@ flowchart TB
 | Upgrade (update subscription) | one pending update per subscription; Idempotency-Key `upgrade:<change id>` | fetch the subscription's `pending_update` and latest invoice |
 | Create Checkout Session or subscription | Idempotency-Key `checkout:<outbox id>`; `metadata.outbox_id` | §8 table above |
 | Refund | Idempotency-Key `refund:<refund id>` | resend with the same key, or list the PaymentIntent's refunds |
-| Cancel at period end / continue | the owner's **latest** choice wins: each click stores `desired_cancel_at_period_end` with an increasing version on the subscription row; one outbox row per subscription (unique), and the worker locks that row, sends the current desired value (not the value of the click that queued it), then fetches the subscription and resends if Stripe's `cancel_at_period_end` differs from the latest desired value. **Each send has its own Idempotency-Key** `cancel:<subscription id>:<desired version>:<attempt>`; the same key is reused only to retry that same uncertain send (same body), and a resend after reconciliation takes a new attempt number | fetch the subscription and compare with the latest desired value |
+| Cancel at period end / continue | the owner's **latest** choice wins: each click stores `desired_cancel_at_period_end` with an increasing version on the subscription row; one outbox row per subscription (unique), and the worker locks that row, sends the current desired value (not the value of the click that queued it), then fetches the subscription and resends if Stripe's `cancel_at_period_end` differs from the latest desired value. **Each send has its own Idempotency-Key** `cancel:<subscription id>:<desired version>:<attempt>`; the same key is reused only to retry that same uncertain send (same body), and a resend after reconciliation takes a new attempt number, unless a send of the same choice is held (then a person decides) | fetch the subscription and compare with the latest desired value |
 
 Each flow is enabled only after its provider behaviour is proven in a Stripe sandbox (§16.8).
 
@@ -1597,14 +1662,14 @@ stateDiagram-v2
   [*] --> pending: written in the same transaction as the business change (body + key stored)
   pending --> sending: worker claims (SKIP LOCKED) · lease set
   sending --> sent: Stripe answered · object id stored
-  sending --> retry_wait: 429, 5xx or timeout
+  sending --> retry_wait: 429, a new 5xx, a new answer Stripe marks Should-Retry true, key in use or timeout
   retry_wait --> sending: back-off ends · SAME body and key
   sending --> reconcile: lease expired · reply lost
   reconcile --> sent: object found (same key within 24 h, or metadata search)
   reconcile --> pending_new_attempt: nothing exists and the operation is safe to repeat
   pending_new_attempt --> sending: new attempt key
   reconcile --> held: outcome still unknown (charges, refunds)
-  sending --> held: idempotency_error or another 4xx
+  sending --> held: idempotency_error or another 4xx, a saved 5xx or "do not retry"
   held --> [*]: a person decides · audited
   sent --> [*]
 ```
@@ -1834,7 +1899,7 @@ p95 < 20 ms; outbox queue age < 60 s; zero unreconciled payments older than 24 h
 | Our database down | Nothing can be granted | Stripe retries webhooks for up to 3 days; inbox applies them when back. |
 | Duplicate charge by the provider | Customer charged twice | Daily reconciliation finds it; a full **refund request** is raised at once and sent after the Zella Voice owner's approval (`REQ-BIL-45`), within the 5–10 business days of `REQ-BIL-43`. |
 | Worker crash mid-send | Unknown outcome | Lease expiry → reconcile with the per-operation lookup (§8.1: same key within 24 hours, otherwise the `metadata` search), never blind retry; held and alerted if still unclear. |
-| Stripe API error | Call not done or unknown | `429`, `5xx` and timeouts: retry the **stored request with the same key** with exponential back-off and jitter (§8.1); `409` / `idempotency_error` and other `4xx`: no retry, the row is held and alerted. |
+| Stripe API error | Call not done or unknown | `429`, a new `5xx`, a key in use, any new answer with `Stripe-Should-Retry: true` and timeouts: retry the **stored request with the same key** with exponential back-off and jitter (§8.1); a replayed answer, `idempotency_error` and other `4xx`: no retry, the row is held and alerted. |
 | Clock skew | Wrong period boundaries | All periods computed in the database clock, stored in UTC. |
 | Secret leaked | Forged webhooks possible | Incident: revoke the old secret immediately (no overlap), set a new one, quarantine events from the exposure window and apply only those confirmed by fetching the object from Stripe; rotate the API key too if it may be exposed; review grants made in the window. |
 
@@ -2316,10 +2381,14 @@ two extras at $15; every clock deleted after):
 |---|---|
 | The downgrade as production sends it today | **Failed:** the phases are refused, 400 `parameter_unknown` "phases[iterations]"; the command is held and the change stays `preparing` |
 | The downgrade with `sql/zella_stripe_schedule_phases.sql` | **Passed:** the add-on and both extras stay on the subscription for the current period, no new invoice and no proration line; at the period end one `subscription_cycle` invoice of $289.00 ($239 + $20 + $30), accepted, the Core period opened, the schedule released |
+| Stopping an add-on paid for at sign-up, with `sql/zella_signup_addons_recorded.sql` | **Passed (22 Dec 2026):** the item comes off with no new invoice and no proration, our record ends at Stripe's own period end; kept after all, the item is back and nothing is charged; taken off again, the next `subscription_cycle` invoice is $529.00 instead of $549.00 (the $20 add-on gone, the two extras still there). An item a person took off in Stripe first answers 400 "No subscription item with this ID", read as done. With a switch to Core scheduled, both phases lose only the add-on and the next invoice is $269.00 ($239 + $30) |
 | A renewal to a smaller plan (automatic payment off) | **Passed:** the owner is shown and pays $289.00; at the renewal one `subscription_update` invoice of $289.00 with all three lines, no proration, amount due $0 from the credit; accepted, the balance back to $0 |
 | An upgrade renewing early | **Passed:** Stripe's preview $1,094.26 is what is charged; one invoice of exactly that, amount due $0, accepted; Stripe re-bills the add-on and extras for the new period less their unused days |
 | Discounts, tax rates and days until due | **Passed** with both phases carrying them: they stay on the subscription through the switch |
 | Cancelling at the period end while a schedule is attached | **Refused by Stripe** (400, "managed by the subscription schedule"); accepted once the schedule is released. Changing `collection_method` or an item's quantity is accepted, but a changed item is not carried into the next phase |
+| The owner cancels with a downgrade scheduled, without `sql/zella_stripe_cancel_with_schedule.sql` | **Failed:** the cancelling is held and the subscription is still active, and billed, after the period |
+| The same with the file | **Passed:** the schedule is released, then `cancel_at_period_end` is true on today's plan and items; after the period the subscription is `canceled` with no further invoice |
+| A schedule made on a plan that is cancelling | accepted, and it **takes the cancelling off** once its phases are set: refused by us (`PLAN_CANCELLING`) |
 | A second schedule while one is attached | **Refused by Stripe** (400) |
 | A yearly plan beside monthly items in one phase | accepted by Stripe (flexible billing), refused by us |
 

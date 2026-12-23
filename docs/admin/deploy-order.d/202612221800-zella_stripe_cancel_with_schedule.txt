@@ -1,0 +1,4 @@
+# Cancelling a plan while a Stripe schedule is attached (22 Dec 2026): the schedule is released first, then the cancelling is
+# sent. payments_live is on, so it goes with zella_stripe_schedule_phases, right after it.
+sql: sql/zella_stripe_cancel_with_schedule.sql
+after: zella_stripe_schedule_phases

@@ -16,7 +16,7 @@ do $$
 declare e record; a record; cur text; n int := 0; m int := 0; t text; g text;
 begin
   for e in select * from (values
-      ('public.zella_audit_by_zella(text,text,jsonb,text)', null, '9de1a2421fc633594b8413aee37f70e7'), ('public.zella_audit_person(uuid,uuid)', null, '9bf5ae9d996c8f2e23c5a788acd2937f'),
+      ('public.zella_audit_by_zella(text,text,jsonb,text)', null, '7721805782418dc047f01708886267ba'), ('public.zella_audit_person(uuid,uuid)', null, '9bf5ae9d996c8f2e23c5a788acd2937f'),
       ('public.zella_automation_history(uuid)', null, '3c85c6853f9037ecfb679a4643825af2'),
       ('public.zella_security_log(uuid,integer,timestamp with time zone)', 'e4fcfaf76e290c84668320badd06680c', '1284c4e9d288558bee8cc674353e84fe'),
       ('public.zella_location_history(uuid,integer,timestamp with time zone,uuid)', 'f96704ac8a0364218001aad49b5ef736', 'e57541612776f86fca3d2cbe195a276e'),

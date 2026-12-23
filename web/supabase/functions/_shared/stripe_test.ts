@@ -67,6 +67,25 @@ Deno.test("errors are classified: retry only 429, 5xx and network; idempotency e
   assertEquals([et.message, et.retryable], ["Stripe timed out", true]);
 });
 
+Deno.test("Stripe-Should-Retry and Idempotent-Replayed decide: a saved 500 is never sent again; 429, a key in use and no answer still are (audit S2)", async () => {
+  const at = async (status: number, headers: Record<string, string>, error: unknown = { type: "api_error" }) => {
+    const c = stripeClient({ secretKey: "sk_test_unit", baseUrl: "http://127.0.0.1:1", fetchImpl: (() => Promise.resolve(Response.json({ error }, { status, headers }))) as unknown as typeof fetch });
+    const e = await assertRejects(() => c.post("/v1/refunds", {}, "k9"), StripeError);
+    return [e.retryable, e.shouldRetry, e.replayed];
+  };
+  assertEquals(await at(500, { "Stripe-Should-Retry": "false" }), [false, false, false]);
+  assertEquals(await at(500, { "Idempotent-Replayed": "true" }), [false, null, true]);
+  assertEquals(await at(500, { "Idempotent-Replayed": "true", "Stripe-Should-Retry": "false" }), [false, false, true]);
+  assertEquals(await at(500, { "Idempotent-Replayed": "true", "Stripe-Should-Retry": "true" }), [false, true, true]);
+  assertEquals(await at(500, {}), [true, null, false]);
+  assertEquals(await at(503, { "Stripe-Should-Retry": "true" }), [true, true, false]);
+  assertEquals(await at(409, { "Stripe-Should-Retry": "true" }, { type: "invalid_request_error", code: "lock_timeout" }), [true, true, false]);
+  assertEquals(await at(400, {}, { type: "invalid_request_error" }), [false, null, false]);
+  // these keep retrying whatever the header says: the request was not carried out, or its first send is still running
+  assertEquals((await at(429, { "Stripe-Should-Retry": "false" }, { type: "rate_limit_error" }))[0], true);
+  assertEquals((await at(409, { "Stripe-Should-Retry": "false" }, { type: "idempotency_error", code: "idempotency_key_in_use" }))[0], true);
+});
+
 Deno.test("signature: valid, tampered, wrong secret, old, future, replayed header, rotation", async () => {
   const now = 1_800_000_000, raw = '{"id":"evt_1","type":"invoice.paid"}';
   const good = await signStripePayload(raw, "whsec_a", now);

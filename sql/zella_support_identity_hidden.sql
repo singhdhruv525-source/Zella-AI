@@ -44,7 +44,7 @@ declare e record; t text; v_applied boolean := to_regprocedure('public.zella_aud
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   for e in select * from (values
-      ('public.zella_audit_by_zella(text,text,jsonb,text)', '9de1a2421fc633594b8413aee37f70e7'),
+      ('public.zella_audit_by_zella(text,text,jsonb,text)', '7721805782418dc047f01708886267ba'),
       ('public.zella_audit_person(uuid,uuid)', '9bf5ae9d996c8f2e23c5a788acd2937f'),
       ('public.zella_automation_history(uuid)', '3c85c6853f9037ecfb679a4643825af2')) v(sig, want) loop
     if to_regprocedure(e.sig) is not null and md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then
@@ -91,7 +91,7 @@ language sql immutable set search_path = '' as $f$
   select case when coalesce(p_person, '') not in ('zella', 'both', 'team') then false when p_person = 'zella' then true
     -- a mark of ours: the entry says the platform or support made it, or it holds a browser (only the admin server function
     -- records one with a person)
-    when p_user_agent is not null or coalesce(p_new ->> 'by', '') in ('platform', 'support') then true
+    when p_user_agent is not null or coalesce(p_new ->> 'by', '') in ('platform', 'platform_admin', 'support', 'zella_voice') then true
     -- both: ours, unless only a signed-in member of the business can have made it. ADD AN ACTION ONLY when no admin function, admin page
     -- or server function writes it (tests/support_identity_hidden/run.sh decides); one left out is hidden, never shown
     when p_person = 'both' then coalesce(p_action, '') <> all (array[
@@ -107,14 +107,14 @@ language sql immutable set search_path = '' as $f$
       'consent_recorded', 'consent_revoked', 'customer.added', 'customer.contact_change_approved', 'customer.contact_change_rejected',
       'customer.merged', 'customer_data_exported', 'data_rights_done', 'data_rights_logged', 'data_rights_rejected',
       'draft_dismissed', 'draft_sent', 'google_lead_key_created', 'google_lead_key_revoked',
-      'inbox.handover', 'inbox.returned_to_ai', 'inbox.updated', 'integration.off', 'integration.on', 'integration.remove', 'invitation_revoked',
+      'inbox.handover', 'inbox.returned_to_ai', 'inbox.updated', 'integration.off', 'integration.on', 'integration.remove',
       'job_assigned', 'job_return_booked', 'lead.plan_changed', 'legal.accepted', 'live_notice_cleared', 'live_notice_set',
       'member_offboarded', 'message_policy_changed', 'onboarding.finish_later', 'onboarding.legal_accepted',
       'onboarding.plan_accepted', 'onboarding.resumed', 'onboarding.step_completed',
       'receptionist.fallback_number_set', 'record_workflow_saved', 'recurring_generated', 'recurring_plan_added', 'recurring_plan_updated',
       'relationship_added', 'relationship_revoked', 'relationship_updated',
       'resource_added', 'resource_needs_saved', 'resource_updated', 'review_link_changed', 'spam.list_added', 'spam.list_removed',
-      'staff_invited', 'store_disconnected', 'table_combinations_changed', 'tables_changed', 'telephony.number_move_stopped',
+      'store_disconnected', 'table_combinations_changed', 'tables_changed', 'telephony.number_move_stopped',
       'template.saved', 'website_form.updated'])
     -- team: theirs, except what only an admin can have done (former staff whose own log is gone)
     else coalesce(p_action, '') ~ '^(platform|admin|admins|alert_rule|scheduled_job)[.]'

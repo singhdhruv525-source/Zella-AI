@@ -1,0 +1,3 @@
+# #728 (D-261): the one-time change for earlier merges. Its own approval, after a backup of the consent rows it can change.
+sql: sql/zella_merge_opt_out_backfill.sql
+after: zella_merge_keeps_opt_out
