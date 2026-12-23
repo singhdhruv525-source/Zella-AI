@@ -6,7 +6,8 @@
 --     zella_review_claim_fetch, _claim_posts, _work_waiting,
 --     zella_reviews_list, zella_review_decide, zella_review_ingest (production's or
 --     sql/zella_review_brand_name.sql's, whichever it was), zella_review_source_save (and its grant to signed-in
---     people), zella_run_scheduled_job and zella_run_schedule_group. Refuses (ROLLBACK_DRIFT) when one is neither this
+--     people), zella_run_scheduled_job, zella_run_schedule_group and
+--     zella_export_left_out. Refuses (ROLLBACK_DRIFT) when one is neither this
 --     file's version nor the original, for example when another migration changed it since: roll that one back first.
 --   * oauth_states: Google profile sign-ins (short lived, never customer data) are deleted and the provider check is
 --     put back exactly as it was.
@@ -62,6 +63,7 @@ begin
       ('public.zella_review_ingest(uuid,integer,jsonb)',    'df98a4bf8ecb5bd80561cdf696978667', '6a30e27a2bca2377eb3964298ae91109'),
       ('public.zella_review_ingest(uuid,integer,jsonb)',    'df98a4bf8ecb5bd80561cdf696978667', '68a20cbc260f8672091f7f826465579b'),
       ('public.zella_review_source_save(uuid,text,text,boolean)', '8f8344fd3be999bef6fc47bcb45424bd', '66f5340d37049e59141bd049b417f0c9'),
+      ('public.zella_export_left_out()',                    'd9da95162b4eaafc473479e67ea216a1', '5ccd91c7ae5c29c98d1f3147a3a3729c'),
       ('public.zella_run_scheduled_job(text)',              '11f98c25c79c4358e48068d89bb5c64a', 'd18b6abe08cff38711d23510e9597434'),
       ('public.zella_run_schedule_group(text)',             '4e1f925fbc5a1cc791a06dc276b558ed', 'd8d204d694f2626f2ad393affcff3ac7')) t(sig, mine, orig)
       group by sig loop

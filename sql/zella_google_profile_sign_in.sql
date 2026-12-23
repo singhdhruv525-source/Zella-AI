@@ -47,7 +47,8 @@
 --   zella_oauth_state_issue, zella_review_claim_fetch, zella_review_claim_posts (its payment stop is kept),
 --   zella_review_work_waiting, zella_reviews_list, zella_review_decide, zella_review_ingest (production's 6a30e27a..., or
 --   sql/zella_review_brand_name.sql's 68a20cbc..., earlier in the order), zella_review_source_save, zella_run_scheduled_job and
---   zella_run_schedule_group (the daily job zella_google_profile_expire_waiting added to both lists).
+--   zella_run_schedule_group (the daily job zella_google_profile_expire_waiting added to both lists), and
+--   zella_export_left_out (sql/zella_export_list.sql, applied first): the two new tables stay out of a business's export.
 -- Production md5s: from a copy built by tests/lib/build_live.sh on 23 Dec 2026 (the baseline plus sql/MANIFEST); confirm
 --   read only on production before applying.
 -- Safe to run twice. Runs only at read committed, under the schema change lock.
@@ -108,10 +109,10 @@ begin
   if to_regclass('public.review_sources') is null or to_regclass('public.reviews') is null or to_regclass('public.oauth_states') is null
      or to_regclass('public.zella_function_archive') is null or to_regclass('public.zella_migration_values') is null
      or to_regprocedure('vault.create_secret(text,text,text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
-     or to_regprocedure('public.zella_admin_can(text)') is null or to_regprocedure('public.zella_can_manage(uuid)') is null
+     or to_regprocedure('public.zella_export_left_out()') is null or to_regprocedure('public.zella_admin_can(text)') is null or to_regprocedure('public.zella_can_manage(uuid)') is null
      or to_regprocedure('public.zella_notify_owners(uuid,text,text,text,text,text)') is null
      or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null then
-    raise exception 'VERSION_MISMATCH: something this file needs is missing (apply sql/zella_reviews.sql, sql/zella_oauth_states.sql and sql/zella_model_defaults.sql first)';
+    raise exception 'VERSION_MISMATCH: something this file needs is missing (apply sql/zella_reviews.sql, sql/zella_oauth_states.sql, sql/zella_model_defaults.sql and sql/zella_export_list.sql first)';
   end if;
   -- each function, and its archive row, as zgp_archive above: checked here, before anything changes
   for r in select * from (values
@@ -123,6 +124,7 @@ begin
       ('public.zella_review_decide(uuid,text,text)', array['3abc7388988bc67c6cec125d4bee4d86'], array['98977cad95f940dd14dac9499efbff34']),
       ('public.zella_review_ingest(uuid,integer,jsonb)', array['6a30e27a2bca2377eb3964298ae91109', '68a20cbc260f8672091f7f826465579b'], array['df98a4bf8ecb5bd80561cdf696978667', 'df98a4bf8ecb5bd80561cdf696978667']),
       ('public.zella_review_source_save(uuid,text,text,boolean)', array['66f5340d37049e59141bd049b417f0c9'], array['8f8344fd3be999bef6fc47bcb45424bd']),
+      ('public.zella_export_left_out()', array['5ccd91c7ae5c29c98d1f3147a3a3729c'], array['d9da95162b4eaafc473479e67ea216a1']),
       ('public.zella_run_scheduled_job(text)', array['d18b6abe08cff38711d23510e9597434'], array['11f98c25c79c4358e48068d89bb5c64a']),
       ('public.zella_run_schedule_group(text)', array['d8d204d694f2626f2ad393affcff3ac7'], array['4e1f925fbc5a1cc791a06dc276b558ed'])) t(sig, base, mine) loop
     perform pg_temp.zgp_archive(r.sig, r.base, r.mine, false);
@@ -1244,11 +1246,14 @@ $d$)
 end $m$;
 revoke execute on function public.zella_review_source_save(uuid, text, text, boolean) from authenticated;
 
--- ---------------------------------------------------------------- 6. the daily job (ARC-5)
+-- ---------------------------------------------------------------- 6. the daily job (ARC-5), and the export's left out list (D-185)
 do $$
 declare r record; d text; n integer; k integer;
 begin
   for r in select * from (values
+    ('public.zella_export_left_out()', array['5ccd91c7ae5c29c98d1f3147a3a3729c'], array['d9da95162b4eaafc473479e67ea216a1'],
+     $a$'email_unsubscribe_tokens', 'google_lead_keys', $a$,
+     $e$'email_unsubscribe_tokens', 'google_lead_keys', 'google_profile_candidates', 'google_profile_connections', $e$),
     ('public.zella_run_scheduled_job(text)', array['d18b6abe08cff38711d23510e9597434'], array['11f98c25c79c4358e48068d89bb5c64a'],
      $a$'zella_retention_auto_run', 'zella_business_deletion_purge_due', $a$,
      $e$'zella_retention_auto_run', 'zella_business_deletion_purge_due', 'zella_google_profile_expire_waiting', $e$),

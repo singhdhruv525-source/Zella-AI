@@ -49,6 +49,8 @@ rebuild() {
   local o; o=$(zclaim_oid "$ZCLAIM_DB") && [ -z "$o" ] || { echo "FAIL the last phase's copy of $ZCLAIM_DB is still there; nothing more is built"; exit 1; }
   ZCLAIM_DB_OID=""
   zclaim_build > /dev/null || { echo "could not build $ZCLAIM_DB"; exit 1; }
+  # the export's list comes first in the deploy order (once applied to production, this changes nothing)
+  "${PS[@]}" -d "$ZCLAIM_DB" -f "$REPO/sql/zella_export_list.sql" > /dev/null || { echo "could not apply sql/zella_export_list.sql"; exit 1; }
   [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the OID of $ZCLAIM_DB was not recorded; it is kept"; exit 1; }
   [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZCLAIM_TPL is kept"; exit 1; }; }
 apply() { "${PS[@]}" -d "$1" -f "$F" 2>&1; }
@@ -103,7 +105,8 @@ cp() { local out; out=$(svc "select coalesce(string_agg((e ->> 'external_id') ||
   echo "$out" | tr ',' '\n' | grep '=' >> "$CLAIMS"; echo "$out" | sed 's/=[^,]*//g'; }
 live() { q "insert into public.platform_settings (key, value) values ('reviews_live', '$1'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }
 
-PROD_MD5S="zella_oauth_state_issue(text,uuid,uuid,text,integer)=3c293bb1bf7ccf7dcd378e079467d1f0
+PROD_MD5S="zella_export_left_out()=5ccd91c7ae5c29c98d1f3147a3a3729c
+zella_oauth_state_issue(text,uuid,uuid,text,integer)=3c293bb1bf7ccf7dcd378e079467d1f0
 zella_review_claim_fetch(integer)=dacc5e7c8b016b864e17ebbb33099704
 zella_review_claim_posts(integer)=cf902679ce839cffc5ea888b39aa769f
 zella_review_decide(uuid,text,text)=3abc7388988bc67c6cec125d4bee4d86
@@ -114,7 +117,7 @@ zella_reviews_list(uuid,text)=e2786339cb0558569995b908ed0984e8
 zella_run_schedule_group(text)=d8d204d694f2626f2ad393affcff3ac7
 zella_run_scheduled_job(text)=d18b6abe08cff38711d23510e9597434"
 md5s() { "${PS[@]}" -d "$1" -c "select string_agg(regexp_replace(s, '^public\.', '') || '=' || coalesce(md5(pg_get_functiondef(to_regprocedure(s))), 'missing'), E'\n' order by s collate \"C\")
-  from unnest(array['public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', 'public.zella_review_claim_fetch(integer)', 'public.zella_review_claim_posts(integer)',
+  from unnest(array['public.zella_export_left_out()', 'public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', 'public.zella_review_claim_fetch(integer)', 'public.zella_review_claim_posts(integer)',
    'public.zella_review_decide(uuid,text,text)', 'public.zella_review_ingest(uuid,integer,jsonb)', 'public.zella_review_source_save(uuid,text,text,boolean)',
    'public.zella_review_work_waiting()', 'public.zella_reviews_list(uuid,text)', 'public.zella_run_scheduled_job(text)', 'public.zella_run_schedule_group(text)']) s"; }
 NEW_FNS="zella_google_profile_connection_gone zella_google_profile_can_connect zella_google_profile_owner_ok zella_google_profile_connection_save zella_google_profile_candidates_save
@@ -1045,7 +1048,7 @@ out=$(rollback $DB); has "a missing archived original of a function that changed
 check "and nothing changes" "$(q "select count(*) from pg_proc where proname = 'zella_google_profile_link'")" "1"
 q "alter function $A_SIG reset work_mem" > /dev/null
 q "drop table public.zella_function_archive" > /dev/null; q "alter table public.zella_function_archive_held rename to zella_function_archive" > /dev/null
-check "the archive is whole again" "$(q "select count(*) || ':' || bool_and(md5(definition) = definition_md5) from public.zella_function_archive where migration = 'zella_google_profile_sign_in'")" "10:true"
+check "the archive is whole again" "$(q "select count(*) || ':' || bool_and(md5(definition) = definition_md5) from public.zella_function_archive where migration = 'zella_google_profile_sign_in'")" "11:true"
 out=$(rollback $DB) && ok "rolls back" || bad "rollback: $out"
 out=$(rollback $DB) && ok "rolls back again (nothing to do)" || bad "second rollback: $out"
 check "every changed function is production's again, byte for byte" "$(md5s $DB)" "$PROD_MD5S"
@@ -1130,6 +1133,9 @@ BFP=$(fp $BRAND)
 out=$(apply $BRAND); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies over the brand file's version" || bad "brand apply: $out"
 check "and ends as this file's version" "$(IGMD5)" "df98a4bf8ecb5bd80561cdf696978667"
 out=$(apply $BRAND); [ -z "$(echo "$out" | grep ERROR)" ] && ok "applies over it twice" || bad "brand second apply: $out"
+check "the two new tables are left out of a business's export, each once" \
+  "$("${PS[@]}" -d $BRAND -c "select string_agg(table_name || ':' || why, ',' order by table_name) from public.zella_export_left_out() where table_name like 'google_profile%'")" \
+  "google_profile_candidates:secret,google_profile_connections:secret"
 check "every foreign key of the changed tables has an index with all its columns first (DB-15)" \
   "$("${PS[@]}" -d $BRAND -c "select coalesce(string_agg(c.conname, ',' order by c.conname), 'none') from pg_constraint c where c.contype = 'f'
      and c.conrelid in ('public.google_profile_connections'::regclass, 'public.google_profile_candidates'::regclass, 'public.review_sources'::regclass)

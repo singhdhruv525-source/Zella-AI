@@ -5,3 +5,4 @@ sql: sql/zella_google_profile_sign_in.sql
 after: zella_business_email_mailbox
 after: zella_business_clock
 after: zella_payment_stop_sends
+after: zella_export_list
