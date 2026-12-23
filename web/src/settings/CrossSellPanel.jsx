@@ -6,7 +6,7 @@ import { Banner, Card, Field, LoadState, Pill, Table, Toggle, useAsync } from ".
 // goes to customers who opted in. Rules are saved with zella_cross_sell_* (sql/zella_cross_sell.sql).
 
 const CODES = {
-  NOT_ALLOWED: "Only owners, admins and managers can change suggestions.",
+  NOT_ALLOWED: "Only an owner or admin can change suggestions.",
   INVALID_RULE: "Write both services (2 to 80 characters).",
   RULE_TEXT: "Plain words only: no links or brackets.",
   SAME_SERVICE: "Suggest a different service from the one just done.",
@@ -58,6 +58,7 @@ function Rules({ w, data, reload }) {
 
   return (
     <>
+      {!data.can_edit && <Banner tone="warn">Only an owner or admin can change suggestions. You can see them.</Banner>}
       <Card title="Your suggestions" sub="When an appointment that mentions the first service is marked done, Zella Voice sends one friendly message suggesting the second.">
         <Table columns={columns} rows={data.rules} empty="No suggestions yet. Add one below or start from an idea." />
       </Card>

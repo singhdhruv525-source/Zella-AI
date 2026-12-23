@@ -53,7 +53,7 @@ function Editor({ businessId, data }) {
       </div>
       {note && <PanelNote tone="warn">{note}</PanelNote>}
       <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Samples say one short line in the voice. A saved voice is used once the phone line's settings are updated with it; to hear it on a call, call the business's Zella Voice number.</p>
-      {data.can_edit ? <PanelSaveBar form={form} onSave={save} /> : <PanelNote>You can see the voice but not change it. In the business app owners, admins and managers can change it; Zella Voice admins need permission to set up AI.</PanelNote>}
+      {data.can_edit ? <PanelSaveBar form={form} onSave={save} /> : <PanelNote>You can see the voice but not change it. In the business app an owner or admin can change it; Zella Voice admins need permission to set up AI.</PanelNote>}
     </PanelCard>
   );
 }
