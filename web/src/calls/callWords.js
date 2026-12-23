@@ -4,7 +4,7 @@ import { callResult } from "../copy/labels.js";
 import { addDays, nameOr } from "../home/homeReads.js";
 
 // The receptionist's name until the business picks its own (owner, 23 Dec 2026). Use the shared default once it is merged.
-export const DEFAULT_RECEPTIONIST = "Lez";
+export const DEFAULT_RECEPTIONIST = "Siva";
 export const receptionistOf = (workspace) => workspace.receptionist?.name?.trim() || DEFAULT_RECEPTIONIST;
 
 export const OUTCOMES = {
