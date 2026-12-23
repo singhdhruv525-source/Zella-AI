@@ -2608,9 +2608,10 @@ test('reviews: every Google call uses the business\'s own token; no shared Googl
   }
   assert.deepEqual(Object.entries(w.connections).filter(([, v]) => v.main.some((b) => (b || []).some((c) => c.node === 'Read result'))).map(([k]) => k), ['Post reply on Google', 'Reply unauthorized']);
   for (const [r, p] of [['Report fetch refused', 'fetch'], ['Report post refused', 'post']]) {
-    assert.ok(n(r).parameters.url.endsWith('/rpc/zella_google_profile_refused'), r);
-    assert.ok(n(r).parameters.jsonBody.includes("p_reason: 'invalid_grant'"), r);
-    assert.ok(n(r).parameters.jsonBody.includes(`p_sign_in: $('Plan ${p} token').item.json.sign_in`), r);
+    // with the token that was refused: when a renewed one is kept by now, the refusal says nothing about it, so the
+    // business is never asked to connect again for nothing
+    assert.ok(n(r).parameters.url.endsWith('/rpc/zella_google_profile_token_refused'), r);
+    assert.equal(n(r).parameters.jsonBody, `={{ JSON.stringify({ p_business_id: $json.business_id, p_sign_in: $('Plan ${p} token').item.json.sign_in, p_sent: $('Plan ${p} token').item.json.token_form.refresh_token }) }}`, r);
   }
   // CodeAnt P2 on #270: a 401 from the Business Profile API itself (the owner's access withdrawn after the token was
   // minted) is reported as a refused sign-in ("unauthorized"), so the owner is asked to connect again; any other answer
@@ -3360,7 +3361,7 @@ test("a provider's new sign in is kept from every token box, before the run goes
   for (const file of readdirSync(new URL('./workflows/', import.meta.url)).filter((f) => f.endsWith('.json'))) {
     const w = wfJson(file), pos = (n) => w.nodes.find((x) => x.name === n).position;
     for (const x of w.nodes.filter((y) => /oauth2\/v2\.0\/token$|oauth2\.googleapis\.com\/token$/.test(String(y.parameters.url ?? '')))) {
-      const first = w.connections[x.name].main[0].map((l) => l.node), keep = first.find((n) => /^New (mail|sync|pull) token$/.test(n));
+      const first = w.connections[x.name].main[0].map((l) => l.node), keep = first.find((n) => /^New (mail|sync|pull|fetch|post) token$/.test(n));
       assert.ok(keep, file + ' ' + x.name + ' keeps a new token'); boxes.push(file + ' ' + x.name);
       for (const other of first.filter((n) => n !== keep)) assert.ok(pos(keep)[1] < pos(other)[1], 'the upper branch runs first: ' + x.name);
       const word = keep.split(' ')[1], save = w.nodes.find((y) => y.name === 'Save ' + word + ' token');
@@ -3368,7 +3369,7 @@ test("a provider's new sign in is kept from every token box, before the run goes
       assert.equal(w.settings.saveDataSuccessExecution, 'none', file); assert.equal(w.settings.saveDataErrorExecution, 'none', file); assert.equal(w.settings.saveManualExecutions, false, file);
     }
   }
-  assert.equal(boxes.length, 8, boxes.join(', '));
+  assert.equal(boxes.length, 10, boxes.join(', '));
   // the edge functions only exchange a first sign in code; none refreshes a token
   for (const f of ['calendar-connect/index.ts', 'calendar-connect/logic.ts', 'business-email/index.ts', 'business-email/oauth.ts']) assert.doesNotMatch(readFileSync(new URL('../web/supabase/functions/' + f, import.meta.url), 'utf8'), /grant_type["']?\s*[:,=]\s*["']refresh_token/, f);
 });
@@ -3382,6 +3383,11 @@ test("a provider's new sign in: saved against the one we sent; none, the same on
   for (const json of [ok({}), ok({ refresh_token: 'old-secret' }), { statusCode: 500, body: { access_token: 'at', refresh_token: 'x' } }, { statusCode: 200, body: { refresh_token: 'x' } }, { error: { message: 'timeout' } }]) assert.equal(sync(json), null);
   assert.deepEqual(sync({ statusCode: 400, body: { error: 'invalid_grant' } }), { rpc: 'zella_oauth_sign_in_refused', body: { p_kind: 'calendar_queue', p_id: 'q1', p_sent: 'old-secret' } });
   assert.equal(mail({ statusCode: 400, body: { error: 'invalid_grant' } }), null, 'the mailbox has its own path (zella_business_email_mailbox_refused)');
+  // a business's Google profile: named by the sign in its key came with; a refusal has its own box after the token is read
+  const profile = (json) => runCode('review-token-new.js', { json, vars: { PLAN: 'Plan post token' },
+    nodes: { 'Plan post token': { business_id: 'b1', sign_in: 's1', token_form: { refresh_token: 'old-secret' } } } }).json.save;
+  assert.deepEqual(profile(ok({ refresh_token: 'new-secret' })), { rpc: 'zella_google_profile_token_rotated', body: { p_business_id: 'b1', p_sign_in: 's1', p_sent: 'old-secret', p_new: 'new-secret' } });
+  for (const json of [ok({}), ok({ refresh_token: 'old-secret' }), { statusCode: 400, body: { error: 'invalid_grant' } }, { error: { message: 'timeout' } }]) assert.equal(profile(json), null);
   const saved = (json) => runCode('token-saved.js', { json, vars: { KIND: 'mail', WHAT: 'A business mailbox' } }).json.alert;
   for (const a of ['saved', 'already_saved', 'superseded', 'no_connection', 'needs_reconnecting']) assert.equal(saved({ statusCode: 200, body: a }), null, a);
   for (const json of [{ statusCode: 500, body: { message: 'new-secret' } }, { error: { message: 'new-secret' } }, { statusCode: 200, body: 'bad_token' }]) {
@@ -3560,10 +3566,14 @@ test('reviews: the worst fetch fits the run with room to spare; a timeout is a f
   const t = (name) => n(name).parameters.options.timeout / 1000;
   const limit = JSON.parse(n('Claim locations').parameters.jsonBody.replace(/^=\{\{ JSON\.stringify\((.*)\) \}\}$/, '$1').replace(/(\w+):/g, '"$1":')).p_limit;
   const MAX_PAGES = Number(/const MAX_PAGES = (\d+);/.exec(readFileSync(new URL('./src/review-fetch-read.js', import.meta.url), 'utf8'))[1]);
+  // with a renewed sign in to keep: each try of the save, the wait between them, and the alert when it wasn't kept
+  const keep = n('Save fetch token'), alert = n('Raise fetch token alert');
+  assert.equal(alert.retryOnFail, false);
+  const keeping = keep.maxTries * t('Save fetch token') + (keep.maxTries - 1) * keep.waitBetweenTries / 1000 + t('Raise fetch token alert');
   const worst = limit * (t('Get fetch key') + t('Get fetch token') + MAX_PAGES * t('Get Google reviews') + t('Save reviews'));
+  assert.ok(worst + limit * keeping <= 0.85 * w.settings.executionTimeout, `worst fetch with renewed sign-ins that can't be saved ${worst + limit * keeping} s`);
   assert.ok(worst <= 0.7 * w.settings.executionTimeout, `worst fetch ${worst} s of ${w.settings.executionTimeout} s`);
-  for (const name of ['Get fetch key', 'Get fetch token', 'Get Google reviews', 'Get post key', 'Get post token']) assert.equal(n(name).onError, 'continueRegularOutput', name);
-  assert.equal(n('Final check').onError, undefined);
+  for (const name of ['Get fetch key', 'Get Google reviews', 'Get post key', 'Final check', 'Save result', 'Release reply']) assert.equal(n(name).onError, 'continueRegularOutput', name);
   assert.equal(n('Post reply on Google').onError, 'continueErrorOutput');
   assert.deepEqual(w.connections['Post reply on Google'].main.map((o) => o.map((l) => l.node)), [['Reply unauthorized'], ['Read result']]);
   const read = (json) => runCode('review-post-read.js', { json, nodes: { 'Plan post': { review_id: 'r1', claim: 'c1' } } }).json.record;
@@ -3573,6 +3583,26 @@ test('reviews: the worst fetch fits the run with room to spare; a timeout is a f
 // trusted to know. Just before the final check the worker reads that one review again with the same token: one that
 // already has a reply is not posted (ours: recorded as posted; anyone else's: replied elsewhere, with their words);
 // a review that can't be read is not posted this time (a failed attempt). Only a review with no reply goes on
+// #270 on #951: a renewed sign in is kept first, a lost answer never posts twice or stops the others, and only a refusal of the
+// token kept now asks the business to connect again
+test('reviews: a lost answer at each step: nothing is posted without a go, nothing is called done, the others go on', () => {
+  const w = wfJson('zella-review-replies.json'), next = (name, i = 0) => (w.connections[name].main[i] || []).map((c) => c.node);
+  for (const p of ['fetch', 'post']) assert.deepEqual([next(`Get ${p} token`), next(`Get ${p} token`, 1)], [[`New ${p} token`, `Read ${p} token`], [`Read ${p} token`]]);
+  const gate = (name, json) => new Function('$json', 'return ' + w.nodes.find((n) => n.name === name).parameters.conditions.conditions[0].leftValue.replace(/^=\{\{|\}\}$/g, ''))(json);
+  assert.equal(runCode('review-token-plan.js', { json: LOST, nodes: { 'Plan post': { business_id: 'b1' } }, vars: { PLAN: 'Plan post' } }).json.key_fail, 'no_key');
+  const tok = runCode('review-token-read.js', { json: LOST, nodes: { 'Plan post': { business_id: 'b1' } }, vars: { PLAN: 'Plan post' } }).json;
+  assert.equal(tok.token_fail, 'token_failed'); assert.equal(gate('Post sign-in refused', tok), false, 'not the owner refusing: a failed attempt, tried again'); assert.deepEqual(next('Post sign-in refused', 1), ['Record not sent']);
+  const chk = runCode('review-check-read.js', { json: LOST, nodes: { 'Plan post': { review_name: 'accounts/1/locations/2/reviews/a' } } }).json;
+  assert.equal(gate('Review clear', chk), false); assert.equal(gate('Review replied', chk), false); assert.equal(gate('Review unauthorized', chk), false);
+  // the database may have said go and the answer was lost: nothing is posted, and it hands that claim out no more
+  assert.equal(gate('Final check ok', LOST), false); assert.deepEqual(next('Final check ok', 1), []);
+  assert.equal(gate('Final check ok', { statusCode: 200, body: { go: true } }), true);
+  assert.equal(gate('Reply unauthorized', LOST), false); assert.equal(gate('Reviews unauthorized', LOST), false);
+  const f = runCode('review-fetch-read.js', { json: LOST, nodes: { 'Plan fetch': { business_id: 'b1', claim: 'c1' }, 'Reviews page': { claim: 'c1', items: [] } } }).json.record;
+  assert.deepEqual([f.p_status_code, f.p_items], [null, null], 'a failed fetch');
+  // each way back to Google for a post passes the go
+  assert.deepEqual(Object.keys(w.connections).filter((k) => w.connections[k].main.some((o) => (o || []).some((l) => l.node === 'Post reply on Google'))), ['Final check ok']);
+});
 test('reviews: the review is read again just before posting; one that already has a reply is not posted', () => {
   // Google's answer must name the planned review of the planned location (tenant review of #270): otherwise it may be
   // another review's (item pairing gone wrong), so nothing is taken from it and it is not posted this time
