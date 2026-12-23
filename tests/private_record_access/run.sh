@@ -34,14 +34,14 @@ TRG="'public.zella_private_record_access_trg()'::regprocedure"; READ="'public.ze
 drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef($1), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }
 saved() { "${P[@]}" -c "select pg_get_functiondef($1)"; }
 
-# docs/admin/DEPLOY_ORDER.md (Private record access, step 1), run exactly as written before the file: it counts every
+# docs/admin/deploy-steps/202612230100-private-record-access.md (Private record access, step 1), run exactly as written before the file: it counts every
 # staff assignment that reaches private details today, the record itself and an open job that links to one, and not a
 # closed job (the read rule ignores its links). A fixture made for the check, rolled back.
-CQ=$(awk '/^## /{s = ($0 ~ /^## Private record access/)} s' "$REPO/docs/admin/DEPLOY_ORDER.md" | tr '\n' ' ' \
+CQ=$(awk '/^## /{s = ($0 ~ /^## Private record access/)} s' "$REPO/docs/admin/deploy-steps/202612230100-private-record-access.md" | tr '\n' ' ' \
   | grep -o '`select count(\*) from public.crm_records r [^`]*`' | sed -e 's/^`//' -e 's/`$//' -e 's/  */ /g')
-[ -n "$CQ" ] || { echo "FAIL no review count query in docs/admin/DEPLOY_ORDER.md"; exit 1; }
+[ -n "$CQ" ] || { echo "FAIL no review count query in the deploy steps"; exit 1; }
 c=$("${P[@]}" -c "begin" -f - -c "$CQ" -c "rollback" 2>&1 <<'SQL'
-insert into public.industries (id, name, slug) values ('c7b00000-0000-0000-0000-000000000001', 'Count PA', 'count-pa');
+insert into public.industries (id, name, slug, launch_state) values ('c7b00000-0000-0000-0000-000000000001', 'Count PA', 'count-pa', 'launched');
 insert into auth.users (id, email, email_confirmed_at) values ('c7b00000-0000-0000-0000-00000000000c', 'tech@count.test', now());
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id)
   values ('c7b00000-0000-0000-0000-0000000000a1', 'Count Co', 'UTC', true, 'active', 'c7b00000-0000-0000-0000-000000000001');
@@ -189,7 +189,7 @@ pass "the migration and the rollback refuse to run unless the transaction is rea
 # becomes a link to a record with a private file. The record check takes its type's row FOR SHARE, which the type
 # change's own row lock conflicts with, so whichever comes second waits and then checks what the first committed. Run
 # both orders, lock-synchronized as above. A fixture of its own, committed (two sessions need to see it).
-q "insert into public.industries (id, name, slug) values ('c7c00000-0000-0000-0000-000000000001', 'Race PA', 'race-pa');
+q "insert into public.industries (id, name, slug, launch_state) values ('c7c00000-0000-0000-0000-000000000001', 'Race PA', 'race-pa', 'launched');
 insert into auth.users (id, email, email_confirmed_at) values ('c7c00000-0000-0000-0000-00000000000c', 'tech@race.test', now());
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id)
   values ('c7c00000-0000-0000-0000-0000000000a1', 'Race Co', 'UTC', true, 'active', 'c7c00000-0000-0000-0000-000000000001');

@@ -43,6 +43,6 @@ test("the note names the job in plain words, only while it is off", () => {
 });
 
 test("labels have no dashes and fall back to plain words", () => {
-  assert.equal(jobLabel("zella_new_job"), "new job");
+  assert.equal(jobLabel("zella_new_job"), "New job");   // starts with a capital (Operations in the UI Kit, 20 Dec 2026)
   for (const name of ["zella_dispatch", "zella_jobs_every5", "zella_platform_emails"]) assert.doesNotMatch(jobLabel(name), /[-‐–—]/);
 });

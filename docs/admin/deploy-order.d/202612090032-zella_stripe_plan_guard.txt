@@ -1,0 +1,2 @@
+sql: sql/zella_stripe_plan_guard.sql
+skip: superseded by zella_plan_step_guard (4 Dec 2026), never applied (docs/SCHEMA_STATUS.md)

@@ -28,3 +28,19 @@ Deno.test("readJsonLimited: parses, refuses oversize and bad JSON", async () => 
   assertEquals(asObject({ a: 1 }), { a: 1 });
   for (const v of [null, [], 3, "s"]) assertEquals(asObject(v), null);
 });
+
+Deno.test("a body that arrives too slowly is given up after the time limit (an error, never a partial body)", async () => {
+  const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode("{")); } });   // never closes
+  const req = new Request("http://fn/x", { method: "POST", body: stream, duplex: "half" } as RequestInit);
+  const started = Date.now();
+  let failed = false;
+  try { await readBodyLimited(req, 1000, 50); } catch { failed = true; }
+  if (!failed) throw new Error("a stalled body was accepted");
+  if (Date.now() - started > 2000) throw new Error("gave up too late");
+});
+
+Deno.test("without a time limit a normal body still reads in full", async () => {
+  const req = new Request("http://fn/x", { method: "POST", body: "hello" });
+  const got = await readBodyLimited(req, 1000, 1000);
+  if (got !== "hello") throw new Error(String(got));
+});

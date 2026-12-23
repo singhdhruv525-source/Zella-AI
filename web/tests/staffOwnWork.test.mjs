@@ -1,0 +1,40 @@
+// Who assigns work and whose work it is (D-91, D-231; finding R1-1): the screens leave out what the database refuses.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { canAssignWork, mayWorkOn, notYoursWords } from "../src/crm/assignee.js";
+
+const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+const ws = (role) => ({ role, user_id: "me" });
+
+test("only owners, admins and managers assign", () => {
+  assert.deepEqual(["owner", "admin", "manager", "staff", "viewer", undefined].map(canAssignWork), [true, true, true, false, false, false]);
+});
+
+test("staff work on their own; on nobody's only where it is allowed; viewers on nothing", () => {
+  for (const role of ["owner", "admin", "manager"]) for (const who of ["me", "other", null]) assert.equal(mayWorkOn(ws(role), who), true);
+  assert.deepEqual(["me", "other", null].map((w) => mayWorkOn(ws("staff"), w)), [true, false, false]);
+  assert.equal(mayWorkOn(ws("staff"), null, { nobody: true }), true);
+  assert.equal(mayWorkOn(ws("staff"), "other", { nobody: true }), false);
+  assert.equal(mayWorkOn(ws("viewer"), "me"), false);
+  assert.equal(mayWorkOn({ role: "staff" }, "me"), false, "a person not known yet is nobody's assignee");
+});
+
+test("the reason is said in words, without an id", () => {
+  assert.equal(notYoursWords("callback", "x", "Sam"), "This callback is assigned to Sam. Only they, or an owner, admin or manager, can change it.");
+  assert.match(notYoursWords("callback", "x"), /assigned to a team member/);
+  assert.match(notYoursWords("callback", null), /Nobody is assigned to this callback yet/);
+});
+
+test("every place that assigns or closes asks first, and a refusal has words", () => {
+  const cb = src("../src/BusinessCallbacks.jsx"), leads = src("../src/BusinessLeads.jsx"), work = src("../src/BusinessWork.jsx");
+  assert.match(cb, /if \(stopped \|\| !mayWorkOn\(workspace, cb\.assigned_to\)\) return;/, "Call now never marks someone else's callback");
+  assert.match(cb, /const writable = !closed && !stopped && mayWorkOn/);
+  assert.match(cb, /canAssignWork\(workspace\.role\) && <><h3/);
+  assert.match(leads, /canAssignWork\(workspace\.role\) && roster\.list\.length > 0/);
+  assert.match(leads, /canAssignWork\(workspace\.role\) \? \(/);
+  assert.equal(work.match(/!stopped && mine\(t\)/g).length, 5, "every done and dismiss button");
+  assert.match(src("../src/BusinessProfile.jsx"), /canAssignWork\(workspace\.role\) && roster\.list\.length > 0/);
+  assert.match(src("../src/BusinessToday.jsx"), /customer_id, assigned_to"/);
+  assert.match(src("../src/BusinessShared.jsx"), /NOT_YOURS/);
+});

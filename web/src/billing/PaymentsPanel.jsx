@@ -5,6 +5,7 @@ import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
 import { autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
+import { autopayConsentText } from "../../supabase/functions/_shared/paymentConsent.js";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
 import { fromServer } from "./checkoutMachine";
@@ -158,6 +159,8 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
             {ask.on
               ? <p>{needCard ? "Auto pay needs a saved card that works. Update your card first." : `We'll charge ${which ? `your ${which}` : "your saved card"} on each renewal date.`}</p>
               : <><p>{autopayWords(autopay?.email_live === true).offText}</p><p>An unpaid bill pauses your AI receptionist 5 days after it's due.</p></>}
+            {/* D-329: the words the owner agrees to by choosing Turn on or Turn off (their sha256 goes to the server, which records them) */}
+            {!(ask.on && needCard) && <p className="zpay-consent">{autopayConsentText(ask.on)}</p>}
             {apError && <p className="ba-error" role="alert">{apError}</p>}
           </div>
         </Modal>
@@ -225,7 +228,8 @@ export function InvoiceCheckout({ api, invoiceId, onBack, onUpdateCard, backLabe
   const [ap, setAp] = useState(null);
   const [apOn, setApOn] = useState(true);
   const [apNote, setApNote] = useState("");
-  const apSent = useRef(null);   // the last Auto pay value the server has from this page: from the loaded status, then each change sent (review)
+  const apSent = useRef(null);
+  const [apSaved, setApSaved] = useState(null);   // apSent, for drawing (a ref read while drawing never redraws)   // the last Auto pay value the server has from this page: from the loaded status, then each change sent (review)
   const businessOf = inv.status === "ok" ? inv.invoice?.business_id : null;
   const [plan, setPlan] = useState(null);
   const [offer, setOffer] = useState([]);   // [] while loading or empty; null when the catalogue couldn't be loaded
@@ -253,7 +257,7 @@ export function InvoiceCheckout({ api, invoiceId, onBack, onUpdateCard, backLabe
     let alive = true;
     api.autopayStatus(businessOf).then((a) => {
       if (!alive) return;
-      if (a && typeof a.on === "boolean") { setAp(a); setApOn(a.on); apSent.current = a.on; setApState("ok"); } else setApState("error");
+      if (a && typeof a.on === "boolean") { setAp(a); setApOn(a.on); apSent.current = a.on; setApSaved(a.on); setApState("ok"); } else setApState("error");
     }, () => { if (alive) setApState("error"); });
     return () => { alive = false; };
   }, [api, businessOf, apTry]);
@@ -323,7 +327,7 @@ export function InvoiceCheckout({ api, invoiceId, onBack, onUpdateCard, backLabe
     const r = await api.invoiceStart(invoiceId, { autopay: apOn, ...(changed ? { autopayKey: `${apKey.current}${apOn ? "on" : "off"}` } : {}),   // one key per value
       addons: selected.map((code) => ({ code, key: keys[code] })), consentHash: await consentHash(consent), submit });
     if (changed) {
-      if (!r?.autopay_error) apSent.current = apOn;
+      if (!r?.autopay_error) { apSent.current = apOn; setApSaved(apOn); }
       setApNote(r?.autopay_error ? `Auto pay wasn't changed. ${r.autopay_error === "NO_SAVED_CARD" ? "It needs a working saved card: update your card first." : "Please try again in Payments."}`
         : apOn ? "Auto pay is on: Stripe charges your saved card on each renewal date." : `Auto pay is off. ${autopayWords(ap.email_live === true).offText}`);
     }
@@ -373,7 +377,11 @@ export function InvoiceCheckout({ api, invoiceId, onBack, onUpdateCard, backLabe
       {back}
       <GlassCheckout summary={summary} payment={payment} words={over} payLabel={(a) => `Pay ${a}`} onUpdateCard={onUpdateCard} returned={returned}
         fallbackUrl={i.status !== "paid" ? safeUrl(i.hosted_invoice_url) : null} onPayment={onPayment}
-        autopay={ap && !paidBefore ? { on: apOn, onChange: setApOn, ...autopayWords(ap.email_live === true, "your saved card") } : null}
+        autopay={ap && !paidBefore ? { on: apOn, onChange: setApOn, ...autopayWords(ap.email_live === true, "your saved card"),
+          // D-329: a changed choice shows the exact words the server records with it (autopay_consent_hash)
+          // the exact words show when the choice differs from what the server has from this page: the same value
+          // startPay compares (apSent, mirrored in apSaved for drawing), not the status loaded once (CodeAnt on #905)
+          ...(apSaved !== null && apOn !== apSaved ? { onText: autopayConsentText(true), offText: autopayConsentText(false) } : {}) } : null}
         addons={!paidBefore && i.payable ? { offer, selected, onChange: (code, on) => setSelected((cur) => toggle(cur, code, on)), note: ADDON_NOTE,
           onRetry: () => { setOffer([]); setCatalogTry((n) => n + 1); } } : null}
         consentText={consent}

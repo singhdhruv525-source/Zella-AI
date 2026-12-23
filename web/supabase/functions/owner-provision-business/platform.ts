@@ -66,6 +66,7 @@ export const PLATFORM_PERMISSIONS: Record<string, string> = {
   spam_admin_policy_save: "platform.configure",
   spam_admin_rule_add: "security.manage",
   spam_admin_rule_remove: "security.manage",
+  spam_admin_incident_block: "security.manage",   // Block everywhere from an incident (owner, 20 Dec 2026)
   spam_admin_automation_save: "platform.configure",
 };
 
@@ -217,6 +218,26 @@ export const DOCUMENT_NOT_INSTALLED = "The Verification desk needs the latest Ze
 // Spam: what platform admins see. Masked senders, reasons and decisions; never message bodies, transcripts,
 // recordings or the text of a business's internal notes.
 const mask = (s: string) => !s || s === "unknown" ? "Unknown" : s.includes("@") ? `${s.split("@")[0].slice(0, 1)}…@${s.split("@")[1]}` : `…${s.slice(-4)}`;
+// A platform block rule's value, read the same way for a typed rule and an incident's sender: an address is an email,
+// "@domain" or "domain.com" a domain, else a phone number (its last 10 digits). null when it is none of those.
+export function blockValue(raw: string): { value_type: string; value: string } | null {
+  const v = String(raw ?? "").trim().toLowerCase();
+  if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(v)) return { value_type: "email", value: v };
+  if (/^@?[a-z0-9.-]+\.[a-z]{2,}$/.test(v)) return { value_type: "domain", value: v.replace(/^@/, "") };
+  const digits = v.replace(/\D/g, "").slice(-10);
+  return digits.length >= 7 ? { value_type: "phone", value: digits } : null;
+}
+// Block everywhere from an incident (owner, 20 Dec 2026): the rule's channel is the incident's; a web or other incident,
+// or a sender that doesn't fit its channel, blocks every channel. null when the sender can't be blocked ("unknown").
+export function incidentBlockTarget(channel: string, sender: string): { channel: string; value_type: string; value: string } | null {
+  const s = String(sender ?? "").trim();
+  if (!s || s.toLowerCase() === "unknown") return null;
+  const b = blockValue(s);
+  if (!b) return null;
+  let ch = ["call", "sms", "email", "booking"].includes(channel) ? channel : "all";
+  if ((b.value_type === "phone" && ch === "email") || (b.value_type !== "phone" && ["call", "sms"].includes(ch))) ch = "all";
+  return { channel: ch, ...b };
+}
 const SPAM_POLICY_LIMITS: Record<string, [number, number]> = {
   repeat_call_limit: [2, 50], repeat_window_minutes: [5, 1440], sms_flood_limit: [3, 200], email_flood_limit: [3, 200],
   booking_daily_limit: [1, 20], medium_score: [10, 150], high_score: [20, 200], auto_restrict_hours: [1, 168],
@@ -413,10 +434,15 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     // hasn't been opened yet has no types; the admin can add its industry's types with business_records_save
     // (applyPreset), which needs businesses.manage and is audited, or the CRM adds them when it is first opened.
     const presetPending = !data?.length && ["testing", "ready", "active", "paused"].includes(business.onboarding_status);
+    // one exact count per type (a business has a handful of types): reading the rows themselves stops at the server's
+    // row limit and undercounts a big business (CodeAnt on #816, UX-1)
     const counts = new Map<string, number>();
-    const { data: records, error: recError } = await admin.from("crm_records").select("type_key").eq("business_id", businessId).limit(5000);
-    if (recError) throw recError;
-    for (const r of records ?? []) counts.set(r.type_key, (counts.get(r.type_key) ?? 0) + 1);
+    await Promise.all((data ?? []).map(async (t) => {
+      const { count, error: recError } = await admin.from("crm_records").select("id", { count: "exact", head: true })
+        .eq("business_id", businessId).eq("type_key", t.key);
+      if (recError) throw recError;
+      counts.set(t.key, count ?? 0);
+    }));
     return { businessId, status: business.onboarding_status, presetPending, types: (data ?? []).map((t) => ({ ...t, records: counts.get(t.key) ?? 0 })) };
   };
 
@@ -967,10 +993,9 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const raw = text(fields.value, 254).toLowerCase();
     const channel = text(fields.channel, 10);
     if (!["call", "sms", "email", "booking", "all"].includes(channel)) throw new InputError("Choose a channel");
-    let type: string; let value: string;
-    if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(raw)) { type = "email"; value = raw; }
-    else if (/^@?[a-z0-9.-]+\.[a-z]{2,}$/.test(raw)) { type = "domain"; value = raw.replace(/^@/, ""); }
-    else { const digits = raw.replace(/\D/g, "").slice(-10); if (digits.length < 7) throw new InputError("Enter a phone number, an email address or a domain"); type = "phone"; value = digits; }
+    const parsed = blockValue(raw);
+    if (!parsed) throw new InputError("Enter a phone number, an email address or a domain");
+    const type = parsed.value_type; const value = parsed.value;
     if ((type === "phone" && channel === "email") || (type !== "phone" && ["call", "sms"].includes(channel))) throw new InputError("Phone numbers go with calls or texts, and addresses with email");
     const reason = text(fields.reason, 300);
     if (!reason) throw new InputError("Give a reason: platform rules affect every business");
@@ -984,6 +1009,49 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return { rule: data };
   };
 
+  // Block everywhere from an incident (owner, 20 Dec 2026): the full sender is read here and never sent to the browser;
+  // the rule comes back with its value masked. Idempotent: a live rule for the sender on this channel or every channel
+  // is returned as it is (existing: true, no audit row); an expired one is ended and a new one added.
+  const spamAdminIncidentBlock = async () => {
+    const id = requireId(fields.incidentId, "incident");
+    const reason = text(fields.reason, 300);
+    if (reason.length < 3) throw new InputError("Give a reason (3 to 300 characters): platform rules affect every business");
+    const hours = fields.hours ? Math.round(Number(fields.hours)) : null;
+    if (hours !== null && (!Number.isFinite(hours) || hours < 1 || hours > 8760)) throw new InputError("Duration must be 1 hour to 1 year");
+    const { data: inc, error } = await admin.from("spam_incidents").select("id, channel, sender").eq("id", id).maybeSingle();
+    if (error) throw error;
+    if (!inc) throw new InputError("Incident not found", 404);
+    const t = incidentBlockTarget(inc.channel, inc.sender);
+    if (!t) throw new InputError("This incident has no sender that can be blocked. Nothing was changed.", 409);
+    const cols = "id, channel, value_type, value, reason, expires_at, created_at";
+    const shown = (r: Json) => ({ ...r, value: mask(String(r.value)) });
+    const live = async () => {
+      const { data, error: e } = await admin.from("spam_list_entries").select(cols).is("business_id", null).eq("list", "block")
+        .eq("value_type", t.value_type).eq("value", t.value).in("channel", [...new Set([t.channel, "all"])]).is("removed_at", null);
+      if (e) throw e;
+      const rows = (data ?? []) as Json[];
+      const now = Date.now();
+      return { active: rows.find((r) => !r.expires_at || Date.parse(String(r.expires_at)) > now) ?? null,
+        expired: rows.filter((r) => r.channel === t.channel && r.expires_at && Date.parse(String(r.expires_at)) <= now) };
+    };
+    const before = await live();
+    if (before.active) return { rule: shown(before.active), existing: true, incident_id: id };
+    for (const old of before.expired) {
+      const { error: e } = await admin.from("spam_list_entries").update({ removed_at: new Date().toISOString(), removed_by: kitUser }).eq("id", old.id).is("removed_at", null);
+      if (e) throw e;
+    }
+    const { data, error: insError } = await admin.from("spam_list_entries").insert({
+      business_id: null, list: "block", channel: t.channel, value_type: t.value_type, value: t.value, reason, source: "incident", incident_id: id,
+      created_by: kitUser, expires_at: hours ? new Date(Date.now() + hours * 3600e3).toISOString() : null,
+    }).select(cols).single();
+    if (insError) {
+      // another admin blocked the same sender at the same moment: theirs stands
+      if (/duplicate|unique/i.test(insError.message)) { const again = await live(); if (again.active) return { rule: shown(again.active), existing: true, incident_id: id }; }
+      throw insError;
+    }
+    return { rule: shown(data as Json), existing: false, incident_id: id };
+  };
+
   const spamAdminRuleRemove = async () => {
     const id = requireId(fields.ruleId, "rule");
     const { data, error } = await admin.from("spam_list_entries").update({ removed_at: new Date().toISOString(), removed_by: kitUser })
@@ -994,9 +1062,10 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
   };
 
   const spamAdminRules = async () => {
-    const { data, error } = await admin.from("spam_list_entries").select("id, channel, value_type, value, reason, expires_at, created_at").is("business_id", null).is("removed_at", null).order("created_at", { ascending: false }).limit(500);
+    const { data, error } = await admin.from("spam_list_entries").select("id, channel, value_type, value, reason, source, expires_at, created_at").is("business_id", null).is("removed_at", null).order("created_at", { ascending: false }).limit(500);
     if (error) { if (spamMissing(error)) return { available: false, rules: [] }; throw error; }
-    return { available: true, rules: data ?? [] };
+    // a rule made from an incident keeps its sender partly hidden, as the incident does
+    return { available: true, rules: (data ?? []).map(({ source, ...r }) => ({ ...r, value: source === "incident" ? mask(r.value) : r.value, from_incident: source === "incident" })) };
   };
 
   const handlers: Record<string, () => Promise<unknown>> = {
@@ -1006,6 +1075,7 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     spam_admin_policy_save: spamAdminPolicySave,
     spam_admin_rule_add: spamAdminRuleAdd,
     spam_admin_rule_remove: spamAdminRuleRemove,
+    spam_admin_incident_block: spamAdminIncidentBlock,
     spam_admin_rules: spamAdminRules,
     spam_admin_automation_save: spamAdminAutomationSave,
     industry_records_get: industryRecordsGet,
@@ -1051,6 +1121,9 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     spam_admin_policy_save: (r) => ({ action: "platform.spam_policy_updated", entity_type: "platform_setting", old_data: r.before as Json, new_data: r.after as Json }),
     spam_admin_rule_add: (r) => ({ action: "platform.spam_rule_added", entity_type: "spam_list_entry", entity_id: obj(r.rule).id, new_data: { channel: obj(r.rule).channel, type: obj(r.rule).value_type, reason: obj(r.rule).reason, expires_at: obj(r.rule).expires_at } }),
     spam_admin_automation_save: (r) => ({ action: "platform.spam_automation_updated", entity_type: "platform_setting", old_data: r.before as Json, new_data: { ...(r.after as Json), reason: r.reason ?? null } as Json }),
+    // a second Block everywhere that found the rule already there changed nothing, so it writes no audit row
+    spam_admin_incident_block: (r) => (r.existing ? null : { action: "platform.spam_incident_blocked", entity_type: "spam_list_entry", entity_id: obj(r.rule).id,
+      new_data: { incident_id: r.incident_id, channel: obj(r.rule).channel, type: obj(r.rule).value_type, reason: obj(r.rule).reason, expires_at: obj(r.rule).expires_at } }) as Json,
     spam_admin_rule_remove: (r) => ({ action: "platform.spam_rule_removed", entity_type: "spam_list_entry", entity_id: obj(r.rule).id, old_data: { channel: obj(r.rule).channel, type: obj(r.rule).value_type } }),
     business_records_save: (r) => ({ action: "business.record_types_updated", business_id: r.businessId, entity_type: "business", entity_id: r.businessId, new_data: { changes: r.changes } }),
   };

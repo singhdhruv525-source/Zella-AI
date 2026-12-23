@@ -1,3 +1,19 @@
+// Who assigns work, and whose work it is (owner decisions D-91 and D-231). The database refuses anything else
+// (sql/zella_staff_own_work.sql, sql/zella_private_record_access.sql); the screens only leave out what it would refuse.
+export const canAssignWork = (role) => ["owner", "admin", "manager"].includes(role);
+
+// Staff work on what is assigned to them; owners, admins and managers on everything. `nobody`: whether staff may also work on
+// an item nobody is assigned to (tasks and leads, but never a callback: staff don't claim).
+export function mayWorkOn(workspace, assignedTo, { nobody = false } = {}) {
+  if (canAssignWork(workspace.role)) return true;
+  if (workspace.role !== "staff") return false;
+  return assignedTo ? assignedTo === workspace.user_id : nobody;
+}
+
+export const notYoursWords = (what, assignedTo, name) => (assignedTo
+  ? `This ${what} is assigned to ${name ?? "a team member"}. Only they, or an owner, admin or manager, can change it.`
+  : `Nobody is assigned to this ${what} yet. An owner, admin or manager assigns it.`);
+
 // The record modal's "Assigned to" choices (owners, admins and managers only, D-91): everyone who can be given work
 // (not viewers), and first the record's current assignee when they are not among them (a member made a viewer, or one
 // no longer listed), so the picker never shows "Nobody" for an assigned record (CodeAnt on #255).

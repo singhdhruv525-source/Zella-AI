@@ -14,9 +14,18 @@ export const JOB_LABELS = {
   zella_spam_hourly: "Spam protection",
   zella_usage_thresholds: "Usage alerts",
   zella_billing_reconcile: "Billing reconcile",
+  zella_retention_daily: "Daily data retention",
+  zella_provider_checks: "Provider checks",
+  zella_billing_worker: "Billing worker",
+  zella_cancellations_due: "Cancellations due",
+  zella_emergency_ack_check: "Emergency call follow up",
+  zella_number_orders_remind: "Number order reminders",
+  zella_provisioning_retry: "Setup retries",
+  zella_usage_thresholds_hourly: "Usage alerts",
 };
 
-export const jobLabel = (name) => JOB_LABELS[name] ?? String(name ?? "").replace(/^zella_/, "").replace(/_/g, " ");
+// a job not named above still reads as words, starting with a capital ("Retention daily")
+export const jobLabel = (name) => JOB_LABELS[name] ?? String(name ?? "").replace(/^zella_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 // Every job the health check knows: the real ones, then the ones with an intent but no job created yet.
 export function allJobs(health) {

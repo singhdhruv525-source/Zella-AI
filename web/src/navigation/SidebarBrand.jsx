@@ -11,7 +11,6 @@ export function SidebarBrand({ caption, toggle }) {
     <div className="zv-brand">
       <span className="zv-brand-logo" role="img" aria-label="Zella Voice">
         <img className="zv-brand-full zv-brand-light" src="/brand/zella-voice-logo-sidebar.png" alt="" draggable="false" />
-        <img className="zv-brand-full zv-brand-dark" src="/brand/zella-voice-logo-sidebar-white.png" alt="" draggable="false" />
         <img className="zv-brand-mark" src="/brand/zella-two-bars.svg" alt="" draggable="false" />
       </span>
       {caption && <span className="zv-brand-caption">{caption}</span>}

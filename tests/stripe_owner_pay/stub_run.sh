@@ -165,6 +165,11 @@ made=$(md5of 'public.zella_owner_invoices(uuid)')
 [ "$(md5of 'public.zella_billing_email_invoice_trg()')" = "9ed45258cca4a2d0e85fb4b82d0d6d64" ] && [ "$(q "select position('''invoiceId'', new.id' in pg_get_functiondef('public.zella_billing_email_invoice_trg()'::regprocedure)) > 0")" = "t" ] \
   && ok "invoice emails now carry our invoice id (for the /pay/invoice/<id> link), one exact change" || bad "trigger change"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(md5of 'public.zella_owner_invoices(uuid)')" = "$made" ] && ok "applies again, unchanged" || bad "second apply"
+# the two step sign in rule (sql/zella_mfa_enforcement.sql's restrictive zella_mfa_required) on each new table, as on
+# every other table with row security (TEN-2, SEC-17; the gap sql/zella_mfa_policy_gap.sql closes for older ones)
+mfa=$("${P[@]}" -d "$DB" -qtAX -c "select string_agg(t, ',' order by t) from unnest(array['billing_owner_requests', 'billing_payment_consents', 'billing_checkout_addons']) t
+  where exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t and p.policyname = 'zella_mfa_required' and p.permissive = 'RESTRICTIVE')")
+[ "$mfa" = "billing_checkout_addons,billing_owner_requests,billing_payment_consents" ] && ok "the three new tables carry the two step sign in rule" || bad "two step sign in rule on: ${mfa:-none}"
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_billing_stripe_refs(uuid,boolean)', 'execute')::text || has_function_privilege('anon', 'public.zella_owner_invoice_pay_start(uuid,boolean,jsonb,text,boolean,text)', 'execute')::text || has_function_privilege('authenticated', 'public.zella_owner_invoice_pay_start(uuid,boolean,jsonb,text,boolean,text)', 'execute')::text")" = "falsefalsetrue" ] \
   && ok "the Stripe lookup is server only; the owner functions are for signed in people, never anonymous" || bad "grants"
 

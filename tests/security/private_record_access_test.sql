@@ -9,6 +9,12 @@
 \set ON_ERROR_STOP on
 begin;
 insert into public.industries (id, name, slug) values ('c7a00000-0000-0000-0000-000000000001', 'Plumbing PA', 'plumbing-pa') on conflict do nothing;
+-- only a launched industry takes businesses today; the state this test also runs on (tests/security/run.sh) has no such column
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    execute 'update public.industries set launch_state = ''launched'' where slug = ''plumbing-pa''';
+  end if;
+end $$;
 insert into auth.users (id, email, email_confirmed_at) values
  ('c7a00000-0000-0000-0000-00000000000a', 'own@pa.test', now()), ('c7a00000-0000-0000-0000-00000000000b', 'mgr@pa.test', now()),
  ('c7a00000-0000-0000-0000-00000000000c', 'tech1@pa.test', now()), ('c7a00000-0000-0000-0000-00000000000d', 'tech2@pa.test', now()),

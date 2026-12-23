@@ -1,4 +1,4 @@
--- Tenant isolation audit: cross-business proof cases (docs/TENANT_ISOLATION_AUDIT.md).
+-- Tenant isolation audit: cross-business proof cases (docs/archive/TENANT_ISOLATION_AUDIT.md).
 --
 -- KNOWN FAILURES. Each case asserts the TARGET behavior from the owner's brief (TEN-3, TEN-5, TEN-11, TEN-12, TEN-13):
 -- Business A's event or actor combined with Business B's record must be refused. Each case that fails today is a
@@ -39,6 +39,12 @@ end $$;
 
 -- Two businesses, A and B, each with an owner and a manager; a customer, a call, an appointment and a number each.
 insert into public.industries (id, name, slug) values ('7a000000-0000-4000-8000-000000000001', 'Tenant audit industry', 'zti-audit') on conflict do nothing;
+-- launched where the launch gate exists (zella_industry_launch_gate refuses a business in an industry that isn't)
+do $zti$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    execute $q$update public.industries set launch_state = 'launched' where id = '7a000000-0000-4000-8000-000000000001'$q$;
+  end if;
+end $zti$;
 insert into auth.users (id, email, email_confirmed_at) values
  ('7a000000-0000-4000-8000-0000000000a1', 'owner-a@example.com', now()), ('7a000000-0000-4000-8000-0000000000a2', 'manager-a@example.com', now()),
  ('7a000000-0000-4000-8000-0000000000b1', 'owner-b@example.com', now());
@@ -99,10 +105,11 @@ do $$ declare v uuid; begin
   insert into zti_result values ('F-04', false, 'B knowledge gap ' || v || ' saved with A''s call and A''s customer');
 exception when others then insert into zti_result values ('F-04', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
--- F-05: the dispatch boundary takes the destination number from the worker (REQ-AUT-ISO-02).
+-- F-05: the dispatch boundary takes the destination number from the worker (REQ-AUT-ISO-02). The body carries the exact
+-- stop line (#727, applied 7 Dec 2026), so the probe reaches the destination check and not the stop line check.
 do $$ declare r jsonb; begin
   r := public.zella_log_outbound_sms('7a000000-0000-4000-8000-00000000000a', '7a000000-0000-4000-8000-0000000000ca',
-         '+15555550102', null, 'zti body', 'zti-dedupe-key-1', 'dry_run', '{}');
+         '+15555550102', null, 'zti body. Reply STOP to opt out.', 'zti-dedupe-key-1', 'dry_run', '{}');
   insert into zti_result values ('F-05', false, 'A''s text for A''s customer logged to B''s customer number: ' || r::text);
 exception when others then insert into zti_result values ('F-05', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
@@ -144,10 +151,44 @@ exception when others then insert into zti_result values ('F-07',
   -- a refusal alone, with no working replacement, would drop every inbound STOP (NN-8), so it never passes (CodeAnt on #709)
   v_safe and public.zti_is_refusal(sqlstate, sqlerrm, sqlerrm like 'permission denied for function zella_handle_inbound_sms_keyword%'),
   sqlstate || ' ' || sqlerrm || case when not v_safe then ' (the replacement inbound path zella_receive_inbound_sms is missing or did not bind a STOP to the number it reached)' else '' end); end $$;
-do $$ declare r jsonb; begin
+-- Event ingest: a text the request names Business B for, sent to A's number. Passes on a refusal, or (REQ-COM-ISO-01, an inbound
+-- event is quarantined, never lost, because this one is a real STOP, NN-8) only when all of it holds: the answer says it was
+-- quarantined for the mismatch, the event is kept with A as the number's business, B has no event and no opt out, the sender is
+-- opted out of A's texts, and the same request sent again changes nothing.
+-- And a STOP to a number no business has: recorded for no business, kept with its sender, and an urgent alert open for it (with
+-- no part of the number in it). tests/tenant_isolation_fixes/proof_mutations.sh shows the case fails when either is missing.
+do $$ declare r jsonb; r2 jsonb; r3 jsonb; n_kept int := 0; b_event boolean; b_out boolean; a_out boolean; n1 int; n2 int; v_waits boolean := false; begin
   r := public.zella_ingest_event('7a000000-0000-4000-8000-00000000000b', 'message.received', 'telnyx', 'zti-forged-event-1',
-         jsonb_build_object('channel', 'sms', 'from', '+15555550102', 'to', '+15555550110', 'body', 'STOP'), null, null, null);
-  insert into zti_result values ('F-07', false, 'event for B accepted although its "to" number belongs to A: ' || r::text);
+         jsonb_build_object('channel', 'sms', 'from', '+15555550179', 'to', '+15555550110', 'body', 'STOP'), null, null, null);
+  select count(*) into n1 from public.contact_consents where phone_digits like '%5555550179';
+  r2 := public.zella_ingest_event('7a000000-0000-4000-8000-00000000000b', 'message.received', 'telnyx', 'zti-forged-event-1',
+         jsonb_build_object('channel', 'sms', 'from', '+15555550179', 'to', '+15555550110', 'body', 'STOP'), null, null, null);
+  select count(*) into n2 from public.contact_consents where phone_digits like '%5555550179';
+  r3 := public.zella_ingest_event('7a000000-0000-4000-8000-00000000000b', 'message.received', 'telnyx', 'zti-unplaced-1',
+         jsonb_build_object('channel', 'sms', 'from', '+15555550176', 'to', '+15555550997', 'body', 'STOP'), null, null, null);
+  perform set_config('role', 'postgres', true);   -- the kept events are server only; read them as the owner
+  if to_regclass('public.quarantined_events') is not null then
+    execute $q$select count(*) from public.quarantined_events q where q.raw_ref like 'zti-forged-event-1%' and q.reason = 'business_mismatch'
+                 and q.mapped_business_id = '7a000000-0000-4000-8000-00000000000a' and q.claimed_business_id = '7a000000-0000-4000-8000-00000000000b'$q$ into n_kept;
+    execute $q$select exists (select 1 from public.quarantined_events q join public.platform_alerts a on a.meta ->> 'quarantine_id' = q.id::text
+                 where q.raw_ref like 'zti-unplaced-1%' and q.stop_keyword = 'STOP' and q.sender = '+15555550176' and q.status = 'open'
+                   and a.severity = 'urgent' and a.status <> 'resolved' and to_jsonb(a)::text not like '%0176%')$q$ into v_waits;
+    v_waits := v_waits and not exists (select 1 from public.contact_consents where phone_digits like '%5555550176')
+               and not exists (select 1 from public.automation_events where idempotency_key = 'zti-unplaced-1');
+  end if;
+  b_event := exists (select 1 from public.automation_events where idempotency_key = 'zti-forged-event-1');
+  b_out := exists (select 1 from public.contact_consents where phone_digits like '%5555550179' and business_id = '7a000000-0000-4000-8000-00000000000b');
+  a_out := exists (select 1 from public.contact_consents where phone_digits like '%5555550179' and business_id = '7a000000-0000-4000-8000-00000000000a' and status = 'opted_out');
+  perform set_config('role', 'service_role', true);
+  if (r ->> 'quarantined')::boolean is true and r ->> 'reason' = 'business_mismatch' and n_kept = 1 and not b_event and not b_out and a_out
+     and (r2 ->> 'duplicate')::boolean is true and n1 = n2 and v_waits then
+    insert into zti_result values ('F-07', true, 'the event was quarantined, B got nothing, and the STOP counts for A, whose number it reached; one nobody can place waits under an urgent alert');
+  elsif (r ->> 'quarantined')::boolean is true then
+    insert into zti_result values ('F-07', false, 'the event was quarantined, but ' || case when not a_out then 'the STOP does not count for A, whose number it reached'
+      when b_out or b_event then 'B still got something' when not v_waits then 'a STOP nobody can place is not kept under an urgent alert' else 'it was not kept once' end);
+  else
+    insert into zti_result values ('F-07', false, 'event for B accepted although its "to" number belongs to A: ' || r::text);
+  end if;
 exception when others then insert into zti_result values ('F-07', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-08: a call whose number belongs to A and whose Vapi phone ID belongs to B goes to B, with no refusal or alert.
@@ -263,18 +304,38 @@ do $$ declare v uuid; begin
 exception when others then insert into zti_result values ('F-16', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 reset role;
 
--- F-10 (schema, TEN-5, REQ-DB-ISO-03): every link between two tenant tables is a composite foreign key that pairs
--- business_id with the parent's business_id. Three counts must all be zero: single column foreign keys, composite keys
--- that don't pair business_id with business_id, and uuid link columns (name ending _id) with no foreign key (the target,
--- REQ-DB-ISO-03, is a composite foreign key; a link that only a trigger checks, such as appointments.record_id through
--- zella_appointment_record_trg, is still counted, and the message says how many of them have such a trigger); and uuid[]
--- link columns that don't refuse another business's IDs. Every uuid[] link column is probed by behavior
--- (appointments.resource_ids, crew_staff_ids and table_ids, table_combinations.table_ids, recurring_plans.resource_ids):
--- a row of A naming B's resource, staff member or table must be refused with a tenant code. A uuid[] column this file
--- has no probe for is counted as not verified. Not counted: business_id itself, user and
--- actor columns (they point at sign in accounts, not at a business's record) and trace columns (correlation_id,
--- causation_id; see the audit's appendix A).
-do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; v_probed text[] := '{}'; begin
+-- F-10 (schema, TEN-5, REQ-DB-ISO-03): every link between two tenant tables has a validated composite foreign key that pairs
+-- business_id with the parent's business_id. All must be zero: (1) single column keys with no such key beside them (a key on
+-- business_id itself is the business); (2) composite keys that don't pair business_id with business_id; (3) uuid link columns
+-- (name ending _id) with no foreign key, a column only a trigger checks included, except those in zti_f10_never below: columns
+-- that can NEVER have such a key, one reason each. A new column is not on that list, so it fails; so does an entry whose column
+-- is gone or has a key now. (4) uuid[] link columns that don't refuse another business's IDs: every one is probed by behavior
+-- (appointments.resource_ids, crew_staff_ids and table_ids, table_combinations.table_ids, recurring_plans.resource_ids): a row
+-- of A naming B's resource, staff member or table must be refused with a tenant code; one this file has no probe for is counted
+-- as not verified; the one listed link that has a key on the id alone (support_chats.application_id) is probed too. A monthly partition is judged by its parent's column. Not counted: business_id itself, user and actor columns
+-- (they point at sign in accounts, not at a business's record) and trace columns (correlation_id, causation_id).
+create temp table zti_f10_never (tbl text, col text, why text not null check (length(why) > 20), primary key (tbl, col)) on commit drop;
+insert into zti_f10_never values
+  ('audit_logs', 'entity_id', 'names a row of any table, told by entity_type; the row may be gone, the log stays'),
+  ('audit_logs_pre_partition', 'entity_id', 'the old copy of audit_logs: names a row of any table, told by entity_type'),
+  ('crm_tasks', 'entity_id', 'names a row of any table, told by entity_type'),
+  ('message_drafts', 'entity_id', 'names a row of any table, told by entity_type'),
+  ('sensitive_approvals', 'entity_id', 'names a row of any table, told by the action asked for'),
+  ('staff_notifications', 'entity_id', 'names a row of any table, told by entity_type'),
+  ('automation_dead_letters', 'source_id', 'names an event, a task or another work item, told by the kind of source'),
+  ('spam_incident_events', 'source_id', 'names a call, text, email or booking, told by the kind of source'),
+  ('spam_incidents', 'last_source_id', 'names a call, text, email or booking, told by the channel'),
+  ('usage_charges', 'source_id', 'names a call, text or email, told by the resource used'),
+  ('usage_records', 'source_id', 'names a call, text or email, told by the usage type'),
+  ('billing_outbox', 'local_id', 'names a subscription, plan, checkout or other billing row, told by the operation'),
+  ('billing_stripe_links', 'local_id', 'names a subscription, plan, checkout or other billing row, told by local_type'),
+  ('billing_payment_consents', 'payment_id', 'names a checkout, pack purchase or payment, told by payment_kind'),
+  ('store_lookup_guards', 'reservation_id', 'a random token of one lookup, not the id of a row'),
+  ('provisioning_steps', 'attempt_id', 'a random token of one attempt, not the id of a row'),
+  ('concurrent_call_limit_reasons', 'audit_log_id', 'audit_logs is split by month, so its only unique key includes created_at and none can be on (business_id, id)'),
+  ('number_orders', 'assigned_number_id', 'a number can move to another business, and the order stays with the one that bought it'),
+  ('support_chats', 'application_id', 'a chat keeps its business while its person''s next application has none yet; a guard is probed below instead');
+do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; v_probed text[] := '{}'; v_stale text; begin
   -- behavior probes for appointments' uuid[] links: B's resource, staff member and table, each on a new appointment of A
   insert into public.resources (id, business_id, name, kind) values ('7a000000-0000-4000-8000-0000000009cb', '7a000000-0000-4000-8000-00000000000b', 'zti B room', 'room');
   insert into public.staff_members (id, business_id, name) values ('7a000000-0000-4000-8000-0000000009db', '7a000000-0000-4000-8000-00000000000b', 'zti B staff');
@@ -297,32 +358,33 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_
     v_probed := v_probed || c;
   end loop;
   with tenant as (select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
-                   where n.nspname = 'public' and c.relkind = 'r'
+                   where n.nspname = 'public' and c.relkind in ('r', 'p')
                      and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'business_id' and not a.attisdropped)),
   fk as (select c.conrelid, c.confrelid, c.conkey, c.confkey,
                 array(select attname::text from pg_attribute where attrelid = c.conrelid and attnum = any (c.conkey)) cols
            from pg_constraint c
           where c.contype = 'f' and c.conrelid in (select oid from tenant) and c.confrelid in (select oid from tenant)
             and c.confrelid <> 'public.businesses'::regclass)
-  select (select count(*) from fk where not ('business_id' = any (cols))),
+  , nofk as (select distinct coalesce(r.relname, t.relname)::text tbl, a.attname::text col,
+                exists (select 1 from pg_trigger t2 join pg_proc p on p.oid = t2.tgfoid
+                         where t2.tgrelid = a.attrelid and not t2.tgisinternal and t2.tgenabled in ('O', 'A') and p.prosrc ~ ('\m' || a.attname || '\M')) trig
+           from pg_attribute a join pg_class t on t.oid = a.attrelid
+           left join pg_class r on t.relispartition and r.oid = pg_partition_root(t.oid)
+           where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid'::regtype
+             and a.attname ~ '_id$' and a.attname <> 'business_id' and a.attname !~ '(^|_)user_id$'
+             and a.attname !~ '^(author|actor|requested_by|correlation|causation)_id$'
+             and not exists (select 1 from pg_constraint c where c.contype = 'f' and c.conrelid = a.attrelid and a.attnum = any (c.conkey)))
+  select (select count(*) from fk where not ('business_id' = any (cols)) and not exists (
+            select 1 from pg_constraint d where d.contype = 'f' and d.convalidated and d.conrelid = fk.conrelid and d.confrelid = fk.confrelid
+               and cardinality(d.conkey) = 2 and fk.conkey[1] = any (d.conkey)
+               and (select attnum from pg_attribute where attrelid = fk.conrelid and attname = 'business_id') = any (d.conkey))
+            and not exists (select 1 from zti_f10_never n where fk.conrelid = to_regclass('public.' || n.tbl) and array[n.col] = fk.cols)),
          (select count(*) from fk where 'business_id' = any (cols) and not exists (
             select 1 from generate_subscripts(fk.conkey, 1) i
              where (select attname from pg_attribute where attrelid = fk.conrelid and attnum = fk.conkey[i]) = 'business_id'
                and (select attname from pg_attribute where attrelid = fk.confrelid and attnum = fk.confkey[i]) = 'business_id')),
-         (select count(*) from pg_attribute a
-           where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid'::regtype
-             and a.attname ~ '_id$' and a.attname <> 'business_id' and a.attname !~ '(^|_)user_id$'
-             and a.attname !~ '^(author|actor|requested_by|correlation|causation)_id$'
-             and not exists (select 1 from pg_constraint c where c.contype = 'f' and c.conrelid = a.attrelid and a.attnum = any (c.conkey))),
-         -- of those, how many have some enabled trigger whose function reads the column (a specialized guard such as
-         -- zella_appointment_record_trg on appointments.record_id): reported, but a trigger alone does not meet the target
-         (select count(*) from pg_attribute a
-           where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid'::regtype
-             and a.attname ~ '_id$' and a.attname <> 'business_id' and a.attname !~ '(^|_)user_id$'
-             and a.attname !~ '^(author|actor|requested_by|correlation|causation)_id$'
-             and not exists (select 1 from pg_constraint c where c.contype = 'f' and c.conrelid = a.attrelid and a.attnum = any (c.conkey))
-             and exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
-                          where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled in ('O', 'A') and p.prosrc ~ ('\m' || a.attname || '\M'))),
+         (select count(*) from nofk where (tbl, col) not in (select n.tbl, n.col from zti_f10_never n)),
+         (select count(*) from nofk where trig and (tbl, col) not in (select n.tbl, n.col from zti_f10_never n)),
          -- uuid[] links (resource_ids, crew_staff_ids, table_ids ...) can't have a foreign key: each needs a same-business
          -- guard trigger on its table whose function reads that column (CodeAnt on #709)
          -- a uuid[] link column with no behavior probe in this file is counted as not verified: a trigger's source text
@@ -332,9 +394,24 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_
              and not ((t.relname || '.' || a.attname) = any (v_probed)))
     into n_single, n_badcomp, n_nofk, n_trig, n_arr;
   n_arr := n_arr + n_probe;
-  insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0 and n_arr = 0,
-    n_single || ' single column FKs, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK (' || n_trig || ' of them have a trigger that reads the column; the target is a composite FK), '
-    || n_arr || ' uuid[] link columns not refusing another business''s IDs or not probed' || case when v_probe <> '' then ' (probes:' || v_probe || ')' else '' end);
+  select string_agg(n.tbl || '.' || n.col, ', ' order by n.tbl, n.col) into v_stale from zti_f10_never n
+   where not exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.' || n.tbl) and a.attname = n.col and not a.attisdropped)
+      or exists (select 1 from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+                  where c.contype = 'f' and cardinality(c.conkey) = 2 and c.conrelid = to_regclass('public.' || n.tbl) and a.attname = n.col);
+  -- support_chats.application_id: A's owner's chat, with and without a business, can't name B's owner's application
+  insert into public.signup_applications (id, user_id, business_id, status) values ('7a000000-0000-4000-8000-0000000009a1', '7a000000-0000-4000-8000-0000000000b1', '7a000000-0000-4000-8000-00000000000b', 'started');
+  foreach v in array array['''7a000000-0000-4000-8000-00000000000a''', 'null'] loop
+    begin
+      execute format('insert into public.support_chats (user_id, business_id, application_id) values (%L, %s, %L)', '7a000000-0000-4000-8000-0000000000a1', v, '7a000000-0000-4000-8000-0000000009a1');
+      n_arr := n_arr + 1; v_probe := v_probe || ' support_chats.application_id accepted B''s application (chat''s business: ' || v || ');';
+    exception when others then
+      if not public.zti_is_refusal(sqlstate, sqlerrm) then n_arr := n_arr + 1; v_probe := v_probe || ' support_chats.application_id: ' || sqlstate || ' (not a tenant refusal);'; end if;
+    end;
+  end loop;
+  insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0 and n_arr = 0 and v_stale is null,
+    n_single || ' single column FKs with no key on (business_id, column) beside them, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK (' || n_trig || ' of them have a trigger that reads the column; the target is a composite FK), '
+    || n_arr || ' probed links (uuid[] lists and the Help chat''s application) not refusing another business''s IDs or not probed' || case when v_probe <> '' then ' (probes:' || v_probe || ')' else '' end
+    || coalesce('; on the never list but gone or keyed now: ' || v_stale, ''));
 end $$;
 
 -- F-11 (TEN-12): an inbound email to an address no business owns is kept in quarantine and alerted, not dropped. The
