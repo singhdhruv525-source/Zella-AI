@@ -159,13 +159,21 @@ Deno.test("only the owner or the partner can approve: the database refuses every
 });
 
 Deno.test("database refusals keep their meaning and status (the person who asked can't approve, wrong business)", async () => {
-  for (const [code, status] of [["SECOND_PERSON_REQUIRED", 403], ["OWNER_REQUIRED", 403], ["NOT_ALLOWED", 403], ["BUSINESS_NOT_FOUND", 404], ["RELEASE_IN_USE", 409]] as const) {
+  for (const [code, status] of [["SECOND_PERSON_REQUIRED", 403], ["OWNER_REQUIRED", 403], ["NOT_ALLOWED", 403], ["BUSINESS_NOT_FOUND", 404], ["RELEASE_IN_USE", 409], ["BUSINESS_BEING_DELETED", 409]] as const) {
     reset(); const d = db({ refuse: code });
     d.orders.set("o1", { id: "o1", kind: "purchase", e164: "+14155550123", status: "requested" });
     const err = await assertRejects(() => code === "BUSINESS_NOT_FOUND" || code === "RELEASE_IN_USE" ? request(d) : run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }), InputError);
     assertEquals((err as InputError).status, status);
     assertEquals(seen, []);
   }
+});
+
+Deno.test("an order cancelled with its deleted business says so, and nothing is asked or bought", async () => {
+  reset(); const d = db();
+  d.orders.set("o1", { id: "o1", kind: "purchase", e164: "+14155550123", status: "cancelled", error: "The business was deleted before this number was bought." });
+  const err = await assertRejects(() => run(d, "number_order_decide", { id: "o1", approve: true, reason: "Approved", confirm: "+14155550123" }), InputError, "The business was deleted before this number was bought.");
+  assertEquals((err as InputError).status, 409);
+  assertEquals([d.calls, seen], [[], []]);
 });
 
 Deno.test("approval needs the number typed, then buys it once at Telnyx and adds it to Vapi", async () => {

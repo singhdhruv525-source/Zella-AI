@@ -52,7 +52,7 @@ test("tailwind utilities carry the tw prefix", () => {
 // 12.5%. Spacing is pinned to 4px and text sizes come from the Zella Voice type scale.
 test("sizes do not depend on the root font size", () => {
   const css = read(BRIDGE);
-  assert.match(css, /--spacing:\s*4px;/);
+  assert.match(css, /--spacing:\s*var\(--zella-spacing\);/);
   for (const [tw, zv] of [["xs", "xs"], ["sm", "sm"], ["base", "base"], ["lg", "lg"], ["xl", "xl"]]) {
     assert.match(css, new RegExp(`--text-${tw}:\\s*var\\(--zella-text-${zv}\\);`), `--text-${tw}`);
   }
@@ -65,7 +65,7 @@ test("tw-animate-css is loaded for shadcn's enter and exit animations", () => {
 // Review fixes (PR #800). Focus rings must be visible (UX-17, WCAG 2.4.13): the ring is the solid primary colour,
 // never a faint tint at half strength.
 test("focus rings use the solid primary colour", () => {
-  assert.match(read(BRIDGE), /--ring:\s*var\(--zella-primary\);/);
+  assert.match(read(BRIDGE), /--ring:\s*var\(--zella-primary-text\);/);
   const ui = ["button", "input", "textarea", "select", "checkbox", "switch", "badge", "tabs"].map((n) => read(`../src/components/ui/${n}.jsx`)).join("\n");
   assert.doesNotMatch(ui, /ring-ring\/\d+/);
 });

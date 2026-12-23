@@ -13,7 +13,7 @@ refused() {   # refused <label> <name>
   local out
   if out=$("$HERE/build_live.sh" "$DB" --until "$2" 2>&1); then
     echo "FAIL build_live: $1 (accepted, built $DB)"; fails=$((fails + 1))
-  elif echo "$out" | grep -q 'does not exist'; then
+  elif grep -q 'does not exist' <<< "$out"; then
     echo "PASS build_live: $1"
   else
     echo "FAIL build_live: $1 (refused for another reason: $(echo "$out" | head -1))"; fails=$((fails + 1))

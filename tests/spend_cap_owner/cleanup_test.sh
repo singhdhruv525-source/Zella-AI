@@ -14,7 +14,7 @@ for s in tests/spend_cap_owner/run.sh tests/pricing_v12/run.sh; do
   else
     echo "PASS $s: its exit hook never drops \$DB by name"
   fi
-  if grep -A1 -E 'create database \$DB template \$BASE' "$f" | grep -q 'zclaim_record'; then
+  if grep -q 'zclaim_record' <<< "$(grep -A1 -E 'create database \$DB template \$BASE' "$f")"; then
     echo "PASS $s: the BASE copy is recorded (zclaim_record) right after it is made"
   else
     echo "FAIL $s: the BASE copy is not recorded with zclaim_record right after it is made"; fails=$((fails + 1))

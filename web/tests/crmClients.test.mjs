@@ -36,11 +36,13 @@ test("an empty client list offers Add client; lists wait with the loader", () =>
 
 test("empty-state actions are secondary buttons, so each page keeps one primary action (UX-7)", () => {
   const today = readFileSync(new URL("../src/BusinessToday.jsx", import.meta.url), "utf8");
-  for (const [src, needle] of [[pages, 'action={!filtered && workspace.role'], [pages, '<Empty icon="event" title={`No ${term("appointments")'], [today, 'action={!loading && data && tab === "all" && canEdit']]) {
+  for (const [src, needle] of [[pages, 'action={!filtered && workspace.role'], [pages, '<Empty icon="event" title={`No ${term("appointments")']]) {
     const i = src.indexOf(needle);
     const seg = src.slice(i, src.indexOf("</button>", i));
     assert.ok(i > 0 && seg.includes('className="ba-btn sm"') && !seg.includes("primary"), needle);
   }
+  // Home's empty day is in the kit: its outline button is the secondary one
+  assert.match(today, /action=\{!loading && data && tab === "all" && canEdit\s*\? <Button variant="outline" onClick=\{\(\) => onBook\(\{ date: day \}\)\}>/);
 });
 
 test("a thread without a last-message time says the time wasn't recorded, not that it is empty", () => {

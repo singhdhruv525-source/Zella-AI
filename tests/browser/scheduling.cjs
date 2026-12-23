@@ -53,6 +53,13 @@ async function open(browser, email, width = 1280) {
   return { ctx, page, errors };
 }
 
+// Resources and Recurring visits are pages of the Calendar item (22 Dec 2026): links across the top of the calendar.
+async function linkedFromCalendar(page) {
+  await page.click('[data-slot="sidebar"] a[href="/app/calendar"]');
+  for (const name of ["Resources", "Recurring visits"]) if (!(await page.getByRole("main").getByRole("link", { name, exact: true }).first().waitFor({ timeout: 8000 }).then(() => true, () => false))) return false;
+  return true;
+}
+
 (async () => {
   requireIsolated();
   // a clean slate for this business's Release 2 data, then two technicians and a customer (synthetic)
@@ -67,7 +74,7 @@ async function open(browser, email, width = 1280) {
   // owner: resources, a booking that uses one, the same resource refused, dispatch steps, a recurring plan
   {
     const { ctx, page, errors } = await open(browser, "owner@glow.test");
-    check("the sidebar offers Dispatch, Resources and Recurring visits", await page.isVisible("nav >> text=Dispatch") && await page.isVisible("nav >> text=Resources") && await page.isVisible("nav >> text=Recurring visits"));
+    check("the sidebar offers Dispatch, Resources and Recurring visits", await page.locator('[data-slot="sidebar"] a[href="/app/dispatch"]').waitFor({ timeout: 8000 }).then(() => true, () => false) && await linkedFromCalendar(page));
     await page.goto(APP + "/app/resources"); await page.waitForSelector("text=No resources yet");
     for (const name of ["Bay 1", "Bay 2"]) {
       await page.click("text=Add a resource");
@@ -80,7 +87,8 @@ async function open(browser, email, width = 1280) {
     check("a manager adds resources", sql(`select count(*) from resources where business_id = '${BIZ}'`) === "2");
 
     const book = async (title) => {
-      await page.click("button[title^='New ']");
+      await page.goto(APP + "/app/calendar");   // the booking button is the calendar's own (22 Dec 2026); also in the search and on Home
+      await page.getByRole("main").getByRole("button", { name: /^New / }).first().click();
       const f = page.locator("form#ba-book");
       await f.getByLabel("Title").fill(title);
       await f.getByLabel("Date").fill(tomorrow);
@@ -175,7 +183,7 @@ async function open(browser, email, width = 1280) {
     // the calendar names planned visits (screen readers too); Confirm visit sets both fields, and an out-of-date one does nothing
     await page.goto(APP + "/app/calendar");
     const plannedEv = page.getByRole("button", { name: /^Planned: R2 Filter service/ });
-    await page.waitForTimeout(1500);
+    await plannedEv.first().waitFor({ timeout: 8000 }).catch(() => {});   // this week's visits, once loaded
     if (!(await plannedEv.count())) { await page.getByRole("button", { name: "Next", exact: true }).click(); await page.waitForTimeout(1500); }
     check("the calendar's label for a planned visit says Planned", (await plannedEv.count()) >= 1, String(await plannedEv.count()));
     const [firstId, secondId] = sql(`select string_agg(id::text, ',' order by start_time) from (select id, start_time from appointments where business_id = '${BIZ}' and title = 'R2 Filter service' order by start_time limit 2) x`).split(",");

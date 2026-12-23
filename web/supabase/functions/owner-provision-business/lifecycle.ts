@@ -6,7 +6,9 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DOCUMENT_BUCKET, REQUIRED_DOCUMENTS, missingDocuments, missingTable } from "./onboarding.ts";
+import { PURGE_BUCKETS } from "./retention.ts";
 import { renderEmail } from "../_shared/businessEmails.js";
+import { pathFreeError } from "../_shared/path_free_error.ts";
 
 type Json = Record<string, unknown>;
 
@@ -27,13 +29,24 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
   export_request: "businesses.manage",
   export_decide: "businesses.manage",   // and the zella_owner role, never the requester (checked again in the database)
   export_status: "security.view",       // the Data lifecycle page's permission
-  export_download: "businesses.manage", // and the requester or a Zella Voice owner
+  // no export_download: Zella Voice staff never open or download a business's export (owner decision, 4 Dec 2026)
 };
 
 // SET-DL-EXPORT defaults (owner can change): an admin requests, a Zella Voice owner other than the requester
-// approves, and the export can be downloaded for EXPORT_DAYS through signed links that end with it.
+// approves, and the worker writes it to a private bucket where it is kept EXPORT_DAYS. The export is the business's
+// own: no admin action reads, lists or signs a link to its files (owner decision, 4 Dec 2026, PRV-3).
 export const EXPORT_DAYS = 7;
-export const EXPORT_BUCKET = "business-exports";
+
+// The worker's failure text can name a stored file ("file read failed (500): <path>", business-export/index.ts and
+// logic.ts), and a job that failed before the worker removed addresses still holds one. The status list keeps what went
+// wrong, never a stored file's address (PRV-7, BE-5; CodeAnt on #258).
+export function exportFailureText(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw) return null;
+  const read = /file read failed(?: \((\d{3})\))?(?::|$)/.exec(raw);
+  if (read) return read[1] ? `A stored file couldn't be read (${read[1]}).` : "A stored file couldn't be read.";
+  if (/file upload failed(?::|$)/.test(raw)) return "A stored file couldn't be copied.";
+  return pathFreeError(raw);
+}
 
 // SET-ONB-RETRY default (owner can change): only these internal database steps are retried, by a person here or by
 // the timed job (switched off until the owner turns it on). The owner invitation email gets Send owner invite; steps
@@ -53,6 +66,13 @@ const NOT_A_DRAFT_WORDS: Record<string, string> = {
   owner_accepted: "the owner accepted the invitation", members: "it has active team members", calls: "it has calls",
   phone_numbers: "it has phone numbers", subscriptions: "it has a subscription", payments: "it has payments",
   assistant_deliveries: "its receptionist was delivered", offers: "it has offer history",
+  legal_hold: "it is on a legal hold", billing: "it has billing records",
+  email_being_sent: "an email to it is being sent right now (try again in 10 minutes)",
+  number_being_bought: "a phone number is being bought for it (try again once the order is finished)",
+  email_domain_being_removed: "its email domain is still being removed at the email provider (try again tomorrow)",
+  work_in_progress: "Zella Voice is sending or saving something for it right now (try again in 45 minutes)",
+  email_code_unclassified: "it has an email of a kind Zella Voice hasn't placed yet (tell the Zella Voice developer)",
+  assistant_active: "its receptionist still answers calls", purge_list_incomplete: "Zella Voice stores a new kind of data that deleting a business doesn't cover yet (tell the Zella Voice developer)",
 };
 
 // The industry launch gate's refusals (sql/zella_industry_launch_gate.sql, BIZ-8), in words; null for any other error.
@@ -338,6 +358,11 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
         const why = (m.split("NOT_A_DRAFT:")[1] ?? "").trim().split(",").map((k) => NOT_A_DRAFT_WORDS[k.trim()]).filter(Boolean);
         throw new InputError(`This business can't be deleted: ${why.join(", ") || "it is no longer a draft"}.`, 409);
       }
+      if (m.includes("PURGE_LIST_INCOMPLETE")) throw new InputError("Zella Voice stores a new kind of data that deleting a business doesn't cover yet, so nothing was deleted. Tell the Zella Voice developer.", 409);
+      if (m.includes("EMAIL_BEING_SENT")) throw new InputError("An email to this business is being sent right now, so nothing was deleted. Try again in 10 minutes.", 409);
+      if (m.includes("NUMBER_BEING_BOUGHT")) throw new InputError("A phone number is being bought for this business, so nothing was deleted. Try again once the order is finished.", 409);
+      if (m.includes("EMAIL_DOMAIN_BEING_REMOVED")) throw new InputError("This business's email domain is still being removed at the email provider, so nothing was deleted. Try again tomorrow.", 409);
+      if (m.includes("WORK_IN_PROGRESS")) throw new InputError("Zella Voice is sending or saving something for this business right now, so nothing was deleted. Try again in 45 minutes.", 409);
       if (m.includes("NAME_MISMATCH")) throw new InputError("The name you typed doesn't match the business.");
       if (m.includes("BUSY")) throw new InputError("Someone is accepting an invitation for this business right now. Try again in a moment.", 409);
       if (m.includes("REASON_REQUIRED")) throw new InputError("Give a short reason (it goes in the audit log).");
@@ -346,15 +371,20 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
       throw error;
     }
     const result = obj(data);
-    const paths = (Array.isArray(result.paths) ? result.paths : []).map(String).filter((p) => p.startsWith(`${businessId}/`));
+    const own = (list: unknown, folder: string) => (Array.isArray(list) ? list : []).map(String).filter((p) => p.startsWith(folder)).map((p) => p.slice(folder.length - `${businessId}/`.length));
+    // its documents, then its files in the other buckets a purge may use (sql/zella_business_purge_complete.sql: its logo)
+    const files: [string, string[]][] = [[DOCUMENT_BUCKET, own(result.paths, `${businessId}/`)],
+      ...PURGE_BUCKETS.filter((b) => b !== DOCUMENT_BUCKET).map((b): [string, string[]] => [b, own(result.other_files, `${b}/${businessId}/`)])];
     let removed = 0;
-    for (let i = 0; i < paths.length; i += 100) {
-      const chunk = paths.slice(i, i + 100);
-      const { error: removeError } = await admin.storage.from(DOCUMENT_BUCKET).remove(chunk);
-      if (removeError) { console.error("Draft delete: some document files were not removed", removeError); break; }
-      removed += chunk.length;
+    for (const [bucket, paths] of files) {
+      for (let i = 0; i < paths.length; i += 100) {
+        const chunk = paths.slice(i, i + 100);
+        const { error: removeError } = await admin.storage.from(bucket).remove(chunk);
+        if (removeError) { console.error("Draft delete: some files were not removed", removeError); break; }
+        removed += chunk.length;
+      }
     }
-    return { businessId, name: text(result.name, 200), deleted: true, filesRemoved: removed, filesLeft: paths.length - removed };
+    return { businessId, name: text(result.name, 200), deleted: true, filesRemoved: removed, filesLeft: files.reduce((n, [, paths]) => n + paths.length, 0) - removed };
   };
 
   // UI-11: businesses (not cancelled) that still miss a required verification document, including ones already live
@@ -517,26 +547,15 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     }
     const jobs = ((data ?? []) as Json[]).map((j) => {
       const p = obj(j.progress);
-      return { ...j, progress: { tables: Array.isArray(p.tables_done) ? p.tables_done.length : 0, tablesTotal: Number(p.tables_total) || null,
+      // named fields only: how far an export got and until when, never where its files are (BE-5)
+      const keep = ["id", "business_id", "business_name", "status", "requested_by", "request_reason", "decided_by", "decided_at", "decision_reason",
+        "attempts", "started_at", "finished_at", "expires_at", "last_error", "created_at"];
+      return { ...Object.fromEntries(keep.map((k) => [k, j[k] ?? null])), last_error: exportFailureText(j.last_error),
+        progress: { tables: Array.isArray(p.tables_done) ? p.tables_done.length : 0, tablesTotal: Number(p.tables_total) || null,
         files: Number(p.files_done) || 0, filesTotal: Number(p.files_total) || null }, mine: j.requested_by === userId };
     });
     return { available: true, jobs, days: EXPORT_DAYS, canDecide: role === "zella_owner" };
   };
-  const exportDownload = async () => {
-    const id = kit.requireId(fields.id, "export");
-    const { data: j, error } = await admin.from("business_export_jobs").select("id, business_id, status, requested_by, progress, manifest_path, expires_at").eq("id", id).maybeSingle();
-    if (error) throw exportError(error);
-    if (!j) throw new InputError("Not found", 404);
-    if (j.requested_by !== userId && role !== "zella_owner") throw new InputError("Only the person who asked for it or a Zella Voice owner can download an export.", 403);
-    const left = Math.floor((Date.parse(String(j.expires_at ?? "")) - Date.now()) / 1000);
-    if (j.status !== "ready" || !(left > 0)) throw new InputError("This export isn't ready, or its 7 days are over.", 409);
-    const parts = [String(j.manifest_path), ...(Array.isArray(obj(j.progress).parts) ? obj(j.progress).parts as unknown[] : []).map(String)]
-      .filter((p, i, a) => p.startsWith(`${id}/`) && a.indexOf(p) === i);
-    const { data: signed, error: signError } = await admin.storage.from(EXPORT_BUCKET).createSignedUrls(parts, Math.min(left, EXPORT_DAYS * 86_400));
-    if (signError) throw signError;
-    return { id, businessId: j.business_id, expiresAt: j.expires_at, links: (signed ?? []).map((x) => ({ path: x.path, url: x.signedUrl })) };
-  };
-
   const handlers: Record<string, () => Promise<unknown>> = {
     setup_check_duplicates: checkDuplicates,
     business_delete_draft: deleteDraft,
@@ -546,14 +565,11 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     export_request: exportRequest,
     export_decide: exportDecide,
     export_status: exportStatus,
-    export_download: exportDownload,
   };
 
   // business_delete_draft and retry_step are audited by their database functions, in the same transaction.
   // export_request and export_decide are audited by their database functions.
   const audited: Record<string, (r: Json) => Json | null> = {   // null: already audited (no second row)
-    export_download: (r) => ({ action: "export.downloaded", business_id: r.businessId, entity_type: "business_export", entity_id: r.id,
-      new_data: { files: Array.isArray(r.links) ? r.links.length : 0, expires_at: r.expiresAt } }),
     // written by zella_request_documents itself, in the same transaction, once that migration is applied
     document_request: (r) => r.auditedInDatabase ? null : ({ action: "business.documents_requested", business_id: r.businessId, entity_type: "business", entity_id: r.businessId,
       new_data: { missing: r.missing, email: r.email, email_id: r.emailId } }),

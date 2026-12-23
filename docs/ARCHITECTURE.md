@@ -1657,7 +1657,7 @@ flowchart LR
 | **10.14 Testing and activation** | REQ-LC-14: an activation checklist the server computes. Each item must pass before the business goes live: hours, at least one service or "no bookings", knowledge minimum, number routed, test inbound call answered and recorded, test message (dry run), transfer number verified, owner sign-off. Results are stored in `activation_tests`. Owner onboarding (REQ-LC-21) adds two checks that `zella_activation_report` shows and `zella_request_activation` checks again itself: **owner identity verified** and **first payment confirmed** (a confirmed Stripe payment bound to the business's own Checkout, never just any payment record). Built, not applied. (The payment check waits for a confirmed payment only while payments are live, the lane F payment gate, F-13.) **Pay before go live (owner, 16 Nov 2026):** while `payments_live` is on, the gate requires a confirmed Stripe payment bound to the business before it goes live (REQ-BIL-29); while the switch is off, the gate doesn't require a payment. An owner who finished the payment step while payments were off is not blocked afterwards and is flagged for the owner (default chosen pending owner decision). Whether a business on a trial goes live on its confirmed saved card trial setup (REQ-BIL-12) instead of a first payment is still waiting on the owner (`docs/MEMORY.md`). **Self sign-up (D-320, §10.21):** a self signed-up business is activated only after a Zella Voice owner approves it; its checks run on the number bought at approval, and it never has a trial (D-79). |
 | **10.15–10.18 CRM, admin, billing, reports** | §18, §17, REQ-RPT below |
 | **10.19 Support and incidents** | REQ-LC-19: in-app support requests, tickets linked to the business, audited support access, incident status page, notification of affected businesses. |
-| **10.20 Pause, cancel, export, retention, offboarding** | REQ-LC-20: there is **no pause** (D-25); the owner can schedule cancellation (signed "continue my plan" link), export everything (CSV/JSON + files), and data is deleted on the retention schedule after cancellation. All steps audited. A whole business export never carries secrets, recording links, sensitive industries' transcripts, or platform only columns: the AI model name (D-96) and the platform diagnostics that quote it, named in one place, `zella_export_platform_only` (`sql/zella_export_no_model.sql`). Once the end date has passed, the plan can no longer be continued, even before the cancellation job runs: the in-app "Keep my plan" answers `PLAN_ENDED` (`sql/zella_owner_continue_plan_ended.sql`, built, not applied), and the screens say the plan continues only when the database did it (`UX-2`). |
+| **10.20 Pause, cancel, export, retention, offboarding** | REQ-LC-20: there is **no pause** (D-25); the owner can schedule cancellation (signed "continue my plan" link), export everything (CSV/JSON + files), and data is deleted on the retention schedule after cancellation. All steps audited. A whole business export never carries secrets, recording links, sensitive industries' transcripts, or platform only columns: the AI model name (D-96) and the platform diagnostics that quote it, named in one place, `zella_export_platform_only` (`sql/zella_export_no_model.sql`). Once the end date has passed, the plan can no longer be continued, even before the cancellation job runs: the in-app "Keep my plan" answers `PLAN_ENDED` (`sql/zella_owner_continue_plan_ended.sql`, built, not applied), and the screens say the plan continues only when the database did it (`UX-2`). **A business's export is its own (D-84, D-88, PRV-3):** Zella Voice staff can never open, download or preview it: no admin action reads, lists or signs a link to the `business-exports` bucket, the export's copied rows and functions are server only, and no storage policy names the bucket (`tests/export_staff_access/run.sh`, `lifecycle_test.ts`). Each export stays in the audit log. |
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -5125,7 +5125,7 @@ record type definitions (REQ-IND-07).
 
 | ID | Page | Job | Data | Actions | Roles | Notes / connected automations |
 |---|---|---|---|---|---|---|
-| REQ-CRM-01 | **Today** | What needs me now | needs-a-person calls, due callbacks, leads waiting, today's bookings, check-ins, failed sends, alerts | open, call, assign, mark | all (viewer read) | A2, A5, A15, A16 |
+| REQ-CRM-01 | **Home** (Today until 22 Dec 2026, §18.4b) | What needs me now | needs-a-person calls, due callbacks, leads waiting, today's bookings, check-ins, failed sends, alerts | open, call, assign, mark | all (viewer read) | A2, A5, A15, A16 |
 | REQ-CRM-02 | **Calls** | Review every call | calls with classification (§12.1), handler, outcome, transfer, duration, summary; transcript if permitted | set outcome, call back, create callback, open customer | all; transcripts manager+ (industry rules) | A1, A23 |
 | REQ-CRM-03 | **Outgoing calls** | See every attempt | attempts with attempt + conversation outcome, next action | retry now, pause, stop, listen/summary | staff+ | A5, A2 |
 | REQ-CRM-04 | **Callbacks** (missed calls, lead calls, needs a person) | Work the follow-up queue | callback/sequence status, attempts, due time, assignee | call now (staff), schedule, assign, pause, resume, close with outcome | staff+ | A2, A5, A15, A16 |
@@ -5172,12 +5172,12 @@ One chronological list per customer, scoped to one business. It shows:
 
 Each item links to its source, and the timeline is filterable by type.
 
-### 18.4a CRM by industry (decided 22 Dec 2026, D-352 to D-355; docs only, nothing built from this section yet)
+### 18.4a CRM by industry (decided 22 Dec 2026, D-352 to D-355; the common base is built, §18.4b)
 
 **Status:** decided by the owner on 22 Dec 2026 (D-352 to D-355; §18.4a.5), first written as a proposal (owner, 22 Dec 2026: "first write the architecture or PRD of
 what each industry should have; then, where the shadcn UI Kit has a CRM for the industry, we use that same one"; and
-"not only for three": every family the kit covers). What exists today (§18.3, `web/src/navigation/navConfig.js`) is
-unchanged until the mock-ups of this section are approved, then the build (`ARC-11`). The industry data below was
+"not only for three": every family the kit covers). The common base was approved and built on
+22 Dec 2026 (§18.4b); the families' own pages wait for their mock-ups (`ARC-11`). The industry data below was
 read from production on 22 Dec 2026, read only: `industries`, `industry_configurations.features.capabilities`,
 `industry_modules`, `industry_crm_presets`.
 
@@ -5379,6 +5379,59 @@ and live map; MLS feeds.
 - Production has optional capabilities that the base `zella_capabilities.sql` rows lack (hospitality tables,
   automotive waitlist and dispatch); later files added them.
 - Property management uses Dispatch while its booking word is "viewing".
+
+### 18.4b The CRM's common base (D-352, D-353, D-357 to D-360; built 22 Dec 2026, not deployed)
+
+The frame every industry shares, and Home. The other pages keep their older look inside it until each is rebuilt.
+
+**Menu (REQ-CRM-IND-01, REQ-CRM-IND-02).** `buildNavigation` (`navigation/navConfig.js`) returns the six groups. Each item
+lists its pages; each page keeps the gate it had (module, capability, role), proved for every role, plan and kind of work
+by `web/tests/crmNav.test.mjs`. An item opens the first of its pages the person has; if that isn't its own page it takes
+that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`). Addresses
+are unchanged (`/app` is Home). Tables and Dispatch sit with the industry's own work. Hiding is presentation only; the
+database decides (`NN-6`).
+
+**Frame.** `components/zv/AppShell.jsx` (the kit's sidebar) from 1024px, a sheet below; `navigation/CrmHeader.jsx`. The
+search (Cmd+K) finds customers by the words typed, pages in the person's own menu, and the actions they may use. List
+pages (customers, leads, records) have their own search box under the page's title. Customize records is a page of Settings
+(same gate and address), no longer in the industry's group.
+
+**A person's look (REQ-CRM-LOOK-01).** The person's own choices on their sign in account (`appearance.js`), so no table and
+no migration; applied only by the signed in workspace. Saving a look changes the account's metadata, which the sign in
+library announces as a new session: the two step check then runs behind the open workspace (`mfaGate.js`), so nothing on
+screen is lost (`SEC` rules unchanged). DESIGN_SYSTEM §12.
+
+**Home's data (REQ-CRM-HOME-01).** Every read uses the member's own session (row level security); each card reads and fails
+on its own (`home/useCard.js`), and days are the business's own (`home/homeReads.js`).
+
+| Shown | From |
+|---|---|
+| Calls answered | `calls_view`, `ai_handled`, by `created_at` |
+| Missed calls | `calls_view`, status `missed` |
+| Bookings | `appointments` not canceled or no show, by `start_time` |
+| Messages waiting (and the Messages count) | `conversations` handed over (`handover_at`), not with the AI, not closed: the Inbox's "Needs a person" |
+| Tasks due today | `crm_tasks` open, due today |
+| Callers asking for a person | `calls_view` `needs_human` not resolved (the same read as the bell) |
+| Late callbacks | `callbacks` more than an hour past due, not closed and not already with a person |
+| Missed calls to return | `calls_view` missed in 7 days, not marked followed up |
+| Overdue tasks, spam to review | `crm_tasks`, `zella_spam_overview` (the bell's reads) |
+| Home's count | callers asking for a person + late callbacks |
+| Minutes, texts, emails (in the receptionist's card) | `zella_billing_overview` (owner only) |
+| Open now | `zella_business_settings` (any member; the hours and closures tables aren't readable from the browser) |
+| Answered without help | calls answered in 7 days, share with no `escalated_at` |
+| Passed to the team today | `calls_view` `escalated_at` today |
+| Questions to review | `knowledge_gaps` open |
+| Calls by day | `calls_view`, 7 or 30 days, every row read a page at a time |
+| Recent activity | latest `calls_view`, `conversations` answered by the AI, `customers` |
+| New leads, spam (Also today) | `customers` created in the days shown; `zella_spam_overview` (owner, admin, manager) |
+| Industry records | `crm_records`, five of each type, open by the same rule as the count (not closed, not in a closed status); the open, due today, overdue and unassigned counts from `zella_today_operations` |
+
+**Comparisons are like for like** (`comparison` in `home/homeReads.js`): while today isn't over, calls, new leads and spam are
+compared with last week up to the same time of day ("vs this time last week"); bookings, which are known ahead, with the
+whole day; several days with the same number of days before. Nothing to compare with says so ("None last week").
+
+Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
+actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
 
 ### 18.5 Platform admin pages
 
@@ -6288,7 +6341,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Retention of call recordings and transcripts (D-13, D-27) | **90 days**, deleted automatically (recordings superseded by D-291, 13 Dec 2026: **30 days**, or the plan's or add-on's longer period, Vapi's copy deleted when it ends; transcripts stay 90; `sql/zella_retention_30_days.sql`); the UI, the docs and the privacy policy say the same. The job is real and scheduled, behind the purge switch, off. | `sql/zella_privacy_retention.sql` |
 | Privacy policy and terms | Drafted for owner and legal review, naming every processor; linked from both sign in pages; the owner accepts both during onboarding (recorded server side). | `sql/zella_privacy_retention.sql`, `/privacy`, `/terms` |
 | AI disclosure and recording line (D-13) | Default greeting "Thank you for calling {business}. I'm the AI receptionist. How can I help you today?"; the AI disclosure can't be removed (checked on the server); "This call is recorded." only while recording is on for the business; recording off by default. Each industry's own default greeting (the one the setup wizard fills in) keeps its opening and closing words and names "the Zella Voice AI receptionist" (for example "Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help you today?"), never "I'm Zella" (NN-12; `sql/zella_greeting_brand.sql`, built, not applied). | `sql/zella_call_disclosure.sql`, `sql/zella_greeting_brand.sql` |
-| Account deletion (REQ-PRV-01) | The business owner asks in Settings, a Zella Voice admin confirms; the account is frozen (calls and automations stopped) and purged after a 30 day grace period unless cancelled; storage files removed and recordings at Vapi queued for deletion (behind `vapi_deletion_live`, off); audit history kept with business_id null (ACC-10). | `sql/zella_account_deletion.sql` |
+| Account deletion (REQ-PRV-01) | The business owner asks in Settings, a Zella Voice admin confirms; the account is frozen (calls and automations stopped) and purged after a 30 day grace period unless cancelled; storage files removed and recordings at Vapi queued for deletion (behind `vapi_deletion_live`, off); audit history kept with business_id null (ACC-10). Every way a business is deleted (this one, the approved purge of a cancelled business, a never finished draft) uses one list of what goes, stays (with its reason) or stops it, `zella_business_purge_rules()`; a table that holds a business's data and is in neither the list nor linked to the business stops the purge (`PURGE_LIST_INCOMPLETE`). Emails waiting in `billing_email_intents` (D-364): those not about money go with the business and those about money stop it, as every billing record does (`zella_business_purge_email_codes()`; a code in neither list stops it). Something of the business a worker has at a provider at that moment makes the purge wait: an account email (`EMAIL_BEING_SENT`), a text, customer email, call, social or review reply, calendar entry, receptionist or texting set up (`WORK_IN_PROGRESS`) a number being bought (`NUMBER_BEING_BOUGHT`) or an email domain still to be removed (`EMAIL_DOMAIN_BEING_REMOVED`, at most a week); `zella_business_purge_sending()`. No phone number is ordered or bought for a business being deleted, and an order never placed is cancelled with it. A domain Resend never confirmed removing, or a receptionist or call Vapi never answered about, raises an alert that outlives the business (ids only) for a person to settle. | `sql/zella_account_deletion.sql`, `sql/zella_business_purge_complete.sql` (built, not applied) |
 | Resolution notes left by earlier customer erasures (PRV-5; owner, 4 Dec 2026) | Erasure scrubs `customer_requests.resolution_note` from #215 on. For customers erased before it, a Zella Voice owner runs a one time clean up: `zella_admin_erased_notes_dry_run` (counts per business, legal holds apart, a confirmation to type, audited), a backup of the column, then `zella_admin_erased_notes_clear` (only with that confirmation, a hash of exactly which requests and the words in each, so a changed set or note is refused and the backup can be checked against it; notes of customers with the `customer_erased` audit marker in the same business, requests made before the erasure, never a business on legal hold; one audit record per business, field name and count). Not reversible except from the backup. Built, not applied. | `sql/zella_erased_notes_cleanup.sql` |
 
 ### 23.2 Still open
