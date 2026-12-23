@@ -238,7 +238,8 @@ The receptionist's tools (one server-checked gateway, `zella_ai_tool`, makes eve
 
 Greeting and name, voice, call handling rules (when to transfer, when to take a message), escalation
 triggers, things the receptionist must never do, industry safety lines, after-hours behaviour, on-call rota,
-knowledge, and which tools are switched off. Owners, admins and managers change these in Settings > AI receptionist;
+knowledge, and which tools are switched off. Owners and admins change these in Settings > AI receptionist and managers can see them (§8.7;
+`sql/zella_permission_matrix.sql`, built, not applied: until then the database still lets a manager change them);
 Zella Voice staff can change them from the admin. **Languages are not to be a setting** (owner, D-251, 7 Dec 2026, not built yet): the
 receptionist is to follow each customer's language, English or Spanish. The Settings > Languages page and the admin
 Languages card described below were built before D-251 (applied in production: `sql/zella_admin_languages.sql`) and
@@ -376,7 +377,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 |---|---|---|
 | Owner | Everything, including billing, ownership transfer, deletion, data export | — |
 | Admin | Settings, team (not owners or other admins unless the owner allows), automations, integrations, receptionist | Billing, ownership, deletion |
-| Manager | Daily operations, money records, approvals, transcripts (unless the industry forbids), reports | Settings, team, integrations |
+| Manager | Daily operations, money records, approvals, transcripts (unless the industry forbids), reports; sees the receptionist, automations, hours and services without changing them | Settings, team, integrations, website forms, exports, customers' data requests |
 | Staff | Assigned and team work: calls, callbacks, bookings, messages, records | Money settings, other staff's private data, transcripts unless the owner allows |
 | Viewer | Read only; no amounts; no transcripts | Any change |
 

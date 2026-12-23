@@ -724,7 +724,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 <p>{c.text}</p>
                 {key === "reviews" && <button type="button" className="ba-btn sm" onClick={() => onGo("settings/messages/reviews")}>Review link</button>}
                 {key === "tables" && operations.some((t) => t.key === "tables" && t.enabled) && <button type="button" className="ba-btn sm" onClick={() => onGo("rec:tables")}>Open tables</button>}
-                {key !== "reviews" && key !== "tables" && <button type="button" className="ba-btn sm" onClick={() => onGo("integrations")}>Integrations</button>}
+                {key !== "reviews" && key !== "tables" && ["owner", "admin"].includes(workspace.role) && <button type="button" className="ba-btn sm" onClick={() => onGo("integrations")}>Integrations</button>}
               </div>
             </Card>
           );
