@@ -186,7 +186,8 @@
           "id": "",
           "name": "Zella Google calendar client"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -245,7 +246,8 @@
           "id": "",
           "name": "Zella Microsoft calendar client"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -780,7 +782,8 @@
       "position": [
         1800,
         -420
-      ]
+      ],
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -817,7 +820,8 @@
       "position": [
         1800,
         -300
-      ]
+      ],
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -858,7 +862,8 @@
       "position": [
         1680,
         -140
-      ]
+      ],
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -896,7 +901,8 @@
       "position": [
         1680,
         20
-      ]
+      ],
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -978,7 +984,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1108,7 +1115,8 @@
           "id": "",
           "name": "Zella Google calendar client"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -1167,7 +1175,8 @@
           "id": "",
           "name": "Zella Microsoft calendar client"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -1417,7 +1426,8 @@
       "position": [
         1200,
         400
-      ]
+      ],
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1532,7 +1542,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1600,7 +1611,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -1691,6 +1703,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Token ok",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -1702,6 +1721,13 @@
             "type": "main",
             "index": 0
           },
+          {
+            "node": "Token ok",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
           {
             "node": "Token ok",
             "type": "main",
@@ -2057,6 +2083,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Pull token ok",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -2068,6 +2101,13 @@
             "type": "main",
             "index": 0
           },
+          {
+            "node": "Pull token ok",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
           {
             "node": "Pull token ok",
             "type": "main",

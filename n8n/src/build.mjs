@@ -59,8 +59,14 @@ const link = (to, index = 0) => ({ node: to, type: 'main', index });
 const FAILURE_WORKFLOW_ID = id('Zella - Failure Alert');
 // workflows whose runs carry secrets or call content: no execution data is saved, failed or manual runs included
 const NO_SAVED_RUNS = { errorWorkflow: FAILURE_WORKFLOW_ID, saveDataSuccessExecution: 'none', saveDataErrorExecution: 'none', saveManualExecutions: false, saveExecutionProgress: false };
+// One item's lost connection never stops the others (CodeAnt on PR 951): in a workflow that claims work, a request box that gets
+// no answer goes on to the box that reads it, which never takes that for "done". Two kinds still stop, and n8n/test.mjs holds the
+// reasons: the claim itself (nothing to go on with), and AI Text Replies, which takes one text per run.
+const ONE_ITEM_RUNS = ['Zella Voice - AI Text Replies'];
+const goOn = (name, nodes) => (ONE_ITEM_RUNS.includes(name) || !nodes.some((n) => n.name.startsWith('Claim ')) ? nodes
+  : nodes.map((n) => (n.type === 'n8n-nodes-base.httpRequest' && !n.onError && !n.name.startsWith('Claim ') ? { ...n, onError: 'continueRegularOutput' } : n)));
 const wf = (name, nodes, connections, extraSettings = {}) => ({
-  name, nodes, connections, active: false,
+  name, nodes: goOn(name, nodes), connections, active: false,
   settings: { executionOrder: 'v1', executionTimeout: 300, errorWorkflow: FAILURE_WORKFLOW_ID, saveDataSuccessExecution: 'none', ...extraSettings }, pinData: {},
   meta: { templateCredsSetupCompleted: false },
 });
@@ -697,7 +703,7 @@ const googleToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.httpReq
     { name: 'refresh_token', value: tokenExpr },
   ] },
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Google calendar client' } } });
+}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Google calendar client' } }, onError: 'continueErrorOutput' });
 // Outlook / Microsoft 365 through Microsoft Graph: the same flow with Microsoft's token box (client id and secret of the
 // Zella Voice app registration in Microsoft Entra ID, stored in a Custom Auth credential like Google's).
 const microsoftToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
@@ -710,7 +716,7 @@ const microsoftToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.http
     { name: 'scope', value: 'offline_access Calendars.ReadWrite' },
   ] },
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Microsoft calendar client' } } });
+}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Microsoft calendar client' } }, onError: 'continueErrorOutput' });
 const googleAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.body.access_token }}' }] } };
 // after a step in between (the D-120 check), the access token is read from the token step itself
 const tokenOkAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }] } };
@@ -800,8 +806,8 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Plan sync': { main: [[link('Needs Google')]] },
   'Needs Google': { main: [[link('Is Outlook')], [link('Read result')]] },
   'Is Outlook': { main: [[link('Get Microsoft token')], [link('Get Google token')]] },
-  'Get Google token': { main: [[link('New sync token'), link('Token ok')]] },
-  'Get Microsoft token': { main: [[link('New sync token'), link('Token ok')]] },
+  'Get Google token': { main: [[link('New sync token'), link('Token ok')], [link('Token ok')]] },
+  'Get Microsoft token': { main: [[link('New sync token'), link('Token ok')], [link('Token ok')]] },
   ...tokenKeepConnections(TOKEN_KEEP.sync),
   'Token ok': { main: [[link('Needs verify')], [link('Read result')]] },
   'Needs verify': { main: [[link('Get stored event')], [link('Is delete')]] },
@@ -823,8 +829,8 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Claim refreshes': { main: [[link('Plan pull')]] },
   'Plan pull': { main: [[link('Pull is Outlook')]] },
   'Pull is Outlook': { main: [[link('Get Microsoft pull token')], [link('Get pull token')]] },
-  'Get pull token': { main: [[link('New pull token'), link('Pull token ok')]] },
-  'Get Microsoft pull token': { main: [[link('New pull token'), link('Pull token ok')]] },
+  'Get pull token': { main: [[link('New pull token'), link('Pull token ok')], [link('Pull token ok')]] },
+  'Get Microsoft pull token': { main: [[link('New pull token'), link('Pull token ok')], [link('Pull token ok')]] },
   ...tokenKeepConnections(TOKEN_KEEP.pull),
   'Pull token ok': { main: [[link('Pull page')], [link('Map busy')]] },
   'Pull page': { main: [[link('List events')]] },

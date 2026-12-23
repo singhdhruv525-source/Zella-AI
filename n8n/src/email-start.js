@@ -14,4 +14,4 @@ if (read && b.state === 'not_queued') {   // answered or resolved meanwhile
   return { json: { ...ids, finish: { rpc: '__SKIP_RPC__', body: { __SKIP_ID__: prev.reminder_id || prev.task_id, p_reason: 'duplicate_suppressed' } } } };
 }
 const hold = read && b.state === 'hold';
-return { json: { ...ids, finish: emailUnsure(prev, prev.message_id, hold, hold ? String(b.reason || '').slice(0, 300) : 'The database call zella_email_send_begin returned ' + status + '.', 15) } };
+return { json: { ...ids, finish: emailUnsure(prev, prev.message_id, hold, hold ? String(b.reason || '').slice(0, 300) : 'The database call zella_email_send_begin' + (status ? ' returned ' + status : ' gave no answer') + '.', 15) } };
