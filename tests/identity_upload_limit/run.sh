@@ -6,17 +6,19 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; N=zella_owner_identity_upload_limit
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" $N   # just before the file, then production now with nothing applied
 DB=zidup_$$; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zidup_tpl_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; for d in "$DB" "$ZPG_TEMPLATE"; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1; done
 PG=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtA -v ON_ERROR_STOP=1); P=("${PG[@]}" -d "$DB")
 trap '"${PG[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1; [ "$ZPG_TEMPLATE" != "zidup_tpl_$$" ] || "${PG[@]}" -d postgres -c "drop database if exists $ZPG_TEMPLATE" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" $(grep -qE "^$N( |$)" "$REPO/sql/MANIFEST" && echo "--until $N") > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 is() { [ "$2" = "$3" ] && ok "$1" || bad "$1: got '$2', expected '$3'"; }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1; }
 code() { grep -m1 'ERROR:' | sed -E 's/^.*ERROR: +([A-Z_]+).*$/\1/'; }
 F="$REPO/sql/$N.sql"; RB="$REPO/sql/rollback/${N}_rollback.sql"
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum; q "select md5(string_agg(oid::regprocedure::text || md5(pg_get_functiondef(oid)) || coalesce(proacl::text, ''), ',' order by oid::regprocedure::text collate \"C\")) from pg_proc where pronamespace = 'public'::regnamespace and prokind = 'f'"; }
+if ! zown_now; then
 before=$(fp)
 is "refuses another isolation level" "$( { echo 'begin isolation level repeatable read;'; sed 's/^begin;$//' "$F"; } | "${P[@]}" 2>&1 | code)" ISOLATION_REQUIRED
 q "alter function public.zella_owner_identity_upload_check(uuid, text) volatile" > /dev/null
@@ -24,6 +26,7 @@ is "another version of the check stops it" "$("${P[@]}" -f "$F" 2>&1 | code)" VE
 q "alter function public.zella_owner_identity_upload_check(uuid, text) stable" > /dev/null; is "and nothing changed" "$(fp)" "$before"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "it applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; exit 1; }
 after=$(fp); "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "it applies again" || bad "second apply"; is "and changes nothing" "$(fp)" "$after"
+fi
 
 O=a1f40000-0000-4000-8000-000000000001; O2=a1f40000-0000-4000-8000-000000000002; S=a1f40000-0000-4000-8000-000000000003; M=a1f40000-0000-4000-8000-000000000004
 B1=a1f41000-0000-4000-8000-000000000001; B2=a1f41000-0000-4000-8000-000000000002; B3=a1f41000-0000-4000-8000-000000000003
@@ -58,7 +61,9 @@ q "delete from public.rate_limits where key like 'onboarding:idup:%'" > /dev/nul
 r=$(for _ in $(seq 15); do as $O aal2 $START $B1 owner_identity & done; wait); is "fifteen at once: exactly ten" "$(grep -c '^ok$' <<< "$r")/$(grep -c UPLOAD_LIMIT <<< "$r")" 10/5
 is "only signed in people may call it" "$(q "select string_agg(r, ',') from unnest(array['anon', 'authenticated', 'service_role']) r where has_function_privilege(r, 'public.$START(uuid,text)', 'execute')")" authenticated
 
+if ! zown_now; then
 q "alter function public.$START(uuid, text) stable" > /dev/null; is "the rollback refuses a later version" "$("${P[@]}" -f "$RB" 2>&1 | code)" VERSION_MISMATCH; q "alter function public.$START(uuid, text) volatile" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "the rollback runs twice" || bad "rollback"; is "and restores exactly what was there" "$(fp)" "$before"
 "${P[@]}" -f "$F" > /dev/null 2>&1; is "and it applies again" "$(fp)" "$after"
+fi
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
