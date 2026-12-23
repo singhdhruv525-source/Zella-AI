@@ -1,4 +1,6 @@
 import PaymentStopPreview from "./PaymentStopPreview.jsx";
+import { CRM_BASE } from "./KitCrmBase.jsx";
+import { CRM_COMMON } from "./KitCrmCommonBase.jsx";
 import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 // Development only (/dev/mockups/<page>): mock-ups of the admin pages for the owner to approve before they are built,
 // made from the real building blocks with example data. Never in a production bundle (App.jsx, import.meta.env.DEV).
@@ -26,6 +28,8 @@ import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 //   /dev/mockups/admin-signup*   the admin's New signups list, the approval review and Ask for changes
 //   /dev/mockups/signups2-*      Signups as part of Businesses (owner, 21 Dec 2026): list, one signup with the business page look, after approval
 //   /dev/mockups/support-built   the built Support page, for screenshots beside the mock-up
+//   /dev/mockups/base-*         the CRM common base, six groups (ARCHITECTURE 18.4a, D-352, D-353) (KitCrmCommonBase.jsx)
+//   /dev/mockups/crmb-*         the business CRM base in the UI Kit, following the kit's industry templates (KitCrmBase.jsx)
 //   /dev/mockups/ops-built[-golive|-automations|-failed|-integrations]  the built Operations page, for screenshots
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -614,6 +618,8 @@ export default function MockupsPage() {
   if (key.startsWith("mod-")) return <ModernRoute routeKey={key} />;
   if (key === "sua-notes") return <AppNotes />;
   if (SIGNUP[key]) { const Screen = SIGNUP[key]; return <Screen />; }
+  if (CRM_COMMON[key]) { const Screen = CRM_COMMON[key]; return <Screen />; }   // the CRM common base
+  if (CRM_BASE[key]) { const Screen = CRM_BASE[key]; return <Screen />; }   // the CRM base: its own shell
   if (key === "payment-stop") return <PaymentStopPreview />;   // the CRM's own frame, not the admin shell
   if (key === "renew-built") return <RenewPlanPreview />;   // the built Renew plan page, in the CRM's own frame
   if (key === "paynow-built") return <PayNowPreview />;   // Pay now for an open bill, with the stand in billing API

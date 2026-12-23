@@ -105,7 +105,7 @@ r=$(as "$SUP" "select public.zella_signup_draft_purge('$AP1', 'spam', null)"); [
 L=$(as "$SUP" "select public.zella_admin_signup_drafts()")
 r=$(echo "$L" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['rows']), d['rows'][0]['business_name'], d['rows'][0]['chat']['status'], d['rows'][0]['chat']['waiting_minutes'])")
 [ "$r" = "8 Fifth Pipe Co waiting 6" ] && ok "the list: 8 drafts (not the one sent for review), the waiting chat first with its wait" || bad "list: $r"
-echo "$L" | grep -qE "0123|5550|512555" && bad "a phone number in the list" || ok "no phone number anywhere in the list"
+grep -qE "0123|5550|512555" <<< "$L" && bad "a phone number in the list" || ok "no phone number anywhere in the list"
 r=$(echo "$L" | python3 -c "import json,sys; d=json.load(sys.stdin); r=[x for x in d['rows'] if x['id']=='$AP1'][0]; print(r['email_masked'] != 'alex@examplepipe.test' and '@' in r['email_masked'], r['step']['n'], r['step']['key'], r['not_paid'])")
 [ "$r" = "True 4 teach False" ] || [ "$r" = "True 4 teach True" ] && ok "a row: the email masked, the step reached" || bad "row: $r"
 r=$(as "$SUP" "select (x -> 'counts') from public.zella_admin_signup_drafts('held') x" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['all'], d['chat'], d['held'])")
@@ -120,7 +120,7 @@ r=$(as "$SUP" "select jsonb_array_length(x -> 'rows') || ':' || (x ->> 'more') f
 G=$(as "$SUP" "select public.zella_admin_signup_draft_get('$AP1')")
 r=$(echo "$G" | python3 -c "import json,sys; d=json.load(sys.stdin); s={x['key']:x for x in d['steps']}; print(s['consent']['by'], s['consent']['business_only'], s['business']['by'], s['voice']['by'], s['payment']['business_only'], d['business']['phone_masked'])")
 [ "$r" = "business True business None True •••0123" ] && ok "a draft: each step done and by whom; business-only steps; the phone masked" || bad "get: $r"
-echo "$G" | grep -qE "5125550123|5550123" && bad "the full phone number in the draft" || ok "no full phone number in the draft"
+grep -qE "5125550123|5550123" <<< "$G" && bad "the full phone number in the draft" || ok "no full phone number in the draft"
 r=$(as "$SUP" "select (x ->> 'can_edit') || '|' || (x -> 'row' ->> 'bucket') from public.zella_admin_signup_draft_get('$AP7') x"); [ "$r" = "false|waiting" ] && ok "a signup sent for review opens too, read only (its Signup tab)" || bad "submitted get: $r"
 
 # --- the contact details, on request
@@ -185,7 +185,8 @@ r=$(as "$SUP" "select x ->> 'step' from public.zella_admin_signup_draft_save('$A
 
 # --- the business confirms the team's steps; Submit waits for it
 r=$(as "$A3" "select public.zella_signup_draft_marks() -> 'marks'" | python3 -c "import json,sys; print(sorted(json.load(sys.stdin).keys()))"); [ "$r" = "['notifications', 'phone']" ] && ok "the business sees which steps the team filled in" || bad "marks: $r"
-as "$A3" "select public.zella_signup_draft_marks()" | grep -q "by_name" && bad "staff names reach the business" || ok "the business sees no staff names"
+r=$(as "$A3" "select public.zella_signup_draft_marks()"); [[ "$r" == *'"marks"'* ]] || bad "the business's marks: $r"
+grep -q "by_name" <<< "$r" && bad "staff names reach the business" || ok "the business sees no staff names"
 r=$(q "update public.signup_applications set status = 'submitted', submitted_at = now() where id = '$AP3'" 2>&1 | pick); [ "$r" = "CONFIRM_ZELLA_VOICE_STEPS" ] && ok "Submit is refused while team steps are unconfirmed" || bad "submit guard: $r"
 r=$(as "$A3" "select public.zella_signup_draft_confirm('hours')"); [ "$r" = "NOT_MARKED" ] && ok "confirming a step the team didn't fill: refused" || bad "confirm unknown: $r"
 r=$(as "$A3" "select public.zella_signup_draft_confirm('phone') -> 'marks'"); [ "$r" = '{"notifications": {"at": '"$(q "select to_json(staff_marks #>> '{notifications,at}') from public.signup_applications where id = '$AP3'")"'}}' ] && ok "the business confirms one step" || bad "confirm one: $r"
@@ -294,8 +295,8 @@ r=$(python3 -c "import json,sys; a=json.loads(sys.argv[1])['counts']; b=json.loa
 [[ "$r" == True* ]] && ok "Signups: a count for every status tab, and All" || bad "signups counts: $r"
 r=$(echo "$S" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['rows']), d['rows'][0]['bucket'], d['rows'][0]['business_name'])")
 [ "$r" = "$(q "select count(*) from public.signup_applications") waiting Seventh Pipe Co" ] && ok "Signups: All lists everyone, waiting for review first" || bad "signups all: $r"
-echo "$S" | grep -qE "0123|0199|5550|512555" && bad "Signups: a phone number in the list" || ok "Signups: no phone number anywhere in the list"
-echo "$S" | grep -q "tenth@approvedpipe.test" && bad "Signups: a full email in the list" || ok "Signups: emails masked"
+grep -qE "0123|0199|5550|512555" <<< "$S" && bad "Signups: a phone number in the list" || ok "Signups: no phone number anywhere in the list"
+grep -q "tenth@approvedpipe.test" <<< "$S" && bad "Signups: a full email in the list" || ok "Signups: emails masked"
 r=$(echo "$S" | python3 -c "import json,sys; d=json.load(sys.stdin); r={x['business_name']:x for x in d['rows']}; a=r['Tenth Approved Pipe']; l=r['Eleventh Live Pipe']; print(a['bucket'], a['business_id'], a['stage'], a['decided_by_name'] is not None, l['stage'], l['automatic'], r['Thirteenth Changes Pipe']['bucket'], r['Fourteenth Refunded Pipe']['bucket'])")
 [ "$r" = "approved $B10 setting_up True live True changes declined" ] && ok "Signups: approved rows link to the business with its stage (setting up, live), who approved or automatically" || bad "signups approved rows: $r"
 r=$(as "$SUP" "select string_agg(e ->> 'business_name', ',' order by e ->> 'business_name') from public.zella_admin_signups('approved') x, jsonb_array_elements(x -> 'rows') e"); [ "$r" = "Eleventh Live Pipe,Tenth Approved Pipe" ] && ok "Signups: the Approved tab (approved and live)" || bad "approved tab: $r"

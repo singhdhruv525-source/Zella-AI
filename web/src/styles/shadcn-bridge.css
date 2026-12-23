@@ -29,7 +29,7 @@
   --overlay: var(--zella-overlay);
   --border: var(--zella-border);
   --input: var(--zella-border-strong);
-  --ring: var(--zella-primary);
+  --ring: var(--zella-primary-text);
   --radius: var(--zella-radius-md);
   /* the Zella Voice palette: coral marks what is selected or on; midnight (--primary) is for actions */
   --selected: var(--zella-live);
@@ -42,6 +42,12 @@
   --sidebar-accent-foreground: var(--zella-text);
   --sidebar-border: var(--zella-border);
   --sidebar-ring: var(--zella-primary-ring);
+  /* the five chart colors; Customize's Chart colors change them in the CRM */
+  --chart-1: var(--zella-chart-1);
+  --chart-2: var(--zella-chart-2);
+  --chart-3: var(--zella-chart-3);
+  --chart-4: var(--zella-chart-4);
+  --chart-5: var(--zella-chart-5);
 }
 
 /* Tailwind colour and radius utilities (bg-primary, rounded-md, ...) read the variables above. */
@@ -53,6 +59,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --text-color-primary: var(--zella-primary-text);   /* the primary color as text: a readable shade in every CRM theme */
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -83,7 +90,7 @@
   --radius-xl: var(--zella-radius-lg);
   --font-sans: var(--zella-font);
   /* The app's root font size is 14px, so rem-based sizes would shrink. Pin spacing and use our type scale. */
-  --spacing: 4px;
+  --spacing: var(--zella-spacing);
   --text-xs: var(--zella-text-xs);
   --text-xs--line-height: var(--zella-leading);
   --text-sm: var(--zella-text-sm);

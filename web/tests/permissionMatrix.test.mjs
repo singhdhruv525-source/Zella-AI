@@ -3,12 +3,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { buildNavigation } from "../src/navigation/navConfig.js";
+import { buildNavigation, flatten } from "../src/navigation/navConfig.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const pages = (role) => {
   const nav = buildNavigation({ role, modules: new Set(["calls", "calendar", "ai-receptionist", "automations"]), recordTypes: [], capabilities: undefined }, (k) => k);
-  return new Set(nav.flatMap((g) => g.items.flatMap((i) => [i.page, ...(i.children ?? []).map((c) => c.page)])).filter(Boolean));
+  return new Set(flatten(nav).map((p) => p.page).filter(Boolean));
 };
 
 test("integrations and lead sources are shown to an owner or admin only; reports to a manager too", () => {

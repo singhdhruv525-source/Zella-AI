@@ -861,7 +861,7 @@
   font: inherit;
   cursor: pointer;
 }
-.rs-chip.on { background: var(--zella-primary); border-color: var(--zella-primary); color: #fff; }
+.rs-chip.on { background: var(--zella-primary); border-color: var(--zella-primary); color: var(--zella-on-primary); }
 .rs-chip:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
 /* Offers & Promotions */
@@ -871,7 +871,7 @@
 .of-modal-head h2 { margin: 0; font-size: 18px; }
 .of-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .of-chip { padding: 6px 12px; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--bg-surface); color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
-.of-chip.on { border-color: var(--zella-primary); background: var(--zella-primary); color: #fff; }
+.of-chip.on { border-color: var(--zella-primary); background: var(--zella-primary); color: var(--zella-on-primary); }
 .of-chip:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
 .of-problem-line { display: block; margin-top: 4px; color: var(--zella-warning); font-size: 12px; }
 .of-form { display: flex; flex-direction: column; gap: 16px; }

@@ -28,7 +28,10 @@ is "and the records are as they were" "$(q "select md5(string_agg(u::text, ',' o
 is "a call that is deleted leaves its record, without the link" "$(q "begin; delete from public.calls where external_call_id = 'led-x'; select count(*) || ':' || count(call_id) from public.usage_records where business_id = '$X'; rollback")" "1:0"
 is "a business that is deleted takes its usage records with it" "$(q "begin; delete from public.businesses where id = '$X'; select 'left ' || count(*) from public.usage_records where business_id = '$X'; rollback")" "left 0"
 # with the deletion file of claude/business-purge-complete, where this tree has it: its own daily job removes a business with usage
-if [ -f "$REPO/sql/zella_business_purge_complete.sql" ]; then is "that file's purge removes the rows of a business" "$(q "begin; select 'x' from (select public.zella_business_purge_rows('$X')) z; delete from public.businesses where id = '$X'; select 'left ' || count(*) from public.usage_records where business_id = '$X'; rollback" | tail -1)" "left 0"; fi
+# (applied here first when it isn't in this copy yet)
+if [ -f "$REPO/sql/zella_business_purge_complete.sql" ]; then
+  [ "$(q "select to_regprocedure('public.zella_business_purge_rows(uuid)') is null")" = f ] || run "$REPO/sql/zella_business_purge_complete.sql" > /dev/null || bad "that file doesn't apply here"
+  is "that file's purge removes the rows of a business" "$(q "begin; select 'x' from (select public.zella_business_purge_rows('$X')) z; delete from public.businesses where id = '$X'; select 'left ' || count(*) from public.usage_records where business_id = '$X'; rollback" | tail -1)" "left 0"; fi
 [ "${BEFORE:-0}" = 1 ] || is "nobody signed in or anonymous can call the trigger's function" "$(q "select has_function_privilege('authenticated', oid, 'execute') or has_function_privilege('anon', oid, 'execute') from pg_proc where proname = 'zella_append_only_trg'")" f
 pcy_drift "create or replace function public.zella_append_only_trg() returns trigger language plpgsql as 'begin return new; end'"
 pcy_end

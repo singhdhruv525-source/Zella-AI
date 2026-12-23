@@ -87,7 +87,7 @@ diff <(echo "$P0" | grep -v ' F-01$') <(echo "$P1" | grep -v ' F-01$') > /dev/nu
 C=${MAIN}_c; claim "$C" "$MAIN"; DB=$C
 [ -z "$(err "$(s zella_callback_scheduling_edit)")" ] || bad "callback scheduling edit on the copy"
 out=$("${P[@]}" -d "$DB" -f "$REPO/tests/callback_customer/behavior.sql" 2>&1)
-echo "$out" | grep -qx 'ALL PASSED' && ok "#725's callback key holds: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" || bad "#725 behavior: $(echo "$out" | grep -m1 -E 'FAILED|ERROR')"
+grep -qx 'ALL PASSED' <<< "$out" && ok "#725's callback key holds: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" || bad "#725 behavior: $(echo "$out" | grep -m1 -E 'FAILED|ERROR')"
 DB=$MAIN; dropmade "$C" || bad "cleanup of $C"
 [ -z "$(rb)" ] && [ "$(fp)" = "$B" ] && [ "$(q "$CC")" = da0bf254 ] && ok "the rollback restores the structure exactly" || bad "rollback: $(rb)"
 [ -z "$(rb)" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback"
