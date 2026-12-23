@@ -6,3 +6,5 @@
 - All 18 rollbacks were tried on a copy of production now. Sixteen run, and applying the file again gives production back exactly. Two
   refuse on purpose until the later files that use them are rolled back: `zella_quarantined_events`, `zella_tenant_writer_links`.
 - A test that seeds a random id for another table's row breaks when that link gets a key: seed a real row.
+- A fake provider answer must have the provider's real shape. Three plan change suites answered a schedule without its phases, which
+  `zella_stripe_schedule_phases` now refuses on purpose; `opc_sched` (`tests/owner_plan_change/lib.sh`) gives the sandbox's answer.
