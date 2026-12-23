@@ -1,0 +1,4 @@
+# A Google leads key is replaced only on purpose (after CodeAnt on #976). Independent of every other pending file; no other
+# changes the Google leads functions.
+sql: sql/zella_google_lead_key_replace.sql
+after: zella_google_leads
