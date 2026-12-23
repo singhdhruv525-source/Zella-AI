@@ -148,6 +148,15 @@ is "the owner's, the former member's and the system's stay" "$(q "select count(d
 A=$(q "select public.zella_export_platform_only('support_access_grants')::text")
 [[ "$EXPORT_BEFORE" != *opened_by* && "$A" == *opened_by* && "$A" == *closed_by* ]] && ok "the export drops who opened and who ended a support access" || bad "export columns: $EXPORT_BEFORE / $A"
 
+# and the real export, asked for, approved and read page by page through its own functions
+q "insert into public.platform_role_permissions (role, permission) values ('support_admin', 'businesses.manage') on conflict do nothing" > /dev/null
+J=$(q "select public.zella_export_request('$BA', '${U}08', 'The owner asked for a copy')" 2>&1 | tail -1)
+q "select public.zella_export_decide('$J', '${U}07', true, null)" > /dev/null 2>&1
+T=$(q "select public.zella_export_claim() ->> 'token'" 2>&1 | tail -1)
+XA=$(q "select public.zella_export_rows('$J', '$T', 'audit_logs', null, 1000)::text" 2>&1); XG=$(q "select public.zella_export_rows('$J', '$T', 'support_access_grants', null, 1000)::text" 2>&1)
+[[ "$XA" == *receptionist.updated* && "$XA" == *knowledge.updated* && ! "$XA" =~ $STAFF_RE && "$XA" != *platform.plan_saved* ]] && ok "the export's audit rows: the business's own, nothing of ours" || bad "export rows: ${XA:0:300}"
+[[ "$XG" == *"$G"* && ! "$XG" =~ $STAFF_RE && "$XG" != *opened_by* && "$XG" != *closed_by* ]] && ok "the export's support accesses: there, with nobody of ours named" || bad "export grants: ${XG:0:300}"
+
 # ---- our side still knows who it was
 is "the server reads the full identity" "$(srv "select count(*) > 0 from public.audit_logs where user_id = '${U}08' and action = 'support.access_opened'")" t
 is "nobody calls the rule or the person check" "$(q "select count(*) from (values ('anon'), ('authenticated'), ('service_role')) r(n), (values ('public.zella_audit_by_zella(text,text,jsonb,text)'), ('public.zella_audit_person(uuid,uuid)')) f(s) where has_function_privilege(n, s, 'execute')")" 0
