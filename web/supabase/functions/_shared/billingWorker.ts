@@ -1,6 +1,7 @@
 // Zella Voice: the billing worker's steps (docs/PAYMENTS_ARCHITECTURE.md §6.0b, §8). Only this code calls Stripe.
 //   1. Outbox: claim rows (SKIP LOCKED, with a lease), send the STORED body with the STORED Idempotency-Key, record
-//      the answer. 429, 5xx and timeouts wait and resend the same bytes; other refusals are held for a person.
+//      the answer. 429, 5xx and timeouts wait and resend the same bytes; refusals, a saved 5xx (Idempotent-Replayed) and
+//      a "do not retry" (Stripe-Should-Retry: false) are held for a person.
 //   2. Inbox: claim stored events (oldest first per subscription), fetch the object each one names from Stripe with our
 //      key (fetch before grant), and hand that object to the database, which runs the binding check and applies it.
 // Everything that changes money happens in one database transaction per event, guarded by unique keys.
@@ -56,7 +57,8 @@ export async function sendOutboxRow(rpc: Rpc, stripe: StripeClient, row: OutboxR
   } catch (e) {
     const se = e instanceof StripeError ? e : new StripeError(0, "network_error", null, "unexpected error");
     return String(await rpc("zella_billing_outbox_result", {
-      p_id: row.id, p_ok: false, p_stripe_id: null, p_response: { status: se.status, type: se.type, code: se.code, decline_code: se.declineCode, payment_intent: se.paymentIntent },
+      p_id: row.id, p_ok: false, p_stripe_id: null, p_response: { status: se.status, type: se.type, code: se.code, decline_code: se.declineCode, payment_intent: se.paymentIntent,
+        should_retry: se.shouldRetry, replayed: se.replayed },
       p_error: `${se.type}${se.code ? ` ${se.code}` : ""}: ${se.message}`.slice(0, 300), p_retryable: se.retryable, p_conflict: se.idempotencyConflict,
       p_attempt: row.attempts,
     }));
