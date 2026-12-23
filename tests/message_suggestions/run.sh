@@ -42,9 +42,12 @@ A=b7000000-0000-0000-0000-00000000000a; B=b7000000-0000-0000-0000-00000000000b; 
 "${P[@]}" -c "insert into auth.users (id, email, invited_at) values ('$AO', 'o@a.test', now()), ('$AS', 's@a.test', now()), ('$AV', 'v@a.test', now()), ('$BO', 'o@b.test', now());
   insert into public.industries (id, name, slug, is_active, regulated, sensitive, launch_state) values ('c7000000-0000-0000-0000-000000000001', 'Test Salons', 'zt-salons', true, false, false, 'launched'),
     ('c7000000-0000-0000-0000-000000000002', 'Test Dental', 'zt-dental', true, true, true, 'launched');
-  insert into public.businesses (id, name, timezone, industry_id, onboarding_status) values ('$A', 'A Test Salon', 'America/New_York', 'c7000000-0000-0000-0000-000000000001', 'active'),
-    ('$B', 'B Test Salon', 'America/New_York', 'c7000000-0000-0000-0000-000000000001', 'active'), ('$R1', 'R Test Dental', 'America/New_York', 'c7000000-0000-0000-0000-000000000002', 'active'),
-    ('$S1', 'S Test AI Salon', 'America/New_York', 'c7000000-0000-0000-0000-000000000001', 'active');
+  insert into public.businesses (id, name, timezone, industry_id) values ('$A', 'A Test Salon', 'America/New_York', 'c7000000-0000-0000-0000-000000000001'),
+    ('$B', 'B Test Salon', 'America/New_York', 'c7000000-0000-0000-0000-000000000001'), ('$R1', 'R Test Dental', 'America/New_York', 'c7000000-0000-0000-0000-000000000002'),
+    ('$S1', 'S Test AI Salon', 'America/New_York', 'c7000000-0000-0000-0000-000000000001');
+  with a as (insert into public.ai_agents (business_id, name, is_default, agent_type) select id, 'Receptionist', true, 'receptionist' from public.businesses where id in ('$A', '$B', '$R1', '$S1') returning id, business_id)
+  insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) select id, business_id, '{\"fallback_number\": \"+12125550111\"}'::jsonb from a;
+  update public.businesses set onboarding_status = 'active' where id in ('$A', '$B', '$R1', '$S1');   -- live, as a real one: with its fallback number
   insert into public.profiles (id) values ('$AO'), ('$AS'), ('$AV'), ('$BO') on conflict do nothing;
   insert into public.business_members (business_id, user_id, role, status) values ('$A', '$AO', 'owner', 'active'), ('$A', '$AS', 'staff', 'active'), ('$A', '$AV', 'viewer', 'active'), ('$B', '$BO', 'owner', 'active');
   insert into public.customers (business_id, first_name, phone) values ('$A', 'Ana', '+15555550120'), ('$A', 'Ben', '+15555550121'), ('$A', 'Cara', '+15555550122'), ('$A', 'Dan', '+15555550123'), ('$A', 'Eve', '+15555550124'),
