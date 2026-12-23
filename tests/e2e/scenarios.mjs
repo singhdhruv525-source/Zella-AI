@@ -93,9 +93,9 @@ insert into business_hours (business_id, weekday, opens, closes) select '${A.id}
 insert into business_hours (business_id, weekday, opens, closes) select '${B.id}', d, '00:00', '23:59' from generate_series(0, 6) d;
 insert into ai_agents (id, business_id, name, agent_type, status, is_default) values ('${A.agent}', '${A.id}', 'Ava', 'receptionist', 'active', true), ('${B.agent}', '${B.id}', 'Ben', 'receptionist', 'active', true);
 insert into ai_agent_configs (agent_id, system_prompt, escalation_rules, knowledge_base, appointment_rules) values
-  ('${A.agent}', 'You are the receptionist of Maple Salon. Help callers book and answer from the knowledge.', '{"transfer_enabled": true, "transfer_to": {"type": "phone_number", "phone": "+15125550101"}}',
+  ('${A.agent}', 'You are the receptionist of Maple Salon. Help callers book and answer from the knowledge.', '{"transfer_enabled": true, "transfer_to": {"type": "phone_number", "phone": "+15125550101"}, "fallback_number": "+12125550186"}',
    '{"services": [{"name": "Haircut", "duration_minutes": 45, "price": "$40"}]}', '{}'),
-  ('${B.agent}', 'You are the receptionist of Oak Dental. Answer from the knowledge and take messages.', '{"transfer_enabled": true, "transfer_to": {"type": "phone_number", "phone": "+15125550201"}}',
+  ('${B.agent}', 'You are the receptionist of Oak Dental. Answer from the knowledge and take messages.', '{"transfer_enabled": true, "transfer_to": {"type": "phone_number", "phone": "+15125550201"}, "fallback_number": "+12125550186"}',
    '{"services": [{"name": "Cleaning", "duration_minutes": 60, "price": "$120"}]}', '{}');
 insert into auth.users (id, email, email_confirmed_at) values ('${A.owner}', 'owner@maple.test', now()), ('${B.owner}', 'owner@oak.test', now());
 insert into business_members (business_id, user_id, role, status) values ('${A.id}', '${A.owner}', 'owner', 'active'), ('${B.id}', '${B.owner}', 'owner', 'active');
@@ -203,7 +203,7 @@ const bStart = await fingerprint();
   const c0 = await startCall(A);
   const t0 = await tool(c0, A, "transfer_to_human", { reason: "customer_requests_human" });
   const d0 = await transfer(c0, A);
-  const v = publish(A, { escalation_rules: { transfer_enabled: true, transfer_to: { type: "phone_number", phone: "+15125550109" } } });
+  const v = publish(A, { escalation_rules: { transfer_enabled: true, transfer_to: { type: "phone_number", phone: "+15125550109" }, fallback_number: "+12125550186" } });
   const c1 = await startCall(A);
   const t1 = await tool(c1, A, "transfer_to_human", { reason: "customer_requests_human" });
   const d1 = await transfer(c1, A);

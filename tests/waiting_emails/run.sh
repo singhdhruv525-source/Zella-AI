@@ -17,6 +17,7 @@
 # named (AA21, AA27). Isolated server only (QA-1); fake businesses, people and numbers (SEC-4).
 #   ZWAIT_SCRATCH=<folder> tests/waiting_emails/run.sh       (template ZPG_TEMPLATE, default zwait_live)
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zwait_live}
 # production now (deploy queue repair, 15 Dec 2026): most of these files are in production since; the pending files
 # before the first of them still pending come in deploy order (tests/lib/pending_until.sh). sql/zella_email_emergency_ack.sql
