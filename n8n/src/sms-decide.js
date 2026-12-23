@@ -6,7 +6,7 @@ const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const finishSkip = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: plan.reminder_id, p_reason: reason } } } });
 const finishFail = (reason) => ({ json: { reminder_id: plan.reminder_id, finish: { rpc: 'zella_complete_reminder', body: { p_reminder_id: plan.reminder_id, p_ok: false, p_error: reason } } } });
 
-if (!(status >= 200 && status < 300)) return finishFail('The database call zella_prepare_sms returned ' + status + '.');
+if (!(status >= 200 && status < 300)) return finishFail('The database call zella_prepare_sms' + (status ? ' returned ' + status : ' gave no answer') + '.');
 if (b.allowed !== true) return finishSkip(String(b.reason || 'not_allowed').slice(0, 60));
 if (b.live === true && !b.from) return finishFail('sender_number_not_set');
 
