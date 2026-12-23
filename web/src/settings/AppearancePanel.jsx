@@ -4,8 +4,8 @@ import { Banner, Card, Toggle } from "./SettingsKit";
 import { chime, deviceAlerts, setDeviceAlerts } from "../liveAlerts";
 
 // Settings > Personal > Appearance (admin and CRM). Personal only: it changes how this app (admin or CRM, each kept
-// apart) is laid out for the person signed in, on every device, and never for anyone else. There is one look, the
-// Zella Voice look (D-283), so there is no theme to choose. Every change applies at once and is saved to their account.
+// apart) is laid out for the person signed in, on every device, and never for anyone else. The CRM's colors, font and
+// corners are picked in Customize (customize/CustomizePanel.jsx). Every change applies at once and is saved to their account.
 
 const SIDEBAR = [
   { key: "full", label: "Full list", text: "Icons with their names" },
@@ -29,7 +29,7 @@ function SaveStatus() {
   if (save.status === "failed") {
     return (
       <Banner tone="error">
-        Your sidebar choice is showing on this device but wasn't saved to your account ({save.error}). Other devices won't see it yet.{" "}
+        Your choice is showing on this device but wasn't saved to your account ({save.error}). Other devices won't see it yet.{" "}
         <button type="button" className="zs-link" onClick={retryAppearanceSave}>Try again</button>
       </Banner>
     );
@@ -53,13 +53,13 @@ export function AppearancePanel() {
   return (
     <>
       <Banner>
-        These settings change how {APP_SCOPE === "crm" ? "the CRM" : "the admin dashboard"} is laid out for you only, on every device you sign in on.
+        These settings change how {APP_SCOPE === "crm" ? "the CRM" : "the admin dashboard"} looks for you only, on every device you sign in on.
         {APP_SCOPE === "crm" ? " The admin dashboard" : " The CRM"} has its own setting, and everyone else keeps their own. Changes show here
         straight away and are then saved to your account.
       </Banner>
       <SaveStatus />
 
-      <Card title="Sidebar" sub={`Now: ${sidebarMode(look) === "compact" ? "a slim dock" : "the full list"}. The button at the top of the sidebar switches it too.`}>
+      <Card title="Sidebar" sub={`Now: ${sidebarMode(look) === "compact" ? "a slim dock" : "the full list"}. The button at the top ${APP_SCOPE === "crm" ? "left of the page" : "of the sidebar"} switches it too.`}>
         <div className="zs-look-grid" role="radiogroup" aria-label="Sidebar">
           {SIDEBAR.map((o) => (
             <button key={o.key} type="button" role="radio" aria-checked={sidebarMode(look) === o.key}
@@ -72,12 +72,14 @@ export function AppearancePanel() {
         </div>
       </Card>
 
+      {APP_SCOPE === "crm" && <Card title="Colors, font and layout" sub="Open Customize, the palette button at the top of the CRM, to pick a theme color, font, corners and more. Only you see it." />}
+
       <NotificationSound />
 
       <Card title="Start again">
         <div className="zs-bg-actions">
           <button type="button" className="zs-btn" onClick={resetAppearance}>Back to the default</button>
-          <small className="zs-hint">The full sidebar list.</small>
+          <small className="zs-hint">{APP_SCOPE === "crm" ? "The full sidebar list and Zella Voice's own colors, font and corners." : "The full sidebar list."}</small>
         </div>
       </Card>
     </>

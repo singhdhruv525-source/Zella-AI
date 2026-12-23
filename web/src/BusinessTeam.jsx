@@ -171,7 +171,7 @@ export function TeamPage({ workspace, email, refreshKey, onNotice }) {
   return (
     <>
       <PageHead
-        crumb={`Team and staff / ${term("staff_plural")}`}
+        crumb={`Team / ${term("staff_plural")}`}
         title={term("staff_plural")}
         sub={`${term("staff_plural")}, their hours and breaks, and who is away. Your AI receptionist only books people who are available.`}
       >

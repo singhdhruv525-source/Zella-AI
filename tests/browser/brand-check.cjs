@@ -59,8 +59,8 @@ const measure = (p, side) => p.evaluate((side) => {
     duration: getComputedStyle(mark).transitionDuration,
     dock: (() => { const d = b.querySelector(".zv-dock"); if (!d || getComputedStyle(d).display === "none") return null;
       const x = d.getBoundingClientRect(); return { x: x.x, y: x.y, w: x.width, h: x.height, text: d.innerText.replace(/chevron_left/g, "").trim(), label: d.getAttribute("aria-label") }; })(),
-    scrollbars: [s, s.querySelector(".owner-nav")].filter(Boolean).map((e) => e.offsetWidth - e.clientWidth - parseFloat(getComputedStyle(e).borderLeftWidth) - parseFloat(getComputedStyle(e).borderRightWidth)),
-    scrolls: s.scrollHeight > s.clientHeight || Boolean(s.querySelector(".owner-nav") && s.querySelector(".owner-nav").scrollHeight > s.querySelector(".owner-nav").clientHeight),
+    scrollbars: [s, s.querySelector(".owner-nav"), s.querySelector('[data-sidebar="content"]')].filter(Boolean).map((e) => e.offsetWidth - e.clientWidth - parseFloat(getComputedStyle(e).borderLeftWidth) - parseFloat(getComputedStyle(e).borderRightWidth)),
+    scrolls: s.scrollHeight > s.clientHeight || Boolean(s.querySelector('[data-sidebar="content"]')?.scrollHeight > s.querySelector('[data-sidebar="content"]')?.clientHeight) || Boolean(s.querySelector(".owner-nav") && s.querySelector(".owner-nav").scrollHeight > s.querySelector(".owner-nav").clientHeight),
   };
 }, side);
 
@@ -81,9 +81,11 @@ function collapsedOk(m, tag, markH) {
 
 (async () => {
   const browser = await chromium.launch();
+  // The CRM's sidebar is the kit's (22 Dec 2026): the header's menu button folds it, so there is no arrow beside the logo,
+  // and under 1024 wide it is a sheet that opens in full, so there is no icon rail.
   const apps = [
-    { name: "admin", email: "admin@zella.test", side: ".owner-sidebar", route: "/", tablet: 850, toggle: ".owner-sidebar .zv-dock" },
-    { name: "crm", email: "owner@glow.test", side: ".ba-sidebar", route: "/app/today", tablet: 1000, toggle: ".ba-sidebar .zv-dock" },
+    { name: "admin", email: "admin@zella.test", side: ".owner-sidebar", route: "/", tablet: 850, toggle: ".owner-sidebar .zv-dock", menu: ".owner-menu-btn" },
+    { name: "crm", email: "owner@glow.test", side: '[data-sidebar="sidebar"]', route: "/app", tablet: 1000, sheet: true, toggle: '[data-sidebar="trigger"]:visible', menu: '[data-sidebar="trigger"]:visible' },
   ];
   for (const a of apps) {
     // default theme (no saved look) and sidebar states
@@ -94,8 +96,13 @@ function collapsedOk(m, tag, markH) {
     check(`${a.name}: colour logo on the light sidebar`, m.fullSrc.endsWith("zella-voice-logo-sidebar.png"));
     expandedOk(m, `${a.name} expanded`);
     const markH = m.mark.h;
+    if (a.sheet) {
+      const t = await p.locator(a.toggle).first().boundingBox();
+      check(`${a.name}: one menu button in the header, 44px, with a name, and no arrow beside the logo`, m.dock === null && t && t.width >= 44 && t.height >= 44 && await p.getByRole("button", { name: "Show or hide the menu" }).count() >= 1, JSON.stringify(t));
+    } else {
     check(`${a.name}: shrink arrow at the top, level with the logo, in the default theme`, m.dock && Math.abs((m.dock.y + m.dock.h / 2) - (m.full.y + m.full.h / 2)) < 1 && m.dock.x > m.full.r, JSON.stringify(m.dock));
     check(`${a.name}: the arrow is just an arrow (no text), with a name`, m.dock && m.dock.text === "" && m.dock.label === "Shrink the sidebar to icons", JSON.stringify(m.dock));
+    }
     check(`${a.name}: no scrollbar shown on the sidebar`, m.scrollbars.every((w) => w <= 0.5), JSON.stringify(m.scrollbars));
     await p.screenshot({ path: path.join(OUT, `brand-${a.name}-expanded.png`), clip: { x: 0, y: 0, width: 420, height: 320 } });
 
@@ -106,7 +113,7 @@ function collapsedOk(m, tag, markH) {
     await p.waitForTimeout(400);
     m = await measure(p, a.side);
     collapsedOk(m, `${a.name} collapsed`, markH);
-    check(`${a.name} collapsed: arrow centred under the bars, named Expand`, m.dock && Math.abs((m.dock.x + m.dock.w / 2) - (m.mark.x + m.mark.w / 2)) < 1.5 && m.dock.y > m.mark.y + m.mark.h && m.dock.label === "Expand the sidebar", JSON.stringify(m.dock));
+    if (!a.sheet) check(`${a.name} collapsed: arrow centred under the bars, named Expand`, m.dock && Math.abs((m.dock.x + m.dock.w / 2) - (m.mark.x + m.mark.w / 2)) < 1.5 && m.dock.y > m.mark.y + m.mark.h && m.dock.label === "Expand the sidebar", JSON.stringify(m.dock));
     check(`${a.name} collapsed: no scrollbar`, m.scrollbars.every((w) => w <= 0.5) , JSON.stringify(m.scrollbars));
     await p.locator(a.side).evaluate((e) => e.scrollTo(0, 0));
     await p.screenshot({ path: path.join(OUT, `brand-${a.name}-collapsed.png`), clip: { x: 0, y: 0, width: 420, height: 320 } });
@@ -128,8 +135,15 @@ function collapsedOk(m, tag, markH) {
     expandedOk(await measure(p, a.side), `${a.name} expanded again`);
     await ctx.close();
 
-    // tablet rail: collapsed without the dock
-    {
+    // tablet: the CRM opens its menu as a sheet, in full
+    if (a.sheet) {
+      const { ctx, p } = await open(browser, a.email, a.route, { width: a.tablet });
+      check(`${a.name} tablet (${a.tablet}px): no menu beside the page until it is opened`, await p.locator(`${a.side}:visible`).count() === 0);
+      await p.locator(a.menu).first().click(); await p.waitForTimeout(500);
+      expandedOk(await measure(p, a.side), `${a.name} tablet menu`);
+      await ctx.close();
+    } else {
+      // tablet rail: collapsed without the dock
       const { ctx, p } = await open(browser, a.email, a.route, { width: a.tablet });
       const t = await measure(p, a.side);
       collapsedOk(t, `${a.name} tablet rail (${a.tablet}px)`, markH);
@@ -139,7 +153,7 @@ function collapsedOk(m, tag, markH) {
     // phone drawer: expanded
     {
       const { ctx, p } = await open(browser, a.email, a.route, { width: 390, height: 844 });
-      await p.locator(a.name === "admin" ? ".owner-menu-btn" : ".ba-menu-btn").first().click();
+      await p.locator(a.menu).first().click();
       await p.waitForTimeout(500);
       const d = await measure(p, a.side);
       expandedOk(d, `${a.name} phone drawer`);
@@ -149,11 +163,11 @@ function collapsedOk(m, tag, markH) {
     // a short window: the menu scrolls without a scrollbar, and the logo stays where it is
     for (const [w, h, phone] of [[1280, 520, false], [390, 600, true]]) {
       const { ctx, p } = await open(browser, a.email, a.route, { width: w, height: h });
-      if (phone) { await p.locator(a.name === "admin" ? ".owner-menu-btn" : ".ba-menu-btn").first().click(); await p.waitForTimeout(500); }
+      if (phone) { await p.locator(a.menu).first().click(); await p.waitForTimeout(500); }
       const before = await measure(p, a.side);
       const moved = await p.evaluate((side) => {
         const s = document.querySelector(side);
-        const box = [s.querySelector(".ba-sidebar-scroll"), s.querySelector(".owner-nav"), s].find((e) => e && e.scrollHeight > e.clientHeight + 1);
+        const box = [s.querySelector('[data-sidebar="content"]'), s.querySelector(".owner-nav"), s].find((e) => e && e.scrollHeight > e.clientHeight + 1);
         if (!box) return { scrolled: 0 };
         box.scrollTop = box.scrollHeight;
         const sb = box.offsetWidth - box.clientWidth;

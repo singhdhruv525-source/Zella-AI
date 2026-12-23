@@ -1,24 +1,16 @@
-// Phone navigation (approved 25 Nov 2026, P1 to P29): which five tabs the bottom bar shows on a phone, as pure
+// Phone navigation (approved 25 Nov 2026, P1 to P29): which tabs the bottom bar shows on a phone, as pure
 // functions. The CRM tabs are built from buildNavigation()'s output (navConfig.js), so a tab can never open a page the
 // menu hides for this person's role, this business's plan or its industry. The admin tabs come from the admin's own
-// NAVIGATION list and the person's permissions. Every page stays in the side panel; the bar is a shortcut, never the
+// NAVIGATION list and the person's permissions. Every page stays in the menu; the bar is a shortcut, never the
 // only way in.
 //
-// CRM rule: Today | work | focus | Inbox | More. Today and Inbox are always there and More is always last.
-//   work:  Dispatch (dispatch on) · Calendar (scheduling on) · the first Orders record type (orders on) · Leads
-//   focus: Tables (tables on) · Check ins (clinic, dental or vet, with check ins on) · Leads (dispatch on) ·
-//          Customers, named by the industry (Guests, Clients, Patients)
-// A choice the person can't open is skipped and the next takes its place. The work tab always says "Calendar"
-// (owner decision 3, 25 Nov 2026), whatever the industry calls a booking.
-import { flatten } from "./navConfig.js";
+// CRM rule (owner, 22 Dec 2026, D-353; it replaces the 25 Nov tabs): Home | Calls | Messages | Calendar, the same for
+// every industry. The whole menu is in the drawer (the button at the top left). A tab the person or the business can't
+// open gives its place to the customer list (the industry's word), then to Tasks.
 
-// Under 768 wide: bottom bar and side panel. From 768 to 1023 the slim icon rail stays (owner decision 7).
+// Under 768 wide: the bottom bar. (The admin dashboard keeps its slim icon rail from 768 to 1023, owner decision 7.)
 export const PHONE_MAX = 767;
 export const PHONE_QUERY = `(max-width: ${PHONE_MAX}px)`;
-
-// Industries whose front desk runs on arrivals (todayConfig.js uses the same slugs).
-const CLINICS = new Set(["dental", "healthcare", "pet-care-veterinary"]);
-const RESTAURANTS = new Set(["restaurant"]);
 
 export const MORE_TAB = { key: "more", label: "More", icon: "menu" };
 
@@ -38,69 +30,20 @@ export function tabName(label, count, noun = "waiting", state = "ok") {
   return state === "stale" ? `${name}, may be out of date` : name;
 }
 
-// Is a capability on? true or false when the database says; undefined on an older database without capability data.
-function capability(capabilities, key) {
-  if (!capabilities) return undefined;
-  if (!capabilities[key]) return false;
-  return Boolean(capabilities[key].enabled);
-}
-
-const tab = (item, label, icon) => item && { key: item.page, page: item.page, label: label ?? item.label, icon: icon ?? item.icon };
-
 /**
- * The CRM's four page tabs (More is added by the bar).
- *   groups:       buildNavigation(access, term) for this business and person
- *   capabilities: zella_capabilities() result, or undefined on an older database
- *   industry:     the industry slug (restaurant, beauty-salon, dental, plumbing, ecommerce ...)
- *   recordTypes:  this business's record types (crm_record_types), for the Orders tab
- * Returns [{ key, page, label, icon }], in bar order, without duplicates.
+ * The CRM's four tabs, from buildNavigation(access, term) for this business and person.
+ * Returns [{ key, page, label, icon, badge }], in bar order, without duplicates.
  */
-export function crmTabs({ groups = [], capabilities, industry, recordTypes = [] } = {}) {
-  const items = flatten(groups);
-  const find = (page) => items.find((i) => i.page === page) ?? null;
-  const used = new Set();
-  const first = (choices) => {
-    for (const pick of choices) {
-      const t = pick();
-      if (t && !used.has(t.key)) { used.add(t.key); return t; }
-    }
-    return null;
-  };
-
-  const dispatchOn = Boolean(find("dispatch"));   // capabilityRequired: only listed once the database says it is on
-  const orders = () => {
-    if (capability(capabilities, "orders") !== true) return null;
-    const type = recordTypes.find((t) => t.enabled && t.capability === "orders" && find(`rec:${t.key}`));
-    return type ? tab(find(`rec:${type.key}`), type.plural, type.icon || "receipt_long") : null;
-  };
-  // Tables and check ins need the capability on. Without capability data (an older database) the industry decides,
-  // so a dental clinic never gets a Tables tab just because nothing says tables are off.
-  const tablesOn = () => {
-    const on = capability(capabilities, "tables");
-    return on === true || (on === undefined && RESTAURANTS.has(industry));
-  };
-  const checkinsOn = () => CLINICS.has(industry) && capability(capabilities, "checkins") !== false;
-
-  const today = first([() => tab(find("today"))]);
-  const work = first([
-    () => tab(find("dispatch"), "Dispatch"),
-    () => tab(find("calendar"), "Calendar"),
-    orders,
-    () => tab(find("leads"), "Leads"),
-  ]);
-  const focus = first([
-    () => (tablesOn() ? tab(find("tables"), "Tables") : null),
-    () => (checkinsOn() ? tab(find("checkins"), "Check ins") : null),
-    () => (dispatchOn ? tab(find("leads"), "Leads") : null),
-    () => tab(find("customers")),
-    () => tab(find("leads"), "Leads"),
-  ]);
-  const inbox = first([
-    () => tab(find("inbox"), "Inbox"),
-    () => tab(find("attention"), "Inbox"),
-    () => tab(find("messages"), "Inbox"),
-  ]);
-  return [today, work, focus, inbox].filter(Boolean);
+export function crmTabs(groups = []) {
+  const items = groups.flatMap((g) => g.items);
+  const out = [];
+  // the tab's own page: Calls without the Calls page would open Callbacks, so its place goes to the customer list
+  for (const page of ["today", "calls", "inbox", "calendar"]) {
+    const item = [(i) => i.page === page, (i) => i.id === "customers", (i) => i.id === "tasks"]
+      .map((is) => items.find(is)).find((i) => i && !out.some((t) => t.key === i.page));
+    if (item) out.push({ key: item.page, page: item.page, label: item.label, icon: item.icon, badge: item.badge });
+  }
+  return out;
 }
 
 // The admin bar: Overview | Businesses | Support | Operations | More (owner decision 4). A page the role can't open

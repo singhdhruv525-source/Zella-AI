@@ -158,3 +158,14 @@
 }
 /* While the width changes, nothing may make the sidebar scroll sideways */
 .ba-sidebar, .owner-sidebar { overflow-x: hidden; }
+
+/* The CRM's sidebar is the kit's (components/zv/AppShell.jsx, 22 Dec 2026): folded to icons, the bars alone sit in the middle. */
+[data-collapsible="icon"] .zv-brand { padding-left: 0; padding-right: 0; }
+[data-collapsible="icon"] .zv-brand-full { opacity: 0; transform: translateX(-6px); }
+[data-collapsible="icon"] .zv-brand-mark { left: calc(50% - var(--zv-mark-w) / 2); }
+/* the wordmark is gone before the closing edge reaches it, so it is never seen cut off */
+@media (prefers-reduced-motion: no-preference) {
+  [data-collapsible="icon"] .zv-brand-full { transition: opacity 70ms ease-in, transform 140ms ease-in; }
+}
+/* Dark (not offered yet, DARK_READY in crmLook.js): the logo's white version */
+:root[data-crm-mode="dark"] .zv-brand-full { content: url("/brand/zella-voice-logo-sidebar-white.png"); }

@@ -403,7 +403,7 @@ export function FollowThroughPage({ workspace, types, refreshKey }) {
   const d = due.data?.days === days ? due.data.rows : null;
   return (
     <div className="ba-page" data-follow="ready">
-      <PageHead crumb="Workspace / Follow through" title="Follow through" sub="Approvals you're waiting on, dates coming up, and problems holding work up, across every kind of record." />
+      <PageHead crumb="Customers / Follow through" title="Follow through" sub="Approvals you're waiting on, dates coming up, and problems holding work up, across every kind of record." />
       <ChipSelect label="Dates in the next" value={String(days)} onChange={(v) => setDays(Number(v))} lead={<Icon name="date_range" size="sm" />}
         options={[7, 14, 30, 60, 90].map((n) => [String(n), `${n} days`])} />
       {due.error ? (

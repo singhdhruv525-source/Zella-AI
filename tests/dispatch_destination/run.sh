@@ -66,7 +66,7 @@ holder=$!; sleep 1; t0=$(date +%s); out=$(apply "$M"); t1=$(date +%s); wait "$ho
 holder=$!; sleep 1; t0=$(date +%s); out=$(apply "$M"); t1=$(date +%s); wait "$holder"
 [[ "$out" == *LOCK_BUSY* ]] && [ "$(state)" = "$before" ] && [ $((t1 - t0)) -le 13 ] && ok "an open read stops the trigger step within 10 s (LOCK_BUSY) and nothing changes" || bad "read lock ($((t1 - t0)) s): $out"
 out=$(apply "$M") && ok "applies" || bad "apply: $out"
-echo "$out" | grep -q "would not pass today (not changed): 1 texts, 2 emails" && ok "existing rows counted (1 text, 2 emails), the same as the DEPLOY_ORDER check" || bad "count: $out"
+grep -q "would not pass today (not changed): 1 texts, 2 emails" <<< "$out" && ok "existing rows counted (1 text, 2 emails), the same as the DEPLOY_ORDER check" || bad "count: $out"
 [ "$("${P[@]}" -d "$DB" -c "select to_number || status from public.sms_messages where id = '7f000000-0000-4000-8000-0000000000aa'")" = "+15555550177sent" ] \
   && ok "the existing row is unchanged" || bad "existing row changed"
 "${P[@]}" -d "$DB" -c "update public.sms_messages set status = 'delivered' where id = '7f000000-0000-4000-8000-0000000000aa'" > /dev/null \

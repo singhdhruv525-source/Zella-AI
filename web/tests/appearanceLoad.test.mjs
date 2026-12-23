@@ -21,6 +21,16 @@ test("appearance.js loads, and an old saved look gives the Zella Voice look", as
     assert.deepEqual(m.normaliseAppearance({ theme: "classic", sidebar: "full" }), { sidebar: "full" });
     assert.deepEqual(m.normaliseAppearance({ sidebar: "floating" }), { sidebar: null }, "an unknown sidebar value");
     for (const bad of [null, undefined, "glass", 7, []]) assert.deepEqual(m.normaliseAppearance(bad), { sidebar: null }, String(bad));
+    // Customize (22 Dec 2026): the CRM's look is kept beside the sidebar choice, checked, and left out while it is the default
+    assert.deepEqual(m.normaliseAppearance({ sidebar: "full", look: { color: "pink", scale: "huge" } }).look.color, "pink");
+    assert.equal(m.normaliseAppearance({ look: { color: "pink", scale: "huge" } }).look.scale, "none");
+    assert.deepEqual(m.normaliseAppearance({ look: { color: "default" } }), { sidebar: null }, "the default look is not stored");
+    m.updateLook({ color: "teal" }); m.updateLook({ radius: "lg" });
+    assert.deepEqual([m.lookOf(m.getAppearance()).color, m.lookOf(m.getAppearance()).radius], ["teal", "lg"], "one change keeps the others");
+    m.updateAppearance({ sidebar: "compact" });
+    assert.equal(m.lookOf(m.getAppearance()).color, "teal", "folding the sidebar keeps the look");
+    m.resetAppearance();
+    assert.deepEqual(m.getAppearance(), { sidebar: null });
     assert.deepEqual(m.DEFAULT_APPEARANCE, { sidebar: null });
     assert.equal(m.getAppearance().sidebar, null, "nothing stored: the default");
     for (const gone of ["BACKGROUNDS", "isOwnPicture", "paletteFromPixels", "activePalette", "wallpaperUrl", "prepareBackground"]) assert.equal(m[gone], undefined, gone);

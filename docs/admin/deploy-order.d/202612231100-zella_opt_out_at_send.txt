@@ -1,6 +1,0 @@
-# An opt-out always wins at the last step before every provider, and ends the person's waiting messages (audit R4-1,
-# 23 Dec 2026; NN-8, REQ-AUT-06, REQ-AUT-07, REQ-MSG-02). Before the sender workflows that send one item at a time.
-sql: sql/zella_opt_out_at_send.sql
-after: zella_send_unknown
-after: zella_email_same_key
-after: zella_oauth_token_rotation

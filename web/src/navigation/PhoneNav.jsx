@@ -23,9 +23,10 @@ export function PhoneTopBar({ children, actions, searchOpen, search }) {
 }
 
 // ---------- Bottom bar (P1 to P5, P15) ----------
-// tabs: [{ key, label, icon, count, countNoun }]. Tapping the open tab scrolls back to the top.
-export function BottomBar({ tabs, selected, onSelect, onMore, moreOpen, moreCount, moreNoun = "to review", label = "Main" }) {
-  const all = [...tabs, { ...MORE_TAB, count: moreCount, countNoun: moreNoun }];
+// tabs: [{ key, label, icon, count, countNoun }]. Tapping the open tab scrolls back to the top. more: false leaves out
+// the More tab (the CRM, whose menu opens from the button at the top left).
+export function BottomBar({ tabs, selected, onSelect, onMore, moreOpen, moreCount, moreNoun = "to review", more = true, label = "Main" }) {
+  const all = more ? [...tabs, { ...MORE_TAB, count: moreCount, countNoun: moreNoun }] : tabs;
   return (
     <nav className="pn-tabbar" aria-label={label} style={{ "--pn-cols": all.length }}>
       {all.map((t) => {

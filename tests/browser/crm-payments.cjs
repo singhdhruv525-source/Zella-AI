@@ -145,7 +145,7 @@ async function shot(page, look, width, state, axeSource) {
       await a.page.waitForSelector(".zgc", { timeout: 10000 }).catch(() => {});
       await a.page.waitForSelector("#zpay-route-title:has-text('Pay for your plan')", { timeout: 5000 }).catch(() => {});
       check(`${tag}: Pay now opens its own page in the CRM: the address, the shell kept, a way back, the title`,
-        new URL(a.page.url()).pathname === `/app/settings/billing/pay/${OPEN}` && await a.page.isVisible(".ba-content") && (await a.page.locator(".ba-topbar, header, #ba-sidebar").count()) > 0
+        new URL(a.page.url()).pathname === `/app/settings/billing/pay/${OPEN}` && await a.page.isVisible(".ba-content") && (await a.page.locator('[data-slot="sidebar"]:visible, [data-slot="sidebar-inset"] > header:visible').count()) > 0
         && await a.page.isVisible(".zpay-route-crumbs a:has-text('Billing and subscription')") && (await a.page.locator("#zpay-route-title").innerText()) === "Pay for your plan");
       await a.page.waitForSelector(".zgc-summary:has-text('Your Pro plan')", { timeout: 5000 }).catch(() => {});
       check(`${tag}: no invoice number is shown on the pay page (it stays in the PDF); the summary says the plan and what it covers`,

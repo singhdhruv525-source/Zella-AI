@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { supabase } from "./supabase";
+import { isDefaultLook, normaliseLook } from "./crmLook";
 
-// Personal appearance of Zella Voice: whether the sidebar is a slim dock or the full list. There is one look, the
-// Zella Voice look (D-283); the older Classic and Glass looks, their background pictures and the picture's colours were
+// Personal appearance of Zella Voice: whether the sidebar is a slim dock or the full list and, in the CRM, the look the
+// person picked in Customize (`look`, crmLook.js; D-357). Without one it is the Zella Voice look (D-283); the older Classic and Glass looks, their background pictures and the picture's colours were
 // removed with the setting that chose them. Each person has their own choice, and the admin dashboard and the CRM each
 // have their own (changing one never changes the other). It is kept on the person's sign-in account (auth user
 // metadata, `zella_appearance: { admin, crm }`) so it follows them to any device, with a copy in this browser, tagged
@@ -12,7 +13,8 @@ import { supabase } from "./supabase";
 //
 // Applied as one attribute on <html> (data-zella-sidebar); styles/sidebar-dock.css does the rest. A choice saved
 // before the looks were removed (theme, background picture, dimming, colours from the picture) is ignored, and is
-// dropped from this browser's copy at start-up and from the account at the next save.
+// dropped from this browser's copy at start-up and from the account at the next save. The CRM's look is only stored here:
+// the signed in workspace puts it on the page (useCrmLook), so no other page ever has a theme.
 
 export const DEFAULT_APPEARANCE = { sidebar: null };
 // Which app this page is: the CRM lives under /app (and /welcome); everything else is the admin dashboard.
@@ -26,11 +28,12 @@ let owner = local?.user ?? null;   // whose choice this is (a user id), once sig
 let unsynced = local?.unsynced === true;
 let current = normaliseAppearance(local?.pref);
 
-// Only the sidebar choice is kept; anything else (an old theme such as "classic" or "glass", a background picture,
-// dimming, a palette) is dropped, so an old saved value always gives the Zella Voice look.
+// Only the sidebar choice and a CRM look are kept, each checked; anything else (an old theme such as "classic" or
+// "glass", a background picture, dimming, a palette) is dropped, so an old saved value always gives the Zella Voice look.
 export function normaliseAppearance(p) {
   const sidebar = p && typeof p === "object" ? p.sidebar : null;
-  return { sidebar: ["compact", "full"].includes(sidebar) ? sidebar : null };
+  const look = normaliseLook(p?.look);
+  return { sidebar: ["compact", "full"].includes(sidebar) ? sidebar : null, ...(isDefaultLook(look) ? {} : { look }) };
 }
 
 function readLocal() {
@@ -139,6 +142,9 @@ if (typeof document !== "undefined") {
 
 export function getAppearance() { return current; }
 export function updateAppearance(patch) { set({ ...current, ...patch }); }
+// The CRM look (Customize): one or more choices changed, the rest kept.
+export const lookOf = (p) => normaliseLook(p?.look);
+export function updateLook(patch) { set({ ...current, look: { ...lookOf(current), ...patch } }); }
 export function resetAppearance() { set({ ...DEFAULT_APPEARANCE }); }
 
 export function useAppearance() {
