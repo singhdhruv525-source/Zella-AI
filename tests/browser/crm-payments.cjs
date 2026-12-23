@@ -310,7 +310,9 @@ async function shot(page, look, width, state, axeSource) {
       // known here (no answer): "past due" from the server's status, never "paused" (NN-6, UX-1); no "payment didn't go
       // through" with Auto pay off (nothing was charged, owner MUST 3)
       const lead = await t.page.locator(".zpay-lead").innerText();
-      check(`${tag}: off only after Stripe's change came back (pending first); no pause claimed without the server`, pending === 1 && (await t.page.locator(".zpay-alert").count()) === 0
+      check(`${tag}: off only after Stripe's change came back (pending first); no pause claimed without the server`, pending === 1
+        // no answer to the stop's read: the panel says it couldn't check (an alert of its own, .zpay-stale), nothing else
+        && (await t.page.locator(".zpay-alert:not(.zpay-stale)").count()) === 0 && (await t.page.locator(".zpay-stale").count()) === 1
         && lead === "Your bill is past due. Pay it under Invoices to keep your AI receptionist and automations on." && !/paused|stopped/.test(lead), lead);
       await shot(t.page, look, width, "autopay-off", axeSource);
       await t.page.click(".zpay-autopay [role=switch]");
