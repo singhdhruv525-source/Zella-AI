@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_fk_delete_order.sql` | **Built, not applied.** 23 Dec 2026: 120 same-business keys (`TEN-5`) take the delete rule of the key beside them (cascade, or clear the link), so a delete no longer depends on which key's internal number sorts first. In production 2 are in the wrong order today: a version an assistant points at can't be deleted. Links to another business's row are refused as before, by the same key at the same moment. Exact rollback. Tests `tests/fk_delete_order/run.sh`: 27 passed on PostgreSQL 16 and 17. | 120 foreign keys made again under their own names; no column or data |

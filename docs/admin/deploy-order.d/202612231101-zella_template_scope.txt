@@ -1,0 +1,2 @@
+# A message template names a business or an industry, never both (audit R4-2, 23 Dec 2026; TEN-3). Independent of the others.
+sql: sql/zella_template_scope.sql
