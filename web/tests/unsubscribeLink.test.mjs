@@ -44,3 +44,12 @@ test("the too old message gives two ways forward, claims nothing and names nobod
   assert.doesNotMatch(words, /\{business|You're unsubscribed|<button|[–—]|customer/);
   assert.match(page, /if \(next === "expired"\) setBusiness\(""\)/);
 });
+
+// CodeAnt on #974: the pressed button goes away with the answer, so each answer is announced and its heading takes the focus
+test("every answer is announced and its heading can take the focus", () => {
+  assert.match(page, /<section className="cp-card" aria-live="polite">/);
+  for (const st of ["invalid", "expired", "unreachable", "busy", "error", "done"]) {
+    assert.match(page.split("\n").find((l) => l.includes(`state === "${st}"`)), /<h1 ref=\{heading\} tabIndex=\{-1\}>/, st);
+  }
+  assert.match(page, /if \(state !== "ready" && state !== "working"\) heading\.current\?\.focus\(\);/);
+});
