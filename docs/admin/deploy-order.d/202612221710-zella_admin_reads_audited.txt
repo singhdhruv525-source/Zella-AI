@@ -1,0 +1,2 @@
+# Tenant isolation audit F-19 (22 Dec 2026). Independent.
+sql: sql/zella_admin_reads_audited.sql
