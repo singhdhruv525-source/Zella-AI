@@ -71,7 +71,10 @@ zclaim_held_sql() { local pid=$1 app=$2; shift 2; local IFS=,
 # A collation other than C (ZPG_COLLATION, sql/baseline/restore.sh) is an input too, so a template built with one is
 # never reused for a build with another (with C, the default, the fingerprint is the same as before)
 # The scripts that do the building count too: a changed one can build something else from the same files (CodeAnt on #953)
-zclaim_scripts() { cat "$ZCLAIM_REPO/sql/baseline/restore.sh" "$ZCLAIM_REPO/tests/lib/collation.sh" "$ZCLAIM_REPO/tests/lib/build_live.sh"; }
+# The server's version counts as well: PostgreSQL 16 and 17 build different databases from the same files (MAINTAIN grants), and an
+# upgraded server must not reuse what the old one kept
+zclaim_server() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qtAX -c "select 'server ' || current_setting('server_version_num')"; }
+zclaim_scripts() { cat "$ZCLAIM_REPO/sql/baseline/restore.sh" "$ZCLAIM_REPO/tests/lib/collation.sh" "$ZCLAIM_REPO/tests/lib/build_live.sh" && zclaim_server; }
 zclaim_inputs() {
   local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST" "$ZCLAIM_REPO/sql/live/production_text.sql" "$ZCLAIM_REPO/sql/live/production_backups.sql" "$ZCLAIM_REPO/sql/live/production_settings.sql"); set -o pipefail
   while read -r f; do files+=("$ZCLAIM_REPO/sql/$f.sql"); done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZCLAIM_REPO/sql/MANIFEST" | grep -v '^$')
