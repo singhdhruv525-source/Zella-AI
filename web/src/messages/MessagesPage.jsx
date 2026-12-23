@@ -195,7 +195,7 @@ export function MessagesPage({ workspace, userId, page, list: chosen, onTab, ref
   );
 
   return (
-    <div className={`zv tw:flex tw:flex-col tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card ${embedded ? "tw:lg:h-[40rem]" : "tw:lg:-mx-6 tw:lg:-mt-4 tw:lg:-mb-10 tw:lg:h-[max(36rem,calc(100dvh-6rem))]"} tw:lg:overflow-hidden`}>
+    <div className={`zv tw:flex tw:flex-col tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card ${embedded ? "tw:lg:h-[40rem]" : "tw:lg:-mx-6 tw:lg:-mt-4 tw:lg:-mb-10 tw:lg:h-[max(36rem,calc(100dvh-6rem))] tw:lg:[.ba-content:has(.ba-banner)_&]:h-[max(36rem,calc(100dvh-11.5rem))]"} tw:lg:overflow-hidden`}>
       <Tabs value={tab} onPointerDownCapture={() => setRing(false)} onKeyDownCapture={() => setRing(true)} onValueChange={choose} activationMode="manual" className="tw:min-h-0 tw:min-w-0 tw:flex-1 tw:gap-0">
         <div hidden={over} className={over ? undefined : "tw:flex tw:shrink-0 tw:flex-col tw:border-b tw:border-border tw:px-4 tw:pt-3"}>
           <div className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:justify-between tw:gap-4">

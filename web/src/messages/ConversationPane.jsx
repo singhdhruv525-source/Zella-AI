@@ -9,11 +9,11 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { initials, personName } from "../BusinessUI";
-import { explain, useLoad } from "../BusinessShared";
+import { explain, plural, useLoad } from "../BusinessShared";
 import { formatDay, formatTime } from "../businessTime";
 import { NewTaskModal } from "../BusinessWork";
 import { whatHappened, whenWords, lengthWords } from "../calls/callWords";
-import { rowsOf } from "../home/useCard";
+import { countOf, rowsOf } from "../home/useCard";
 import { formatPhoneUs } from "../lib/format";
 import { replyBlock, threadFrom } from "../crm/inbox";
 import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
@@ -118,12 +118,13 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   const more = older.more ?? data?.more ?? false;
   // the same person's calls and next visit: each reads on its own, so one that fails never hides the messages
   const about = useLoad(async () => {
-    if (!c.customer_id) return { calls: [], visit: null };
-    const [calls, visits] = await Promise.all([
+    if (!c.customer_id) return { calls: [], visit: null, visits: 0 };
+    const [calls, next, visits] = await Promise.all([
       callHref ? rowsOf(supabase.from("calls_view").select("id, direction, status, ai_handled, summary, metadata, duration_seconds, created_at").eq("business_id", workspace.id).eq("customer_id", c.customer_id).order("created_at", { ascending: false }).limit(20)) : [],
       rowsOf(supabase.from("appointments").select("id, title, start_time").eq("business_id", workspace.id).eq("customer_id", c.customer_id).in("status", ["scheduled", "confirmed"]).gte("start_time", new Date().toISOString()).order("start_time").limit(1)),
+      countOf(supabase.from("appointments").select("id", { count: "exact", head: true }).eq("business_id", workspace.id).eq("customer_id", c.customer_id).eq("status", "completed")).catch(() => 0),   // extra: without it the rest still shows
     ]);
-    return { calls, visit: visits[0] ?? null };
+    return { calls, visit: next[0] ?? null, visits };
   }, [workspace.id, c.customer_id, Boolean(callHref)]);
   const visit = about.data?.visit;
   // the team's notes and the calls sit where they happened; one older than the messages shown waits for "Show earlier"
@@ -263,7 +264,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
         <div className="tw:min-w-0 tw:flex-1 tw:basis-48">
           <h2 ref={heading} tabIndex={-1} className="tw:m-0 tw:text-base tw:font-semibold tw:break-words tw:outline-none">{name}</h2>
           {/* one person's own conversation, not a list: their number may show */}
-          <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{person?.phone && channel === "sms" ? `${formatPhoneUs(person.phone)}, ` : ""}{conversationWords(channel).toLowerCase()}{agreed && <>, <span className={agreed.startsWith("Opted out") ? "tw:text-destructive" : ""}>{agreed}</span></>}</p>
+          <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{[channel === "email" ? person?.email : person?.phone && formatPhoneUs(person.phone), person?.created_at && `${clientWord} since ${new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: tz }).format(new Date(person.created_at))}`, about.data?.visits > 0 && plural(about.data.visits, "visit")].filter(Boolean).join(", ") || conversationWords(channel)}{agreed && <>. <span className={agreed.startsWith("Opted out") ? "tw:text-destructive" : ""}>{agreed}</span></>}</p>
           {c.subject && <p className="tw:m-0 tw:text-sm tw:break-words">{c.subject}</p>}
         </div>
         {!spam && <div className="tw:text-right tw:max-sm:w-full tw:max-sm:text-left"><StatusBadge tone={who.tone}>{who.label}</StatusBadge>{who.more && <p className="tw:m-0 tw:mt-1 tw:text-xs tw:text-muted-foreground">{who.more}</p>}</div>}
