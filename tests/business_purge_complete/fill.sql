@@ -3,10 +3,18 @@
 -- dropped first, because the words here are made up; the links between tables (foreign keys) are kept as production has
 -- them, and every value of a link is the value its parent row has, so a delete really follows them.
 set client_min_messages = warning;
-do $$ declare c record; begin
-  for c in select conrelid::regclass t, conname from pg_constraint where contype in ('c', 'x') and connamespace = 'public'::regnamespace and conparentid = 0 and conrelid <> 0 loop
-    execute format('alter table %s drop constraint if exists %I cascade', c.t, c.conname);
-  end loop; end $$;
+-- A partition's own copy of a rule can't be dropped while its parent has it ("cannot drop inherited constraint"), and which of the
+-- two the catalog lists first is chance (audit, PostgreSQL 17.6, 23 Dec 2026). So only rules nobody hands down are dropped,
+-- pass after pass: dropping the parent's frees the copies.
+do $$ declare c record; n int; begin
+  loop n := 0;
+    for c in select conrelid::regclass t, conname from pg_constraint where contype in ('c', 'x') and connamespace = 'public'::regnamespace and conparentid = 0 and coninhcount = 0 and conrelid <> 0 loop
+      execute format('alter table %s drop constraint if exists %I cascade', c.t, c.conname); n := n + 1;
+    end loop;
+    exit when n = 0;
+  end loop;
+  if exists (select from pg_constraint where contype in ('c', 'x') and connamespace = 'public'::regnamespace and conrelid <> 0) then raise exception 'fill.sql: a check on values is still there'; end if;
+end $$;
 
 create schema zpf;
 create table zpf.rows (tbl text, biz uuid, was text);   -- each row as it was written
