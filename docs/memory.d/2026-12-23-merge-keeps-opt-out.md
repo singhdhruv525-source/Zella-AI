@@ -6,3 +6,8 @@
   `sql/zella_sms_stop_words.sql` make. Both go before it.
 - Its suites run twice: on the state they were written for, and on production now (`ZBASE`).
 - **Lesson:** an edit that anchors on a line another file rewrites breaks when that file lands; anchor on the statement after it.
+- Its suite failed at random, one different check each time. `tests/lib/build_live.sh --until <applied file>` looked the name up with
+  `printf | grep -q` under `pipefail`; on a busy server grep left early about 3 times in 100, the name read as "not applied yet", and
+  the copy was built as production now, without a word. Fixed with a here-string, as #953 does. Any suite that builds a past state
+  could fail, or pass, on the wrong state before this. `tests/lib/build_live_until_test.sh` makes the old line fail every time.
+- Lesson: an empty error text isn't proof that a file applied. A lost connection gives the same. Check psql's own result.

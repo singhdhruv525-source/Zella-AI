@@ -70,7 +70,9 @@ mapfile -t FILES < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST"
 if [ -n "$UNTIL" ]; then
   # a plain file name of sql/, checked before the manifest lookup, which compares it literally (never as a pattern)
   [[ "$UNTIL" =~ ^[A-Za-z0-9_]+$ ]] && [ -f "$REPO/sql/$UNTIL.sql" ] || { echo "build_live: sql/$UNTIL.sql does not exist" >&2; exit 1; }
-  if ! printf '%s\n' "${FILES[@]}" | grep -Fqx -- "$UNTIL"; then
+  # a here-string, never a pipe: with pipefail, grep -q leaving at its first match could end the writer with SIGPIPE, and
+  # an applied file then read as "not applied yet", building production now without a word (seen under load, 22 Dec 2026)
+  if ! grep -Fqx -- "$UNTIL" <<< "$(printf '%s\n' "${FILES[@]}")"; then
     UNTIL=""   # not applied yet: it comes after every file production has, so the state before it is production now
   fi
 fi

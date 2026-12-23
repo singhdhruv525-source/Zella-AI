@@ -35,7 +35,12 @@ for sfx in _snd _mcm _cw _ec _er _cc _lt; do
 done
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 M="$REPO/sql/zella_merge_keeps_opt_out.sql"; R="$REPO/sql/rollback/zella_merge_keeps_opt_out_rollback.sql"
-fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+# every file this run applies is noted with its real result (STEPS); a failure prints the ones since the last check that passed,
+# from the run that failed, and what that copy holds. Nothing is applied again to describe a failure (23 Dec 2026)
+STEPS=$(mktemp); WHY=""
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); : > "$STEPS"; }
+bad() { local d; d=$(tail -1 "$STEPS" | cut -d' ' -f1)
+  echo "FAIL $*"; fails=$((fails + 1)); [ -s "$STEPS" ] && { sed 's/^/     step: /' "$STEPS"; echo "     $d now holds: $(holds "$d")"; }; : > "$STEPS"; }
 # this run's own databases (handoff rule 8; CodeAnt-prep review on #728): DB and the template are claimed for the whole
 # run above (zclaim_init), and every name derived from DB is claimed on the same session before anything is built
 # (zclaim_more), so a second run given the same ZTEST_DB is refused before it builds anything. Each claimed name must
@@ -57,28 +62,58 @@ zclaim_more() { # name...: claimed on this run's claim session, and absent
   done; }
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 . "$REPO/tests/lib/messaging_safety_base.sh"
+# which files a copy holds, by the originals they archived: all of them (blive compares copies with it), and the ones named here in words
+archived() { "${P[@]}" -d "$1" -c "select string_agg(distinct migration, ' ' order by migration) from public.zella_function_archive" 2>&1 | tail -1; }
+holds() { local a f o=""; a=$(archived "$1"); for f in zella_message_caller_match zella_merge_ledger zella_live_switches zella_contact_window zella_consent_tie_opt_out zella_merge_keeps_opt_out; do
+    [[ " $a " == *" $f "* ]] && o="$o, $f"; done; case "$a" in *rror*|*FATAL*) echo "$a";; *) [ -n "$o" ] && echo "${o#, }" || echo "none of the files this suite is about";; esac; }
+# the files production got from zella_message_caller_match on: a copy of the past base holds none of them
+LATE=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | sed -n '/^zella_message_caller_match$/,$p')
+[ "$(wc -l <<< "$LATE")" -gt 100 ] || { echo "REFUSED: sql/MANIFEST doesn't list zella_message_caller_match and what came after it"; exit 1; }
+ASKED=""   # what the first copy holds; every later copy must hold the same
+in_state() { # db: the copy just built is in the state asked for (tests/lib/build_live.sh once built production now for the past base, without a word)
+  local a f; a=$(archived "$1")
+  [[ "$a" == zella_* ]] || { WHY="what $1 holds could not be read: $a"; return 1; }
+  if [ "$ZBASE" = past ]; then
+    f=$(tr ' ' '\n' <<< "$a" | grep -Fx -f <(echo "$LATE") | tr '\n' ' '); [ -z "$f" ] || { WHY="$1 was asked for as production before zella_message_caller_match, but it holds $(wc -w <<< "$f") files that came with it or after, such as ${f%% *}"; return 1; }
+  else
+    for f in zella_message_caller_match zella_contact_window; do [[ " $a " == *" $f "* ]] || { WHY="$1 was asked for as production now, but it lacks $f"; return 1; }; done
+  fi
+  [ "${ASKED:=$a}" = "$a" ] || { WHY="$1 doesn't hold what this run's first copy holds: $(diff <(tr ' ' '\n' <<< "$ASKED") <(tr ' ' '\n' <<< "$a") | grep '^[<>]' | head -3 | tr '\n' ' ')"; return 1; }; }
 # every copy is built on the messaging safety base (live switches #730 and contact window #731 first; ruling on #728,
 # CodeAnt 4835721674), unless "production" is given as the second argument
-blive() { # db [production]: tests/lib/build_live.sh onto a name this run claimed, from its own template; the OID recorded either way
-  local rc o
-  if [ "$1" = "$DB" ]; then zclaim_build "${UNTIL[@]}"; rc=$?
+blive() { # db [production]: tests/lib/build_live.sh onto a name this run claimed, from its own template; the OID recorded either way; WHY says why not
+  local rc o log
+  WHY=""; log=$(mktemp)
+  if [ "$1" = "$DB" ]; then zclaim_build "${UNTIL[@]}" > "$log" 2>&1; rc=$?
   else
-    [ -n "${CLAIMED[$1]:-}" ] || { echo "FAIL $1 is not a name this run claimed" >&2; return 1; }
+    [ -n "${CLAIMED[$1]:-}" ] || { WHY="$1 is not a name this run claimed"; echo "FAIL $WHY" >&2; rm -f "$log"; return 1; }
     zclaim_check
-    ZPG_TEMPLATE=$ZCLAIM_TPL "$REPO/tests/lib/build_live.sh" "$1" "${UNTIL[@]}"; rc=$?
+    ZPG_TEMPLATE=$ZCLAIM_TPL "$REPO/tests/lib/build_live.sh" "$1" "${UNTIL[@]}" > "$log" 2>&1; rc=$?
     zclaim_record   # the template, when this build made it
     o=$(zclaim_oid "$1") && [[ "$o" =~ ^[0-9]+$ ]] && MADE[$1]=$o
   fi
-  [ $rc = 0 ] && [ "${2:-}" != production ] && { zella_messaging_safety_base "$1" || rc=1; }
-  return $rc
+  if [ $rc != 0 ]; then WHY="the build of $1 failed (exit $rc): $(tail -2 "$log" | tr '\n' ' ')"
+  elif ! in_state "$1"; then rc=1
+  elif [ "${2:-}" != production ]; then o=$(zella_messaging_safety_base "$1" 2>&1) || { rc=1; WHY="$o"; }; fi
+  rm -f "$log"; return $rc
 }
+ready() { # db file...: a copy in the state asked for, with these files of sql/ applied; WHY says which step failed, and what is there
+  local db=$1 f e; shift
+  blive "$db" > /dev/null || return 1
+  for f in "$@"; do e=$(err "$db" "$REPO/sql/$f.sql"); [ -z "$e" ] || { WHY="sql/$f.sql on $db: $e"; return 1; }; done; }
 dropmade() { # db (a derived name): dropped only while it is the very database this run made (its recorded OID)
   zclaim_drop "$1" "${MADE[$1]:-}" 0; unset "MADE[$1]"; }
 zclaim_on_exit() { # the derived names, after the claim's own cleanup of DB and the template (KEEP=1 keeps them)
-  local d; [ "${KEEP:-}" = 1 ] && return 0
+  local d; rm -f "$STEPS"; [ "${KEEP:-}" = 1 ] && return 0
   for d in "${!CLAIMED[@]}"; do dropmade "$d"; done; }
 zclaim_more $(for sfx in _snd _mcm _cw _ec _er _cc _lt; do echo "$DB$sfx"; done)
-err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
+# err: "" only when the whole file really ran (psql said so); else its error code (ERROR when it has none), or NO_RESULT with
+# psql's own words when there was no answer from the file at all: a lost connection, a missing database. errline: the whole message
+errline() { local out rc m; out=$("${P[@]}" -d "$1" "${@:3}" -f "$2" 2>&1); rc=$?
+  m=$(sed -nE 's/^.*ERROR: +//p' <<< "$out" | sed -n 1p)
+  [ -n "$m" ] || [ $rc = 0 ] || m="NO_RESULT: psql exit $rc: $(tail -1 <<< "$out")"
+  echo "$1 $(basename "$2"): ${m:-applied}" >> "$STEPS"; printf '%s' "$m"; }
+err() { local m; m=$(errline "$@"); [ -z "$m" ] && return 0; if [[ "$m" =~ ^([A-Z_]+): ]]; then echo "${BASH_REMATCH[1]}"; else echo ERROR; fi; }
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 # a fingerprint that can't be read fails the run (#292's run.sh; CodeAnt-prep review on #728): piped straight into
 # md5sum, two failed reads hashed alike and an "unchanged" check passed vacuously. The failure is recorded (zclaim_fail,
@@ -99,15 +134,15 @@ F="'public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure"
 # every existing function this file edits: grants, owner, security definer and settings must stay as they were
 EDITED="'public.zella_merge_customers(uuid,uuid,uuid)', 'public.zella_unsubscribe_email(text)', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'public.zella_receive_inbound_email(text,jsonb)', 'public.zella_record_email_event(text,jsonb,text)', 'public.zella_move_open_work(uuid,uuid,uuid)', 'public.zella_offboard_member(uuid,uuid,uuid)', 'public.zella_recover_orphaned_work()', 'public.zella_rebalance_assignments()', 'public.zella_queue_lead_reactivation(integer)', 'public.zella_erase_customer(uuid,uuid)', 'public.zella_resolve_duplicate(uuid,text)'"
 acl="select count(*) || ' ' || string_agg(p || '=' || coalesce(x.proacl::text, '') || ':' || x.proowner::regrole::text || ':' || x.prosecdef || ':' || coalesce(array_to_string(x.proconfig, ','), ''), ' ' order by p) from unnest(array[$EDITED]) p join pg_proc x on x.oid = p::regprocedure"
-blive "$DB" > /dev/null && [ "$(err "$DB" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { echo "FAIL build"; exit 1; }
+ready "$DB" zella_merge_ledger || { echo "FAIL build: $WHY"; exit 1; }
 # it uses zella_consent_latest, from sql/zella_consent_tie_opt_out.sql: before that, it refuses and changes nothing
 p0=$(fp "$DB")
-[ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_consent_tie_opt_out.sql first (zella_consent_latest is missing)" ] \
+[ "$(errline "$DB" "$M")" = "VERSION_MISMATCH: apply sql/zella_consent_tie_opt_out.sql first (zella_consent_latest is missing)" ] \
   && [ "$(fp "$DB")" = "$p0" ] && ok "before sql/zella_consent_tie_opt_out.sql it refuses, naming that file, changing nothing" || bad "dependency guard"
 [ "$(err "$DB" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] || { bad "apply sql/zella_consent_tie_opt_out.sql"; exit 1; }
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
 case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on the messaging safety base as it is, with the tie rule (a merge undoes an opt-out)";; *) bad "the behavior didn't fail without the file";; esac
-[ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
+[ "$(err "$DB" "$M" -c 'set default_transaction_isolation = serializable')" = "ISOLATION_REQUIRED" ] \
   && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
 # merges made before this file go into the merge ledger from their customer.merged audit records only (ruling on #728):
 # one real merge in business A; a record naming another business's customer, and one with no valid merged_from, add
@@ -169,7 +204,7 @@ SQL
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(err "$DB" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(fp "$DB")" = "$after" ] \
-  && ok "sql/zella_consent_tie_opt_out.sql runs again after this file (which edits its zella_unsubscribe_email) and changes nothing (DB-2)" || bad "tie file again after this file: $(err "$DB" "$REPO/sql/zella_consent_tie_opt_out.sql")"
+  && ok "sql/zella_consent_tie_opt_out.sql runs again after this file (which edits its zella_unsubscribe_email) and changes nothing (DB-2)" || bad "tie file again after this file"
 [ "$(q "$DB" "select count(*) from public.zella_customer_merges where business_id = '0e5b0000-0000-0000-0000-0000000000a1'")" = 1 ] && ok "a second run adds nothing to the merge ledger" || bad "ledger backfill twice"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && [ "${before_acl%% *}" = 14 ] && ok "grants, owner, security definer and settings of all 14 functions this file edits unchanged" \
   || bad "grants changed: $(diff <(tr ' ' '\n' <<< "$before_acl") <(tr ' ' '\n' <<< "$(q "$DB" "$acl")") | grep '^[<>]' | head -2)"
@@ -245,7 +280,7 @@ CL="'public.zella_consent_latest(uuid,uuid,text,text,text,text)'::regprocedure"
 cldef=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($CL)")
 q "$DB" "do \$\$ begin execute regexp_replace(pg_get_functiondef($CL), 'select', 'select /* drift */', ''); end \$\$" > /dev/null
 d=$(fp "$DB")
-[ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: zella_consent_latest is not sql/zella_consent_tie_opt_out.sql's version" ] && [ "$(fp "$DB")" = "$d" ] \
+[ "$(errline "$DB" "$M")" = "VERSION_MISMATCH: zella_consent_latest is not sql/zella_consent_tie_opt_out.sql's version" ] && [ "$(fp "$DB")" = "$d" ] \
   && ok "a changed zella_consent_latest stops the file (VERSION_MISMATCH), changing nothing" || bad "consent_latest drift: $("${P[@]}" -d "$DB" -f "$M" 2>&1 | grep -m1 ERROR)"
 printf '%s;\n' "$cldef" | "${P[@]}" -d "$DB" -f - > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "could not restore zella_consent_latest"
@@ -273,7 +308,7 @@ TR="$REPO/sql/rollback/zella_consent_tie_opt_out_rollback.sql"; CR="$REPO/sql/ro
   && [ "$(q "$DB" "select md5(pg_get_functiondef('public.zella_unsubscribe_email(text)'::regprocedure))")" = 90e424307e1e33acfe9b83c478531325 ] \
   && [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$z1" ] \
   && ok "after the documented rollback order, this rollback runs again, twice, and changes nothing" \
-  || bad "rollback again after the documented order: $("${P[@]}" -d "$DB" -f "$R" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)"
+  || bad "rollback again after the documented order"
 if [ "$ZBASE" = past ]; then   # files production already has: only on the state before them
 # with main's sql/zella_inbound_email_sender.sql (built, it edits zella_receive_inbound_email's From parse): applied
 # first, this file accepts its version and edits it; the rollback puts that version back exactly. The other way round,
@@ -281,19 +316,19 @@ if [ "$ZBASE" = past ]; then   # files production already has: only on the state
 IE="'public.zella_receive_inbound_email(text,jsonb)'::regprocedure"; SND="$REPO/sql/zella_inbound_email_sender.sql"
 SD="${DB}_snd"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$SD" || exit 1
 dropmade "$SD"
-if blive "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+if ready "$SD" zella_merge_ledger zella_consent_tie_opt_out; then
   [ "$(err "$SD" "$SND")" = "" ] || bad "apply sql/zella_inbound_email_sender.sql"
   s0=$(fp "$SD")
   [ "$(err "$SD" "$M")" = "" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = 505906fa318aae24495f2aecf0b0ad89 ] && [ "$(err "$SD" "$M")" = "" ] \
     && [ "$(err "$SD" "$R")" = "" ] && [ "$(fp "$SD")" = "$s0" ] && [ "$(q "$SD" "select md5(pg_get_functiondef($IE))")" = 6a50df0218c690b415494d843fbacdcc ] \
     && ok "after sql/zella_inbound_email_sender.sql: applies (twice) on its version, and the rollback puts that version back exactly" || bad "with the sender file first"
   dropmade "$SD"
-  if blive "$SD" > /dev/null && [ "$(err "$SD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$SD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$SD" "$M")" = "" ]; then
+  if ready "$SD" zella_merge_ledger zella_consent_tie_opt_out zella_merge_keeps_opt_out; then
     s1=$(fp "$SD")
     [ "$(err "$SD" "$SND")" = "VERSION_MISMATCH" ] && [ "$(fp "$SD")" = "$s1" ] \
-      && ok "the other way round, sql/zella_inbound_email_sender.sql refuses (VERSION_MISMATCH), changing nothing" || bad "sender file after this file: $(err "$SD" "$SND")"
-  else bad "sender copy (this file first)"; fi
-else bad "sender copy"; fi
+      && ok "the other way round, sql/zella_inbound_email_sender.sql refuses (VERSION_MISMATCH), changing nothing" || bad "sender file after this file"
+  else bad "sender copy (this file first): $WHY"; fi
+else bad "sender copy: $WHY"; fi
 dropmade "$SD"
 # with #678's sql/zella_message_caller_match.sql (built, it edits zella_resolve_duplicate): applied first, this file
 # accepts its version and edits it; the rollback puts that version back exactly. The other way round, that file refuses
@@ -301,19 +336,19 @@ dropmade "$SD"
 RDF="'public.zella_resolve_duplicate(uuid,text)'::regprocedure"; MCM="$REPO/sql/zella_message_caller_match.sql"
 MD="${DB}_mcm"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$MD" || exit 1
 dropmade "$MD"
-if blive "$MD" > /dev/null && [ "$(err "$MD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$MD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+if ready "$MD" zella_merge_ledger zella_consent_tie_opt_out; then
   [ "$(err "$MD" "$MCM")" = "" ] || bad "apply sql/zella_message_caller_match.sql"
   m0=$(fp "$MD")
   [ "$(err "$MD" "$M")" = "" ] && [ "$(q "$MD" "select md5(pg_get_functiondef($RDF))")" = 28b330c6463828d23e237c28ce739145 ] && [ "$(err "$MD" "$M")" = "" ] \
     && [ "$(err "$MD" "$R")" = "" ] && [ "$(fp "$MD")" = "$m0" ] && [ "$(q "$MD" "select md5(pg_get_functiondef($RDF))")" = da85e9e8c0192121b255377403b98609 ] \
     && ok "after sql/zella_message_caller_match.sql (#678): applies (twice) on its zella_resolve_duplicate, and the rollback puts that version back exactly" || bad "with #678 first"
   dropmade "$MD"
-  if blive "$MD" > /dev/null && [ "$(err "$MD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$MD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$MD" "$M")" = "" ]; then
+  if ready "$MD" zella_merge_ledger zella_consent_tie_opt_out zella_merge_keeps_opt_out; then
     m1=$(fp "$MD")
     [ "$(err "$MD" "$MCM")" = "VERSION_MISMATCH" ] && [ "$(fp "$MD")" = "$m1" ] \
-      && ok "the other way round, sql/zella_message_caller_match.sql refuses (VERSION_MISMATCH), changing nothing" || bad "#678 after this file: $(err "$MD" "$MCM")"
-  else bad "#678 copy (this file first)"; fi
-else bad "#678 copy"; fi
+      && ok "the other way round, sql/zella_message_caller_match.sql refuses (VERSION_MISMATCH), changing nothing" || bad "#678 after this file"
+  else bad "#678 copy (this file first): $WHY"; fi
+else bad "#678 copy: $WHY"; fi
 dropmade "$MD"
 # with sql/zella_contact_window.sql (#731, in the messaging safety base; it edits zella_queue_lead_reactivation): this
 # file accepts its version and edits it, and the rollback puts that version back exactly. The other way round can't be
@@ -322,19 +357,19 @@ dropmade "$MD"
 QLR="'public.zella_queue_lead_reactivation(integer)'::regprocedure"
 WD="${DB}_cw"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WD" || exit 1
 dropmade "$WD"
-if blive "$WD" > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+if ready "$WD" zella_merge_ledger zella_consent_tie_opt_out; then
   w0=$(fp "$WD")
   [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] && [ "$(err "$WD" "$M")" = "" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = cee83c4c1587b4f3e1908af558bd3cc4 ] && [ "$(err "$WD" "$M")" = "" ] \
     && [ "$(err "$WD" "$R")" = "" ] && [ "$(fp "$WD")" = "$w0" ] && [ "$(q "$WD" "select md5(pg_get_functiondef($QLR))")" = 055ed70e25443b1030e3546885cbbaef ] \
-    && ok "after sql/zella_contact_window.sql: applies (twice) on its zella_queue_lead_reactivation, and the rollback puts that version back exactly" || bad "with contact window first: $(err "$WD" "$M")"
+    && ok "after sql/zella_contact_window.sql: applies (twice) on its zella_queue_lead_reactivation, and the rollback puts that version back exactly" || bad "with contact window first"
   dropmade "$WD"
-  if blive "$WD" production > /dev/null && [ "$(err "$WD" "$REPO/sql/zella_merge_ledger.sql")" = "" ]; then
+  if blive "$WD" production > /dev/null && { e=$(err "$WD" "$REPO/sql/zella_merge_ledger.sql"); [ "$e" = "" ] || { WHY="sql/zella_merge_ledger.sql on $WD: $e"; false; }; }; then
     w1=$(fp "$WD")
-    [ "$("${P[@]}" -d "$WD" -f "$REPO/sql/zella_consent_tie_opt_out.sql" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_live_switches.sql (#730), then sql/zella_contact_window.sql (#731) first (zella_claim_callbacks is production's or live switches' version)" ] \
+    [ "$(errline "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "VERSION_MISMATCH: apply sql/zella_live_switches.sql (#730), then sql/zella_contact_window.sql (#731) first (zella_claim_callbacks is production's or live switches' version)" ] \
       && [ "$(err "$WD" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$WD")" = "$w1" ] \
-      && ok "on production's state the tie file refuses, naming live switches and contact window, and so does this file, changing nothing" || bad "on production's state: $(err "$WD" "$REPO/sql/zella_consent_tie_opt_out.sql") / $(err "$WD" "$M")"
-  else bad "production copy"; fi
-else bad "contact window copy"; fi
+      && ok "on production's state the tie file refuses, naming live switches and contact window, and so does this file, changing nothing" || bad "on production's state"
+  else bad "production copy: $WHY"; fi
+else bad "contact window copy: $WHY"; fi
 dropmade "$WD"
 # main's erase chain (owner ruling on #728): the resolution note, notes cleanup, erasure hold, qualification and lost
 # reason files, applied in their DEPLOY_ORDER order. On every state that chain can make, this file applies (twice) and
@@ -346,15 +381,17 @@ XD="${DB}_ec"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$XD" || exit 1
 states=0; good=0; seen=""
 for m in $(seq 0 31); do
   dropmade "$XD"
-  blive "$XD" > /dev/null && [ "$(err "$XD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { bad "erase chain copy"; break; }
-  okc=1; for i in 0 1 2 3 4; do (( (m >> i) & 1 )) || continue; [ "$(err "$XD" "$REPO/sql/${CH[$i]}.sql")" = "" ] || { okc=0; break; }; done
+  ready "$XD" zella_merge_ledger || { bad "erase chain copy: $WHY"; break; }
+  # a set the chain itself refuses (VERSION_MISMATCH) is no state of it; anything else that stops a file is a failure, never a skip
+  okc=1; for i in 0 1 2 3 4; do (( (m >> i) & 1 )) || continue; e=$(err "$XD" "$REPO/sql/${CH[$i]}.sql"); [ "$e" = "" ] && continue; okc=0
+    [ "$e" = VERSION_MISMATCH ] || bad "erase chain set $m: sql/${CH[$i]}.sql: $e"; break; done
   [ $okc = 1 ] || continue
   [ "$(err "$XD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] || { bad "tie file on erase chain state $m"; continue; }
   e0=$(q "$XD" "select md5(pg_get_functiondef($EF))"); states=$((states + 1)); seen="$seen $e0"
   x0=$(fp "$XD")
   [ "$(err "$XD" "$M")" = "" ] && [ "$(err "$XD" "$M")" = "" ] && [ "$(q "$XD" "select md5(pg_get_functiondef($EF))")" != "$e0" ] \
     && [ "$(err "$XD" "$R")" = "" ] && [ "$(fp "$XD")" = "$x0" ] && [ "$(q "$XD" "select md5(pg_get_functiondef($EF))")" = "$e0" ] && good=$((good + 1)) \
-    || bad "erase chain state $m ($e0): $(err "$XD" "$M")"
+    || bad "erase chain state $m ($e0)"
 done
 nv=$(tr ' ' '\n' <<< "$seen" | sort -u | grep -c .)
 [ "$good" = "$states" ] && [ "$nv" = 12 ] \
@@ -362,11 +399,11 @@ nv=$(tr ' ' '\n' <<< "$seen" | sort -u | grep -c .)
   || bad "erase chain: $good of $states states, $nv versions"
 for f in zella_erase_customer_resolution_note zella_customer_erasure_hold zella_erase_customer_qualification; do
   dropmade "$XD"
-  if blive "$XD" > /dev/null && [ "$(err "$XD" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$XD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$XD" "$M")" = "" ]; then
+  if ready "$XD" zella_merge_ledger zella_consent_tie_opt_out zella_merge_keeps_opt_out; then
     x1=$(fp "$XD"); e1=$(q "$XD" "select md5(pg_get_functiondef($EF))")
     [ "$(err "$XD" "$REPO/sql/$f.sql")" = "VERSION_MISMATCH" ] && [ "$(fp "$XD")" = "$x1" ] && [ "$(q "$XD" "select md5(pg_get_functiondef($EF))")" = "$e1" ] \
-      && ok "sql/$f.sql applied after this file refuses (VERSION_MISMATCH), changing nothing" || bad "$f after this file: $(err "$XD" "$REPO/sql/$f.sql")"
-  else bad "erase copy for $f"; fi
+      && ok "sql/$f.sql applied after this file refuses (VERSION_MISMATCH), changing nothing" || bad "$f after this file"
+  else bad "erase copy for $f: $WHY"; fi
 done
 dropmade "$XD"
 fi   # ZBASE=past
@@ -374,35 +411,35 @@ fi   # ZBASE=past
 # file edits): applied first, as the order has it, this file takes its versions and the rollback puts them back exactly
 if [ "$ZBASE" = now ]; then
   QD="${DB}_snd"; dropmade "$QD"
-  if blive "$QD" > /dev/null && [ "$(err "$QD" "$REPO/sql/zella_quarantined_events.sql")" = "" ] && [ "$(err "$QD" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+  if ready "$QD" zella_quarantined_events zella_consent_tie_opt_out; then
     k0=$(fp "$QD")
     [ "$(err "$QD" "$M")" = "" ] && [ "$(err "$QD" "$M")" = "" ] && [ "$(behavior "$QD")" = "ALL PASSED" ] && [ "$(err "$QD" "$R")" = "" ] && [ "$(fp "$QD")" = "$k0" ] \
-      && ok "after sql/zella_quarantined_events.sql: applies (twice), the behavior passes, and the rollback puts its versions back exactly" || bad "with quarantined events first: $(err "$QD" "$M") $(behavior "$QD")"
-  else bad "quarantined events copy"; fi
+      && ok "after sql/zella_quarantined_events.sql: applies (twice), the behavior passes, and the rollback puts its versions back exactly" || bad "with quarantined events first"
+  else bad "quarantined events copy: $WHY"; fi
   dropmade "$QD"
 fi
 # an erase against a merge (owner ruling on #728): on a copy with the main erase chain's qualification and lost-reason
 # files (production's erase can't erase), then the tie file and this file
 ED="${DB}_er"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ED" || exit 1
 dropmade "$ED"
-if blive "$ED" > /dev/null && [ "$(err "$ED" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && { [ "$ZBASE" = now ] || { [ "$(err "$ED" "$REPO/sql/zella_erase_customer_qualification.sql")" = "" ] \
-   && [ "$(err "$ED" "$REPO/sql/zella_erase_customer_lost_reason.sql")" = "" ]; }; } && [ "$(err "$ED" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$ED" "$M")" = "" ]; then
+EF_FILES=(); [ "$ZBASE" = past ] && EF_FILES=(zella_erase_customer_qualification zella_erase_customer_lost_reason)
+if ready "$ED" zella_merge_ledger "${EF_FILES[@]}" zella_consent_tie_opt_out zella_merge_keeps_opt_out; then
   while IFS= read -r line; do case "$line" in PASS*) ok "${line#PASS }";; *) bad "${line#FAIL }";; esac; done < <("$HERE/erase.sh" "$ED")
-else bad "erase copy: $(err "$ED" "$M")"; fi
+else bad "erase copy: $WHY"; fi
 dropmade "$ED"
 # two sessions at once (CodeAnt P1 on #728): on a fresh copy with the tie file and this file applied
 CC="${DB}_cc"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CC" || exit 1
 dropmade "$CC"
-if blive "$CC" > /dev/null && [ "$(err "$CC" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$CC" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$CC" "$M")" = "" ]; then
+if ready "$CC" zella_merge_ledger zella_consent_tie_opt_out zella_merge_keeps_opt_out; then
   while IFS= read -r line; do case "$line" in PASS*) ok "${line#PASS }";; *) bad "${line#FAIL }";; esac; done < <("$HERE/concurrency.sh" "$CC")
-else bad "concurrency copy"; fi
+else bad "concurrency copy: $WHY"; fi
 dropmade "$CC"
 
 # the file creates triggers on customers, the voice path (AI-12, REL-1): while a session holds customers, it stops after
 # its 2 second lock timeout, changing nothing
 LV="${DB}_lt"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$LV" || exit 1
 dropmade "$LV"
-if blive "$LV" > /dev/null && [ "$(err "$LV" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$LV" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ]; then
+if ready "$LV" zella_merge_ledger zella_consent_tie_opt_out; then
   ld=$(fp "$LV")
   LAPP=zlk_m_$RID
   ( PGAPPNAME=$LAPP "${P[@]}" -d "$LV" -c "begin" -c "lock table public.customers in row exclusive mode" -c "select pg_sleep(8)" -c "commit" > /dev/null 2>&1 ) & lh=$!
@@ -427,7 +464,7 @@ if blive "$LV" > /dev/null && [ "$(err "$LV" "$REPO/sql/zella_merge_ledger.sql")
       && ok "$pass while a session reads customers and contact_consents (seen in pg_locks first): the file never waits for it ($rt ms)" \
       || bad "$pass behind a reader: held $rheld, reader alive $ralive, exit $rrc, ${rt} ms $(grep -m1 ERROR <<< "$ro")"
   done
-else bad "build of the lock timeout copy"; fi
+else bad "build of the lock timeout copy: $WHY"; fi
 dropmade "$LV"
 # failures outside the checks (an unreadable fingerprint, a failed drop) are counted here too, as #292's finish() does
 [ -s "$ZCLAIM_FAILS" ] && bad "$(wc -l < "$ZCLAIM_FAILS") failure(s) outside the checks: $(head -3 "$ZCLAIM_FAILS" | tr '\n' ' ')"
