@@ -1144,4 +1144,18 @@ check "every foreign key of the changed tables has an index with all its columns
 out=$(rollback $BRAND) && ok "rolls back over the brand file's version" || bad "brand rollback: $out"
 check "the brand file's version comes back exactly, with everything else" "$(IGMD5):$(fp $BRAND)" "68a20cbc260f8672091f7f826465579b:$BFP"
 
+# the list of tables an export leaves out is also edited by sql/zella_export_file_purge.sql (#700) and
+# sql/zella_export_owner_delivery.sql (#269), each its own entries: this file takes the list as it meets it, with either or
+# both, keeps their entries and its rollback gives back exactly that (their real files are in the release rehearsal)
+LO="public.zella_export_left_out()"; lomd() { "${PS[@]}" -d $BRAND -c "select md5(pg_get_functiondef('$LO'::regprocedure))"; }
+edit() { "${PS[@]}" -d $BRAND -c "do \$x\$ declare d text := pg_get_functiondef('$LO'::regprocedure); begin if position(\$a\$$1\$a\$ in d) = 0 then raise exception 'TEST_FAIL no anchor'; end if; execute replace(d, \$a\$$1\$a\$, \$a\$$2\$a\$); end \$x\$" > /dev/null || bad "the test's own edit of the list"; }
+P1="'discount_approvals',"; P2="'discount_approvals', 'export_file_purges',"; O1="'business_email_mailbox_links',"; O2="'business_email_mailbox_links', 'business_export_links',"
+names() { "${PS[@]}" -d $BRAND -c "select string_agg(table_name, ' ' order by table_name) from public.zella_export_left_out() where table_name in ('export_file_purges', 'google_profile_candidates', 'google_profile_connections', 'business_export_links')"; }
+for c in "#700|$P1|$P2||||export_file_purges google_profile_candidates google_profile_connections" "#269||||$O1|$O2|business_export_links google_profile_candidates google_profile_connections" "#700 and #269|$P1|$P2||$O1|$O2|business_export_links export_file_purges google_profile_candidates google_profile_connections"; do
+  IFS='|' read -r label a1 a2 _ b1 b2 want <<< "$c"; LO0=$(lomd); [ -z "$a1" ] || edit "$a1" "$a2"; [ -z "$b1" ] || edit "$b1" "$b2"; MET=$(lomd)
+  out="$(apply $BRAND)$(apply $BRAND)"; check "after $label, the list keeps every entry (applied twice)$(grep -m1 ERROR <<< "$out")" "$(names)" "$want"
+  out="$(rollback $BRAND)$(rollback $BRAND)"; check "after $label, the rollback gives back the list it met (twice)$(grep -m1 ERROR <<< "$out")" "$(lomd)" "$MET"
+  [ -z "$b1" ] || edit "$b2" "$b1"; [ -z "$a1" ] || edit "$a2" "$a1"; check "after $label, the test undid its own edit" "$(lomd)" "$LO0"
+done
+
 echo; echo "$n passed, $fails failed"; ZCLAIM_STATUS=$([ $fails -eq 0 ] && echo 0 || echo 1); exit "$ZCLAIM_STATUS"
