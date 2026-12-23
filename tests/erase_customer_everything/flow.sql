@@ -184,8 +184,8 @@ declare
   biz uuid; other_biz uuid; target uuid; neighbour uuid; neighbour2 uuid; elsewhere uuid; elsewhere2 uuid; auto_a uuid; auto_b uuid; erasure uuid;
 begin
   set local session_replication_role = replica;
-  insert into public.businesses (name, industry_id, is_active) select 'Erase everything test', id, true from public.industries limit 1 returning id into biz;
-  insert into public.businesses (name, industry_id, is_active) select 'Erase everything other business', id, true from public.industries limit 1 returning id into other_biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Erase everything test', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Erase everything other business', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into other_biz;
   insert into auth.users (id, email, email_confirmed_at) values
     (owner_id, 'owner@example.com', now()), (manager_id, 'manager@example.com', now()), (staff_id, 'staff@example.com', now()),
     (other_owner_id, 'other-owner@example.com', now());

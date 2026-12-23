@@ -1,0 +1,283 @@
+diff --git a/docs/SCHEMA_STATUS.md b/docs/SCHEMA_STATUS.md
+index 52d91af05..4188cf6d9 100644
+--- a/docs/SCHEMA_STATUS.md
++++ b/docs/SCHEMA_STATUS.md
+@@ -333,7 +333,7 @@ the objects the file creates), apply only with the owner's approval, and follow
+ | `zella_setup_test_calls.sql` | Setup test calls (AA6, COM-11): live switch `setup_test_calls_live` (off), `setup_test_calls` (keeps the number called and whether it was the business's own Zella Voice number, not a key to the number, so a later number move is never blocked and the history stays with the business); `zella_setup_test_call_request` (businesses.manage, setup only, own numbers only, 5 a day, dry run while off; records only), `zella_setup_test_calls` | One table, one index, two functions, one switch; **built, not applied**; rollback keeps every row, refuses while the switch is on; tests `tests/aiphone_setup_test_calls/run.sh` (35 checks) |
+ | `zella_number_order_approvers.sql` | Number orders by the owner or the partner (AP4, AA15): five number order functions follow `zella_platform_is_approver` (archived, md5 guarded); `number_orders.reminded_at`; `zella_number_orders_remind` (48 hours, both alerted again, never decides); list adds `can_decide` and `can_resolve`; job `zella_number_orders_remind` hourly, created off | Six functions changed, one new, one column, one index, one job; **built, not applied**; rollback restores the six exactly, keeps `reminded_at`, refuses while a partner approved order is open; tests `tests/aiphone_number_orders/run.sh` (35 checks) |
+ | `zella_number_moves.sql` | Number moves (AA14): `number_moves`; prepare (telephony.manage, consent), decide (owner or partner, not the preparer, 24 hour hold), complete (after the hold, number paused at the new business), cancel (no actor: refused), list (with `can_cancel`) | One table, five functions; **built, not applied**; rollback keeps every row, refuses while a move is open; tests `tests/aiphone_number_moves/run.sh` (42 checks) |
+-| `zella_admin_number_assign.sql` | Assigning a number is a database rule; only an approved number move changes a number's business (an edit changes the label and a first voice link only, never the number or a saved voice id: `PHONE_ROUTING_ID_IMMUTABLE`, as #263; ships after #263 and #266) (#169 rebuild R4; audit risk #1; `ARC-2`, `NN-6`, `TEN-5`, `DB-13`): `zella_admin_number_assign(actor, business, e164, vapi id, label, number id, reason)`, server only, `telephony.manage` checked again, adds a number active or edits one within its own business, another business's number is `NUMBER_MOVE_REQUIRED`, audited `telephony.number_assigned` in the same transaction; trigger `zella_number_move_guard` (before update of `business_id`: only an approved number move after its hold, finished by `zella_number_move_complete`, which locks the move's row in the same transaction and moves the number paused; `NUMBER_MOVE_REQUIRED` otherwise, also with the server key and for a direct update by the database owner; not covered: the owner locking the move's row first or switching the trigger off; `zella_number_move_guard_trg` md5 `016602efff006100429ab9107e01f585`; `zella_number_move_complete` called inside a savepoint or an exception block is refused (its row lock then carries the subtransaction's id), and it must update the move's row only after the number); it needs `zella_number_assign_guard` (`sql/zella_number_orders.sql`) enabled and as applied; trigger `zella_number_capacity_lock` (a per-business lock before the plan limit check). The edge action `number_assign` calls it and no longer writes the table or its own audit row | Three new functions, two triggers, nothing replaced, md5 guarded, read committed and the schema change lock; **built, not applied**; needs `zella_number_moves.sql`, and `zella_phone_routing_identity.sql` (#263) and `zella_released_number_moves.sql` (#266, folded into #263 on 8 Dec 2026; its guard `zella_released_number_guard` at `cd6e3cdc`) enabled and exactly their versions (VERSION_MISMATCH otherwise: #263 is what stops a direct server-key move while an approved move's hold is over, #266 a delete and insert for another business); the business's row is locked (FOR SHARE) before its status is checked, so a cancellation that commits meanwhile is waited for and refused (lock order: business row, number lock, number row, capacity lock); an edit that leaves the voice provider ID or the label out keeps the saved one; a voice ID over 100 characters (`PHONE_ID_TOO_LONG`) or a label over 60 (`LABEL_TOO_LONG`) is refused, never cut; the triggers and the rollback's drops wait at most 2 seconds for `business_phone_numbers` (`lock_timeout`, AI-12), and a re-run never waits behind a reader (`CREATE OR REPLACE TRIGGER`); function md5 `65a8282745138735a9dc1140ce9764f2`; rollback `sql/rollback/zella_admin_number_assign_rollback.sql` drops them, keeps every row; tests `tests/admin_number_assign/run.sh` (60 passed, 8 Dec 2026, isolated local test database; an assign waiting for a cancellation of the business to commit is then refused, `BUSINESS_CLOSED`; a held write lock stops the file and the rollback with a lock timeout within 2 to 4 s, changing nothing; a differently defined trigger of its name is refused, `VERSION_MISMATCH`, never replaced; its lock checks synchronized on pg_locks, no fixed sleeps; a released voice line ID comes back as `PHONE_ID_RELEASED_ELSEWHERE`, with its own words at the edge), `numbers_test.ts` (12 passed) |
++| `zella_admin_number_assign.sql` | Assigning a number is a database rule; only an approved number move changes a number's business (an edit changes the label and a first voice link only, never the number or a saved voice id: `PHONE_ROUTING_ID_IMMUTABLE`, as #263; ships after #263 and #266) (#169 rebuild R4; audit risk #1; `ARC-2`, `NN-6`, `TEN-5`, `DB-13`): `zella_admin_number_assign(actor, business, e164, vapi id, label, number id, reason)`, server only, `telephony.manage` checked again, adds a number active or edits one within its own business, another business's number is `NUMBER_MOVE_REQUIRED`, audited `telephony.number_assigned` in the same transaction; trigger `zella_number_move_guard` (before update of `business_id`: only an approved number move after its hold, finished by `zella_number_move_complete`, which locks the move's row in the same transaction and moves the number paused; `NUMBER_MOVE_REQUIRED` otherwise, also with the server key and for a direct update by the database owner; not covered: the owner locking the move's row first or switching the trigger off; `zella_number_move_guard_trg` md5 `016602efff006100429ab9107e01f585`; `zella_number_move_complete` called inside a savepoint or an exception block is refused (its row lock then carries the subtransaction's id), and it must update the move's row only after the number); it needs `zella_number_assign_guard` (`sql/zella_number_orders.sql`) enabled and as applied; trigger `zella_number_capacity_lock` (a per-business lock before the plan limit check). The edge action `number_assign` calls it and no longer writes the table or its own audit row | Three new functions, two triggers, nothing replaced, md5 guarded, read committed and the schema change lock; **built, not applied**; needs `zella_number_moves.sql`, and `zella_phone_routing_identity.sql` (#263) and `zella_released_number_moves.sql` (#266, folded into #263 on 8 Dec 2026; its guard `zella_released_number_guard` at `cd6e3cdc`) enabled and exactly their versions (VERSION_MISMATCH otherwise: #263 is what stops a direct server-key move while an approved move's hold is over, #266 a delete and insert for another business); the business's row is locked (FOR SHARE) before its status is checked, so a cancellation that commits meanwhile is waited for and refused (lock order: business row, number lock, number row, capacity lock); an edit that leaves the voice provider ID or the label out keeps the saved one; a voice ID over 100 characters (`PHONE_ID_TOO_LONG`) or a label over 60 (`LABEL_TOO_LONG`) is refused, never cut; the triggers and the rollback's drops wait at most 2 seconds for `business_phone_numbers` (`lock_timeout`, AI-12), and a re-run never waits behind a reader (`CREATE OR REPLACE TRIGGER`); function md5 `d2187c806f8c79e51a662db5dbfdd860`; rollback `sql/rollback/zella_admin_number_assign_rollback.sql` drops them, keeps every row; tests `tests/admin_number_assign/run.sh` (60 passed, 8 Dec 2026, isolated local test database; an assign waiting for a cancellation of the business to commit is then refused, `BUSINESS_CLOSED`; a held write lock stops the file and the rollback with a lock timeout within 2 to 4 s, changing nothing; a differently defined trigger of its name is refused, `VERSION_MISMATCH`, never replaced; its lock checks synchronized on pg_locks, no fixed sleeps; a released voice line ID comes back as `PHONE_ID_RELEASED_ELSEWHERE`, with its own words at the edge), `numbers_test.ts` (12 passed) |
+ | `zella_business_number_moves.sql` | D-93 (M8 "Stop the move"): `number_moves.stopped_at`, `stopped_by` (check `number_moves_stopped`: only on a cancelled move); `zella_business_number_moves(p_business)` (owners and admins of the business the number moves from; every open move, one per number at most, so none is cut off; `on_hold` from the server's clock; never the receiving business; a consent note naming it is left out); `zella_business_number_move_stop(p_move, p_reason)` (the business read from the move; owners and admins; prepared or approved, during or after the hold; audited on both businesses, the receiving business's row names no person; platform alert `number_move_stopped`); `zella_number_move_prepare` refuses consent not given after the number's last stop (`CONSENT_BEFORE_STOP`; D-234: the admin form records minutes, so the consent's minute must come after the stop's own minute; and once the business has stopped a move of the number, a consent time ahead of now is refused, `CONSENT_IN_FUTURE`), and its audit rows on the two businesses name no other business (the consent note and reason only once the note check clears them; the full record in a platform audit row with no business, TEN-8); an unknown move answers `NOT_ALLOWED` like another business's move; `zella_number_move_note_names_receiver` (server only, the M8 email's rule made wider: "&" read as "and", case, spacing and punctuation ignored; the business's id too, with or without dashes) | Two columns, one check, three new functions, one function body replaced (md5 `de7d6998` or this file's `4d7f021f`); needs `zella_number_moves.sql`; **built, not applied**; rollback `sql/rollback/zella_business_number_moves_rollback.sql` (exact; refused once a stop is recorded; M8's archived function is put back only as the pair this file made, whole: `ROLLBACK_DRIFT` otherwise, `ROLLBACK_ARCHIVE_MISSING` without its row, and a re-run of the file checks the same pair); tests `tests/business_number_moves/run.sh` (63 checks; its template name claimed whether or not it exists, checked by `tests/business_number_moves/claim_test.sh`; M8's email uses the same note rule: when `zella_email_number_moves.sql` is applied first its `zella_email_number_move_trg` check is replaced, md5 `15bad7b4802312397485e53d1ae23b36`, and applied after this file it refuses), browser `tests/browser/number-move-stop.cjs` |
+ | `zella_emergency_ack.sql` | Emergency acknowledgement within 15 minutes (AP9): `emergency_ack_alerts`, partial index on open emergencies, `zella_emergency_ack_check` (team and on call alerted again, urgent platform alert, at most 4 times), `zella_aiphone_emergencies`; job every 5 minutes, created off | One table, one index, two functions, one job; **built, not applied**; rollback keeps every row; tests `tests/aiphone_emergency_ack/run.sh` (23 checks) |
+ | `zella_call_samples.sql` | Weekly call samples (AP12, AA5, D6): `call_samples`; build (2% up to 5 a business, 200 a week, no sensitive industry), queue, open with a reason (audited, masked), verdict (wrong fact alerts both), owner summary; named permission `calls.content`; job Mondays, created off | One table, six functions, one job; **built, not applied**; rollback keeps every verdict; tests `tests/aiphone_call_samples/run.sh` (31 checks) |
+diff --git a/sql/rollback/zella_admin_number_assign_rollback.sql b/sql/rollback/zella_admin_number_assign_rollback.sql
+index ebe3f9144..a460cadae 100644
+--- a/sql/rollback/zella_admin_number_assign_rollback.sql
++++ b/sql/rollback/zella_admin_number_assign_rollback.sql
+@@ -15,7 +15,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+ do $$
+ declare s text;
+   owned constant jsonb := '{
+-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "65a8282745138735a9dc1140ce9764f2",
++    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)": "d2187c806f8c79e51a662db5dbfdd860",
+     "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
+     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
+   }';
+@@ -43,7 +43,7 @@ end $$;
+ set local lock_timeout = '2s';
+ drop trigger if exists zella_number_move_guard on public.business_phone_numbers;
+ drop trigger if exists zella_number_capacity_lock on public.business_phone_numbers;
+-drop function if exists public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text);
++drop function if exists public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text, text, text);
+ drop function if exists public.zella_number_move_guard_trg();
+ drop function if exists public.zella_number_capacity_lock_trg();
+ commit;
+diff --git a/sql/zella_admin_number_assign.sql b/sql/zella_admin_number_assign.sql
+index 222dce03d..e7eb768c1 100644
+--- a/sql/zella_admin_number_assign.sql
++++ b/sql/zella_admin_number_assign.sql
+@@ -18,7 +18,9 @@
+ --      and seen (BUSINESS_CLOSED). Lock order: the business row, the number's lock, the number's row, the capacity lock.
+ --      Audit telephony.number_assigned on that business (before and after, the reason) in the same transaction.
+ --      Every text is trimmed only, never cut: a reason over 300 characters, a voice provider number ID over 100 or a
+---      label over 60 is refused. Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_TOO_LONG,
++--      label over 60 is refused, and so is a reason under 3 characters (REASON_REQUIRED). The audit row keeps the
++--      request's IP address and user agent, which the edge passes (p_ip, p_user_agent; an address that isn't one is left
++--      out). Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_REQUIRED, REASON_TOO_LONG,
+ --      PHONE_ID_TOO_LONG, LABEL_TOO_LONG, ALREADY_ASSIGNED,
+ --      NUMBER_MOVE_REQUIRED, NUMBER_IN_USE, PHONE_ROUTING_ID_IMMUTABLE, and the triggers' codes. Answer { id, business_id, e164, status, before, after }.
+ --   2. Trigger zella_number_move_guard (before update of business_id on business_phone_numbers): a number changes
+@@ -55,7 +57,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+ do $$
+ declare s text; t text;
+   owned constant jsonb := '{
+-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "65a8282745138735a9dc1140ce9764f2",
++    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)": "d2187c806f8c79e51a662db5dbfdd860",
+     "public.zella_number_move_guard_trg()": "016602efff006100429ab9107e01f585",
+     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
+   }';
+@@ -92,6 +94,17 @@ begin
+       raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql and sql/zella_released_number_moves.sql first, and keep the assign guard of sql/zella_number_orders.sql as applied (the % trigger must be enabled and their version)', s;
+     end if;
+   end loop;
++  -- the plan limit itself is zella_phone_capacity_trg's (this file's capacity lock only makes two changes to one business
++  -- wait for each other, so both are counted): its function and trigger, enabled and exactly one of the known pairs,
++  -- production's (counts a number switched on) or sql/zella_plan_limits_closed.sql's (also a number moved in); a missing,
++  -- disabled or other version stops this file (CodeAnt on #607)
++  if not exists (select 1 from pg_trigger g where g.tgrelid = 'public.business_phone_numbers'::regclass and g.tgname = 'zella_phone_capacity_trg'
++                   and g.tgenabled = 'O' and to_regprocedure('public.zella_phone_capacity_trg()') is not null
++                   and (md5(pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure)), md5(pg_get_triggerdef(g.oid))) in
++                       (('af9b2976f9d865cc43f84f71df349d81', '83d473033e7b686646d40eb5f6065854'),
++                        ('67edf31ddc3fba7f23bdd8e32aca42bd', 'dc124c3ee8d1faaefded91e2e6358cf0'))) then
++    raise exception 'VERSION_MISMATCH: the plan limit trigger zella_phone_capacity_trg must be enabled and production''s version or sql/zella_plan_limits_closed.sql''s';
++  end if;
+   for s in select jsonb_object_keys(owned) loop
+     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
+       raise exception 'VERSION_MISMATCH: a different % already exists', s;
+@@ -153,15 +166,20 @@ create or replace trigger zella_number_move_guard before update of business_id o
+   for each row execute function public.zella_number_move_guard_trg();
+ 
+ create or replace function public.zella_admin_number_assign(p_actor uuid, p_business uuid, p_e164 text, p_vapi_id text, p_label text,
+-                                                            p_number uuid, p_reason text)
++                                                            p_number uuid, p_reason text, p_ip text default null, p_user_agent text default null)
+ returns jsonb language plpgsql security definer set search_path = public as $$
+ declare v_e text; b public.businesses; n public.business_phone_numbers; a public.business_phone_numbers;
+   v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+   v_vapi text := nullif(btrim(coalesce(p_vapi_id, '')), ''); v_label text := nullif(btrim(coalesce(p_label, '')), '');
+-  v_before jsonb; v_after jsonb;
++  v_before jsonb; v_after jsonb; v_ip inet;
+ begin
+   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'telephony.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
++  -- a reason of at least 3 characters, as the other privileged number actions ask (CodeAnt nitpick on #607)
++  if length(coalesce(v_reason, '')) < 3 then raise exception 'REASON_REQUIRED'; end if;
+   if length(coalesce(v_reason, '')) > 300 then raise exception 'REASON_TOO_LONG'; end if;
++  -- the request's origin for the audit row, as the edge's own audit rows keep it (CodeAnt nitpick on #607): an address
++  -- that isn't one is left out, never refused
++  begin v_ip := nullif(btrim(coalesce(p_ip, '')), '')::inet; exception when others then v_ip := null; end;
+   -- refused, never cut short: a cut voice ID would be a wrong ID (CodeAnt on #607)
+   if length(coalesce(v_vapi, '')) > 100 then raise exception 'PHONE_ID_TOO_LONG'; end if;
+   if length(coalesce(v_label, '')) > 60 then raise exception 'LABEL_TOO_LONG'; end if;
+@@ -204,13 +222,14 @@ begin
+   v_before := case when n.id is null then null else jsonb_build_object('e164', n.e164, 'vapi_phone_number_id', n.vapi_phone_number_id,
+                 'label', n.label, 'status', n.status) end;
+   v_after := jsonb_build_object('e164', a.e164, 'vapi_phone_number_id', a.vapi_phone_number_id, 'label', a.label, 'status', a.status);
+-  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+-  values (p_business, p_actor, 'telephony.number_assigned', 'phone_number', a.id, v_before, v_after || jsonb_build_object('reason', v_reason));
++  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data, ip_address, user_agent)
++  values (p_business, p_actor, 'telephony.number_assigned', 'phone_number', a.id, v_before, v_after || jsonb_build_object('reason', v_reason),
++          v_ip, left(nullif(btrim(coalesce(p_user_agent, '')), ''), 300));
+   return jsonb_build_object('id', a.id, 'business_id', a.business_id, 'e164', a.e164, 'status', a.status, 'before', v_before, 'after', v_after);
+ end $$;
+ 
+ revoke all on function public.zella_number_move_guard_trg(), public.zella_number_capacity_lock_trg() from public, anon, authenticated;
+-revoke all on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text) from public, anon, authenticated;
+-grant execute on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text) to service_role;
++revoke all on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text, text, text) from public, anon, authenticated;
++grant execute on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text, text, text) to service_role;
+ 
+ commit;
+diff --git a/tests/admin_number_assign/run.sh b/tests/admin_number_assign/run.sh
+index d201fd092..2884ca6f8 100755
+--- a/tests/admin_number_assign/run.sh
++++ b/tests/admin_number_assign/run.sh
+@@ -30,7 +30,7 @@ loop_until() {   # SQL: loop until $1 holds, with no sleep (the snapshot cleared
+     if clock_timestamp() > t then raise exception 'RACE_TIMEOUT: $2'; end if; end loop; end \$\$"; }
+ await() { q "$(loop_until "$1" "$2")" > /dev/null 2>&1; }   # 0 once the condition holds, 1 after 10 seconds without it
+ F="$REPO/sql/zella_admin_number_assign.sql"; RB="$REPO/sql/rollback/zella_admin_number_assign_rollback.sql"
+-SIG='zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)'
++SIG='zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text,text,text)'
+ mine() { q "select (to_regprocedure('public.$SIG') is not null)::text || '/' || (select count(*) from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname in ('zella_number_move_guard', 'zella_number_capacity_lock'))"; }
+ fp() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.proname)) from pg_proc p where proname in ('zella_admin_number_assign', 'zella_number_move_guard_trg', 'zella_number_capacity_lock_trg')"; }
+ assign() { srv "select public.zella_admin_number_assign('$1', '$2', '$3', ${4:-null}, ${5:-null}, ${6:-null}, ${7:-"'The business asked'"})${8:-->> 'id'}"; }
+@@ -50,7 +50,9 @@ q "update public.business_phone_numbers set business_id = '$S' where id = '$NS'"
+ # refuse a direct server-key move and a delete and insert for another business, which this file's guard doesn't cover
+ # and the open-release guard of sql/zella_number_orders.sql (zella_number_assign_guard), which the assign relies on for
+ # NUMBER_RELEASE_OPEN (CodeAnt on #607, the file's line 62): disabled, or (below) another version, it is refused too
+-for t in zella_phone_routing_identity_guard zella_released_number_guard zella_released_number_record_all zella_number_assign_guard; do
++# and the plan limit's own trigger (zella_phone_capacity_trg): this file's capacity lock only makes two adds wait for
++# each other; the limit itself is that trigger's, so a missing, disabled or other version stops the file (CodeAnt on #607)
++for t in zella_phone_routing_identity_guard zella_released_number_guard zella_released_number_record_all zella_number_assign_guard zella_phone_capacity_trg; do
+   q "alter table public.business_phone_numbers disable trigger $t" > /dev/null
+   out=$("${P[@]}" -f "$F" 2>&1)
+   q "alter table public.business_phone_numbers enable trigger $t" > /dev/null
+@@ -62,6 +64,12 @@ out=$("${P[@]}" -f "$F" 2>&1)
+ printf '%s;\n' "$G0" | "${P[@]}" -f - > /dev/null
+ [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(mine)" = "false/0" ] && [ "$(q "select pg_get_functiondef('public.zella_number_assign_guard()'::regprocedure)")" = "$G0" ] \
+   && ok "refuses while zella_number_assign_guard is another version (VERSION_MISMATCH), nothing created" || bad "assign guard version: $(grep -m1 ERROR <<< "$out")"
++C0=$(q "select pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure)")
++q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
++out=$("${P[@]}" -f "$F" 2>&1)
++printf '%s;\n' "$C0" | "${P[@]}" -f - > /dev/null
++[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(mine)" = "false/0" ] && [ "$(q "select pg_get_functiondef('public.zella_phone_capacity_trg()'::regprocedure)")" = "$C0" ] \
++  && ok "refuses while zella_phone_capacity_trg is another version (VERSION_MISMATCH), nothing created" || bad "capacity trigger version: $(grep -m1 ERROR <<< "$out")"
+ # a trigger of this file's name that is defined differently (or switched off) is refused, never dropped and replaced
+ # (CodeAnt nitpick on #607): the file checks each trigger's definition first, as its rollback does
+ q "create function public.zr607_other_trg() returns trigger language plpgsql as \$\$ begin return new; end \$\$" > /dev/null
+@@ -125,6 +133,12 @@ during "access share" AccessShareLock "${P[@]}" -f "$F"
+ [ "$(assign "${U}3" "$A" 5550601)" = INVALID_NUMBER ] && ok "a number without its country code is refused" || bad "invalid"
+ [ "$(assign "${U}3" ca000000-0000-0000-0000-0000000000ff +15125550601)" = NOT_FOUND ] && ok "an unknown business is NOT_FOUND" || bad "unknown business"
+ [ "$(assign "${U}3" "$A" +15125550601 null null null "'$(printf 'x%.0s' $(seq 301))'")" = REASON_TOO_LONG ] && ok "a reason over 300 characters is refused" || bad "long reason"
++# a blank or one- or two-character reason is refused, as the other privileged number actions refuse it (CodeAnt nitpick
++# on #607): the audit row always says why
++for r in null "''" "'  '" "'ok'"; do
++  [ "$(assign "${U}3" "$A" +15125550601 null null null "$r")" = REASON_REQUIRED ] && [ "$(q "select count(*) from public.business_phone_numbers where e164 = '+15125550601'")" = 0 ] \
++    && ok "a reason of $r is refused (REASON_REQUIRED), nothing added" || bad "short reason $r: $(assign "${U}3" "$A" +15125550601 null null null "$r")"
++done
+ # a voice provider number ID over 100 characters or a label over 60 is refused, never cut short: a cut ID would be a
+ # wrong ID (CodeAnt on #607); nothing is added
+ V101=$(printf 'v%.0s' $(seq 101)); L61=$(printf 'l%.0s' $(seq 61)); V100=${V101:1}; L60=${L61:1}
+@@ -149,6 +163,15 @@ N1=$(assign "${U}3" "$A" "+1 (512) 555-0601" "'vapi-new'" "'Front desk'")
+   && ok "a new number is added active to the business, written as +E.164" || bad "new: $N1"
+ [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_assigned' and entity_id = '$N1' and business_id = '$A' and user_id = '${U}3'
+        and old_data is null and new_data ->> 'e164' = '+15125550601' and new_data ->> 'reason' = 'The business asked'")" = 1 ] && ok "audited once on that business, in the same transaction" || bad "audit new"
++# the request's IP address and user agent, passed by the edge, are on the audit row, as the edge's own audit rows have
++# them (CodeAnt nitpick on #607); an address that isn't one is left out, never refused
++N2=$(srv "select public.zella_admin_number_assign('${U}3', '$A', '+15125550602', null, null, null, 'The business asked', '203.0.113.7', 'Test browser') ->> 'id'")
++[[ "$N2" =~ ^[0-9a-f-]{36}$ ]] && [ "$(q "select host(ip_address) || '/' || user_agent from public.audit_logs where action = 'telephony.number_assigned' and entity_id = '$N2'")" = "203.0.113.7/Test browser" ] \
++  && ok "the audit row keeps the request's IP address and user agent" || bad "audit origin: $N2 / $(q "select ip_address || '/' || user_agent from public.audit_logs where action = 'telephony.number_assigned' and entity_id = '$N2'" 2>&1)"
++N3=$(srv "select public.zella_admin_number_assign('${U}3', '$A', '+15125550603', null, null, null, 'The business asked', 'not an address', 'Test browser') ->> 'id'")
++[[ "$N3" =~ ^[0-9a-f-]{36}$ ]] && [ "$(q "select coalesce(host(ip_address), '-') || '/' || user_agent from public.audit_logs where action = 'telephony.number_assigned' and entity_id = '$N3'")" = "-/Test browser" ] \
++  && ok "an IP address that isn't one is left out of the audit row, and the number is still added" || bad "bad address: $N3"
++q "delete from public.business_phone_numbers where e164 in ('+15125550602', '+15125550603')" > /dev/null
+ [ "$(assign "${U}3" "$A" +15125550601)" = ALREADY_ASSIGNED ] && ok "a number the business already has is ALREADY_ASSIGNED" || bad "already"
+ [ "$(assign "${U}3" "$B" +15125550601)" = NUMBER_MOVE_REQUIRED ] && ok "another business's number (by number) needs a number move" || bad "move by e164"
+ [ "$(assign "${U}3" "$B" +15125550601 null null "'$N1'")" = NUMBER_MOVE_REQUIRED ] && [ "$(q "select business_id from public.business_phone_numbers where id = '$N1'")" = "$A" ] \
+diff --git a/web/supabase/functions/owner-provision-business/index.ts b/web/supabase/functions/owner-provision-business/index.ts
+index d6c9787c2..1dedfc878 100644
+--- a/web/supabase/functions/owner-provision-business/index.ts
++++ b/web/supabase/functions/owner-provision-business/index.ts
+@@ -3343,7 +3343,8 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
+       failed_events_list: () => failedEventsList(adminClient, fields),
+     };
+ 
+-    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, platformOwner: owner, aal, mfa: hasMfa },
++    const reqCtx = requestContext(req, user.id);   // the request's origin, for the database's own audit rows (number_assign)
++    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, platformOwner: owner, aal, mfa: hasMfa, ip: reqCtx.ip, userAgent: reqCtx.userAgent },
+       { text, bool, obj, requireId, validTimezone, InputError, EMAIL_RE, UUID_RE,
+         draftAges: (a: SupabaseClient, rows: { id: string; name: unknown; created_at: unknown; updated_at: unknown }[]) => draftAges(a, rows, Date.now(), { everyDraft: true }) });
+     const onboarding = onboardingHandlers(adminClient, fields, user.id, {
+diff --git a/web/supabase/functions/owner-provision-business/numbers_test.ts b/web/supabase/functions/owner-provision-business/numbers_test.ts
+index ba9a38768..6ddbd1208 100644
+--- a/web/supabase/functions/owner-provision-business/numbers_test.ts
++++ b/web/supabase/functions/owner-provision-business/numbers_test.ts
+@@ -30,7 +30,7 @@ Deno.test("number_assign asks the database, naming the admin it verified, and ne
+   const d = db({ data: OK });
+   const r = await run(d, { businessId: "business-a", e164: "+1 (512) 555-0201", vapiPhoneNumberId: "vapi-1", label: "Main", reason: "The business asked" });
+   assertEquals(d.rpcs, [["zella_admin_number_assign", { p_actor: "signed-in-admin", p_business: "business-a", p_e164: "+15125550201",
+-    p_vapi_id: "vapi-1", p_label: "Main", p_number: null, p_reason: "The business asked" }]]);
++    p_vapi_id: "vapi-1", p_label: "Main", p_number: null, p_reason: "The business asked", p_ip: null, p_user_agent: null }]]);
+   assertEquals(d.tables, []);
+   assertEquals([r.id, r.business_id], ["number-1", "business-a"]);
+ });
+@@ -41,6 +41,21 @@ Deno.test("an edit passes the number id; the database keeps it in its own busine
+   assertEquals(d.rpcs[0][1].p_number, "number-1");
+ });
+ 
++Deno.test("an id that isn't text is refused, never sent as a new number (CodeAnt on #607)", async () => {
++  for (const id of [42, { id: "number-1" }, ["number-1"], true]) {
++    const d = db({ data: OK });
++    const e = await assertRejects(() => run(d, { id, businessId: "business-a", e164: "+15125550201", reason: "The business asked" }), InputError) as InputError;
++    assertEquals(e.status, 400, String(id)); assertEquals(d.rpcs, [], `id ${JSON.stringify(id)} reached the database`);
++  }
++});
++
++Deno.test("the request's IP address and user agent go to the database's audit row (CodeAnt nitpick on #607)", async () => {
++  const d = db({ data: OK });
++  await settingsHandlers(d.admin, { businessId: "business-a", e164: "+15125550201", reason: "The business asked" },
++    { ...ctx, ip: "203.0.113.7", userAgent: "Test browser" }, kit).handlers.number_assign();
++  assertEquals([d.rpcs[0][1].p_ip, d.rpcs[0][1].p_user_agent], ["203.0.113.7", "Test browser"]);
++});
++
+ Deno.test("another business's number is a number move: 409 with words that say so, nothing written", async () => {
+   const d = db({ error: { message: "NUMBER_MOVE_REQUIRED" } });
+   const e = await assertRejects(() => run(d, { id: "number-1", businessId: "business-b", e164: "+15125550201" }), InputError) as InputError;
+@@ -52,7 +67,8 @@ Deno.test("the database's refusals keep their words and status", async () => {
+   for (const [code, words, status] of [["NOT_ALLOWED", "telephony.manage", 403], ["PHONE_NUMBER_LIMIT_REACHED", "plan doesn't include another", 409],
+     ["NUMBER_RELEASE_OPEN", "open release order", 409], ["ALREADY_ASSIGNED", "already has this number", 409], ["NUMBER_IN_USE", "already assigned", 409],
+     ["BUSINESS_CLOSED", "canceled", 409], ["NOT_FOUND", "not found", 404], ["INVALID_NUMBER", "country code", 400],
+-    ["PHONE_ROUTING_ID_IMMUTABLE", "can't be changed", 409], ["NUMBER_RELEASED_ELSEWHERE", "number move", 409]] as [string, string, number][]) {
++    ["PHONE_ROUTING_ID_IMMUTABLE", "can't be changed", 409], ["NUMBER_RELEASED_ELSEWHERE", "number move", 409],
++    ["REASON_REQUIRED", "Give a reason", 400]] as [string, string, number][]) {
+     const e = await assertRejects(() => run(db({ error: { message: code } }), { businessId: "business-a", e164: "+15125550201" }), InputError) as InputError;
+     assert(e.message.includes(words), `${code}: ${e.message}`); assertEquals(e.status, status, code);
+   }
+diff --git a/web/supabase/functions/owner-provision-business/settings.ts b/web/supabase/functions/owner-provision-business/settings.ts
+index 6bff6488a..944516a88 100644
+--- a/web/supabase/functions/owner-provision-business/settings.ts
++++ b/web/supabase/functions/owner-provision-business/settings.ts
+@@ -67,6 +67,7 @@ export const NUMBER_ASSIGN_ERRORS: Record<string, [string, number]> = {
+   PHONE_ID_RELEASED_ELSEWHERE: ["This voice line ID belongs to a number another business released. To use it for a different business, give that number back to that business, then use a number move approved by a Zella Voice owner.", 409],
+   NUMBER_RELEASED_ELSEWHERE: ["This number was released from another business. To give it to a different business, assign it back to that business, then use a number move approved by a Zella Voice owner.", 409],
+   BUSINESS_CLOSED: ["This business is canceled, so it can't get a number.", 409],
++  REASON_REQUIRED: ["Give a reason (kept in the audit log). Nothing was changed.", 400],
+   REASON_TOO_LONG: ["The reason is longer than 300 characters. Shorten it and try again. Nothing was changed.", 400],
+   PHONE_ID_TOO_LONG: ["The voice provider's number ID is longer than 100 characters. Check it and try again. Nothing was changed.", 400],
+   LABEL_TOO_LONG: ["The label is longer than 60 characters. Shorten it and try again. Nothing was changed.", 400],
+@@ -195,7 +196,7 @@ export function ownerInviteChecks(invites: { status: string }[]) {
+   return { owner_invited, owner_invite_saved: !owner_invited && invites.some((i) => i.status === "pending") };
+ }
+ 
+-export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean }, k: Kit) {
++export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean; ip?: string | null; userAgent?: string | null }, k: Kit) {
+   // either Zella Voice owner (the owner role or the partner, D-80): index.ts asks the database once (owner_flag.ts)
+   const isOwner = ctx.platformOwner === true;
+   const page = Math.max(0, Math.min(1000, Number(fields.page) || 0));
+@@ -539,6 +540,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
+       const whole = (v: unknown) => typeof v === "string" ? v.trim() : "";
+       const e164 = whole(fields.e164).replace(/[\s()-]/g, "");
+       if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new k.InputError("Enter the number with its country code, like +15551234567");
++      // an id that isn't text is refused, never read as "no id" (CodeAnt on #607): that would add a new number
++      if (fields.id !== undefined && fields.id !== null && typeof fields.id !== "string") throw new k.InputError("That number isn't valid. Reload the list and try again.");
+       const id = whole(fields.id);
+       // the database refuses a reason over 300 characters (REASON_TOO_LONG), a voice ID over 100 (PHONE_ID_TOO_LONG) and a
+       // label over 60 (LABEL_TOO_LONG); a reason cut here would put words the admin never wrote in the audit log
+@@ -546,6 +549,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
+       const { data, error } = await admin.rpc("zella_admin_number_assign", {
+         p_actor: ctx.userId, p_business: businessId, p_e164: e164, p_vapi_id: whole(fields.vapiPhoneNumberId) || null,
+         p_label: whole(fields.label) || null, p_number: id ? k.requireId(id, "number") : null, p_reason: reason || null,
++        // the request's origin for the database's audit row (CodeAnt nitpick on #607)
++        p_ip: ctx.ip ?? null, p_user_agent: ctx.userAgent ?? null,
+       });
+       if (error) {
+         const m = String(error.message ?? "");

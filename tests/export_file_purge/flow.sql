@@ -11,9 +11,9 @@ declare
   c jsonb; item jsonb; p text; v text; n integer;
 begin
   insert into auth.users (id, email, email_confirmed_at) values (admin, 'admin@example.com', now());
-  insert into public.businesses (name, industry_id, is_active) select 'Purge A', id, true from public.industries limit 1 returning id into a;
-  insert into public.businesses (name, industry_id, is_active) select 'Purge B', id, true from public.industries limit 1 returning id into b;
-  insert into public.businesses (name, industry_id, is_active) select 'Purge held', id, true from public.industries limit 1 returning id into held;
+  insert into public.businesses (name, industry_id, is_active) select 'Purge A', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into a;
+  insert into public.businesses (name, industry_id, is_active) select 'Purge B', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into b;
+  insert into public.businesses (name, industry_id, is_active) select 'Purge held', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into held;
   insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, finished_at, expires_at)
     values (admin, 'Test export', a, 'Purge A', 'expired', now() - interval '8 days', now() - interval '1 day') returning id into j_exp;
   insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, finished_at)

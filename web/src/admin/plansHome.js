@@ -62,7 +62,7 @@ export function waitingCards(page, ctx = {}) {
     else if (!canDecide) note = canApprove ? "You can't decide this one." : "Only an approver can decide this.";
     return {
       id: r.id, type: custom ? "custom_plan" : "discount", businessId: r.business_id, business: r.business_name || "A business",
-      kind: custom ? "Custom price" : d.source === "offer" ? "Offer claim above 10%" : "Setup discount above 10%",
+      kind: custom ? "Custom price" : d.source === "offer" ? "Offer claim" : "Setup discount",
       big, line, by: `${by}.`, canDecide, note, percent: custom ? "" : big.replace(/ off$/, ""),
     };
   });
@@ -137,7 +137,7 @@ export function bigNumbers(pricingPage, approvals, report) {
   return [
     { label: "Businesses on a plan", value: n(t.with_plan), note: Number.isSafeInteger(t.no_plan) ? `${count(t.no_plan)} have no plan yet` : "" },
     { label: "Discounts a month", value: isAmount(v) ? amountText(v, { whole: true }) : "Not shown", note: report?.label || "" },
-    { label: "Waiting for you", value: n(approvals?.total), note: "Discounts above 10% and Custom prices", need: Number(approvals?.total) > 0 },
+    { label: "Waiting for you", value: n(approvals?.total), note: "Discounts and Custom prices", need: Number(approvals?.total) > 0 },
     { label: "Differ from the price list", value: n(t.differs), note: "Saved before prices were locked" },
   ];
 }
@@ -150,7 +150,8 @@ export function planCards(catalog, totals, ctx = {}) {
   const waiting = (ctx.approvals?.rows ?? []);
   return plans.map((p) => {
     const from = Boolean(p.priced_per_business);
-    const price = isAmount(p.monthly) ? amountText(p.monthly, { whole: true }) : "Not set";
+    // Custom has no price (D-318): each business's is agreed; the catalogue's stored figure is never shown
+    const price = from ? "Agreed per business" : isAmount(p.monthly) ? amountText(p.monthly, { whole: true }) : "Not set";
     const n = totals?.by_tier?.[p.tier];
     const countText = Number.isSafeInteger(n) ? `${count(n)} ${n === 1 ? "business" : "businesses"}` : "Count not shown";
     const flags = [];
@@ -159,9 +160,9 @@ export function planCards(catalog, totals, ctx = {}) {
     const name = p.name || tierLabel(p.tier);
     return {
       tier: p.tier, name, from, price, count: countText,
-      yearly: isAmount(p.yearly) ? `${amountText(p.yearly, { whole: true })} a year` : "",
-      setup: isAmount(p.setup_fee) ? amountText(p.setup_fee, { whole: true }) : "",
-      flags, aria: `${name}, ${from ? "from " : ""}${price} a month, ${countText}`,
+      yearly: !from && isAmount(p.yearly) ? `${amountText(p.yearly, { whole: true })} a year` : "",
+      setup: !from && isAmount(p.setup_fee) ? amountText(p.setup_fee, { whole: true }) : "",
+      flags, aria: from ? `${name}, price agreed per business, ${countText}` : `${name}, ${price} a month, ${countText}`,
     };
   });
 }

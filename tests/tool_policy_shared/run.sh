@@ -6,7 +6,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zpr_tool_policy_$$
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-"$REPO/tests/lib/build_live.sh" "$DB"
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_tool_policy_shared.sql"; RB="$REPO/sql/rollback/zella_tool_policy_shared_rollback.sql"
 . "$REPO/tests/lib/live_migration_check.sh"

@@ -11,7 +11,7 @@ do $$
 declare owner_id uuid := gen_random_uuid(); biz uuid; c1 uuid; c2 uuid; j_exp uuid; j_fail uuid; j_before uuid; c jsonb;
 begin
   insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'rev700-' || owner_id || '@example.com', now());
-  insert into public.businesses (name, industry_id, is_active) select 'Erase review', id, true from public.industries limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Erase review', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner_id, 'owner', 'active');
   insert into public.customers (business_id, first_name, created_at) values (biz, 'REVSECRET one', now() - interval '30 days') returning id into c1;
   insert into public.customers (business_id, first_name, created_at) values (biz, 'REVSECRET two', now() - interval '30 days') returning id into c2;

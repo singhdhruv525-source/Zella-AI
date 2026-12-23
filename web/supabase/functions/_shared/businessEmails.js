@@ -106,6 +106,8 @@ export const SAMPLE = {
 
 const M = true, O = false;
 const e = (code, group, name, when, mandatory, build) => ({ code, group, name, when, mandatory, build });
+// a retired email: kept so earlier ones can still be previewed, never queued or sent, never "Always sent" (CodeAnt on #699)
+const retired = (x) => ({ ...x, retired: true });   // its preview renders as it was; the type says retired
 // A link into the business app or the setup journey names the email's business (?business=<id>, when the email knows a
 // well formed one), so an owner or member of several businesses opens this one (BusinessApp.jsx and OwnerOnboarding.jsx
 // pick the workspace from it; an id the reader doesn't belong to is ignored there). A path that names it already keeps it.
@@ -119,8 +121,18 @@ const L = (d, path) => {
 };
 // the saved card in words, only when the database knows one (hasCard); never a made up card
 const cardText = (d) => `${d.cardBrand} ending ${d.card}`;
+// the stop, only when the database says it is enforced (stopped: true); otherwise nothing is claimed (NN-11). Calls
+// go to the fallback number only when the database says the call gate forwards them (callsForwarded: true, G-37)
+const stoppedWords = (d, until = "it is paid") => !(has(d, "stopped") && d.stopped === true) ? "" : has(d, "callsForwarded") && d.callsForwarded === true && has(d, "fallbackPhone")
+  ? ` Your AI receptionist has stopped answering and calls go to ${d.fallbackPhone} until ${until}.`
+  : ` Your AI receptionist has stopped answering until ${until}.`
+// a card retry is promised only when the database says automatic payment is on (D-136): a missing fact (an older
+// queued email) or false promises nothing (CodeAnt on #699)
+const autoPay = (d) => has(d, "autoPayOn") && d.autoPayOn === true
 // facts a trigger sends only sometimes: read with "in", so strict mode never holds an email for them
 const has = (d, k) => k in d && d[k] !== null && d[k] !== undefined && d[k] !== "";
+// automatic payment not known: Stripe applied an update that recorded no mode (zella_billing_email_common, CodeAnt on #687)
+const autoPayUnknown = (d) => has(d, "autoPayUnknown") && d.autoPayUnknown === true;
 const rows = (title, list, tone) => ({ t: "rows", title, rows: list, ...(tone ? { tone } : {}) });
 const alert = (title, text, icon = "info", tone) => ({ t: "alert", title, text, icon, ...(tone ? { tone } : {}) });
 const up = (s) => s[0].toUpperCase() + s.slice(1);
@@ -164,6 +176,9 @@ export function noticeWords(kind, severity) {
 // ---------------------------------------------------------------------------------------------------------------
 // The catalogue: data only
 // ---------------------------------------------------------------------------------------------------------------
+// the words for an email's type, one place for the admin page (BRD-4): retired ones are never "Always sent"
+export const emailType = (x) => (x?.retired ? "Retired, never sent" : x?.mandatory ? "Always sent" : "Can be switched off");
+
 export const EMAILS = [
   // ---- notifications: the bell, emailed (daily summary, weekly review, warnings and urgent alerts), sent by
   // platform-emails for the notifications a person gets by email (zella_claim_notification_emails)
@@ -657,19 +672,23 @@ export const EMAILS = [
     tone: "brand", icon: "spark", label: "Trial", subject: "Your trial has started", headline: "Your trial has started",
     // a card known: the charge it will take; none known: never a saved card, ask for one (as A3 does)
     // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
+    // automatic payment not known (Stripe's update recorded no mode, CodeAnt on #687): neutral words, never a charge,
+    // and never a promise that the plan continues (the facts: when the trial ends, the price, where to see how it's paid)
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `Nothing is charged today. On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
+      : autoPayUnknown(d) ? `Nothing is charged today. Your trial ends on ${d.trialEnd}, and the plan is ${d.amount} after that. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `Nothing is charged today. Unless you cancel, we will charge your ${cardText(d)} ${d.amount} on ${d.trialEnd}.`
       : `Nothing is charged today. Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`,
-      tiles: [["Trial ends", d.trialEnd], ["First charge", d.amount, null, true]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
+      tiles: [["Trial ends", d.trialEnd], [autoPayUnknown(d) ? "Then" : "First charge", d.amount, null, true]] },
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", icon: "clock", label: "Trial", subject: `Your trial ends on ${d.trialEnd}`, headline: "Your trial ends soon",
     // a card known: the scheduled charge; none known: payment needed, add a card (BILLING_EMAILS A3)
     // auto-debit off (send_invoice, PR #191 review): an invoice, never a card charge
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
+      : autoPayUnknown(d) ? `Your trial ends on ${d.trialEnd}, and the plan is ${d.amount} after that. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `On ${d.trialEnd} we will charge your ${cardText(d)} ${d.amount} and your plan continues. Nothing to do.`
       : `Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`, tiles: [["Trial ends", d.trialEnd, null, true], ["Then", d.amount]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A4", "billing_a", "Trial converted, paid", "the first charge after the trial succeeds", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: `Payment received: ${d.amount}`, headline: "Your plan is active",
     summary: { text: "Your trial is over and your first payment went through. Thank you.", tiles: [["Paid", d.amount, null, true], ["Card", `ending ${d.card}`]] },
@@ -685,13 +704,16 @@ export const EMAILS = [
     button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, INVOICES)], footer: BILL_FOOT })),
 
   e("B1", "billing_b", "Your plan renews soon", "3 days before each renewal (yearly plans also 7 days before)", M, (d) => ({
-    tone: "info", icon: "cal", label: "Renewal", subject: `Your plan renews on ${d.renewDate}`, headline: "Your plan renews soon",
+    // automatic payment not known: the label, subject, headline and tile name the next billing date, never a renewal (NN-11)
+    tone: "info", icon: "cal", label: autoPayUnknown(d) ? "Billing" : "Renewal", subject: autoPayUnknown(d) ? `Your next billing date is ${d.renewDate}` : `Your plan renews on ${d.renewDate}`,
+    headline: autoPayUnknown(d) ? "Your next billing date is soon" : "Your plan renews soon",
     // one of three (BILLING_EMAILS B1): auto-debit off, the invoice; a card known, the charge; none known, payment needed
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.renewDate} we will email your invoice for about ${d.amount} plus any pay as you go minutes.`
+      : autoPayUnknown(d) ? `Your next billing date is ${d.renewDate}: about ${d.amount} plus any pay as you go minutes. You can see how you pay in Zella Voice, under Settings > Billing.`
       : d.hasCard ? `On ${d.renewDate} we will charge your ${cardText(d)} about ${d.amount} plus any pay as you go minutes. Nothing to do.`
       : `Add a card or update yours before ${d.renewDate} so your plan renews without a break. It will be about ${d.amount} plus any pay as you go minutes.`,
-      tiles: [["Plan", d.plan], ["About", d.amount, null, true], ["Renews", d.renewDate]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
+      tiles: [["Plan", d.plan], ["About", d.amount, null, true], [autoPayUnknown(d) ? "Next billing date" : "Renews", d.renewDate]] },
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || autoPayUnknown(d) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("B2", "billing_b", "Card expiring soon", "30 days before the saved card expires", M, (d) => ({
     tone: "heads", icon: "card", label: "Card", subject: "Your card expires before your next renewal", headline: "Time for a new card",
     summary: { text: `The card ending ${d.card} expires before your renewal on ${d.renewDate}. Update it so your AI receptionist keeps answering.` },
@@ -709,7 +731,11 @@ export const EMAILS = [
 
   e("C1", "billing_c", "Your invoice", "an invoice is issued", M, (d) => ({
     tone: "info", icon: "doc", label: "Invoice", subject: `Invoice ${d.invoice}: ${d.total}`, headline: `Your invoice: ${d.total}`, sub: `Issued ${d.date}`,
-    summary: { text: (has(d, "autoPayOn") && d.autoPayOn === false) || !d.hasCard ? "You can pay it in Zella Voice, under Settings > Billing." : `Automatic payment is on, so there's nothing to do. We'll charge your ${cardText(d)}.`,
+    // automatic payment not known: the neutral words whether or not a card is on file (checked before the no-card
+    // fallback, CodeAnt design nitpick on #687)
+    summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? "You can pay it in Zella Voice, under Settings > Billing."
+      : autoPayUnknown(d) ? "You can see how this invoice is paid, or pay it, in Zella Voice under Settings > Billing."
+      : !d.hasCard ? "You can pay it in Zella Voice, under Settings > Billing." : `Automatic payment is on, so there's nothing to do. We'll charge your ${cardText(d)}.`,
       tiles: [["Total", d.total, null, true], ["Period", d.period]] },
     blocks: [{ t: "receipt", title: "Invoice", ref: d.invoice, lines: d.lines.map(([k, v]) => [k, v]), total: ["Total", d.total], note: "Amounts in US dollars. The invoice PDF is Stripe's, our payment provider's." }],
     // the PDF link is this invoice's own, from Stripe; without one there is no PDF link (never a generic page under its name)
@@ -742,16 +768,18 @@ export const EMAILS = [
     blocks: [{ t: "nowAfter", done: true, title: "Your invoice", items: [["Invoice total", `Reduced by ${d.credit}`, d.newTotal, "New total"]] }],
     button: ["Download PDF", L(d, INVOICES)], footer: BILL_FOOT })),
 
+  // D-63, D-142: service stops at the first failed plan payment, but only while the stop is really enforced
+  // (stopped: true from the database); never "keeps answering" and never a claim when it isn't known (NN-11)
   e("D1", "billing_d", "Payment failed", "the first charge fails, or the due date passes unpaid", M, (d) => ({
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment of ${d.total} didn't go through`, headline: "Your payment didn't go through",
-    summary: { text: `${d.reason}${has(d, "retryDate") ? ` We will try again on ${d.retryDate}.` : ""} Your AI receptionist keeps answering calls while you sort it out.`,
+    summary: { text: `${d.reason}${has(d, "retryDate") && autoPay(d) ? ` We will try again on ${d.retryDate}.` : ""}${stoppedWords(d)}`,
       tiles: [["Amount due", d.total, null, true], ...(d.hasCard ? [["Card", cardText(d)]] : [])] },
-    blocks: [...(has(d, "retryDate") ? [{ t: "timeline", title: "What happens next", steps: [["done", "x", "Payment didn't go through", "Today", ["Declined"]], ["now", "refresh", "We try again", d.retryDate, ["Next"]]] }] : []),
-      alert("Paying now stops all of this", "Pay with the button below or in the app at Settings > Billing. Both open the same secure Stripe page, so you can't pay twice.")],
+    blocks: [...(has(d, "retryDate") && autoPay(d) ? [{ t: "timeline", title: "What happens next", steps: [["done", "x", "Payment didn't go through", "Today", ["Declined"]], ["now", "refresh", "We try again", d.retryDate, ["Next"]]] }] : []),
+      alert(has(d, "stopped") && d.stopped === true ? "Paying now turns everything back on" : "Paying now stops all of this", "Pay with the button below or in the app at Settings > Billing. Both open the same secure Stripe page, so you can't pay twice.")],
     button: ["Pay now", PAY(d)], secondary: [["Update card", PAYMENTS(d)]], footer: BILL_FOOT })),
   e("D2", "billing_d", "Confirm your payment", "the bank asks for confirmation (3D Secure)", M, (d) => ({
     tone: "heads", icon: "shield", label: "Confirm", subject: "Your bank needs you to confirm a payment", headline: "Please confirm your payment",
-    summary: { text: `Your bank asked you to confirm the payment of ${d.total}. It takes a moment on Stripe's secure page.` }, button: ["Confirm the payment", PAY(d)], footer: BILL_FOOT })),
+    summary: { text: `Your bank asked you to confirm the payment of ${d.total}. It takes a moment on Stripe's secure page.${stoppedWords(d, "the payment is confirmed")}` }, button: ["Confirm the payment", PAY(d)], footer: BILL_FOOT })),
   e("D8", "billing_d", "Account suspended for payment", "the business is suspended because a payment is overdue", M, (d) => ({
     tone: "urgent", icon: "lock", label: "Suspended", subject: "Your Zella Voice account is suspended: payment overdue", headline: "Your account is suspended", sub: `Since ${d.date}`,
     summary: { text: `Your Zella Voice account was suspended because a payment is overdue. ${d.hasFallback ? `Calls go to ${d.fallbackPhone} until it is paid.` : "Callers hear a short message that the business can't take their call right now."}` },
@@ -759,18 +787,25 @@ export const EMAILS = [
   e("D9", "billing_d", "Account active again", "a suspension for an overdue payment is lifted", M, (d) => ({
     tone: "good", icon: "bolt", label: "Active again", subject: "Your Zella Voice account is active again", headline: "Your account is active again", sub: d.date,
     summary: { text: `Your account is active again from ${d.date}. Your AI receptionist is answering calls.` }, button: ["Open Zella Voice", L(d, "/app")], footer: BILL_FOOT })),
-  e("D3", "billing_d", "Retry failed", "each failed retry", M, (d) => ({
+  e("D3", "billing_d", "Retry failed", "each failed retry, with automatic payment on", M, (d) => ({
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment attempt ${d.attempt} failed`, headline: "We still couldn't take the payment",
-    summary: { text: `${d.reason} Your AI receptionist pauses on ${d.pauseDate} unless the invoice is paid.`, tiles: [["Pauses on", d.pauseDate, null, true]] },
+    summary: { text: `${d.reason}${has(d, "retryDate") && autoPay(d) ? ` We will try your card again on ${d.retryDate}.` : ""}${stoppedWords(d)}` },
     button: ["Pay now", PAY(d)], secondary: [["Update card", PAYMENTS(d)]], footer: BILL_FOOT })),
-  e("D4", "billing_d", "Final notice", "the day before the pause", M, (d) => ({
-    tone: "urgent", icon: "warn", label: "Final notice", subject: "Final notice: your service pauses tomorrow", headline: "Your service pauses tomorrow",
-    summary: { text: `Unless ${d.total} is paid today, calls go to ${d.fallbackPhone} from tomorrow and your AI receptionist stops answering.` }, button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
-  e("D5", "billing_d", "Service paused", "5 days after the failed payment", M, (d) => ({
+  // owner decision D-197 (5 Dec 2026): D4 and its SMS exist only with automatic payment on; off or unknown, it is never
+  // rendered, so a queued D4 is held and nothing is sent. Nothing queues a D4 yet: the producer is G-42 (CodeAnt round 10
+  // on #699), so this template renders but no owner receives it until G-42 is built
+  e("D4", "billing_d", "Final notice", "not queued by anything yet (G-42); when built: the day before Stripe's last automatic retry on the card, only with automatic payment on (D-197)", M, (d) => {
+    if (!autoPay(d)) throw new Error("MISSING_FIELD:D4:autoPayOn");
+    return {
+      tone: "urgent", icon: "warn", label: "Final notice", subject: "Final notice: the last try on your card is tomorrow", headline: "The last try on your card is tomorrow",
+      summary: { text: `Unless ${d.total} is paid today, we try your card one last time tomorrow.${stoppedWords(d)}` },
+      button: ["Pay now", PAY(d)], footer: BILL_FOOT };
+  }),
+  retired(e("D5", "billing_d", "Service paused", "retired 5 Dec 2026 (D-63): service stops at the first failed payment and D1 says so; never sent", M, (d) => ({
     tone: "urgent", icon: "pause", label: "Paused", subject: "Your service is paused: payment overdue", headline: "Your AI receptionist is paused",
     summary: { text: d.hasFallback ? `Calls now go to ${d.fallbackPhone}. Pay now and your AI receptionist answers again within a minute.`
       : "Callers hear a short message that the business can't take their call right now. Pay now and your AI receptionist answers again within a minute." },
-    button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
+    button: ["Pay now", PAY(d)], footer: BILL_FOOT }))),
   e("D6", "billing_d", "Payment recovered", "the overdue invoice is paid", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: "Payment received: everything is back on", headline: "Welcome back",
     summary: { text: "Thank you. Your AI receptionist is answering calls again.", tiles: [["Paid", d.total, null, true], ...(d.hasCard ? [["Card", cardText(d)]] : [])] },

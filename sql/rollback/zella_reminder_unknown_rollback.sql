@@ -1,5 +1,5 @@
 -- Exact rollback of sql/zella_reminder_unknown.sql: drops zella_hold_reminder and zella_reminder_reconcile, restores
--- production's zella_admin_messaging_overview from zella_function_archive and production's
+-- production's zella_admin_messaging_overview, the claim and production's zella_schedule_reminders from zella_function_archive and production's
 -- appointment_reminders_status_check and appointment_reminders_one_live_idx (pending and sending only). Refuses (UNKNOWN_REMINDERS) while any reminder is 'unknown': a person resolves
 -- those first (nothing recorded is deleted, DB-4). Refuses (ROLLBACK_DRIFT) if a function, the status constraint or the live index is not that file's version (or production's),
 -- and ("missing") if the constraint, the live index, the messaging overview or the function archive is missing, and
@@ -54,7 +54,8 @@ begin
     raise exception 'ROLLBACK_DRIFT: zella_admin_messaging_overview has changed since zella_reminder_unknown.sql';
   end if;
   if exists (select 1 from public.zella_function_archive where migration = 'zella_reminder_unknown'
-              and signature not in ('public.zella_admin_messaging_overview(timestamptz,timestamptz)', 'public.zella_claim_reminders(integer,text)')) then
+              and signature not in ('public.zella_admin_messaging_overview(timestamptz,timestamptz)', 'public.zella_claim_reminders(integer,text)',
+                                    'public.zella_schedule_reminders(uuid,jsonb,text)')) then
     raise exception 'ROLLBACK_DRIFT: the archive holds rows for zella_reminder_unknown that this rollback does not restore; nothing changed';
   end if;
   if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) = 'b9f11dc598915131f450eaaa2fc7a02a'
@@ -89,6 +90,29 @@ $n$;
       raise exception 'ROLLBACK_DRIFT: zella_claim_reminders is not a version this rollback can leave, and its archived version is missing; nothing changed';
     end if;
   end;
+  -- the replans' planner (zella_schedule_reminders), the same way: this file's edit of production's version needs that
+  -- archive row, unaltered; without a row it must already be production's (a second run). Missing: the file found none
+  -- to edit (production before sql/zella_reminder_times.sql), so it has no archive row; with one, something removed
+  -- it since, which this rollback never recreates over
+  declare
+    a record; f regprocedure := to_regprocedure('public.zella_schedule_reminders(uuid,jsonb,text)'); d text;
+  begin
+    select * into a from public.zella_function_archive where migration = 'zella_reminder_unknown' and signature = 'public.zella_schedule_reminders(uuid,jsonb,text)';
+    if f is null then
+      if found then raise exception 'ROLLBACK_DRIFT: zella_schedule_reminders is missing; nothing changed'; end if;
+    else d := pg_get_functiondef(f); end if;
+    if f is null then null;
+    elsif found then
+      if a.definition_md5 <> '373e5586e6e45137b6a05b153f64f0ad' or md5(a.definition) <> a.definition_md5 then
+        raise exception 'ROLLBACK_DRIFT: the archived zella_schedule_reminders is altered; nothing changed';
+      end if;
+      if md5(d) not in ('3250ea4b46151f99c74bcf3d41aa2858', '373e5586e6e45137b6a05b153f64f0ad') then
+        raise exception 'ROLLBACK_DRIFT: zella_schedule_reminders has changed since zella_reminder_unknown.sql';
+      end if;
+    elsif md5(d) <> '373e5586e6e45137b6a05b153f64f0ad' then
+      raise exception 'ROLLBACK_DRIFT: zella_schedule_reminders is not production''s version, and its archived version is missing; nothing changed';
+    end if;
+  end;
   if pg_get_indexdef(to_regclass('public.appointment_reminders_one_live_idx')) is distinct from
        $i$CREATE UNIQUE INDEX appointment_reminders_one_live_idx ON public.appointment_reminders USING btree (appointment_id, kind, COALESCE(hours_before, (0)::numeric)) WHERE (status = ANY (ARRAY['pending'::text, 'sending'::text]))$i$
      and pg_get_indexdef(to_regclass('public.appointment_reminders_one_live_idx')) is distinct from
@@ -112,11 +136,16 @@ do $$
 declare a record;
 begin
   for a in select definition from public.zella_function_archive
-            where migration = 'zella_reminder_unknown' and signature in ('public.zella_admin_messaging_overview(timestamptz,timestamptz)', 'public.zella_claim_reminders(integer,text)') loop
+            where migration = 'zella_reminder_unknown' and signature in ('public.zella_admin_messaging_overview(timestamptz,timestamptz)', 'public.zella_claim_reminders(integer,text)',
+                                                                       'public.zella_schedule_reminders(uuid,jsonb,text)') loop
     execute a.definition;
   end loop;
   if md5(pg_get_functiondef('public.zella_claim_reminders(integer,text)'::regprocedure)) not in ('dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2', 'f43db5aebd8b19abd1189a7423478cab') then
     raise exception 'RESTORE_FAILED: zella_claim_reminders is not the archived version after the restore; nothing changed';
+  end if;
+  if to_regprocedure('public.zella_schedule_reminders(uuid,jsonb,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_schedule_reminders(uuid,jsonb,text)'))) <> '373e5586e6e45137b6a05b153f64f0ad' then
+    raise exception 'RESTORE_FAILED: zella_schedule_reminders is not production''s version after the restore; nothing changed';
   end if;
   -- what it put back is production's, exactly (or it already was)
   if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'c845850aab5be0ca467bfb44a9a1eb76' then

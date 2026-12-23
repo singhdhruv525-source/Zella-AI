@@ -15,10 +15,10 @@ declare
 begin
   update public.platform_settings set value = 'true' where key = 'export_file_purge_live';
   insert into auth.users (id, email, email_confirmed_at) values (admin, 'admin@example.com', now());
-  insert into public.businesses (name, industry_id, is_active) select 'Purge gone', id, true from public.industries limit 1 returning id into gone;
-  insert into public.businesses (name, industry_id, is_active) select 'Purge gone 2', id, true from public.industries limit 1 returning id into gone2;
-  insert into public.businesses (name, industry_id, is_active) select 'Purge hold race', id, true from public.industries limit 1 returning id into h;
-  insert into public.businesses (name, industry_id, is_active) select 'Purge big', id, true from public.industries limit 1 returning id into big;
+  insert into public.businesses (name, industry_id, is_active) select 'Purge gone', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into gone;
+  insert into public.businesses (name, industry_id, is_active) select 'Purge gone 2', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into gone2;
+  insert into public.businesses (name, industry_id, is_active) select 'Purge hold race', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into h;
+  insert into public.businesses (name, industry_id, is_active) select 'Purge big', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into big;
   insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, finished_at, expires_at)
     select admin, 'Test export', b, n, 'expired', now() - interval '8 days', now() - interval '1 day'
       from (values (gone, 'Purge gone'), (gone2, 'Purge gone 2'), (h, 'Purge hold race'), (h, 'Purge hold race'), (big, 'Purge big'), (big, 'Purge big')) v(b, n);

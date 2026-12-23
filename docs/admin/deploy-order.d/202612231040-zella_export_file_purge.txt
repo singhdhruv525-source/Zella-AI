@@ -1,0 +1,3 @@
+# #700 (D-139): right after zella_erase_customer_other_refs, whose version of zella_erase_customer_records its guard accepts.
+sql: sql/zella_export_file_purge.sql
+after: zella_erase_customer_other_refs

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Zella Voice: zella_erase_customer_unkeyed_copies on the isolated build of production's schema (QA-1; never production). Each case applies the
-# files it stacks on first (PR #680, #684, #686 and the earlier follow ups), on production's version of
-# zella_erase_customer and on main's pending #215, #223 and both. The flow (flow.sql) fails before this file (QA-3) and
+# files it stacks on first (the earlier follow ups). The flow (flow.sql) fails before this file (QA-3) and
 # passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. The rollback restores every
 # changed function exactly (definition, owner, grants). Run-unique database and template names, claimed for the whole
 # run; only what the run made is dropped, by its OID.
@@ -18,7 +17,8 @@ MIG="$REPO/sql/zella_erase_customer_unkeyed_copies.sql"
 RB="$REPO/sql/rollback/zella_erase_customer_unkeyed_copies_rollback.sql"
 FLOW="$REPO/tests/erase_customer_unkeyed_copies/flow.sql"
 EVERYTHING="$REPO/tests/erase_customer_everything/flow.sql"
-STACK="sql/zella_erase_customer_qualification.sql sql/zella_erase_customer_lost_reason.sql sql/zella_erase_customer_everything.sql sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql"
+# production already has #680, #684, #686, #215, #223 and #283 (sql/MANIFEST): only the earlier follow ups go first (23 Dec 2026)
+STACK="sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql"
 pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
@@ -30,10 +30,7 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||4897a9642fe7f31498602ce9081ae84f 20a118e65431ef3fc750ccf5ffe7052f 5bf727ffb572621d3dcbab4b80dea26f"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|68d8430c5ae02ca854091747063ee719 20a118e65431ef3fc750ccf5ffe7052f 5bf727ffb572621d3dcbab4b80dea26f"
-  "with #223|sql/zella_customer_erasure_hold.sql|7a979a8562de6629cb51330a63f7e58a 20a118e65431ef3fc750ccf5ffe7052f 5bf727ffb572621d3dcbab4b80dea26f"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 20a118e65431ef3fc750ccf5ffe7052f 5bf727ffb572621d3dcbab4b80dea26f"
+  "production||0bb61f0be7e5e1dd13023d36e9647336 20a118e65431ef3fc750ccf5ffe7052f 5bf727ffb572621d3dcbab4b80dea26f"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)

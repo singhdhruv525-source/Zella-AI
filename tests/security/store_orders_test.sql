@@ -9,6 +9,13 @@ select i.id, '{}', '{}', '{"capabilities": {"on": ["orders", "money"], "optional
   and not exists (select 1 from public.industry_configurations c where c.industry_id = i.id);
 insert into auth.users (id, email, email_confirmed_at) values ('ed000000-0000-0000-0000-00000000000a', 'own@shop.test', now()),
  ('ed000000-0000-0000-0000-00000000000c', 'stf@shop.test', now()), ('ed000000-0000-0000-0000-00000000000d', 'other@shop.test', now());
+-- fixture: since sql/zella_industry_launch_gate.sql a business is created only in a launched industry (BIZ-10); the
+-- test's own industries are launched inside this test's transaction (production's launch states are not touched)
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    execute 'update public.industries set launch_state = ''launched'' where launch_state is distinct from ''launched''';
+  end if;
+end $$;
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
  ('ed000000-0000-0000-0000-0000000000a1', 'Shop', 'UTC', true, 'active', (select id from public.industries where slug = 'ecommerce')),
  ('ed000000-0000-0000-0000-0000000000b1', 'Other', 'UTC', true, 'active', null);
@@ -52,11 +59,11 @@ end $$;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ed000000-0000-0000-0000-00000000000c","role":"authenticated","aal":"aal1"}', true);
 do $$ begin
-  begin perform 1 from public.integration_secrets; raise exception 'staff read secrets'; exception when insufficient_privilege then null; end;
+  begin perform 1 from public.integration_secrets; raise exception 'staff read secrets'; exception when insufficient_privilege then if sqlerrm not like 'permission denied for table integration_secrets' then raise; end if; end;
   assert not public.zella_store_can_manage('ed000000-0000-0000-0000-0000000000a1'), 'staff can''t manage';
   begin perform public.zella_store_disconnect('ed000000-0000-0000-0000-0000000000a1'); raise exception 'staff disconnected'; exception when others then if sqlerrm <> 'NOT_ALLOWED' then raise; end if; end;
-  begin perform public.zella_store_lookup_context('shop-call-1', 'ed000000-0000-0000-0000-0000000000a1'); raise exception 'member read the context'; exception when insufficient_privilege then null; end;
-  begin perform public.zella_store_connect('ed000000-0000-0000-0000-0000000000a1', 'ed000000-0000-0000-0000-00000000000a', 'x.myshopify.com', 'test_store_token_not_real_0001'); raise exception 'member called connect'; exception when insufficient_privilege then null; end;
+  begin perform public.zella_store_lookup_context('shop-call-1', 'ed000000-0000-0000-0000-0000000000a1'); raise exception 'member read the context'; exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_store_lookup_context' then raise; end if; end;
+  begin perform public.zella_store_connect('ed000000-0000-0000-0000-0000000000a1', 'ed000000-0000-0000-0000-00000000000a', 'x.myshopify.com', 'test_store_token_not_real_0001'); raise exception 'member called connect'; exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_store_connect' then raise; end if; end;
 end $$;
 select set_config('request.jwt.claims', '{"sub":"ed000000-0000-0000-0000-00000000000a","role":"authenticated","aal":"aal1"}', true);
 do $$ begin assert public.zella_store_disconnect('ed000000-0000-0000-0000-0000000000a1') = 1, 'owner disconnected'; end $$;

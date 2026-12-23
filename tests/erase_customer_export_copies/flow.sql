@@ -11,8 +11,8 @@ declare
   j_ready uuid; j_lapsed uuid; j_running uuid; j_old uuid; j_other uuid; j_other_running uuid; o_before jsonb; or_before jsonb; old_before jsonb;
   run_before jsonb; tok uuid;
 begin
-  insert into public.businesses (name, industry_id, is_active) select 'Export copies test', id, true from public.industries limit 1 returning id into biz;
-  insert into public.businesses (name, industry_id, is_active) select 'Export copies other', id, true from public.industries limit 1 returning id into other_biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Export copies test', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Export copies other', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into other_biz;
   insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'owner@example.com', now()), (staff_id, 'staff@example.com', now());
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner_id, 'owner', 'active'), (biz, staff_id, 'staff', 'active');
   -- an export finished before the customer existed: it can't hold them

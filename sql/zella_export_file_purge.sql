@@ -12,7 +12,7 @@
 --      whose business was deleted before it was queued is queued too (found by review). This null business_id, here
 --      and on business_export_jobs, is a written exception to TEN-10 (owner decision D-229, 6 Dec 2026; PRV-4): both
 --      tables are server only. Server only: row security on, no policies, no
---      grants to anon or authenticated.
+--      grants to anon or authenticated (and the restrictive zella_mfa_required every table has).
 --   2. platform setting export_file_purge_live, added false (the owner's switch, ARC-8). While it is off nothing is
 --      queued or handed out; the claim only says how many exports are due.
 --   3. zella_export_files_purge_claim(limit) (server only): marks ready exports past their end expired, queues every
@@ -59,8 +59,8 @@
 --      add nothing the grants don't already give; it can be done for every queue together if the owner wants it.
 -- VERSION GUARD (DB-3): each new function and the table must be absent or exactly this file's version; the functions it
 -- uses (zella_setting, zella_retention_on_hold, zella_platform_alert) and the business_export_jobs table must exist;
--- zella_erase_customer_records must be D-139 follow up 4's version 73fe69efc1ce524d8f146a874e5f67dd
--- (-> 55977553b29f8e864f6955371616b742) or this file's (ORDER: right after sql/zella_erase_customer_other_refs.sql).
+-- zella_erase_customer_records must be D-139 follow up 4's version 9078024c1b40f9ba26c4cf63d10b618c
+-- (-> ec2efdc7f7ac0ee5df56af6cf7f86a82) or this file's (ORDER: right after sql/zella_erase_customer_other_refs.sql).
 -- Otherwise VERSION_MISMATCH and nothing changes. Runs at read committed only, after the schema change lock.
 -- SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: only the server (service_role) claims, dispatches and reports; nobody else can read the queue.
@@ -93,7 +93,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_export_files_purge_claim(integer)', 'c078e3465fed0c2fd8a862dab0e5029b'),
+      ('public.zella_export_files_purge_claim(integer)', 'd982c04ffb9871bcf33f56aa5596ef98'),
       ('public.zella_export_files_purge_result(uuid,uuid,boolean,text)', '8cdd814285fa1a4884375a68292c4a79'),
       ('public.zella_export_files_purge_dispatch(uuid,uuid)', 'df174344c35a0ec7209cec56cfe29de7'),
       ('public.zella_export_files_purge_hold_alert()', '143f23365396b5f13a74d8e702e280be')) v(sig, want) loop
@@ -101,6 +101,18 @@ begin
       raise exception 'VERSION_MISMATCH: % exists with another definition', f.sig;
     end if;
   end loop;
+end $$;
+
+-- a table of this name that this file did not make is refused, never reused (CodeAnt on #700): its columns and its key on
+-- job_id, which the claim's ON CONFLICT needs, must be exactly these
+do $$ begin
+  if to_regclass('public.export_file_purges') is not null and (
+       (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod), ', ' order by a.attnum) from pg_attribute a
+         where a.attrelid = to_regclass('public.export_file_purges') and a.attnum > 0 and not a.attisdropped)
+         is distinct from 'job_id uuid, business_id uuid, status text, attempts integer, failures integer, dispatched_at timestamp with time zone, next_attempt_at timestamp with time zone, claim_token uuid, last_error text, files_deleted integer, erased boolean, created_at timestamp with time zone, done_at timestamp with time zone'
+       or not exists (select 1 from pg_constraint c where c.conrelid = to_regclass('public.export_file_purges') and c.contype = 'p' and pg_get_constraintdef(c.oid) = 'PRIMARY KEY (job_id)')) then
+    raise exception 'VERSION_MISMATCH: public.export_file_purges exists and is not the table this file makes';
+  end if;
 end $$;
 
 set local client_min_messages = warning;
@@ -128,6 +140,12 @@ create index if not exists export_file_purges_business_idx on public.export_file
 alter table public.export_file_purges enable row level security;
 revoke all on public.export_file_purges from public, anon, authenticated;
 grant all on public.export_file_purges to service_role;
+do $$ begin   -- every table carries the two step rule, server only ones too
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'export_file_purges' and policyname = 'zella_mfa_required') then
+    create policy zella_mfa_required on public.export_file_purges as restrictive for all to authenticated
+      using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()));
+  end if;
+end $$;
 insert into public.platform_settings (key, value) values ('export_file_purge_live', 'false'::jsonb) on conflict (key) do nothing;
 
 create or replace function public.zella_export_files_purge_claim(p_limit integer default 20)
@@ -154,7 +172,10 @@ begin
   select j.id, j.business_id, exists (select 1 from public.audit_logs a where a.entity_type = 'business_export' and a.entity_id = j.id
                                         and a.action in ('export.ended_for_erasure', 'export.erasure_files_due'))
     from public.business_export_jobs j where j.status in ('expired', 'failed')
-  on conflict (job_id) do update set erased = true where excluded.erased and not q.erased and q.status <> 'done';
+  on conflict (job_id) do update set erased = true,
+    -- one waiting for its next try is due now; one in flight keeps its claim time, which its time out is counted from
+    next_attempt_at = case when q.status = 'sending' then q.next_attempt_at else now() end
+   where excluded.erased and not q.erased and q.status <> 'done';
   -- a claim the worker never reported on (it stopped or lost its answer) counts as a failure, with the same growing
   -- delay; the tenth stops the purge with an alert (AUT-5)
   for v_lost in
@@ -277,11 +298,11 @@ grant execute on function public.zella_export_files_purge_claim(integer), public
   public.zella_export_files_purge_dispatch(uuid, uuid) to service_role;
 
 -- D-264 (owner, 8 Dec 2026): the customer erasure queues the exports that held the customer at the front of this queue
--- (zella_erase_customer_records, D-139 follow up 4's version 73fe69efc1ce524d8f146a874e5f67dd -> 55977553b29f8e864f6955371616b742, or this file's).
+-- (zella_erase_customer_records, D-139 follow up 4's version 9078024c1b40f9ba26c4cf63d10b618c -> ec2efdc7f7ac0ee5df56af6cf7f86a82, or this file's).
 do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_erase_customer_records(uuid,uuid)');
-  known constant jsonb := jsonb_build_object('73fe69efc1ce524d8f146a874e5f67dd', '55977553b29f8e864f6955371616b742');
+  known constant jsonb := jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', 'ec2efdc7f7ac0ee5df56af6cf7f86a82');
   d text; v text;
 begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;

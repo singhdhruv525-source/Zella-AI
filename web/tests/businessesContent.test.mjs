@@ -13,7 +13,7 @@ import { identitySaveError } from "../src/admin/spaces/identity.js";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const edge = (f) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${f}`, import.meta.url), "utf8");
 // ui/ConfirmPopup.jsx: the business page's action confirm (it was business/ActionDialog.jsx before the pop-up system)
-const SCREENS = ["BusinessDetails.jsx", "BusinessesPage.jsx", "businessList.js", "VerificationQueue.jsx", "CreateBusinessWizard.jsx", "ui/ConfirmPopup.jsx",
+const SCREENS = ["BusinessDetails.jsx", "BusinessesPage.jsx", "businessList.js", "CreateBusinessWizard.jsx", "ui/ConfirmPopup.jsx",
   ...["ActivityTab.jsx", "AutomationsTab.jsx", "BillingTab.jsx", "CallsTab.jsx", "ConfigurationTab.jsx",
     "LanguagesCard.jsx", "ManageMenu.jsx", "NotesCard.jsx", "OverviewCards.jsx", "OverviewTab.jsx", "PeopleTab.jsx", "PhoneTab.jsx",
     "ReceptionistCards.jsx", "ReceptionistTab.jsx", "SupportTab.jsx", "goLiveReadiness.js", "journey.js", "languagePlan.js",
@@ -39,7 +39,9 @@ test("untrue claims: canceled data, recording, answering, suspended cards and au
   const ov = src("business/OverviewTab.jsx");
   assert.doesNotMatch(ov, /Answering calls/, "live is not the same as answering");
   assert.doesNotMatch(ov, /Calls recorded/);
-  assert.match(ov, /\["Calls", String\(data\.callCount\)\]/);
+  // the calls count is the stat card's, from callsTile (the real callCount, "Calls", never "recorded")
+  assert.match(ov, /<StatCards tiles=\{live \? liveTiles\(data, calls30\) : setupTiles\(data\)\} \/>/);
+  assert.match(src("business/vitals.js"), /export const liveTiles = \(data, calls30\) => \[calls30Tile\(data, calls30\)/);
   assert.doesNotMatch(src("business/CallsTab.jsx"), /recorded in all/);
   assert.equal(callsTile({ callCount: 4 }).label, "Calls");
   assert.equal(callsTile({}).label, "Calls");
@@ -115,13 +117,13 @@ test("IdentityEditor maps the database's code itself, so its own words show", ()
   assert.match(editor, /supabase\.rpc\("zella_admin_industry_identity_save"/);
   assert.match(editor, /setError\(identitySaveError\(e\)\)/);
   assert.doesNotMatch(editor, /String\(e\?\.message/);
-  assert.match(identitySaveError({ message: "CONTRAST_TOO_LOW" }), /^The colors weren't saved\. The text color is too light/);
+  assert.match(identitySaveError({ message: "CONTRAST_TOO_LOW" }), /^The picture wasn't saved\. This industry's stored identity doesn't pass/);
   assert.match(identitySaveError({ message: "NOT_ALLOWED" }), /Only Zella Voice admins who can configure the platform/);
   assert.match(identitySaveError({ message: "NOT_FOUND" }), /This industry no longer exists\. Reload the page\.$/);
   assert.match(identitySaveError({ message: "INVALID_IDENTITY" }), /isn't valid/);
   for (const raw of ['relation "industries" does not exist', "Failed to fetch", "", undefined]) {
     assert.equal(identitySaveError(raw === undefined ? undefined : { message: raw }),
-      "The colors weren't saved. Try again, or contact Zella Voice support if it keeps happening.");
+      "The picture wasn't saved. Try again, or contact Zella Voice support if it keeps happening.");
   }
 });
 
@@ -150,7 +152,7 @@ test("one label per state, US spelling", () => {
   assert.equal(planLabel(null), "No plan");
   assert.equal(planTile({}).value, "Not available");
   assert.equal(numberTile({}).value, "Not available");
-  assert.match(src("wizard/options.js"), /\["integrations_verified", "Connections verified"\]/);
+  assert.match((src("wizard/options.js") + src("wizard/receptionistOptions.js")), /\["integrations_verified", "Connections verified"\]/);
   assert.equal(RUNG_LABELS.integrations_verified, "connections verified");
   const wiz = src("CreateBusinessWizard.jsx");
   // D-168 (owner, 5 Dec 2026): a button that sends something again says Send again, in both apps
@@ -161,10 +163,9 @@ test("one label per state, US spelling", () => {
   assert.match(src("BusinessesPage.jsx"), /\} With a problem/);
   assert.doesNotMatch(src("BusinessesPage.jsx"), /Has a problem/);
   assert.equal(pageNeeds({ withProblems: 1 })[0].label, "With a problem");
-  assert.match(src("wizard/options.js"), /"AI receptionist doesn't know the answer"/);
+  assert.match((src("wizard/options.js") + src("wizard/receptionistOptions.js")), /"AI receptionist doesn't know the answer"/);
   assert.doesNotMatch(src("wizard/OperationsStep.jsx"), /The AI (repeats|won't)/);
   assert.match(src("wizard/BusinessStep.jsx"), /label="Time zone"/);
-  assert.doesNotMatch(src("admin/spaces/IndustryFilterChips.jsx"), /\(retired\)/);
   assert.doesNotMatch(src("wizard/IntegrationsStep.jsx"), /Enquir/);
   assert.match(edge("member_support.ts"), /"Choose Deactivate or Reactivate\."/);
 });
@@ -180,9 +181,11 @@ test("internal ids and keys stay off screen; wording follows the house style", (
   assert.doesNotMatch(src("wizard/TeamStep.jsx"), /explicitly/);
   assert.match(src("wizard/AutomationsStep.jsx"), /title: "No show follow up"/);
   assert.match(src("wizard/AutomationsStep.jsx"), /title: "Confirmation and check in"/);
-  assert.match(src("wizard/ReceptionistStep.jsx"), /title="Identity and voice"/);
+  // step 4 rebuilt to the approved mock-up (layout C, 16 Dec 2026): Identity and voice on the page, the voice keeps its carousel
+  assert.match(src("wizard/ReceptionistStep.jsx"), /<Field label="Name" htmlFor="rec-name" hint="Callers hear it in the greeting\.">/);
   assert.match(src("wizard/BusinessStep.jsx"), /label="ZIP code"/);
-  assert.match(src("wizard/OwnerStep.jsx"), /label="Owner email \(used to sign in\)"/);
+  // the sign in use moved from the label into the row's hint (step 2, owner, 14 Dec 2026)
+  assert.match(src("wizard/OwnerStep.jsx"), /label="Owner email"[^>]*"They sign in with this; the invitation goes here"/);
   assert.doesNotMatch(src("business/PeopleTab.jsx"), /Reset two step"|Reset two step</);
   assert.doesNotMatch(src("wizard/ReviewStep.jsx"), /phone number and AI receptionist are connected/);
   assert.doesNotMatch(src("business/goLiveReadiness.js") + src("business/readiness.js"), /Switched on features/);

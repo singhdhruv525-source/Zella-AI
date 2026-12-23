@@ -440,6 +440,7 @@ entrypoint = "./functions/continue-plan/index.ts"
 #   billing-worker          the X-Zella-Secret header from the Vault (zella_billing_worker_secret), checked by the database
 #   voice-rules             Vapi's HMAC signature, checked by the database (zella_vapi_authenticate); Vapi's server URL
 #   document-link           the 64 character code in a document link (only its hash is stored; checked in the database)
+#   platform-emails         the X-Zella-Secret header from the Vault, checked by the database (zella_platform_emails_check)
 # Without these lines a plain `supabase functions deploy` would turn sign-in checks on and every call would be refused.
 [functions.document-link]
 enabled = true
@@ -479,6 +480,12 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/billing-worker/index.ts"
 
+[functions.platform-emails]
+enabled = true
+verify_jwt = false
+import_map = "./functions/platform-emails/deno.json"
+entrypoint = "./functions/platform-emails/index.ts"
+
 # Files on records: checks each upload's contents for its uploader, and server-only cleanup. Checks the caller itself:
 # "check" passes the member's sign-in to the database (which verifies it and their permissions); "cleanup" accepts only
 # the server key, which is not a JWT, so the gateway's sign-in check must stay off.
@@ -495,6 +502,13 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/provider-deletions/deno.json"
 entrypoint = "./functions/provider-deletions/index.ts"
+# Keeps each business's saved Vapi assistant in step (D-276; sql/zella_assistant_sync_queue.sql): accepts only the
+# server key, which is not a JWT. Sends nothing while dedicated_receptionist_live is off.
+[functions.assistant-sync]
+enabled = true
+verify_jwt = false
+import_map = "./functions/assistant-sync/deno.json"
+entrypoint = "./functions/assistant-sync/index.ts"
 [functions.record-files]
 enabled = true
 verify_jwt = false
@@ -531,10 +545,24 @@ entrypoint = "./functions/store-connect/index.ts"
 
 # A short sample of an approved receptionist voice for the voice picker (members and Zella Voice admins; checked
 # through the database). Provider keys are the function secrets CARTESIA_API_KEY and ELEVENLABS_API_KEY.
+# Self sign-up (ARCHITECTURE §10.21, D-333): is sign-up open, does an email already have an account (after the bot
+# check), and the voices, consent text, industries and price list the sign-up screens show. Checks the caller itself.
+[functions.signup-check]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/signup-check/index.ts"
+
 [functions.voice-sample]
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/voice-sample/index.ts"
+
+# The Zella Voice assistant in the Help chat (D-341, ARCHITECTURE §10.22). Checks the caller's sign-in itself; the key
+# is the function secret ANTHROPIC_API_KEY and the model is the setting support_chat_ai_model.
+[functions.support-assistant]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/support-assistant/index.ts"
 
 # Sends team invitation emails from the business app. Checks the caller's sign-in itself.
 [functions.staff-invite]

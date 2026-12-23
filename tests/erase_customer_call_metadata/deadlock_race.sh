@@ -25,7 +25,7 @@ ELOG=$(mktemp); RLOG=$(mktemp)
 cleanup() { "${P[@]}" -c "drop trigger if exists $TRG on public.sms_messages" -c "drop function if exists public.$TRG()" > /dev/null 2>&1; rm -f "$ELOG" "$RLOG"; }
 trap cleanup EXIT
 ids=$("${P[@]}" <<SQL
-with i as (select id from public.industries limit 1),
+with i as (select id from public.industries where launch_state = 'launched' order by slug limit 1),
      b as (insert into public.businesses (name, industry_id, is_active) select 'Deadlock race test', id, true from i returning id),
      u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'dl-race-' || gen_random_uuid() || '@example.com', now()) returning id),
      m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),

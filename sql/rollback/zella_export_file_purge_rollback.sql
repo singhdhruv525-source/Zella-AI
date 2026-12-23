@@ -38,7 +38,7 @@ do $$
 declare f record;
 begin
   for f in select * from (values
-      ('public.zella_export_files_purge_claim(integer)', 'c078e3465fed0c2fd8a862dab0e5029b'),
+      ('public.zella_export_files_purge_claim(integer)', 'd982c04ffb9871bcf33f56aa5596ef98'),
       ('public.zella_export_files_purge_result(uuid,uuid,boolean,text)', '8cdd814285fa1a4884375a68292c4a79'),
       ('public.zella_export_files_purge_dispatch(uuid,uuid)', 'df174344c35a0ec7209cec56cfe29de7'),
       ('public.zella_export_files_purge_hold_alert()', '143f23365396b5f13a74d8e702e280be')) v(sig, want) loop
@@ -50,11 +50,11 @@ begin
     raise exception 'ROLLBACK_BLOCKED: export_file_purge_live is on; turn it off first';
   end if;
 end $$;
--- zella_erase_customer_records goes back to D-139 follow up 4's version exactly (55977553b29f8e864f6955371616b742 -> 73fe69efc1ce524d8f146a874e5f67dd), before the queue goes
+-- zella_erase_customer_records goes back to D-139 follow up 4's version exactly (ec2efdc7f7ac0ee5df56af6cf7f86a82 -> 9078024c1b40f9ba26c4cf63d10b618c), before the queue goes
 do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_erase_customer_records(uuid,uuid)');
-  known constant jsonb := jsonb_build_object('55977553b29f8e864f6955371616b742', '73fe69efc1ce524d8f146a874e5f67dd');
+  known constant jsonb := jsonb_build_object('ec2efdc7f7ac0ee5df56af6cf7f86a82', '9078024c1b40f9ba26c4cf63d10b618c');
   d text; v text;
 begin
   if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;

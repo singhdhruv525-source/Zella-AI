@@ -38,5 +38,5 @@ test("the database keeps notes and their audit away from the business", () => {
 });
 
 test("the card is on the Overview tab, right after open alerts", () => {
-  assert.match(src("../src/business/OverviewTab.jsx"), /<AlertsCard alerts=\{data\.alerts\} \/>\n\s+<NotesCard businessId=\{businessId\} \/>/);
+  assert.match(src("../src/business/OverviewTab.jsx"), /<AlertsCard alerts=\{data\.alerts\} \/>\n\s+<NotesCard businessId=\{businessId\} reloadWith=\{data\} \/>/);
 });

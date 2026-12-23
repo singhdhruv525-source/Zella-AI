@@ -1,4 +1,4 @@
--- Tenant isolation audit: cross-business proof cases (docs/TENANT_ISOLATION_AUDIT.md).
+-- Tenant isolation audit: cross-business proof cases (docs/archive/TENANT_ISOLATION_AUDIT.md).
 --
 -- KNOWN FAILURES. Each case asserts the TARGET behavior from the owner's brief (TEN-3, TEN-5, TEN-11, TEN-12, TEN-13):
 -- Business A's event or actor combined with Business B's record must be refused. Each case that fails today is a
@@ -39,6 +39,12 @@ end $$;
 
 -- Two businesses, A and B, each with an owner and a manager; a customer, a call, an appointment and a number each.
 insert into public.industries (id, name, slug) values ('7a000000-0000-4000-8000-000000000001', 'Tenant audit industry', 'zti-audit') on conflict do nothing;
+-- launched where the launch gate exists (zella_industry_launch_gate refuses a business in an industry that isn't)
+do $zti$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'industries' and column_name = 'launch_state') then
+    execute $q$update public.industries set launch_state = 'launched' where id = '7a000000-0000-4000-8000-000000000001'$q$;
+  end if;
+end $zti$;
 insert into auth.users (id, email, email_confirmed_at) values
  ('7a000000-0000-4000-8000-0000000000a1', 'owner-a@example.com', now()), ('7a000000-0000-4000-8000-0000000000a2', 'manager-a@example.com', now()),
  ('7a000000-0000-4000-8000-0000000000b1', 'owner-b@example.com', now());
@@ -99,10 +105,11 @@ do $$ declare v uuid; begin
   insert into zti_result values ('F-04', false, 'B knowledge gap ' || v || ' saved with A''s call and A''s customer');
 exception when others then insert into zti_result values ('F-04', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
--- F-05: the dispatch boundary takes the destination number from the worker (REQ-AUT-ISO-02).
+-- F-05: the dispatch boundary takes the destination number from the worker (REQ-AUT-ISO-02). The body carries the exact
+-- stop line (#727, applied 7 Dec 2026), so the probe reaches the destination check and not the stop line check.
 do $$ declare r jsonb; begin
   r := public.zella_log_outbound_sms('7a000000-0000-4000-8000-00000000000a', '7a000000-0000-4000-8000-0000000000ca',
-         '+15555550102', null, 'zti body', 'zti-dedupe-key-1', 'dry_run', '{}');
+         '+15555550102', null, 'zti body. Reply STOP to opt out.', 'zti-dedupe-key-1', 'dry_run', '{}');
   insert into zti_result values ('F-05', false, 'A''s text for A''s customer logged to B''s customer number: ' || r::text);
 exception when others then insert into zti_result values ('F-05', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 

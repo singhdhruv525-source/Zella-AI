@@ -1,5 +1,8 @@
 @import "./styles/tokens.css";
 
+/* Tailwind and the shadcn bridge are not here: they live in styles/kit.css, which kitLoad.js loads only for the
+   admin dashboard and the CRM, so sign-in and customer link pages ship without them (UX-22). */
+
 /* =========================================================
    Base styles for every page. Colours and type come from
    styles/tokens.css. The product is light-only: no dark mode

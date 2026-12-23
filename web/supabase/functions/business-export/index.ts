@@ -5,6 +5,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { runExport } from "./logic.ts";
 import { runPurge } from "./purge.ts";
+import { sameText } from "../_shared/same_text.ts";
 
 const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const TIMEOUT_MS = 20_000;
@@ -13,7 +14,9 @@ export async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
   const base = Deno.env.get("SUPABASE_URL"), server = Deno.env.get("ZELLA_SERVER_SECRET_KEY");
   if (!base || !server) return json({ ok: false, error: "try_again" }, 503);
-  if (req.headers.get("authorization") !== `Bearer ${server}`) return json({ ok: false, error: "server_only" }, 403);
+  // the scheme is case-insensitive (RFC 9110); the key itself is compared exactly, in constant time
+  const presented = /^bearer (.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
+  if (!sameText(presented, server)) return json({ ok: false, error: "server_only" }, 403);
   const headers = { apikey: server, Authorization: `Bearer ${server}` };
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
   const rpc = async (fn: string, args: Record<string, unknown>) => {

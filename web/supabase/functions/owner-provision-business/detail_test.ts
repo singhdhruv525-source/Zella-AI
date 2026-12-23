@@ -1,7 +1,7 @@
 import { accessRole } from "./owner_flag.ts";
 import { assert, assertEquals, assertFalse } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DETAIL_PERMISSIONS, adminPermissions, businessDetail, type DetailDeps } from "./detail.ts";
+import { DETAIL_PERMISSIONS, adminPermissions, businessDetail, type DetailDeps, alertsView } from "./detail.ts";
 import { PERMISSIONS, PERMISSION_CATALOG, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 
 // A stand in for the server's database client: each table answers with its fixture rows, and every query is recorded.
@@ -31,11 +31,18 @@ function fakeAdmin(rows: Rows, failing: string[] = [], rpcs: Record<string, unkn
         select: (cols: string) => ((q.select = cols), chain),
         maybeSingle: () => Promise.resolve({ ...result, data: (result.data ?? [])[0] ?? null }),
         // an outcome filter narrows the rows (the delivery counts are read per outcome)
+        // a status filter and a limit narrow them too (the numbers read, CodeAnt on #832), and a location (eq or is null)
         then: (resolve: (v: unknown) => unknown) => {
           const outcome = q.filters.find((f) => f[0] === "eq" && f[1] === "outcome")?.[2];
-          if (outcome === undefined || !result.data) return resolve(result);
-          const kept = (result.data as { outcome?: unknown }[]).filter((r) => r.outcome === outcome);
-          return resolve({ ...result, data: kept, count: kept.length });
+          const status = q.filters.find((f) => f[0] === "eq" && f[1] === "status")?.[2];
+          const limit = q.filters.find((f) => f[0] === "limit")?.[1] as number | undefined;
+          const loc = q.filters.find((f) => (f[0] === "eq" || f[0] === "is") && f[1] === "location_id");
+          if ((outcome === undefined && status === undefined && limit === undefined && !loc) || !result.data) return resolve(result);
+          let kept = (result.data as { outcome?: unknown; status?: unknown; location_id?: unknown }[]).filter((r) =>
+            (outcome === undefined || r.outcome === outcome) && (status === undefined || r.status === status) &&
+            (!loc || (r.location_id ?? null) === loc[2]));
+          if (limit !== undefined) kept = kept.slice(0, limit);
+          return resolve({ ...result, data: kept, count: outcome === undefined && status === undefined ? result.count : kept.length });
         },
       };
       for (const f of ["eq", "in", "order", "limit", "is", "neq", "gte", "not"]) chain[f] = (...args: unknown[]) => (q.filters.push([f, ...args]), chain);
@@ -308,4 +315,118 @@ Deno.test("business_detail: no caller numbers at all, calls is [] and the count 
   const text = JSON.stringify(out);
   assertFalse(/from_number|to_number/.test(text), "no call number fields anywhere");
   assertFalse(queries.some((q) => q.table === "calls" && q.select?.includes("from_number")), "calls numbers are not read");
+});
+
+// D-72 (owner, 4 Dec 2026): the Activity tab leaves out plan save rows unless the viewer is a Zella Voice owner.
+Deno.test("business_detail: plan save rows are read only for a Zella Voice owner; any other role, or none, leaves them out", async () => {
+  const neq = (qs: { table: string; select?: string; filters: unknown[][] }[]) =>
+    qs.filter((q) => q.table === "audit_logs" && q.select?.includes("old_data")).flatMap((q) => q.filters).filter((f) => f[0] === "neq" && f[1] === "action");   // the Activity list
+  const all = new Set(["businesses.view", "audit.view", "billing.view"]);
+  const owner = fakeAdmin(ROWS);
+  await businessDetail(owner.client, BIZ, all, { ...deps, viewerRole: "zella_owner" });
+  assertEquals(neq(owner.queries), []);
+  for (const viewerRole of ["super_admin", "billing_admin", "read_only_admin", undefined]) {
+    const other = fakeAdmin(ROWS);
+    await businessDetail(other.client, BIZ, all, { ...deps, viewerRole });
+    assertEquals(neq(other.queries), [["neq", "action", "billing.plan_saved"]], `role ${viewerRole}`);
+    // the Activity total leaves them out too, so "The newest 30 of N" never counts rows this viewer can't see (CodeAnt)
+    const count = other.queries.filter((q) => q.table === "audit_logs" && q.select === "id" && !q.filters.some((f) => f[0] === "eq" && f[1] === "action"));
+    assertEquals(count.length, 1, "one Activity count query");
+    assert(count[0].filters.some((f) => f[0] === "neq" && f[1] === "action" && f[2] === "billing.plan_saved"), `count for role ${viewerRole}`);
+  }
+  const ownerCount = owner.queries.filter((q) => q.table === "audit_logs" && q.select === "id" && !q.filters.some((f) => f[0] === "eq" && f[1] === "action"));
+  assertEquals(ownerCount.length, 1);
+  assertFalse(ownerCount[0].filters.some((f) => f[0] === "neq"), "a Zella Voice owner's total counts every row");
+});
+
+// A failed opening hours read is unknown (null), never "no hours saved" (false): the page only warns about missing
+// hours on a real false (UX-1, CodeAnt on #804).
+Deno.test("business_detail: a failed business_hours read gives routing.has_hours null, not false", async () => {
+  const { client } = fakeAdmin(ROWS, ["business_hours"]);
+  const out = await businessDetail(client, BIZ, new Set(["businesses.view", "audit.view", "businesses.manage"]), deps);
+  assertEquals((out as Record<string, any>).routing?.has_hours, null);
+});
+Deno.test("routingFrom: an unknown hasHours stays null", () => {
+  const r = routingFrom({}, { timezone: null, hasAgent: false, hasHours: null, onCall: null });
+  assertEquals(r.has_hours, null);
+});
+// A failed activation_tests read is unknown, never "no test yet": lastTestAvailable says which (CodeAnt on #804).
+Deno.test("business_detail: lastTestAvailable is false when the last test call couldn't be read, true when it could", async () => {
+  const can = new Set(["businesses.view", "businesses.manage", "billing.view", "audit.view"]);
+  const failed = await businessDetail(fakeAdmin(V2_ROWS, ["activation_tests"]).client, BIZ, can, deps);
+  assertEquals((failed as Record<string, any>).activation.lastTest, null);
+  assertEquals((failed as Record<string, any>).activation.lastTestAvailable, false);
+  const ok = await businessDetail(fakeAdmin(V2_ROWS).client, BIZ, can, deps);
+  assertEquals((ok as Record<string, any>).activation.lastTestAvailable, true);
+});
+// The alerts count says whether the database counted it (exact) or it fell back to the rows sent (capped at the limit).
+Deno.test("business_detail: alerts.countExact is true when the database counted, false on the rows fallback", async () => {
+  const can = new Set(["businesses.view", "businesses.manage", "billing.view", "audit.view"]);
+  const out = await businessDetail(fakeAdmin(V2_ROWS).client, BIZ, can, deps);
+  const alerts = (out as Record<string, any>).alerts;
+  assertEquals(alerts.countExact, true);
+  assertEquals(alertsView([{ id: "a" }], null).countExact, false);
+  assertEquals(alertsView([{ id: "a" }], null).count, 1);
+  assertEquals(alertsView([{ id: "a" }], 7), { rows: [{ id: "a" }], count: 7, countExact: true });
+});
+
+// CodeAnt on #829: a number that belongs to another location is not the business's own (main) number
+Deno.test("business_detail: each number says whether it is the main location's", async () => {
+  const rows: Rows = { ...V2_ROWS, business_phone_numbers: [
+    { id: "n1", e164: "+15550100100", status: "active", location_id: "loc-b" },
+    { id: "n2", e164: "+15550100111", status: "active", location_id: "loc-main" },
+    { id: "n3", e164: "+15550100122", status: "pending", location_id: null },
+  ], locations: [{ id: "loc-main" }] };
+  const { client, queries } = fakeAdmin(rows);
+  const out = await businessDetail(client, BIZ, new Set(["businesses.view"]), deps);
+  assertEquals(out.numbers.rows.map((r: Record<string, unknown>) => [r.id, r.main]), [["n1", false], ["n2", true], ["n3", true]]);
+  assert(queries.find((q) => q.table === "business_phone_numbers")?.select?.includes("location_id"));
+  const loc = queries.find((q) => q.table === "locations");
+  assert(loc?.filters.some((f) => f[0] === "eq" && f[1] === "is_main" && f[2] === true));
+  // without the main location read, every number counts as before
+  const blind = await businessDetail(fakeAdmin(rows, ["locations"]).client, BIZ, new Set(["businesses.view"]), deps);
+  assertEquals(blind.numbers.rows.map((r: Record<string, unknown>) => r.main), [true, true, true]);
+});
+
+// CodeAnt on #832: the numbers read is capped, so an older active number past the cap is still read (the setup panel
+// would otherwise offer to buy another one)
+Deno.test("business_detail: an active number older than the newest 20 is still there", async () => {
+  const many = Array.from({ length: 25 }, (_, i) => ({ id: `n${i}`, e164: `+155501001${String(i).padStart(2, "0")}`,
+    status: i === 24 ? "active" : "pending", location_id: null, created_at: `2026-12-${String(25 - i).padStart(2, "0")}T00:00:00Z` }));
+  const out = await businessDetail(fakeAdmin({ ...V2_ROWS, business_phone_numbers: many }).client, BIZ, new Set(["businesses.view"]), deps);
+  const rows = out.numbers.rows as Record<string, unknown>[];
+  assert(rows.some((r) => r.id === "n24" && r.status === "active" && r.main === true), "the active number is read");
+  assertEquals(new Set(rows.map((r) => r.id)).size, rows.length);
+});
+
+// CodeAnt 4921443128: the extra active read is capped too, so with more than 20 newer active numbers at other locations an
+// older active main number was left out and setup offered to buy another. Whether the business has its own active number
+// doesn't depend on any cap: the main location's active number is read on its own.
+Deno.test("business_detail: an older active main number is there behind 21 newer active numbers at other locations", async () => {
+  const day = (i: number) => `2026-12-${String(28 - Math.floor(i / 2)).padStart(2, "0")}T${String(i % 24).padStart(2, "0")}:00:00Z`;
+  const others = Array.from({ length: 25 }, (_, i) => ({ id: `o${i}`, e164: `+1555010${String(2000 + i)}`, status: "active", location_id: "loc-b", created_at: day(i) }));
+  for (const [main, loc] of [["m-main", "loc-main"], ["m-null", null]] as const) {
+    const rows: Rows = { ...V2_ROWS, locations: [{ id: "loc-main" }],
+      business_phone_numbers: [...others, { id: main, e164: "+15550109999", status: "active", location_id: loc, created_at: "2026-01-01T00:00:00Z" }] };
+    const out = await businessDetail(fakeAdmin(rows).client, BIZ, new Set(["businesses.view"]), deps);
+    const got = out.numbers.rows as Record<string, unknown>[];
+    assert(got.some((r) => r.id === main && r.status === "active" && r.main === true), `${main}: the main active number is read`);
+    assertEquals(new Set(got.map((r) => r.id)).size, got.length);
+  }
+});
+
+// CodeAnt on #837 (detail.ts ~669): past the cap the list carries more than the newest 20 (older active numbers and the
+// main one), so the rows read past the cap say so (older: true) and the list says it was capped; the page then counts
+// them apart and never calls the whole list "the newest 20"
+Deno.test("business_detail: rows read past the cap are marked, and the list says it was capped", async () => {
+  const many = Array.from({ length: 25 }, (_, i) => ({ id: `n${i}`, e164: `+155501001${String(i).padStart(2, "0")}`,
+    status: i === 24 ? "active" : "pending", location_id: null, created_at: `2026-12-${String(25 - i).padStart(2, "0")}T00:00:00Z` }));
+  const out = await businessDetail(fakeAdmin({ ...V2_ROWS, business_phone_numbers: many }).client, BIZ, new Set(["businesses.view"]), deps);
+  const rows = out.numbers.rows as Record<string, unknown>[];
+  assertEquals(out.numbers.capped, true);
+  assertEquals(rows.filter((r) => !r.older).length, 20);
+  assertEquals(rows.filter((r) => r.older).map((r) => r.id), ["n24"]);
+  const few = await businessDetail(fakeAdmin({ ...V2_ROWS, business_phone_numbers: many.slice(0, 3) }).client, BIZ, new Set(["businesses.view"]), deps);
+  assertEquals(few.numbers.capped, false);
+  assertFalse((few.numbers.rows as Record<string, unknown>[]).some((r) => r.older));
 });

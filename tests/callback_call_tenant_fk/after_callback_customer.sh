@@ -62,8 +62,11 @@ q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | t
 fp() { "${P[@]}" -d "$DB" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 s() { echo "$REPO/sql/$1.sql"; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
+# production just before #678: before zella_message_caller_match once sql/MANIFEST lists it (#729); main's manifest has
+# no 7 Dec file yet, so there it is the state before the 8 Dec 2026 deploy (its first file, zella_rollback_approvals)
+BEFORE678=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qx zella_message_caller_match && echo zella_message_caller_match || echo zella_rollback_approvals)
 fresh() { claim "$1"; DB=$1
-  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; local rc=$?; mark "$DB"; [ $rc = 0 ] || { bad "build $1"; finish; }; }
+  "$REPO/tests/lib/build_live.sh" "$DB" --until "$BEFORE678" > /dev/null; local rc=$?; mark "$DB"; [ $rc = 0 ] || { bad "build $1"; finish; }; }
 CC="select left(md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)), 8)"
 link() { "${P[@]}" -d "$DB" -f "$T" > /dev/null 2>&1 && echo pass || echo fail; }
 proof() { "${P[@]}" -d "$DB" -f "$REPO/tests/tenant_isolation/proof_test.sql" 2>&1 | grep -E '^(PASS|KNOWN FAIL) F-' | sed -E 's/^(PASS|KNOWN FAIL) (F-[0-9]+):.*/\1 \2/'; }

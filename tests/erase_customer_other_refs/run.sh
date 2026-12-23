@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Zella Voice: zella_erase_customer_other_refs on the isolated build of production's schema (QA-1; never production). Each case applies the
-# files it stacks on first (PR #680, #684, #686 and the earlier follow ups), on production's version of
-# zella_erase_customer and on main's pending #215, #223 and both. The flow (flow.sql) fails before this file (QA-3) and
+# files it stacks on first (the earlier follow ups). The flow (flow.sql) fails before this file (QA-3) and
 # passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. The rollback restores every
 # changed function exactly (definition, owner, grants). Run-unique database and template names, claimed for the whole
 # run; only what the run made is dropped, by its OID.
@@ -20,7 +19,8 @@ MIG="$REPO/sql/zella_erase_customer_other_refs.sql"
 RB="$REPO/sql/rollback/zella_erase_customer_other_refs_rollback.sql"
 FLOW="$REPO/tests/erase_customer_other_refs/flow.sql"
 EVERYTHING="$REPO/tests/erase_customer_everything/flow.sql"
-STACK="sql/zella_erase_customer_qualification.sql sql/zella_erase_customer_lost_reason.sql sql/zella_erase_customer_everything.sql sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql"
+# production already has #680, #684, #686, #215, #223 and #283 (sql/MANIFEST): only the earlier follow ups go first (23 Dec 2026)
+STACK="sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql"
 pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
@@ -38,14 +38,11 @@ texts() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p
   || zclaim_fail "the other writers' md5s could not be read"; }
 TEXTS_AFTER="a1e4c0fe2fab9aba848d431f29ed16c1 d1e1c02449837cbdcead7196ae2ea95f ff1010768746848ee35b67219975c1df a7330a701e5cec7d0b1e6aa96b3bbbf3"
 LATE_TEXT="$REPO/tests/erase_customer_other_refs/late_text.sql"
-WRITERS_AFTER="b3b0f282d6d78ecfc5551bfb9076b571 fd5428a3a409e6fc776f605428c58e13 351e8a982c1608b9e24e2acdfb45a682 870e5bcf42307ad620c5657ede7d1f36 a676d2e574633fd259d8eb937e307187 1f3a81840854be44ced785a500a4289f"
+WRITERS_AFTER="0ed39fc2dd516700e2ca24dd97ccf8d8 fd5428a3a409e6fc776f605428c58e13 351e8a982c1608b9e24e2acdfb45a682 870e5bcf42307ad620c5657ede7d1f36 a676d2e574633fd259d8eb937e307187 c573452586a4037e8cede04d1aeebdcb"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||4897a9642fe7f31498602ce9081ae84f 73fe69efc1ce524d8f146a874e5f67dd"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|68d8430c5ae02ca854091747063ee719 73fe69efc1ce524d8f146a874e5f67dd"
-  "with #223|sql/zella_customer_erasure_hold.sql|7a979a8562de6629cb51330a63f7e58a 73fe69efc1ce524d8f146a874e5f67dd"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|0bb61f0be7e5e1dd13023d36e9647336 73fe69efc1ce524d8f146a874e5f67dd"
+  "production||0bb61f0be7e5e1dd13023d36e9647336 9078024c1b40f9ba26c4cf63d10b618c"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -86,20 +83,13 @@ q -c "create or replace function public.zella_erase_customer(p_business_id uuid,
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "an unknown version is refused (VERSION_MISMATCH), nothing changes" || bad "guard: $out"
 out=$(q -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* && "$(snapshot)" == "$before" ]] && ok "the rollback refuses an unknown version (ROLLBACK_DRIFT), nothing changes" || bad "rollback guard: $out"
-# a late writer at an unknown version is refused too, and so is its rollback; business clock's zella_relationship_save
-# (sql/zella_business_clock.sql, not applied) is accepted (8cc28909 -> c5734525)
+# a late writer at an unknown version is refused too, and so is its rollback
 zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done || bad "build for the writer guards"
 q -c "create or replace function public.zella_recurring_save(p_business_id uuid, p_id uuid, p_plan jsonb) returns uuid language sql as \$f\$ select null::uuid \$f\$" > /dev/null
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "a late writer at an unknown version is refused (VERSION_MISMATCH), nothing changes" || bad "writer guard: $out"
-zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done || bad "build for business clock's version"
-q -f "$REPO/tests/erase_customer_other_refs/business_clock_relationship_save.sql" > /dev/null || bad "business clock's zella_relationship_save"
-before=$(snapshot)
-q -f "$MIG" > /dev/null && [ "$(q -c "select md5(pg_get_functiondef('public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone)'::regprocedure))")" = c573452586a4037e8cede04d1aeebdcb ] \
-  && [ "$(q -c "select md5(pg_get_functiondef('public.zella_consent_record(uuid,uuid,uuid,text,text,uuid,text,date,text)'::regprocedure))")" = 0ed39fc2dd516700e2ca24dd97ccf8d8 ] \
-  && ok "business clock's zella_relationship_save and zella_consent_record are fenced too (8cc28909 -> c5734525, 00674587 -> 0ed39fc2)" || bad "business clock's versions"
-q -f "$RB" > /dev/null && [ "$(snapshot)" = "$before" ] && ok "its rollback restores business clock's version exactly" || bad "business clock's rollback"
-q -f "$MIG" > /dev/null || bad "reapply for the writer rollback guard"
+zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done || bad "build for the writer rollback guard"
+q -f "$MIG" > /dev/null || bad "apply for the writer rollback guard"
 q -c "create or replace function public.zella_recurring_save(p_business_id uuid, p_id uuid, p_plan jsonb) returns uuid language sql as \$f\$ select null::uuid \$f\$" > /dev/null
 before=$(snapshot)
 out=$(q -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* && "$(snapshot)" == "$before" ]] && ok "the rollback refuses a late writer changed since (ROLLBACK_DRIFT), nothing changes" || bad "writer rollback guard: $out"

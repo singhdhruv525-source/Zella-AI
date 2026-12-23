@@ -17,7 +17,7 @@ P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_
 RUN="$$_$RANDOM"; KAPP="zr_rb_k_$RUN"; RAPP="zr_rb_r_$RUN"; EAPP="zr_rb_e_$RUN"
 DIR=$(mktemp -d); trap 'rm -rf "$DIR"' EXIT
 read -r biz cust owner job <<< "$("${P[@]}" <<'SQL'
-with i as (select id from public.industries limit 1),
+with i as (select id from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1),
      b as (insert into public.businesses (name, industry_id, is_active) select 'Rollback race test', id, true from i returning id),
      u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'rbrace-' || gen_random_uuid() || '@example.com', now()) returning id),
      m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),

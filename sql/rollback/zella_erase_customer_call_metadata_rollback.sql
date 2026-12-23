@@ -46,7 +46,7 @@ begin
   -- check public.zella_erase_customer(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802')) k where k.value = v)) then
+  if not (jsonb_build_object('a278daabcdd89449c3eacaff4f68accf', '25fc9e8fe9a4ccd6db286d193dc1769d', '4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('a278daabcdd89449c3eacaff4f68accf', '25fc9e8fe9a4ccd6db286d193dc1769d', '4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802')) k where k.value = v)) then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
@@ -170,21 +170,22 @@ begin
   end if;
   -- change public.zella_erase_customer(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802') ? v then
+  if jsonb_build_object('a278daabcdd89449c3eacaff4f68accf', '25fc9e8fe9a4ccd6db286d193dc1769d', '4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802') ? v then
     if (length(d) - length(replace(d, $o$recording_url = null, summary = '[removed]', from_number = null$o$, ''))) / length($o$recording_url = null, summary = '[removed]', from_number = null$o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer(uuid,uuid) block not found once'; end if;
     d := replace(d, $o$recording_url = null, summary = '[removed]', from_number = null$o$, $n$recording_url = null, summary = null, from_number = null$n$);
-    if md5(d) <> jsonb_build_object('4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('a278daabcdd89449c3eacaff4f68accf', '25fc9e8fe9a4ccd6db286d193dc1769d', '4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure)) <> jsonb_build_object('4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure)) <> jsonb_build_object('a278daabcdd89449c3eacaff4f68accf', '25fc9e8fe9a4ccd6db286d193dc1769d', '4897a9642fe7f31498602ce9081ae84f', '739c8cb28ece4783e2048bf53dc67b2b', '68d8430c5ae02ca854091747063ee719', '68810614a965fd3270d863e66170431f', '7a979a8562de6629cb51330a63f7e58a', '93b5948fd34fcdf9bb288c5038f629a3', '0bb61f0be7e5e1dd13023d36e9647336', '972a3f6cad165091985dcca399d6e217', '5ce4801f6093be6eee191d6f3df6481e', '9dac5579d80c192714ec0284a8985207', 'e55ef589f14140ba3b67c22a073e23e1', '40f24df75c483ade4edc19b9d1e17b71', 'fe2c4d20930387a10fbf34634e7a06ea', 'dbbba4c11318d0391333a0b27d52ba75', 'df01f0a37a48a2ec1ab54a8f52942bbf', '12710692940f06df240ac99b6936c802') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer(uuid,uuid) differs'; end if;
   end if;
 end $$;
 
 -- the provider's late writers back to production's versions (D-232 fence removed)
 do $$
-declare p record; d text; v text; f regprocedure;
+declare p record; d text; v text; f regprocedure; kept text;
+  plain constant text := $p$  if v_biz is null then return 'unknown_business'; end if;$p$;
 begin
   for p in select * from (values
-    ('public.zella_record_inbound_call(text,text,text,text,timestamp with time zone,timestamp with time zone,integer,text,text,text,text,boolean)', '97b7cf92e71d29f87b4396c9232ac46b', '0433ab15543896cf928ce57e09803140', $o$  v_booked boolean := false; v_msg boolean := false; v_cb boolean := false; v_lead jsonb; v_erased boolean := false;
+    ('public.zella_record_inbound_call(text,text,text,text,timestamp with time zone,timestamp with time zone,integer,text,text,text,text,boolean)', '97b7cf92e71d29f87b4396c9232ac46b f4b460c9e60c2df44214549d2cf72558', '0433ab15543896cf928ce57e09803140 d470d7f1e5fd1311b75c641a6d3a7242', $o$  v_booked boolean := false; v_msg boolean := false; v_cb boolean := false; v_lead jsonb; v_erased boolean := false;
 begin
   if nullif(p_provider_call_id, '') is null then return 'ignored'; end if;
   -- D-232: the call's customer first, under a key share lock (zella_customer_erased), then the call under its row lock:
@@ -334,7 +335,7 @@ begin
   end if;
 
   v_cur := coalesce((c.metadata ->> 'provider_status_rank')::integer, 0);$n$),
-    ('public.zella_reconcile_call(text,integer,jsonb)', '5c1dd2c5d4b24c8f13aee8c7afec9cf6', '3ce8361c504180cd05c1def66c7914a1', $o$  if c.id is null then return 'unknown_call'; end if;
+    ('public.zella_reconcile_call(text,integer,jsonb)', '5548844b3c00012b2fc49badbd9f2a96', '640e83020f7a5f2799aa7860917ef605', $o$  if c.id is null then return 'unknown_call'; end if;
   -- D-232: an erased customer's call is never reconciled; a worker that read the call before the erasure is stopped
   -- by zella_record_inbound_call's own check under the row lock
   if c.metadata ->> 'erased' = 'true' then return 'ignored'; end if;$o$, $n$  if c.id is null then return 'unknown_call'; end if;$n$),
@@ -356,12 +357,18 @@ begin
     f := to_regprocedure(p.sig);
     if f is null then raise exception 'ROLLBACK_DRIFT: % is missing', p.sig; end if;
     d := pg_get_functiondef(f); v := md5(d);
-    continue when v = p.to_md5;   -- already rolled back
-    if v <> p.from_md5 then raise exception 'ROLLBACK_DRIFT: % is not a version this file was written for', p.sig; end if;
+    continue when v = any (string_to_array(p.to_md5, ' '));   -- already rolled back
+    p.to_md5 := (string_to_array(p.to_md5, ' '))[array_position(string_to_array(p.from_md5, ' '), v)];   -- the result of the version found
+    if p.to_md5 is null then raise exception 'ROLLBACK_DRIFT: % is not a version this file was written for', p.sig; end if;
+    -- sql/zella_quarantined_events.sql (F-11) writes its own block in place of one line in the middle of the text changed
+    -- here (zella_record_inbound_call): that block is set aside for the change and put back exactly
+    kept := substring(d from '  if v_biz is null then\n    -- zella_quarantined_events.*?return ''unknown_business'';\n  end if;');
+    if kept is not null then d := replace(d, kept, plain); end if;
     if (length(d) - length(replace(d, p.old_text, ''))) / length(p.old_text) <> 1 then
       raise exception 'ROLLBACK_DRIFT: % block not found once', p.sig;
     end if;
     d := replace(d, p.old_text, p.new_text);
+    if kept is not null then d := replace(d, plain, kept); end if;
     if md5(d) <> p.to_md5 then raise exception 'ROLLBACK_DRIFT: unexpected new % definition', p.sig; end if;
     execute d;
     if md5(pg_get_functiondef(f)) <> p.to_md5 then raise exception 'ROLLBACK_DRIFT: stored % differs', p.sig; end if;
