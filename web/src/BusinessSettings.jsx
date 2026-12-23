@@ -34,7 +34,7 @@ import { AppearancePanel } from "./settings/AppearancePanel";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Needs, Pill, SaveBar, Table, useAsync, useForm, when, words } from "./settings/SettingsKit";
 import { usePlatformInfo } from "./platformInfo";
 import { REQUEST_KINDS, requestType } from "./supportLabels";
-import { checkRequest, sendRequest } from "./settings/supportRequest";
+import { heldRequest, requestOnce } from "./settings/supportRequest";
 import { BusinessModulesPanel } from "./settings/BusinessModulesPanel";
 import { BusinessEmailPanel } from "./settings/BusinessEmailPanel";
 import TicketThread from "./settings/panels/TicketThread";
@@ -573,20 +573,23 @@ function BillingNeeds({ title, have, children }) {
   return <Needs title={title} have={have}>{children}</Needs>;
 }
 
-function Cancellation({ w }) {
+function Cancellation({ w, userId }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState("");
   const [failed, setFailed] = useState(false);
   // the last one that failed, by its reference (supportRequest.js), and whether it may have arrived: checked before another
-  // is sent, and sent again with the same reference
-  const [last, setLast] = useState(null);
-  const [unsure, setUnsure] = useState(false);
+  // is sent, and sent again with the same reference. Closing the dialog or leaving the page keeps it, and its reason
+  const name = `${userId}:${w.id}:cancellation`;
+  const [held] = useState(() => heldRequest(name));
+  const [last, setLast] = useState(held?.last ?? null);
+  const [unsure, setUnsure] = useState(Boolean(held));
+  const [typed, setTyped] = useState(held?.typed ?? "");
   const send = async (reason) => {
-    const io = requestIo(w, { kept: "Your reason is still here." });
+    setTyped(reason);
     try {
-      const { arrived } = unsure ? await checkRequest(io, last)
-        : await sendRequest(io, { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason }, last);
-      setLast(null); setUnsure(false); setFailed(false);
+      const { arrived } = await requestOnce(requestIo(w, { kept: "Your reason is still here." }), name, { typed: reason, last, unsure,
+        args: { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason } });
+      setLast(null); setUnsure(false); setFailed(false); setTyped("");
       setDone(`${arrived ? "The connection dropped, but your request arrived." : "Request sent."} The Zella Voice team confirms the end date with you; nothing stops until then.`);
     } catch (err) {
       setLast(err.last); setUnsure(err.unsure); setFailed(!err.unsure);
@@ -605,7 +608,7 @@ function Cancellation({ w }) {
           ? <button type="button" className="zs-btn danger-outline" onClick={() => setOpen(true)}>Request cancellation</button>
           : <p className="zs-muted">Only the owner can request cancellation.</p>}
       </Card>
-      {open && <Confirm title="Request cancellation?" danger reason
+      {open && <Confirm title="Request cancellation?" danger reason reasonText={typed} reasonLocked={unsure}
         confirmLabel={unsure ? "Check again" : failed ? "Try again" : "Send request"} onClose={() => { setOpen(false); setFailed(false); }} onConfirm={send}>
         The Zella Voice team will confirm the end date with you before anything stops.{unsure ? " Your last request may already have been sent, so we check that first." : ""}</Confirm>}
     </>
@@ -861,25 +864,28 @@ function HelpCenter() {
   );
 }
 
-function SupportTickets({ w, kind = "support" }) {
+function SupportTickets({ w, userId, kind = "support" }) {
   const state = useAsync(() => supabase.from("support_tickets").select("id, subject, status, priority, category, kind:metadata->>kind, created_at, resolved_at").eq("business_id", w.id).order("created_at", { ascending: false }).limit(50).then(orThrow), [w.id]);
-  const form = useForm({ kind, subject: "", description: "", urgent: false });
+  // a request of this form that may have been sent, from an earlier visit to this page: shown again, locked
+  const name = `${userId}:${w.id}:${kind}`;
+  const [held] = useState(() => heldRequest(name));
+  const form = useForm({ kind, subject: "", description: "", urgent: false }, held && { values: held.typed, error: held.message });
   const v = form.values;
   const [open, setOpen] = useState(null);   // the request whose conversation is shown (OPS-25)
   // the last one that failed, by its reference (supportRequest.js): Try again sends it with the same one. While it may
-  // have arrived (lost), the form only checks again
-  const [last, setLast] = useState(null);
-  const [lost, setLost] = useState(false);
-  const unsure = Boolean(lost && (form.status.error || form.busy));
+  // have arrived (unsure), the form only checks again, and nothing in it can be changed or thrown away
+  const [last, setLast] = useState(held?.last ?? null);
+  const [unsure, setUnsure] = useState(Boolean(held));
+  const locked = unsure || form.busy;   // what was sent is what is shown
   const sent = useRef("");   // how the last one went, for the words shown once it is saved
   const send = async (x) => {
     try {
-      const { arrived } = unsure ? await checkRequest(requestIo(w), last)
-        : await sendRequest(requestIo(w), { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } }, last);
+      const { arrived } = await requestOnce(requestIo(w), name, { typed: x, last, unsure,
+        args: { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } } });
       sent.current = arrived ? "The connection dropped, but your request arrived." : "Sent.";
-      setLast(null); setLost(false);
+      setLast(null); setUnsure(false);
     } catch (err) {
-      setLast(err.last); setLost(err.unsure);
+      setLast(err.last); setUnsure(err.unsure);
       throw err;
     }
     state.reload();
@@ -890,13 +896,13 @@ function SupportTickets({ w, kind = "support" }) {
       <Card title={kind === "feedback" ? "Send feedback" : "New support request"}>
         {roleIn(w, ["viewer"]) ? <p className="zs-muted">Viewers can't send requests.</p> : <>
           <div className="zs-grid">
-            <Field label="Type"><select value={v.kind} onChange={form.set("kind")} disabled={unsure}>
+            <Field label="Type"><select value={v.kind} onChange={form.set("kind")} disabled={locked}>
               {REQUEST_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
-            <Field label="Subject"><input value={v.subject} onChange={form.set("subject")} maxLength={200} disabled={unsure} /></Field>
-            <Field label="Details" full><textarea rows={4} value={v.description} onChange={form.set("description")} maxLength={5000} disabled={unsure} /></Field>
-            {v.kind === "issue" && <label className="zs-check full"><input type="checkbox" checked={v.urgent} onChange={form.set("urgent")} disabled={unsure} /><span>Urgent: calls or bookings aren't working</span></label>}
+            <Field label="Subject"><input value={v.subject} onChange={form.set("subject")} maxLength={200} disabled={locked} /></Field>
+            <Field label="Details" full><textarea rows={4} value={v.description} onChange={form.set("description")} maxLength={5000} disabled={locked} /></Field>
+            {v.kind === "issue" && <label className="zs-check full"><input type="checkbox" checked={v.urgent} onChange={form.set("urgent")} disabled={locked} /><span>Urgent: calls or bookings aren't working</span></label>}
           </div>
-          <SaveBar form={form} label={unsure ? "Check again" : form.status.error ? "Try again" : "Send"} disabled={v.subject.trim().length < 3}
+          <SaveBar form={form} locked={unsure} label={unsure ? "Check again" : form.status.error ? "Try again" : "Send"} disabled={v.subject.trim().length < 3}
             onSave={() => form.save(send, () => `${sent.current} Zella Voice support replies here, under Your requests.`)} />
         </>}
       </Card>
@@ -1034,7 +1040,7 @@ function registry(w) {
       page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />, "offer promo code discount deal claim"),
       page("payment-methods", "Payment methods", lazyNeeds("Payment methods aren't managed in Zella Voice yet", "Nothing is charged from Zella Voice today.", "Adding a card needs the payment provider's secure page; Zella Voice never stores card numbers.")),
       page("changes", "Plan changes", (c) => <PlanChangesPanel w={w} onGo={c.onGo} />, "upgrade downgrade compare switch plan core nova apex"),
-      page("cancellation", "Cancellation", () => <Cancellation w={w} />, "cancel"),
+      page("cancellation", "Cancellation", (c) => <Cancellation w={w} userId={c.userId} />, "cancel"),
     ] },
     { key: "calendar", label: "Calendar and appointments", icon: "calendar_today", items: [
       page("connections", "Calendar connections", () => <CalendarConnections w={w} />, "google outlook sync"),
@@ -1104,7 +1110,7 @@ function registry(w) {
     ] },
     { key: "help", label: "Help and support", icon: "help", items: [
       page("center", "Help center", () => <HelpCenter />, "docs guides"),
-      page("tickets", "Support requests", () => <SupportTickets w={w} />, "ticket"),
+      page("tickets", "Support requests", (c) => <SupportTickets w={w} userId={c.userId} />, "ticket"),
       page("status", "System status", () => <SystemStatus w={w} />, "status"),
       page("feedback", "Feedback", () => <SupportTickets w={w} kind="feedback" />, "feature issue"),
     ] },

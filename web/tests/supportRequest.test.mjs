@@ -152,7 +152,7 @@ test("Try again sends the same reference, so the server answers the first one if
   // Check again that finds nothing keeps the reference for Try again
   const r = await outcome(checkRequest(server({ find: [{ data: [] }] }), { ref: "ref-1", key: "k" }));
   assert.deepEqual([r.unsure, r.last], [false, { ref: "ref-1", key: "k" }]);
-  assert.equal(settings.match(/sendRequest\([^;]*, last\)/g).length, 2, "both senders pass the last one on");
+  assert.equal(settings.match(/requestOnce\(requestIo\(w[^;]*, last, unsure,/g).length, 2, "both senders pass the last one on");
 });
 
 test("the cancellation dialog has its own words: the reason is kept, nothing sends the owner away from it", async () => {
@@ -165,22 +165,66 @@ test("the cancellation dialog has its own words: the reason is kept, nothing sen
   const dialog = settings.slice(settings.indexOf("function Cancellation("), settings.indexOf("/* ---------- 6. Calendar"));
   assert.match(dialog, /kept: "Your reason is still here\."/);
   assert.match(dialog, /confirmLabel=\{unsure \? "Check again" : failed \? "Try again" : "Send request"\}/);
-  assert.match(dialog, /unsure \? await checkRequest\(/);
+  // closed and opened again, it shows the same reason, which can't be changed while it may have been sent
+  assert.match(dialog, /reasonText=\{typed\} reasonLocked=\{unsure\}/);
 });
 
 test("the form: Send, then Try again only after a definite failure, Check again while it isn't known", () => {
   const form = settings.slice(settings.indexOf("function SupportTickets("), settings.indexOf("function SystemStatus("));
   assert.match(form, /label=\{unsure \? "Check again" : form\.status\.error \? "Try again" : "Send"\}/);
-  assert.match(form, /unsure \? await checkRequest\(/);
-  // while it isn't known the typed text is shown but can't be changed, so what arrived is what is shown
-  assert.equal(form.match(/disabled=\{unsure\}/g).length, 4);
+  // while it is sent, and while it isn't known, the typed text is shown but can't be changed or thrown away
+  assert.match(form, /const locked = unsure \|\| form\.busy;/);
+  assert.equal(form.match(/disabled=\{locked\}/g).length, 4);
+  assert.match(form, /<SaveBar form=\{form\} locked=\{unsure\}/);
+  assert.doesNotMatch(form, /unsure = [^;]*status\.error/, "Cancel clears the message, never what isn't known");
   // useForm changes the values only after the send worked, so a failure leaves them typed
   const kit = src("../src/settings/SettingsKit.jsx");
   const save = kit.slice(kit.indexOf("async function save("), kit.indexOf("const cancel ="));
   assert.ok(save.indexOf("await fn(values)") < save.indexOf("setValues("));
   assert.doesNotMatch(save.slice(save.indexOf("catch (err)")), /setValues\(/);
-  assert.equal(settings.match(/sendRequest\(/g).length, 2);
+  assert.equal(settings.match(/requestOnce\(/g).length, 2);
   assert.doesNotMatch(settings, /rpc\("zella_business_request"/);
+});
+
+const GONE = { error: { message: "Load failed" } };
+test("a request that may have been sent is kept outside the page: no way back sends another beside it", async () => {
+  const { heldRequest, requestOnce } = request;
+  const typed = { subject: "Help", description: "Words" };
+  const first = server({ send: [GONE], find: [GONE] });
+  const r = await outcome(requestOnce(first, "u:b:support", { args: ARGS, typed }));
+  assert.equal(r.unsure, true);
+  assert.deepEqual(heldRequest("u:b:support"), { last: r.last, typed, message: r.message });
+  // another person, business or form never sees it
+  for (const n of ["v:b:support", "u:c:support", "u:b:cancellation"]) assert.equal(heldRequest(n), null);
+  // the page was left and opened again, and forgot everything: other words still only look for the first one
+  const back = server({ send: [{ data: "id-2" }], find: [GONE] });
+  assert.equal((await outcome(requestOnce(back, "u:b:support", { args: { ...ARGS, p_subject: "Other" }, typed: {} }))).unsure, true);
+  assert.deepEqual(back.log, [["find", r.last.ref], "wait", ["find", r.last.ref]]);
+  assert.deepEqual(heldRequest("u:b:support").typed, typed, "what was sent is what is kept");
+  // it isn't there: let go, and Try again carries its reference
+  assert.equal((await outcome(requestOnce(server({ find: [{ data: [] }] }), "u:b:support", { args: ARGS, typed, last: r.last, unsure: true }))).unsure, false);
+  assert.equal(heldRequest("u:b:support"), null);
+  const again = server({ send: [{ data: "id-1" }] });
+  await requestOnce(again, "u:b:support", { args: ARGS, typed, last: r.last });
+  assert.equal(again.log[0][2], r.last.ref);
+});
+
+test("left while it is being sent: kept from the start, let go once it is answered", async () => {
+  const { heldRequest, requestOnce } = request;
+  let answer; const s = server({ find: [{ data: [{ id: "t" }] }] });
+  s.call = () => new Promise((done) => { answer = done; });
+  const going = requestOnce(s, "u:b:issue", { args: ARGS, typed: { subject: "S" } });
+  const now = heldRequest("u:b:issue");
+  assert.match(now.message, /^Your last request may already have been sent\. .* Check again before you send it\.$/);
+  // the page that came back looks for it, even after the first one was answered and let go
+  answer({ data: "id-1", error: null }); await going;
+  assert.equal(heldRequest("u:b:issue"), null);
+  const late = server({ send: [{ data: "id-2" }], find: [{ data: [{ id: "t" }] }] });
+  assert.deepEqual(await requestOnce(late, "u:b:issue", { args: ARGS, typed: {}, last: now.last, unsure: true }), { arrived: true });
+  assert.deepEqual(late.log, [["find", now.last.ref]]);
+  // refused: nothing is kept
+  await outcome(requestOnce(server({ send: [{ error: RAW[0] }] }), "u:b:issue", { args: ARGS, typed: {} }));
+  assert.equal(heldRequest("u:b:issue"), null);
 });
 
 test("BusinessSettings.jsx imports every React hook it uses", () => {
