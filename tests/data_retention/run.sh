@@ -9,22 +9,22 @@
 # anything would be lost or a function changed; applies again; a changed function stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlg_data_retention}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlg_data_retention_$$}
+ZOWN_ONLY_BEFORE="later files changed the periods, the purge and the dry run on purpose, each with its own suite (retention_purge, retention_30_days, security_fixes/privacy_retention)"
+. "$REPO/tests/lib/own_state.sh" zella_data_retention   # applied (sql/MANIFEST): the state just before it
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" --until "$zown_until" > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "set client_min_messages = warning" -c "$1"; }
-# production's functions: the writing cleanup, then the merged migrations not applied yet (docs/SCHEMA_STATUS.md)
-for f in zella_writing_cleanup zella_cancellations_scheduled zella_admin_permissions zella_admin_mfa zella_support_notes zella_status_honest zella_retry_event_safe; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f"; exit 1; }
-done
-for f in zella_number_orders zella_recording_policy; do "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f"; exit 1; }; done
 OWNER=e4000000-0000-0000-0000-000000000001; SEC=e4000000-0000-0000-0000-000000000002; RO=e4000000-0000-0000-0000-000000000003
 MEMBER=e4000000-0000-0000-0000-000000000004; SUPER=e4000000-0000-0000-0000-000000000005
 A=e4000000-0000-0000-0000-0000000000a1; C=e4000000-0000-0000-0000-0000000000c1; H=e4000000-0000-0000-0000-0000000000d1
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@ret.test', now()), ('$SEC', 'sec@ret.test', now()),
      ('$RO', 'readonly@ret.test', now()), ('$MEMBER', 'member@ret.test', now()), ('$SUPER', 'super@ret.test', now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select id, 'email', email, jsonb_build_object('sub', id, 'email', email, 'email_verified', true) from auth.users where email like '%@ret.test';
    insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$SEC', 'security_admin'), ('$RO', 'read_only_admin'), ('$SUPER', 'super_admin');
    insert into public.platform_role_permissions (role, permission) values ('security_admin', 'security.manage'), ('security_admin', 'security.view'),
      ('read_only_admin', 'security.view') on conflict do nothing;

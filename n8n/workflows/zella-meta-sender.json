@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Meta Sender: one claimed reply in. The destination is built here from known ids only; the text is sent as plain text.\nconst id = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst outId = id($json.id, uuid);\nif (!outId) return { json: { skip: true } };\nconst page = id($json.page_id, /^[0-9]{5,30}$/);\nconst ch = $json.channel;\nconst kind = $json.kind;\nconst to = typeof $json.recipient === 'string' ? $json.recipient.slice(0, 200) : '';\nconst text = typeof $json.text === 'string' ? $json.text.slice(0, 1000) : '';\nconst base = 'https://graph.facebook.com/v21.0/';\nlet url = null; let body = null;\n// WhatsApp templates stay disabled until an approved release authorizes live sending.\nif (page && to && text && !(ch === 'whatsapp' && kind === 'template')) {\n  if (ch === 'whatsapp') {\n    const phone = id($json.whatsapp_phone_id, /^[0-9]{5,30}$/);\n    // An approved template with no fill-in values, for a customer whose 24-hour window has closed.\n    const tname = id($json.template_name, /^[a-z0-9_]{1,200}$/);\n    const tlang = id($json.template_language, /^[a-z]{2}(_[A-Z]{2})?$/);\n    if (phone && /^[0-9]{7,15}$/.test(to) && kind === 'message') { url = base + phone + '/messages'; body = { messaging_product: 'whatsapp', to, type: 'text', text: { body: text } }; }\n    else if (phone && /^[0-9]{7,15}$/.test(to) && kind === 'template' && tname && tlang) { url = base + phone + '/messages'; body = { messaging_product: 'whatsapp', to, type: 'template', template: { name: tname, language: { code: tlang } } }; }\n  } else if ((ch === 'messenger' || ch === 'instagram') && kind === 'message' && /^[0-9A-Za-z_-]{3,100}$/.test(to)) {\n    url = base + page + '/messages'; body = { recipient: { id: to }, messaging_type: 'RESPONSE', message: { text } };\n  } else if ((ch === 'messenger' || ch === 'instagram') && kind === 'private_reply' && /^[0-9A-Za-z_-]{3,100}$/.test(to)) {\n    const igId = id($json.instagram_id, /^[0-9]{5,30}$/);\n    url = base + (ch === 'instagram' && igId ? igId : page) + '/messages'; body = { recipient: { comment_id: to }, message: { text } };\n  }\n}\nreturn { json: { skip: false, id: outId, page_id: page, valid: !!url, url, body } };\n"
+        "jsCode": "// Zella Voice - Meta Sender: one claimed reply in. The destination is built here from known ids only; the text is sent as plain text.\nconst id = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst outId = id($json.id, uuid);\nif (!outId) return { json: { skip: true } };\nconst page = id($json.page_id, /^[0-9]{5,30}$/);\nconst ch = $json.channel;\nconst kind = $json.kind;\nconst to = typeof $json.recipient === 'string' ? $json.recipient.slice(0, 200) : '';\nconst text = typeof $json.text === 'string' ? $json.text.slice(0, 1000) : '';\nconst base = 'https://graph.facebook.com/v25.0/';\nlet url = null; let body = null;\n// WhatsApp templates stay disabled until an approved release authorizes live sending.\nif (page && to && text && !(ch === 'whatsapp' && kind === 'template')) {\n  if (ch === 'whatsapp') {\n    const phone = id($json.whatsapp_phone_id, /^[0-9]{5,30}$/);\n    // An approved template with no fill-in values, for a customer whose 24-hour window has closed.\n    const tname = id($json.template_name, /^[a-z0-9_]{1,200}$/);\n    const tlang = id($json.template_language, /^[a-z]{2}(_[A-Z]{2})?$/);\n    if (phone && /^[0-9]{7,15}$/.test(to) && kind === 'message') { url = base + phone + '/messages'; body = { messaging_product: 'whatsapp', to, type: 'text', text: { body: text } }; }\n    else if (phone && /^[0-9]{7,15}$/.test(to) && kind === 'template' && tname && tlang) { url = base + phone + '/messages'; body = { messaging_product: 'whatsapp', to, type: 'template', template: { name: tname, language: { code: tlang } } }; }\n  } else if ((ch === 'messenger' || ch === 'instagram') && kind === 'message' && /^[0-9A-Za-z_-]{3,100}$/.test(to)) {\n    url = base + page + '/messages'; body = { recipient: { id: to }, messaging_type: 'RESPONSE', message: { text } };\n  } else if ((ch === 'messenger' || ch === 'instagram') && kind === 'private_reply' && /^[0-9A-Za-z_-]{3,100}$/.test(to)) {\n    const igId = id($json.instagram_id, /^[0-9]{5,30}$/);\n    url = base + (ch === 'instagram' && igId ? igId : page) + '/messages'; body = { recipient: { comment_id: to }, message: { text } };\n  }\n}\nreturn { json: { skip: false, id: outId, page_id: page, valid: !!url, url, body } };\n"
       },
       "id": "ae2f98a0-99fe-4855-8311-26233e9c1364",
       "name": "Plan",
@@ -133,12 +133,13 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Meta Sender: add the token from the database. Without a token (or a valid destination) the reply fails and says why.\nconst plan = $('Plan').item.json;\nconst t = $json.body;\nconst token = typeof t === 'string' && t.length >= 20 && t.length < 1000 ? t : null;\nif (!plan.valid) return { json: { ...plan, fail: { p_id: plan.id, p_ok: false, p_error: 'cannot_build_request', p_auth_failed: false, p_retry: false } } };\nif (!token) return { json: { ...plan, fail: { p_id: plan.id, p_ok: false, p_error: 'no_token_reconnect_needed', p_auth_failed: false, p_retry: true } } };\nreturn { json: { ...plan, fail: null, auth: 'Bearer ' + token } };\n"
+        "jsCode": "// Zella Voice - Meta Sender: add the token from the database. Without a token (or a valid destination) the reply fails and says why.\nconst plan = $('Plan').item.json;\nconst t = $json.body;\nconst token = typeof t === 'string' && t.length >= 20 && t.length < 1000 ? t : null;\nconst read = Number($json.statusCode) >= 200 && Number($json.statusCode) < 300;\nif (!plan.valid) return { json: { ...plan, fail: { p_id: plan.id, p_ok: false, p_error: 'cannot_build_request', p_auth_failed: false, p_retry: false } } };\nif (!token) return { json: { ...plan, fail: { p_id: plan.id, p_ok: false, p_error: read ? 'no_token_reconnect_needed' : 'database_no_answer', p_auth_failed: false, p_retry: true } } };\nreturn { json: { ...plan, fail: null, auth: 'Bearer ' + token } };\n"
       },
       "id": "a298f184-f485-4bc7-8f13-b457d0d29f95",
       "name": "Build request",
@@ -217,12 +218,13 @@
       "position": [
         1680,
         0
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Meta Sender: what happened. Success keeps only Meta's message id; failures keep a short code, never the response text.\nconst plan = $('Build request').item.json;\nif (plan.fail) return { json: { record: plan.fail } };\nconst r = $json;\nconst status = Number(r.statusCode);\nconst b = r.body && typeof r.body === 'object' ? r.body : {};\nif (status >= 200 && status < 300) {\n  const ext = typeof b.message_id === 'string' ? b.message_id : Array.isArray(b.messages) && b.messages[0] && typeof b.messages[0].id === 'string' ? b.messages[0].id : null;\n  return { json: { record: { p_id: plan.id, p_ok: true, p_external_id: ext ? ext.slice(0, 200) : null } } };\n}\nconst code = b.error && typeof b.error === 'object' ? Number(b.error.code) : 0;\nconst auth = status === 401 || code === 190;\nconst retry = !auth && (status >= 500 || status === 429 || [1, 2, 4, 17, 32, 613].includes(code));\nreturn { json: { record: { p_id: plan.id, p_ok: false, p_error: ('HTTP ' + (status || 'none') + (code ? ' code ' + code : '')).slice(0, 100), p_auth_failed: auth, p_retry: retry } } };\n"
+        "jsCode": "// Zella Voice - Meta Sender: what happened. Success keeps only Meta's message id; failures keep a short code, never the response text.\nconst plan = $('Build request').item.json;\nif (plan.fail) return { json: { record: plan.fail } };\nconst r = $json;\nconst status = Number(r.statusCode);\nconst b = r.body && typeof r.body === 'object' ? r.body : {};\nif (status >= 200 && status < 300) {\n  const ext = typeof b.message_id === 'string' ? b.message_id : Array.isArray(b.messages) && b.messages[0] && typeof b.messages[0].id === 'string' ? b.messages[0].id : null;\n  return { json: { record: { p_id: plan.id, p_ok: true, p_external_id: ext ? ext.slice(0, 200) : null } } };\n}\n// no answer, a server error, a 408 or a redirect: it may have been sent, so it is held (ARC-4). Only a 4xx other than 408 is a refusal.\nif (!(status >= 400 && status < 500 && status !== 408)) return { json: { hold: { p_id: plan.id, p_reason: 'no_clear_answer_' + (Number.isFinite(status) && status >= 100 ? status : 'timeout') } } };\nconst code = b.error && typeof b.error === 'object' ? Number(b.error.code) : 0;\nconst auth = status === 401 || code === 190;\nconst retry = !auth && (status === 429 || [1, 2, 4, 17, 32, 613].includes(code));\nreturn { json: { record: { p_id: plan.id, p_ok: false, p_error: ('HTTP ' + (status || 'none') + (code ? ' code ' + code : '')).slice(0, 100), p_auth_failed: auth, p_retry: retry } } };\n"
       },
       "id": "4c6d268d-614a-4f2c-88a7-3ba8dafbadc2",
       "name": "Read result",
@@ -232,6 +234,75 @@
         1920,
         200
       ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "200a0294-427d-4e35-8b5f-cf40f4e78681",
+              "leftValue": "={{ !$json.hold }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "393892e9-7c67-4eea-8272-2241b63fadfd",
+      "name": "Provider answered",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_meta_send_unknown",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.hold) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "1a87b441-1dfc-4392-8775-9daa6e3d7af0",
+      "name": "Hold reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        400
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -266,7 +337,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -363,6 +435,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Read result",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -370,7 +449,25 @@
       "main": [
         [
           {
+            "node": "Provider answered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Provider answered": {
+      "main": [
+        [
+          {
             "node": "Record send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hold reply",
             "type": "main",
             "index": 0
           }

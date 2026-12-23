@@ -108,6 +108,8 @@ function splitTop(s, sep = ",") {
   if (cur.trim()) out.push(cur);
   return out.map((x) => x.trim()).filter(Boolean);
 }
+// column->a->>b : each step keeps its own arrow
+const jsonPath = (alias, path) => { const [col, ...steps] = path.split(/(->>?)/); return `(${alias}.${ident(col)}${steps.map((x) => (x.startsWith("->") ? x : lit(x))).join("")})`; };
 async function selectList(table, alias, select, depth = 0) {
   const parts = splitTop(select || "*");
   const cols = [];
@@ -115,6 +117,9 @@ async function selectList(table, alias, select, depth = 0) {
     const m = /^(?:([a-zA-Z0-9_]+):)?([a-zA-Z0-9_]+)(?:!([a-zA-Z0-9_]+))?\((.*)\)$/s.exec(part);
     if (m) { cols.push(await embed(table, alias, m[1] ?? m[2], m[2], m[3], m[4], depth)); continue; }
     if (part === "*") { cols.push(`${alias}.*`); continue; }
+    // a JSON path, as PostgREST reads one: alias:column->key->>key (kind:metadata->>kind)
+    const j = /^(?:([a-zA-Z0-9_]+):)?([a-zA-Z0-9_]+(?:->>?[a-zA-Z0-9_]+)+)$/.exec(part);
+    if (j) { cols.push(`${jsonPath(alias, j[2])} as ${ident(j[1] ?? j[2].split(/->>?/).at(-1))}`); continue; }
     const c = /^(?:([a-zA-Z0-9_]+):)?([a-zA-Z0-9_]+)(?:::([a-z0-9_]+))?$/.exec(part);
     if (!c) throw new Error(`unsupported select: ${part}`);
     cols.push(`${alias}.${ident(c[2])}${c[3] ? `::${c[3]}` : ""} as ${ident(c[1] ?? c[2])}`);
@@ -164,8 +169,7 @@ function condition(alias, key, value) {
   const v = not ? value.slice(4) : value;
   const dot = v.indexOf(".");
   const op = v.slice(0, dot), raw = v.slice(dot + 1);
-  const path = key.split("->");
-  const col = path.length > 1 ? `${alias}.${ident(path[0])}->>${lit(path.slice(1).join("->").replace(/^>/, ""))}` : `${alias}.${ident(key)}`;
+  const col = key.includes("->") ? jsonPath(alias, key) : `${alias}.${ident(key)}`;
   const c = parseValue(op, raw, col);
   return not ? `not (${c})` : c;
 }

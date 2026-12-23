@@ -14,15 +14,17 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zpns_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_plan_step_next_steps   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpns_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_plan_step_next_steps.sql"; RB="$REPO/sql/rollback/zella_plan_step_next_steps_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1; }
+CV=$(q "select version from public.pricing_catalog_versions where is_current" | tail -1)   # the current price list: v11 when the file was applied, production's own today
 code() { sed -E 's/^(psql:[^ ]* )?ERROR: +([A-Za-z_]+).*/\2/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|{"role"\|{"sub"\)' | grep . | head -1; }
 U=e9700000-0000-4000-8000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1', 'billing@planstep.test', now()), ('${U}2', 'support@planstep.test', now());
@@ -38,11 +40,13 @@ R="select public.zella_plan_step_next_steps()"
 j() { as 1 "select ($R) #>> '$1'"; }
 
 # before the file: no read (must fail)
-chk "before: the read of what each plan sets is missing" "$(as 1 "$R")" "function"
+zown_now || chk "before: the read of what each plan sets is missing" "$(as 1 "$R")" "function"
+if ! zown_now; then
 o=$("${P[@]}" -f "$FILE" 2>&1); [[ "$o" != *ERROR* ]] && ok "applies" || bad "apply: $o"
 o=$("${P[@]}" -f "$FILE" 2>&1); [[ "$o" != *ERROR* ]] && ok "applies twice" || bad "apply twice: $o"
+fi
 
-chk "the price list it read" "$(j '{catalog_version}')" "v11"
+chk "the price list it read" "$(j '{catalog_version}')" "$CV"
 chk "Core: 1 number, 1 location, 2 users, 2 AI voices, 2 calls at once, 1,000 automation runs" \
   "$(j '{plans,core,phone_numbers}') $(j '{plans,core,locations}') $(j '{plans,core,users}') $(j '{plans,core,ai_voices}') $(j '{plans,core,concurrent_calls}') $(j '{plans,core,automation_runs}')" "1 1 2 2 2 1000"
 chk "Core: recordings \$19 a month, no extra location, an extra number \$15" \
@@ -62,40 +66,42 @@ chk "an industry pack on Nova is for the business's own industry, \$19 otherwise
 # CodeAnt on #848 (4992280390): a pack with no row for a plan is still listed, with no inclusion, so the page never
 # counts "every industry pack" from the packs that happen to have rows
 q "set session_replication_role = replica; create table zt_pack_row as select * from public.pricing_automation_pack_plans kp
-     where kp.catalog_version = 'v11' and kp.plan_code = 'plan_apex' and kp.pack_code = 'industry_events';
+     where kp.catalog_version = '$CV' and kp.plan_code = 'plan_apex' and kp.pack_code = 'industry_events';
    delete from public.pricing_automation_pack_plans kp using zt_pack_row z
     where kp.catalog_version = z.catalog_version and kp.plan_code = z.plan_code and kp.pack_code = z.pack_code" > /dev/null || bad "pack row out"
-chk "the pack's row is out for the check" "$(q "select count(*) from public.pricing_automation_pack_plans where catalog_version = 'v11' and plan_code = 'plan_apex' and pack_code = 'industry_events'")" "0"
+chk "the pack's row is out for the check" "$(q "select count(*) from public.pricing_automation_pack_plans where catalog_version = '$CV' and plan_code = 'plan_apex' and pack_code = 'industry_events'")" "0"
 chk "a pack with no row for the plan is listed with no inclusion" \
   "$(as 1 "select coalesce(p ->> 'inclusion', 'none') from jsonb_array_elements(($R) #> '{plans,apex,packs}') p where p ->> 'code' = 'industry_events'")" "none"
 q "set session_replication_role = replica; insert into public.pricing_automation_pack_plans select * from zt_pack_row; drop table zt_pack_row" > /dev/null || bad "pack row back"
 chk "an admin without billing.view: NOT_ALLOWED" "$(as 2 "$R")" "NOT_ALLOWED"
 chk "signed out: refused (no execute right)" "$(as "" "$R")" "permission"
-q "set session_replication_role = replica; update public.pricing_plan_limits set value = 7 where catalog_version = 'v11' and plan_code = 'plan_core' and limit_key = 'ai_voices'" > /dev/null
+q "set session_replication_role = replica; update public.pricing_plan_limits set value = 7 where catalog_version = '$CV' and plan_code = 'plan_core' and limit_key = 'ai_voices'" > /dev/null
 chk "a price list change shows at once" "$(j '{plans,core,ai_voices}')" "7"
-q "set session_replication_role = replica; update public.pricing_plan_limits set value = 2 where catalog_version = 'v11' and plan_code = 'plan_core' and limit_key = 'ai_voices'" > /dev/null
+q "set session_replication_role = replica; update public.pricing_plan_limits set value = 2 where catalog_version = '$CV' and plan_code = 'plan_core' and limit_key = 'ai_voices'" > /dev/null
 # CodeAnt on #848 (sql:70): a plan whose automation runs are unlimited says so, never a missing allowance
 chk "limited automation runs aren't unlimited" "$(j '{plans,core,automation_runs_unlimited}')" "false"
 # CodeAnt on #848 (nextSteps.js:32): unlimited users say so; a plan with no users limit row is unstated, never unlimited
 chk "Apex's users are unlimited, Core's aren't" "$(j '{plans,apex,users_unlimited}') $(j '{plans,core,users_unlimited}')" "true false"
-q "set session_replication_role = replica; delete from public.pricing_plan_limits where catalog_version = 'v11' and plan_code = 'plan_nova' and limit_key = 'users'" > /dev/null
+q "set session_replication_role = replica; delete from public.pricing_plan_limits where catalog_version = '$CV' and plan_code = 'plan_nova' and limit_key = 'users'" > /dev/null
 chk "no users limit row: users null and not unlimited" "$(as 1 "select coalesce(($R) #>> '{plans,nova,users}', 'null')") $(j '{plans,nova,users_unlimited}')" "null false"
-q "set session_replication_role = replica; insert into public.pricing_plan_limits (catalog_version, plan_code, limit_key, value, unlimited) values ('v11', 'plan_nova', 'users', 5, false)" > /dev/null
-q "set session_replication_role = replica; update public.pricing_plan_limits set value = null, unlimited = true where catalog_version = 'v11' and plan_code = 'plan_apex' and limit_key = 'automation_runs'" > /dev/null
+q "set session_replication_role = replica; insert into public.pricing_plan_limits (catalog_version, plan_code, limit_key, value, unlimited) values ('$CV', 'plan_nova', 'users', 5, false)" > /dev/null
+q "set session_replication_role = replica; update public.pricing_plan_limits set value = null, unlimited = true where catalog_version = '$CV' and plan_code = 'plan_apex' and limit_key = 'automation_runs'" > /dev/null
 chk "unlimited automation runs say so" "$(as 1 "select coalesce(($R) #>> '{plans,apex,automation_runs}', 'null')") $(j '{plans,apex,automation_runs_unlimited}')" "null true"
-q "set session_replication_role = replica; update public.pricing_plan_limits set value = 6000, unlimited = false where catalog_version = 'v11' and plan_code = 'plan_apex' and limit_key = 'automation_runs'" > /dev/null
-q "set session_replication_role = replica; update public.pricing_catalog_versions set is_current = false, status = 'superseded', superseded_at = now() where version = 'v11'" > /dev/null
+q "set session_replication_role = replica; update public.pricing_plan_limits set value = 6000, unlimited = false where catalog_version = '$CV' and plan_code = 'plan_apex' and limit_key = 'automation_runs'" > /dev/null
+q "set session_replication_role = replica; update public.pricing_catalog_versions set is_current = false, status = 'superseded', superseded_at = now() where version = '$CV'" > /dev/null
 chk "no current price list: says so" "$(as 1 "select ($R)::text")" '{"plans": {}, "catalog_version": null}'
-q "set session_replication_role = replica; update public.pricing_catalog_versions set is_current = true, status = 'published', superseded_at = null where version = 'v11'" > /dev/null
+q "set session_replication_role = replica; update public.pricing_catalog_versions set is_current = true, status = 'published', superseded_at = null where version = '$CV'" > /dev/null
 chk "the read can't write (stable, read only)" "$(q "select provolatile from pg_proc where oid = 'public.zella_plan_step_next_steps()'::regprocedure")" "s"
 
 # rollback
+if ! zown_now; then
 o=$("${P[@]}" -f "$RB" 2>&1); [[ "$o" != *ERROR* ]] && ok "rollback runs" || bad "rollback: $o"
 chk "rollback drops the function" "$(q "select to_regprocedure('public.zella_plan_step_next_steps()') is null")" "t"
 o=$("${P[@]}" -f "$RB" 2>&1); [[ "$o" != *ERROR* ]] && ok "rollback runs twice" || bad "rollback twice: $o"
 q "create function public.zella_plan_step_next_steps() returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 chk "a function of the same name that isn't this file's: VERSION_MISMATCH" "$("${P[@]}" -f "$FILE" 2>&1 | code)" "VERSION_MISMATCH"
 chk "rollback refuses a function changed after this file" "$("${P[@]}" -f "$RB" 2>&1 | code)" "ROLLBACK_DRIFT"
+fi
 q "drop function public.zella_plan_step_next_steps()" > /dev/null
 
 echo "plan_step_next_steps: $fails failed"

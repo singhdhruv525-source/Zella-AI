@@ -38,7 +38,7 @@ chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e";
 fresh() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null || { bad "build"; finish; }; }
 AV="select left(md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)), 8)"
 beh() { local out; out=$("${P[@]}" -d "$DB" -f "$1" 2>&1)
-  echo "$out" | grep -qx 'ALL PASSED' && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
+  grep -qx 'ALL PASSED' <<< "$out" && echo "ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks)" \
     || echo "$(echo "$out" | grep -c '^PASS ') passed, then: $(echo "$out" | grep -m1 -oE 'FAILED: .*|ERROR: .*')"; }
 
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; made+=("$DB")
@@ -63,7 +63,7 @@ q "update public.zella_function_archive set definition = left(definition, length
 [ -z "$(err "$RB")" ] && [ "$(fp)" = "$B" ] && ok "the rollback runs twice" || bad "second rollback: $(err "$RB")"
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies again after the rollback, same state" || bad "re-apply: $(err "$F")"
 
-out=$("${P[@]}" -d "$DB" -f "$REPO/tests/emergency_alert_email/test.sql" 2>&1) && echo "$out" | grep -q 'PASS emergency alert email' \
+out=$("${P[@]}" -d "$DB" -f "$REPO/tests/emergency_alert_email/test.sql" 2>&1) && grep -q 'PASS emergency alert email' <<< "$out" \
   && ok "this file's behavior holds on top of #678 and #725: tests/emergency_alert_email/test.sql passes" || bad "emergency email behavior: $(echo "$out" | grep -m1 ERROR)"
 [ "$(beh "$REPO/tests/message_caller_match/behavior.sql")" = "$M678" ] \
   && ok "#678's caller match holds: its behavior file gives exactly what it gave before this file ($M678)" || bad "#678 behavior: [$(beh "$REPO/tests/message_caller_match/behavior.sql")] was [$M678]"

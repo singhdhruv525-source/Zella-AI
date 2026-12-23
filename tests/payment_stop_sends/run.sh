@@ -32,6 +32,7 @@ DB=${DB:-zr12_paysends_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_paysends_t
 # refuses any other build of a claimed name), and only what this run made is dropped, by its OID, in the library's
 # rename-then-drop step; a lost claim session, a failed drop or a failed fingerprint fails the run (CodeAnt on #679:
 # no harness keeps its own drop)
+. "$REPO/tests/lib/own_state.sh" zella_payment_stop_sends   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
@@ -39,7 +40,7 @@ zella_after_build() { zclaim_record; }   # tests/lib/aiphone_fixtures.sh builds 
 # zella_invite_email_gate first: R12b changes the invitation email gate (CodeAnt on #676) and needs it
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate zella_payment_stop zella_payment_stop_writes zella_payment_stop_automations
 [ -n "$ZCLAIM_DB_OID" ] || { zclaim_fail "the database's OID was not recorded"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zclaim_fail "the template's OID was not recorded"; exit 1; }
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { zclaim_fail "the template's OID was not recorded"; exit 1; }
 F="$REPO/sql/zella_payment_stop_sends.sql"; RB="$REPO/sql/rollback/zella_payment_stop_sends_rollback.sql"
 # BEFORE=1 (rebuild on production's state, 20 Dec 2026): run the same checks with a file that changes nothing, to show
 # they fail without sql/zella_payment_stop_sends.sql
@@ -74,6 +75,7 @@ review() { q "select status || '|' || coalesce(post_error, '-') from public.revi
 claim_meta() { srv "select coalesce(string_agg(x ->> 'recipient', ',' order by x ->> 'recipient'), '-') from jsonb_array_elements(public.zella_meta_claim_outbox(25)) x"; }
 claim_rev() { srv "select coalesce(string_agg(x ->> 'external_id', ',' order by x ->> 'external_id'), '-') from jsonb_array_elements(public.zella_review_claim_posts(25)) x"; }
 
+if ! zown_now; then
 # ---- before: the gap (looked at inside a transaction that is rolled back, so nothing is used up)
 switch true
 waiting "$A" a0
@@ -92,6 +94,7 @@ switch false
 M1=$(md zella_meta_claim_outbox'(integer)'); R1=$(md zella_review_claim_posts'(integer)')
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md zella_meta_claim_outbox'(integer)')/$(md zella_review_claim_posts'(integer)')" = "$M1/$R1" ] \
   && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_sends'")" = 3 ] && ok "applies again; the three live versions archived once" || bad "twice"
+fi
 [ "$(q "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated']) r,
          unnest(array['public.zella_meta_claim_outbox(integer)', 'public.zella_review_claim_posts(integer)']) p")" = f ] \
   && [ "$(q "select has_function_privilege('authenticated', 'public.zella_retry_failed(uuid,text,uuid)', 'execute') and not has_function_privilege('anon', 'public.zella_retry_failed(uuid,text,uuid)', 'execute')")" = t ] \
@@ -174,6 +177,7 @@ waiting "$A" a3
 [ "$(claim_rev)" = "rev_a3" ] && [ "$(claim_meta)" = "cmt_a3,cmt_f2" ] && [ "$(mem "$MA" "select public.zella_retry_failed('$A', 'social', '$FA')")" = queued ] \
   && ok "paid: new replies go out, and Send again works again" || bad "paid $(review a3)"
 
+if zown_now; then finish; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"; fi   # production now: only what the file does is checked
 # ---- rollback
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(md zella_meta_claim_outbox'(integer)')" = "$M1" ] && ok "the rollback refuses while payment_stop_live is on, changing nothing" || bad "rollback on"
 switch false

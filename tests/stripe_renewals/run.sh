@@ -7,7 +7,9 @@
 # brings it back; a failure fetched after the invoice was paid changes nothing; 5 days past due pauses (calls would go
 # to the fallback number) and paying restores; nothing happens while payments are off; the trial end invoice with our
 # setup fee item activates a trial; signed in users can't run any of it.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_renewals   # applied (sql/MANIFEST): the state before it, then production now
+ZF_OWN=1; . "$HERE/../stripe_pipeline/lib.sh"
 zf_build zlf_t_renewals zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 now=$(date +%s); p1=$((now + 86400)); p2=$((p1 + 2592000))
@@ -15,7 +17,9 @@ b=$(zf_business "Renew One"); plan=$(zf_plan "$b" 29900 0); zf_active "$b" "$pla
 inv() { # id status amount_paid lines_json [reason] [customer]
   echo "{\"id\":\"$1\",\"object\":\"invoice\",\"status\":\"$2\",\"currency\":\"usd\",\"amount_paid\":$3,\"amount_due\":$4,\"total\":$4,\"customer\":\"${7:-cus_R1}\",\"billing_reason\":\"${6:-subscription_cycle}\",\"livemode\":false,\"created\":$now,\"parent\":{\"subscription_details\":{\"subscription\":\"sub_R1\"}},\"lines\":{\"data\":$5,\"has_more\":false}}"; }
 line() { echo "{\"amount\":$1,\"pricing\":{\"price_details\":{\"price\":\"$2\"}},\"period\":{\"start\":${3:-$p1},\"end\":${4:-$p2}}}"; }
+if ! zown_now; then
 [ "$(zf_apply evt_r0 invoice.paid "$(inv in_R0 paid 29900 29900 "[$(line 29900 price_R1)]")")" = "quarantined" ] && ok "before: a renewal can't be granted (no subscription_cycle grant)" || bad "before"
+fi
 q "delete from public.billing_quarantine; update public.billing_events set status = 'ignored'" > /dev/null
 
 zf_cycle zella_stripe_renewals zella_stripe_renewals_rollback 'public.zella_stripe_grant_subscription_cycle(jsonb,jsonb)' '^zella_(stripe_(bind_lines|grant_subscription_cycle|payment_problem|on_invoice_payment|on_customer_subscription_trial|after_invoice_item)|billing_nonpayment)'

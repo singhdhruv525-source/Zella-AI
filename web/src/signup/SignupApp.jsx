@@ -3,11 +3,12 @@
 // the server where the person is (zella_signup_status) and opens the furthest step they may reach; every save goes
 // through the applicant functions in sql/zella_self_signup.sql, which check the caller and only move forward.
 // Payment (step 8) is SignupPay.jsx; the setup checklist (step 9) SignupChecklist.jsx; after Submit, SignupWaiting.jsx.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { supabase } from "../supabase";
-import { changesGo, decidePage, pathOf, signupError, stepFromPath } from "./signupModel";
+import { refused } from "../lib/recheck";
+import { changesGo, decidePage, errorCode, pathOf, signupError, stepFromPath } from "./signupModel";
 import { loadCatalog, signupAvailable, signupStatus } from "./signupApi";
 import { SignupMessage, TalkLink, TAP } from "./SignupFrame";
 import HelpChat from "./HelpChat";
@@ -26,15 +27,15 @@ import "../settings/settings.css";
 // the steps that read the catalog (voices, consent texts, industries, price list)
 const CATALOG_PAGES = ["consent", "business", "voice", "plan", "review"];
 
+// a read that failed: its words, and whether the server clearly said no (then nothing read before stays on screen)
+function readProblem(e) {
+  const no = refused(e, e?.status);
+  return { refused: no, words: no && !errorCode(e) ? "This sign in can't open your signup right now. Try again, or sign in again." : signupError(e) };
+}
+
 export default function SignupApp() {
   const [path, setPath] = useState(() => window.location.pathname);
   const [session, setSession] = useState(undefined);   // undefined while reading, null signed out
-  const [status, setStatus] = useState(null);          // zella_signup_status, or { available } before sign in
-  const [catalog, setCatalog] = useState(null);
-  const [catalogProblem, setCatalogProblem] = useState("");
-  const [catalogAttempt, setCatalogAttempt] = useState(0);
-  const [problem, setProblem] = useState("");
-  const [attempt, setAttempt] = useState(0);
 
   // the address changes without a page load; Back and Forward in the browser work too
   useEffect(() => {
@@ -56,19 +57,42 @@ export default function SignupApp() {
     return () => { live = false; listener?.subscription?.unsubscribe(); };
   }, []);
 
+  if (session === undefined) return <Checking />;
+  // One page per person: when someone else signs in, or this person signs out, everything read for or typed by the first
+  // one goes with their page, and an answer still on its way to them is never shown (CodeAnt on #960).
+  const who = session?.user?.id ?? null;
+  return <PersonSignup key={who ?? "signed out"} session={session} path={path} go={go} />;
+}
+
+function Checking() {
+  return <div className="zv tw:grid tw:min-h-screen tw:place-items-center tw:bg-[var(--zella-bg)]" role="status" aria-label="Loading"><Spinner /></div>;
+}
+
+function PersonSignup({ session, path, go: goTo }) {
+  const [status, setStatus] = useState(null);          // zella_signup_status, or { available } before sign in
+  const [catalog, setCatalog] = useState(null);
+  const [catalogProblem, setCatalogProblem] = useState("");
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [problem, setProblem] = useState(null);        // the last read that failed: { words, refused }
+  const [attempt, setAttempt] = useState(0);
+  // a save that ends after its person has gone never moves the next one's page
+  const here = useRef(false);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const go = useCallback((...to) => { if (here.current) goTo(...to); }, [goTo]);
+
   const refresh = useCallback(async () => {
     const s = await signupStatus();
     setStatus(s);
     return s;
   }, []);
 
-  // where the person is: the server's status when signed in, else only whether sign-up is open
+  // where the person is: the server's status when signed in, else only whether sign-up is open. Read again when the
+  // sign in is refreshed or the tab comes back: a read that fails then keeps the step and what was typed (below).
   useEffect(() => {
-    if (session === undefined) return undefined;
     let live = true;
     (session ? signupStatus() : signupAvailable().then((available) => ({ available, application: null })))
-      .then((s) => { if (live) setStatus(s); })
-      .catch((e) => { if (live) setProblem(signupError(e)); });
+      .then((s) => { if (live) { setStatus(s); setProblem(null); } })
+      .catch((e) => { if (!live) return; const p = readProblem(e); if (p.refused) setStatus(null); setProblem(p); });
     return () => { live = false; };
   }, [session, attempt]);
 
@@ -83,34 +107,43 @@ export default function SignupApp() {
   }, [session, status?.available, catalog, catalogAttempt]);
 
   const requested = stepFromPath(path);
-  const decision = session === undefined || (!status && !problem) ? null : decidePage(requested, { signedIn: Boolean(session), status });
+  const decision = !status && !problem ? null : decidePage(requested, { signedIn: Boolean(session), status });
   // a step not reached yet (or a signed out person on a step): the address bar shows the page that opens instead
   useEffect(() => {
     if (decision?.redirect && decision.redirect !== window.location.pathname) window.history.replaceState({}, "", decision.redirect);
   }, [decision?.redirect]);
 
-  if (problem) {
+  // one failed read behind an open page says so above it, never instead of it, whichever page that is; a refusal
+  // let go of what was read before (above), so trying again never brings it back unread
+  const keeps = Boolean(problem && status);
+  if (problem && !keeps) {
     return (
-      <SignupMessage icon="wifi_off" title="We couldn't load your signup" action={<Button className={TAP} onClick={() => { setProblem(""); setAttempt((n) => n + 1); }}>Try again</Button>}>
-        {problem}
+      <SignupMessage icon="wifi_off" title="We couldn't load your signup" action={<Button className={TAP} onClick={() => { setProblem(null); setAttempt((n) => n + 1); }}>Try again</Button>}>
+        {problem.words}
       </SignupMessage>
     );
   }
-  if (catalogProblem && session && CATALOG_PAGES.includes(decision?.page)) {
+  const failedStep = Boolean(catalogProblem && session && CATALOG_PAGES.includes(decision?.page));
+  const typed = !failedStep && !["closed", "welcome", "waiting"].includes(decision?.page);   // pages with nothing typed on them
+  const notice = keeps ? (
+    <div role="status" data-signup-check className="zv tw:flex tw:flex-wrap tw:items-center tw:justify-center tw:gap-x-4 tw:gap-y-1 tw:border-b tw:border-border tw:bg-muted tw:px-4 tw:py-2 tw:text-sm">
+      <span>We couldn&apos;t check your signup just now.{typed ? " What you typed is still here." : ""}</span>
+      <Button variant="outline" size="sm" className={TAP} onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+    </div>
+  ) : null;
+  if (failedStep) {
     return (
-      <SignupMessage icon="wifi_off" title="We couldn't load this step" action={<Button className={TAP} onClick={() => { setCatalogProblem(""); setCatalogAttempt((n) => n + 1); }}>Try again</Button>}>
+      <>{notice}<SignupMessage icon="wifi_off" title="We couldn't load this step" action={<Button className={TAP} onClick={() => { setCatalogProblem(""); setCatalogAttempt((n) => n + 1); }}>Try again</Button>}>
         {catalogProblem}
-      </SignupMessage>
+      </SignupMessage></>
     );
   }
-  if (!decision) {
-    return <div className="zv tw:grid tw:min-h-screen tw:place-items-center tw:bg-[var(--zella-bg)]" role="status" aria-label="Loading"><Spinner /></div>;
-  }
+  if (!decision) return <Checking />;
   if (decision.page === "closed") {
     return (
-      <SignupMessage icon="schedule" title="Signups open soon" action={<TalkLink className={`tw:inline-flex tw:items-center tw:rounded-[var(--zella-radius-md)] tw:bg-primary tw:px-4 tw:font-semibold tw:text-primary-foreground ${TAP}`}>Talk to Zella Voice</TalkLink>}>
+      <>{notice}<SignupMessage icon="schedule" title="Signups open soon" action={<TalkLink className={`tw:inline-flex tw:items-center tw:rounded-[var(--zella-radius-md)] tw:bg-primary tw:px-4 tw:font-semibold tw:text-primary-foreground ${TAP}`}>Talk to Zella Voice</TalkLink>}>
         Talk to Zella Voice to get started. We'll set up your AI receptionist with you.
-      </SignupMessage>
+      </SignupMessage></>
     );
   }
   const props = { status, refresh, go, catalog, session };
@@ -122,9 +155,12 @@ export default function SignupApp() {
   const marksOn = Boolean(session && appStatus && !["submitted", "approved", "live", "declined", "refunded", "abandoned"].includes(appStatus));
   // Zella Voice Help on every step once signed in (D-341); it shows nothing while support_chat_live is off
   return (
-    <TeamMarksProvider enabled={marksOn} go={go}>
-      {session && decision.page !== "welcome" ? <>{page}<HelpChat step={decision.page} go={go} /></> : page}
-    </TeamMarksProvider>
+    <>
+      {notice}
+      <TeamMarksProvider enabled={marksOn} go={go}>
+        {session && decision.page !== "welcome" ? <>{page}<HelpChat step={decision.page} go={go} /></> : page}
+      </TeamMarksProvider>
+    </>
   );
 }
 

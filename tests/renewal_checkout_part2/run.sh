@@ -10,6 +10,7 @@
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zrc2_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zrc2_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/own_state.sh" zella_renewal_checkout_part2 zella_renewal_checkout   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
 zclaim_check
@@ -27,6 +28,7 @@ fp() { q "select md5(coalesce(string_agg(x, '|' order by x), '')) from (
     union all select 'job:' || jobname || active::text || command from cron.job where jobname = 'zella_renewal_link') s"; }
 job() { q "select coalesce((select active::text || '|' || schedule || '|' || command from cron.job where jobname = 'zella_renewal_link'), 'none')"; }
 
+if ! zown_now; then
 if [ "${BEFORE:-0}" != 1 ]; then
   [ "$(ferr "$REPO/sql/zella_renewal_checkout_part2.sql")" = VERSION_MISMATCH ] && ok "refused without part 1" || bad "applied without part 1"
 else bad "refused without part 1 (the no-op file applies)"; fi
@@ -35,6 +37,7 @@ FP0=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies twice" || bad "second apply"
 [ "$(job)" = "false|17 * * * *|select public.zella_renewal_link_due(50)" ] && ok "the renewal link's job is created switched off" || bad "job: $(job)"
+else [ "$(job | cut -d"|" -f2-)" = "17 * * * *|select public.zella_renewal_link_due(50)" ] && ok "the renewal link's job is there" || bad "job: $(job)"; fi
 
 O=cb200000-0000-0000-0000-000000000001; ST=cb200000-0000-0000-0000-000000000002; R=cb200000-0000-0000-0000-0000000000a1; X=cb200000-0000-0000-0000-0000000000a2
 q "insert into auth.users (id, email, invited_at) values ('$O', 'part2-owner@test.invalid', now()), ('$ST', 'part2-staff@test.invalid', now());
@@ -67,6 +70,7 @@ EV=$(q "insert into public.billing_events (provider, external_event_id, type, da
 q "select public.zella_stripe_on_payment_intent_succeeded(e, jsonb_build_object('id', 'pi_part2', 'status', 'succeeded', 'amount', 49900, 'currency', 'usd', 'customer', 'cus_part2_1',
      'metadata', jsonb_build_object('renewal_checkout_id', '$CK'))) from public.billing_events e where e.id = '$EV'" > /dev/null
 [ "$(as "$O" "select public.zella_owner_renewal_checkout_status('$R', '$CK') ->> 'status'")|$(q "select coalesce(public.zella_billing_renewal_next_command('$CK')::text, 'none')")" = "paid|none" ] && ok "paid once Stripe's payment is applied; no command waits" || bad "status paid"
+if zown_now; then finish; exit; fi   # production now: only what the file does is checked
 # CodeAnt on #896: the file always leaves its job switched off; a same-named job running something else is refused
 "${P[@]}" -f "$RB" > /dev/null 2>&1 || bad "rollback before the job check"
 q "select cron.schedule('zella_renewal_link', '0 9 * * *', 'select public.zella_renewal_link_due(10)')" > /dev/null

@@ -10,6 +10,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zpeo_pending_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "pending.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
 # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || exit 1

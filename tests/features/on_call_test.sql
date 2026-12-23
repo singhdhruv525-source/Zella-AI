@@ -4,15 +4,15 @@ delete from public.on_call_shifts; delete from public.on_call_settings; delete f
 insert into business_phone_numbers (business_id, e164, vapi_phone_number_id) values ('aaaaaaaa-0000-4000-8000-000000000001', '+15550001000', 'vapi-pn-A');
 insert into ai_agents (id, business_id, name, agent_type, is_default) values ('a0000000-0000-4000-8000-00000000000a', 'aaaaaaaa-0000-4000-8000-000000000001', 'R', 'receptionist', true);
 insert into ai_agent_configs (agent_id, escalation_rules) values
-  ('a0000000-0000-4000-8000-00000000000a', '{"transfer_number": "+15550101111", "emergency_enabled": true, "emergency_keywords": ["flood"]}');
+  ('a0000000-0000-4000-8000-00000000000a', '{"transfer_number": "+12025551111", "emergency_enabled": true, "emergency_keywords": ["flood"]}');
 insert into business_closures (business_id, starts_on, ends_on, label)
   values ('aaaaaaaa-0000-4000-8000-000000000001', (now() at time zone 'America/New_York')::date, (now() at time zone 'America/New_York')::date, 'Test holiday');
 insert into staff_members (id, business_id, name, phone, is_active) values
-  ('5aaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'Sam', '(555) 020-0001', true),
-  ('5aaaaaaa-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001', 'Alex', '+15550200002', true),
+  ('5aaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'Sam', '+12025550201', true),
+  ('5aaaaaaa-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001', 'Alex', '+12025550202', true),
   ('5aaaaaaa-0000-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-000000000001', 'No Phone', null, true),
-  ('5aaaaaaa-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000001', 'Gone', '+15550200004', false),
-  ('5bbbbbbb-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', 'Other biz', '+15550200009', true);
+  ('5aaaaaaa-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000001', 'Gone', '+12025550204', false),
+  ('5bbbbbbb-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', 'Other biz', '+12025550209', true);
 insert into business_members (business_id, user_id, role, status) values
   ('aaaaaaaa-0000-4000-8000-000000000001', '0aaaaaaa-0000-4000-8000-000000000001', 'owner', 'active'),
   ('aaaaaaaa-0000-4000-8000-000000000001', '0aaaaaaa-0000-4000-8000-000000000002', 'staff', 'active'),
@@ -35,12 +35,12 @@ begin
             'weekday', extract(dow from now() at time zone 'America/New_York'), 'starts', '00:00', 'ends', '23:59'));
   r := zella_on_call_list(A);
   assert r #>> '{now,name}' = 'Sam' and jsonb_array_length(r -> 'shifts') = 1 and (r ->> 'can_edit')::boolean, r::text;
-  assert r::text not like '%5550200001%', 'list must not expose phone numbers';
+  assert r::text not like '%2025550201%', 'list must not expose phone numbers';
   raise notice 'PASS owner saved a weekly shift; the rota shows Sam on call now without showing any phone number';
   perform set_config('request.jwt.claim.sub', '', true);
 
   r := zella_transfer_destination('oc-1', null, null, null);
-  assert (r ->> 'ok')::boolean and r ->> 'number' = '+15550200001' and (r ->> 'on_call')::boolean, 'after_hours ' || r::text;
+  assert (r ->> 'ok')::boolean and r ->> 'number' = '+12025550201' and (r ->> 'on_call')::boolean, 'after_hours ' || r::text;
   raise notice 'PASS after hours, transfer goes to the on-call person (%), not the daytime number', r ->> 'number';
   r := zella_ai_voice('oc-1', A, 'rules', '{}');
   assert (r ->> 'can_transfer')::boolean, 'rules ' || r::text;
@@ -54,7 +54,7 @@ begin
             'starts_at', now() - interval '1 hour', 'ends_at', now() + interval '1 hour', 'note', 'Sam is off sick'));
   perform set_config('request.jwt.claim.sub', '', true);
   r := zella_transfer_destination('oc-1', null, null, null);
-  assert r ->> 'number' = '+15550200002', 'cover ' || r::text;
+  assert r ->> 'number' = '+12025550202', 'cover ' || r::text;
   raise notice 'PASS one-off cover (Alex) beats the weekly rota';
 
   -- emergencies only: an ordinary after-hours transfer is refused, an emergency reaches the on-call person
@@ -69,7 +69,7 @@ begin
   r := zella_ai_voice('oc-2', A, 'emergency', '{"summary": "Basement flooding"}');
   assert r ->> 'status' = 'transfer', 'emergency ' || r::text;
   r := zella_transfer_destination('oc-2', null, null, null);
-  assert (r ->> 'ok')::boolean and r ->> 'number' = '+15550200002', 'emergency dest ' || r::text;
+  assert (r ->> 'ok')::boolean and r ->> 'number' = '+12025550202', 'emergency dest ' || r::text;
   raise notice 'PASS emergencies only: ordinary after-hours callers get the usual message, an emergency goes to the on-call person';
 
   -- rota switched off: back to the old behaviour
@@ -86,7 +86,7 @@ begin
   perform set_config('request.jwt.claim.sub', '', true);
   delete from business_closures where business_id = A;
   r := zella_transfer_destination('oc-1', null, null, null);
-  assert r ->> 'number' = '+15550101111' and not r ? 'on_call', 'open ' || r::text;
+  assert r ->> 'number' = '+12025551111' and not r ? 'on_call', 'open ' || r::text;
   raise notice 'PASS while open, transfers still go to the normal number';
 end $$;
 
@@ -105,9 +105,14 @@ begin
   raise notice 'PASS an overnight shift (Mon 18:00-08:00) covers Monday evening and early Tuesday, not Tuesday morning';
   update staff_members set is_active = false where id = '5aaaaaaa-0000-4000-8000-000000000001';
   assert not zella_on_call_now(A, '2026-11-02 19:00 America/New_York') ? 'name';
+  begin update staff_members set is_active = true, phone = 'n/a' where id = '5aaaaaaa-0000-4000-8000-000000000001'; assert false, 'a number that is not one was saved';
+  exception when raise_exception then assert sqlerrm = 'STAFF_PHONE_NOT_US', sqlerrm; end;
+  -- a value saved before that rule is still never called
+  perform set_config('session_replication_role', 'replica', true);
   update staff_members set is_active = true, phone = 'n/a' where id = '5aaaaaaa-0000-4000-8000-000000000001';
+  perform set_config('session_replication_role', 'origin', true);
   assert not zella_on_call_now(A, '2026-11-02 19:00 America/New_York') ? 'name';
-  update staff_members set phone = '(555) 020-0001' where id = '5aaaaaaa-0000-4000-8000-000000000001';
+  update staff_members set phone = '+12025550201' where id = '5aaaaaaa-0000-4000-8000-000000000001';
   raise notice 'PASS deactivated staff, or staff whose number is not valid, are never put through';
 end $$;
 
@@ -169,7 +174,7 @@ begin
   r := zella_ai_voice('oc-3', A, 'emergency', '{"summary": "Gas smell"}');
   assert r ->> 'status' = 'transfer', 'ai ' || r::text;
   r := zella_transfer_destination('oc-3', null, null, null);
-  assert (r ->> 'ok')::boolean and r ->> 'number' = '+15550101111', 'dest ' || r::text;
+  assert (r ->> 'ok')::boolean and r ->> 'number' = '+12025551111', 'dest ' || r::text;
   r := zella_transfer_destination('oc-1', null, null, null);
   assert r ->> 'reason' = 'closed', 'ordinary ' || r::text;
   raise notice 'PASS after hours with no rota: an emergency the assistant is transferring reaches the normal number; ordinary calls are still refused';

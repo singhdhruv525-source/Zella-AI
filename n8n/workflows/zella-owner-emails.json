@@ -133,12 +133,13 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Owner Emails: after the email is logged, decide whether to really send.\n// A repeat of the same notification and address is never sent twice. In dry-run nothing is sent.\nconst d = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst done = (result, note) => ({ json: { notification_id: d.notification_id, finish: { rpc: 'zella_finish_owner_email', body: { p_id: d.notification_id, p_result: result, p_note: note } } } });\n\nif (!(status >= 200 && status < 300)) return done('failed', 'The database call zella_log_outbound_email returned ' + status + '.');\nif (b.duplicate === true) {\n  if (b.status === 'sent' || b.status === 'delivered') return done('sent', null);\n  return done('skipped', 'duplicate_suppressed');\n}\nif (d.live !== true) return done('skipped', 'dry_run: no email was sent');\n\nconst name = String(d.from_name || '').replace(/[\\r\\n\"<>]+/g, ' ').trim();\nconst resend = { from: name ? name + ' <' + d.from + '>' : d.from, to: [d.to], subject: d.subject, text: d.text, html: d.html };\nreturn { json: { notification_id: d.notification_id, message_id: b.id, finish: null, resend } };\n"
+        "jsCode": "// Zella Voice - Owner Emails: after the email is logged, decide whether to really send.\n// A repeat of the same notification and address is never sent twice. In dry-run nothing is sent.\nconst d = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst done = (result, note) => ({ json: { notification_id: d.notification_id, finish: { rpc: 'zella_finish_owner_email', body: { p_id: d.notification_id, p_result: result, p_note: note } } } });\n\nif (!(status >= 200 && status < 300)) return done('failed', 'The database call zella_log_outbound_email' + (status ? ' returned ' + status : ' gave no answer') + '.');\nif (b.duplicate === true) {\n  if (b.status === 'sent' || b.status === 'delivered') return done('sent', null);\n  return done('skipped', 'duplicate_suppressed');\n}\nif (d.live !== true) return done('skipped', 'dry_run: no email was sent');\n\nconst name = String(d.from_name || '').replace(/[\\r\\n\"<>]+/g, ' ').trim();\nconst resend = { from: name ? name + ' <' + d.from + '>' : d.from, to: [d.to], subject: d.subject, text: d.text, html: d.html };\nreturn { json: { notification_id: d.notification_id, message_id: b.id, finish: null, resend } };\n"
       },
       "id": "3389b79f-e885-4824-82a9-7506f5e23600",
       "name": "After log",
@@ -187,18 +188,27 @@
         "method": "POST",
         "url": "https://api.resend.com/emails",
         "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ 'owner-email:' + $json.message_id }}"
+            }
+          ]
+        },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.resend) }}",
         "options": {
+          "timeout": 30000,
           "response": {
             "response": {
               "fullResponse": true,
               "neverError": true,
               "responseFormat": "json"
             }
-          },
-          "timeout": 30000
+          }
         }
       },
       "id": "3dd92082-ffdb-42f3-82d9-3031edcce35b",
@@ -208,12 +218,13 @@
       "position": [
         1680,
         0
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Owner Emails: turn the provider's answer into the message update and the notification result.\n// The provider's response text is never stored, only its status and a short error name.\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst externalId = b.id ? String(b.id) : null;\nconst ok = status >= 200 && status < 300 && !!externalId;\nconst name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\nconst error = ok ? null : 'The email provider returned ' + status + name + '.';\n\nreturn {\n  json: {\n    notification_id: prev.notification_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: { rpc: 'zella_finish_owner_email', body: { p_id: prev.notification_id, p_result: ok ? 'sent' : 'failed', p_note: error } },\n  },\n};\n"
+        "jsCode": "// Zella Voice - Owner Emails: turn the provider's answer into the message update and the notification result.\n// The provider's response text is never stored, only its status and a short error name.\n// Zella Voice - Resend gave no clear answer (ARC-4): null when it did, otherwise whether to hold and how long to wait. Every\n// try carries the same Idempotency-Key, kept 24 hours by Resend, so asking again returns the first answer and sends nothing\n// twice. No HTTP answer, a 5xx, a 408, a redirect or a success with no id: ask again. 409 concurrent: the first is still running, ask\n// again soon. 409 invalid: the same key with another email, which our frozen email never is, so a person looks: the first may\n// have been sent, and no new key is ever made from it. 429: nothing was taken, the same email waits. again: this email was tried\n// before with no clear answer; then any refusal is about this repeat only (a key taken away, a setting changed) and proves\n// nothing about the first try, so it too is the same email again until the 20 hours are over. That leaves one way to\n// \"failed\", and so to a fresh email with a new key: a refusal of the first try. https://resend.com/docs/dashboard/emails/idempotency-keys\nfunction resendUnsure(answer, again) {\n  const status = Number(answer.statusCode);\n  const b = answer.body && typeof answer.body === 'object' ? answer.body : {};\n  if (!(Number.isFinite(status) && status >= 100)) return { hold: false, retry: 15, reason: 'No answer from the email provider (timed out); the email may have been sent.' };\n  if (status === 409 && b.name === 'invalid_idempotent_request') return { hold: true, retry: 15, reason: 'The email provider refused to compare this try with the first one (409); the first may have been sent.' };\n  if (status === 409) return { hold: false, retry: 5, reason: 'The email provider is still working on the first try (409).' };\n  if (status < 200 || (status >= 300 && status < 400) || status >= 500 || status === 408 || (status >= 200 && status < 300 && !b.id)) return { hold: false, retry: 15, reason: 'No clear answer from the email provider (' + status + '); the email may have been sent.' };\n  if (status === 429) return { hold: false, retry: 30, reason: 'The email provider is limiting how fast we send (429).' };\n  if (again && !(status >= 200 && status < 300)) return { hold: false, retry: 15, reason: 'The email provider refused a repeat (' + status + ') of an email it never answered for; the first may have been sent.' };\n  return null;\n}\nconst prev = $('After log').item.json;\nconst unsure = resendUnsure($json, false);\n// no clear answer (ARC-4): the message stays as logged, never \"failed\", and the notification says why. It is not tried again:\n// this workflow is retired (zella_claim_owner_emails hands out nothing), so nothing would come back for it.\nif (unsure) return { json: { notification_id: prev.notification_id, hold: true,\n  finish: { rpc: 'zella_finish_owner_email', body: { p_id: prev.notification_id, p_result: 'skipped', p_note: unsure.reason + ' It is not sent again.' } } } };\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst externalId = b.id ? String(b.id) : null;\nconst ok = status >= 200 && status < 300 && !!externalId;\nconst name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\nconst error = ok ? null : 'The email provider returned ' + status + name + '.';\n\nreturn {\n  json: {\n    notification_id: prev.notification_id,\n    update: { p_id: prev.message_id, p_status: ok ? 'sent' : 'failed', p_external_id: externalId, p_error: error },\n    finish: { rpc: 'zella_finish_owner_email', body: { p_id: prev.notification_id, p_result: ok ? 'sent' : 'failed', p_note: error } },\n  },\n};\n"
       },
       "id": "b7016995-6b2a-4faf-8e0b-8124952d1931",
       "name": "After send",
@@ -221,6 +232,39 @@
       "typeVersion": 2,
       "position": [
         1920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "200a0294-427d-4e35-8b5f-cf40f4e78681",
+              "leftValue": "={{ !$json.hold }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "393892e9-7c67-4eea-8272-2241b63fadfd",
+      "name": "Provider answered",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2040,
         0
       ]
     },
@@ -257,7 +301,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -306,7 +351,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -409,6 +455,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -416,7 +469,25 @@
       "main": [
         [
           {
+            "node": "Provider answered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Provider answered": {
+      "main": [
+        [
+          {
             "node": "Update message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finish notification",
             "type": "main",
             "index": 0
           }

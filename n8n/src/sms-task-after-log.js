@@ -6,9 +6,11 @@ const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const done = (rpc, body) => ({ json: { task_id: d.task_id, finish: { rpc, body } } });
 const complete = (outcome, notes) => done('zella_complete_followup_task', { p_task_id: d.task_id, p_outcome: outcome, p_notes: notes, p_retry_in_minutes: 15 });
 
-if (!(status >= 200 && status < 300)) return complete('failed', 'The database call zella_log_outbound_sms returned ' + status + '.');
+if (!(status >= 200 && status < 300)) return complete('failed', 'The database call zella_log_outbound_sms' + (status ? ' returned ' + status : ' gave no answer') + '.');
 if (b.duplicate === true) {
   if (b.status === 'sent' || b.status === 'delivered') return complete('sms_sent', null);
+  // logged by an earlier try whose result was never recorded (the run stopped): it may have gone out, so it is held (ARC-4)
+  if (b.status === 'queued') return done('zella_hold_followup_task', { p_task_id: d.task_id, p_reason: 'An earlier try was logged but its result was never recorded; the text may have been sent.' });
   return done('zella_skip_followup_task', { p_task_id: d.task_id, p_reason: 'duplicate_suppressed' });
 }
 if (d.live !== true) return done('zella_skip_followup_task', { p_task_id: d.task_id, p_reason: 'dry_run: no text was sent' });
