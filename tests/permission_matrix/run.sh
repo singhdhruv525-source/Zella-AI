@@ -55,7 +55,12 @@ is "a Zella Voice admin still saves the voice and services" "$(q "select zpmt.tr
 live=$(q "select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.prorettype <> 'trigger'::regtype and p.provolatile = 'v' and has_function_privilege('authenticated', p.oid, 'execute') and p.proname !~ '^zella_(admin|signup|owner)_'
   union select 'table ' || t from (select distinct tablename t from pg_policies where schemaname = 'public' and cmd <> 'SELECT' and permissive = 'PERMISSIVE') x where has_table_privilege('authenticated', to_regclass('public.' || quote_ident(t)), 'insert,update,delete') or has_any_column_privilege('authenticated', to_regclass('public.' || quote_ident(t)), 'insert,update')
   union select 'storage ' || policyname from pg_policies where schemaname = 'storage' and cmd <> 'SELECT'" | LC_ALL=C sort -u)
-list() { sed -e 's/#.*//' "$HERE/writes.txt" | awk -F'|' 'NF > 1 {for (i = 1; i <= 3; i++) gsub(/^ +| +$/, "", $i); print $1 "|" $2 "|" $3}'; }
+# a 4th part, "after <file>", is for a function made by a file that isn't applied yet: it counts once that file is in sql/MANIFEST
+applied() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -xF -- "$1" > /dev/null; }
+r=$(sed -e 's/#.*//' "$HERE/writes.txt" | awk -F'|' 'NF > 3 {gsub(/^ +| +$/, "", $4); print $4}' | sort -u | while read -r a f x; do [ "$a" = after ] && [ -z "$x" ] && [ -f "$REPO/sql/$f.sql" ] || echo "[$a $f $x]"; done)
+[ -z "$r" ] && ok "each \"after\" names a file of sql/" || bad "writes.txt: write it as \"after <file without .sql>\": $r"
+list() { sed -e 's/#.*//' "$HERE/writes.txt" | awk -F'|' 'NF > 1 {for (i = 1; i <= 4; i++) gsub(/^ +| +$/, "", $i); print $1 "|" $2 "|" $3 "|" $4}' \
+  | while IFS='|' read -r n w r a; do [ -z "$a" ] || applied "${a#after }" || continue; echo "$n|$w|$r"; done; }
 placed=$(list | cut -d'|' -f1 | LC_ALL=C sort -u)
 r=$(LC_ALL=C comm -23 <(echo "$live") <(echo "$placed") | tr '\n' ' '); [ -z "$r" ] && ok "every way a member can write is placed in writes.txt ($(wc -l <<< "$live"))" || bad "say in writes.txt which row of section 27 these belong to: $r"
 r=$(LC_ALL=C comm -13 <(echo "$live") <(echo "$placed") | tr '\n' ' '); [ -z "$r" ] && ok "and nothing in it is gone" || bad "remove from writes.txt: $r"

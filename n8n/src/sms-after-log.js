@@ -10,6 +10,8 @@ if (!(status >= 200 && status < 300)) {
 }
 if (b.duplicate === true) {
   if (b.status === 'sent' || b.status === 'delivered') return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: true });
+  // logged by an earlier try whose result was never recorded (the run stopped): it may have gone out, so it is held (ARC-4)
+  if (b.status === 'queued') return done('zella_hold_reminder', { p_reminder_id: d.reminder_id, p_reason: 'An earlier try was logged but its result was never recorded; the text may have been sent.' });
   return done('zella_skip_reminder', { p_reminder_id: d.reminder_id, p_reason: 'duplicate_suppressed' });
 }
 if (d.live !== true) return done('zella_skip_reminder', { p_reminder_id: d.reminder_id, p_reason: 'dry_run: no text was sent' });
