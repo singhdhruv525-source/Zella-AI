@@ -5,18 +5,20 @@
 # (VERSION_MISMATCH) and change nothing; the file applies again after the rollback; both take the schema change lock
 # and run only at read committed; with crm_records busy in another session (the voice path reads it) the file stops at
 # its 2 second lock timeout and changes nothing (AI-12).
+# Two parts (tests/lib/own_state.sh): production just before the file, then production now, where the behavior test, the grants
+# and the two races run with nothing applied.
 # Test databases: run-unique names (the database and build_live.sh's template), claimed for the whole run through
 # tests/lib/name_claim.sh (#740): a name another run holds or that already exists is refused, only what this run made is
 # dropped (by OID), and a failed drop or a lost claim session fails the run.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" zella_private_record_access
 ZSFX="$$_$RANDOM"; DB=${ZTEST_DB:-zpra_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpra_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-# the state just before this file: production now while it is not in sql/MANIFEST, the state before it once listed
-zclaim_build --until zella_private_record_access || { echo "FAIL build"; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; exit 1; }
 T="$REPO/tests/security/private_record_access_test.sql"
 F="$REPO/sql/zella_private_record_access.sql"; RB="$REPO/sql/rollback/zella_private_record_access_rollback.sql"
@@ -34,6 +36,7 @@ TRG="'public.zella_private_record_access_trg()'::regprocedure"; READ="'public.ze
 drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef($1), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }
 saved() { "${P[@]}" -c "select pg_get_functiondef($1)"; }
 
+if ! zown_now; then
 # docs/admin/deploy-steps/202612230100-private-record-access.md (Private record access, step 1), run exactly as written before the file: it counts every
 # staff assignment that reaches private details today, the record itself and an open job that links to one, and not a
 # closed job (the read rule ignores its links). A fixture made for the check, rolled back.
@@ -90,11 +93,13 @@ before=$(fp); before_objs=$(objs)
 "${P[@]}" -f "$F" > /dev/null; after_objs=$(objs); "${P[@]}" -f "$F" > /dev/null
 [ "$(objs)" = "$after_objs" ] && [ "$after_objs" != "$before_objs" ] || { echo "FAIL the first apply changed nothing or a second apply changed something"; exit 1; }
 pass "applies twice; the second run changes nothing"
+fi
 out=$("${P[@]}" -f "$T"); echo "$out" | grep -o 'PASS .*'; N=$((N + 1))
 [ "$("${P[@]}" -c "select string_agg(r, ',') from (select has_function_privilege(r, 'public.zella_record_private_grants(public.crm_records)', 'execute')::text
      || has_function_privilege(r, 'public.zella_private_record_access_trg()', 'execute')::text r from unnest(array['anon', 'authenticated']) r) x")" = "falsefalse,falsefalse" ] \
   || { echo "FAIL a signed-in user or visitor can call the new functions"; exit 1; }
 pass "the new functions are server only (anon and authenticated can't call them)"
+if ! zown_now; then
 rollback > /dev/null; rollback > /dev/null
 [ "$(objs)" = "$before_objs" ] && [ "$(fp)" = "$before" ] || { echo "FAIL the rollback did not restore production's structure exactly"; exit 1; }
 pass "rollback twice restores production's structure exactly"
@@ -119,6 +124,7 @@ pass "applies again after the rollback"
 LOCK="select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));"
 for f in "$F" "$RB"; do grep -qF "$LOCK" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }; done
 pass "the migration and the rollback take the schema change lock before their version check"
+fi
 # Lock-synchronized, never by sleeps: a second session (run-unique application_name) holds a lock in an open
 # transaction until it is told to end; the apply runs under its own run-unique name, and pg_locks (read after
 # pg_stat_clear_snapshot()) shows when that session holds its lock and when the apply waits for one.
@@ -143,6 +149,7 @@ waits() {   # $1 application_name: that session is waiting for a lock now (1) or
   q "select pg_stat_clear_snapshot(); select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$1' and not l.granted" | tail -1; }
 until_waits() { local i; for i in $(seq 1 3000); do [ "$(waits "$1")" -ge 1 ] && return 0; kill -0 "$2" 2> /dev/null || return 1; done; return 1; }
 
+if ! zown_now; then
 # a session holding the schema change lock: the migration waits for it (pg_locks shows it waiting), then applies once
 # the lock is released
 rollback > /dev/null
@@ -184,6 +191,7 @@ for f in "$F" "$RB"; do
 done
 [ "$(objs)" = "$after_objs" ] || { echo "FAIL a refused run changed something"; exit 1; }
 pass "the migration and the rollback refuse to run unless the transaction is read committed (ISOLATION_REQUIRED)"
+fi
 # A record type's field becoming a link races a staff member's write to their own assigned record (CodeAnt on #255,
 # 9 Dec 2026): each side checks what the other has not committed yet, so without a lock both pass and the stored id
 # becomes a link to a record with a private file. The record check takes its type's row FOR SHARE, which the type
