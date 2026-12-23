@@ -17,6 +17,12 @@ test("a pending or running follow up names its channel", () => {
   assert.equal(followLabel({ status: "in_progress", channel: "call" }), "Zella Voice is calling to offer a new time");
   assert.equal(followLabel({ status: "in_progress", channel: "sms" }), "Zella Voice is texting to offer a new time");
   assert.equal(followLabel({ status: "in_progress", channel: "email" }), "Zella Voice is emailing to offer a new time");
+  assert.equal(followLabel({ status: "unknown", channel: "sms", outcome: "unknown" }), "Text may have been sent: no answer came back");
+  assert.equal(followLabel({ status: "unknown", channel: "call" }), "Call may have been made: no answer came back");
+  assert.equal(followLabel({ status: "done", channel: "call", outcome: "call_made" }), "Follow up call made");
+  assert.equal(followLabel({ status: "unknown", channel: "email" }), "Email may have been sent: no answer came back");
+  assert.deepEqual(followStatus({ status: "unknown", outcome: "unknown" }, null, true), ["Being checked", "warning"], "never Done: nobody knows yet");
+  assert.match(readFileSync(new URL("../src/BookingMessages.jsx", import.meta.url), "utf8"), /row\.status === "unknown"\) return \{ tone: "warning"/, "the booking's messages never call an unknown one Not sent");
   assert.equal(followLabel({ status: "cancelled", channel: "call" }), "Follow up call canceled");
   assert.equal(followLabel({ status: "cancelled", channel: "sms" }), "Follow up text canceled");
   assert.equal(followLabel({ status: "cancelled", channel: "email" }), "Follow up email canceled");

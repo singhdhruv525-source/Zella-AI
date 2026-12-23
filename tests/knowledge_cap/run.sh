@@ -7,11 +7,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zkcap_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_knowledge_cap   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zkcap_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # production has files applied that the records still list as pending: the suite runs on what production really is
 "$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
 # The price list files are applied only where the copy doesn't have them yet (the production-equal copy already has them, so applying them again is refused).
@@ -41,18 +42,24 @@ fp() { q "select concat_ws('|', (select string_agg(p.oid::regprocedure::text, ',
   (select tgname from pg_trigger where tgname = 'zella_knowledge_zcap_trg'), (select attname from pg_attribute where attrelid = 'public.businesses'::regclass and attname = 'knowledge_words_limit' and not attisdropped))"; }
 FP="zella_admin_set_knowledge_words(uuid,integer,text),zella_knowledge_cap(),zella_knowledge_limit(uuid),zella_knowledge_usage(uuid),zella_knowledge_words(uuid),zella_word_count(text)|zella_knowledge_zcap_trg|knowledge_words_limit"
 
+if ! zown_now; then
 [ "$(fp)" = "" ] && ok "before: no cap" || bad "before $(fp)"
+fi
 # the server key seeds the published answers (an answer's own limit is 4,000 characters, so several items)
 q "$(item $A Seed 4990 ready); $(item $A Draft 1000 draft); $(item $A Gone 1000 archived); $(item $A Broken 1000 failed); $(item $B Bseed 3000 ready);
    insert into public.knowledge_items (business_id, kind, title, question, answer, status) values ('$C', 'faq', 'Two words', 'three more words', 'and four more here', 'ready')" > /dev/null
+if ! zown_now; then
 v=$(as "$(u a3)" "$(item $A Big 20 processing)"); [ -z "$v" ] && ok "before: at 4,990 words on a Core plan, a 20 word answer is approved (the gap: nothing counts words)" || bad "before insert $v"
+fi
 q "delete from public.knowledge_items where title = 'Big'" > /dev/null
 
 for f in zella_knowledge_cap rollback/zella_knowledge_cap_rollback; do
   v=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -d "$DB" -f "$REPO/sql/$f.sql" 2>&1); [[ "$v" == *ISOLATION_REQUIRED* ]] || bad "isolation $f: $v"
 done; ok "the file and its rollback refuse outside read committed"
+if ! zown_now; then
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_knowledge_cap.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$REPO/sql/zella_knowledge_cap.sql" 2>&1 | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_knowledge_cap.sql" > /dev/null 2>&1 && ok "applies again" || bad "second apply"
+fi
 [ "$(fp)" = "$FP" ] && ok "six functions, the trigger and the Custom contract column" || bad "fp $(fp)"
 
 # the word rule
@@ -129,6 +136,7 @@ v=$(q "select string_agg(title, ',' order by title) from public.knowledge_items 
 rm -f "$T1" "$T2"
 
 # rollback
+if ! zown_now; then
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_knowledge_cap_rollback.sql" 2>&1); [[ "$v" == *CONTRACT_VALUES_EXIST* ]] && ok "rollback refuses while a contract value is set (never deletes it)" || bad "rollback with value $v"
 q "update public.businesses set knowledge_words_limit = null" > /dev/null
 n=$(q "select count(*) from public.knowledge_items")
@@ -138,6 +146,7 @@ v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_knowledge_cap_rollback.sql" 
 q "create or replace function public.zella_word_count(p_text text) returns integer language sql immutable as \$\$ select 1 \$\$" > /dev/null
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/zella_knowledge_cap.sql" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift $v"
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_knowledge_cap_rollback.sql" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && ok "and the rollback" || bad "drift rb $v"
+fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 [ $fails = 0 ]; ZCLAIM_STATUS=$?
 exit "$ZCLAIM_STATUS"

@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Admin Alerts: turn the claimed platform alerts into one plain-text digest email for the Zella Voice admins.\n// The database only hands out alerts when email is switched on and a sender address is set.\nconst r = $json;\nconst alerts = Array.isArray(r.alerts) ? r.alerts.filter((a) => a && a.id && a.title) : [];\nconst to = Array.isArray(r.to) ? r.to.filter((e) => typeof e === 'string' && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(e)).slice(0, 20) : [];\nif (!alerts.length) return { json: { skip: true, why: r.why || 'nothing_waiting' } };\nconst ids = alerts.map((a) => a.id);\nif (!to.length || !r.from) {\n  return { json: { skip: false, ids, resend: null, finish: { rpc: 'zella_finish_admin_alert_email', body: { p_ids: ids, p_ok: false, p_error: 'no_recipients_or_sender' } } } };\n}\n\nconst clean = (s, n) => String(s ?? '').replace(/[\\r\\n]+/g, ' ').slice(0, n);\nconst label = { urgent: 'URGENT', warning: 'Needs a look', info: 'For your information' };\nconst urgent = alerts.filter((a) => a.severity === 'urgent').length;\nconst subject = alerts.length === 1\n  ? '[Zella Voice] ' + clean(alerts[0].title, 120)\n  : '[Zella Voice] ' + alerts.length + ' alerts' + (urgent ? ' (' + urgent + ' urgent)' : '');\nconst lines = alerts.map((a) => {\n  const who = a.business ? ' (' + clean(a.business, 80) + ')' : '';\n  const times = Number(a.occurrences) > 1 ? ' Seen ' + Number(a.occurrences) + ' times.' : '';\n  return '- ' + (label[a.severity] || 'Alert') + ': ' + clean(a.title, 160) + who + (a.detail ? '\\n  ' + clean(a.detail, 400) : '') + times;\n});\nconst text = 'Here is what needs your attention on Zella Voice:\\n\\n' + lines.join('\\n\\n')\n  + '\\n\\nOpen the admin dashboard to see details. Offer alerts are under Offers & Promotions.\\n';\n\nreturn {\n  json: {\n    skip: false,\n    ids,\n    finish: null,\n    resend: { from: (r.from_name || 'Zella Voice') + ' <' + r.from + '>', to, subject, text },\n  },\n};\n"
+        "jsCode": "// Zella Voice - Admin Alerts: turn the claimed platform alerts into one plain-text digest email for the Zella Voice admins.\n// The database only hands out alerts when email is switched on and a sender address is set.\nconst r = $json;\n// an earlier digest the provider never answered: the same email under the same key, before anything new\nif (r.resume && r.resume.id) return { json: { skip: false, ids: Array.isArray(r.resume.ids) ? r.resume.ids : [], send_id: r.resume.id, resend: null, finish: null } };\nconst alerts = Array.isArray(r.alerts) ? r.alerts.filter((a) => a && a.id && a.title) : [];\nconst to = Array.isArray(r.to) ? r.to.filter((e) => typeof e === 'string' && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(e)).slice(0, 20) : [];\nif (!alerts.length) return { json: { skip: true, why: r.why || 'nothing_waiting' } };\nconst ids = alerts.map((a) => a.id);\nif (!to.length || !r.from) {\n  return { json: { skip: false, ids, resend: null, finish: { rpc: 'zella_finish_admin_alert_email', body: { p_ids: ids, p_ok: false, p_error: 'no_recipients_or_sender' } } } };\n}\n\nconst clean = (s, n) => String(s ?? '').replace(/[\\r\\n]+/g, ' ').slice(0, n);\nconst label = { urgent: 'URGENT', warning: 'Needs a look', info: 'For your information' };\nconst urgent = alerts.filter((a) => a.severity === 'urgent').length;\nconst subject = alerts.length === 1\n  ? '[Zella Voice] ' + clean(alerts[0].title, 120)\n  : '[Zella Voice] ' + alerts.length + ' alerts' + (urgent ? ' (' + urgent + ' urgent)' : '');\nconst lines = alerts.map((a) => {\n  const who = a.business ? ' (' + clean(a.business, 80) + ')' : '';\n  const times = Number(a.occurrences) > 1 ? ' Seen ' + Number(a.occurrences) + ' times.' : '';\n  return '- ' + (label[a.severity] || 'Alert') + ': ' + clean(a.title, 160) + who + (a.detail ? '\\n  ' + clean(a.detail, 400) : '') + times;\n});\nconst text = 'Here is what needs your attention on Zella Voice:\\n\\n' + lines.join('\\n\\n')\n  + '\\n\\nOpen the admin dashboard to see details. Offer alerts are under Offers & Promotions.\\n';\n\nreturn {\n  json: {\n    skip: false,\n    ids,\n    finish: null,\n    resend: { from: (r.from_name || 'Zella Voice') + ' <' + r.from + '>', to, subject, text },\n  },\n};\n"
       },
       "id": "ae2f98a0-99fe-4855-8311-26233e9c1364",
       "name": "Plan",
@@ -136,11 +136,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.resend.com/emails",
-        "authentication": "none",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_admin_alert_email_begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.resend) }}",
+        "jsonBody": "={{ JSON.stringify({ p_ids: $json.ids, p_request: $json.resend, p_id: $json.send_id || null }) }}",
         "options": {
           "response": {
             "response": {
@@ -152,6 +153,97 @@
           "timeout": 30000
         }
       },
+      "id": "3df031d3-c407-4f65-8a53-bea01374af2e",
+      "name": "Start send",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        -100
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Admin Alerts: read what zella_admin_alert_email_begin froze: the digest and its key come from the database,\n// so a digest tried again is the same email under the same key (ARC-4, sql/zella_email_same_key.sql).\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nif (status >= 200 && status < 300 && b.id && b.key && b.request && typeof b.request === 'object') {\n  return { json: { send_id: b.id, ids: Array.isArray(b.ids) ? b.ids : plan.ids, again: !!plan.send_id, key: String(b.key), resend: b.request, finish: null } };\n}\n// nothing was sent: a digest handed back stays waiting, a new one goes back to the alerts\nreturn { json: { finish: plan.send_id ? { rpc: 'zella_admin_alert_email_unsure', body: { p_id: plan.send_id, p_hold: false, p_reason: 'The database call' + (status ? ' returned ' + status : ' gave no answer') + '.', p_retry_in_minutes: 15 } }\n  : { rpc: 'zella_finish_admin_alert_email', body: { p_ids: plan.ids, p_ok: false, p_error: 'The database call zella_admin_alert_email_begin' + (status ? ' returned ' + status : ' gave no answer') + '.' } } } };\n"
+      },
+      "id": "41a62089-a1bd-4254-8db2-b0cbdbfbd2c1",
+      "name": "Read start",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "49e9228a-fe29-44f7-84ce-e059a3fe4fb6",
+              "leftValue": "={{ !$json.finish }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4dbf505d-f08d-4205-82cd-a036fc95ab62",
+      "name": "May send",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.resend) }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
       "id": "3dd92082-ffdb-42f3-82d9-3031edcce35b",
       "name": "Send via Resend",
       "type": "n8n-nodes-base.httpRequest",
@@ -159,12 +251,13 @@
       "position": [
         1200,
         0
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Admin Alerts: report the provider's answer. Only the status and a short error name are kept.\nconst prev = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst ok = status >= 200 && status < 300 && !!b.id;\nconst name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\nreturn {\n  json: {\n    finish: { rpc: 'zella_finish_admin_alert_email', body: { p_ids: prev.ids, p_ok: ok, p_error: ok ? null : 'The email provider returned ' + status + name + '.' } },\n  },\n};\n"
+        "jsCode": "// Zella Voice - Admin Alerts: report the provider's answer. Only the status and a short error name are kept.\n// Zella Voice - Resend gave no clear answer (ARC-4): null when it did, otherwise whether to hold and how long to wait. Every\n// try carries the same Idempotency-Key, kept 24 hours by Resend, so asking again returns the first answer and sends nothing\n// twice. No HTTP answer, a 5xx, a 408, a redirect or a success with no id: ask again. 409 concurrent: the first is still running, ask\n// again soon. 409 invalid: the same key with another email, which our frozen email never is, so a person looks: the first may\n// have been sent, and no new key is ever made from it. 429: nothing was taken, the same email waits. again: this email was tried\n// before with no clear answer; then any refusal is about this repeat only (a key taken away, a setting changed) and proves\n// nothing about the first try, so it too is the same email again until the 20 hours are over. That leaves one way to\n// \"failed\", and so to a fresh email with a new key: a refusal of the first try. https://resend.com/docs/dashboard/emails/idempotency-keys\nfunction resendUnsure(answer, again) {\n  const status = Number(answer.statusCode);\n  const b = answer.body && typeof answer.body === 'object' ? answer.body : {};\n  if (!(Number.isFinite(status) && status >= 100)) return { hold: false, retry: 15, reason: 'No answer from the email provider (timed out); the email may have been sent.' };\n  if (status === 409 && b.name === 'invalid_idempotent_request') return { hold: true, retry: 15, reason: 'The email provider refused to compare this try with the first one (409); the first may have been sent.' };\n  if (status === 409) return { hold: false, retry: 5, reason: 'The email provider is still working on the first try (409).' };\n  if (status < 200 || (status >= 300 && status < 400) || status >= 500 || status === 408 || (status >= 200 && status < 300 && !b.id)) return { hold: false, retry: 15, reason: 'No clear answer from the email provider (' + status + '); the email may have been sent.' };\n  if (status === 429) return { hold: false, retry: 30, reason: 'The email provider is limiting how fast we send (429).' };\n  if (again && !(status >= 200 && status < 300)) return { hold: false, retry: 15, reason: 'The email provider refused a repeat (' + status + ') of an email it never answered for; the first may have been sent.' };\n  return null;\n}\nconst prev = $('Read start').item.json;\nconst unsure = resendUnsure($json, prev.again === true);\nif (unsure) return { json: { finish: { rpc: 'zella_admin_alert_email_unsure', body: { p_id: prev.send_id, p_hold: unsure.hold, p_reason: unsure.reason, p_retry_in_minutes: unsure.retry } } } };\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst ok = status >= 200 && status < 300 && !!b.id;\nconst name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\nreturn {\n  json: {\n    finish: { rpc: 'zella_finish_admin_alert_email', body: { p_ids: prev.ids, p_ok: ok, p_error: ok ? null : 'The email provider returned ' + status + name + '.' } },\n  },\n};\n"
       },
       "id": "b7016995-6b2a-4faf-8e0b-8124952d1931",
       "name": "After send",
@@ -208,7 +301,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -261,6 +355,46 @@
       "main": [
         [
           {
+            "node": "Start send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start send": {
+      "main": [
+        [
+          {
+            "node": "Read start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read start": {
+      "main": [
+        [
+          {
+            "node": "May send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "May send": {
+      "main": [
+        [
+          {
             "node": "Send via Resend",
             "type": "main",
             "index": 0
@@ -277,6 +411,13 @@
     },
     "Send via Resend": {
       "main": [
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "After send",

@@ -1,0 +1,353 @@
+# Every way a signed-in person can write to the database, and the row of ARCHITECTURE section 27 it belongs to. tests/permission_matrix/run.sh
+# compares this list with the database: a new function or policy fails until it is placed here.
+#   name | who | row [| after <file>]   the 4th part: made by sql/<file>.sql, which isn't applied yet; it counts once it is
+# who: settings = owner and Admin only (the suite checks that no such function lets a manager through)
+#      managers = managers may (some of them staff too, as the row says; staff and items nobody has: D-231, D-361)
+#      question = managers may today, but no row of section 27 clearly says so: the owner decides, then the row is added
+#      person   = nothing to do with a role in the business
+
+# AI receptionist settings, voice, call rules, transfer destinations
+zella_brain_run_evals | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_business_language_save | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_business_voice_save | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_on_call_delete | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_on_call_save | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_on_call_settings_save | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_publish_agent_config | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_rollback_agent_config | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_save_agent_config_draft | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_set_call_content_access | settings | AI receptionist settings, voice, call rules, transfer destinations
+zella_validate_agent_config | settings | AI receptionist settings, voice, call rules, transfer destinations
+
+# Templates and scripts
+zella_save_template | settings | Templates and scripts
+
+# Automations and outreach settings
+zella_apply_industry_defaults | settings | Automations and outreach settings
+zella_cross_sell_delete | settings | Automations and outreach settings
+zella_cross_sell_save | settings | Automations and outreach settings
+zella_resolve_channel_review | settings | Automations and outreach settings
+zella_save_industry_rule | settings | Automations and outreach settings
+zella_set_automation | settings | Automations and outreach settings
+zella_set_industry_rules | settings | Automations and outreach settings
+zella_set_message_policy | settings | Automations and outreach settings
+
+# Hours, services, booking rules, locations
+zella_add_business_closure | settings | Hours, services, booking rules, locations
+zella_book_anyway_set | settings | Hours, services, booking rules, locations
+zella_business_services_save | settings | Hours, services, booking rules, locations
+zella_delete_business_closure | settings | Hours, services, booking rules, locations
+zella_location_add | settings | Hours, services, booking rules, locations
+zella_location_add_with_number | settings | Hours, services, booking rules, locations
+zella_location_close | settings | Hours, services, booking rules, locations
+zella_location_close_move | settings | Hours, services, booking rules, locations
+zella_location_go_live | settings | Hours, services, booking rules, locations
+zella_location_make_main | settings | Hours, services, booking rules, locations
+zella_location_number_choose | settings | Hours, services, booking rules, locations
+zella_location_number_decide | settings | Hours, services, booking rules, locations
+zella_location_number_order | settings | Hours, services, booking rules, locations
+zella_location_pause | settings | Hours, services, booking rules, locations
+zella_location_rename | settings | Hours, services, booking rules, locations
+zella_location_request_cancel | settings | Hours, services, booking rules, locations
+zella_location_resume | settings | Hours, services, booking rules, locations
+zella_location_setting_reset | settings | Hours, services, booking rules, locations
+zella_location_setting_set | settings | Hours, services, booking rules, locations
+zella_location_signoff | settings | Hours, services, booking rules, locations
+zella_member_locations_set | settings | Hours, services, booking rules, locations
+zella_resource_needs_save | settings | Hours, services, booking rules, locations
+zella_save_business_hours | settings | Hours, services, booking rules, locations
+zella_staff_locations_set | settings | Hours, services, booking rules, locations
+
+# Lead sources, integrations
+zella_calendar_disconnect | settings | Lead sources, integrations
+zella_create_website_form | settings | Lead sources, integrations
+zella_google_lead_key_create | settings | Lead sources, integrations
+zella_google_lead_key_replace | settings | Lead sources, integrations | after zella_google_lead_key_replace
+zella_google_lead_key_revoke | settings | Lead sources, integrations
+zella_meta_set_flow | settings | Lead sources, integrations
+zella_meta_settings | settings | Lead sources, integrations
+zella_review_source_save | settings | Lead sources, integrations
+zella_set_integration | settings | Lead sources, integrations
+zella_store_disconnect | settings | Lead sources, integrations
+zella_website_form_save | settings | Lead sources, integrations
+
+# Security log, data-rights requests
+zella_decide_approval | settings | Security log, data-rights requests
+zella_erase_customer | settings | Security log, data-rights requests
+zella_export_customer_data | settings | Security log, data-rights requests
+zella_fulfil_data_rights_request | settings | Security log, data-rights requests
+zella_log_data_rights_request | settings | Security log, data-rights requests
+zella_reject_data_rights_request | settings | Security log, data-rights requests
+zella_security_log | settings | Security log, data-rights requests
+
+# Team: invite or remove; support access; own number; texting registration (D-93)
+zella_business_number_move_stop | settings | Team: invite or remove
+zella_cancel_invitation | settings | Team: invite or remove
+zella_invite_staff | settings | Team: invite or remove
+zella_list_invitations | settings | Team: invite or remove
+zella_offboard_member | settings | Team: invite or remove
+zella_resend_invitation | settings | Team: invite or remove
+zella_support_access_close | settings | Team: invite or remove
+zella_texting_registration_send_again | settings | Team: invite or remove
+
+# Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_accept_legal_document | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_save_assignment_rules | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_save_business_profile | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_save_terminology | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_set_business_logo | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_set_capability | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_set_report_schedule | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_set_review_link | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_spam_settings_save | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_website_approve_source | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_website_remove_source | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+zella_website_set_source | settings | Business settings (docs/PRODUCT.md 8.7: a manager has no settings)
+
+# Billing, plan, cancellation; ownership transfer, deletion
+zella_auto_reload_save | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_business_deletion_cancel | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_business_deletion_request | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_extra_number_release | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_extra_number_request | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_offer_cancel_claim | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_offer_check_code | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_offer_claim | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_ownership_transfer_accept | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_ownership_transfer_cancel | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_ownership_transfer_confirm | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_ownership_transfer_new_code | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_ownership_transfer_request | settings | Billing, plan, cancellation; ownership transfer, deletion
+zella_save_usage_preferences | settings | Billing, plan, cancellation; ownership transfer, deletion
+
+# Customers and leads: create, edit; merge duplicates
+create_customer | managers | Customers and leads: create, edit; merge duplicates
+table customers | managers | Customers and leads: create, edit; merge duplicates
+update_customer | managers | Customers and leads: create, edit; merge duplicates
+zella_add_lead_note | managers | Customers and leads: create, edit; merge duplicates
+zella_consent_record | managers | Customers and leads: create, edit; merge duplicates
+zella_consent_revoke | managers | Customers and leads: create, edit; merge duplicates
+zella_customer_pending_change_decide | managers | Customers and leads: create, edit; merge duplicates
+zella_issue_quote | managers | Customers and leads: create, edit; merge duplicates
+zella_merge_customers | managers | Customers and leads: create, edit; merge duplicates
+zella_record_consent | managers | Customers and leads: create, edit; merge duplicates
+zella_relationship_revoke | managers | Customers and leads: create, edit; merge duplicates
+zella_relationship_save | managers | Customers and leads: create, edit; merge duplicates
+zella_relationship_verify | managers | Customers and leads: create, edit; merge duplicates
+zella_resolve_duplicate | managers | Customers and leads: create, edit; merge duplicates
+zella_save_qualification | managers | Customers and leads: create, edit; merge duplicates
+zella_set_contact_preferences | managers | Customers and leads: create, edit; merge duplicates
+zella_set_customer_channel | managers | Customers and leads: create, edit; merge duplicates
+zella_set_lead_plan | managers | Customers and leads: create, edit; merge duplicates
+zella_set_lead_stage | managers | Customers and leads: create, edit; merge duplicates
+zella_set_quote_status | managers | Customers and leads: create, edit; merge duplicates
+zella_staff_add_customer | managers | Customers and leads: create, edit; merge duplicates
+zella_staff_add_lead | managers | Customers and leads: create, edit; merge duplicates
+zella_update_customer_request | managers | Customers and leads: create, edit; merge duplicates
+
+# Appointments: book, move, cancel; check-in; waitlist
+check_availability | managers | Appointments: book, move, cancel; check-in; waitlist
+create_appointment | managers | Appointments: book, move, cancel; check-in; waitlist
+table appointments | managers | Appointments: book, move, cancel; check-in; waitlist
+table blocked_times | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_book_appointment | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_confirm_appointment_record | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_confirm_hold | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_confirm_requested_appointment | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_dispatch_assign | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_dispatch_checklist | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_dispatch_return_visit | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_dispatch_status | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_join_waitlist | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_recurring_generate | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_recurring_save | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_remove_waitlist_entry | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_reschedule_appointment | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_set_appointment_record | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_set_attendance | managers | Appointments: book, move, cancel; check-in; waitlist
+zella_table_action | managers | Appointments: book, move, cancel; check-in; waitlist
+
+# Calls, callbacks: work, close, assign
+zella_acknowledge_escalation | managers | Calls, callbacks: work, close, assign
+zella_assign_lead | managers | Calls, callbacks: work, close, assign
+zella_call_create_lead | managers | Calls, callbacks: work, close, assign
+zella_call_mark_followed_up | managers | Calls, callbacks: work, close, assign
+zella_call_schedule_callback | managers | Calls, callbacks: work, close, assign
+zella_call_set_escalation | managers | Calls, callbacks: work, close, assign
+zella_call_update | managers | Calls, callbacks: work, close, assign
+zella_cancel_callback | managers | Calls, callbacks: work, close, assign
+zella_cancel_followup_task | managers | Lead-call sequences: start, pause, stop; cancel a waiting follow-up
+zella_create_handover | managers | Calls, callbacks: work, close, assign
+zella_get_call_recording | managers | Calls, callbacks: work, close, assign
+zella_reassign_callback | managers | Calls, callbacks: work, close, assign
+zella_record_callback_attempt | managers | Calls, callbacks: work, close, assign
+zella_reschedule_callback | managers | Calls, callbacks: work, close, assign
+zella_review_call_insight | managers | Calls, callbacks: work, close, assign
+zella_review_sample | managers | Calls, callbacks: work, close, assign
+zella_staff_create_callback | managers | Calls, callbacks: work, close, assign
+zella_update_call_message | managers | Calls, callbacks: work, close, assign
+zella_update_callback | managers | Calls, callbacks: work, close, assign
+
+# Records and tasks: create, work on, assign; private fields
+storage record_files_delete | managers | Records and tasks: create, work on, assign; private fields
+storage record_files_insert | managers | Records and tasks: create, work on, assign; private fields
+zella_add_record_note | managers | Records and tasks: create, work on, assign; private fields
+zella_approval_decide | managers | Records and tasks: create, work on, assign; private fields
+zella_approval_request | managers | Records and tasks: create, work on, assign; private fields
+zella_approval_withdraw | managers | Records and tasks: create, work on, assign; private fields
+zella_archive_record | managers | Records and tasks: create, work on, assign; private fields
+zella_begin_record_file | managers | Records and tasks: create, work on, assign; private fields
+zella_complete_task | managers | Records and tasks: create, work on, assign; private fields
+zella_credit_add | managers | Records and tasks: create, work on, assign; private fields
+zella_ensure_crm_types | managers | Records and tasks: create, work on, assign; private fields
+zella_exception_open | managers | Records and tasks: create, work on, assign; private fields
+zella_exception_resolve | managers | Records and tasks: create, work on, assign; private fields
+zella_finish_record_file | managers | Records and tasks: create, work on, assign; private fields
+zella_inspection_save | managers | Records and tasks: create, work on, assign; private fields
+zella_milestone_done | managers | Records and tasks: create, work on, assign; private fields
+zella_milestone_save | managers | Records and tasks: create, work on, assign; private fields
+zella_record_secrets | managers | Records and tasks: create, work on, assign; private fields
+zella_remove_record_file | managers | Records and tasks: create, work on, assign; private fields
+zella_save_record | managers | Records and tasks: create, work on, assign; private fields
+zella_set_record_status | managers | Records and tasks: create, work on, assign; private fields
+zella_staff_create_task | managers | Records and tasks: create, work on, assign; private fields
+
+# Inbox; suggested messages; sending failed; reviews
+zella_decide_draft | managers | Inbox; suggested messages; sending failed; reviews
+zella_dismiss_dead_letter | managers | Inbox; suggested messages; sending failed; reviews
+zella_get_review_link | managers | Inbox; suggested messages; sending failed; reviews
+zella_inbox_add_note | managers | Inbox; suggested messages; sending failed; reviews
+zella_inbox_handover | managers | Inbox; suggested messages; sending failed; reviews
+zella_inbox_mark_read | managers | Inbox; suggested messages; sending failed; reviews
+zella_inbox_reply | managers | Inbox; suggested messages; sending failed; reviews
+zella_inbox_update | managers | Inbox; suggested messages; sending failed; reviews
+zella_list_drafts | managers | Inbox; suggested messages; sending failed; reviews
+zella_meta_staff_reply | managers | Inbox; suggested messages; sending failed; reviews
+zella_meta_staff_template | managers | Inbox; suggested messages; sending failed; reviews
+zella_retry_automation_run | managers | Inbox; suggested messages; sending failed; reviews
+zella_retry_dead_letter | managers | Inbox; suggested messages; sending failed; reviews
+zella_retry_failed | managers | Inbox; suggested messages; sending failed; reviews
+zella_review_add | managers | Inbox; suggested messages; sending failed; reviews
+zella_review_decide | managers | Inbox; suggested messages; sending failed; reviews
+
+# Money: raise a charge, record a payment
+zella_create_charge | managers | Money: raise a charge, record a payment
+zella_document_link_new | managers | Money: raise a charge, record a payment
+zella_record_charge_payment | managers | Money: raise a charge, record a payment
+zella_set_charge_status | managers | Money: raise a charge, record a payment
+
+# Reports
+zella_performance_review | managers | Reports
+
+# Knowledge: add, edit, approve
+table knowledge_items | managers | Knowledge: add, edit, approve
+zella_answer_knowledge_gap | managers | Knowledge: add, edit, approve
+zella_dismiss_knowledge_gap | managers | Knowledge: add, edit, approve
+zella_knowledge_rollback | managers | Knowledge: add, edit, approve
+zella_report_incorrect_answer | managers | Knowledge: add, edit, approve
+zella_resolve_answer_report | managers | Knowledge: add, edit, approve
+zella_website_add_source | managers | Knowledge: add, edit, approve
+zella_website_set_page | managers | Knowledge: add, edit, approve
+
+# Spam lists and review queue
+zella_spam_assign | managers | Spam lists and review queue
+zella_spam_list_add | managers | Spam lists and review queue
+zella_spam_list_remove | managers | Spam lists and review queue
+zella_spam_note | managers | Spam lists and review queue
+zella_spam_review | managers | Spam lists and review queue
+
+# No row names it: the notice callers hear (Tell callers), cleared or set for some hours
+zella_clear_live_notice | question | No row names it: the notice callers hear (Tell callers), cleared or set for some hours
+zella_set_live_notice | question | No row names it: the notice callers hear (Tell callers), cleared or set for some hours
+
+# No row names it: rooms, chairs, equipment and tables that bookings use
+zella_resource_save | question | No row names it: rooms, chairs, equipment and tables that bookings use
+zella_save_combinations | question | No row names it: rooms, chairs, equipment and tables that bookings use
+zella_save_tables | question | No row names it: rooms, chairs, equipment and tables that bookings use
+
+# No row names it: bookable people and their working hours; time off and who is away
+table staff_members | question | No row names it: bookable people and their working hours
+zella_decide_time_off | question | No row names it: bookable people and their working hours
+zella_request_time_off | question | No row names it: bookable people and their working hours
+zella_set_member_away | question | No row names it: bookable people and their working hours
+
+# No row names it: qualifying questions and which leads go to whom
+table lead_questions | question | No row names it: qualifying questions and which leads go to whom
+table lead_rules | question | No row names it: qualifying questions and which leads go to whom
+
+# No row names it: custom fields and the steps of an industry record
+zella_record_workflow_save | question | No row names it: custom fields and the steps of an industry record
+zella_save_record_type | question | No row names it: custom fields and the steps of an industry record
+
+# No row names it: taking the business live
+zella_request_activation | question | No row names it: taking the business live
+
+# No row names it: asking an owner to approve something, and support requests
+zella_business_request | question | No row names it: asking an owner to approve something, and support requests
+zella_business_ticket_reply | question | No row names it: asking an owner to approve something, and support requests
+zella_request_approval | question | No row names it: asking an owner to approve something, and support requests
+
+# A person's own things, whatever their role
+table notification_preferences | person | A person's own things, whatever their role
+table profiles | person | A person's own things, whatever their role
+zella_accept_my_invitations | person | A person's own things, whatever their role
+zella_accept_staff_invitations | person | A person's own things, whatever their role
+zella_accept_staff_invitations_v2 | person | A person's own things, whatever their role
+zella_mark_notifications_read | person | A person's own things, whatever their role
+zella_revoke_my_other_sessions | person | A person's own things, whatever their role
+zella_revoke_my_session | person | A person's own things, whatever their role
+zella_save_my_display_timezone | person | A person's own things, whatever their role
+zella_save_my_profile | person | A person's own things, whatever their role
+zella_set_my_avatar | person | A person's own things, whatever their role
+zella_set_my_notification_pref | person | A person's own things, whatever their role
+zella_set_my_sms_alerts | person | A person's own things, whatever their role
+zella_support_chat_close | person | A person's own things, whatever their role
+zella_support_chat_escalate | person | A person's own things, whatever their role
+zella_support_chat_open | person | A person's own things, whatever their role
+zella_support_chat_rate | person | A person's own things, whatever their role
+zella_support_chat_send | person | A person's own things, whatever their role
+zella_unsubscribe_email | person | A person's own things, whatever their role
+zella_unsubscribe_lookup | person | A person's own things, whatever their role
+
+# Only reads, though written as if it could change something
+get_business_context | person | Only reads, though written as if it could change something
+get_customer | person | Only reads, though written as if it could change something
+zella_activation_report | person | Only reads, though written as if it could change something
+zella_active_notices | person | Only reads, though written as if it could change something
+zella_billing_overview | person | Only reads, though written as if it could change something
+zella_billing_overview_v1 | person | Only reads, though written as if it could change something
+
+# Zella Voice admins only
+zella_business_model_save | person | Zella Voice admins only
+zella_extra_line_decide | person | Zella Voice admins only
+zella_followup_reconcile | person | Zella Voice admins only | after zella_text_unknown
+zella_incident_edit | person | Zella Voice admins only
+zella_incident_post_update | person | Zella Voice admins only
+zella_location_pilot_set | person | Zella Voice admins only
+zella_location_request_decide | person | Zella Voice admins only
+zella_location_test_call_request | person | Zella Voice admins only
+zella_my_admin_alert_email | person | Zella Voice admins only
+zella_offer_apply_admin | person | Zella Voice admins only
+zella_offer_retry | person | Zella Voice admins only
+zella_offer_rule_save | person | Zella Voice admins only
+zella_offer_save | person | Zella Voice admins only
+zella_offer_set_redemption | person | Zella Voice admins only
+zella_offer_transition | person | Zella Voice admins only
+zella_open_incident | person | Zella Voice admins only
+zella_open_incident_checked | person | Zella Voice admins only
+zella_reminder_reconcile | person | Zella Voice admins only
+zella_resolve_incident | person | Zella Voice admins only
+zella_retry_event | person | Zella Voice admins only
+zella_set_business_size | person | Zella Voice admins only
+zella_set_incident_public | person | Zella Voice admins only
+zella_support_access_open | person | Zella Voice admins only
+zella_support_access_read | person | Zella Voice admins only
+zella_staff_text_reconcile | person | Zella Voice admins only | after zella_text_unknown
+
+# Business logo files
+storage brand_assets_delete | settings | Business logo files
+storage brand_assets_insert | settings | Business logo files
+storage brand_assets_update | settings | Business logo files
+
+# Two step sign in, checked on every file
+storage zella_mfa_required | person | Two step sign in, checked on every file

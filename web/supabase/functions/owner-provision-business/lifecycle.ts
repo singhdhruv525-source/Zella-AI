@@ -6,7 +6,9 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DOCUMENT_BUCKET, REQUIRED_DOCUMENTS, missingDocuments, missingTable } from "./onboarding.ts";
+import { PURGE_BUCKETS } from "./retention.ts";
 import { renderEmail } from "../_shared/businessEmails.js";
+import { pathFreeError } from "../_shared/path_free_error.ts";
 
 type Json = Record<string, unknown>;
 
@@ -37,13 +39,14 @@ export const EXPORT_DAYS = 7;
 const OWNER_ASKED = "Asked by the business owner";
 
 // The worker's failure text can name a stored file ("file read failed (500): <path>", business-export/index.ts and
-// logic.ts). The status list keeps what went wrong, never the file's path (PRV-7, BE-5).
+// logic.ts), and a job that failed before the worker removed addresses still holds one. The status list keeps what went
+// wrong, never a stored file's address (PRV-7, BE-5; CodeAnt on #258).
 export function exportFailureText(raw: unknown): string | null {
   if (typeof raw !== "string" || !raw) return null;
-  const read = /^file read failed(?: \((\d{3})\))?(?::|$)/.exec(raw);
+  const read = /file read failed(?: \((\d{3})\))?(?::|$)/.exec(raw);
   if (read) return read[1] ? `A stored file couldn't be read (${read[1]}).` : "A stored file couldn't be read.";
-  if (/^file upload failed(?::|$)/.test(raw)) return "A stored file couldn't be copied.";
-  return raw;
+  if (/file upload failed(?::|$)/.test(raw)) return "A stored file couldn't be copied.";
+  return pathFreeError(raw);
 }
 
 // SET-ONB-RETRY default (owner can change): only these internal database steps are retried, by a person here or by
@@ -64,6 +67,13 @@ const NOT_A_DRAFT_WORDS: Record<string, string> = {
   owner_accepted: "the owner accepted the invitation", members: "it has active team members", calls: "it has calls",
   phone_numbers: "it has phone numbers", subscriptions: "it has a subscription", payments: "it has payments",
   assistant_deliveries: "its receptionist was delivered", offers: "it has offer history",
+  legal_hold: "it is on a legal hold", billing: "it has billing records",
+  email_being_sent: "an email to it is being sent right now (try again in 10 minutes)",
+  number_being_bought: "a phone number is being bought for it (try again once the order is finished)",
+  email_domain_being_removed: "its email domain is still being removed at the email provider (try again tomorrow)",
+  work_in_progress: "Zella Voice is sending or saving something for it right now (try again in 45 minutes)",
+  email_code_unclassified: "it has an email of a kind Zella Voice hasn't placed yet (tell the Zella Voice developer)",
+  assistant_active: "its receptionist still answers calls", purge_list_incomplete: "Zella Voice stores a new kind of data that deleting a business doesn't cover yet (tell the Zella Voice developer)",
 };
 
 // The industry launch gate's refusals (sql/zella_industry_launch_gate.sql, BIZ-8), in words; null for any other error.
@@ -349,6 +359,11 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
         const why = (m.split("NOT_A_DRAFT:")[1] ?? "").trim().split(",").map((k) => NOT_A_DRAFT_WORDS[k.trim()]).filter(Boolean);
         throw new InputError(`This business can't be deleted: ${why.join(", ") || "it is no longer a draft"}.`, 409);
       }
+      if (m.includes("PURGE_LIST_INCOMPLETE")) throw new InputError("Zella Voice stores a new kind of data that deleting a business doesn't cover yet, so nothing was deleted. Tell the Zella Voice developer.", 409);
+      if (m.includes("EMAIL_BEING_SENT")) throw new InputError("An email to this business is being sent right now, so nothing was deleted. Try again in 10 minutes.", 409);
+      if (m.includes("NUMBER_BEING_BOUGHT")) throw new InputError("A phone number is being bought for this business, so nothing was deleted. Try again once the order is finished.", 409);
+      if (m.includes("EMAIL_DOMAIN_BEING_REMOVED")) throw new InputError("This business's email domain is still being removed at the email provider, so nothing was deleted. Try again tomorrow.", 409);
+      if (m.includes("WORK_IN_PROGRESS")) throw new InputError("Zella Voice is sending or saving something for this business right now, so nothing was deleted. Try again in 45 minutes.", 409);
       if (m.includes("NAME_MISMATCH")) throw new InputError("The name you typed doesn't match the business.");
       if (m.includes("BUSY")) throw new InputError("Someone is accepting an invitation for this business right now. Try again in a moment.", 409);
       if (m.includes("REASON_REQUIRED")) throw new InputError("Give a short reason (it goes in the audit log).");
@@ -357,15 +372,20 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
       throw error;
     }
     const result = obj(data);
-    const paths = (Array.isArray(result.paths) ? result.paths : []).map(String).filter((p) => p.startsWith(`${businessId}/`));
+    const own = (list: unknown, folder: string) => (Array.isArray(list) ? list : []).map(String).filter((p) => p.startsWith(folder)).map((p) => p.slice(folder.length - `${businessId}/`.length));
+    // its documents, then its files in the other buckets a purge may use (sql/zella_business_purge_complete.sql: its logo)
+    const files: [string, string[]][] = [[DOCUMENT_BUCKET, own(result.paths, `${businessId}/`)],
+      ...PURGE_BUCKETS.filter((b) => b !== DOCUMENT_BUCKET).map((b): [string, string[]] => [b, own(result.other_files, `${b}/${businessId}/`)])];
     let removed = 0;
-    for (let i = 0; i < paths.length; i += 100) {
-      const chunk = paths.slice(i, i + 100);
-      const { error: removeError } = await admin.storage.from(DOCUMENT_BUCKET).remove(chunk);
-      if (removeError) { console.error("Draft delete: some document files were not removed", removeError); break; }
-      removed += chunk.length;
+    for (const [bucket, paths] of files) {
+      for (let i = 0; i < paths.length; i += 100) {
+        const chunk = paths.slice(i, i + 100);
+        const { error: removeError } = await admin.storage.from(bucket).remove(chunk);
+        if (removeError) { console.error("Draft delete: some files were not removed", removeError); break; }
+        removed += chunk.length;
+      }
     }
-    return { businessId, name: text(result.name, 200), deleted: true, filesRemoved: removed, filesLeft: paths.length - removed };
+    return { businessId, name: text(result.name, 200), deleted: true, filesRemoved: removed, filesLeft: files.reduce((n, [, paths]) => n + paths.length, 0) - removed };
   };
 
   // UI-11: businesses (not cancelled) that still miss a required verification document, including ones already live

@@ -1,0 +1,2 @@
+# Fixture: a file whose second run changes a sample value (D-134: checked after every apply, rollback and re-apply)
+zrrfx_rerun

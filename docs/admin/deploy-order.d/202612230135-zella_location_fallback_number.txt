@@ -1,0 +1,3 @@
+# #681 (D-273): a location's own fallback number is never a Zella Voice number. Uses the receptionist's rule and its number lock.
+sql: sql/zella_location_fallback_number.sql
+after: zella_fallback_number_required

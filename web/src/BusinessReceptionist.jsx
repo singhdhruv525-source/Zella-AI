@@ -15,7 +15,8 @@ const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try ag
 // earlier version. Publishing marks the version for n8n to sync to Vapi; it is
 // live once the sync finishes. Owners, admins and managers only (zella_can_manage).
 
-const MANAGE = ["owner", "admin", "manager"];
+const SEE = ["owner", "admin", "manager"];   // ARCHITECTURE §27: a manager reads these settings; an owner or admin changes them
+const CHANGE = ["owner", "admin"];
 const AFTER_HOURS = [
   ["take_message", "Take a message and create a callback"],
   ["book_only", "Only book appointments"],
@@ -26,7 +27,7 @@ const AFTER_HOURS = [
 const SYNC = { none: ["Not used yet", ""], pending: ["Waiting for the next call", "warning"], live: ["Live on calls", "success"], failed: ["Calls can't use it", "danger"] };
 const STATUS = { draft: "Draft", valid: "Checked", invalid: "Needs fixes", published: "Published", superseded: "Earlier version" };
 const SAY = {
-  NOT_ALLOWED: "Only an owner, admin or manager can change the AI receptionist.",
+  NOT_ALLOWED: "Only an owner or admin can change the AI receptionist.",
   NOT_VALID: "Fix the problems listed before publishing.",
   ALREADY_PUBLISHED: "This version is already published.",
   OLD_VERSION_NOT_VALID_ANY_MORE: "That earlier version no longer passes the checks, so it can't be brought back.",
@@ -46,7 +47,7 @@ const HANDOVER = [
 const DEFAULT_HANDOVER = ["customer_requests_human", "unknown_answer", "upset_customer"];   // what it did before reasons could be chosen
 const num = (v, lo, hi) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
 
-function Editor({ agent, base, onSaved }) {
+function Editor({ agent, base, readOnly, onSaved }) {
   const rules = base.escalation_rules ?? {};
   const [form, setForm] = useState({
     system_prompt: base.system_prompt ?? "", personality: base.personality ?? "", tone: base.tone ?? "",
@@ -132,10 +133,17 @@ function Editor({ agent, base, onSaved }) {
   }
 
   return (
-    <form className="ba-panel" onSubmit={saveAndCheck}>
+    <form className="ba-panel" onSubmit={readOnly ? (e) => e.preventDefault() : saveAndCheck}>
       <div className="ba-panel-head"><div className="ba-panel-title"><div><h2>What your AI receptionist says and does</h2><p>Changes are saved as a new version and checked before they can go live.</p></div></div></div>
       <div className="ba-panel-body">
-        <div className="ba-form-grid">
+        {/* outside the fieldset, which is disabled for a manager: anyone who sees this may check again */}
+        {checkNotice && (
+          <div className="ba-banner ba-check-notice" role="status" aria-live="polite">
+            <span><strong>{checkNotice.title}.</strong> {checkNotice.text}</span>
+            <button type="button" className="ba-btn sm" onClick={retryEmergencyPolicy} disabled={checkNotice.busy} aria-busy={checkNotice.busy || undefined}>{checkNotice.button}</button>
+          </div>
+        )}
+        <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}><div className="ba-form-grid">
           <Field label="Instructions" hint="How to greet callers, what to offer, what never to say. At least 20 characters. Never paste passwords or keys here." full>
             <textarea rows={8} value={form.system_prompt} onChange={set("system_prompt")} maxLength={20000} />
           </Field>
@@ -155,12 +163,6 @@ function Editor({ agent, base, onSaved }) {
           )}
           {/* AI-4 (owner, 4 Dec 2026): said only when the server says so (zella_emergencies_always_on) */}
           {emergencyPolicy === "always" && <p className="ba-muted full">Emergencies are always treated as urgent: the call is flagged and the owners are alerted at once.</p>}
-          {checkNotice && (
-            <div className="ba-banner full ba-check-notice" role="status" aria-live="polite">
-              <span><strong>{checkNotice.title}.</strong> {checkNotice.text}</span>
-              <button type="button" className="ba-btn sm" onClick={retryEmergencyPolicy} disabled={checkNotice.busy} aria-busy={checkNotice.busy || undefined}>{checkNotice.button}</button>
-            </div>
-          )}
           {emergencyPolicy === null && <p className="ba-muted full">Checking how emergencies are handled…</p>}
           {form.transfer_enabled && (
             <fieldset className="ba-fieldset full">
@@ -193,7 +195,7 @@ function Editor({ agent, base, onSaved }) {
           <Field label="Booking notes (information for callers)" hint="What the AI receptionist may tell callers about booking. Notes never change what can be booked: use the rules above for that." full>
             <textarea rows={3} value={form.booking_notes} onChange={set("booking_notes")} maxLength={2000} placeholder="New clients: please arrive 10 minutes early." />
           </Field>
-        </div>
+        </div></fieldset>
         {problem && <div className="ba-banner error" role="alert"><span>{problem}</span></div>}
         {result && (result.errors.length ? (
           <div className="ba-banner error" role="alert"><span><strong>Saved as a draft, but it can't go live yet:</strong> {result.errors.join(" ")}</span></div>
@@ -201,18 +203,18 @@ function Editor({ agent, base, onSaved }) {
           <div className="ba-banner success" role="status"><span>Checked and ready. Publish to put it live.</span></div>
         ))}
       </div>
-      <div className="ba-panel-foot">
+      {!readOnly && <div className="ba-panel-foot">
         <span />
         <div className="ba-form-actions">
           <button type="submit" className="ba-btn" disabled={busy || form.system_prompt.trim().length < 1}>{busy && !result ? "Checking…" : "Save and check"}</button>
           {result && !result.errors.length && <button type="button" className="ba-btn primary" onClick={publish} disabled={busy}>{busy ? "Publishing…" : "Publish"}</button>}
         </div>
-      </div>
+      </div>}
     </form>
   );
 }
 
-function Versions({ workspace, versions, onRestored }) {
+function Versions({ workspace, versions, readOnly, onRestored }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   async function restore(v) {
@@ -241,7 +243,7 @@ function Versions({ workspace, versions, onRestored }) {
                   </div>
                   <div className="ba-form-actions">
                     {v.status === "published" && <Pill tone={syncTone}>{syncText}</Pill>}
-                    {v.status === "superseded" && <button type="button" className="ba-btn sm" disabled={Boolean(busy)} onClick={() => restore(v)}>{busy === v.id ? "Restoring…" : "Bring back"}</button>}
+                    {v.status === "superseded" && !readOnly && <button type="button" className="ba-btn sm" disabled={Boolean(busy)} onClick={() => restore(v)}>{busy === v.id ? "Restoring…" : "Bring back"}</button>}
                   </div>
                 </li>
               );
@@ -255,9 +257,10 @@ function Versions({ workspace, versions, onRestored }) {
 
 // stacked: one column (Settings > Voice and personality, where the Voice card sits under it at full width)
 export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
-  const canManage = MANAGE.includes(workspace.role);
+  const canSee = SEE.includes(workspace.role);
+  const canChange = CHANGE.includes(workspace.role);
   const { data, error, loading, reload } = useLoad(async () => {
-    if (!agent || !canManage) return null;
+    if (!agent || !canSee) return null;
     const [current, versions] = await Promise.all([
       supabase.rpc("zella_agent_config_current", { p_agent_id: agent.id }),
       supabase.from("agent_config_versions").select("id, version, status, sync_status, sync_error, created_at, config")
@@ -268,21 +271,22 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
     const base = current.error ? (list.find((v) => v.status === "published")?.config ?? null) : current.data;
     if (!base) throw current.error ?? new Error(SETTINGS_DIDNT_LOAD);
     return { base, versions: list };
-  }, [agent?.id, canManage]);
+  }, [agent?.id, canSee]);
 
   if (!agent) return null;
-  if (!canManage) return <p className="ba-muted pad-top">An owner, admin or manager can change what the AI receptionist says.</p>;
+  if (!canSee) return <p className="ba-muted pad-top">An owner or admin can change what the AI receptionist says.</p>;
   return (
     <>
       <Notice error={error} onRetry={reload} plain={error === SETTINGS_DIDNT_LOAD} />
       {loading && !data && <p className="ba-muted">Loading…</p>}
+      {!canChange && <p className="ba-muted pad-top">Only an owner or admin can change these settings. You can see them.</p>}
       {data && (
         <div className={stacked ? "ba-stack-1" : "ba-grid-2"} style={{ marginTop: 16 }}>
-          <Editor key={data.versions.find((v) => v.status === "published")?.id ?? "none"} agent={agent} base={data.base} onSaved={(published, version) => {
+          <Editor key={data.versions.find((v) => v.status === "published")?.id ?? "none"} agent={agent} base={data.base} readOnly={!canChange} onSaved={(published, version) => {
             if (published) onNotice?.(`Version ${version} published. Rules apply from the next call; wording changes wait for the AI receptionist update.`);
             reload();
           }} />
-          <Versions workspace={workspace} versions={data.versions} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reload(); }} />
+          <Versions workspace={workspace} versions={data.versions} readOnly={!canChange} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reload(); }} />
         </div>
       )}
     </>

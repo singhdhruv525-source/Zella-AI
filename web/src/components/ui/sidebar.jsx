@@ -387,7 +387,7 @@ function SidebarGroup({
     <div
       data-slot="sidebar-group"
       data-sidebar="group"
-      className={cn("tw:relative tw:flex tw:w-full tw:min-w-0 tw:flex-col tw:p-2", className)}
+      className={cn("tw:relative tw:flex tw:w-full tw:min-w-0 tw:flex-col tw:px-2", className)}
       {...props}
     />
   )
@@ -405,8 +405,8 @@ function SidebarGroupLabel({
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={cn(
-        "tw:flex tw:h-8 tw:shrink-0 tw:items-center tw:rounded-md tw:px-3 tw:text-sm tw:font-normal tw:text-muted-foreground tw:ring-sidebar-ring tw:outline-hidden tw:motion-safe:transition-[margin,opacity] tw:duration-200 tw:ease-linear tw:focus-visible:ring-2 tw:[&>svg]:size-4 tw:[&>svg]:shrink-0",
-        "tw:group-data-[collapsible=icon]:-mt-8 tw:group-data-[collapsible=icon]:opacity-0",
+        "tw:mt-0.5 tw:flex tw:h-5 tw:shrink-0 tw:items-center tw:rounded-md tw:px-3 tw:text-sm tw:font-normal tw:text-muted-foreground tw:ring-sidebar-ring tw:outline-hidden tw:motion-safe:transition-[margin,opacity] tw:duration-200 tw:ease-linear tw:focus-visible:ring-2 tw:[&>svg]:size-4 tw:[&>svg]:shrink-0",
+        "tw:group-data-[collapsible=icon]:-mt-5 tw:group-data-[collapsible=icon]:opacity-0",
         className
       )}
       {...props}
@@ -459,7 +459,7 @@ function SidebarMenu({
     <ul
       data-slot="sidebar-menu"
       data-sidebar="menu"
-      className={cn("tw:flex tw:w-full tw:min-w-0 tw:flex-col tw:gap-1", className)}
+      className={cn("tw:flex tw:w-full tw:min-w-0 tw:flex-col", className)}
       {...props}
     />
   )
@@ -480,7 +480,7 @@ function SidebarMenuItem({
 }
 
 const sidebarMenuButtonVariants = cva(
-  "tw:peer/menu-button tw:flex tw:w-full tw:items-center tw:gap-2 tw:overflow-hidden tw:rounded-[var(--zella-radius-md)] tw:px-3 tw:py-2 tw:text-left tw:text-[length:var(--zella-text-md)] tw:ring-sidebar-ring tw:outline-hidden tw:motion-safe:transition-[width,height,padding] tw:group-has-data-[sidebar=menu-action]/menu-item:pr-8 tw:group-data-[collapsible=icon]:size-8! tw:group-data-[collapsible=icon]:p-2! tw:hover:bg-[var(--zella-nav-hover)] tw:focus-visible:ring-2 tw:active:bg-sidebar-accent tw:active:text-sidebar-accent-foreground tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-disabled:pointer-events-none tw:aria-disabled:opacity-50 tw:data-[active=true]:bg-sidebar-accent tw:data-[active=true]:font-semibold tw:data-[active=true]:shadow-[inset_3px_0_0_var(--zella-nav-marker)] tw:data-[active=true]:text-sidebar-accent-foreground tw:data-[state=open]:hover:bg-sidebar-accent tw:data-[state=open]:hover:text-sidebar-accent-foreground tw:[&>span:last-child]:truncate tw:[&>svg]:size-4 tw:[&>svg]:shrink-0",
+  "tw:peer/menu-button tw:flex tw:w-full tw:items-center tw:gap-2 tw:overflow-hidden tw:rounded-[var(--zella-radius-md)] tw:px-3 tw:py-2 tw:text-left tw:text-[length:var(--zella-text-md)] tw:ring-sidebar-ring tw:outline-hidden tw:motion-safe:transition-[width,height,padding] tw:group-has-data-[sidebar=menu-action]/menu-item:pr-8 tw:group-data-[collapsible=icon]:mx-auto tw:group-data-[collapsible=icon]:size-8! tw:group-data-[collapsible=icon]:p-2! tw:hover:bg-[var(--zella-nav-hover)] tw:focus-visible:ring-2 tw:active:bg-sidebar-accent tw:active:text-sidebar-accent-foreground tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:aria-disabled:pointer-events-none tw:aria-disabled:opacity-50 tw:data-[active=true]:bg-sidebar-accent tw:data-[active=true]:font-semibold tw:data-[active=true]:shadow-[inset_3px_0_0_var(--zella-nav-marker)] tw:data-[active=true]:text-sidebar-accent-foreground tw:data-[state=open]:hover:bg-sidebar-accent tw:data-[state=open]:hover:text-sidebar-accent-foreground tw:[&>span:last-child]:truncate tw:[&>svg]:size-4 tw:[&>svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -585,11 +585,8 @@ function SidebarMenuBadge({
       data-slot="sidebar-menu-badge"
       data-sidebar="menu-badge"
       className={cn(
-        "tw:pointer-events-none tw:absolute tw:right-1 tw:flex tw:h-5 tw:min-w-5 tw:items-center tw:justify-center tw:rounded-md tw:px-1 tw:text-xs tw:font-medium tw:text-sidebar-foreground tw:tabular-nums tw:select-none",
+        "tw:pointer-events-none tw:absolute tw:top-1/2 tw:right-2 tw:flex tw:h-5 tw:-translate-y-1/2 tw:min-w-5 tw:items-center tw:justify-center tw:rounded-md tw:px-1 tw:text-xs tw:font-medium tw:text-sidebar-foreground tw:tabular-nums tw:select-none",
         "tw:peer-hover/menu-button:text-sidebar-accent-foreground tw:peer-data-[active=true]/menu-button:text-sidebar-accent-foreground",
-        "tw:peer-data-[size=sm]/menu-button:top-1",
-        "tw:peer-data-[size=default]/menu-button:top-1.5",
-        "tw:peer-data-[size=lg]/menu-button:top-2.5",
         "tw:group-data-[collapsible=icon]:hidden",
         className
       )}

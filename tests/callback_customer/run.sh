@@ -441,13 +441,12 @@ for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_ema
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
 
-# today's production (the full sql/MANIFEST: #678 and this file applied on 7 Dec 2026, then #727): its functions are this
-# file's, and with main's scheduling_edit (still pending) the behavior passes
+# production now (every file of sql/MANIFEST). Later files have replaced both functions since (each on its own version
+# guard), so what counts is what they do: the same behavior checks pass
 V="${DB}_now"; claim "$V"; "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; rc=$?; mark "$V"
 if [ $rc = 0 ]; then
-  got=$(q "$V" "select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_create_callback'::regproc))")
-  [ "$got" = "cf2dacc9d7958f11191ad1307821428c da0bf254779526bd621399be81e823ed" ] && [ -z "$(err "$V" "$SE")" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
-    && ok "on today's production (the full manifest) its functions are this file's and the behavior passes" || bad "on today's production: [$got] $(behavior "$V")"
+  got=$(behavior "$V")
+  [ "$got" = "ALL PASSED" ] && ok "on production now (the full manifest) the behavior passes" || bad "on production now: $got"
 else bad "build of today's production"; fi
 dropmade "$V" || bad "cleanup of $V"
 

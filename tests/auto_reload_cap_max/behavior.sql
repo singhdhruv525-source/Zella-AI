@@ -1,7 +1,13 @@
 -- The auto reload monthly limit can't go above the plan's (owner decision PL4, 5 Dec 2026, D-106): Core $100, Nova
 -- $300, Apex $600 from the price list; a Zella Voice owner may raise it for one business, audited; every other case
 -- keeps today's $100,000. Needs the price list v11 applied first (run.sh). Fake values only (SEC-4). Rolled back.
+-- now=1 (production now, run.sh): since sql/zella_spend_cap_owner.sql the answer also names the plan's own amount, and a
+-- business whose plan has none (Custom, the old base and pro plans) has no maximum (D-277)
 \set ON_ERROR_STOP on
+\if :{?now}
+\else
+\set now 0
+\endif
 begin;
 insert into auth.users (id, email, email_confirmed_at, invited_at) values   -- invited, not signed in: may be made an admin
   ('ad000000-0000-0000-0000-000000000001', 'owner@zella.test', now(), now()),
@@ -53,7 +59,7 @@ create function pg_temp.save(p_biz text, p_cap bigint) returns text language sql
 set local role authenticated;
 select pg_temp.as_user('ad000000-0000-0000-0000-000000000011');
 do $$ begin
-  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000c1') = '{"max_cents": 10000, "source": "plan"}', 'Core: $100';
+  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000c1') - 'plan_default_cents' = '{"max_cents": 10000, "source": "plan"}', 'Core: $100';
   assert pg_temp.save('ad000000-0000-0000-0000-0000000000c1', 10000) = 'saved', 'Core: $100 saves';
   assert pg_temp.refused($q$select pg_temp.save('ad000000-0000-0000-0000-0000000000c1', 10001)$q$, 'CAP_ABOVE_PLAN'), 'Core: $100.01 is refused';
   assert pg_temp.refused($q$select public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000a5')$q$, 'NOT_ALLOWED'), 'another business''s maximum: refused';
@@ -74,6 +80,16 @@ do $$ begin
   assert pg_temp.refused($q$select pg_temp.save('ad000000-0000-0000-0000-0000000000a1', 60001)$q$, 'CAP_ABOVE_PLAN'), 'Apex: above $600 refused';
 end $$;
 select pg_temp.as_user('ad000000-0000-0000-0000-000000000041');
+\if :now
+do $$ begin
+  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000b0') = '{"max_cents": null, "source": "none", "plan_default_cents": null}', 'base: no maximum';
+  assert pg_temp.save('ad000000-0000-0000-0000-0000000000b0', 10000001) = 'saved', 'base: any amount saves';
+end $$;
+select pg_temp.as_user('ad000000-0000-0000-0000-000000000051');
+do $$ begin
+  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000cc') = '{"max_cents": null, "source": "none", "plan_default_cents": null}', 'Custom: no maximum';
+end $$;
+\else
 do $$ begin
   assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000b0') ->> 'source' = 'platform', 'base: today''s rule';
   assert pg_temp.save('ad000000-0000-0000-0000-0000000000b0', 10000000) = 'saved', 'base: $100,000 still saves';
@@ -81,9 +97,10 @@ do $$ begin
 end $$;
 select pg_temp.as_user('ad000000-0000-0000-0000-000000000051');
 do $$ begin
-  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000cc') = '{"max_cents": 10000000, "source": "platform"}', 'Custom without a value set: today''s rule';
+  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000cc') - 'plan_default_cents' = '{"max_cents": 10000000, "source": "platform"}', 'Custom without a value set: today''s rule';
 end $$;
-select 'PASS Core $100, Nova $300, Apex $600 are the highest; base and Custom keep today''s $100,000; only the business''s owner reads it';
+\endif
+select 'PASS Core $100, Nova $300, Apex $600 are the highest; base and Custom ' || case when :now = 1 then 'have none' else 'keep today''s $100,000' end || '; only the business''s owner reads it';
 
 -- 2. a saved limit above the new maximum is kept as it was (DB-5)
 reset role;
@@ -108,10 +125,18 @@ do $$ begin
   assert pg_temp.refused($q$select public.zella_admin_set_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000c1', 50000, 'asked for more')$q$, 'MFA_REQUIRED'), 'without two step sign in: refused';
 end $$;
 select pg_temp.as_user('ad000000-0000-0000-0000-000000000001');
+\if :now
+do $$ begin
+  assert pg_temp.refused($q$select public.zella_admin_set_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000c1', -1, 'asked for more')$q$, 'BAD_INPUT'), 'never below zero';
+end $$;
+\else
+do $$ begin
+  assert pg_temp.refused($q$select public.zella_admin_set_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000c1', 10000001, 'asked for more')$q$, 'BAD_INPUT'), 'at most $100,000';
+end $$;
+\endif
 do $$ begin
   assert pg_temp.refused($q$select public.zella_admin_set_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000c1', 50000, '')$q$, 'REASON_REQUIRED'), 'a reason is required';
-  assert pg_temp.refused($q$select public.zella_admin_set_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000c1', 10000001, 'asked for more')$q$, 'BAD_INPUT'), 'at most $100,000';
-  assert public.zella_admin_set_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000c1', 50000, 'Asked for more, 5 Dec') = '{"result": "saved", "source": "override", "max_cents": 50000}', 'an owner raises Core to $500';
+  assert public.zella_admin_set_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000c1', 50000, 'Asked for more, 5 Dec') - 'plan_default_cents' = '{"result": "saved", "source": "override", "max_cents": 50000}', 'an owner raises Core to $500';
 end $$;
 select pg_temp.as_user('ad000000-0000-0000-0000-000000000011');
 do $$ begin
@@ -141,14 +166,14 @@ values ('ad000000-0000-0000-0000-0000000000a1', 2, 'core', 'monthly', 10000, 200
 set local role authenticated;
 select pg_temp.as_user('ad000000-0000-0000-0000-000000000031');
 do $$ begin
-  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000a1') = '{"max_cents": 60000, "source": "plan"}', 'mid period after a downgrade: still Apex''s $600';
+  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000a1') - 'plan_default_cents' = '{"max_cents": 60000, "source": "plan"}', 'mid period after a downgrade: still Apex''s $600';
   assert pg_temp.save('ad000000-0000-0000-0000-0000000000a1', 60000) = 'saved', 'and $600 still saves';
 end $$;
 reset role;
 update public.subscriptions set current_period_start = now() - interval '1 minute' where business_id = 'ad000000-0000-0000-0000-0000000000a1';
 set local role authenticated;
 do $$ begin
-  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000a1') = '{"max_cents": 10000, "source": "plan"}', 'from the next period: Core''s $100';
+  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000a1') - 'plan_default_cents' = '{"max_cents": 10000, "source": "plan"}', 'from the next period: Core''s $100';
 end $$;
 reset role;
 select 'PASS a downgrade lowers the highest from the next billing period, as the plan''s other limits do';

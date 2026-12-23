@@ -295,6 +295,8 @@ const ERR = {
   TEST_CALL_OPEN: "A test call is already waiting.",
   NOT_READY: "Some go live checks aren't done yet.",
   INVALID_SETTING: "That value isn't valid for this setting.",
+  // a location's own fallback number is never a Zella Voice number (sql/zella_location_fallback_number.sql, D-273)
+  FALLBACK_LOOPS: "That's a Zella Voice number, so it can't be the fallback number: calls sent there would come straight back. Use a phone a person answers.",
   BAD_SETTING: "That setting can't be changed here.",
   NOT_REQUESTED: "This request was already decided.",
   REQUEST_EXPIRED: "This request expired.",

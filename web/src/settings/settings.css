@@ -36,13 +36,13 @@
 .zs-cat:hover { background: var(--zs-subtle); color: var(--zs-text); }
 .zs-cat-label { flex: 1; min-width: 0; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zs-cat, .zs-tree ul a, .zs-results button { line-height: 1.35; letter-spacing: normal; }
-.zs-tree > li.current > .zs-cat { color: var(--zs-accent); }
+.zs-tree > li.current > .zs-cat { color: var(--zella-primary-text); }
 .zs-chev { display: inline-flex; flex-shrink: 0; color: var(--zs-muted); transition: transform .15s ease; }
 .zs-chev.open { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .zs-chev { transition: none; } }
 .zs-tree ul a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: -1px; padding: 5px 10px; border-left: 2px solid transparent; color: var(--zs-text-2); font-size: 12.5px; text-decoration: none; }
 .zs-tree ul a:hover { color: var(--zs-text); background: var(--zs-subtle); }
-.zs-tree ul a.active { border-left-color: var(--zs-accent); color: var(--zs-accent); font-weight: 600; background: var(--zs-accent-soft); }
+.zs-tree ul a.active { border-left-color: var(--zs-accent); color: var(--zella-primary-text); font-weight: 600; background: var(--zs-accent-soft); }
 .zs-results button { display: flex; flex-direction: column; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--zs-radius-sm); background: none; text-align: left; cursor: pointer; font: inherit; }
 .zs-results button:hover { background: var(--zs-subtle); }
 .zs-results strong { font-size: 13px; color: var(--zs-text); }
@@ -89,12 +89,12 @@
 
 .zs-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 14px; border: 1px solid var(--zs-border-strong); border-radius: var(--zs-radius-sm); background: var(--zs-surface); color: var(--zs-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .zs-btn:hover:not(:disabled) { background: var(--zs-subtle); }
-.zs-btn.primary { border-color: var(--zs-accent); background: var(--zs-accent); color: #fff; }
+.zs-btn.primary { border-color: var(--zs-accent); background: var(--zs-accent); color: var(--zella-on-primary); }
 .zs-btn.primary:hover:not(:disabled) { background: var(--zs-accent-hover); }
-.zs-btn.danger { border-color: var(--zs-danger); background: var(--zs-danger); color: #fff; }
+.zs-btn.danger { border-color: var(--zs-danger); background: var(--zs-danger); color: var(--zella-on-danger); }
 .zs-btn.danger-outline { border-color: var(--zs-danger); color: var(--zs-danger); }
 .zs-btn.sm { min-height: 28px; padding: 0 10px; font-size: 12px; }
-.zs-link { padding: 0; border: 0; background: none; color: var(--zs-accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.zs-link { padding: 0; border: 0; background: none; color: var(--zella-primary-text); font: inherit; text-decoration: underline; cursor: pointer; }
 
 .zs-savebar { display: flex; align-items: center; gap: 8px; justify-content: flex-end; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--zs-border); }
 .zs-savebar-state { flex: 1; color: var(--zs-muted); font-size: 12.5px; }
@@ -103,7 +103,7 @@
 .zs-pill.success { background: var(--zs-success-bg); color: var(--zs-success); }
 .zs-pill.warning { background: var(--zs-warning-bg); color: var(--zs-warning); }
 .zs-pill.danger { background: var(--zs-danger-bg); color: var(--zs-danger); }
-.zs-pill.accent { background: var(--zs-accent-soft); color: var(--zs-accent); }
+.zs-pill.accent { background: var(--zs-accent-soft); color: var(--zella-primary-text); }
 
 .zs-banner { padding: 10px 12px; border-radius: var(--zs-radius-sm); background: var(--zs-subtle); font-size: 13px; }
 .zs-banner.success { background: var(--zs-success-bg); color: var(--zs-success); }
@@ -150,6 +150,8 @@
 .zs-dialog-body { margin-bottom: 12px; color: var(--zs-text-2); font-size: 13.5px; }
 .zs-dialog > .zs-field + .zs-field { margin-top: 10px; }
 .zs-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+/* 44 px targets on a phone (UX-19; CodeAnt round 6 on #274): two classes, over the shared .zs-btn height */
+@media (max-width: 760px) { .zs-dialog-foot > .zs-btn { min-height: var(--zella-tap-min); } }
 
 .zs-matrix { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .zs-matrix th, .zs-matrix td { padding: 6px 8px; border-bottom: 1px solid var(--zs-border); text-align: center; }
@@ -163,7 +165,7 @@
   .zs-mobile { display: block; width: 100%; height: 38px; margin-top: 8px; padding: 0 8px; border: 1px solid var(--zs-border-strong); border-radius: var(--zs-radius-sm); background: var(--zs-surface); color: var(--zs-text); font: inherit; }
 }
 .zs-glyph { display: inline-flex; width: 18px; justify-content: center; color: var(--zs-muted); font-size: 14px; }
-.zs-tree > li.current > .zs-cat .zs-glyph { color: var(--zs-accent); }
+.zs-tree > li.current > .zs-cat .zs-glyph { color: var(--zella-primary-text); }
 /* Existing CRM pages shown inside Settings keep their actions but not their big page title. */
 .zs-page .ba-page-head .ba-crumb, .zs-page .ba-page-head h1 { display: none; }
 .zs-page .ba-page-head { margin-bottom: 8px; }
@@ -324,3 +326,15 @@
 .zs-vc-preview-meta { display: flex; justify-content: space-between; gap: 8px; width: 100%; color: var(--zs-muted); font-size: 12px; }
 small.zs-vc-preview-meta { justify-content: center; }
 .zs-vc-preview-note { color: var(--zs-danger); font-size: 12px; }
+/* Support access (M14 "End it now", D-93): one block per grant; on a phone the action fills the width (D-82) */
+.zs-access-list { display: flex; flex-direction: column; gap: var(--zella-space-3); margin: var(--zella-space-3) 0 0; padding: 0; list-style: none; }
+.zs-access { display: flex; flex-direction: column; gap: var(--zella-space-3); padding: var(--zella-space-3) var(--zella-space-4); border: 1px solid var(--zs-border); border-radius: var(--zs-radius-sm); background: var(--zs-surface); }
+.zs-access.is-open { border-color: var(--zs-warning); }
+.zs-access-head { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); flex-wrap: wrap; }
+.zs-btn.zs-access-action { align-self: flex-start; min-height: 44px; }   /* two classes: wins over every shared .zs-btn height */
+@media (max-width: 600px) {
+  .zs-access { padding: var(--zella-space-3); }
+  .zs-btn.zs-access-action { align-self: stretch; width: 100%; justify-content: center; }
+}
+.zs-access-earlier { margin-top: var(--zella-space-3); }
+.zs-access-earlier > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--zs-text-2); font-weight: 500; }

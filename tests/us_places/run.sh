@@ -12,11 +12,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zusp_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_us_places   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zusp_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_us_places.sql"; RB="$REPO/sql/rollback/zella_us_places_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
@@ -67,6 +68,7 @@ keeps() {   # must PASS before and after
 }
 
 before_def=$(save_def)
+if ! zown_now; then
 echo "-- before the file (each of these must FAIL)"
 out=$(refusals before); echo "$out" | sed 's/^/   /'
 nb=$(echo "$out" | grep -c '^PASS' || true)
@@ -83,6 +85,7 @@ KEYED=$(retry)
 chk "a retry of a first save made before the rule returns its draft" "$(retry)" "$KEYED"
 chk "and changed nothing" "$(place "$KEYED") $(count_named "Example Keyed Tokyo Dental")" "US|TX|Asia/Tokyo 1"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+fi
 echo "-- after the file"
 refusals after
 keeps after
@@ -102,6 +105,7 @@ q "create table public._zusp_keep as select * from public.zella_function_archive
    delete from public.zella_function_archive where migration = 'zella_us_places'" > /dev/null
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_setup_save_business(uuid, uuid, jsonb, uuid, jsonb)'::regprocedure),
      'the United States only at launch', 'the United States only at launch (edited)'); end \$\$" > /dev/null
+if ! zown_now; then
 out=$("${P[@]}" -f "$RB" 2>&1)
 case "$out" in *ROLLBACK_DRIFT*) ok "rollback stops when an edited save still uses the list";; *) bad "rollback stops when an edited save still uses the list (got: ${out:0:160})";; esac
 chk "the list is kept for it" "$(q "select to_regprocedure('public.zella_launch_place_problem(text, text, text)') is not null")" "t"
@@ -117,6 +121,7 @@ rollback_drift_without_archive_check "$RB" zella_us_places 'public.zella_setup_s
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"
 chk "rollback drops the list" "$(q "select to_regprocedure('public.zella_launch_place_problem(text, text, text)') is null")" "t"
+fi
 
 echo "us_places: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1

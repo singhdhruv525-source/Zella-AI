@@ -63,8 +63,9 @@ Nothing below has been done yet on purpose: all n8n workflows are unpublished an
 - Run `sql/zella_meta.sql` (already applied to the live database), then re-run `sql/zella_dispatcher.sql` (adds the meta lanes and triggers).
 - Create a Meta app (Business type). Request App Review for: `pages_messaging`, `pages_show_list`, `leads_retrieval`, `pages_manage_metadata`, `pages_read_engagement` (plus Instagram and WhatsApp permissions if used). Without review only app admins/testers work.
 - Vault secrets: `zella_meta_app_secret` (the app secret) and `zella_meta_verify_token` (any long random word).
-- In the Meta app, webhook callback URL `https://dhruvsingh.app.n8n.cloud/webhook/zella/meta` with that verify token; subscribe to `leadgen`, `feed`, `messages` (and Instagram/WhatsApp equivalents). Check Meta's webhook test succeeds, since the signature depends on n8n handing over the raw bytes.
+- In the Meta app, webhook callback URL `https://dhruvsingh.app.n8n.cloud/webhook/zella/meta` with that verify token; subscribe per product: Facebook Page `leadgen`, `feed` (comments on posts arrive here; a Page has no `comments` field) and `messages`; Instagram `comments` and `messages`; WhatsApp `messages`. Check Meta's webhook test succeeds, since the signature depends on n8n handing over the raw bytes.
 - Connect flow (front-end screen still to build) must call `zella_meta_store_connection` with the page id and long-lived page token. Owner confirms lead-form consent through `zella_meta_settings` (`call_consent_confirmed`) before leads are auto-called.
+- Meta's API version: the workflows call v25.0 (one constant, `META_GRAPH` in `n8n/src/load.mjs`; Meta ends it on 29 July 2028). In the Meta app, set the same version by hand: Settings, Advanced, Upgrade API version, v25.0 for all calls; then in Webhooks (and in the WhatsApp and Instagram products' own webhook settings) set v25.0 on every field we subscribe to (Page: `leadgen`, `feed`, `messages`; Instagram: `comments`, `messages`; WhatsApp: `messages`), since each field has its own version and decides the shape of what Meta posts to us.
 - WhatsApp: create and get approved message templates; WhatsApp may need a system-user token.
 - In n8n set the four Meta workflows to not save successful executions, put the Supabase credential on their boxes, then publish them.
 
@@ -118,9 +119,31 @@ calendar, messaging status, navigation, no-show rebook, spam protection):
    zella_check_milestones, zella_on_call_reminders, zella_team_scorecard_nudge),
    not its `cron.schedule` lines, then confirm every job except zella_usage_thresholds is still inactive.
 n8n (done 2026-10-28, all unpublished): Follow-up Texts and Follow-up Emails send `cross_sell`; "Zella Voice - Review Replies"
-(`CrWVtn3AHmVYtPox`) created and tested with pinned data. By hand before publishing it: a Google OAuth2 credential
-(scope `business.manage`, the Google account added as a manager of each business's profile) on "Get Google reviews" and
-"Post reply on Google", and the Anthropic key on "Ask AI". Google's v4 review endpoints are untested against the real API.
+(`CrWVtn3AHmVYtPox`) created and tested with pinned data. **Replaced (D-87, D-90, 4 Dec 2026):** no shared Google login.
+Each business's own sign-in (`sql/zella_google_profile_sign_in.sql`): the worker gets that business's token for its claim
+only and exchanges it with the Custom Auth credential "Zella Voice Google profile client" (client id and secret of the Google
+Cloud client the owner creates; select it on "Get fetch token" and "Get post token"). "Get Google reviews" and "Post
+reply on Google" carry no credential. A refused sign-in (`invalid_grant` at the token exchange, or a 401 from the
+Business Profile API itself, also when the review is read again just before posting, where the reply's claim is given back) is
+reported with the sign-in the token is from, and the owner is asked to connect again. A sign-in Google renews is kept before
+the run goes on (`sql/zella_google_profile_token_kept.sql`), and a refusal of one replaced meanwhile asks nobody to connect
+again. Remove the old Google OAuth2 credential from the live workflow when the source
+change is written back (`AUT-7`), and Zella Voice's Google account as manager from businesses' profiles once none need
+it. The Anthropic key stays on "Ask AI". Reviews are checked every hour: the owner decided new reviews are picked up when
+they arrive, through Google's Business Profile notifications (NEW_REVIEW, UPDATED_REVIEW pushed to Zella Voice); that is
+decided, not built (it needs Google Cloud set up, its own build; the handler calls `zella_review_fetch_now` and must find
+the business from the verified link's unique `(provider, location_id)`, never from anything in the payload), and the
+hourly check stays as the safety net. Each fetch starts from the newest reviews and pages back ("Reviews page" to "More
+reviews") only until it meets reviews already read, at most 4 pages of 50 (the backfill when a profile is first linked: the 200 most recently updated reviews, D-267; a
+regular fetch that stops early carries on at once; a review Google lists late with an older update time can be missed);
+2 locations a run, so the worst fetch branch is 190 s of the run's 300 s, or 252 s when renewed sign-ins can't be saved either (the fetch branch only; a post cut off by the
+cap is never posted twice). Just before the final check the review is read again on Google ("Get review on Google"):
+one that already has a reply is not posted; a reply the owner makes in the few seconds before our post can still be
+posted over (Google has no conditional post). With Google's offset-style page tokens, a review deleted in the part already
+read during a sweep can shift one unread review past the token (read when next updated). A page is kept only for its own claim and only reviews that name its location. A key or token that
+can't be had is recorded for the reply as a failed attempt ("Record no key", "Record not sent"; failed after 5); a refused
+sign-in gives the claim back ("Release reply"). Google's v4 review endpoints, paging included, are untested against the
+real API.
 Tests: `tests/features/run.sh` (staging only, 69 checks).
 
 ## Event based dispatch (`sql/zella_event_dispatch.sql`). Built 26 Nov 2026, not applied; each step needs approval

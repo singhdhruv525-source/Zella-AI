@@ -2,12 +2,15 @@
 # Run on the isolated database reconstructed from the checked-in production manifest.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-DB=zsec_fix_customer_erasure_hold
+. "$REPO/tests/lib/own_state.sh" zella_customer_erasure_hold zella_erase_customer_resolution_note   # applied (sql/MANIFEST): the state before it, then production now
+DB=zsec_fix_customer_erasure_hold_$$
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
 M="$REPO/sql/zella_customer_erasure_hold.sql"
 R="$REPO/sql/rollback/zella_customer_erasure_hold_rollback.sql"
-"$REPO/tests/lib/build_live.sh" "$DB"
+# the state before sql/zella_erase_customer_resolution_note.sql, which was applied just before this file (sql/MANIFEST):
+# the checks run on the version from before that note first, then on top of it (at the end)
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"}
 
 expect() {
   if [[ "$1" != "$2" ]]; then echo "FAIL $3: expected $2, got $1" >&2; exit 1; fi
@@ -39,7 +42,7 @@ migration_round_trip() {
   expect "$(fingerprint)" "$after" "drift rejected and patched definition restored"
 }
 
-migration_round_trip
+zown_now || migration_round_trip
 OWNER=06000000-0000-0000-0000-000000000001
 ADMIN=06000000-0000-0000-0000-000000000002
 PLATFORM=06000000-0000-0000-0000-000000000003
@@ -48,16 +51,19 @@ C=06000000-0000-0000-0000-000000000005
 REQUEST=06000000-0000-0000-0000-000000000006
 q "insert into auth.users (id, email, email_confirmed_at) values
      ('$OWNER', 'owner@hold.test', now()), ('$ADMIN', 'admin@hold.test', now()), ('$PLATFORM', 'platform@hold.test', now());
-   update auth.users set invited_at = now() where id = '$PLATFORM';
-   insert into public.platform_admins (user_id, role) values ('$PLATFORM', 'zella_owner');
+   update auth.users set invited_at = now() where id = '$PLATFORM';"
+verified 'platform@hold.test'
+q "insert into public.platform_admins (user_id, role) values ('$PLATFORM', 'zella_owner');
    insert into public.businesses (id, name) values ('$BIZ', 'Hold test');
    insert into public.business_members (business_id, user_id, role, status) values
      ('$BIZ', '$OWNER', 'owner', 'active'), ('$BIZ', '$ADMIN', 'admin', 'active');
-   insert into public.customers (id, business_id, first_name) values ('$C', '$BIZ', 'Pat');
-   insert into public.sms_messages (business_id, customer_id, direction, message_body) values ('$BIZ', '$C', 'outbound', 'SMS');
-   insert into public.email_messages (business_id, customer_id, direction, body_text) values ('$BIZ', '$C', 'outbound', 'Email');
+   insert into public.customers (id, business_id, first_name, phone, email) values ('$C', '$BIZ', 'Pat', '+15125550144', 'pat@hold.test');
+   insert into public.sms_messages (business_id, customer_id, direction, to_number, message_body) values ('$BIZ', '$C', 'outbound', '+15125550144', 'SMS');
+   insert into public.email_messages (business_id, customer_id, direction, to_email, body_text) values ('$BIZ', '$C', 'outbound', 'pat@hold.test', 'Email');
+   $(zown_now && echo 'set session_replication_role = replica;')   -- kept while recording was on: now nothing is stored while it is off
    insert into public.calls (business_id, customer_id, direction, status, external_call_id, recording_url, transcript)
      values ('$BIZ', '$C', 'inbound', 'completed', 'vapi-held-test', 'https://recording.test/call', 'Transcript');
+   set session_replication_role = origin;
    insert into public.data_rights_requests (id, business_id, customer_id, kind) values ('$REQUEST', '$BIZ', '$C', 'erase');
    insert into public.sensitive_approvals (business_id, action, entity_id, requested_by, decided_by, decided_at, status)
      values ('$BIZ', 'erase_customer', '$C', '$ADMIN', '$OWNER', now(), 'approved');"
@@ -109,6 +115,7 @@ expect "$(q "select first_name, (select status from public.data_rights_requests 
     from public.customers where id = '$C'")" \
   'Deleted|done|customer_erasure|t' "normal erasure consumes approval and queues the provider copy"
 
+if ! zown_now; then
 # On top of sql/zella_erase_customer_resolution_note.sql (PR #215, applied first), once that file is in the repo.
 if [ -f "$REPO/sql/zella_erase_customer_resolution_note.sql" ]; then
   apply "$R"
@@ -123,5 +130,6 @@ fi
 # Also verify install and rollback on the known erasure version before provider queueing was added.
 apply "$R"
 apply "$REPO/tests/security_fixes/prod_erase_customer.sql"
-migration_round_trip
+zown_now || migration_round_trip
+fi
 echo "ALL PASSED"

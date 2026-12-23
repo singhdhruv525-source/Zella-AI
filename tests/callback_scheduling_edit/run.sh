@@ -81,7 +81,7 @@ race() {
   "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$GATE' and datname = '$DB'" > /dev/null
   wait $g || true
   wait $h; wait $p1 || r1=$?; if [ -n "$p2" ]; then wait $p2 || r2=$?; fi
-  E1=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o1" | head -1); rm -f "$o1" "$o2"; RC="$r1 $r2"
+  E1=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o1"); E1=${E1%%$'\n'*}; rm -f "$o1" "$o2"; RC="$r1 $r2"
   [ "$ended" = yes ] || { echo "FAIL the gate was not still holding its lock when the observer released it"; exit 1; }
 }
 rollback > /dev/null; [ "$(fns)" = "$before_fns" ]

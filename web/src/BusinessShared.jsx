@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { ListTools } from "./navigation/phoneContext";
 import { supabase } from "./supabase";
 import { authErrorIs } from "./authCodes";
 import { EmptyState } from "./ui/EmptyState";
@@ -25,15 +26,19 @@ export const clock = (seconds) =>
   seconds || seconds === 0 ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : "None";
 
 export function PageHead({ crumb, title, sub, children }) {
+  const tools = useContext(ListTools);
   return (
-    <div className="ba-page-head">
-      <div>
-        <div className="ba-crumb">{crumb}</div>
-        <h1>{title}</h1>
-        {sub && <p>{sub}</p>}
+    <>
+      <div className="ba-page-head">
+        <div>
+          <div className="ba-crumb">{crumb}</div>
+          <h1>{title}</h1>
+          {sub && <p>{sub}</p>}
+        </div>
+        {children && <div className="ba-page-actions">{children}</div>}
       </div>
-      {children && <div className="ba-page-actions">{children}</div>}
-    </div>
+      {tools}
+    </>
   );
 }
 
@@ -159,6 +164,9 @@ const CODES = {
   PLAN_ENDED: "Your plan's end date has passed, so it can't be continued here. Nothing was changed.",
   // the failed payment stop (sql/zella_payment_stop_writes.sql, D-124)
   PAYMENT_REQUIRED: "The Zella Voice plan payment failed, so nothing can be added or changed until it is paid. Nothing was saved. The owner can pay on the Billing page.",
+  FALLBACK_NUMBER_REQUIRED: "Your business needs a fallback number, a phone a person answers when your AI receptionist can't take a call. Ask Zella Voice support to add it, then try again. Nothing was changed.",
+  // a fallback number is never a Zella Voice number (sql/zella_fallback_number_required.sql, D-273)
+  FALLBACK_LOOPS: "That's a Zella Voice number, so it can't be your fallback number: calls sent there would come straight back. Use a phone a person answers, like your mobile or the front desk. Nothing was saved.",
   // a team member's details (sql/zella_team_save_rules.sql, D-308): the same rule for Create Business and the CRM
   STAFF_NAME_REQUIRED: "Enter the person's name. Nothing was saved.",
   STAFF_NAME_TOO_LONG: "Use a name of up to 120 characters. Nothing was saved.",
@@ -310,6 +318,9 @@ export function explain(error) {
   if ((m = text.match(/BAD_FIELD:([^\n]+)/))) return `Check "${m[1].trim()}". It isn't in the right format.`;
   if (text.includes("DUPLICATE:")) return "This looks like a record you already have.";
   if ((m = text.match(/BAD_LINK:([^\n]+)/))) return `Choose "${m[1].trim()}" again. It must be one of this business's own records that isn't archived.`;
+  if (text.includes("ASSIGN_NOT_ALLOWED")) return "Only an owner, admin or manager can assign work. Nothing was saved.";
+  if (text.includes("NOT_YOURS")) return "This is assigned to someone else, or to nobody yet. Only the person it's assigned to, or an owner, admin or manager, can change it. Nothing was saved.";
+  if (text.includes("PRIVATE_ACCESS_GRANT")) return "Only an owner, admin or manager can give someone access to private details. Ask one of them to assign this, link it, change its date or reopen it. Nothing was saved.";
   if ((m = text.match(/NOT_ALLOWED:([^\n]+)/))) return `Only owners, admins and managers can change "${m[1].trim()}".`;
   if (text.includes("PARTY_SIZE_REQUIRED")) return "Enter how many people the reservation is for: it decides which table they get.";
   if (/SLOT_TAKEN/.test(text) && /no table for|those tables/.test(String(error?.details ?? ""))) return "No table that seats this party is free then. Pick another time, or add them to the waitlist.";

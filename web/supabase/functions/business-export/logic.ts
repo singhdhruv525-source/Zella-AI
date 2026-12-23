@@ -7,6 +7,7 @@
 // of time, the job is paused (not a failed try); a failure hands it back (approved), and it ends failed after 3 tries.
 
 import { EXPORT_LINK_PLACEHOLDER, renderEmail } from "../_shared/businessEmails.js";
+import { pathFreeError } from "../_shared/path_free_error.ts";
 
 type Json = Record<string, unknown>;
 type Rpc = (fn: string, args: Json) => Promise<{ data: unknown; error: { message?: string } | null }>;
@@ -59,13 +60,6 @@ export async function mailOwners(rpc: Rpc, appUrl: string): Promise<MailResult> 
   return { mailed, failed };
 }
 
-// A file error without the file's path ("file read failed (500): <path>" -> "file read failed (500)"); other errors
-// carry table names only. Pure, so it is tested without the worker.
-export function pathFreeError(raw: string): string {
-  // a request that never got an answer names its address, the stored file's path in it ("error sending request for url (...)")
-  return raw.replace(/^(file read failed(?: \(\d{3}\))?|file upload failed):[\s\S]*$/, "$1").replace(/\bhttps?:\/\/[^\s)]+/gi, "[address removed]");
-}
-
 export async function runExport(d: Deps): Promise<Result> {
   // first the emails for exports already ready, so a failed email never waits for the next export; its outcome goes
   // into the answer (no addresses or links in it, PRV-7)
@@ -78,7 +72,7 @@ export async function runExport(d: Deps): Promise<Result> {
 async function exportOne(d: Deps): Promise<Result> {
   const now = d.now ?? Date.now, started = now(), budget = d.budgetMs ?? 120_000;
   const claimed = await d.rpc("zella_export_claim", {});
-  if (claimed.error) return { job: null, status: "try_again", error: claimed.error.message };
+  if (claimed.error) return { job: null, status: "try_again", error: pathFreeError(claimed.error.message ?? "claim") };
   const c = (claimed.data ?? null) as Json | null;
   if (!c?.id) return { job: null, status: "nothing_to_do" };
   const job = String(c.id), token = String(c.token);
@@ -162,6 +156,8 @@ async function exportOne(d: Deps): Promise<Result> {
     const manifestPath = `${job}/manifest.json`;
     if (!(await d.upload(manifestPath, JSON.stringify(manifest, null, 2), "application/json"))) throw new Error("manifest upload failed");
     const done = await d.rpc("zella_export_finish", { p_id: job, p_token: token, p_ok: true, p_manifest: manifestPath, p_error: null });
+    // an export a customer erasure ended while it was made (D-230) finishes as "expired": reported as such (NN-11)
+    if (!done.error && done.data === "expired") return { job, status: "ended_for_erasure" };
     if (done.error || done.data !== "ready") throw new Error("finish was refused");
     return { job, status: "ready", tables: p.tables_done.length, files: p.files_done - p.missing.length };
   } catch (e) {

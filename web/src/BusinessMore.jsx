@@ -41,7 +41,7 @@ export function AttentionPage({ workspace, refreshKey, onNotice, onOpenPerson, o
   return (
     <>
       <PageHead
-        crumb="Calls and messages / Needs attention"
+        crumb="Calls / Needs attention"
         title="Needs attention"
         sub={open.length ? `${plural(open.length, "caller")} waiting for a person. Your AI receptionist handed these over.` : "Nothing is waiting. Anything your AI receptionist can't handle shows up here."}
       >
@@ -204,7 +204,7 @@ export function LeadSourcesPage({ workspace, refreshKey }) {
 
   return (
     <>
-      <PageHead crumb="Business growth / Lead sources" title="Lead sources" sub={`Where new ${term("customers").toLowerCase()} come from, and how many became bookings.`}>
+      <PageHead crumb="Reports / Lead sources" title="Lead sources" sub={`Where new ${term("customers").toLowerCase()} come from, and how many became bookings.`}>
         <Segment label="Date range" value={range} onChange={setRange} options={RANGES} />
       </PageHead>
       <Notice error={error} onRetry={reload} />
@@ -325,7 +325,7 @@ export function ReportsPage({ workspace, refreshKey }) {
   const peak = Math.max(1, ...(r?.perDay ?? []).map((d) => d.n));
   return (
     <>
-      <PageHead crumb="Business growth / Reports and analytics" title="Reports and analytics" sub={`How ${workspace.name} is doing. Every figure comes from your own records.`}>
+      <PageHead crumb="Reports / Reports and analytics" title="Reports and analytics" sub={`How ${workspace.name} is doing. Every figure comes from your own records.`}>
         <Segment label="Date range" value={range} onChange={setRange} options={RANGES} />
       </PageHead>
       <Notice error={error} onRetry={reload} />
@@ -403,7 +403,14 @@ const CATALOG = [
 const STATUS_TEXT = { active: "Connected", inactive: "Turned off", error: "Needs attention", disconnected: "Removed" };
 const STATUS_TONE = { active: "success", inactive: "", error: "warning", disconnected: "" };
 
-function IntegrationCard({ item, row, canManage, loading, onNotice, onChanged, workspace }) {
+// A card whose status couldn't be read: said in words, with Try again. Until it is read nothing is claimed about the
+// service and no action is offered (CodeAnt on #976).
+function StatusFailed({ what, onRetry }) {
+  return <p className="ba-error" role="alert">We couldn't check {what} just now. <button type="button" className="ba-link" onClick={onRetry}>Try again</button></p>;
+}
+const UNKNOWN = (state) => (state.error && !state.loading ? "Couldn't check" : "…");
+
+function IntegrationCard({ item, row, canManage, loading, failed, onNotice, onChanged, workspace }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -425,12 +432,12 @@ function IntegrationCard({ item, row, canManage, loading, onNotice, onChanged, w
       <div className="ba-integration-row">
         <span className="ba-thread-icon"><Icon name={item.icon} size="sm" /></span>
         <div><strong>{item.name}</strong><small>{item.text}</small></div>
-        <Pill tone={row ? STATUS_TONE[row.status] : ""} dot={row?.status === "active"}>
-          {loading ? "…" : row ? STATUS_TEXT[row.status] ?? humanize(row.status) : "Not connected"}
+        <Pill tone={row && !failed ? STATUS_TONE[row.status] : ""} dot={!failed && row?.status === "active"}>
+          {loading ? "…" : failed ? "Couldn't check" : row ? STATUS_TEXT[row.status] ?? humanize(row.status) : "Not connected"}
         </Pill>
       </div>
       {row?.account_email && <small className="ba-integration-account">{row.account_email}</small>}
-      {canManage && row && (
+      {canManage && row && !failed && (
         <div className="ba-integration-actions">
           {row.status === "disconnected" ? (
             <small>Removed. Ask the Zella Voice team to connect it again.</small>
@@ -479,13 +486,16 @@ function StoreCard({ workspace, onNotice }) {
   const [problem, setProblem] = useState("");
   const state = useLoad(async () => {
     const caps = await supabase.rpc("zella_capabilities", { p_business_id: workspace.id });
+    if (caps.error) throw caps.error;
     const orders = caps.data?.orders;
-    if (caps.error || !orders || orders.state === "unsupported") return { hidden: true };
+    if (!orders || orders.state === "unsupported") return { hidden: true };
     const row = await supabase.from("integrations").select("id, provider, status, external_account_id, last_error, last_checked_at").eq("business_id", workspace.id).eq("integration_type", "store").neq("status", "disconnected").maybeSingle();
+    if (row.error) throw row.error;
     return { store: row.data ?? null };
   }, [workspace.id, version]);
-  if (state.data?.hidden || !state.data) return null;
-  const st = state.data.store;
+  if (state.data?.hidden || (!state.data && !state.error)) return null;
+  const known = Boolean(state.data) && !state.loading && !state.error;
+  const st = known ? state.data.store : null;
   async function connect(e) {
     e.preventDefault(); setBusy(true); setProblem("");
     const { data, error } = await supabase.functions.invoke("store-connect", { body: { action: "connect", business_id: workspace.id, shop_domain: shop, access_token: token } });
@@ -508,43 +518,56 @@ function StoreCard({ workspace, onNotice }) {
       <div className="ba-integration-row">
         <span className="ba-thread-icon"><Icon name="storefront" size="sm" /></span>
         <div><strong>Shopify store</strong><small>Your AI receptionist tells callers their order status and tracking, only when they call from the number on the order or give its email.</small></div>
-        <Pill tone={st ? (st.status === "active" ? "success" : "warning") : ""}>{st ? (st.status === "active" ? "Connected" : "Needs attention") : "Not connected"}</Pill>
+        <Pill tone={st ? (st.status === "active" ? "success" : "warning") : ""}>{!known ? UNKNOWN(state) : st ? (st.status === "active" ? "Connected" : "Needs attention") : "Not connected"}</Pill>
       </div>
       {problem && <p className="ba-error" role="alert">{problem}</p>}
+      {state.error && <StatusFailed what="your store" onRetry={state.reload} />}
       {st && <small className="ba-integration-account">{st.external_account_id}{st.last_error === "store_unauthorized" ? ". Shopify stopped accepting the token: connect it again with a new one." : ""}</small>}
-      {canManage && !st && (
+      {canManage && known && !st && (
         <form className="ba-inline-form" onSubmit={connect}>
           <input value={shop} onChange={(e) => setShop(e.target.value)} placeholder="your-store.myshopify.com" aria-label="Store address" required />
           <input value={token} onChange={(e) => setToken(e.target.value)} type="password" autoComplete="off" placeholder="Admin API access token" aria-label="Admin API access token" required />
           <button type="submit" className="ba-btn sm" disabled={busy}>{busy ? "Checking with Shopify…" : "Connect"}</button>
         </form>
       )}
-      {canManage && !st && <small className="ba-muted">In Shopify: Settings, Apps and sales channels, Develop apps, create an app with read_orders and read_customers, install it, and copy its Admin API access token.</small>}
-      {canManage && st && <button type="button" className="ba-btn ghost sm" onClick={disconnect}>Disconnect</button>}
+      {canManage && known && !st && <small className="ba-muted">In Shopify: Settings, Apps and sales channels, Develop apps, create an app with read_orders and read_customers, install it, and copy its Admin API access token.</small>}
+      {canManage && known && st && <button type="button" className="ba-btn ghost sm" onClick={disconnect}>Disconnect</button>}
     </section>
   );
 }
 
 function GoogleLeadsCard({ workspace, onNotice }) {
-  const canSee = ["owner", "admin", "manager"].includes(workspace.role);
   const canManage = ["owner", "admin"].includes(workspace.role);
   const [version, setVersion] = useState(0);
   const [fresh, setFresh] = useState(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const status = useLoad(async () => {
-    if (!canSee) return null;
+    if (!canManage) return null;
     const r = await supabase.rpc("zella_google_lead_status", { p_business_id: workspace.id });
-    if (r.error) return /could not find the function/i.test(r.error.message) ? { missing: true } : { error: explain(r.error) };
+    if (r.error) return /could not find the function/i.test(r.error.message) ? { missing: true } : Promise.reject(r.error);
+    if (typeof r.data?.has_key !== "boolean") throw new Error("no status in the answer");
     return r.data;
-  }, [workspace.id, version]);
+  }, [workspace.id, canManage, version]);
   const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-lead`;
+  // a new key ends the live one, so nothing is offered until the status has been read
+  const known = Boolean(status.data) && !status.loading && !status.error;
   async function create() {
-    if (status.data?.has_key && !window.confirm("Make a new key? Lead forms using the old key stop sending until you paste the new one.")) return;
+    if (!known) return;
+    if (status.data.has_key && !window.confirm("Make a new key? Lead forms using the old key stop sending until you paste the new one.")) return;
+    // the key this card shows, named by its created_at exactly as the server wrote it: any other key there now is left alone
+    // (sql/zella_google_lead_key_replace.sql). Before that file is applied there is only create, which replaces as before
+    const seen = status.data.has_key ? status.data.created_at : null;
     setBusy(true); setProblem("");
-    const r = await supabase.rpc("zella_google_lead_key_create", { p_business_id: workspace.id });
+    let r = seen ? await supabase.rpc("zella_google_lead_key_replace", { p_business_id: workspace.id, p_created_at: seen }) : {};
+    if (!seen || r.error?.code === "PGRST202") r = await supabase.rpc("zella_google_lead_key_create", { p_business_id: workspace.id });
     setBusy(false);
-    if (r.error) return setProblem(explain(r.error));
+    if (r.error) {
+      setVersion((v) => v + 1);   // a lost answer may have made one: read again
+      if (!/KEY_EXISTS|KEY_CHANGED/.test(r.error.message)) return setProblem(explain(r.error));
+      setFresh(null);   // a key shown here earlier isn't the live one any more
+      return setProblem("Your business got a new Google leads key after this page opened, so nothing was changed. Check who made it before you make another.");
+    }
     setFresh(r.data.key); setVersion((v) => v + 1);
   }
   async function revoke() {
@@ -554,18 +577,18 @@ function GoogleLeadsCard({ workspace, onNotice }) {
     setFresh(null); setVersion((v) => v + 1); onNotice("Google leads stopped.");
   }
   const copy = (text, what) => navigator.clipboard?.writeText(text).then(() => onNotice(`${what} copied.`), () => {});
-  if (!canSee || status.data?.missing) return null;
-  const st = status.data ?? {};
+  if (!canManage || status.data?.missing) return null;
+  const st = known ? status.data : {};
   const live = st.has_key && st.enabled;
   return (
     <section className="ba-panel ba-integration ba-integration-controls">
       <div className="ba-integration-row">
         <span className="ba-thread-icon"><Icon name="ads_click" size="sm" /></span>
         <div><strong>Google Ads lead forms</strong><small>New leads from your Google Ads forms arrive here, with a callback task for the team.</small></div>
-        <Pill tone={live ? (st.last_lead_at || st.test_received_at ? "success" : "warning") : ""}>{live ? (st.last_lead_at ? "Receiving" : st.test_received_at ? "Test received" : "Waiting for Google") : "Not set up"}</Pill>
+        <Pill tone={live ? (st.last_lead_at || st.test_received_at ? "success" : "warning") : ""}>{!known ? UNKNOWN(status) : live ? (st.last_lead_at ? "Receiving" : st.test_received_at ? "Test received" : "Waiting for Google") : "Not set up"}</Pill>
       </div>
       {problem && <p className="ba-error" role="alert">{problem}</p>}
-      {status.data?.error && <p className="ba-error" role="alert">{status.data.error}</p>}
+      {status.error && <StatusFailed what="your Google leads" onRetry={status.reload} />}
       {live && <small className="ba-integration-account">Key ending …{st.hint}. {st.leads_30d ?? 0} lead{st.leads_30d === 1 ? "" : "s"} in the last 30 days{st.last_lead_at ? `, last ${timeAgo(st.last_lead_at)}` : ""}.</small>}
       {fresh && (
         <div className="ba-keybox" role="status">
@@ -575,18 +598,18 @@ function GoogleLeadsCard({ workspace, onNotice }) {
           <p className="ba-muted">Then press "Send test data" in Google Ads; this card shows "Test received".</p>
         </div>
       )}
-      {canManage ? (
+      {known && (
         <div className="ba-integration-actions">
           <button type="button" className="ba-btn" disabled={busy} onClick={create}>{st.has_key ? "Make a new key" : "Set up Google leads"}</button>
           {live && <button type="button" className="ba-btn danger-text" onClick={revoke}>Stop</button>}
         </div>
-      ) : !live && <p className="ba-muted">An owner or admin can set this up.</p>}
+      )}
     </section>
   );
 }
 
 export function IntegrationsPage({ workspace, refreshKey, onNotice }) {
-  const canManage = ["owner", "admin", "manager"].includes(workspace.role);
+  const canManage = ["owner", "admin"].includes(workspace.role);
   const { data, error, loading, reload } = useLoad(async () =>
     orThrow(await supabase.from("integrations").select("id, provider, status, account_email").eq("business_id", workspace.id)), [workspace.id, refreshKey]);
   const rowFor = (item) => (data ?? []).find((r) => {
@@ -595,14 +618,14 @@ export function IntegrationsPage({ workspace, refreshKey, onNotice }) {
   });
   return (
     <>
-      <PageHead crumb="Management / Integrations" title="Integrations"
+      <PageHead crumb="Settings / Integrations" title="Integrations"
         sub={canManage ? "Turn any connected service off, back on, or remove it." : "The services connected to your workspace."} />
       <Notice error={error} onRetry={reload} />
       <div className="ba-grid-2">
         <StoreCard workspace={workspace} onNotice={onNotice} />
         <GoogleLeadsCard workspace={workspace} onNotice={onNotice} />
         {CATALOG.map((item) => (
-          <IntegrationCard key={item.name} item={item} row={rowFor(item)} canManage={canManage} loading={loading && !data}
+          <IntegrationCard key={item.name} item={item} row={rowFor(item)} canManage={canManage} loading={loading && !data} failed={Boolean(error)}
             onNotice={onNotice} onChanged={reload} workspace={workspace} />
         ))}
       </div>

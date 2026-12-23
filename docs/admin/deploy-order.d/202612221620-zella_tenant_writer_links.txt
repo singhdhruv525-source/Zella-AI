@@ -1,2 +1,0 @@
-# Tenant isolation audit F-04, F-09, F-15, F-16 (22 Dec 2026). Independent of the two above; the next file needs its link kinds.
-sql: sql/zella_tenant_writer_links.sql

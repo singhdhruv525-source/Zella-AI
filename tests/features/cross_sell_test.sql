@@ -29,15 +29,24 @@ begin
   assert (select count(*) from followup_tasks where kind = 'cross_sell' and customer_id = 'cccccccc-0000-4000-8000-000000000002') = 0;
   raise notice 'PASS completing a cleaning queues one suggestion for 14 days later; a filling queues nothing';
 
+  -- a business with no number of its own, or no approved registration, sends no customer text (owner decision D1)
+  p := zella_prepare_sms(A, f.customer_id, 'cross_sell', jsonb_build_object('service', f.vars ->> 'service', 'suggestion', f.vars ->> 'suggestion'), 'marketing');
+  assert p ->> 'reason' = 'no_own_number', p::text;
+  insert into business_phone_numbers (business_id, e164, label) values (A, '+12025551000', 'main');
+  p := zella_prepare_sms(A, f.customer_id, 'cross_sell', jsonb_build_object('service', f.vars ->> 'service', 'suggestion', f.vars ->> 'suggestion'), 'marketing');
+  assert p ->> 'reason' = 'texting_registration_not_approved', p::text;
+  insert into texting_registrations (business_id, status, submitted_at, approved_at) values (A, 'approved', now(), now()) on conflict (business_id) do update set status = 'approved', approved_at = now();
+  raise notice 'PASS without its own number and an approved registration the business sends no text';
+
   -- marketing: the message is refused without an opt-in, and allowed with one (production prepare_sms)
   update platform_settings set value = 'true' where key = 'sms_marketing_allowed';
   insert into platform_settings (key, value) values ('sms_marketing_allowed', 'true') on conflict (key) do update set value = 'true';
   p := zella_prepare_sms(A, f.customer_id, 'cross_sell', jsonb_build_object('service', f.vars ->> 'service', 'suggestion', f.vars ->> 'suggestion'), 'marketing');
   assert p ->> 'reason' = 'no_consent', p::text;
   insert into contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at)
-    values (A, f.customer_id, 'sms', 'marketing', 'opted_in', 'test', now());
+    values (A, f.customer_id, 'sms', 'marketing', 'opted_in', 'staff', now());
   p := zella_prepare_sms(A, f.customer_id, 'cross_sell', jsonb_build_object('service', f.vars ->> 'service', 'suggestion', f.vars ->> 'suggestion'), 'marketing');
-  assert p ->> 'reason' = 'quiet_hours' or (p ->> 'allowed')::boolean, p::text;
+  assert p ->> 'reason' = 'outside_contact_hours' or (p ->> 'allowed')::boolean, p::text;
   if (p ->> 'allowed')::boolean then
     assert p ->> 'body' = 'Hi Ana, thanks for choosing Bright Smile Dental for your Teeth Cleaning. Many customers also book teeth whitening. Reply here if you''d like a time. Reply STOP to opt out.', p::text;
   end if;

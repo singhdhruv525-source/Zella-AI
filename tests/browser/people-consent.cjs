@@ -38,7 +38,7 @@ async function open(browser, email, width = 1280) {
   return { ctx, page, errors };
 }
 async function openChild(page) {
-  await page.goto(APP + "/app/records/children"); await page.waitForSelector("text=Show");
+  await page.goto(APP + "/app/records/children"); await page.getByRole("main").getByText("Show", { exact: true }).first().waitFor();
   await page.locator("select:has(option[value=closed])").selectOption("all");   // the test child isn't in the default "Open" view
   await page.waitForSelector(`text=${CHILD_TITLE}`);
   await page.click(`text=${CHILD_TITLE}`); await page.waitForSelector("[data-people=ready]");

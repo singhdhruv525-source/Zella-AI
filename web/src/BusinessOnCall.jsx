@@ -168,7 +168,7 @@ export function OnCallPanel({ workspace, refreshKey, onNotice }) {
         <div className="ba-panel-title">
           <div>
             <h2>On call</h2>
-            <p>Who your AI receptionist puts calls through to while you're closed. One time cover replaces the weekly schedule for that time.</p>
+            <p>Who your AI receptionist puts calls through to while you're closed. One time cover replaces the weekly schedule for that time.{data && !canEdit && " Only an owner or admin can change it. You can see it."}</p>
           </div>
         </div>
         {canEdit && <button type="button" className="ba-btn sm" onClick={() => setAdding(true)} disabled={!data?.staff?.length}><Icon name="add" size="sm" /><span>Add time</span></button>}
@@ -192,7 +192,7 @@ export function OnCallPanel({ workspace, refreshKey, onNotice }) {
                 </select>
               </div>
             ) : (
-              <small>{settings.enabled ? (settings.scope === "emergencies_only" ? "Emergencies only." : "Anyone who asks for a person.") : "Ask an owner or manager to set it up."}</small>
+              <small>{settings.enabled ? (settings.scope === "emergencies_only" ? "Emergencies only." : "Anyone who asks for a person.") : "Ask an owner or admin to set it up."}</small>
             )}
           </div>
         )}

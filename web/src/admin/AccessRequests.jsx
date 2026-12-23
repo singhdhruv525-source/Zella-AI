@@ -3,7 +3,7 @@ import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, LoadState, useAsync } from "../settings/SettingsKit";
 import { describeAccessRequest } from "../copy/adminRoles";
-import { accessDecideNotice, failureNote, listOrNull } from "../copy/secondPerson";
+import { accessDecideNotice, failureText, listOrNull } from "../copy/secondPerson";
 import RequestList from "./RequestList";
 import { GuardConfirm } from "../ui/ConfirmPopup";
 
@@ -20,7 +20,7 @@ export default function AccessRequests({ kind, catalog, refreshKey = 0, onChange
     if (cancelling) return;   // one cancel at a time; the buttons are disabled meanwhile
     setCancelling(true); setNotice({ text: "", tone: "success" });
     try { await callOwnerFunction("access_request_cancel", { id: r.id }); setNotice({ text: "Request cancelled. Nothing was changed.", tone: "success" }); }
-    catch (e) { setNotice({ text: `${e.message} ${failureNote(e)}`, tone: "error" }); }
+    catch (e) { setNotice({ text: failureText(e), tone: "error" }); }
     finally { setCancelling(false); state.reload(); }
   };
   return (

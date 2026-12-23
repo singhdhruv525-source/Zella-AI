@@ -274,11 +274,17 @@ begin
   assert (select status = 'queued' and held_at is null and attempts = 0 from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000132'), 'the held row after the retry';
 end $$;
 -- 8. the D-80 rule, where it exists (sql/zella_platform_approvers.sql: the owner or the partner): the partner retries;
---    an admin who is neither still can't. A stand in for that rule here, rolled back with the rest.
+--    an admin who is neither still can't. Before that file a stand in for the rule is made, rolled back with the rest.
 insert into auth.users (id, email, invited_at) values ('d1000000-0000-0000-0000-000000000004', 'partner@example.com', now());
 insert into public.platform_admins (user_id, role) values ('d1000000-0000-0000-0000-000000000004', 'security_admin');
+select to_regprocedure('public.zella_platform_is_approver(uuid)') is not null as has_rule \gset
+\if :has_rule
+-- production now has the real rule: the owner names the partner
+select 1 as named from public.zella_platform_partner_set('d1000000-0000-0000-0000-000000000003', 'd1000000-0000-0000-0000-000000000004', 'Business partner') r where (r ->> 'changed')::boolean \gset
+\else
 create function public.zella_platform_is_approver(p_user uuid) returns boolean language sql stable as $$
   select p_user in ('d1000000-0000-0000-0000-000000000003', 'd1000000-0000-0000-0000-000000000004') $$;
+\endif
 do $$
 begin
   update public.provider_deletions set status = 'dead_letter' where id = 'd3000000-0000-0000-0000-000000000112';

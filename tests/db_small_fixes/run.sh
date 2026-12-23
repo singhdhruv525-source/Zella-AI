@@ -5,11 +5,17 @@
 # Never point this at production.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zdbfix}
-export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zlive_dbfix}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zdbfix_$$}
+. "$REPO/tests/lib/own_state.sh" zella_db_small_fixes   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1"
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
+# on production now: with the built file that indexes the newer foreign keys, until it is applied (sql/MANIFEST)
+if zown_now && ! grep -qxF zella_fk_indexes_2 "$REPO/sql/MANIFEST"; then
+  $P -d "$DB" -f "$REPO/sql/zella_fk_indexes_2.sql" > /dev/null || { echo "FAIL sql/zella_fk_indexes_2.sql"; exit 1; }
+  echo "NOTE with sql/zella_fk_indexes_2.sql, built and not applied yet"; fi
+. "$REPO/tests/lib/now_helpers.sh"; zown_sql "$HERE/test.sql"
 fails=0
 fp() { local o; o=$($P -d "$DB" -f "$HERE/fingerprint.sql") || { echo FINGERPRINT_FAILED; return; }; [ ${#o} = 32 ] && echo "$o" || echo FINGERPRINT_EMPTY; }
 before=$(fp)
@@ -49,12 +55,12 @@ $P -d "$DB" -c "revoke grant option for execute on function public.zella_valid_e
 # one of the six policies missing: refused, nothing half applied
 $P -d "$DB" -c "alter policy legal_acceptances_read on public.legal_acceptances rename to zz_renamed" > /dev/null
 out=$($P -d "$DB" -f "$REPO/sql/zella_db_small_fixes.sql" 2>&1)
-if echo "$out" | grep -q "VERSION_MISMATCH" && [ -z "$($P -d "$DB" -c "select to_regclass('public.zella_db_small_fixes_record')")" ]; then
+if grep -q "VERSION_MISMATCH" <<< "$out" && [ -z "$($P -d "$DB" -c "select to_regclass('public.zella_db_small_fixes_record')")" ]; then
   echo "PASS a missing policy is refused (VERSION_MISMATCH), nothing applied"
 else echo "FAIL a missing policy was not refused: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 $P -d "$DB" -c "alter policy zz_renamed on public.legal_acceptances rename to legal_acceptances_read" > /dev/null
 $P -d "$DB" -c "create or replace function public.zella_module_on(p_business_id uuid, p_slug text) returns boolean language sql security definer set search_path = public as \$f\$ select true \$f\$" > /dev/null
 out=$($P -d "$DB" -f "$REPO/sql/zella_db_small_fixes.sql" 2>&1)
-if echo "$out" | grep -q VERSION_MISMATCH; then echo "PASS an unexpected zella_module_on body is refused (VERSION_MISMATCH)";
+if grep -q VERSION_MISMATCH <<< "$out"; then echo "PASS an unexpected zella_module_on body is refused (VERSION_MISMATCH)";
 else echo "FAIL an unexpected body was not refused: $(echo "$out" | grep -m1 ERROR)"; fails=$((fails + 1)); fi
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

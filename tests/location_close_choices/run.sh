@@ -29,7 +29,7 @@ q "insert into public.location_settings (business_id, location_id, setting_key, 
 CB=$(q "insert into public.callbacks (business_id, location_id, due_at) values ('$BA', '$LK', now() + interval '1 hour') returning id" | head -1)
 
 P1=$(as "${U}01" "select public.zella_location_close_preview('$LK', '$LA')")
-echo "$P1" | grep -q '"clash": "target_closed_then"' && echo "$P1" | grep -q '"open_callbacks": 1' && [ "$(as "${U}01" "select count(*) from jsonb_array_elements(public.zella_location_close_preview('$LK', '$LA') -> 'bookings') b where (b ->> 'fits')::boolean")" = 1 ] \
+grep -q '"clash": "target_closed_then"' <<< "$P1" && grep -q '"open_callbacks": 1' <<< "$P1" && [ "$(as "${U}01" "select count(*) from jsonb_array_elements(public.zella_location_close_preview('$LK', '$LA') -> 'bookings') b where (b ->> 'fits')::boolean")" = 1 ] \
   && ok "the preview: 1 booking fits at the main location, 1 clashes (main is closed then), 1 open callback" || bad "preview $P1"
 [ "$(as "${U}03" "select public.zella_location_close_preview('$LK', '$LA')")" = NOT_ALLOWED ] && ok "a manager can't read the close preview" || bad "manager preview"
 [ "$(as "${U}06" "select public.zella_location_close_preview('$LK', '$LA')")" = NOT_ALLOWED ] && ok "another business can't" || bad "cross preview"
@@ -54,7 +54,7 @@ wait
   || bad "main during move: waited $WAITED; $(grep -m1 -E 'ERROR|moved' "$TMPD/m2")"
 q "update public.locations set is_main = false where id = '$LK'; update public.locations set is_main = true where id = '$LA'" > /dev/null; rm -rf "$TMPD"
 R=$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', false, 'Lease ended')")
-echo "$R" | grep -q '"moved": 1' && echo "$R" | grep -q '"left": 1' && echo "$R" | grep -q '"callbacks_moved": 1' && echo "$R" | grep -q '"ready_to_close": false' \
+grep -q '"moved": 1' <<< "$R" && grep -q '"left": 1' <<< "$R" && grep -q '"callbacks_moved": 1' <<< "$R" && grep -q '"ready_to_close": false' <<< "$R" \
   && ok "without cancelling: the fitting booking and the callback move; the clash stays; not ready to close" || bad "move 1: $R"
 [ "$(q "select location_id from public.appointments where id = '$A1'")/$(q "select status from public.appointments where id = '$A2'")" = "$LA/scheduled" ] && ok "(the late booking is untouched)" || bad "state 1"
 [ "$(q "select location_id from public.callbacks where id = '$CB'")" = "$LA" ] && ok "the open callback is stored at the chosen location" || bad "callback destination"
@@ -67,8 +67,8 @@ q "insert into public.member_locations (business_id, member_id, location_id) val
 [ "$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended', '{}'::uuid[])")/$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended')")/$(q "select status from public.appointments where id = '$A2'")" = "CLASHES_CHANGED/CLASHES_CHANGED/scheduled" ] \
   && ok "canceling with a clash list that isn't the current one, or none, is refused (CLASHES_CHANGED); nothing is canceled" || bad "clash binding"
 R=$(as "${U}01" "select public.zella_location_close_move('$LK', '$LA', true, 'Lease ended', array['$A2']::uuid[])")
-echo "$R" | grep -q '"cancelled": 1' && [ "$(q "select status from public.appointments where id = '$A2'")" = cancelled ] && ok "choosing to cancel the clashes cancels the late booking" || bad "cancel: $R"
-echo "$R" | grep -q '"ready_to_close": false' && echo "$R" | grep -q '"members_only_here": 1' \
+grep -q '"cancelled": 1' <<< "$R" && [ "$(q "select status from public.appointments where id = '$A2'")" = cancelled ] && ok "choosing to cancel the clashes cancels the late booking" || bad "cancel: $R"
+grep -q '"ready_to_close": false' <<< "$R" && grep -q '"members_only_here": 1' <<< "$R" \
   && ok "not ready to close while someone works only there (the same blocker the close checks, MEMBERS_ONLY_HERE)" || bad "ready with member: $R"
 q "delete from public.member_locations where member_id = '$MM'" > /dev/null
 [ "$(q "select count(*) from public.followup_tasks where appointment_id = '$A2' and kind = 'cancellation_confirmation' and status = 'pending'")" = 1 ] && ok "its cancellation notice is queued by the existing booking path" || bad "cancel queued"
@@ -103,7 +103,7 @@ wait; CBX=$(grep -m1 -E '^[0-9a-f-]{36}$' "$TMPD/cb"); rm -rf "$TMPD"
 # ---- a regulated business: drafts only (COM-5)
 B1=$(book "$BD" "$CD" Fits 0 "$DK"); B2=$(book "$BD" "$CD" Late 11 "$DK")
 R=$(as "${U}11" "select public.zella_location_close_move('$DK', '$DA', true, 'Lease ended', array['$B2']::uuid[])")
-echo "$R" | grep -q '"drafts": 2' && echo "$R" | grep -q '"messages_queued": 0' && ok "dental: the move and the cancellation become 2 drafts, 0 queued" || bad "regulated: $R"
+grep -q '"drafts": 2' <<< "$R" && grep -q '"messages_queued": 0' <<< "$R" && ok "dental: the move and the cancellation become 2 drafts, 0 queued" || bad "regulated: $R"
 [ "$(q "select count(*) from public.followup_tasks where appointment_id in ('$B1','$B2') and status = 'pending' and kind in ('record_status_update','cancellation_confirmation')")" = 0 ] \
   && [ "$(q "select count(*) from public.followup_tasks where appointment_id = '$B2' and outcome = 'draft_instead' and status = 'cancelled'")" = 1 ] \
   && ok "no move or cancellation notice is left to send; the queued cancellation was stopped (draft_instead)" || bad "regulated queue"

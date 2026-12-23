@@ -4,12 +4,17 @@
 # as the worker would, each Stripe event is a made up object applied through the real pipeline. The same rules against
 # the fake Stripe: fake_flow_test.ts (run at the end). Isolated server only (QA-1); fake businesses, people, cards and
 # numbers (SEC-4). Template: ZPG_TEMPLATE (default zxrules_live); database ZT_DB (default zxrules).
-# ZT_BEFORE=1 runs the same checks without the two new files (the failing run before the change, for TDD).
+# ZT_STATE=now (default): production now plus sql/zella_stripe_schedule_phases.sql while that is pending (audit S1, 22 Dec
+#   2026: a schedule keeps every item and never sends phases[iterations]; the fake refuses it, as Stripe does).
+#   ZT_NO_S1=1 leaves that file out: R7 must fail.
+# ZT_STATE=before: the state sql/zella_extra_number_capacity.sql met, with that file's own apply and rollback cycle.
+# ZT_BEFORE=1 (with ZT_STATE=before) runs the same checks without the two files (the failing run before the change, for TDD).
 set -u
+STATE=${ZT_STATE:-now}; S1=zella_stripe_schedule_phases
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zxrules_live}
 # the state sql/zella_extra_number_capacity.sql meets (tests/lib/state_before.sh): production just before it, now that
 # it is applied (batch 3, 16 Dec 2026); before that, production now plus the pending files before it
-export LOC_BASE=before:zella_extra_number_capacity
+if [ "$STATE" = now ]; then export LOC_BASE=now; else export LOC_BASE=before:zella_extra_number_capacity; fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../locations/lib.sh"
 loc_build ${ZT_DB:-zxrules}
@@ -26,7 +31,12 @@ member "$BB" "${U}06" owner > /dev/null; member "$BC" "${U}04" owner > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do
   in_production $f || { bad "needs $f, which is not in production (sql/MANIFEST)"; loc_done; exit 1; }; done
 
-if [ "$BEFORE" = 1 ]; then echo "BEFORE: the two files are not applied"; else
+if [ "$STATE" = now ]; then
+  for f in $R $C; do in_production $f || { bad "needs $f, which is not in production (sql/MANIFEST)"; loc_done; exit 1; }; done
+  if [ "${ZT_NO_S1:-0}" = 1 ]; then echo "BEFORE: $S1 is not applied"
+  elif in_production $S1; then ok "production now has $S1"
+  else apply $S1 && ok "production now, plus $S1" || { bad "$S1: $(apply_err $S1)"; loc_done; exit 1; }; fi
+elif [ "$BEFORE" = 1 ]; then echo "BEFORE: the two files are not applied"; else
   # R1 to R7 (zella_extra_line_money_rules) are in production since (sql/MANIFEST), and later files build on what it
   # made, so its rollback isn't this suite's to run any more (its apply and rollback cycle ran before it was deployed);
   # applying it again must still change nothing (DB-2). R8 (zella_extra_number_capacity) is pending: the whole cycle
@@ -265,6 +275,16 @@ q "select public.zella_stripe_link_add('price_A2', 'price', '$BA', false, 'plan_
 CH=$(q "insert into public.billing_plan_changes (business_id, subscription_id, from_plan_id, to_plan_id, direction, status, stripe_schedule_id, reason)
         select '$BA', s.id, (select id from public.business_plans where business_id = '$BA' order by version limit 1), (select id from public.business_plans where business_id = '$BA' order by version desc limit 1),
                'down', 'scheduled', 'sub_sched_A', 'Fewer calls now' from public.subscriptions s where s.business_id = '$BA' returning id" | head -1)
+if [ "$STATE" = now ]; then
+  # a sign-up add-on Stripe bills too, and the current phase exactly as Stripe gave it when the schedule was made
+  q "with c as (insert into public.billing_checkouts (business_id, business_plan_id, mode, status, first_amount_minor, setup_fee_minor, idempotency_key)
+                select '$BA', id, 'pay', 'paid', 1000, 0, 'zt-checkout-a' from public.business_plans where business_id = '$BA' order by version limit 1 returning id),
+          a as (insert into public.billing_checkout_plan_addons (checkout_id, business_id, addon_code, catalog_version, quantity, unit_minor, billing_interval) select id, '$BA', 'extra_user', 'v-test', 1, 2000, 'monthly' from c returning id)
+     select public.zella_stripe_link_add('price_ADA', 'price', '$BA', false, 'plan_addon_price', id, 2000) from a" > /dev/null
+  PHA="{\"items\":[{\"price\":\"price_ADA\",\"quantity\":1},{\"price\":\"price_A\",\"quantity\":1},{\"price\":\"price_XNA\",\"quantity\":3}],\"start_date\":1797945489,\"end_date\":1800623889}"
+  [ "$(q "select count(*) from information_schema.columns where table_name = 'billing_plan_changes' and column_name = 'stripe_phase'")" = 1 ] \
+    && q "update public.billing_plan_changes set stripe_phase = '$PHA' where id = '$CH'" > /dev/null
+fi
 [ "$(q "select count(*) from public.billing_extra_lines where business_id = '$BA' and stripe_price = 'price_XNA' and status = 'active'")" = 3 ] && ok "R7 three extra numbers on the plan, a downgrade scheduled" || bad "R7 setup"
 # the reverts of the R2 cancels go to Stripe first (the worker sends them within a minute): a Price's ends wait for them
 for i in 1 2 3 4; do [ "$(sentk "$BA" extra_revert sub_A)" = none ] && break; done
@@ -272,17 +292,35 @@ for i in 1 2 3 4; do [ "$(sentk "$BA" extra_revert sub_A)" = none ] && break; do
 SB=$(q "select body from public.billing_outbox where kind = 'extra_schedule' and local_id = '$NC'")
 [ "$(q "select path || ' ' || idempotency_key from public.billing_outbox where kind = 'extra_schedule' and local_id = '$NC'")" = "/v1/subscription_schedules/sub_sched_A extra_schedule:$NC:$CH" ] \
   && ok "R7 the schedule is updated too" || bad "R7 no schedule update: $SB"
+if [ "$STATE" = now ]; then
+  [ "$(jq -c '[.proration_behavior, .end_behavior, [.phases[].items | map([.price, .quantity])], [.phases[].proration_behavior], .phases[0].start_date]' <<< "$SB" 2> /dev/null)" \
+      = '["none","release",[[["price_ADA",1],["price_A",1],["price_XNA",2]],[["price_ADA",1],["price_A2",1],["price_XNA",2]]],["none","none"],1797945489]' ] \
+    && ok "R7 both phases list the 2 extras still active and keep the sign-up add-on, with Stripe's dates, nothing prorated" || bad "R7 phases $SB"
+  [ "$(jq -c '[.phases[1].duration, (tostring | contains("iterations"))]' <<< "$SB" 2> /dev/null)" = '[{"interval":"month","interval_count":1},false]' ] \
+    && ok "R7 one month by duration: phases[iterations], which Stripe refuses, is not sent" || bad "R7 iterations: $SB"
+else
 [ "$(echo "$SB" | jq -c '[.proration_behavior, .end_behavior, .phases[0].items, .phases[1].items]' 2> /dev/null)" \
     = '["none","release",[{"price":"price_A","quantity":1},{"price":"price_XNA","quantity":2}],[{"price":"price_A2","quantity":1},{"price":"price_XNA","quantity":2}]]' ] \
   && [ "$(echo "$SB" | jq '.phases[0].start_date')" = "$(q "select extract(epoch from current_period_start)::bigint from public.subscriptions where business_id = '$BA'")" ] \
   && ok "R7 both phases list the 2 extras still active (the next phase can't bring it back), nothing prorated" || bad "R7 phases $SB"
+fi
 [ "$(q "select body #>> '{items,0,quantity}' from public.billing_outbox where kind = 'extra_end' and local_id = '$NC'")" = 2 ] && ok "R7 and the subscription's quantity drops to 2 as before" || bad "R7 end"
+if [ "$STATE" = now ]; then
+  refusedk "$BA" extra_schedule '{"status":404,"type":"invalid_request_error","code":"resource_missing"}' > /dev/null   # the worker's own shape
+  [ "$(q "select count(*) from public.platform_alerts where severity = 'urgent' and detail like '%sub_sched_A%' and meta ->> 'change_id' = '$CH'")/$(q "select path from public.billing_outbox where idempotency_key = 'release:$CH'")/$(q "select count(*) from public.platform_alerts where kind = 'billing_outbox_held' and business_id = '$BA' and detail like 'extra_schedule%'")" \
+      = "1//v1/subscription_schedules/sub_sched_A/release/0" ] && ok "R7 Stripe refused the schedule update: its release is asked for (its next phase would bill the extra again), one urgent alert" || bad "R7 refused"
+  # ARC-7: the downgrade's own phases come from the same builder
+  q "select public.zella_stripe_after_schedule(row(gen_random_uuid(), '$BA', 'schedule', 'k-test-sched', 'POST', '/v1/subscription_schedules', '{}'::jsonb, 'plan_change', '$CH', 'sent', 1, now(), null, now(), 'sub_sched_A', ('{\"livemode\":false,\"phases\":[' || '$PHA' || ']}')::jsonb, null, now(), now())::public.billing_outbox)" > /dev/null 2>&1
+  [ "$(q "select body -> 'phases' = public.zella_extra_schedule_phases(c) from public.billing_outbox o, public.billing_plan_changes c where o.idempotency_key = 'downgrade:$CH:phases' and c.id = '$CH'")" = t ] \
+    && ok "R7 a new downgrade's phases come from the same builder (ARC-7)" || bad "R7 builder"
+else
 refusedk "$BA" extra_schedule '{"error":{"type":"invalid_request_error","code":"resource_missing"}}' > /dev/null
 [ "$(q "select count(*) from public.platform_alerts where kind = 'billing_extra_schedule_failed' and detail like '%sub_sched_A%'")" = 1 ] && ok "R7 Stripe refused the schedule update: an admin is told to remove it by hand" || bad "R7 alert"
 # ARC-7: the downgrade's own phases come from the same builder
 q "select public.zella_stripe_after_schedule(row(gen_random_uuid(), '$BA', 'schedule', 'k-test-sched', 'POST', '/v1/subscription_schedules', '{}'::jsonb, 'plan_change', '$CH', 'sent', 1, now(), null, now(), 'sub_sched_A', '{\"livemode\":false}'::jsonb, null, now(), now())::public.billing_outbox)" > /dev/null 2>&1
 [ "$(q "select body -> 'phases' = public.zella_extra_schedule_phases(c) from public.billing_outbox o, public.billing_plan_changes c where o.idempotency_key = 'downgrade:$CH:phases' and c.id = '$CH'")" = t ] \
   && ok "R7 a new downgrade's phases come from the same builder (ARC-7)" || bad "R7 builder"
+fi
 
 # ================================================================================================================
 # R8. A paid extra number raises the number limit (the plan limit check, one place)
@@ -307,9 +345,9 @@ q "update public.billing_extra_lines set status = 'ended', ends_at = now() - int
 # R1, R2 and R7 against the fake Stripe (the worker's own send step; never Stripe)
 # ================================================================================================================
 if [ -z "${ZT_NO_FAKE:-}" ]; then
-  FOUT=$(cd "$HERE" && NO_COLOR=1 ZX_DB=$DB deno test --no-lock --allow-net=127.0.0.1 --allow-env --allow-run=psql --allow-read fake_flow_test.ts 2>&1)
+  FOUT=$(cd "$HERE" && NO_COLOR=1 ZX_DB=$DB ZX_STATE=$STATE deno test --no-lock --allow-net=127.0.0.1 --allow-env --allow-run=psql --allow-read fake_flow_test.ts 2>&1)
   echo "$FOUT" | grep -E '\.\.\. (ok|FAILED)' | sed 's/^/  fake: /'
-  echo "$FOUT" | grep -qE '^ok \| [0-9]+ passed \| 0 failed' && ok "the fake Stripe flow: $(echo "$FOUT" | grep -oE '[0-9]+ passed \| [0-9]+ failed' | tail -1)" \
+  grep -qE '^ok \| [0-9]+ passed \| 0 failed' <<< "$FOUT" && ok "the fake Stripe flow: $(echo "$FOUT" | grep -oE '[0-9]+ passed \| [0-9]+ failed' | tail -1)" \
     || bad "the fake Stripe flow: $(echo "$FOUT" | grep -E 'error|AssertionError|FAILED' | head -5)"
 fi
 
@@ -351,7 +389,8 @@ fi
   && [ -n "$(as "${U}01" "select public.zella_extra_numbers_paid('$BA')" | grep -i 'permission denied')" ] && ok "signed in users can't run the server steps" || bad "grants"
 [ "$(as "${U}02" "select public.zella_owner_extra_line_confirm('$BA', '$NF', 1)" aal2)" = NOT_ALLOWED ] && ok "a business admin can't confirm (only the business owner)" || bad "admin confirm"
 [ "$(as "${U}06" "select public.zella_owner_extra_line_confirm('$BB', '$NF', 1)" aal2)" = NOT_FOUND ] && ok "another business's owner can't confirm it (TEN-7)" || bad "cross confirm"
-if [ "$BEFORE" != 1 ]; then
+# (later files build on both in production now, so their own rollbacks are this suite's to run only in ZT_STATE=before)
+if [ "$BEFORE" != 1 ] && [ "$STATE" = before ]; then
   [ "$(rollback_try $R)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while lines carry attempt keys (DB-4)" || bad "rollback data: $(rollback_err $R)"
   # a function someone changed by hand: both files and both rollbacks refuse, and change nothing (DB-3)
   PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift

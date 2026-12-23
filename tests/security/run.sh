@@ -37,7 +37,7 @@ dropmade() { # db: only the very database this run made (same oid). A drop that 
   unset "MADE[$1]"
 }
 trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
-MIGRATIONS=(${MIGRATIONS:-zella_invitation_hardening zella_billing_hardening zella_mfa_enforcement zella_platform_roles_fix zella_platform_alerts_policy_fix zella_viewer_read_only zella_staff_add_lead zella_call_content_privacy zella_capabilities zella_record_links_secrets zella_money zella_presets_v2 zella_automation_presets_v2 zella_receptionist_industry_rules zella_readiness zella_appointment_records zella_record_files zella_ai_caller_fixes zella_message_courtesy zella_google_leads zella_calendar_providers zella_store_orders zella_record_files_purge_retry zella_callback_scheduling_edit zella_owner_invitation_acceptance zella_preset_field_privacy zella_offer_code_attempts zella_callback_call_tenant_fk zella_tenant_mismatch_log zella_dispatch_destination zella_writing_cleanup})
+MIGRATIONS=(${MIGRATIONS:-zella_invitation_hardening zella_billing_hardening zella_mfa_enforcement zella_platform_roles_fix zella_platform_alerts_policy_fix zella_viewer_read_only zella_staff_add_lead zella_call_content_privacy zella_capabilities zella_record_links_secrets zella_money zella_presets_v2 zella_automation_presets_v2 zella_receptionist_industry_rules zella_readiness zella_appointment_records zella_record_files zella_ai_caller_fixes zella_message_courtesy zella_google_leads zella_calendar_providers zella_store_orders zella_record_files_purge_retry zella_callback_scheduling_edit zella_owner_invitation_acceptance zella_preset_field_privacy zella_offer_code_attempts zella_private_record_access zella_callback_call_tenant_fk zella_tenant_mismatch_log zella_dispatch_destination zella_writing_cleanup})
 
 # every test's database name is checked before any test runs: a name the guard refuses (a prefix too long for the
 # longest test name) stops the suite here, never half way with some tests run (CodeAnt P1 on #284); and on the copy
@@ -73,6 +73,8 @@ for t in "$HERE"/*_test.sql; do
     # each migration must also be safe to run twice
     for m in "${extra[@]}"; do out=$({ echo "set check_function_bodies = off;"; cat "$m"; } | $PSQL -d "$db" -f - 2>&1) || fail "second run of $(basename "$m"): $(echo "$out" | grep -m1 ERROR)"; done
   fi
+  # fixtures insert live businesses (see the file); nothing changes unless the fallback number guard is there
+  out=$($PSQL -d "$db" -f "$REPO/tests/lib/live_business_fixtures.sql" 2>&1) || { fail "live business fixtures for $name: $(grep -m1 ERROR <<< "$out")"; continue; }
   SEC_RAN=$((SEC_RAN + 1))   # its setup worked: it runs now
   out=$($PSQL -d "$db" -f "$t" 2>&1); code=$?
   echo "$out" | grep -o 'PASS .*'

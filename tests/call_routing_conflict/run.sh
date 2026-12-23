@@ -13,10 +13,11 @@
 # transfer, end of call report) while a matching pair still records its call; the rollback (twice, through
 # sql/rollback/run.sh) restores production's function exactly and keeps the alerts; it refuses a changed function;
 # the file applies again after it.
-#   tests/call_routing_conflict/run.sh      (env ZPG_HOST ZPG_PORT DB TEMPLATE; TEMPLATE defaults to zprod3, else zbase)
+#   tests/call_routing_conflict/run.sh      (env ZPG_HOST ZPG_PORT DB)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_routing_conflict}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_routing_conflict_$$}
+. "$REPO/tests/lib/own_state.sh" zella_call_routing_conflict   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "${DB}_x" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
@@ -25,21 +26,17 @@ SIG="public.zella_business_for_number(text,text,uuid)"
 PROD_MD5=051170698159c7b440ebb7ca62a3a0eb; PROD_SRC_MD5=eaa05f56f3d943768066e5b48ab780f3; NEW_MD5=5f066cb575f536698873724a6e4b65ef
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
-# the template: zprod3 (the isolated copy of production) when there is one, else the schema baseline (sql/baseline)
-. "$REPO/tests/lib/pick_template.sh"; zella_pick_template
-mkdb() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" -c "create database $1 template $TEMPLATE" > /dev/null || exit 1
-  # the assistant request (sql/zella_assistant_delivery.sql) when the template predates it (the 4 Nov baseline)
-  if [ "$("${P[@]}" -d "$1" -c "select to_regprocedure('public.zella_assistant_for_call(text,text,text)') is null")" = t ]; then
-    "${P[@]}" -d "$1" -f "$REPO/sql/zella_assistant_delivery.sql" > /dev/null 2>&1 || { echo "FAIL could not add zella_assistant_for_call to the copy"; exit 1; }
-  fi
-}
+trap 'for d in "$DB" "${DB}_x"; do psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done' EXIT
+mkdb() { "$REPO/tests/lib/build_live.sh" "$1" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build $1"; exit 1; }; }
 mkdb "$DB"
 q() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "${1:-$DB}" -q 2>&1; }
 fp() { q "select md5(pg_get_functiondef('$SIG'::regprocedure))" "${1:-$DB}"; }
+if ! zown_now; then
 [ "$(fp)" = "$PROD_MD5" ] && [ "$(q "select md5(prosrc) from pg_proc where oid = '$SIG'::regprocedure")" = "$PROD_SRC_MD5" ] \
   && ok "the copy has production's function (body md5 $PROD_SRC_MD5, as recorded from production)" || { bad "the copy's function is not production's: $(fp)"; exit 1; }
+fi
 
 # test data only: businesses A and B (active), D (suspended); A has two numbers and a paused one, B one, D one
 A=c7000000-0000-0000-0000-00000000000a; B=c7000000-0000-0000-0000-00000000000b; D=c7000000-0000-0000-0000-00000000000d
@@ -65,7 +62,9 @@ CONFLICT=(
 )
 look() { IFS='|' read -r n v f <<< "$1"; q "select coalesce(public.zella_business_for_number($n, $v, $f)::text, 'none')"; }
 declare -A was
-for c in "${SAME[@]}" "${CONFLICT[@]}"; do was[$c]=$(look "$c"); done
+for c in "${SAME[@]}"; do was[$c]=$(look "$c"); done
+zown_now || for c in "${CONFLICT[@]}"; do was[$c]=$(look "$c"); done   # (production now would raise its alerts here)
+if ! zown_now; then
 [ "${was["'$NA'|'test-vapi-b'|null"]}" = "$B" ] && ok "before: number of A with the Vapi phone ID of B is routed to B (the gap)" || bad "before gap: ${was["'$NA'|'test-vapi-b'|null"]}"
 [ "$(q "select count(*) from public.platform_alerts where kind = 'call_routing_conflict'")" = 0 ] && ok "before: no alert" || bad "before alert"
 
@@ -78,14 +77,19 @@ d=$(fp "${DB}_x"); out=$(apply "$MIG" "${DB}_x")
 mkdb "${DB}_x"; q "drop function public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)" "${DB}_x" > /dev/null
 out=$(apply "$MIG" "${DB}_x"); [[ "$out" == *"zella_platform_alert is missing"* ]] && [ "$(fp "${DB}_x")" = "$PROD_MD5" ] && ok "without the admin alert function the file stops and nothing changes" || bad "no alert fn: $out"
 "${P[@]}" -d postgres -c "drop database if exists ${DB}_x" > /dev/null
-
+fi
 grants() { q "select has_function_privilege('anon', '$SIG', 'execute')::text || has_function_privilege('authenticated', '$SIG', 'execute')::text || has_function_privilege('service_role', '$SIG', 'execute')::text || has_function_privilege('public', '$SIG', 'execute')::text"; }
 g_before=$(grants)
+if ! zown_now; then
 out=$(apply "$MIG") && ok "applies" || { bad "applies: $out"; exit 1; }
 out=$(apply "$MIG") && ok "applies again" || bad "second apply: $out"
+fi
 [ "$(fp)" = "$NEW_MD5" ] && ok "the new fingerprint is the recorded one ($NEW_MD5)" || bad "fingerprint $(fp)"
 [ "$(grants)" = "falsefalsetruefalse" ] && [ "$(grants)" = "$g_before" ] && ok "server only, as before: anon, authenticated and public can't run it, service_role can" || bad "grants $(grants) (before $g_before)"
 
+# (the same answers written out, so production now is held to them too)
+WANT=(A A B A B A B A A A A B A none A none none none none A none B none A A); name() { case $1 in "$A") echo A;; "$B") echo B;; "$D") echo D;; *) echo "$1";; esac; }
+for i in "${!SAME[@]}"; do [ "$(name "${was[${SAME[$i]}]}")" = "${WANT[$i]}" ] || bad "case $i ${SAME[$i]} gives $(name "${was[${SAME[$i]}]}"), want ${WANT[$i]}"; done
 n=0; for c in "${SAME[@]}"; do now=$(look "$c"); [ "$now" = "${was[$c]}" ] || { bad "changed: $c was ${was[$c]}, now $now"; n=$((n + 1)); }; done
 [ $n = 0 ] && ok "${#SAME[@]} lookups that are not conflicts give exactly what production's function gave (number alone, ID alone, matching pairs, paused, stopped, fallback)" || true
 [ "$(look "'$NA'|null|null")$(look "null|'test-vapi-b'|null")$(look "'$NA'|'test-vapi-a'|null")$(look "'$NA'|'test-vapi-a2'|null")" = "$A$B$A$A" ] \
@@ -140,6 +144,7 @@ w=$(q "select (select count(*) from public.calls where external_call_id = '$CALL
 [ "$(q "select public.zella_record_call_status('test-call-match-0001', 'ringing', '$NA', 'test-vapi-a', '$FROM', 'inbound', now(), null)")" = recorded ] \
   && [ "$(q "select business_id from public.calls where external_call_id = 'test-call-match-0001'")" = "$A" ] && ok "a matching pair still records its call for A" || bad "matching call"
 
+if ! zown_now; then
 # rollback: production's function exactly, the alerts kept; twice; refuses a changed function; the file applies again
 n_alerts=$(q "select count(*) from public.platform_alerts where kind = 'call_routing_conflict'")
 out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && [ "$(q "select md5(prosrc) || provolatile::text from pg_proc where oid = '$SIG'::regprocedure")" = "${PROD_SRC_MD5}s" ] \
@@ -151,6 +156,6 @@ out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && ok "rollback runs twice" || bad 
 out=$(apply "$MIG") && [ "$(fp)" = "$NEW_MD5" ] && ok "applies again after the rollback" || bad "reapply: $out"
 q "create or replace function public.zella_business_for_number(p_called_number text, p_vapi_phone_number_id text default null, p_fallback uuid default null) returns uuid language plpgsql volatile security definer set search_path = public as \$f\$ begin return null; end \$f\$" > /dev/null
 d=$(fp); out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$d" ] && ok "the rollback refuses a changed function (ROLLBACK_DRIFT) and changes nothing" || bad "rollback drift: $out"
+fi
 
-[ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

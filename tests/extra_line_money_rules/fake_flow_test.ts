@@ -20,7 +20,7 @@ const psql = async (db: string, text: string) => {
 };
 // the isolated test server only (the same check as tests/lib/isolated_guard.sh)
 const dir = await psql("postgres", "select case when inet_server_addr() is null then current_setting('data_directory') end");
-if (dir !== "/var/lib/postgresql/zella-sec/data") throw new Error("REFUSED: not the isolated test server");
+if (!["/var/lib/postgresql/zella-sec/data", "/var/lib/postgresql/zella-sec17/data"].includes(dir)) throw new Error("REFUSED: not the isolated test server");
 const sql = (text: string) => psql(DB, text);
 const lit = (v: unknown) => `$j$${JSON.stringify(v).replaceAll("$j$", "")}$j$::jsonb`;
 // as a signed in person (code verified session)
@@ -28,7 +28,10 @@ const as = (user: string, text: string) =>
   sql(`begin; select set_config('request.jwt.claims', json_build_object('sub','${user}','role','authenticated','aal','aal2')::text, true) is null; set local role authenticated; ${text}; commit;`)
     .then((o) => o.split("\n").filter((x) => x !== "f").join("\n"));
 
-const fake = startFakeStripe();
+// ZX_STATE=before runs an earlier version of the schedule, whose phases[iterations] the real Stripe refuses (sandbox, 22 Dec
+// 2026): only there is the fake told to take it. On production now it refuses it, as Stripe does.
+const OLD = Deno.env.get("ZX_STATE") === "before";
+const fake = startFakeStripe({ oldSchedules: OLD });
 const stripe = stripeClient({ secretKey: "sk_test_extra_rules", baseUrl: fake.url });
 // the worker's two database calls, through psql instead of the backend's RPC endpoint
 const rpc: Rpc = (fn, args) => {
@@ -133,6 +136,17 @@ Deno.test("R1 R7: two paid extras; releasing one during a scheduled downgrade ta
   const extraItem = () => fake.objects.get(subId)!.items.data.find((x: Json) => x.price.id === extraPrice);
   assertEquals(Number(extraItem()?.quantity), 2, "Stripe's item has the 2 paid extras");
 
+  // a sign-up add-on Stripe bills on the same subscription (audit S1): it must stay through the downgrade
+  const addon = await stripe.post("/v1/prices", { currency: "usd", unit_amount: 2000, recurring: { interval: "month" }, product: "prod_fake_rules" }, "fake-rules-price-addon");
+  if (!OLD) {
+    const first = sub.items.data[0];
+    sub.items.data.push({ ...first, id: "si_fake_addon", price: fake.objects.get(addon.id), quantity: 1 });
+    await sql(`with c as (insert into public.billing_checkouts (business_id, business_plan_id, mode, status, first_amount_minor, setup_fee_minor, idempotency_key)
+                 select '${biz}', id, 'pay', 'paid', 1000, 0, 'fake-rules-checkout' from public.business_plans where business_id = '${biz}' and version = 1 returning id),
+               a as (insert into public.billing_checkout_plan_addons (checkout_id, business_id, addon_code, catalog_version, quantity, unit_minor, billing_interval)
+                 select id, '${biz}', 'extra_user', 'v-test', 1, 2000, 'monthly' from c returning id)
+               select public.zella_stripe_link_add('${addon.id}', 'price', '${biz}', false, 'plan_addon_price', id, 2000) from a`);
+  }
   // a downgrade, scheduled the way zella_stripe_after_schedule does it: both phases list the active extras
   const p2 = await stripe.post("/v1/prices", { currency: "usd", unit_amount: 59900, recurring: { interval: "month" }, product: "prod_fake_rules" }, "fake-rules-price-2");
   const ch = await sql(`insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages, idempotency_key, values_hash, created_by)
@@ -148,6 +162,11 @@ Deno.test("R1 R7: two paid extras; releasing one during a scheduled downgrade ta
   const sched = [...fake.objects.values()].find((o) => o.object === "subscription_schedule" && o.subscription === subId)!;
   const qty = (phase: number) => Number(sched.phases[phase].items.find((x: Json) => x.price === extraPrice)?.quantity ?? 0);
   assertEquals([qty(0), qty(1)], [2, 2], "the schedule's phases keep both paid extras");
+  const kept = () => fake.objects.get(sched.id)!.phases.map((p: Json) => p.items.some((x: Json) => x.price === addon.id));
+  if (!OLD) {
+    assertEquals(kept(), [true, true], "the add-on is in the current phase and in the next one");
+    assert(fake.objects.get(subId)!.items.data.some((x: Json) => x.price.id === addon.id), "the add-on is still on the subscription");
+  }
 
   const invoicesBefore = [...fake.objects.values()].filter((o) => o.object === "invoice").length;
   assertEquals(JSON.parse(await as(OWNER, `select public.zella_extra_number_release('${a}', 'Not needed any more')`)).status, "ending");
@@ -160,6 +179,11 @@ Deno.test("R1 R7: two paid extras; releasing one during a scheduled downgrade ta
   assertEquals([...fake.objects.values()].filter((o) => o.object === "invoice").length, invoicesBefore, "nothing invoiced or prorated by the release");
   const upd = fake.requests.filter((r) => r.path === `/v1/subscription_schedules/${sched.id}`).pop()!;
   assertEquals(upd.body.proration_behavior, "none");
+  if (!OLD) {
+    assertEquals(kept(), [true, true], "releasing an extra keeps the add-on in both phases");
+    const bodies = fake.requests.filter((r) => r.path.startsWith("/v1/subscription_schedules/")).map((r) => JSON.stringify(r.body));
+    assert(bodies.length >= 2 && !bodies.some((b) => b.includes("iterations")), "no schedule sent has phases[iterations]");
+  }
 });
 
 Deno.test({ name: "cleanup", sanitizeOps: false, sanitizeResources: false, fn: async () => { await fake.stop(); } });

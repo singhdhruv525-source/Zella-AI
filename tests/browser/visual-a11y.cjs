@@ -29,7 +29,7 @@ const LIST = { total: 3, page: 0, size: 25, sort: "newest", unavailable: [], ind
     problems: i === 2 ? { count: 1, items: [{ kind: "invitation_expired", title: "The owner invitation expired", severity: "warning" }] } : { count: 0, items: [] } })) };
 
 const PAGES = [
-  { app: "crm", url: "/app", name: "crm-today", ready: ".ba-content" },
+  { app: "crm", url: "/app", name: "crm-home", ready: ".ba-content" },
   { app: "crm", url: "/app/calls", name: "crm-calls", ready: ".ba-content" },
   { app: "crm", url: "/app/settings/profile/info", name: "crm-settings", ready: ".zs-card" },
   { app: "crm", url: "/app/settings/me/appearance", name: "crm-appearance", ready: ".zs-look-grid" },
@@ -58,6 +58,7 @@ async function page(b, { theme, width, blockFonts = false, reducedMotion = "no-p
     const u = decodeURIComponent(r.request().url());
     const fn = u.includes("/rpc/") ? u.split("/rpc/")[1].split("?")[0] : null;
     if (fn === "zella_my_workspaces") return r.fulfill({ json: [ws, { ...ws, id: "20000000-0000-0000-0000-000000000002", name: "Glow Downtown" }] });
+    if (fn === "zella_web_crm") return r.fulfill({ json: { web_crm: true } });   // the plan has the web CRM (D-307)
     if (fn === "zella_workspace_navigation") return r.fulfill({ json: NAV });
     if (fn === "zella_admin_role") return r.fulfill({ json: "zella_owner" });
     if (fn === "zella_business_settings") return r.fulfill({ json: { business: { name: ws.name, city: "Austin", country: "US" }, hours: [], closures: [] } });
@@ -129,7 +130,7 @@ const summary = [];
     const { ctx, p } = await page(b, { theme: "zella", width: 1366, reducedMotion: "reduce" });
     await p.goto(BASE + "/app"); await p.waitForSelector(".ba-content").catch(() => {}); await p.waitForTimeout(1500);
     const anim = await p.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => (a.animationName || a.constructor.name) + " " + (a.effect?.getComputedTiming?.().duration ?? "")));
-    summary.push({ page: "reduced motion (CRM Today)", runningAnimations: anim.slice(0, 10), count: anim.length });
+    summary.push({ page: "reduced motion (CRM Home)", runningAnimations: anim.slice(0, 10), count: anim.length });
     await ctx.close();
   }
   await b.close();

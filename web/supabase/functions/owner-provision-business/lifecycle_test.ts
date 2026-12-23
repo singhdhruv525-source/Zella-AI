@@ -106,9 +106,28 @@ Deno.test("business_delete_draft passes the actor, removes only that business's 
   assertEquals((r as Record<string, unknown>).filesLeft, 2);
 });
 
+Deno.test("business_delete_draft removes its files in the other buckets too, only its own and only in known buckets", async () => {
+  const calls: Call[] = []; const removed: Removed = [];
+  const data = { ...okDelete.data, other_files: [`brand-assets/${BIZ}/logo.png`, `record-files/${BIZ}/r/1.pdf`, "brand-assets/other-business/logo.png", `voice-samples/${BIZ}/x.mp3`] };
+  const r = await lifecycleHandlers(deleteAdmin({ data, error: null }, calls, removed), deleteFields, kit, "actor", "zella_owner").handlers.business_delete_draft();
+  assertEquals(removed, [["business-documents", `${BIZ}/owner_identity/a.pdf`, `${BIZ}/x/b.png`], ["record-files", `${BIZ}/r/1.pdf`], ["brand-assets", `${BIZ}/logo.png`]]);
+  assertEquals(r, { businessId: BIZ, name: "Glow", deleted: true, filesRemoved: 4, filesLeft: 0 });
+  // storage refuses: everything left is counted
+  const left = await lifecycleHandlers(deleteAdmin({ data, error: null }, [], [], new Error("down")), deleteFields, kit, "actor", "zella_owner").handlers.business_delete_draft();
+  assertEquals((left as Record<string, unknown>).filesLeft, 4);
+});
+
 Deno.test("business_delete_draft explains why a business is not a draft, and keeps database errors", async () => {
   const cases: [string, number, string][] = [
     ["NOT_A_DRAFT: calls,phone_numbers", 409, "it has calls, it has phone numbers"],
+    ["NOT_A_DRAFT: legal_hold,billing", 409, "it is on a legal hold, it has billing records"],
+    ["NOT_A_DRAFT: email_code_unclassified,email_being_sent", 409, "it has an email of a kind Zella Voice hasn't placed yet (tell the Zella Voice developer), an email to it is being sent right now (try again in 10 minutes)"],
+    ["EMAIL_BEING_SENT", 409, "being sent right now, so nothing was deleted"],
+    ["NOT_A_DRAFT: number_being_bought,work_in_progress", 409, "a phone number is being bought for it (try again once the order is finished), Zella Voice is sending or saving something for it right now (try again in 45 minutes)"],
+    ["NOT_A_DRAFT: email_domain_being_removed", 409, "its email domain is still being removed at the email provider (try again tomorrow)"], ["EMAIL_DOMAIN_BEING_REMOVED", 409, "still being removed at the email provider, so nothing was deleted"],
+    ["NUMBER_BEING_BOUGHT", 409, "is being bought for this business, so nothing was deleted"], ["WORK_IN_PROGRESS", 409, "right now, so nothing was deleted"],
+    ["NOT_A_DRAFT: calls,legal_hold,purge_list_incomplete,assistant_active", 409, "it has calls, it is on a legal hold, Zella Voice stores a new kind of data that deleting a business doesn't cover yet (tell the Zella Voice developer), its receptionist still answers calls"],
+    ["PURGE_LIST_INCOMPLETE: new_table", 409, "nothing was deleted"],
     ["NAME_MISMATCH", 400, "doesn't match"], ["NOT_FOUND", 404, "not found"], ["NOT_ALLOWED", 403, "super admin"],
     ["BUSY: an invitation for this business is being accepted right now", 409, "Try again"],
   ];
@@ -642,6 +661,20 @@ Deno.test("exportFailureText reads file errors with or without a path", async ()
   assertEquals(exportFailureText("file read failed"), "A stored file couldn't be read.");
   assertEquals(exportFailureText("file upload failed"), "A stored file couldn't be copied.");
   assertEquals(exportFailureText("file read failed (404): b1/x.jpg"), "A stored file couldn't be read (404).");
+  assertEquals(exportFailureText("Error: file read failed (404): b1/ana lopez.jpg"), "A stored file couldn't be read (404).");
+});
+
+// CodeAnt, critical (#258): a job that failed before the worker removed addresses still has one in last_error, so the
+// status list removes it too (_shared/path_free_error.ts, the worker's own rule)
+Deno.test("export_status: any other failure is shown without a stored file's address", async () => {
+  const rows = [
+    { id: A, business_id: B, status: "failed", last_error: "error sending request for url (https://ref.supabase.co/storage/v1/object/business-documents/9f/scan(1)passport.jpg): connection reset" },
+    { id: B, business_id: B, status: "failed", last_error: "object 9f/customers/maria ana lopez passport.jpg is locked" },
+    { id: C, business_id: B, status: "failed", last_error: null },
+  ];
+  const admin = { from: () => { const c: Record<string, unknown> = {}; for (const m of ["select", "eq", "order", "limit"]) c[m] = () => c; c.then = (r: (v: unknown) => unknown) => r({ data: rows, error: null }); return c; } } as unknown as SupabaseClient;
+  const status = await lifecycleHandlers(admin, {}, kit, "owner-9", "zella_owner").handlers.export_status() as { jobs: Record<string, unknown>[] };
+  assertEquals(status.jobs.map((j) => j.last_error), ["error sending request for url ([address removed]): connection reset", "object [address removed]", null]);
 });
 
 // CodeAnt nitpick on #837: the texting registration save is a setup step too, so a failed save shows in provisioning

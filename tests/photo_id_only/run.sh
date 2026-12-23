@@ -13,11 +13,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zpid_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_photo_id_only   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpid_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_photo_id_only.sql"; RB="$REPO/sql/rollback/zella_photo_id_only_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
@@ -81,11 +82,12 @@ check_all() {
   chk "$1: finishing Create Business needs no document" "$(docs_ok "$NOID")" "true"
   chk "$1: Missing lists a business without its photo ID only" "$(missing_ids "$ID")" ""
 }
+if ! zown_now; then
 echo "-- before the file (each of these must FAIL)"
 out=$(check_all before); echo "$out" | sed 's/^/   /'
 nb=$(echo "$out" | grep -c '^PASS' || true)
 if [ "$nb" = "0" ]; then ok "every check fails before the file"; else bad "$nb checks passed before the file"; fi
-if echo "$out" | grep -q '^FAIL SETUP'; then bad "a setup step failed before the file"; fi
+if grep -q '^FAIL SETUP' <<< "$out"; then bad "a setup step failed before the file"; fi
 
 # a photo ID rejected while the file runs (CodeAnt 4921741308): RACE's tries were used up by two rejected registrations;
 # session B rejects its photo ID (the trigger adds a try) and holds its transaction open while the file starts. The
@@ -100,6 +102,7 @@ held=$!; sleep 0.7
 wait "$held"
 chk "a photo ID rejected while the file ran still counts (the recount sees it)" "$(attempts "$RACE")" "1"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+fi
 echo "-- after the file"
 check_all after
 chk "the check says no document is needed now" "$(as "$ADMIN" "(select c ->> 'detail' from jsonb_array_elements(public.zella_admin_setup_state('$NOID') #> '{goLive,checks}') c where c ->> 'key' = 'documents')")" \
@@ -112,15 +115,18 @@ chk "with no photo ID the owner is asked to try again" "$(ident "$REJ" status)" 
 chk "a registration upload is kept (still listed)" "$(q "select count(*) from jsonb_array_elements(public.zella_onboarding_identity('$REJ') -> 'documents') d where d ->> 'kind' = 'business_registration'")" "1"
 
 # tries recounted from photo IDs only (owner, 14 Dec 2026)
+if ! zown_now; then   # recounted once, when the file was applied
 chk "tries used by rejected registrations are given back" "$(attempts "$STUCK")" "0"
 chk "that owner is asked for the photo ID again, not stuck in review" "$(ident "$STUCK" status) $(ident "$STUCK" upload_kinds)" 'needed ["owner_identity"]'
 chk "a rejected photo ID (since replaced) still counts; the registration doesn't" "$(attempts "$MIXED")" "1"
+fi
 chk "a rejected photo ID and a provider decline both still count" "$(attempts "$PHOTO2")" "2"
 chk "the owner with two failed photo ID tries stays in review" "$(ident "$PHOTO2" status)" "in_review"
 
 # the rollback refuses anything but read committed: at repeatable read its snapshot predates the lock wait, so it could
 # see no archive rows and undo nothing (CodeAnt on #828)
 after=$(defs)
+if ! zown_now; then
 out=$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)
 case "$out" in *ISOLATION_REQUIRED*) ok "rollback refuses repeatable read";; *) bad "rollback refuses repeatable read (got: ${out:0:160})";; esac
 chk "nothing undone at repeatable read" "$(defs)" "$after"
@@ -147,6 +153,7 @@ rollback_archive_row_missing_check "$RB" zella_photo_id_only 'public.zella_admin
 chk "rollback restores every definition exactly" "$(defs)" "$before"
 chk "rollback puts the recounted tries back exactly" "$(attempts "$STUCK") $(attempts "$MIXED") $(attempts "$PHOTO2")" "2 2 2"
 chk "rollback leaves no saved values behind" "$(q "select count(*) from public.zella_migration_values where migration = 'zella_photo_id_only'")" "0"
+fi
 
 echo "photo_id_only: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1

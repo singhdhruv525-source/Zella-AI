@@ -113,3 +113,68 @@ test("the repository's order lists every pending migration exactly once, each wi
   assert.equal(new Set(listed).size, listed.length, "each once");
   for (const n of listed) assert.ok(existsSync(join(REPO, `sql/rollback/${n}_rollback.sql`)), `${n} has its rollback`);
 });
+
+// CodeAnt on PR 951: a step published a workflow that calls a function a later step creates. A workflow is published only
+// at or after the step of every pending file that makes or replaces a function it calls, and one that calls a function
+// production doesn't have yet is published in some step.
+function publishProblems({ order: list, sql, steps, workflows, live }) {
+  const at = new Map(), made = new Set();
+  list.forEach((name, i) => {
+    const text = sql(name);
+    const changed = [...text.matchAll(/create (?:or replace )?function public\.(\w+)/gi), ...text.matchAll(/\('public\.(\w+)\([^']*\)',\s*(?:'[0-9a-f]{32}'|null),\s*'[0-9a-f]{32}'/g)].map((m) => m[1]);
+    for (const f of changed) { at.set(f, i); if (!live(f)) made.add(f); }
+  });
+  const problems = [], published = new Set();
+  list.forEach((name, i) => {
+    for (const sentence of steps(name).replace(/\s+/g, " ").split(/(?<=[.:]) /).filter((x) => /\bpublish\b/i.test(x))) {
+      for (const w of workflows.filter((x) => sentence.includes(x.name))) {
+        published.add(w.name);
+        for (const f of w.calls) if (at.has(f) && at.get(f) > i) problems.push(`${name}: publishes ${w.name} before ${list[at.get(f)]}, which has ${f}`);
+      }
+    }
+    // CodeAnt on PR 968: one step said a workflow waits for an earlier file than the other steps did
+    for (const sentence of steps(name).replace(/\s+/g, " ").split(/(?<=[.:]) /)) {
+      const m = /^(.*?)\bwaits? for .*?`sql\/(\w+)\.sql`/.exec(sentence);
+      if (!m || !list.includes(m[2])) continue;
+      for (const w of workflows.filter((x) => m[1].includes(x.name))) {
+        for (const f of w.calls) if (at.has(f) && at.get(f) > list.indexOf(m[2])) problems.push(`${name}: says ${w.name} waits for ${m[2]}, but ${list[at.get(f)]} has ${f}`);
+      }
+    }
+  });
+  for (const w of workflows) if (!published.has(w.name)) for (const f of w.calls) if (made.has(f)) problems.push(`no step publishes ${w.name}, which calls the new ${f}`);
+  return problems;
+}
+test("a step that publishes a workflow too early, or never, is found", () => {
+  const files = { one: "create or replace function public.zella_a() returns void", two: "('public.zella_b(uuid)', '" + "a".repeat(32) + "', '" + "b".repeat(32) + "'" };
+  const go = (steps) => publishProblems({ order: ["one", "two"], sql: (n) => files[n], steps: (n) => steps[n] ?? "", live: (f) => f === "zella_b",
+    workflows: [{ name: "Text Sender", calls: ["zella_a", "zella_b"] }] });
+  assert.deepEqual(go({ one: "3. Publish the Text\n   Sender workflow." }), ["one: publishes Text Sender before two, which has zella_b"]);
+  assert.deepEqual(go({ two: "Publish the Text Sender workflow." }), []);
+  assert.deepEqual(go({ one: "The Text\n   Sender waits for the step of `sql/one.sql`, which it calls.", two: "Publish the Text Sender workflow." }), ["one: says Text Sender waits for one, but two has zella_b"]);
+  assert.deepEqual(go({ one: "The Text Sender waits for the step of `sql/two.sql`.", two: "Publish the Text Sender workflow." }), []);
+  assert.deepEqual(go({ one: "Apply the file. The Text Sender waits." }), ["no step publishes Text Sender, which calls the new zella_a"]);
+});
+// Two files may have the same key (#968 and #978, 23 Dec 2026): each one's steps are those that name its own sql file. When
+// none of the key's files does, all of them are read, so a step is never left out.
+function stepsOf(name, key, files) {
+  const same = files.filter(([f]) => f.startsWith(key)).map(([, text]) => text), own = same.filter((t) => t.includes(`sql/${name}.sql`));
+  return (own.length ? own : same).join("\n");
+}
+test("two files with the same key are not given each other's steps", () => {
+  const files = [["202612231100-a.md", "Apply `sql/zella_a.sql`."], ["202612231100-b.md", "Apply `sql/zella_b.sql`. Publish the Text Sender workflow."], ["202612231200-c.md", "Publish it."]];
+  assert.equal(stepsOf("zella_a", "202612231100", files), files[0][1]);
+  assert.equal(stepsOf("zella_b", "202612231100", files), files[1][1]);
+  assert.equal(stepsOf("zella_c", "202612231200", files), files[2][1]);
+});
+test("no deploy step publishes a workflow before every function it calls is there", () => {
+  const { readdirSync } = require_fs, read = (f) => readFileSync(join(REPO, f), "utf8");
+  const listed = assemble(join(REPO, "docs/admin/deploy-order.d"), join(REPO, "sql/MANIFEST")).filter((l) => !/ skip: /.test(l)).map((l) => l.split(/\s+/)[0]);
+  const keys = new Map(readdirSync(join(REPO, "docs/admin/deploy-order.d")).filter((f) => f.endsWith(".txt")).map((f) => [f.slice(13, -4), f.slice(0, 12)]));
+  const stepFiles = readdirSync(join(REPO, "docs/admin/deploy-steps"));
+  const schema = read("docs/BACKEND_SCHEMA.md");
+  assert.deepEqual(publishProblems({
+    order: listed, sql: (n) => read(`sql/${n}.sql`), live: (f) => new RegExp(`\\b${f}\\b`).test(schema),
+    steps: (n) => stepsOf(n, keys.get(n), stepFiles.map((f) => [f, read(`docs/admin/deploy-steps/${f}`)])),
+    workflows: readdirSync(join(REPO, "n8n/workflows")).map((f) => read(`n8n/workflows/${f}`)).map((t) => ({ name: JSON.parse(t).name.replace("Zella Voice - ", ""), calls: [...new Set(t.match(/\bzella_\w+/g) ?? [])] })),
+  }), []);
+});

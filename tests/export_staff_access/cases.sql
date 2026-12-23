@@ -17,6 +17,9 @@ insert into public.business_members (business_id, user_id, role, status) values
 insert into public.business_export_jobs (id, business_id, business_name, status, requested_by, request_reason, manifest_path, expires_at)
   values ('e3000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000001', 'Export owner business', 'ready',
           'e2000000-0000-4000-8000-000000000003', 'test export', 'e3000000-0000-4000-8000-000000000001/manifest.json', now() + interval '7 days');
+insert into public.business_export_jobs (id, business_id, business_name, status, requested_by, request_reason)
+  values ('e3000000-0000-4000-8000-000000000002', 'e1000000-0000-4000-8000-000000000001', 'Export owner business', 'requested',
+          'e2000000-0000-4000-8000-000000000003', 'test export');
 insert into public.business_export_tables (job_id, table_name, row_count) values ('e3000000-0000-4000-8000-000000000001', 'calls', 1);
 insert into public.business_export_rows (job_id, table_name, k, r) values
   ('e3000000-0000-4000-8000-000000000001', 'calls', 'k1', '{"transcript":"private-call-content"}');
@@ -42,12 +45,14 @@ begin
         'select count(*) from public.business_export_links',
         'select count(*) from storage.objects where bucket_id = ''business-exports''',
         'select count(*) from (select public.zella_export_rows(''e3000000-0000-4000-8000-000000000001'', gen_random_uuid(), ''calls'', null, 10)) x',
-        'select count(*) from (select public.zella_export_files(''e3000000-0000-4000-8000-000000000001'', gen_random_uuid())) x'] loop
+        'select count(*) from (select public.zella_export_files(''e3000000-0000-4000-8000-000000000001'', gen_random_uuid())) x',
+        -- these two take the acting admin's id as an argument and trust it: a signed-in caller could name any owner
+        'select count(*) from (select public.zella_export_request(''e1000000-0000-4000-8000-000000000002'', ''e2000000-0000-4000-8000-000000000003'', ''test export'')) x',
+        'select count(*) from (select public.zella_export_decide(''e3000000-0000-4000-8000-000000000002'', ''e2000000-0000-4000-8000-000000000001'', true, ''test export'')) x'] loop
       begin
         execute t into n;
         outcome := case when n = 0 then 'none' else 'READ ' || n end;
-      exception when insufficient_privilege then outcome := 'refused';
-                when undefined_function then outcome := 'refused';
+      exception when insufficient_privilege then outcome := 'refused';   -- anything else, a missing function too, fails the test
                 when undefined_table then outcome := 'none';   -- the link table exists only once D-92 is applied
       end;
       insert into probe values (u.who, t, outcome);
@@ -62,7 +67,7 @@ begin
   for p in select * from probe where outcome not in ('refused', 'none') loop
     raise exception '% reached export content: % -> %', p.who, p.what, p.outcome;
   end loop;
-  assert (select count(*) from probe) = 35, 'not every probe ran';
+  assert (select count(*) from probe) = 45, 'not every probe ran';
 end $$;
 
 -- what the probes rest on: no signed-in or anonymous grant on the export tables or functions, and no storage policy
@@ -70,9 +75,14 @@ end $$;
 do $$ begin
   assert not exists (select 1 from unnest(array['business_export_jobs', 'business_export_tables', 'business_export_rows']) t, unnest(array['anon', 'authenticated']) r
                       where has_table_privilege(r, 'public.' || t, 'select')), 'a signed-in or anonymous role can read an export table';
+  -- every export function, by name, so a new one is covered too: zella_export_request and zella_export_decide trust the
+  -- acting admin's id they are given (CodeAnt, #258). zella_export_customer_data is another feature (a business's own
+  -- manager copies one customer's data) and checks the signed-in member itself.
+  assert (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_export_rows', 'zella_export_files',
+            'zella_export_claim', 'zella_export_progress', 'zella_export_finish', 'zella_export_pause', 'zella_export_tables', 'zella_export_request',
+            'zella_export_decide')) = 9, 'an export function is missing: name it here again';
   assert not exists (select 1 from pg_proc p, unnest(array['anon', 'authenticated']) r
-                      where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_export_rows', 'zella_export_files', 'zella_export_claim',
-                            'zella_export_progress', 'zella_export_finish', 'zella_export_pause', 'zella_export_tables')
+                      where p.pronamespace = 'public'::regnamespace and p.proname like 'zella\_export\_%' and p.proname <> 'zella_export_customer_data'
                         and has_function_privilege(r, p.oid, 'execute')), 'a signed-in or anonymous role can call an export function';
   -- the one storage policy that may name the bucket is D-88's: read only, for the owner who asked
   -- (sql/zella_export_owner_delivery.sql); no other policy names it

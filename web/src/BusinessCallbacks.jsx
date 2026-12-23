@@ -9,6 +9,7 @@ import { usePhoneUi } from "./navigation/phoneContext";
 import { PAYMENT_STOP_READ_ONLY, loadPaymentStop, pausedForPayment, paymentStopStatus } from "./paymentStop";
 import { Skeleton, SwipeRow } from "./navigation/PhoneNav";
 import { useStopped } from "./paymentStopContext";
+import { canAssignWork, mayWorkOn, notYoursWords } from "./crm/assignee";
 
 /* The callback work queue: what is due now, what is coming, what slipped, and
    what needs a person. Zella Voice's own retries follow the business's rules (tries
@@ -46,6 +47,7 @@ function optedOut(person) {
 function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinishing, onClose, onChanged, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
   const closed = CB_CLOSED.includes(cb.status);
+  const mine = mayWorkOn(workspace, cb.assigned_to);   // staff: only what is assigned to them (D-91, D-231)
   const blocked = optedOut(person);
   const stopped = useStopped();   // the failed payment stop: the database refuses these changes (R12b)
   const { data, error: loadError } = useLoad(async () =>
@@ -145,16 +147,23 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
         )}
 
         {!closed && stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
-        {!closed && !stopped && (
+        {!closed && !stopped && !canAssignWork(workspace.role) && (
           <>
             <h3 className="ba-sub">Assigned to</h3>
+            <Assignee id={cb.assigned_to} nameOf={roster.nameOf} />
+            {!mine && <p className="ba-muted">{notYoursWords("callback", cb.assigned_to, roster.nameOf[cb.assigned_to])}</p>}
+          </>
+        )}
+        {!closed && !stopped && mine && (
+          <>
+            {canAssignWork(workspace.role) && <><h3 className="ba-sub">Assigned to</h3>
             <div className="ba-inline-form">
               <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Assigned to">
                 <option value="">Unassigned</option>
                 {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
               </select>
               <button type="button" className="ba-btn sm" disabled={busy || !owner || owner === (cb.assigned_to ?? "")} onClick={assign}>Assign</button>
-            </div>
+            </div></>}
 
             <Field label="Note" full><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What happened? Optional." /></Field>
             <div className="ba-form-actions wrap">
@@ -236,7 +245,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
 
   async function callNow(cb) {
     // Starting a call by hand marks it in progress so the try is counted once.
-    if (stopped) return;
+    if (stopped || !mayWorkOn(workspace, cb.assigned_to)) return;
     if (cb.status !== "in_progress") {
       await supabase.rpc("zella_update_callback", { p_callback_id: cb.id, p_status: "in_progress" });
       changed();
@@ -245,7 +254,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
 
   return (
     <>
-      <PageHead crumb="Calls and messages / Callbacks" title="Callbacks"
+      <PageHead crumb="Calls / Callbacks" title="Callbacks"
         sub={needPerson ? `${needPerson === 1 ? "1 callback needs" : `${needPerson} callbacks need`} a person. Zella Voice has stopped calling.` : "People waiting for a call back, and what happened on each try."}>
         {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="add_call" size="sm" />Add callback</button>}
       </PageHead>
@@ -274,7 +283,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
               const person = data.people[c.customer_id];
               const name = personName(person) ?? c.contact_number ?? "Unknown caller";
               const closed = CB_CLOSED.includes(c.status);
-              const writable = !closed && !stopped;
+              const writable = !closed && !stopped && mayWorkOn(workspace, c.assigned_to);
               const blocked = optedOut(person);
               const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
               // the same label as the desktop table (UX-1, UX-14). On its own line, with the row's width (no time beside
@@ -343,7 +352,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                             {c.contact_number && !blocked
                               ? <a className="ba-btn sm primary" href={`tel:${c.contact_number}`} onClick={() => callNow(c)}><Icon name="call" size="sm" />Call now</a>
                               : null}
-                            {!stopped && <button type="button" className="ba-btn sm" onClick={() => setOpen({ cb: c, finishing: true })}>Mark contacted</button>}
+                            {!stopped && mayWorkOn(workspace, c.assigned_to) && <button type="button" className="ba-btn sm" onClick={() => setOpen({ cb: c, finishing: true })}>Mark contacted</button>}
                             <button type="button" className="ba-btn sm" onClick={() => setOpen({ cb: c })}>More</button>
                           </div>
                         )}

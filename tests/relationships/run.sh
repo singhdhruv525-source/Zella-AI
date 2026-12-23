@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Release 1 relationship and consent checks on an ISOLATED copy of the production state: tests/lib/build_full.sh, every
-# file applied since (the pending list of tests/deploy/run_all.sh, plus the Batch 1 and Batch 3 files), then
-# sql/zella_relationships.sql twice, tests/relationships/test.sql, the rollback, and a second apply after it.
+# Release 1 relationship and consent checks on an ISOLATED copy of production just before the file (tests/lib/own_state.sh):
+# sql/zella_relationships.sql twice, tests/relationships/test.sql, the rollback, and a second apply after it. On production now: test.sql again.
 # Never point this at production.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zrel}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zrel_$$}
+. "$REPO/tests/lib/own_state.sh" zella_relationships   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)   # an array: each value stays one argument
-# the pending list of run_all.sh, read as words (file names only), never run as shell code
-read -r -a PENDING <<< "$(sed -n '/^PENDING=(/,/)/p' "$REPO/tests/deploy/run_all.sh" | tr -d '()' | sed 's/^PENDING=//' | tr '\n' ' ')"
-for m in "${PENDING[@]}"; do [[ "$m" =~ ^zella_[a-z0-9_]+$ ]] || { echo "FAIL unexpected pending entry: $m"; exit 1; }; done
-[ "${#PENDING[@]}" -ge 10 ] || { echo "FAIL could not read the pending list"; exit 1; }
-"$REPO/tests/lib/build_full.sh" "$DB" "$REPO/tests/channel/fixture.sql" || exit 1
-for m in "${PENDING[@]}" zella_batch1_security zella_batch3_pagination; do
-  [ -f "$REPO/sql/$m.sql" ] || continue
-  out=$("${P[@]}" -d "$DB" -f "$REPO/sql/$m.sql" 2>&1) || { echo "FAIL apply $m: $(echo "$out" | grep -m1 ERROR)"; exit 1; }
-done
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
+"${P[@]}" -d "$DB" -f "$REPO/tests/calls/industries_28.sql" > /dev/null || { echo "FAIL production's other industries"; exit 1; }
+. "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries
+if ! zown_now; then "${P[@]}" -d "$DB" -f "$REPO/tests/channel/fixture.sql" > /dev/null || { echo "FAIL fixture"; exit 1; }; fi   # settings saved before the file
 fails=0
+if zown_now; then   # production now: the same checks, whatever has replaced a function since
+  if out=$("${P[@]}" -d "$DB" -f "$HERE/test.sql" 2>&1); then grep -o 'PASS .*' <<< "$out"; echo "PASS test.sql on production now"; exit 0; fi
+  grep -o 'PASS .*' <<< "$out"; echo "FAIL test.sql on production now: $(grep -m3 -E 'ERROR|CONTEXT' <<< "$out" | tr '\n' ' ')"; exit 1
+fi
 # the guard itself, with psql stood in (no database is touched): refusals must come from the guard's own checks
 if out=$(bash "$REPO/tests/lib/isolated_guard_test.sh" 2>&1); then echo "$out" | grep '^PASS'; else echo "FAIL guard checks: $(echo "$out" | grep -m1 -E 'FAIL|REFUSED|rror')"; fails=$((fails + 1)); fi
 merge_before=$("${P[@]}" -d "$DB" -c "select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))")

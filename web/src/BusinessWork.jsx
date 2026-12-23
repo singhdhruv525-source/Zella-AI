@@ -15,7 +15,10 @@ import { createPendingStore, deferChange, pendingToastText, undoAll } from "./na
 import { keepaliveReady, sendKeepalive } from "./navigation/keepalive";
 import { loadRead, mergeBellNotes, needsNowNotes, pruneRead, saveRead } from "./crm/needsNowNotes";
 import { useStopped } from "./paymentStopContext";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { mayWorkOn } from "./crm/assignee";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -237,6 +240,7 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
     store.add(t.id, change, { hidden: true });
     ui.toast(pendingToastText(cancel ? "Task dismissed" : "Task marked done", store.waiting()), { undo: () => undoAll(store.changes()) });
   }
+  const mine = (t) => mayWorkOn(workspace, t.assigned_to, { nobody: true });   // staff: never someone else's task (D-231)
   const doneHere = { has: (id) => Boolean(views.get(id)?.hidden) };
 
   const tasks = data?.tasks ?? [];
@@ -248,7 +252,7 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
   return (
     <>
       {/* counts and "nothing waiting" only from a read that worked: before it, or after a failed first read, no count */}
-      <PageHead crumb="Workspace / Tasks and follow ups" title="Tasks and follow ups" sub={!data ? undefined : open.length ? `${plural(open.length, "thing")} to do.` : "Nothing waiting. Zella Voice adds tasks when a lead needs contacting, a quote is open or a booking needs rearranging."}>
+      <PageHead crumb="Customers / Tasks and follow ups" title="Tasks and follow ups" sub={!data ? undefined : open.length ? `${plural(open.length, "thing")} to do.` : "Nothing waiting. Zella Voice adds tasks when a lead needs contacting, a quote is open or a booking needs rearranging."}>
         {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="add_task" size="sm" />Add task</button>}
         <Segment label="Task filter" value={filter} onChange={setFilter} options={[["open", data ? `To do (${open.length})` : "To do"], ["done", "Done"]]} />
       </PageHead>
@@ -293,12 +297,12 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
               const callable = isOpen && person?.phone && !person.do_not_call && !person.do_not_contact;
               const actions = isOpen ? [
                 callable && { key: "call", label: "Call back", icon: "phone_callback", tone: "call", href: `tel:${person.phone}` },
-                !stopped && { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => quickDone(t) },
+                !stopped && mine(t) && { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => quickDone(t) },
               ].filter(Boolean) : [];
               return (
                 <SwipeRow key={t.id} actions={actions}>
                   <div className="pn-row">
-                    {isOpen && !stopped && <button type="button" className="pn-check" aria-label={`Mark ${t.title} done`} onClick={() => quickDone(t)} />}
+                    {isOpen && !stopped && mine(t) && <button type="button" className="pn-check" aria-label={`Mark ${t.title} done`} onClick={() => quickDone(t)} />}
                     <button type="button" className="pn-item" aria-haspopup="dialog" onClick={() => setRowMenu(t)}>
                       <span className="pn-main">
                         <strong>{t.title}</strong>
@@ -335,7 +339,7 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
                     {t.status === "open" ? (t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time") : `${t.status === "done" ? "Done" : "Canceled"} ${timeAgo(t.completed_at ?? t.created_at)}`}
                     {person && <>, <button type="button" className="ba-link" onClick={() => onOpenPerson(person.id)}>{personName(person)}</button></>}
                   </p>
-                  {t.status === "open" && !stopped && (
+                  {t.status === "open" && !stopped && mine(t) && (
                     <div className="ba-form-actions">
                       <button type="button" className="ba-btn primary sm" disabled={working === t.id} onClick={() => run(t.id, () => supabase.rpc("zella_complete_task", { p_task_id: t.id }), "Task done.")}>Mark done</button>
                       <button type="button" className="ba-btn sm" disabled={working === t.id} onClick={() => run(t.id, () => supabase.rpc("zella_complete_task", { p_task_id: t.id, p_cancel: true }), "Task dismissed.")}>Dismiss</button>
@@ -357,10 +361,10 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
           <BottomSheet title={t.title} description={t.status === "open" ? (t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time") : undefined} size="fit" onClose={close}>
             {t.body && <div className="pn-sheet-section"><p>{t.body}</p></div>}
             <div className="pn-menu-list">
-              {isOpen && !stopped && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t); }}><Icon name="check" /><span>Mark done</span></button>}
+              {isOpen && !stopped && mine(t) && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t); }}><Icon name="check" /><span>Mark done</span></button>}
               {isOpen && person?.phone && !person.do_not_call && !person.do_not_contact && <a className="pn-row-link" href={`tel:${person.phone}`}><Icon name="phone_callback" /><span>Call back {personName(person)}</span></a>}
               {person && <button type="button" className="pn-row-link" onClick={() => { close(); onOpenPerson(person.id); }}><Icon name="person" /><span>Open {personName(person)}</span></button>}
-              {isOpen && !stopped && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t, true); }}><Icon name="do_not_disturb_on" /><span>Dismiss</span></button>}
+              {isOpen && !stopped && mine(t) && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t, true); }}><Icon name="do_not_disturb_on" /><span>Dismiss</span></button>}
             </div>
           </BottomSheet>
         );
@@ -427,7 +431,7 @@ export function WaitlistPage({ workspace, term, refreshKey, onNotice, onOpenPers
 
   return (
     <>
-      <PageHead crumb="Workspace / Waitlist" title="Waitlist" sub="People who want an earlier time. When someone cancels, Zella Voice can offer the opening to the next person. Nothing is booked until they say yes.">
+      <PageHead crumb="Schedule / Waitlist" title="Waitlist" sub="People who want an earlier time. When someone cancels, Zella Voice can offer the opening to the next person. Nothing is booked until they say yes.">
         {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="playlist_add" size="sm" />Add to waitlist</button>}
         <Segment label="Waitlist filter" value={filter} onChange={setFilter} options={[["active", `Waiting (${active.length})`], ["past", "Booked or removed"]]} />
       </PageHead>
@@ -471,6 +475,8 @@ export function WaitlistPage({ workspace, term, refreshKey, onNotice, onOpenPers
 /* ------------------------------------------------------------------ */
 
 const POLL_MS = 20000;
+const NOTE_LINE = "tw:px-4 tw:py-3 tw:text-sm tw:text-muted-foreground";
+const NOTE_TONE = { urgent: "danger", heads: "warning", good: "success" };
 
 // Pop-ups for notifications that arrive while the CRM is open (urgent ones stay until closed).
 function NoteToasts({ toasts, workspace, onOpen, onClose }) {
@@ -594,43 +600,47 @@ export function NotificationsBell({ workspace, onGo, needsNow }) {
   if (missing && !notes.length) return null;   // no notifications table yet: the bell still shows "Needs you now"
 
   return (
-    <div className="ba-bell">
-      <button type="button" className={`ba-btn icon ${toasts.length ? "ringing" : ""}`} aria-label={unread.length ? `${unread.length} unread notifications` : "Notifications"} aria-expanded={open} onClick={() => { setOpen(!open); if (!open) load(); }}>
-        <Icon name="notifications" />
-        {unread.length > 0 && <span className={`ba-count ${unread.some((n) => n.severity === "urgent") ? "urgent" : ""}`} aria-hidden="true">{unread.length > 9 ? "9+" : unread.length}</span>}
-      </button>
-      {open && (
-        <div className="ba-bell-panel" role="dialog" aria-label="Notifications">
-          <div className="ba-bell-head"><strong>Notifications</strong>{unread.length > 0 && <button type="button" className="ba-link" onClick={markAll}>Mark all read</button>}</div>
-          {failed && <p className="ba-muted pad" role="status">Notifications couldn't be checked just now. Zella Voice will try again shortly.</p>}
-          {needsNow?.unavailable && <p className="ba-muted pad" role="status">Some of what needs you now couldn't be checked just now. Zella Voice will try again shortly.</p>}
+    <>
+      <Popover open={open} modal={false} onOpenChange={(o) => { setOpen(o); if (o) load(); }}>
+        <PopoverTrigger asChild>
+          <Button variant="ghost" size="icon" className="zv tw:relative" aria-label={unread.length ? `Notifications, ${unread.length} unread` : "Notifications"}>
+            <Icon name="notifications" size="sm" />
+            {unread.length > 0 && <span aria-hidden="true" className="tw:absolute tw:top-1 tw:right-1 tw:grid tw:h-4 tw:min-w-4 tw:place-items-center tw:rounded-full tw:bg-destructive tw:px-1 tw:text-[length:var(--zella-text-xs)] tw:leading-none tw:font-semibold tw:text-destructive-foreground">{unread.length > 9 ? "9+" : unread.length}</span>}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" collisionPadding={8} aria-label="Notifications" className="zv tw:flex tw:max-h-[min(80dvh,560px)] tw:w-96 tw:max-w-[calc(100vw-16px)] tw:flex-col tw:p-0">
+          <div className="tw:flex tw:min-h-14 tw:shrink-0 tw:items-center tw:justify-between tw:border-b tw:border-border tw:px-4"><strong className="tw:font-semibold">Notifications</strong>{unread.length > 0 && <Button variant="ghost" className="tw:px-2" onClick={markAll}>Mark all as read</Button>}</div>
+          {failed && <p className={NOTE_LINE} role="status">Notifications couldn't be checked just now. Zella Voice will try again shortly.</p>}
+          {needsNow?.unavailable && <p className={NOTE_LINE} role="status">Some of what needs you now couldn't be checked just now. Zella Voice will try again shortly.</p>}
           {/* quiet only once every source has read and found nothing; "checking" while any is still reading */}
-          {!shown.length && (!loaded || needsNow?.loading) && !failed && !needsNow?.unavailable && <p className="ba-muted pad" role="status">Checking what needs you now…</p>}
-          {!shown.length ? (loaded && !failed && !needsNow?.unavailable && !needsNow?.loading && <p className="ba-muted pad">{quiet}</p>) : (
-            <ul>
+          {!shown.length && (!loaded || needsNow?.loading) && !failed && !needsNow?.unavailable && <p className={NOTE_LINE} role="status">Checking what needs you now…</p>}
+          {!shown.length ? (loaded && !failed && !needsNow?.unavailable && !needsNow?.loading && <p className={NOTE_LINE}>{quiet}</p>) : (
+            <ul className="tw:min-h-0 tw:divide-y tw:divide-border tw:overflow-y-auto">
               {shown.map((n) => {
                 const style = noteStyle(n);
-                const { icon, tone, kicker } = n.derived ? { icon: n.icon, tone: style.tone, kicker: "Needs you now" } : style;
+                const { icon, kicker } = n.derived ? { icon: n.icon, kicker: "Needs you now" } : style;
                 return (
-                  <li key={n.id} className={`${n.read_at ? "" : "unread"} ${n.severity === "urgent" ? "urgent" : ""}`}>
-                    <button type="button" onClick={() => go(n)}>
-                      <span className={`ba-note-icon tone-${tone}`}><Icon name={icon} size="sm" /></span>
-                      <span className="ba-note-text">
-                        <span className={`ba-kicker tone-${tone}`}>{kicker}</span>
-                        <strong>{n.derived ? n.title : voiceTitle(n, workspace)}</strong>
-                        {n.body && <small>{n.body}</small>}
-                        {n.created_at && <small>{timeAgo(n.created_at)}</small>}
+                  <li key={n.id}>
+                    <button type="button" onClick={() => go(n)} className="tw:flex tw:w-full tw:gap-3 tw:px-4 tw:py-3 tw:text-left tw:outline-none tw:hover:bg-accent tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:ring-inset">
+                      <span aria-hidden="true" className="tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full" style={{ color: `var(--zella-${NOTE_TONE[style.tone] ?? "info"})`, background: `var(--zella-${NOTE_TONE[style.tone] ?? "info"}-bg)` }}><Icon name={icon} size="sm" /></span>
+                      <span className="tw:min-w-0 tw:flex-1">
+                        <span className="tw:block tw:text-xs tw:text-muted-foreground">{kicker}</span>
+                        <span className={`tw:block tw:text-sm ${n.read_at ? "" : "tw:font-semibold"}`}>{n.derived ? n.title : voiceTitle(n, workspace)}</span>
+                        {n.body && <span className="tw:block tw:text-xs tw:text-muted-foreground">{n.body}</span>}
+                        {n.created_at && <span className="tw:block tw:text-xs tw:text-muted-foreground">{timeAgo(n.created_at)}</span>}
                       </span>
+                      {!n.read_at && <span role="img" aria-label="Unread" className="tw:mt-1.5 tw:size-2 tw:shrink-0 tw:rounded-full tw:bg-primary" />}
                     </button>
                   </li>
                 );
               })}
             </ul>
           )}
-        </div>
-      )}
+          <div className="tw:shrink-0 tw:border-t tw:border-border tw:p-2"><Button variant="ghost" className="tw:w-full" onClick={() => { setOpen(false); onGo("settings/notifications/history"); }}>View all notifications</Button></div>
+        </PopoverContent>
+      </Popover>
       <NoteToasts toasts={toasts} workspace={workspace} onOpen={go} onClose={closeToast} />
-    </div>
+    </>
   );
 }
 
@@ -660,6 +670,7 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
   const answers = Object.entries(person.qualification ?? {});
   const stopped = useStopped();   // the failed payment stop: the lead and its quotes can't be changed (R12b; CodeAnt on #888)
 
+  const mayClose = mayWorkOn(workspace, person.assigned_to, { nobody: true });   // staff never close someone else's lead (D-231)
   const setStage = (s) => run(`s-${s}`, () => supabase.rpc("zella_set_lead_stage", { p_customer_id: person.id, p_stage: s }), `Marked ${STAGE_LABEL[s].toLowerCase()}.`);
   async function markLost(event) {
     event.preventDefault();
@@ -681,10 +692,10 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
         {stage === "lost" && person.lost_reason && <p className="ba-item-text">Lost: {person.lost_reason}{person.reactivate_after ? `, Zella Voice may reach out again around ${formatDay(person.reactivate_after, tz)}` : ""}</p>}
         {stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
         {!stopped && <div className="ba-form-actions wrap">
-          {STAGES.filter(([k]) => k !== "lost" && k !== stage && k !== "quote_sent").map(([k, l]) => (
+          {STAGES.filter(([k]) => k !== "lost" && k !== stage && k !== "quote_sent" && (k !== "won" || mayClose)).map(([k, l]) => (
             <button key={k} type="button" className="ba-btn sm" disabled={working === `s-${k}`} onClick={() => setStage(k)}>Mark {l.toLowerCase()}</button>
           ))}
-          {stage !== "lost" && <button type="button" className="ba-btn sm danger-outline" onClick={() => setLost(true)}>Mark lost</button>}
+          {stage !== "lost" && mayClose && <button type="button" className="ba-btn sm danger-outline" onClick={() => setLost(true)}>Mark lost</button>}
         </div>}
         {lost && !stopped && (
           <form className="ba-form-grid" onSubmit={markLost}>

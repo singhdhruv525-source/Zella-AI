@@ -10,7 +10,7 @@
 #   - the approvals file's own rollback refuses while a guarded file is still installed.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-HOST=/var/lib/postgresql/zella-sec; PORT=55433; DB=${ZTEST_DB:-zpr_rollback_appr_$$}
+HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec}; PORT=${ZPG_PORT:-55433}; export ZPG_HOST=$HOST ZPG_PORT=$PORT; DB=${ZTEST_DB:-zpr_rollback_appr_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$HOST" "$PORT" "$DB"
 P=(psql -X -h "$HOST" -p "$PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 "${P[@]}" -d postgres -c "do \$\$ begin
@@ -31,7 +31,7 @@ q() { "${Q[@]}" -c "$1" 2>&1; }
 # Supabase gives every new public table to anon, authenticated and service_role by default (service_role also bypasses
 # row security); the isolated build doesn't, so this database does it here, as production would
 q "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" > /dev/null
-code() { sed -E 's/^.*ERROR: +([A-Z_]+).*$/\1/' <<< "$1" | grep -m1 -E '^[A-Z_]+$' || echo "$1"; }
+code() { local c; c=$(sed -E 's/^.*ERROR: +([A-Z_]+).*$/\1/' <<< "$1"); grep -m1 -E '^[A-Z_]+$' <<< "$c" || echo "$1"; }
 F="$REPO/sql/zella_rollback_approvals.sql"; RB="$REPO/sql/rollback/zella_rollback_approvals_rollback.sql"
 MF="$REPO/sql/zella_admin_mfa_enrollment.sql"; MRB="$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
 fp() { "${Q[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }

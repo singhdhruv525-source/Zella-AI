@@ -94,7 +94,7 @@ err() { "${P[@]}" -d "$DB" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/
 chain() { local f e; for f in "$@"; do e=$(err "$REPO/sql/$f.sql"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
 # a behavior test (each fails at the end if any case failed): its "<n> passed, <m> failed" line and its exit status
 beh() { local out rc; out=$("${P[@]}" -d "$DB" -f "$1" 2>&1); rc=$?
-  echo "$(echo "$out" | grep -m1 -xE '[0-9]+ passed, [0-9]+ failed' || echo 'no summary'), exit $rc"; }
+  echo "$(grep -m1 -xE '[0-9]+ passed, [0-9]+ failed' <<< "$out" || echo 'no summary'), exit $rc"; }
 FAILS_RE='^[0-9]+ passed, [1-9][0-9]* failed, exit [1-9]'
 b64() { q "select translate(encode(convert_to(pg_get_functiondef('$1'::regprocedure), 'UTF8'), 'base64'), E'\n', '')"; }
 fresh() { local rc; "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/null 2>&1 \
@@ -132,12 +132,12 @@ A=$(fp)
 [ -z "$(err "$F")" ] && [ "$(fp)" = "$A" ] && ok "applies twice, same state" || bad "second apply: $(err "$F")"
 [ "$(beh "$HERE/test.sql")" = "23 passed, 0 failed, exit 0" ] && ok "every case passes (23)" || bad "behavior: $(beh "$HERE/test.sql")"
 [ "$(beh "$REPO/tests/one_callback_per_transfer/test.sql")" = "23 passed, 0 failed, exit 0" ] && ok "#278's cases still pass (23)" || bad "#278 behavior: $(beh "$REPO/tests/one_callback_per_transfer/test.sql")"
-out=$("${P[@]}" -d "$DB" -f "$REPO/tests/tool_policy_shared/test.sql" 2>&1) && echo "$out" | grep -q '^PASS one tool policy' \
+out=$("${P[@]}" -d "$DB" -f "$REPO/tests/tool_policy_shared/test.sql" 2>&1) && grep -q '^PASS one tool policy' <<< "$out" \
   && ok "#235's tool policy test passes with this file on top" || bad "tool policy test: $(echo "$out" | grep -m1 ERROR)"
 C=${MAIN}_c
 if "${P[@]}" -d postgres -c "create database \"$C\" template \"$MAIN\"" > /dev/null 2>&1; then mark "$C"; DB=$C
   r=$(chain zella_callback_scheduling_edit); out=$("${P[@]}" -d "$DB" -f "$REPO/tests/callback_customer/behavior.sql" 2>&1)
-  [ -z "$r" ] && echo "$out" | grep -qx 'ALL PASSED' && ok "#725's callback key holds with this file on top: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks; an emergency giving another number keeps its own callback)" \
+  [ -z "$r" ] && grep -qx 'ALL PASSED' <<< "$out" && ok "#725's callback key holds with this file on top: tests/callback_customer/behavior.sql ALL PASSED ($(echo "$out" | grep -c '^PASS ') checks; an emergency giving another number keeps its own callback)" \
     || bad "#725 behavior with this file: [$r] $(echo "$out" | grep -m1 -oE 'FAILED: .*|ERROR: .*')"
   DB=$MAIN; dropmade "$C" || bad "cleanup of $C"
 else bad "#725 behavior: the copy $C could not be made (the check did not run)"; fi

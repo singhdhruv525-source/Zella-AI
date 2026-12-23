@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { autopayConsentText, consentText } from "../supabase/functions/_shared/paymentConsent.js";
-import { addonCodes, addonRows, canRenew, changeOf, choiceProblem, choiceSignature, firstChoice, limitLines, offersInterval, plainName, readCheckout, renewalAsPayment, renewalConsent, runningOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
+import { addonCodes, addonRows, billedWords, canRenew, changeOf, choiceProblem, choiceSignature, firstChoice, intervalNote, limitLines, offersInterval, plainName, readCheckout, renewalAsPayment, renewalConsent, runningOn, summaryOf, usd, yearlySaving } from "../src/billing/renewalModel.js";
 import { RENEW_SCENARIOS, createRenewFake } from "../src/dev/renewFake.js";
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -52,6 +52,86 @@ test("the total is the plan for the period plus each add-on for the same period,
   const apex = { tier: "apex", interval: "monthly", addons: ["call_intelligence", "extra_location"] };
   assert.equal(summaryOf(c, apex).totalMinor, 109900 - 6653 + 3900);
   assert.deepEqual(addonCodes(c, apex), ["extra_location"]);
+});
+
+test("the add-ons and extras billed with the plan are listed and in the total once, and keep their billing period", () => {
+  const raw = structuredClone(RENEW_SCENARIOS.renew);
+  raw.other_items = [{ code: "ai_texting", name: "Two way AI texting", quantity: 1, amount_minor: 2000 }, { code: "extra_phone_number", name: "Extra phone number", quantity: 2, amount_minor: 3000 },
+    { code: "broken", name: "Broken", quantity: 1 }];
+  for (const p of raw.plans) { p.choices.monthly.total_minor += 5000; delete p.choices.yearly; }   // as the server answers
+  const c = readCheckout(raw), before = readCheckout(RENEW_SCENARIOS.renew);
+  const pick = { tier: "nova", interval: "monthly", addons: ["call_intelligence"] };
+  const s = summaryOf(c, pick), was = summaryOf(before, pick);
+  assert.deepEqual(s.lines.map((l) => [l.name, l.minor]), [["Two way AI texting", 2000], ["Extra phone number (2)", 3000], ...was.lines.map((l) => [l.name, l.minor])]);
+  assert.equal(s.totalMinor, was.totalMinor + 5000);
+  assert.equal(s.planMinor + s.lines.reduce((n, l) => n + l.minor, 0), s.totalMinor, "the lines add up to the total");
+  assert.deepEqual(addonCodes(c, pick), ["call_intelligence"], "they are never sent as add-ons to buy");
+  // even when an answer still lists it: what is billed already is a row that says so, never a second switch
+  assert.ok(raw.addons.nova.some((a) => a.code === "extra_phone_number"));
+  assert.ok(!addonRows(c, "nova").paid.some((a) => a.code === "extra_phone_number"));
+  assert.deepEqual(addonCodes(c, { ...pick, addons: ["extra_phone_number"] }), []);
+  assert.deepEqual(c.otherItems.map(billedWords), ["You have this now, billed with your plan. Message us to change it.", "You have 2, billed with your plan. Message us to add or stop one."]);
+  assert.doesNotMatch(PAGE, /on or off any time/);
+  const yearly = { ...pick, interval: "yearly" };
+  assert.equal(summaryOf(c, yearly), null);
+  assert.equal(choiceProblem(c, yearly), "Your total includes Two way AI texting, $20; Extra phone number (2), $30. These are billed monthly with your plan, so you can't switch to yearly billing here. Message us and we'll help.");
+  assert.equal(intervalNote(c), choiceProblem(c, yearly), "said on the page instead of a Yearly choice that can't be paid");
+  assert.equal(intervalNote(before), null);
+  assert.match(PAGE, /yearlyOffered && monthlyOffered && !intervalNote\(c\)/);
+  assert.match(PAGE, /\{intervalNote\(c\) && <p/);
+  assert.notEqual(choiceSignature(c, pick), choiceSignature(before, pick), "a new total is a new payment");
+});
+
+// review of the schedule fixes: the same add-on in both lists (billed by Stripe since sign-up, and a running record of ours)
+test("an add-on Stripe already bills is never a second row, a second charge or a code sent, on any plan", () => {
+  const runs = (code, name, monthly) => ({ code, name, quantity: 1, active_until: null, stops_at: "2026-12-27T17:00:00Z",
+    plans: Object.fromEntries(["core", "nova", "apex"].map((t) => [t, { status: "renewing", monthly_minor: monthly, quantity: 1 }])) });
+  const billed = (code, name, amount) => ({ code, name, source: "signup", quantity: 1, amount_minor: amount });
+  const A = [["ai_texting", "Two way AI texting", 2000], ["extra_user", "Extra user", 1500], ["custom_brand_voice", "Custom brand voice", 3900]];
+  for (const codes of [A.slice(0, 1), A]) {
+    const more = codes.reduce((n, x) => n + x[2], 0);
+    const raw = structuredClone(RENEW_SCENARIOS.renew);
+    raw.other_items = codes.map((x) => billed(...x));
+    raw.running_addons = [...codes.map((x) => runs(...x)), runs("facebook_instagram_leads", "Facebook and Instagram leads", 3900)];
+    for (const p of raw.plans) { p.choices.monthly.total_minor += more; delete p.choices.yearly; }
+    const c = readCheckout(raw);
+    for (const tier of ["core", "nova", "apex"]) {
+      const first = { ...firstChoice(c), tier }, s = summaryOf(c, first), names = codes.map((x) => x[1]);
+      const server = raw.plans.find((p) => p.tier === tier).choices.monthly.total_minor;
+      assert.equal(s.totalMinor, server + 3900, `${tier}, ${codes.length}: the server's total plus only the add-on that is ours`);
+      for (const n of names) assert.equal(s.lines.filter((l) => l.name === n).length, 1, `${tier}: ${n} once in the summary`);
+      assert.deepEqual(addonRows(c, tier).paid.filter((a) => codes.some((x) => x[0] === a.code)), [], `${tier}: no switch for them`);
+      assert.deepEqual(addonCodes(c, { ...first, addons: [...first.addons, ...codes.map((x) => x[0])] }), ["facebook_instagram_leads"], `${tier}: only ours is sent`);
+      assert.deepEqual([s.stops, s.ending, s.nowIncluded].flat().filter((a) => codes.some((x) => x[0] === a.code)), [], `${tier}: and never said to stop or end`);
+    }
+  }
+});
+
+test("extra numbers bought after sign-up and one of our own records are different numbers: both are charged, once each", () => {
+  const raw = structuredClone(RENEW_SCENARIOS.renew);
+  raw.other_items = [{ code: "extra_phone_number", source: "extra", name: "Extra phone number", quantity: 2, amount_minor: 3000 }];
+  raw.running_addons = [{ code: "extra_phone_number", name: "Extra phone number", quantity: 1, active_until: null, stops_at: "2026-12-27T17:00:00Z", plans: { nova: { status: "renewing", monthly_minor: 1500, quantity: 1 } } }];
+  for (const p of raw.plans) { p.choices.monthly.total_minor += 3000; delete p.choices.yearly; }
+  const c = readCheckout(raw), first = firstChoice(c), s = summaryOf(c, first);
+  assert.deepEqual(first.addons, ["extra_phone_number"]);
+  assert.equal(s.totalMinor, 49900 + 3000 + 1500);
+  assert.deepEqual(addonCodes(c, first), ["extra_phone_number"]);
+});
+
+test("the same extra billed at two prices, and one from sign-up: every row has its own key", () => {
+  const raw = structuredClone(RENEW_SCENARIOS.renew);
+  raw.other_items = [["signup", 1500], ["extra", 1500], ["extra", 1200]].map(([source, amount]) => ({ code: "extra_phone_number", source, name: "Extra phone number", quantity: 1, amount_minor: amount }));
+  const c = readCheckout(raw), lines = summaryOf(c, firstChoice(c)).lines;
+  assert.equal(c.otherItems.length, 3);
+  assert.equal(new Set(c.otherItems.map((i) => i.key)).size, 3, "the card's rows");
+  assert.equal(new Set(lines.map((l) => l.code)).size, lines.length, "the summary's lines");
+  assert.match(PAGE, /c\.otherItems\.map\(\(a\) => \(\s*<div key=\{a\.key\}>/);
+});
+
+test("one divider between the rows of the add-ons card, from the card itself", () => {
+  const card = PAGE.slice(PAGE.indexOf('aria-labelledby="renew-addons"'), PAGE.indexOf('aria-labelledby="renew-packs"'));
+  assert.match(card, /<Card className="[^"]*tw:divide-y/);
+  assert.doesNotMatch(card, /<Separator|tw:border-t/);
 });
 
 test("the add-ons: a switch for what can be added, one line for what the plan includes", () => {
@@ -196,7 +276,7 @@ test("a Custom plan shows only its agreed amount, never a catalogue price or a p
   assert.equal(summaryOf(c, { ...choice, interval: "yearly" }), null);
   // the Enterprise card has no price; the picker and the interval switch are off for Custom
   assert.match(PAGE, /\{!c\.custom && <EnterpriseCard/);
-  assert.match(PAGE, /\{!c\.custom && yearlyOffered && monthlyOffered && \(/);
+  assert.match(PAGE, /\{!c\.custom && yearlyOffered && monthlyOffered && !intervalNote\(c\) && \(/);
   assert.doesNotMatch(PAGE.slice(PAGE.indexOf("function EnterpriseCard"), PAGE.indexOf("// the compact add-on list")), /usd\(|Price/);
 });
 
