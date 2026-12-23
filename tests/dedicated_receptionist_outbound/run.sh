@@ -8,15 +8,15 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zdro_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_dedicated_receptionist_outbound   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdro_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # production has files applied that the records still list as pending: the suite runs on what production really is
 "$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
-for f in sql/zella_provider_deletions_assistant.sql sql/zella_dedicated_receptionist.sql sql/zella_assistant_sync_queue.sql \
-         sql/zella_dedicated_receptionist_calls.sql tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql \
+for f in tests/tenant_isolation/suite/fixture.sql tests/dedicated_receptionist/fixtures.sql \
          tests/assistant_sync_queue/fixtures.sql; do
   "${P[@]}" -d "$DB" -f "$REPO/$f" > /dev/null 2>&1 || { echo "FAIL setup $f"; ZCLAIM_STATUS=1; exit 1; }
 done
@@ -66,10 +66,13 @@ q "insert into public.business_assistants (business_id, lifecycle, sync, vapi_as
 # before (red): with the switch on and A in the pilot, A's outgoing calls still go through the shared assistant and number
 reset; BEFORE_OFF=$(claims); switch true; pilot "\"$A\""
 v=$(claims); a=$(of "$v" cb $A)
+if ! zown_now; then
 [ "$(key "$a" assistant_id)|$(key "$a" phone_number_id)" = "shared-outbound-asst|shared-outbound-number" ] && ok "before (red): A in the pilot still calls out on the shared assistant and number (REQ-VOX-ISO-02 not met)" || bad "red $a"
 [ "$(m5 'zella_claim_callback_calls(integer)')|$(m5 'zella_claim_followup_calls(integer,text[])')" = "$CB0|$FU0" ] && ok "before: production's claims (6389cceb, b5cfa7ee)" || bad "before md5"
+fi
 switch false
 
+if ! zown_now; then
 for f in "$FILE" "$RB"; do
   v=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -d "$DB" -f "$f" 2>&1); [[ "$v" == *ISOLATION_REQUIRED* ]] || bad "isolation $f: $v"
 done; ok "the file and its rollback refuse outside read committed"
@@ -78,6 +81,7 @@ grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$FI
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 CB1=$(m5 'zella_claim_callback_calls(integer)'); FU1=$(m5 'zella_claim_followup_calls(integer,text[])')
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(m5 'zella_claim_callback_calls(integer)')|$(m5 'zella_claim_followup_calls(integer,text[])')" = "$CB1|$FU1" ] && [ "$CB1" != "$CB0" ] && [ "$FU1" != "$FU0" ] && ok "applies again (the same versions)" || bad "second apply"
+fi
 [ "$(q "select string_agg(signature || ':' || definition_md5, ',' order by signature) from public.zella_function_archive where migration = 'zella_dedicated_receptionist_outbound'")" = "public.zella_claim_callback_calls(integer):$CB0,public.zella_claim_followup_calls(integer,text[]):$FU0" ] && ok "both claims archived exactly once" || bad "archive"
 
 # switch off: exactly today's claims
@@ -126,6 +130,7 @@ done; ok "zella_call_config(business, number) is server only: A's and B's member
 
 # rollback
 q "update public.zella_function_archive set definition = definition || ' ' where migration = 'zella_dedicated_receptionist_outbound' and signature like '%callback%'" > /dev/null
+if ! zown_now; then
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *ROLLBACK_DRIFT* ]] && [ "$(m5 'zella_claim_followup_calls(integer,text[])')" = "$FU1" ] && ok "rollback refuses an archive that isn't the original; nothing rolled back" || bad "rb drift $v"
 q "update public.zella_function_archive set definition = rtrim(definition, ' ') where migration = 'zella_dedicated_receptionist_outbound'" > /dev/null
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && [ "$(m5 'zella_claim_callback_calls(integer)')|$(m5 'zella_claim_followup_calls(integer,text[])')" = "$CB0|$FU0" ] \
@@ -133,6 +138,7 @@ q "update public.zella_function_archive set definition = rtrim(definition, ' ') 
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && ok "rolls back twice" || bad "rollback twice"
 reset; [ "$(claims)" = "$BEFORE_OFF" ] && ok "after the rollback the claims are exactly today's" || bad "after rb"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(m5 'zella_claim_callback_calls(integer)')" = "$CB1" ] && ok "applies again after the rollback" || bad "reapply"
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

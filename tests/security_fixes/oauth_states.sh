@@ -2,9 +2,11 @@
 # M8: sql/zella_oauth_states.sql. Checks: a stored sign in is used up once, only by the same person, business and
 # provider, only before it expires; expiry is clamped to 1..10 minutes; signed in people and anon can't call either
 # function or read the table; applies twice; rollback twice removes everything; a different existing version stops it.
-. "$(dirname "$0")/lib.sh"; fresh_db oauth_states
+. "$(dirname "$0")/lib.sh"; fresh_db oauth_states zella_oauth_states
+if ! zown_now; then
 out=$(apply "$REPO/sql/zella_oauth_states.sql") && ok "applies" || { bad "applies: $out"; finish; }
 out=$(apply "$REPO/sql/zella_oauth_states.sql") && ok "applies again" || bad "second apply: $out"
+fi
 U=f6000000-0000-0000-0000-000000000001; O=f6000000-0000-0000-0000-000000000002
 q "insert into auth.users (id, email, email_confirmed_at) values ('$U', 'o1@oauth.test', now()), ('$O', 'o2@oauth.test', now())" > /dev/null
 BIZ=$(q "insert into public.businesses (name, industry_id) select 'OAuth Test', id from public.industries limit 1 returning id" | head -1)
@@ -28,8 +30,10 @@ q "select public.zella_oauth_state_issue('$H3', '$U', '$BIZ', 'outlook', 99999)"
 r=$(q "select public.zella_oauth_state_issue('short', '$U', '$BIZ', 'google', 300)" 2>&1); [[ "$r" == *BAD_REQUEST* ]] && ok "a malformed hash is refused" || bad "bad hash: $r"
 r=$(as_user $U aal1 "perform public.zella_oauth_state_consume('$H3', '$U', '$BIZ', 'outlook'); raise notice 'R=ran';"); [[ "$r" == *"permission denied"* ]] && ok "signed in people can't call it" || bad "authenticated: $r"
 r=$(as_user $U aal1 "perform count(*) from public.oauth_states; raise notice 'R=ran';"); [[ "$r" == *"permission denied"* ]] && ok "or read the table" || bad "table: $r"
+if ! zown_now; then
 apply "$REPO/sql/rollback/zella_oauth_states_rollback.sql" > /dev/null && apply "$REPO/sql/rollback/zella_oauth_states_rollback.sql" > /dev/null && ok "rollback runs twice" || bad "rollback"
 [ -z "$(q "select to_regclass('public.oauth_states')")" ] && [ -z "$(q "select to_regprocedure('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)')")" ] && ok "rollback removes the table and functions" || bad "left behind"
 q "create function public.zella_oauth_state_consume(text, uuid, uuid, text) returns boolean language sql as \$f\$ select true \$f\$" > /dev/null
 out=$(apply "$REPO/sql/zella_oauth_states.sql"); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a different existing version stops the file" || bad "drift: $out"
+fi
 finish

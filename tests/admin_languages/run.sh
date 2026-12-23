@@ -14,6 +14,7 @@ NEWFN="'zella_language_family','zella_language_plan_info','zella_language_plan_r
 KATIE=f786b574-daa5-4673-aa0c-cbe3e8534c02; DANIELA=5c5ad5e7-1020-476b-8b91-fdcbe9cc313c
 
 # production's voice settings (the template has none), as in tests/cartesia_voices/run.sh, with the Cartesia voices
+if ! zown_now; then
 q "insert into public.platform_settings (key, value) values
   ('voice_tts_choices', '[{\"id\":\"burt\",\"name\":\"Burt\"},{\"id\":\"marissa\",\"name\":\"Marissa\"}]'),
   ('voice_tts_provider', '\"11labs\"'), ('voice_tts_voice_id', '\"burt\"'), ('voice_tts_model', '\"eleven_v4_turbo\"'), ('voice_stt_model_multilingual', '\"nova-2\"')
@@ -21,6 +22,11 @@ q "insert into public.platform_settings (key, value) values
 q "update public.platform_settings set value = value || '[
     {\"id\": \"$KATIE\", \"name\": \"Katie\", \"provider\": \"cartesia\", \"language\": \"en\", \"gender\": \"female\"},
     {\"id\": \"$DANIELA\", \"name\": \"Daniela\", \"provider\": \"cartesia\", \"language\": \"es\", \"gender\": \"female\"}]'::jsonb where key = 'voice_tts_choices'" > /dev/null
+else q "insert into public.platform_settings (key, value) values ('voice_stt_model_multilingual', '\"nova-2\"') on conflict (key) do update set value = excluded.value" > /dev/null
+fi
+# who is offered: the multilingual ElevenLabs voices and the two Cartesia ones then; today only Cartesia voices (D-335)
+EN_ONLY=Burt,Marissa,Katie; EN_ES=Burt,Marissa,Katie,Daniela; ES_ONLY=Burt,Marissa,Daniela; DEFAULT=burt
+if zown_now; then EN_ONLY=Katie,Kiefer,Jacqueline,Blake; ES_ONLY=Daniela,Pedro; EN_ES=$EN_ONLY,$ES_ONLY; DEFAULT=$KATIE; fi
 
 fp() {   # everything the file changes
   q "select md5(string_agg(x, '|' order by x collate \"C\")) from (
@@ -44,9 +50,11 @@ O=a1000000-0000-0000-0000-000000000001; A=a1000000-0000-0000-0000-000000000002; 
 q "insert into auth.users (id, email, email_confirmed_at) values ('$O', 'own@lang.test', now()), ('$A', 'adm@lang.test', now()), ('$S', 'sup@lang.test', now()), ('$M', 'mgr@lang.test', now()), ('$G', 'ops@lang.test', now())" > /dev/null
 q "insert into public.business_members (business_id, user_id, role, status) select b, '$O'::uuid, 'owner', 'active' from unnest(array['$B1','$B2','$B3','$B4','$B5']::uuid[]) b
    union all select '$B1'::uuid, '$M'::uuid, 'manager', 'active'" > /dev/null
+zella_confirm_emails
 q "insert into public.platform_admins (user_id, role, is_active) values ('$A', 'zella_owner', true), ('$S', 'support_admin', true), ('$G', 'platform_operations', true)" > /dev/null
 q "insert into public.platform_role_permissions (role, permission) values ('support_admin', 'businesses.view') on conflict do nothing" > /dev/null
 
+if ! zown_now; then
 # the behaviour today: an owner saves languages
 r=$(save $O $B4 en-US "array['es']"); [ "$r" = ok ] && ok "before the file, an owner can change languages (the bug)" || bad "before: $r"
 q "delete from public.business_languages where business_id = '$B4'" > /dev/null
@@ -63,6 +71,7 @@ q "do \$\$ begin execute (select d from public.zal_keep); end \$\$; drop table p
 out=$(apply "$MIG") && ok "applies" || { bad "applies: $out"; finish; }
 AFTER=$(fp)
 out=$(apply "$MIG") && [ "$(fp)" = "$AFTER" ] && ok "applies again, changing nothing" || bad "second apply: $out"
+fi
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_admin_languages'")" = 8 ] && ok "the eight changed functions are archived" || bad "archive"
 [ "$(q "select count(*) from pg_proc p where p.proname in ($NEWFN) and has_function_privilege('authenticated', p.oid, 'execute')")" = 0 ] && ok "the new helpers are server only" || bad "helper grants"
 
@@ -120,22 +129,23 @@ r=$(as_user $A "raise notice 'R=%', public.zella_setup_language_apply('$B5', 'en
 # 3. voices follow the languages
 q "select public.zella_setup_language_apply('$B4', 'en-US', null)" > /dev/null
 ids() { as_user $O "raise notice 'R=%', (select string_agg(c ->> 'name', ',' order by n) from jsonb_array_elements(public.zella_business_voice_get('$1') -> 'choices') with ordinality x(c, n));"; }
-[ "$(ids $B4)" = "Burt,Marissa,Katie" ] && ok "an English business is offered the multilingual voices and English ones only" || bad "en choices: $(ids $B4)"
+[ "$(ids $B4)" = "$EN_ONLY" ] && ok "an English business is offered the multilingual voices and English ones only" || bad "en choices: $(ids $B4)"
 r=$(as_user $O "raise notice 'R=%', public.zella_business_voice_save('$B4', '$DANIELA');"); [ "$r" = "ERR:VOICE_LANGUAGE" ] && ok "a Spanish voice is refused for it (VOICE_LANGUAGE)" || bad "save es: $r"
 [ "$(q "select public.zella_setup_voice_apply('$B4', '$DANIELA', '$A') ->> 'reason'")" = VOICE_LANGUAGE ] && ok "and by the wizard" || bad "wizard es"
 save $A $B4 en-US "array['es']" > /dev/null
-[ "$(ids $B4)" = "Burt,Marissa,Katie,Daniela" ] && ok "with Spanish added, the Spanish voices are offered too" || bad "en+es choices: $(ids $B4)"
+[ "$(ids $B4)" = "$EN_ES" ] && ok "with Spanish added, the Spanish voices are offered too" || bad "en+es choices: $(ids $B4)"
 r=$(as_user $O "raise notice 'R=%', (public.zella_business_voice_save('$B4', '$DANIELA')) ->> 'voice_id';"); [ "$r" = "$DANIELA" ] && ok "and can be saved" || bad "save es ok: $r"
 [ "$(voice $B4)" = "$DANIELA" ] && ok "calls use it" || bad "config es: $(voice $B4)"
 save $A $B4 en-US "'{}'" > /dev/null
-[ "$(voice $B4)" = burt ] && ok "after Spanish is removed, calls fall back to the platform default voice" || bad "fallback: $(voice $B4)"
+[ "$(voice $B4)" = "$DEFAULT" ] && ok "after Spanish is removed, calls fall back to the platform default voice" || bad "fallback: $(voice $B4)"
 [ "$(q "select ((c -> 'notes')::text like '%The saved voice Daniela does not speak this business''s languages, so calls use the Zella Voice default voice%')::text || ',' || (c -> 'problems')::text from (select public.zella_assistant_config('$B4') c) x")" = "true,$(q "select (public.zella_assistant_config('$B1') -> 'problems')::text")" ] \
   && ok "the config says so in its notes, and adds no problem (problems stop calls; its problems match a business without a voice)" || bad "notes: $(q "select public.zella_assistant_config('$B4') -> 'notes'")"
 r=$(as_user $O "raise notice 'R=%', (select coalesce(d ->> 'voice_id', 'null') || ',' || (d ->> 'unfit_voice_id') from (select public.zella_business_voice_get('$B4') d) x);"); [ "$r" = "null,$DANIELA" ] && ok "Settings shows the default with the saved voice named as not fitting" || bad "get unfit: $r"
 [ "$(q "select voice_id from public.business_voice where business_id = '$B4'")" = "$DANIELA" ] && ok "the saved choice is kept (it works again if Spanish comes back)" || bad "row kept"
 save $A $B4 es "'{}'" > /dev/null
-[ "$(ids $B4)" = "Burt,Marissa,Daniela" ] && [ "$(voice $B4)" = "$DANIELA" ] && ok "a Spanish only business gets the Spanish and multilingual voices, and its Spanish voice back" || bad "es only: $(ids $B4) $(voice $B4)"
+[ "$(ids $B4)" = "$ES_ONLY" ] && [ "$(voice $B4)" = "$DANIELA" ] && ok "a Spanish only business gets the Spanish and multilingual voices, and its Spanish voice back" || bad "es only: $(ids $B4) $(voice $B4)"
 
+if ! zown_now; then
 # rollback: drift first, then exact, twice; rows are kept
 q "create table public.zal_keep as select pg_get_functiondef('public.zella_business_voice_get(uuid)'::regprocedure) d" > /dev/null
 q "create or replace function public.zella_business_voice_get(p_business_id uuid) returns jsonb language sql stable security definer set search_path = public as \$f\$ select '{}'::jsonb; \$f\$" > /dev/null
@@ -159,8 +169,7 @@ if [ -f "$SIL" ] && [ -f "$SILRB" ]; then
   MAIN_DB=$DB
   cfg() { q "select md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure))"; }
   for order in languages_first silence_first; do
-    DB="zal_order_$order"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-    "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+    zown_until=zella_silence_timeout; fresh_db "order_$order"; zown_until=zella_admin_languages   # neither file yet: silence came first
     if [ $order = languages_first ]; then o1=$(apply "$MIG") && c1=$(cfg) && o2=$(apply "$SIL"); else o1=$(apply "$SIL") && c1=$(cfg) && o2=$(apply "$MIG"); fi
     [ $? -eq 0 ] && [ "$c1" = "$([ $order = languages_first ] && echo 89e090f31515920ac198874946e15780 || echo 7cb1c1ad81a872b2118d66db2eeba959)" ] \
       && [ "$(cfg)" = 36ba71051bc6382c08e782d0a9754e20 ] && ok "$order: both apply and zella_assistant_config is 36ba7105" || bad "$order apply: $o1 $o2 $(cfg)"
@@ -174,10 +183,10 @@ if [ -f "$SIL" ] && [ -f "$SILRB" ]; then
     out=$(apply "$RB") && [ "$(cfg)" = 7cb1c1ad81a872b2118d66db2eeba959 ] && ok "$order: and runs twice safely" || bad "$order rb twice: $out"
     out=$(apply "$MIG") && out=$(apply "$SILRB") && [ "$(cfg)" = 89e090f31515920ac198874946e15780 ] && out=$(apply "$RB") && [ "$(cfg)" = e2ae7cfcd60ebf32a7d6bd2247e39ab3 ] \
       && ok "$order: rolled back the other way round, production's version comes back" || bad "$order other way: $out $(cfg)"
-    [ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
   done
   DB=$MAIN_DB
 else
   echo "SKIP the order checks with sql/zella_silence_timeout.sql (not in this checkout)"
+fi
 fi
 finish

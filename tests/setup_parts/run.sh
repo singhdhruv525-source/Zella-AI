@@ -12,11 +12,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zstp_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_setup_parts zella_phone_save_rules   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zstp_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 PRE="$REPO/sql/zella_phone_save_rules.sql"; FILE="$REPO/sql/zella_setup_parts.sql"; RB="$REPO/sql/rollback/zella_setup_parts_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 chk() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$2', want '$3')"; fi; }
@@ -25,8 +26,10 @@ srv() { "${P[@]}" -c "begin; select set_config('request.jwt.claims', '{\"role\":
   | grep -v '^{"role"' | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | grep . | head -1; }
 save_def() { q "select md5(pg_get_functiondef('public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'::regprocedure))"; }
 
+if ! zown_now; then
 chk "the file refuses to apply before the phone rules" "$("${P[@]}" -f "$FILE" 2>&1 | grep -c 'VERSION_MISMATCH')" "1"
 "${P[@]}" -f "$PRE" > /dev/null 2>&1 || { echo "FAIL the phone rules apply"; ZCLAIM_STATUS=1; exit 1; }
+fi
 
 U=e9700000-0000-4000-8000-00000000000
 q "insert into auth.users (id, email, invited_at) values ('${U}1', 'ops@setupparts.test', now());
@@ -60,6 +63,7 @@ parts() {   # each must FAIL before the file and PASS after it
   chk "$1: an older screen's save keeps a saved No" "$(tc)" "false"
 }
 
+if ! zown_now; then
 before_def=$(save_def)
 echo "-- before the file (each of these must FAIL)"
 out=$(parts before); echo "$out" | sed 's/^/   /'
@@ -68,6 +72,7 @@ if [ "$nb" = "0" ]; then ok "every part check fails before the file"; else bad "
 
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
 "${P[@]}" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+fi
 echo "-- after the file"
 parts after
 reset; save "$CHN,$SPAM" > /dev/null
@@ -87,12 +92,14 @@ reset; chk "the phone rules still apply to either part" "$(save "\"part\":\"phon
 
 # the archive gone while the file's zella_setup_save_integrations is still in place: the rollback refuses, never looks done
 . "$REPO/tests/lib/rollback_archive_missing.sh"
+if ! zown_now; then
 rollback_archive_missing_checks "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
 rollback_archive_changed_check "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
 rollback_drift_without_archive_check "$RB" zella_setup_parts 'public.zella_setup_save_integrations(uuid, uuid, jsonb, jsonb)'
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs" || bad "rollback runs"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback runs twice"
 chk "rollback restores the save exactly" "$(save_def)" "$before_def"
+fi
 
 echo "setup_parts: $fails failed"
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1

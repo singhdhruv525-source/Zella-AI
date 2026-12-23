@@ -59,16 +59,12 @@ done
 out=$($P -d $DB -f "$REPO/tests/messaging/settings_fix_test.sql" 2>&1) && ok "tests/messaging/settings_fix_test.sql: $(echo "$out" | grep -c 'PASS ') checks (M3 in its channel-review form)" || bad "messaging: $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"
 
 # 4. the call handler at runtime against the new database: today's voice-rules, and the older one (before order lookup)
+. "$REPO/tests/lib/local_voice.sh"
 run_matrix() {  # $1 = functions dir root, $2 = label
-  pkill -f "local-backend.mjs" 2>/dev/null; pkill -f "run-function.ts voice-rules" 2>/dev/null; sleep 1
-  ZFUNCTIONS='{"voice-rules":54406}' node "$REPO/tests/browser/local-backend.mjs" > "$SCR/backend.log" 2>&1 &
-  SUPABASE_URL=http://localhost:54321 SUPABASE_ANON_KEY=sb_publishable_local_test_only ZELLA_SERVER_SECRET_KEY=sb_secret_local_test_only \
-    SUPABASE_SERVICE_ROLE_KEY=sb_secret_local_test_only deno run -A --no-lock --config "$1/web/supabase/functions/voice-rules/deno.json" \
-    "$1/tests/browser/run-function.ts" voice-rules 54406 > "$SCR/vr.log" 2>&1 &
-  for i in $(seq 1 40); do curl -s -o /dev/null http://localhost:54321/ && grep -q "voice-rules on" "$SCR/vr.log" && break; sleep 1; done
+  zvoice_start "$1" "$SCR" || { bad "$2: voice-rules did not start"; return; }
   out=$(ZMATRIX_ASSISTANT=${3:-0} node "$REPO/tests/calls/contrast_matrix.mjs" 2>&1); code=$?
   [ $code -eq 0 ] && ok "$2: $(echo "$out" | tail -1)" || bad "$2: $(echo "$out" | grep -m3 FAIL | tr '\n' ' ')"
-  pkill -f "local-backend.mjs"; pkill -f "run-function.ts voice-rules"
+  zvoice_stop
 }
 run_matrix "$REPO" "28 industries x 2 businesses through the current voice-rules (incl. assistant-request)" 1
 OLD=98f120a^
