@@ -7,25 +7,31 @@
 # applies again; a changed function stops the file (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_creation_key}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_creation_key_$$}
+. "$REPO/tests/lib/own_state.sh" zella_business_creation_key   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_business_creation_key.sql"; RB="$REPO/sql/rollback/zella_business_creation_key_rollback.sql"
 one=$(q "select md5(pg_get_functiondef('public.zella_create_business_draft(jsonb)'::regprocedure))")
-IND=$(q "select id from public.industries where is_active order by name limit 1")
+IND=$(q "select id from public.industries i where is_active order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1")
 F="{\"name\": \"Key Test Dental\", \"industry_id\": \"$IND\", \"timezone\": \"America/Chicago\"}"
 count() { q "select count(*) from public.businesses where name = '$1'"; }
 
 # before: a retry of the same create makes a second draft
 q "select public.zella_create_business_draft('$F'::jsonb); select public.zella_create_business_draft('$F'::jsonb)" > /dev/null
+if ! zown_now; then
 [ "$(count 'Key Test Dental')" = "2" ] && ok "before: a retry makes a second business (the bug)" || bad "before: $(count 'Key Test Dental')"
+fi
 q "update public.businesses set name = 'Before Fix Dental' where name = 'Key Test Dental'" > /dev/null   # (a business can't be deleted here: BIZ-13a)
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 [ "$(q "select md5(pg_get_functiondef('public.zella_create_business_draft(jsonb)'::regprocedure))")" = "$one" ] && ok "the one argument function is unchanged" || bad "one argument function changed"
 
 K1=c1000000-0000-0000-0000-000000000001; K2=c1000000-0000-0000-0000-000000000002; K3=c1000000-0000-0000-0000-000000000003
@@ -63,6 +69,7 @@ all=$(q "select count(*) from jsonb_array_elements(public.zella_business_duplica
 g=$(q "select has_function_privilege('authenticated', 'public.zella_create_business_draft(jsonb,uuid)', 'execute')::text || has_function_privilege('anon', 'public.zella_business_duplicates(text,text,text,uuid,uuid)', 'execute')::text || has_function_privilege('authenticated', 'public.zella_business_duplicates(text,text,text,uuid,uuid)', 'execute')::text || has_function_privilege('service_role', 'public.zella_business_duplicates(text,text,text,uuid,uuid)', 'execute')::text")
 [ "$g" = "falsefalsefalsetrue" ] && ok "only the server may call either function" || bad "grants: $g"
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 s=$(q "select (to_regprocedure('public.zella_create_business_draft(jsonb,uuid)') is null)::text || (to_regprocedure('public.zella_business_duplicates(text,text,text,uuid,uuid)') is null)::text || (select count(*) from information_schema.columns where table_name = 'businesses' and column_name = 'creation_key')")
 [ "$s" = "truetrue0" ] && ok "rollback removes both functions and the column" || bad "rollback state: $s"
@@ -71,6 +78,7 @@ s=$(q "select (to_regprocedure('public.zella_create_business_draft(jsonb,uuid)')
 q "create or replace function public.zella_business_duplicates(p_name text, p_phone text, p_website text, p_exclude uuid, p_creation_key uuid) returns jsonb language sql as \$f\$ select '[]'::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift not caught: $out"
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "and stops the rollback" || bad "rollback drift not caught: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

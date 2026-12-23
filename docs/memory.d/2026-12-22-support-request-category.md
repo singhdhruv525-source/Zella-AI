@@ -6,8 +6,8 @@
 - **Screens:** the CRM's list and the Support page show what was asked (`metadata.kind`, `web/src/supportLabels.js`); a
   failed send says so in words, keeps the text and offers Try again, and a lost connection says it may have been sent
   (`web/src/settings/supportRequest.js`).
-- **Open:** a viewer is told "Viewers can't send requests", but the function accepts one (unchanged here, an owner
-  decision). The Support tab of a business in the admin still shows the category only: its server read
+- **Open:** the function accepted a viewer (since: `zella_business_request_viewer`, 2026-12-22-support-request-followup.md).
+  The Support tab of a business in the admin still shows the category only: its server read
   (`owner-provision-business/detail.ts`) doesn't return the kind.
 - **Lesson:** before adding a check to a column, search every function for what it writes there; a suite that only
   inserts rows itself doesn't find a writer that breaks.

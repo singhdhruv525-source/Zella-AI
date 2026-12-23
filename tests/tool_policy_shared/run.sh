@@ -3,14 +3,16 @@
 # with it (applied twice); the rollback (twice) restores production's structure exactly; the file applies again.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_tool_policy_shared zella_message_caller_match   # applied (sql/MANIFEST): the state this suite was written for, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zpr_tool_policy_$$
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"}
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 F="$REPO/sql/zella_tool_policy_shared.sql"; RB="$REPO/sql/rollback/zella_tool_policy_shared_rollback.sql"
 . "$REPO/tests/lib/live_migration_check.sh"
+if zown_now; then out=$("${P[@]}" -f "$HERE/test.sql" 2>&1) && grep '^PASS' <<< "$out" || { echo "FAIL $(grep -m2 -E 'ERROR|CONTEXT' <<< "$out" | tr '\n' ' ')"; exit 1; }; exit 0; fi   # production now: the policy checks alone, nothing applied
 zella_expect_test_fails_without
 zella_apply_rollback_reapply "$F" "$RB"
 # review 6200608422: while a call is still in progress whose emergency marker this file made possible (its business's

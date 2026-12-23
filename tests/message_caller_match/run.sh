@@ -31,7 +31,7 @@ FINDING="FAILED: a customer's number with a wrong name doesn't put the message o
 PROD="923639e65151324cdeb431e26367fea1 false"
 before=$(fp); before_acl=$(acl); before_rd=$(rd)
 [ "$before" = "$PROD" ] && ok "the copy runs production's zella_ai_voice" || bad "unexpected starting version $before"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "before: a customer's number with a wrong name puts the message on them (the finding)" || bad "before: behavior test did not fail as expected"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "before: a customer's number with a wrong name puts the message on them (the finding)" || bad "before: behavior test did not fail as expected"
 
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG"; } | "${P[@]}" -d "$DB" -f - 2>&1)
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
@@ -61,7 +61,7 @@ rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(rd)" = "$before_rd" ] && ok "the rollback restores production's zella_resolve_duplicate exactly" || bad "zella_resolve_duplicate after rollback: $(rd)"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner unchanged after the rollback" || bad "grants after rollback: $(acl)"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_message_caller_match'")" = "0" ] && ok "the rollback leaves no archive rows" || bad "archive rows left"
-out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
+out=$(behavior); [ $? -ne 0 ] && grep -q "$FINDING" <<< "$out" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
 
 # the pending versions on main: PR #235's, then the emergency alert email file's
 for step in zella_tool_policy_shared zella_emergency_alert_email; do

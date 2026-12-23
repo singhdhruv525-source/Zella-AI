@@ -1,5 +1,0 @@
-# Audit S1 (22 Dec 2026): subscription schedules keep every item, a refused schedule is undone and said, and the renewal
-# checkout charges for everything Stripe bills. payments_live is already on, so it goes before the first subscription.
-# Everything it needs is applied (sql/MANIFEST); independent of every other pending file.
-sql: sql/zella_stripe_schedule_phases.sql
-after: zella_renewal_change_invoice

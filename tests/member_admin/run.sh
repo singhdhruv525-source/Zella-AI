@@ -7,13 +7,15 @@
 # is the latest; the rollback (run twice) drops both; a changed function, owner or grant stops the file and the rollback.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zle_member_admin}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zle_member_admin_$$}
+. "$REPO/tests/lib/own_state.sh" zella_business_member_admin   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 # this suite drops and recreates DB: only a database named for this suite (lowercase), and never the template
-[[ "$DB" =~ ^z[a-z0-9_]*member_admin$ ]] && [[ "$TEMPLATE" =~ ^[a-z_][a-z0-9_]*$ ]] && [ "$DB" != "$TEMPLATE" ] \
-  || { echo "REFUSED: DB must be this suite's own database (z..._member_admin) and TEMPLATE a lowercase name, not '$DB' / '$TEMPLATE'" >&2; exit 1; }
+[[ "$DB" =~ ^z[a-z0-9_]*member_admin_[0-9]+$ ]] \
+  || { echo "REFUSED: DB must be this suite's own database (z..._member_admin), not '$DB'" >&2; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 RUN=$(mktemp -d) || exit 1
 # on any exit: the worker files and this suite's database go; a failed drop fails an otherwise passing run
@@ -26,13 +28,15 @@ O1=e8000000-0000-0000-0000-0000000000a1; O2=e8000000-0000-0000-0000-0000000000a2
 I1=e8000000-0000-0000-0000-0000000000c1; I2=e8000000-0000-0000-0000-0000000000c2
 q "insert into auth.users (id, email, email_confirmed_at) values ('e8000000-0000-0000-0000-0000000000ad', 'admin@member.test', now()), ('$O1', 'own1@member.test', now()), ('$O2', 'own2@member.test', now()), ('$M1', 'staff@member.test', now()), ('$INV', 'invited@member.test', now());
    insert into public.businesses (id, name, industry_id, timezone, onboarding_status, is_active)
-     select '$BIZ', 'Member Test', id, 'America/Chicago', 'active', true from public.industries order by name limit 1;
+     select '$BIZ', 'Member Test', id, 'America/Chicago', 'active', true from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1;
    insert into public.business_members (business_id, user_id, role, status) values ('$BIZ', '$O1', 'owner', 'active'), ('$BIZ', '$M1', 'staff', 'active')" > /dev/null \
   || { bad "fixture"; exit 1; }
 [ "$(q "select count(*) from public.business_members where business_id = '$BIZ'")" = "2" ] || { bad "fixture rows"; exit 1; }
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 # as(role, sql): runs sql as that role; prints the result or the error
 as() { q "do \$\$ declare r text; begin execute 'set local role $1'; begin execute '$2' into r; raise notice 'R=%', r; exception when others then raise notice 'R=%', sqlerrm; end; reset role; end \$\$" 2>&1 | sed -n 's/.*R=//p'; }
@@ -64,6 +68,11 @@ r=$(set_status "$M1" active suspended "now()")
 r=$(set_status "$O1" suspended active null)
 [[ "$r" == *"LAST_OWNER"* ]] && [ "$(status $O1)" = "active" ] && ok "the only active owner can't be deactivated (LAST_OWNER)" || bad "last owner: $r"
 
+if zown_now; then
+# since zella_one_active_owner.sql a business has one active owner, so the race below can't be set up any more
+v=$(q "insert into public.business_members (business_id, user_id, role, status) values ('$BIZ', '$O2', 'owner', 'active')" 2>&1)
+[[ "$v" == *ONE_OWNER_ONLY* ]] && ok "a second active owner is refused (ONE_OWNER_ONLY)" || bad "second owner: $v"
+else
 # two owners deactivated at the same moment: one waits for the business row, then finds no other active owner
 q "insert into public.business_members (business_id, user_id, role, status) values ('$BIZ', '$O2', 'owner', 'active')" > /dev/null || { bad "second owner"; exit 1; }
 # both start together; whichever takes the business row first wins, the other waits and is refused
@@ -77,6 +86,7 @@ for o in "$O1" "$O2"; do
 done
 owners=$(q "select count(*) from public.business_members where business_id = '$BIZ' and role = 'owner' and status = 'active'")
 [ $won -eq 1 ] && [ $lost -eq 1 ] && [ "$owners" = "1" ] && ok "two owners deactivated at once: one goes through, the other is refused (LAST_OWNER), one active owner stays" || bad "concurrent owners: won $won, lost $lost, owners $owners: $(cat "$RUN/$O1.out" "$RUN/$O2.out")"
+fi
 
 # owner invitations: the one the page showed, with its seat, in one transaction
 q "insert into public.business_invitations (id, business_id, email, owner_name, invited_by, status, role, auth_user_id, created_at) values
@@ -100,6 +110,7 @@ q "update public.business_invitations set status = 'accepted' where id = '$I1'" 
 r=$(cancel "$I1")
 [[ "$r" == *"ACCEPTED"* ]] && ok "an accepted invitation is refused (ACCEPTED)" || bad "accepted: $r"
 
+if ! zown_now; then
 # drift: a changed function, owner or grant stops the file and its rollback, and changes nothing
 SIG="public.zella_admin_invitation_cancel(uuid,uuid)"
 present() { local v; v=$(q "select to_regprocedure('$SIG') is not null") && [ "$v" = "t" ]; }
@@ -125,6 +136,7 @@ out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); rc=$?
 [ $rc -ne 0 ] && [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a changed function stops the file (VERSION_MISMATCH)" || bad "drift not caught: $out"
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1); rc=$?
 [ $rc -ne 0 ] && [[ "$out" == *"DRIFT"* ]] && present && ok "and the rollback (DRIFT), dropping nothing" || bad "rollback drift: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
