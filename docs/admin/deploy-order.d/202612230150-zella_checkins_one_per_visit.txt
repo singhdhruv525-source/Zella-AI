@@ -1,0 +1,2 @@
+# #285 (D-104): at most one check-in after a visit. sql/zella_text_unknown.sql (#950) must go first: it refuses once this file is applied.
+sql: sql/zella_checkins_one_per_visit.sql

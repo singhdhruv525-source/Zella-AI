@@ -209,6 +209,8 @@ const WORDS = {
   QUANTITY_LIMIT: "more than this plan allows", AUTOMATION_LIMIT: "more automations than this plan allows", PACK_LIMIT: "more minute packs than this plan allows",
   INCLUDED_IN_PLAN: "already included in this plan", NOT_AVAILABLE_ON_PLAN: "not available on this plan", CONTRACT_PRICED: "priced in the contract",
   LOCATIONS_NOT_SOLD: "not offered yet", NOT_SOLD_AS_ADDON: "part of a plan, not an add on", UNKNOWN_ADDON: "not on the price list",
+  ADDON_STRIPE_BILLED: "paid for at sign up and billed by Stripe with the plan, so its quantity can't be changed. To stop it, set it to 0 on the business page",
+  ADDON_STOP_SENT: "the plan is changing, so it can't be kept right now. Try again once the change is done",
   PACK_ONE_OFF: "a pack paid once: give it as a pack instead", PACK_NOT_AVAILABLE_YET: "not available yet",
 };
 const PLAIN = {
@@ -242,7 +244,7 @@ export function changeLines(answer, names = {}) {
       return `${name}: replacement number requested (${asked.join(", ")}). Nothing is bought until another owner approves it.${gone}`;
     }
     if (c.cancelled_stop_at && c.from === c.to) return `${name}: the change set for ${date(c.cancelled_stop_at)} is cancelled. It stays at ${c.to}.${gone}`;
-    const when = c.effective === "period_end" ? `Stops at the end of the month (${date(c.at)}).` : "Starts now.";
+    const when = c.effective === "period_end" ? `Stops ${c.billed_by_stripe ? "when the paid period ends" : "at the end of the month"} (${date(c.at)}).` : "Starts now.";
     return `${name}: ${c.from} to ${c.to}. ${c.effective === "period_end" || c.to > c.from ? when : "Changed now."}${gone}`;
   });
 }
