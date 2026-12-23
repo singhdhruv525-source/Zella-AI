@@ -32,7 +32,7 @@ SQL
 waiting() { "${P[@]}" -c "select pg_stat_clear_snapshot()" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
   where a.datname = current_database() and a.application_name = '$1' and not l.granted" | tail -1; }
 until_waiting() { local n=0; until [ "$(waiting "$1")" -ge 1 ]; do n=$((n + 1)); [ $n -gt 400 ] && return 1; done; return 0; }
-mkfifo "$DIR/k"
+mkfifo "$DIR/k"; : > "$DIR/k.out"   # there before it is read: session K's shell makes it only once the pipe opens
 PGAPPNAME=$KAPP "${P[@]}" < "$DIR/k" > "$DIR/k.out" 2>&1 & KP=$!
 exec {K}> "$DIR/k"
 printf '%s\n' "begin; alter function public.zella_erase_customer_records(uuid, uuid) set work_mem = '64kB'; select 'held';" >&"$K"

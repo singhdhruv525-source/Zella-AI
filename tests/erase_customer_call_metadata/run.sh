@@ -51,6 +51,7 @@ LATE_FNS="06fdfebae78fa20940d6a49ce9456dca fa9f2c5699c94097e99d7248fcabc597 2f70
 # before #255 is accepted too, since #255 can be rolled back)
 cases=(
   "production||a278daabcdd89449c3eacaff4f68accf c889313ac05197300e66e30705a5d2d5 $LATE_FNS"
+  "after #728|tests/erase_customer_call_metadata/after_728.sql|e41f3d8ba1385e7e376ba2392f088f36 c889313ac05197300e66e30705a5d2d5 $LATE_FNS"
   "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|a278daabcdd89449c3eacaff4f68accf c889313ac05197300e66e30705a5d2d5 ${LATE_FNS/185f5390b7c2d9fa511f3dac921ab033/6f57d47079afe2ebfaf38ad7f64c8ee0}"
 )
 for c in "${cases[@]}"; do
