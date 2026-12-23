@@ -6,6 +6,7 @@
 # reason, is audited and is masked (numbers, email, the customer's name); verdicts once, a note for wrong fact, an
 # alert for the owner and the partner; the summary is theirs only; grants; rollback keeps every verdict.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_samples}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # zella_call_samples is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_call_samples}
 . "$REPO/tests/lib/aiphone_fixtures.sh"

@@ -6,15 +6,17 @@
 # (run twice) puts every note back in order and removes the table; it applies again; a different table stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zsupportnotes; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zsupportnotes_$$}
+. "$REPO/tests/lib/own_state.sh" zella_support_notes   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MEMBER=f3000000-0000-0000-0000-000000000001; ADMIN=f3000000-0000-0000-0000-000000000002
 q "insert into auth.users (id, email, email_confirmed_at) values ('$MEMBER', 'member@notes.test', now()), ('$ADMIN', 'admin@notes.test', now())" > /dev/null || exit 1
-BIZ=$(q "insert into public.businesses (name, industry_id) select 'Notes Test', id from public.industries limit 1 returning id" | head -1)
+BIZ=$(q "insert into public.businesses (name, industry_id) select 'Notes Test', id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1 returning id" | head -1)
 q "insert into public.business_members (business_id, user_id, role, status) values ('$BIZ', '$MEMBER', 'staff', 'active')" > /dev/null || exit 1
 T=$(q "insert into public.support_tickets (business_id, subject, metadata) values ('$BIZ', 'Calls drop',
      jsonb_build_object('source', 'app', 'notes', jsonb_build_array(
@@ -25,10 +27,12 @@ as_member() { q "do \$\$ declare v text; begin perform set_config('request.jwt.c
   set local role authenticated; begin execute \$q\$$1\$q\$ into v; exception when others then v := 'ERR:' || sqlerrm; end; reset role; raise notice 'V=%', v; end \$\$" 2>&1 | sed -n 's/.*V=//p'; }
 
 v=$(as_member "select metadata::text from public.support_tickets where id = '$T'")
+if ! zown_now; then
 [[ "$v" == *"Owner sounded upset"* ]] && ok "before: a business member can read the admins' internal notes (the bug)" || bad "before: $v"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_support_notes.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_support_notes.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_support_notes.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 n=$(q "select string_agg(body, '|' order by created_at) from public.support_ticket_notes where ticket_id = '$T'")
 [ "$n" = "Owner sounded upset; check carrier|Second note" ] && ok "existing notes moved to the server only table, in order, once" || bad "moved: $n"
 m=$(q "select metadata::text from public.support_tickets where id = '$T'")
@@ -69,6 +73,7 @@ q "update public.support_tickets set metadata = jsonb_build_object('notes', json
 b=$(q "select count(*) from public.support_ticket_notes where ticket_id = '$T2' and body like 'Bad date%' and created_at is not null")
 [ "$b" = "2" ] && ok "and those notes are kept, with the time of the move" || bad "malformed notes kept: $b"
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_support_notes_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_support_notes_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 r=$(q "select string_agg(n ->> 'text', '|' order by ord) from public.support_tickets t, jsonb_array_elements(t.metadata -> 'notes') with ordinality x(n, ord) where t.id = '$T'")
 [ "$r" = "Owner sounded upset; check carrier|Second note|Late note" ] && ok "rollback puts every note back into metadata, oldest first" || bad "rollback notes: $r"
@@ -78,6 +83,7 @@ r=$(q "select string_agg(n ->> 'text', '|' order by ord) from public.support_tic
 q "create table public.support_ticket_notes (id uuid primary key, x text)" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_support_notes.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a different support_ticket_notes table stops the file" || bad "not caught: $out"
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

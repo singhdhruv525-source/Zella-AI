@@ -1,6 +1,13 @@
 -- Billing step 2 checks (tests/billing/run.sh). Synthetic test data only, in a throwaway isolated database. The plan
 -- values below are test values, not Zella Voice prices; pack prices are the fixed list prices of §17.3.
+-- now=1 (tests/billing/run.sh, production now): plans come from the price list today and the Base plan is retired
+-- (tests/plan_step_guard, tests/plan_catalog_lock), so the plan checks of section 2 are not repeated here and the test
+-- plans are written straight into the table; everything that counts usage runs the same on both states.
 \set ON_ERROR_STOP 1
+\if :{?now}
+\else
+\set now 0
+\endif
 set client_min_messages = notice; reset role;
 select set_config('request.jwt.claims', '', false);
 
@@ -11,6 +18,8 @@ select v.id::uuid, v.name, i.id, 'UTC', true, 'active' from (values
   ('b1000000-0000-4000-8000-00000000000c', 'Billing C'), ('b1000000-0000-4000-8000-00000000000d', 'Billing D'),
   ('b1000000-0000-4000-8000-00000000000e', 'Billing E'), ('b1000000-0000-4000-8000-0000000000ff', 'Billing X')) v(id, name)
   join industries i on i.slug = 'dental';
+-- each business's one customer: a message goes only to the customer it names (sql/zella_dispatch_destination.sql)
+insert into customers (business_id, first_name, phone, email) select id, 'Casey', '+15550009999', 'c@example.test' from businesses where id::text like 'b1000000-%';
 insert into auth.users (id, email, email_confirmed_at) values
   ('b1300000-0000-4000-8000-000000000001', 'owner-a@billing.test', now()), ('b1300000-0000-4000-8000-000000000002', 'staff-a@billing.test', now()),
   ('b1300000-0000-4000-8000-000000000003', 'owner-x@billing.test', now()), ('b1300000-0000-4000-8000-000000000009', 'billing-admin@billing.test', now()),
@@ -26,6 +35,9 @@ insert into platform_admins (user_id, role, is_active) values ('b1300000-0000-40
   ('b1300000-0000-4000-8000-000000000008', 'support_admin', true);
 delete from platform_role_permissions where role = 'support_admin' and permission like 'billing.%';
 
+select set_config('zt.now', :'now', false);
+-- what the state before the file expects, or what production does today
+create function pg_temp.want(before text, today text) returns text language sql as $$ select case when current_setting('zt.now') = '1' then today else before end $$;
 create function pg_temp.as_user(u text) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated', 'aal', 'aal2')::text, false) $$;
 create function pg_temp.plan(minutes int, texts int, emails int, price bigint, iv text default 'monthly', trial boolean default false) returns jsonb language sql as $$
@@ -43,8 +55,8 @@ declare r jsonb; begin
 end $$;
 create function pg_temp.bal(b text, r text) returns jsonb language sql as $$ select public.zella_billing_balance(b::uuid, r) $$;
 create function pg_temp.sms(b text, body text, meta jsonb default '{}', st text default 'sent') returns uuid language sql as $$
-  insert into sms_messages (business_id, direction, status, to_number, message_body, metadata, sent_at)
-  values (b::uuid, 'outbound', st, '+15550009999', body, meta, now()) returning id $$;
+  insert into sms_messages (business_id, customer_id, direction, status, to_number, message_body, metadata, sent_at)
+  values (b::uuid, (select id from customers where business_id = b::uuid and phone = '+15550009999'), 'outbound', st, '+15550009999', body, meta, now()) returning id $$;
 create function pg_temp.call(b text, ext text, secs int) returns uuid language sql as $$
   insert into calls (business_id, direction, status, external_call_id, from_number, started_at, answered_at, ended_at, duration_seconds, ai_handled)
   values (b::uuid, 'inbound', 'completed', ext, '+15550001111', now() - interval '1 hour', now() - interval '1 hour', now() - interval '1 hour' + make_interval(secs => secs), secs, true)
@@ -63,6 +75,26 @@ do $$ begin
 end $$;
 
 -- 2. Plan checks and versions (REQ-BIL-55/56/57) -------------------------------------------------------------------
+\if :now
+create or replace function pg_temp.save(b text, v jsonb, k text) returns jsonb language plpgsql as $$
+begin
+  perform pg_temp.as_user('b1300000-0000-4000-8000-000000000009');
+  begin perform public.zella_admin_plan_save(b::uuid, v, pg_temp.acks(), k); raise exception 'the retired Base plan was saved';
+  exception when raise_exception then if sqlerrm <> (case when (v ->> 'trial_enabled')::boolean then 'TRIAL_OWNER_ONLY' else 'TIER_RETIRED' end) then raise; end if; end;
+  perform set_config('request.jwt.claims', '', false);
+  insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, minutes, texts, emails, team_seats, phone_numbers, locations, languages,
+    trial_enabled, overage_cents_per_minute, idempotency_key, values_hash, effective_from)
+  values (b::uuid, coalesce((select max(version) + 1 from public.business_plans where business_id = b::uuid), 1), v ->> 'tier', v ->> 'billing_interval', (v ->> 'price_cents')::bigint, 0,
+    (v ->> 'minutes')::int, (v ->> 'texts')::int, (v ->> 'emails')::int, 2, 1, 1, array['en'], (v ->> 'trial_enabled')::boolean, (v ->> 'overage_cents_per_minute')::int, k, md5(k), now() - interval '100 days');
+  return '{"result": "saved"}';
+end $$;
+select pg_temp.save('b1000000-0000-4000-8000-00000000000a', pg_temp.plan(500, 1000, 10000, 29900), 'plan-a-version-1');
+do $$ begin
+  begin update business_plans set price_cents = 1 where idempotency_key = 'plan-a-version-1'; raise exception 'a plan version was edited';
+  exception when raise_exception then if sqlerrm not like 'IMMUTABLE%' then raise; end if; end;
+  raise notice 'PASS the Base plan can no longer be saved (TIER_RETIRED), and a saved version is never edited';
+end $$;
+\else
 do $$ declare r jsonb; v1 jsonb; begin
   r := public.zella_plan_evaluate(pg_temp.plan(500, 1000, 10000, 29900) || '{"tier": "gold", "languages": ["fr"], "team_seats": 0}');
   assert r ->> 'ok' = 'false' and r -> 'errors' @> '["tier", "languages", "team_seats"]', 'bad values accepted: ' || r::text;
@@ -101,6 +133,7 @@ do $$ declare r jsonb; v1 jsonb; begin
   raise notice 'PASS plans: a warning needs a written reason; saving makes version 1 with an audit record; a retry with the same key returns it; the same key with other values is refused; a version is never edited';
 end $$;
 
+\endif
 -- the other plans (test values)
 select pg_temp.save('b1000000-0000-4000-8000-00000000000b', pg_temp.plan(100, 20, 40, 9900), 'plan-b-version-1');
 select pg_temp.save('b1000000-0000-4000-8000-00000000000c', pg_temp.plan(500, 1000, 10000, 29900), 'plan-c-version-1');
@@ -196,9 +229,8 @@ do $$ declare s1 uuid; begin
   update sms_messages set status = 'sent' where id = s1;
   update sms_messages set status = 'delivered' where id = s1;
   assert pg_temp.bal('b1000000-0000-4000-8000-00000000000a', 'texts') ->> 'used' = '6', 'texts: ' || pg_temp.bal('b1000000-0000-4000-8000-00000000000a', 'texts')::text;
-  insert into email_messages (business_id, direction, status, to_email, subject, body_text, sent_at) values
-    ('b1000000-0000-4000-8000-00000000000a', 'outbound', 'sent', 'c@example.test', 'Hi', 'Hello', now()),
-    ('b1000000-0000-4000-8000-00000000000a', 'outbound', 'sent', 'c@example.test', 'Owner', 'x', now());
+  insert into email_messages (business_id, customer_id, direction, status, to_email, subject, body_text, sent_at)
+    select business_id, id, 'outbound', 'sent', email, s, b, now() from customers, (values ('Hi', 'Hello'), ('Owner', 'x')) v(s, b) where business_id = 'b1000000-0000-4000-8000-00000000000a';
   update email_messages set metadata = '{"dedupe_key": "notif:abc:c@example.test"}' where subject = 'Owner';
   assert pg_temp.bal('b1000000-0000-4000-8000-00000000000a', 'emails') ->> 'used' = '2', 'emails: ' || pg_temp.bal('b1000000-0000-4000-8000-00000000000a', 'emails')::text;
   raise notice 'PASS texts count by part (160 / 70 characters; 153 / 67 per part when longer), once when sent (not when blocked, not again when delivered); alerts to the business''s own staff are not counted; emails count one each';
@@ -263,21 +295,23 @@ do $$ declare t0 timestamptz := date_trunc('day', now()) - interval '40 days'; r
   assert r ->> 'included' = '500', 'before opening: ' || r::text;
   perform public.zella_billing_open_period('b1000000-0000-4000-8000-00000000000c', now());
   r := pg_temp.bal('b1000000-0000-4000-8000-00000000000c', 'minutes');
-  assert r ->> 'included' = '620', 'rollover: ' || r::text;   -- 500 plan + 100 (20% of 500; 120 unused) + 20 (20% of the unused 100-minute pack)
+  -- 500 plan + 100 (20% of 500; 120 unused) + 20 (20% of the unused 100-minute pack); today a pack lasts 90 days instead
+  -- of rolling over (sql/zella_pack_90_days.sql), so this one, given a month here, adds nothing
+  assert r ->> 'included' = pg_temp.want('620', '600'), 'rollover: ' || r::text;
   assert (select array_agg(k.granted::int order by k.granted) from allowance_buckets k join billing_periods p on p.id = k.period_id
-           where p.business_id = 'b1000000-0000-4000-8000-00000000000c' and p.period_start = t0 + interval '1 month' and k.kind = 'rollover') = array[20, 100], 'rollover buckets';
+           where p.business_id = 'b1000000-0000-4000-8000-00000000000c' and p.period_start = t0 + interval '1 month' and k.kind = 'rollover') = pg_temp.want('{20,100}', '{100}')::int[], 'rollover buckets';
   assert pg_temp.bal('b1000000-0000-4000-8000-00000000000c', 'texts') ->> 'included' = '1000', 'texts rolled over';
   -- a call from last month processed late is counted in last month, and this month's rollover comes down with it
   r := public.zella_usage_consume('b1000000-0000-4000-8000-00000000000c', 'minutes', 50, 'test-c-late-50', 'admin', null, null, t0 + interval '5 days');
   assert r ->> 'result' = 'recorded' and (r ->> 'period_id')::uuid = p1, 'late usage not in last month: ' || r::text;
-  assert pg_temp.bal('b1000000-0000-4000-8000-00000000000c', 'minutes') ->> 'included' = '590', 'rollover not reduced: ' || pg_temp.bal('b1000000-0000-4000-8000-00000000000c', 'minutes')::text;
+  assert pg_temp.bal('b1000000-0000-4000-8000-00000000000c', 'minutes') ->> 'included' = pg_temp.want('590', '570'), 'rollover not reduced: ' || pg_temp.bal('b1000000-0000-4000-8000-00000000000c', 'minutes')::text;
   -- rolled-over minutes are used first, and expire with this month
   perform public.zella_usage_consume('b1000000-0000-4000-8000-00000000000c', 'minutes', 110, 'test-c-usage-110', 'admin', null);
   assert (select string_agg(k.kind || '/' || (k.pack_purchase_id is not null) || '=' || k.used::int, ',' order by public.zella_billing_bucket_rank(k.kind, k.pack_purchase_id is not null))
             from allowance_buckets k join billing_periods p on p.id = k.period_id
-           where p.business_id = 'b1000000-0000-4000-8000-00000000000c' and p.period_start = t0 + interval '1 month' and k.resource = 'minutes') = 'rollover/false=70,rollover/true=20,plan/false=20',
+           where p.business_id = 'b1000000-0000-4000-8000-00000000000c' and p.period_start = t0 + interval '1 month' and k.resource = 'minutes') = pg_temp.want('rollover/false=70,rollover/true=20,plan/false=20', 'rollover/false=70,plan/false=40'),
     'order of use';
-  raise notice 'PASS rollover: 500 minutes with 380 used starts the next month with 500 + 100 (20%% cap; the other 20 expire), an unused 100-minute pack adds 20; texts do not roll over; a late call from last month is counted there and lowers this month''s rollover (100 to 70); rolled-over minutes are used first';
+  raise notice 'PASS rollover: 500 minutes with 380 used starts the next month with 500 + 100 (20%% cap; the other 20 expire), an unused 100-minute pack %; texts do not roll over; a late call from last month is counted there and lowers this month''s rollover (100 to 70); rolled-over minutes are used first', pg_temp.want('adds 20', 'does not roll over (it has its own 90 days)');
 end $$;
 
 -- 9. Yearly plans reset monthly, on the same day (D-46) -------------------------------------------------------------
@@ -340,7 +374,7 @@ do $$ declare r jsonb; begin
   assert r ->> 'active' = 'false', 'auto-reload claims to be active';
   r := public.zella_billing_overview('b1000000-0000-4000-8000-00000000000a');
   assert r -> 'auto_reload' @> '[{"resource": "minutes", "enabled": true}]' and jsonb_array_length(r -> 'packs') = 11
-     and r -> 'packs' @> '[{"code": "minutes_500", "price_cents": 14900, "rollover_if_unused": 100}]', 'overview: ' || (r -> 'packs')::text;
+     and r -> 'packs' @> pg_temp.want('[{"code": "minutes_500", "price_cents": 14900, "rollover_if_unused": 100}]', '[{"code": "minutes_500", "price_cents": 13000, "rollover_if_unused": 0, "valid_days": 90}]')::jsonb, 'overview: ' || (r -> 'packs')::text;
   perform set_config('request.jwt.claims', '', false);
   raise notice 'PASS packs: only a billing admin can grant one, with a reason, once per key, audited as not charged; auto-reload is the owner''s choice (cap at least one pack), stored but not active until payments';
 end $$;
@@ -387,6 +421,9 @@ do $$ declare m uuid; before numeric; begin
   raise notice 'PASS a text the counter missed is listed as a problem and counted once by the hourly retry';
 end $$;
 -- 14b. A retry that finds no billing period charges nothing and never marks the issue "recorded" ------------------
+\if :now
+\ir ../billing_retry/no_period.sql
+\else
 do $$ declare m uuid; iss uuid; r public.usage_processing_issues; begin
   m := pg_temp.sms('b1000000-0000-4000-8000-0000000000ff', 'Outside any billing period');
   update sms_messages set sent_at = now() - interval '50 days', created_at = now() - interval '50 days' where id = m;
@@ -403,6 +440,7 @@ do $$ declare m uuid; iss uuid; r public.usage_processing_issues; begin
   assert not exists (select 1 from usage_charges where idempotency_key = 'sms:' || m), 'a text outside any period was charged';
   raise notice 'PASS a retry with no billing period keeps the issue open, then closes it as no billing period, never as recorded';
 end $$;
+\endif
 alter table sms_messages enable trigger zella_billing_sms_trg;
 
 -- 15. The plan page reads the saved plan (billing admins only) ------------------------------------------------------
@@ -456,18 +494,20 @@ end $$;
 
 -- 17. Pay as you go (D-44): a per-business rate; the owner can choose it only when the plan has one ------------------
 do $$ declare r jsonb; begin
+  if current_setting('zt.now') <> '1' then   -- (the checks of a typed plan: the price list sets the rate today)
   r := public.zella_plan_evaluate(pg_temp.plan(500, 1000, 10000, 29900) || '{"overage_cents_per_minute": 35}');
   assert r ->> 'ok' = 'true' and r #>> '{values,overage_cents_per_minute}' = '35', 'rate: ' || r::text;
   assert public.zella_plan_evaluate(pg_temp.plan(500, 1000, 10000, 29900) || '{"overage_cents_per_minute": 0}') -> 'errors' ? 'overage_cents_per_minute', 'zero rate accepted';
   r := public.zella_plan_evaluate(pg_temp.plan(500, 1000, 10000, 29900) || '{"overage_cents_per_minute": 5}');
   assert r -> 'warnings' @> '[{"code": "overage_below_cost", "level": "red"}]', 'below-cost rate not warned: ' || r::text;
+  end if;
   -- business A's plan has no rate: the owner can't choose pay as you go
   perform pg_temp.as_user('b1300000-0000-4000-8000-000000000001');
   begin perform public.zella_save_usage_preferences('b1000000-0000-4000-8000-00000000000a', null, 'pay_as_you_go', 5000, 'take_message');
     raise exception 'pay as you go chosen without a rate'; exception when raise_exception then if sqlerrm <> 'PLAN_NO_PAY_AS_YOU_GO' then raise; end if; end;
   perform pg_temp.as_user('b1300000-0000-4000-8000-000000000009');
-  r := public.zella_admin_plan_save('b1000000-0000-4000-8000-00000000000a', pg_temp.plan(500, 1000, 10000, 29900) || '{"overage_cents_per_minute": 35}', pg_temp.acks(), 'plan-a-version-2-payg');
-  assert r ->> 'version' = '2', 'v2: ' || r::text;
+  perform pg_temp.save('b1000000-0000-4000-8000-00000000000a', pg_temp.plan(500, 1000, 10000, 29900) || '{"overage_cents_per_minute": 35}', 'plan-a-version-2-payg');
+  assert (select max(version) from business_plans where business_id = 'b1000000-0000-4000-8000-00000000000a') = 2, 'no second version';
   perform pg_temp.as_user('b1300000-0000-4000-8000-000000000001');
   perform public.zella_save_usage_preferences('b1000000-0000-4000-8000-00000000000a', null, 'pay_as_you_go', 5000, 'take_message');
   assert (select overage_mode from business_usage_preferences where business_id = 'b1000000-0000-4000-8000-00000000000a') = 'pay_as_you_go', 'not saved';
@@ -491,6 +531,10 @@ do $$ declare src uuid := gen_random_uuid(); r jsonb; may_roll numeric; begin
   raise notice 'PASS a late charge to last month lowers this month''s rollover (60 to 20), and giving it back restores it (20 to 60)';
 end $$;
 
+-- (sql/zella_stripe_plan_guard.sql never went to production: sql/zella_plan_step_guard.sql has the rule, and
+-- tests/plan_step_guard checks it there)
+\if :now
+\else
 -- A Stripe subscription must not diverge from its local plan, even with a stale editor or a direct RPC call.
 \ir ../../sql/zella_stripe_plan_guard.sql
 begin;
@@ -509,3 +553,4 @@ do $$ declare b uuid := 'b1000000-0000-4000-8000-00000000000a'; v jsonb := pg_te
 end $$;
 rollback;
 \ir ../../sql/rollback/zella_stripe_plan_guard_rollback.sql
+\endif
