@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # sql/zella_staff_own_work.sql (D-91, D-231; security finding R1-1) on an ISOLATED copy of production now, never production
-# (QA-1). Made up data (SEC-4). Every refusal is tried first without the file, where it must go through (the finding), then with
+# (QA-1). Two parts (tests/lib/own_state.sh): production just before the two files, then production now, where the same matrix must hold
+# with nothing applied. Made up data (SEC-4). Every refusal is tried first without the file, where it must go through (the finding), then with
 # it. Also with sql/zella_private_record_access.sql, whose rules for records it goes with.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/staff_own_work"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=zsow_$$
+. "$REPO/tests/lib/own_state.sh" zella_staff_own_work zella_private_record_access
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 trap '"${P[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 M="$REPO/sql/zella_staff_own_work.sql"; R="$REPO/sql/rollback/zella_staff_own_work_rollback.sql"; PR="$REPO/sql/zella_private_record_access.sql"
 pass=0; fail=0; ok() { pass=$((pass + 1)); echo "PASS $*"; }; bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 err() { "${P[@]}" -d "$DB" "${@:2}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
@@ -57,12 +59,14 @@ REFUSED=(
 "add a lead with an assignee into the table|ASSIGN_NOT_ALLOWED|insert into public.customers (business_id, first_name, assigned_to) values ('$B', 'New', '${U[other]}') returning 'written'"
 "close someone's lead in the table|NOT_YOURS|update public.customers set lead_stage = 'won' where id = '${L}01' returning 'written'"
 )
+if ! zown_now; then
 gone=0; for r in "${REFUSED[@]}"; do IFS='|' read -r w e s <<< "$r"; got=$(as staff "$s"); [[ "$got" =~ ^[A-Z_]{4,}$ || "$got" == *rror* ]] && { bad "without the file, '$w' should go through: $got"; gone=1; }; done
 [ $gone = 0 ] && ok "without the file a staff member can do every one of the ${#REFUSED[@]} (the finding)"
 before=$(fp); data=$(rows)
 [ "$(err "$M" -c 'set default_transaction_isolation = serializable')" = ISOLATION_REQUIRED ] && [ "$(fp)" = "$before" ] && ok "refused outside read committed" || bad isolation
 [ -z "$(err "$M")" ] && [ "$(rows)" = "$data" ] && ok "applies, changing no row" || bad "apply: $("${P[@]}" -d "$DB" -f "$M" 2>&1 | grep ERROR)"
 after=$(fp); [ -z "$(err "$M")" ] && [ "$(fp)" = "$after" ] && ok "a second run changes nothing" || bad "second run"
+fi
 
 allowed() { # the matrix with the file on
   local r w e s who got f0=$fail
@@ -109,6 +113,11 @@ q "update public.callbacks set assigned_to = '${U[staff]}' where id = '${C}03'" 
 got=$(as staff "select public.zella_cancel_callback('${C}03', 'x')"); wait $!
 [ "$got" = NOT_YOURS ] && ok "a callback given to someone else at the same moment isn't closed by the first person" || bad "race: $got"
 q "update public.callbacks set assigned_to = null where id = '${C}03'" > /dev/null
+got=$(as staff "select $REC, '${T}03', 'Changed', 'open', null, '${U[staff]}', null, '{}') is not null")
+if zown_now; then   # production has both files: the records file's rule too, and nothing to apply or roll back
+  [ "$got" = ASSIGN_NOT_ALLOWED ] && ok "staff can't claim a record nobody has" || bad "claim a record: $got"
+  echo "$pass passed, $fail failed"; [ "$fail" = 0 ]; exit
+fi
 # with the records file, in both orders: the same structure, and the matrix again
 [ -z "$(err "$PR")" ] && both=$(fp) && ok "sql/zella_private_record_access.sql applies on top" || bad "records file on top"
 got=$(as staff "select $REC, '${T}03', 'Changed', 'open', null, '${U[staff]}', null, '{}') is not null"); [ "$got" = ASSIGN_NOT_ALLOWED ] && ok "and staff can't claim a record nobody has" || bad "claim a record: $got"
