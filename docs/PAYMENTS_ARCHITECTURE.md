@@ -466,6 +466,30 @@ invoice update and the ledger postings happen in **one transaction**, guarded by
 PaymentIntent and charge IDs and on the local operation (invoice, pack purchase), so the same money can never be
 applied twice.
 
+### 6.1a Add-ons paid for at sign-up
+
+**Built, not applied, 22 Dec 2026** (`sql/zella_signup_addons_recorded.sql`). Stripe charges them in the first payment and as
+items of the subscription. When that payment is captured, which only happens after the approval, each is recorded once in
+`business_addons` and marked with its checkout line (`checkout_addon_id`), so its limits and features work at once.
+A failed payment records none; a full refund of the first payment, while its period runs, or the end of the subscription leaves none.
+
+`stripe_want` is our choice, `stripe_on` what Stripe last confirmed. `zella_addon_stripe_next` sends the difference through the outbox,
+one command for each choice:
+
+| What happens | At Stripe | Our record |
+|---|---|---|
+| A team member stops it on the business page, or a new plan includes it or doesn't offer it | the item is deleted, `proration_behavior: none` | ends when the paid period does, once Stripe confirms |
+| Kept after all, before it ends | the item is added again, nothing charged | no end again, once Stripe confirms |
+| Changed again before the worker sent it (stopped then kept, or kept then stopped) | nothing: the unsent command is taken back | as before the first choice |
+| Changed again while it is being sent | its answer first, then the last choice's command; a refusal of the old choice raises no alert | the last choice, once Stripe confirms |
+| A smaller plan waits in a schedule | the schedule's phases are sent again without the item | the same |
+| A plan change, an extra or a schedule's release is under way, or the next period is paid with it | nothing yet; looked at again after every answer and event | unchanged |
+| A definite refusal | unchanged | goes on, one alert |
+| No clear answer | unknown; putting it back is never tried a second time while one is unclear, so it can't be billed twice | goes on, held with one alert, until a person or Stripe's next subscription event settles it; then the last choice is sent |
+
+Its quantity can't be changed (`ADDON_STRIPE_BILLED`), and saving the setup step never stops one. The renewal page and the
+schedules leave out what was taken off (`zella_renewal_stripe_items`, `zella_schedule_phases`). Owners have no screen for this yet.
+
 ### 6.2 Trial: card at the start, charged at the end (`REQ-BIL-11`, `REQ-BIL-12`)
 
 Owner, 4 Dec 2026: no plan includes a trial; only an approver (either of the two Zella Voice owners or an admin an owner chose,
@@ -2357,6 +2381,7 @@ two extras at $15; every clock deleted after):
 |---|---|
 | The downgrade as production sends it today | **Failed:** the phases are refused, 400 `parameter_unknown` "phases[iterations]"; the command is held and the change stays `preparing` |
 | The downgrade with `sql/zella_stripe_schedule_phases.sql` | **Passed:** the add-on and both extras stay on the subscription for the current period, no new invoice and no proration line; at the period end one `subscription_cycle` invoice of $289.00 ($239 + $20 + $30), accepted, the Core period opened, the schedule released |
+| Stopping an add-on paid for at sign-up, with `sql/zella_signup_addons_recorded.sql` | **Passed (22 Dec 2026):** the item comes off with no new invoice and no proration, our record ends at Stripe's own period end; kept after all, the item is back and nothing is charged; taken off again, the next `subscription_cycle` invoice is $529.00 instead of $549.00 (the $20 add-on gone, the two extras still there). An item a person took off in Stripe first answers 400 "No subscription item with this ID", read as done. With a switch to Core scheduled, both phases lose only the add-on and the next invoice is $269.00 ($239 + $30) |
 | A renewal to a smaller plan (automatic payment off) | **Passed:** the owner is shown and pays $289.00; at the renewal one `subscription_update` invoice of $289.00 with all three lines, no proration, amount due $0 from the credit; accepted, the balance back to $0 |
 | An upgrade renewing early | **Passed:** Stripe's preview $1,094.26 is what is charged; one invoice of exactly that, amount due $0, accepted; Stripe re-bills the add-on and extras for the new period less their unused days |
 | Discounts, tax rates and days until due | **Passed** with both phases carrying them: they stay on the subscription through the switch |
