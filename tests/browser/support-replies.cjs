@@ -41,10 +41,10 @@ const BIZ = "b3000000-0000-0000-0000-0000000000a1";
     const { randomUUID } = require("crypto");
     const overdueId = randomUUID(), fillerIds = Array.from({ length: 500 }, () => randomUUID());
     try {
-      k.sql(`insert into public.support_tickets (id, business_id, subject, status, priority, category, created_at) values ('${overdueId}', '${BIZ}', '${overdue}', 'open', 'normal', 'issue', now() - interval '3 days')`);
+      k.sql(`insert into public.support_tickets (id, business_id, subject, status, priority, category, created_at) values ('${overdueId}', '${BIZ}', '${overdue}', 'open', 'normal', 'other', now() - interval '3 days')`);
       // 500 newer resolved tickets put it outside the regular list (the newest 500), so only the server's overdue read
       // can find it
-      k.sql(`insert into public.support_tickets (id, business_id, subject, status, priority, category, created_at, resolved_at) select f.id, '${BIZ}', '${filler} ' || f.n, 'resolved', 'normal', 'issue', now() - interval '1 hour', now() from unnest('{${fillerIds.join(",")}}'::uuid[]) with ordinality f(id, n)`);
+      k.sql(`insert into public.support_tickets (id, business_id, subject, status, priority, category, created_at, resolved_at) select f.id, '${BIZ}', '${filler} ' || f.n, 'resolved', 'normal', 'other', now() - interval '1 hour', now() from unnest('{${fillerIds.join(",")}}'::uuid[]) with ordinality f(id, n)`);
       await p.reload(); await p.waitForSelector(`text=${subject}`);
       await p.click('button[role="tab"]:has-text("All")');
       await p.waitForSelector(`text=${filler} 1`);

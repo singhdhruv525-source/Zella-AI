@@ -1,6 +1,6 @@
 // The Manage menu in a business's page header: the lifecycle actions (suspend or reactivate, cancel at the end of the
 // month or undo it), which used to sit in a card at the bottom of the Overview tab. Each choice opens the page's
-// existing confirm dialog with a reason; the server checks businesses.lifecycle again.
+// existing confirm dialog (with a reason for suspend and cancel); the server checks businesses.lifecycle again.
 // Keyboard (WAI-ARIA menu button): Enter, Space or Arrow Down opens it on the first item; Arrow keys, Home and End move;
 // Escape closes it and puts focus back on the button; moving focus out, a click outside or a choice closes it.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";

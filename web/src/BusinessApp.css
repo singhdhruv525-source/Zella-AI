@@ -943,6 +943,10 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 
 .ba-form { display: flex; flex-direction: column; gap: 14px; }
 .ba-center { align-self: center; }
+/* A link standing on its own in a sign-in card (the welcome page's "admin sign in"): 44px tall to tap (UX-19; WCAG
+   2.5.8 asked for 24px). No negative top margin: it sits right under the full width sign in button, and its tap area
+   must not reach into it; the bottom one keeps the card's spacing below */
+.ba-auth-card > a.ba-link { display: inline-block; padding-block: 13px; margin-block: 0 -13px; }
 
 .ba-notice {
   padding: 10px 12px;
@@ -1017,7 +1021,19 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-person strong { display: block; color: var(--ba-text); font-size: 13px; font-weight: 600; }
 .ba-person small { display: block; color: var(--ba-muted); font-size: 12px; }
 .ba-avatar.sm { width: 30px; height: 30px; font-size: 11px; }
+/* a steady tint per person (avatarHue in BusinessUI.jsx) */
+.ba-avatar.hue-0 { background: var(--zella-primary-soft); color: var(--zella-primary); }
+.ba-avatar.hue-1 { background: var(--zella-info-bg); color: var(--zella-info); }
+.ba-avatar.hue-2 { background: var(--zella-success-bg); color: var(--zella-success); }
+.ba-avatar.hue-3 { background: var(--zella-warning-bg); color: var(--zella-warning); }
+.ba-avatar.hue-4 { background: var(--zella-danger-bg); color: var(--zella-danger); }
+.ba-avatar.hue-5 { background: var(--zella-subtle); color: var(--zella-text-2); }
+/* Leads pipeline: a lead card shows the person's tint beside their name; an empty column says so in words */
+.ba-lead-who { display: inline-flex; align-items: center; gap: var(--zella-space-2); min-width: 0; }
+.ba-lead-who strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ba-board-empty { border: 1px dashed var(--zella-border-strong); border-radius: var(--zella-radius-md); padding: var(--zella-space-3); text-align: center; font-size: var(--zella-text-sm); }
 .ba-flag { color: var(--ba-warning); font-weight: 600; }
+.ba-flag.danger { color: var(--ba-danger); }   /* overdue: late, not just a heads up */
 
 .ba-detail { display: flex; flex-direction: column; gap: 14px; padding: 4px 22px 18px; }
 .ba-detail h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
@@ -1060,6 +1076,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-threads small { display: block; overflow: hidden; color: var(--ba-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-thread-icon { width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; background: var(--ba-primary-soft); color: var(--ba-primary); }
 .ba-thread-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--ba-muted); font-size: 12px; }
+@media (max-width: 600px) { .ba-message-threads li { flex-wrap: wrap; } .ba-message-threads .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } }   /* the Messages list only */
 
 .ba-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .ba-stack-1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
@@ -1393,14 +1410,13 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-ev.short .ba-ev-who { display: none; }
 
 /* Leads: pipeline board */
-.ba-lead-tools { margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+.ba-lead-tools { position: relative; z-index: 5; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }   /* above the table, so the Columns menu opens over it */
 .ba-board { display: grid; grid-template-columns: repeat(5, minmax(210px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
 .ba-board-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-card); background: var(--ba-alt); }
 .ba-board-col > header { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
 .ba-board-col > header strong { font-size: 13px; }
 .ba-board-col > header span { min-width: 22px; padding: 1px 7px; border-radius: 10px; background: var(--ba-subtle); color: var(--ba-muted); font-size: 11.5px; text-align: center; }
 .ba-board-list { display: flex; flex-direction: column; gap: 8px; }
-.ba-board-empty { padding: 8px 2px; }
 .ba-lead { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-md); background: var(--ba-surface); font: inherit; text-align: left; cursor: pointer; }
 .ba-lead:hover { border-color: var(--ba-border-strong); box-shadow: var(--ba-shadow-1); }
 .ba-lead.overdue { border-left: 3px solid var(--ba-danger); }
@@ -1436,16 +1452,34 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-inbox-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ba-inbox-line strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-inbox-line time { flex-shrink: 0; color: var(--ba-muted); font-size: 11.5px; }
-.ba-inbox-row.unread strong { font-weight: 750; }
+.ba-inbox-row.unread strong { font-weight: 600; }
+.ba-inbox-unread { flex-shrink: 0; margin-left: auto; align-self: center; }
+.ba-inbox-unread + time { margin-left: 8px; }
 .ba-inbox-row small { overflow: hidden; color: var(--ba-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-inbox-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.ba-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ba-primary); }
+/* who the row is (tinted initials) with the channel as a small badge on the corner, like the big inbox tools */
+.ba-inbox-who { position: relative; flex-shrink: 0; width: 36px; height: 36px; }
+.ba-inbox-who .ba-avatar { width: 36px; height: 36px; }
+.ba-inbox-badge { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--zella-card); color: var(--ba-muted); box-shadow: 0 0 0 1px var(--ba-border); }
+.ba-inbox-badge .ba-icon { font-size: 13px; }
+.ba-inbox-badge.bad { color: var(--zella-danger); }
+.ba-inbox-choose { display: grid; place-items: center; min-height: 320px; height: 100%; padding: 24px; }
+.ba-dot.ba-inbox-unread { width: 8px; height: 8px; border-radius: 50%; background: var(--ba-primary); }
 .ba-inbox-detail { min-width: 0; max-height: 72vh; overflow-y: auto; }
 .ba-inbox-pane { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .ba-inbox-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .ba-inbox-head small { display: flex; align-items: center; gap: 4px; color: var(--ba-muted); font-size: 12px; }
 .ba-inbox-back { display: none; }
 .ba-inbox-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* the reading pane: who, then the contact buttons and the three dots menu; the properties as pill pickers */
+.ba-inbox-person { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 220px; }
+.ba-inbox-person > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ba-inbox-person .ba-avatar { width: 40px; height: 40px; flex-shrink: 0; }
+.ba-inbox-actions { display: flex; align-items: center; gap: 6px; }
+.ba-inbox-actions .ba-icon-btn { width: 32px; padding: 0; justify-content: center; }
+.ba-inbox-handling { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--ba-border); border-radius: var(--zella-radius-sm); background: var(--zella-alt); }
+.ba-inbox-props { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+@media (max-width: 860px) { .ba-inbox-actions .ba-icon-btn { width: 44px; height: 44px; min-height: 44px; } .ba-inbox-actions .bd-row-more { width: 44px; height: 44px; min-height: 44px; } }
 .ba-thread { display: flex; flex-direction: column; gap: 8px; max-height: 340px; padding: 4px 2px; overflow-y: auto; }
 .ba-msg { align-self: flex-start; max-width: 80%; padding: 8px 12px; border-radius: 12px; background: var(--ba-subtle); }
 .ba-msg.mine { align-self: flex-end; background: var(--ba-primary-soft); }
@@ -1649,14 +1683,39 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .td-date input { border: 0; outline: none; background: transparent; color: var(--ba-text); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
 .td-date:focus-within { border-color: var(--ba-primary); box-shadow: 0 0 0 3px var(--ba-primary-ring); }
 
-.td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 16px; margin-bottom: 16px; }
-.td-kpi { display: flex; align-items: center; gap: 12px; padding: 16px 20px; }
-/* a small icon in the muted text colour, no coloured tile */
-.td-kpi-icon { width: 24px; height: 24px; display: grid; place-items: center; flex-shrink: 0; color: var(--zella-text-faint); }
+.td-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 16px; margin-bottom: 16px; }
+/* a number card: a small tinted icon tile beside the label, the number below, the change under it (owner, 13 Dec 2026) */
+.td-kpi { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 16px 20px; }
+.td-kpi-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--zella-radius-sm); background: var(--zella-primary-soft); color: var(--zella-primary); }
 .td-kpi-icon .ba-icon { font-size: 18px; }
+/* a tile's tone says what the number means (Leads: new, in progress, overdue, converted); the plain tile is Today's */
+.td-kpi-icon.tone-info { background: var(--zella-info-bg); color: var(--zella-info); }
+.td-kpi-icon.tone-warning { background: var(--zella-warning-bg); color: var(--zella-warning); }
+.td-kpi-icon.tone-danger { background: var(--zella-danger-bg); color: var(--zella-danger); }
+.td-kpi-icon.tone-success { background: var(--zella-success-bg); color: var(--zella-success); }
+.ba-lead-kpis { margin-bottom: 16px; }
+.ba-table td.col-actions, .ba-table th.col-actions { width: 1%; white-space: nowrap; text-align: right; }
+.ba-lead-table .ba-phone-only { display: none; }
+.ba-lead-sortpick { display: none; }
+@media (max-width: 767px) { .ba-lead-sortpick { display: inline-flex; } }
+.ba-lead-table .ba-person > div { min-width: 0; }
+.ba-lead-table .ba-cell-truncate { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 767px) {   /* a phone folds source and follow up under the name, so the table never scrolls sideways */
+  .ba-lead-table .ba-wide { display: none; }
+  .ba-lead-table .zv-col-select { display: none; }   /* selecting many is a desk task; a phone acts on one lead */
+  .ba-lead-panel .zv-bulkbar { display: none; }   /* and a selection made at desk width can't be acted on unseen */
+  .ba-lead-tools .zv-colmenu { display: none; }   /* the detail columns fold under the name here, whatever is chosen */
+  .ba-lead-head .ba-segment button { min-height: var(--zella-tap-min); }
+  .ba-lead-table .ba-phone-only { display: block; }
+  .ba-lead-kpis .td-trend { display: none; }
+  .ba-lead-table .col-actions .ba-btn { min-width: var(--zella-tap-min); min-height: var(--zella-tap-min); padding: 0; justify-content: center; }
+  .ba-lead-table .col-actions .ba-btn-label { display: none; }
+}
 .td-kpi-body { min-width: 0; }
-.td-kpi-label { display: block; color: var(--ba-muted); font-size: 13px; font-weight: 500; }
-.td-kpi-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 4px; }
+.td-kpi > .td-kpi-body:first-child { grid-column: 1 / -1; }   /* a card with no icon tile (Spam protection page) uses the full width */
+.td-kpi-label { display: flex; align-items: center; min-height: 32px; color: var(--ba-muted); font-size: 13px; font-weight: 500; line-height: 1.3; }
+.td-kpi-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 2px; }
+.td-kpi-failed { font-size: 15px; font-weight: 500; color: var(--ba-muted); }
 .td-kpi .ba-kpi-value { margin: 0; font-size: 32px; font-weight: 500; letter-spacing: 0; }
 .td-trend { display: inline; min-width: 0; color: var(--ba-muted); font-size: 12px; font-weight: 500; }
 .td-trend .ba-icon { font-size: 14px; vertical-align: -3px; margin-right: 2px; }
@@ -1722,6 +1781,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
   .td-head .ba-page-actions .td-date { flex: 1 1 100%; }
   .td-head .ba-page-actions .ba-btn:not(.ghost) { flex: 1 1 0; justify-content: center; }
   .td-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .td-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }   /* an odd last card spans the row, no hole */
   .td-kpi { padding: 12px 16px; gap: 8px; }
   .td-kpi .ba-kpi-value { font-size: 24px; }
   /* the reservations table folds guests, table and staff under the name and drops the notes, so it fits (change 26) */
@@ -1901,7 +1961,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .sp-ai small { font-size: 12px; }
 
 /* Today: calls this week, drawn as the Zella voice bars. Past days a soft grey (the text colour at 50%), the chosen day
-   in the accent (copper in Glass and Classic, coral in the Zella Voice theme), solid, no shine and no glow (change 12).
+   in coral (the Zella Voice look's accent), solid, no shine and no glow (change 12).
    Each bar has its number printed above it, so the value never depends on the colour. */
 .td-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; height: 180px; margin: 4px 0 0; padding: 0; list-style: none; }
 .td-week li { display: grid; grid-template-rows: auto 1fr auto; justify-items: center; gap: 8px; min-width: 0; }
@@ -1909,11 +1969,10 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .td-week-bar { position: relative; width: min(28px, 100%); height: 100%; border-radius: 999px; background: var(--ba-subtle); overflow: hidden; }
 .td-week-bar::after { content: ""; position: absolute; inset: auto 0 0; height: var(--h, 0%); min-height: 6px; border-radius: inherit; background: color-mix(in srgb, var(--zella-text) 50%, transparent); transform-origin: 50% 100%; }
 .td-week li.on .td-week-bar::after { background: var(--zella-primary); }
-html[data-zella-theme="zella"] .td-week li.on .td-week-bar::after { background: #FF4F2E; }
+html:root .td-week li.on .td-week-bar::after { background: var(--zella-live); }
 .td-week li.on .td-week-n, .td-week li.on .td-week-day { color: var(--ba-text); font-weight: 500; }
 .td-week-day { color: var(--ba-muted); font-size: 12px; }
 .td-week-sum { margin: 12px 0 0; color: var(--ba-muted); font-size: 13px; }
-html[data-zella-theme="glass"] .td-week-bar { background: rgba(255, 255, 255, 0.06); }
 @media (prefers-reduced-motion: no-preference) {
   .td-week-bar::after { animation: td-bar-grow 400ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 }
@@ -2213,12 +2272,12 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
 .fp-table {
   position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   padding: 0; font: inherit; cursor: pointer; border-radius: 12px; border: 2px solid transparent; color: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); touch-action: none; user-select: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); touch-action: manipulation; user-select: none;
 }
 .fp-table.shape-round { border-radius: 50%; }
 .fp-table.shape-rect { border-radius: 10px; }
 .fp-table:focus-visible, .fp-table.selected { outline: 3px solid var(--ba-text); outline-offset: 4px; }
-.fp.editable .fp-table { cursor: grab; }
+.fp.editable .fp-table { cursor: grab; touch-action: none; }
 .fp.editable .fp-table:active { cursor: grabbing; }
 .fp-name { font-weight: 700; font-size: 13px; line-height: 1.1; }
 .fp-seats { font-size: 11px; opacity: 0.9; }
@@ -2331,3 +2390,64 @@ html:not([data-zella-icons="ready"]) .ba-header-actions { flex-wrap: wrap; flex-
 @media (prefers-reduced-motion: reduce) { .ul-ring-fill { transition: none; } }
 .ba-auth-legal { margin: 18px 0 0; text-align: center; font-size: 12.5px; color: var(--ba-muted); }
 .ba-auth-legal a { color: inherit; }
+/* Today's table layout while a refresh reads it again: the last plan, dimmed, marked busy (never shown as current) */
+.td-layout-busy { opacity: 0.6; }
+@media (prefers-reduced-motion: no-preference) { .td-layout-busy { transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1); } }
+
+/* ---------- Touch screens (UX-19): every button and link-button is at least 44px tall and wide ----------
+   The way the shadcn Button does it (pointer-coarse:min-h-[var(--zella-tap-min)]): only (pointer: coarse) changes, so
+   the desktop look stays as it is. html:root:has(.ba-root) keeps it to the CRM (pop-ups it opens outside its root
+   included, the admin dashboard never) and outweighs the smaller sizes it replaces (.ba-btn.sm's 32px, Today's 28px
+   row actions). The phone's sticky main action and the call sheet's primary button keep their 48px. */
+@media (pointer: coarse) {
+  html:root:has(.ba-root) :is(.ba-btn, .ba-icon-btn, .zs-btn, button.ba-link, a.ba-link, button.zs-link, .ba-namebtn, .ba-picklist button, .ba-nav-item, .ba-nav-group, .ba-segment button, .td-tabs button, .op-tabs button, .ba-panel-tabs button):not(.pn-action *, .ba-call-primary) {
+    min-height: var(--zella-tap-min);
+    min-width: var(--zella-tap-min);
+  }
+  /* inline ones need a box for the height to apply; the block name button keeps its block */
+  html:root:has(.ba-root) :is(a.ba-link, .ba-namebtn:not(.strong)) { display: inline-flex; align-items: center; }
+}
+
+/* ---------- Touch screens (UX-19): the CRM's other small controls get a 44px tap area without changing their look ----------
+   Owner, 13 Dec 2026: "dont leave anything for later". An invisible ::after box, centred on the control and at least
+   44px each way, takes the taps for switches, floor-plan tables and breadcrumb links; Today's date input grows into the
+   date box with padding and an equal negative margin. A month day's box stops 3px short of the bookings under it (31px
+   tall; 44px when the day has none), and is 44px wide from the cell's edge, so it never covers another control. A
+   native select can't carry an invisible box, so it is drawn 44px tall. */
+@media (pointer: coarse) {
+  html:root:has(.ba-root) .zs-crumbs a { position: relative; }
+  html:root:has(.ba-root) :is(.zs-switch, .ba-switch, .fp-table, .zs-crumbs a)::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, var(--zella-tap-min));
+    height: max(100%, var(--zella-tap-min));
+    transform: translate(-50%, -50%);
+  }
+  html:root:has(.ba-root) .td-date input { padding-block: 11px; margin-block: -11px; }
+  html:root:has(.ba-root) .ba-mg-day { position: relative; }
+  html:root:has(.ba-root) .ba-mg-day::after {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: -4px;
+    width: var(--zella-tap-min);
+    height: 31px;
+  }
+  html:root:has(.ba-root) .ba-mg-cell:not(:has(.ba-mg-chip, .ba-mg-more)) .ba-mg-day::after { height: var(--zella-tap-min); }
+  html:root:has(.ba-root) select { min-height: var(--zella-tap-min); }
+}
+
+/* ---------- Touch screens (UX-19), second pass: month bookings and menu items ----------
+   Never over another control. A month booking chip's hit area reaches the cell's edges (its 4px padding) and down over
+   the 3px gap to where the next booking starts (the last one to the cell's padding); the day's hit area above ends
+   where the chip starts. The chip clips its text, so it clips with a margin instead of hidden (7px: the hit area is placed from inside its 3px colour stripe) (where a browser
+   lacks overflow-clip-margin the chip simply keeps its own box). Menu items are rows that touch each other, so they
+   are drawn 44px tall. Calendar events keep their own box: the time column around them books on a tap. */
+@media (pointer: coarse) {
+  html:root:has(.ba-root) .ba-mg-chip { position: relative; overflow: clip; overflow-clip-margin: 7px; }
+  html:root:has(.ba-root) .ba-mg-chip::after { content: ""; position: absolute; left: -7px; right: -4px; top: 0; bottom: -3px; }
+  html:root:has(.ba-root) .ba-mg-chip:last-child::after { bottom: -4px; }
+  html:root:has(.ba-root) .ba-menu-item { min-height: var(--zella-tap-min); }
+}

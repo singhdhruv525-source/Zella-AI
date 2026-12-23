@@ -3,6 +3,8 @@
 // is asked once ("Business size"); what the plan includes is separate ("Included in the plan"). Why Custom is always
 // required; below the Custom minimum a second reason is required too. The database checks both (NN-6).
 import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Icon } from "../Icon";
 import { Badge } from "../wizard/fields";
 import { charCount, customHints, groupDigits } from "./planModel.js";
@@ -53,7 +55,7 @@ function StatusBand({ view, editing, canChange, onChange }) {
         <p>{view.text}</p>
         {view.next && <p>{view.next}</p>}
         {view.status === "waiting" && !editing && canChange && (
-          <div className="ps-acts"><button type="button" className="owner-secondary-button sm" onClick={onChange}>Change the request</button></div>
+          <div className="ps-acts"><Button type="button" variant="outline" size="sm" onClick={onChange}>Change the request</Button></div>
         )}
         {view.status === "waiting" && editing && <p>Sending these terms replaces the request that is waiting. You'll be asked first.</p>}
       </div>
@@ -65,15 +67,16 @@ export function CustomForm({ businessName, form, setForm, interval, options, sta
   const id = useId();
   const ro = readOnly || (status.status === "waiting" && !editing) || (status.status === "approved" && !editing);
   const yearly = interval === "yearly";
-  const hints = customHints(options?.custom, interval, options?.currency);
+  const hints = customHints(options?.custom, interval);
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
   const bad = (k) => errors.includes(k);
   const f = (k, label, extra = {}) => <Field id={`${id}-${k}`} label={label} value={form[k]} onChange={set(k)} readOnly={ro} invalid={bad(k)} {...extra} />;
   return (
-    <section className="ps-card" aria-labelledby={`${id}-h`}>
+    <Card aria-labelledby={`${id}-h`}>
+     <CardContent>
       <div className="ps-card-head">
         <div>
-          <h2 id={`${id}-h`}>Custom pricing{businessName ? ` for ${businessName}` : ""}</h2>
+          <h2 id={`${id}-h`} className="tw:text-base">Custom pricing{businessName ? ` for ${businessName}` : ""}</h2>
           <p className="ps-lede">Enter the terms agreed with this business.</p>
         </div>
       </div>
@@ -128,6 +131,7 @@ export function CustomForm({ businessName, form, setForm, interval, options, sta
         invalidText="Add a short reason for Custom (at least 5 characters)." note="What the business needs that a ready plan doesn't give. The approver sees this." />
 
       {status.replaced && <ul className="ps-history" aria-label="Earlier requests"><li>{status.replaced}</li></ul>}
-    </section>
+     </CardContent>
+    </Card>
   );
 }

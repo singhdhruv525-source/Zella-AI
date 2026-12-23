@@ -3,9 +3,11 @@ import "./BusinessApp.css";
 import { supabase } from "./supabase";
 import { ConfirmPasswordField, EmailField, PasswordField } from "./formFields";
 import { checkEmail, passwordProblems } from "./formValidation";
+import { authErrorIs } from "./authCodes";
 import { EMAIL_LINK_TYPES, friendlyAuthError, readEmailLink } from "./authErrors";
 import { verifyMfaCode } from "./mfa";
 import { maintenanceText, usePlatformInfo } from "./platformInfo";
+import { AuthSplit } from "./auth/AuthSplit";
 
 // Sign-in, forgotten password and the welcome (set password) page for
 // business owners and staff. Platform admins use the admin sign-in at "/".
@@ -21,6 +23,7 @@ const INVITE_PROBLEMS = {
   TEAM_LIMIT_REACHED: "the team is full on its current plan. Ask the owner to make room or upgrade",
   EMAIL_CHANGED: "your account's email address changed after you were invited. Ask for a new invitation",
   BUSINESS_CLOSED: "that workspace is closed",
+  MEMBER_ROLE_PROTECTED: "you're already an owner or admin there, and an invitation can't change your role. Ask the owner to give you access again",
 };
 const missingFunction = (e) => /could not find the function|schema cache|PGRST202/i.test(e?.message ?? "");
 export async function acceptInvitations() {
@@ -56,9 +59,12 @@ export async function emailMeSignInLink(email) {
   if (error) throw new Error(friendlyAuthError(error));
 }
 
+// Every business sign-in page sits on the shared split layout (AuthSplit: the dark panel with the logo and a live
+// call on the left, owner 21 Dec 2026). Only the layout changed; the sign-in logic below is the same as before.
 function AuthCard({ eyebrow, title, description, children }) {
   const platform = usePlatformInfo();
   return (
+    <AuthSplit logoUrl={platform.logo_url || undefined}>
     <main className="ba-auth">
         <section className="ba-auth-card">
           <div className="ba-brand">
@@ -76,6 +82,7 @@ function AuthCard({ eyebrow, title, description, children }) {
           <p className="ba-auth-legal"><a href="/privacy">Privacy policy</a>, <a href="/terms">Terms of service</a></p>
         </section>
     </main>
+    </AuthSplit>
   );
 }
 
@@ -122,7 +129,7 @@ function SocialSignIn({ email, setError, disabled }) {
     } catch (err) {
       const name = option.label.split(" (")[0];
       setError(
-        /not enabled|unsupported provider|provider is not|no sso provider/i.test(err.message)
+        authErrorIs(err, "providerOff")
           ? `${name} sign in isn't switched on for this workspace yet. Use your email and password, or ask the Zella Voice team.`
           : err.message
       );

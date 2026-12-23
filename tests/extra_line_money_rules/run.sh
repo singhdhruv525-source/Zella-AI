@@ -7,6 +7,9 @@
 # ZT_BEFORE=1 runs the same checks without the two new files (the failing run before the change, for TDD).
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zxrules_live}
+# the state sql/zella_extra_number_capacity.sql meets (tests/lib/state_before.sh): production just before it, now that
+# it is applied (batch 3, 16 Dec 2026); before that, production now plus the pending files before it
+export LOC_BASE=before:zella_extra_number_capacity
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../locations/lib.sh"
 loc_build ${ZT_DB:-zxrules}
@@ -19,10 +22,17 @@ plan "$BA" apex 3 > /dev/null; plan "$BB" apex 3 > /dev/null; plan "$BC" apex 1 
 member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null
 member "$BB" "${U}06" owner > /dev/null; member "$BC" "${U}04" owner > /dev/null
 # owner decision (4 Dec 2026): this file comes after sql/zella_stripe_owner_pay.sql, which needs the email fixes chain
-for f in "${LOC_FILES[@]}" zella_location_number_billing zella_plan_limits_closed zella_email_intents_one_queue zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
+# these files are in production now (sql/MANIFEST); the pending ones before this file come in deploy order
+for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do
+  in_production $f || { bad "needs $f, which is not in production (sql/MANIFEST)"; loc_done; exit 1; }; done
 
 if [ "$BEFORE" = 1 ]; then echo "BEFORE: the two files are not applied"; else
-  apply_cycle $R
+  # R1 to R7 (zella_extra_line_money_rules) are in production since (sql/MANIFEST), and later files build on what it
+  # made, so its rollback isn't this suite's to run any more (its apply and rollback cycle ran before it was deployed);
+  # applying it again must still change nothing (DB-2). R8 (zella_extra_number_capacity) is pending: the whole cycle
+  if in_production $R; then
+    S_R=$(snapshot); apply $R && [ "$(snapshot)" = "$S_R" ] && ok "R1 to R7 (in production): applying the file again changes nothing" || bad "R1 to R7 reapply: $(apply_err $R)"
+  else apply_cycle $R; fi
   apply_cycle $C
 fi
 

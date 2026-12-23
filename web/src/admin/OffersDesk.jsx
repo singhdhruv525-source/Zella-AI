@@ -12,6 +12,7 @@ import { isUnknownAction } from "../businessList.js";
 import { addLeaveGuard } from "../router";
 import { saveRefusal } from "./plans.js";
 import { formatCalendarDate } from "../lib/time";
+import { EmptyValue } from "./adminOps";
 import {
   WHO, ZONES, blankNewOffer, chargesNote, paymentsOffersLine, claimsBar, claimsPage, codeCheck, codeEnabled, codeSwitchBody, confirmText, generateCode, newOfferErrors,
   newOfferPayload, offerGroups, offerValue, readGate, stateAction, stateWord, usedRows, whenText,
@@ -334,8 +335,8 @@ export function NewOffer({ taken, start: startWith, onCancel, onCreated }) {
           <div><dt>Name</dt><dd>{f.name.trim()}</dd></div>
           <div><dt>How businesses use it</dt><dd>{f.coupon ? `Enter ${f.codeOk} in their dashboard` : "Claim it in their dashboard"}</dd></div>
           <div><dt>Who can use it</dt><dd>{whoName}</dd></div>
-          <div><dt>Starts</dt><dd>{f.start ? fd(f.start) : "Not set"}</dd></div>
-          <div><dt>Ends</dt><dd>{f.end ? `${fd(f.end)}, end of the day` : "Not set"}</dd></div>
+          <div><dt>Starts</dt><dd>{f.start ? fd(f.start) : <EmptyValue />}</dd></div>
+          <div><dt>Ends</dt><dd>{f.end ? `${fd(f.end)}, end of the day` : <EmptyValue />}</dd></div>
           <div><dt>Time zone</dt><dd>{ZONES.find(([z]) => z === f.timezone)?.[1] ?? f.timezone}</dd></div>
           <div><dt>Uses per business</dt><dd>{f.per}</dd></div>
           <div><dt>Total uses</dt><dd>{f.total ? Number(f.total).toLocaleString("en-US") : "No total limit"}</dd></div>

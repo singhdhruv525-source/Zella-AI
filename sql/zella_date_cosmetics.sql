@@ -26,8 +26,7 @@
 -- Rollback: sql/rollback/zella_date_cosmetics_rollback.sql. Tests: tests/datetime/run.sh.
 begin;
 -- one schema change at a time (the project's convention, docs/admin/DEPLOY_ORDER.md): the schema change lock is taken
--- before any version check, so this file sees what an earlier change (here also
--- zella_invitation_resend_authorization.sql or zella_date_cosmetics.sql and their rollbacks) committed
+-- before any version check, so this file sees what an earlier change (here also its own rollback) committed
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
@@ -51,8 +50,8 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
         "8b480d541fd8029546b18ce828bdd688"
     ],
     "public.zella_resend_invitation(uuid)": [
-        "bc0872cbffde6dc83f1bb89943aef9bf",
-        "a0c7a9e4e89dbbe930f0b1a1aa41781b"
+        "72d8d381ea0a50575411dcd0ad8bbc22",
+        "4046c1e0284549bc77c61efcb594df12"
     ]
 }';
   added constant jsonb := '{
@@ -253,6 +252,13 @@ begin
   select * into i from public.business_invitations where id = p_invitation_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   if not public.zella_has_role(i.business_id, array['owner', 'admin']) then raise exception 'NOT_ALLOWED'; end if;
+  /* zella_invite_email_gate (D-187): while invitation emails are off, Send again changes nothing. The switch's own lock,
+     shared: a switch change waits for this resend, and this read sees one that committed first (CodeAnt on #704) */
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then raise exception 'INVITE_EMAILS_OFF'; end if;
+  /* D-199: Send again's limits and re-dating moved to zella_staff_invite_resend, which staff-invite runs right before the
+     email; this call changes and counts nothing */
+  return;
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CANNOT_RESEND'; end if;
   /* zella_invitation_limits: once every 10 minutes per invitation, and the business's invitation limits */
   -- only after an email actually went out (status sent): a resend that sent nothing can be tried again at once

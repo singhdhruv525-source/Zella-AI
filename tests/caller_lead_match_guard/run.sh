@@ -13,6 +13,13 @@
 #     migration applies, passes the behavior test and rolls back to that version exactly.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+# #729 (tenant review of 85e6b8d6): this suite runs twice, on today's production (the full sql/MANIFEST, base "today")
+# and on production just before #678 (--until zella_message_caller_match, base "before"), the state it was written for.
+# A part that needs a file refusing on today's production (stale base, D-258) runs on "before" only and says so (NOTE)
+if [ -z "${ZBASE:-}" ]; then
+  zrc=0; for zb in today before; do echo "== base: $zb"; ZBASE=$zb bash "$0" "$@" || zrc=1; done; exit $zrc
+fi
+UNTIL=(); [ "$ZBASE" = before ] && UNTIL=(--until zella_message_caller_match)
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB="zclg_$$"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
@@ -21,7 +28,7 @@ MIG="$REPO/sql/zella_caller_lead_match_guard.sql"; RB="$REPO/sql/rollback/zella_
 TEST="$HERE/behavior.sql"
 cleanup() { "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }
 trap cleanup EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" "${UNTIL[@]}" || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 fp() { q "select md5(pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure))"; }
@@ -86,7 +93,8 @@ out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after t
 
 # on top of PR #235 (sql/zella_tool_policy_shared.sql), which replaces the same function and is built, not applied
 TPS=${ZELLA_TPS:-$REPO/sql/zella_tool_policy_shared.sql}
-if [ -f "$TPS" ]; then
+if [ "$ZBASE" = today ]; then echo "NOTE not run on today's production: PR #235's file refuses there (stale base, D-258); it runs on the before base"
+elif [ -f "$TPS" ]; then
   rollback
   tps_out=$("${P[@]}" -d "$DB" -f "$TPS" 2>&1); if [ "$(fp)" = "37fffd49bbc55c118fd5afd38aa9d464" ]; then
     "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "6de80e5f1af8537c9192fdf2290735e2" ] && ok "applies on top of PR #235's version" || bad "apply on #235: $(fp)"
