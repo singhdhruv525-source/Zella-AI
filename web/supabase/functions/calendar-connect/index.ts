@@ -14,11 +14,12 @@
 // is stored. Tokens are never logged or returned.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { asObject, readJsonLimited } from "../_shared/body.ts";
+import { withCors } from "../_shared/cors.ts";
 import { checkLimits, idKey, type Limit, TOO_MANY_ATTEMPTS } from "../_shared/rate_limit.ts";
 import { accountEmail, authorizeUrl, newNonce, nonceHash, PROVIDER, PROVIDERS, problem, type Provider, signState, STATE_SECONDS, tokenForm, verifyState } from "./logic.ts";
 
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" };
-const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+// CORS headers come from the shared rule (withCors, _shared/cors.ts): only known origins get Allow-Origin (SEC-15)
+const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const env = (k: string) => Deno.env.get(k) ?? "";
 const client = (p: Provider) => p === "google"
   ? { id: env("GOOGLE_CALENDAR_CLIENT_ID"), secret: env("GOOGLE_CALENDAR_CLIENT_SECRET") }
@@ -59,8 +60,9 @@ const rpc = (base: string, server: string, name: string, body: unknown) => fetch
   method: "POST", headers: { "Content-Type": "application/json", apikey: server, Authorization: `Bearer ${server}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000),
 }).catch(() => null);
 
-export async function handle(req: Request): Promise<Response> {
-  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+export const handle = withCors(route);
+
+async function route(req: Request): Promise<Response> {
   const base = env("SUPABASE_URL"), server = env("ZELLA_SERVER_SECRET_KEY"), anon = env("SUPABASE_ANON_KEY"), linkSecret = env("ZELLA_LINK_SECRET"), app = env("ZELLA_APP_URL");
   if (!base || !server || !anon || linkSecret.length < 32 || !app) return json({ ok: false, error: "not_configured" }, 503);
 

@@ -3,7 +3,7 @@
 // Request and reply shapes follow Vapi's ServerMessage schema (@vapi-ai/server-sdk 3.0.0): a tool-calls request is
 // answered with { results: [{ name, toolCallId, result | error }] }, one entry per tool call, each a single-line string,
 // always HTTP 200. Call events (status-update, end-of-call-report) are planned by the shared vapi-call-events.js.
-import { planCallEvent } from "../_shared/vapi-call-events.js";
+import { planCallCost, planCallEvent } from "../_shared/vapi-call-events.js";
 import { BRAIN_TOOLS, planBrainTool, toolArgs, toolCallList, toolName, vapiCallContext } from "../_shared/vapi-brain-tools.js";
 export { brainInvalidReply, brainToolReply } from "../_shared/vapi-brain-tools.js";
 
@@ -11,10 +11,11 @@ export type Json = Record<string, unknown>;
 // One tool call, as decided before any database work:
 //   rules       call_rules with a known action  -> zella_ai_voice
 //   brain       one of the 14 Receptionist Brain tools with valid arguments -> zella_ai_tool (the audited gateway)
+//   optout      do_not_record: the caller asked not to be recorded -> zella_call_recording_optout for the verified call
 //   invalid     a Brain tool with malformed arguments -> error answer, nothing done
 //   unsupported anything else -> error answer, nothing done
 export type ToolCall = {
-  toolCallId: string; name: string; kind: "rules" | "brain" | "invalid" | "unsupported";
+  toolCallId: string; name: string; kind: "rules" | "brain" | "optout" | "invalid" | "unsupported";
   action: string | null; args: Json; record?: Json; why?: string;
 };
 export type Plan =
@@ -24,7 +25,7 @@ export type Plan =
   | { kind: "assistant"; providerCallId: string | null; calledNumber: string | null; vapiNumberId: string | null }
   | { kind: "transfer"; providerCallId: string | null; calledNumber: string | null; vapiNumberId: string | null; callerNumber: string | null }
   | { kind: "status"; record: Json }
-  | { kind: "report"; rpc: "zella_record_call_result" | "zella_record_inbound_call"; record: Json };
+  | { kind: "report"; rpc: "zella_record_call_result" | "zella_record_inbound_call"; record: Json; cost: Json | null };
 
 const ACTIONS = ["rules", "message", "emergency", "transfer"];
 const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? v as Json : {});
@@ -48,8 +49,9 @@ export function plan(body: unknown): Plan {
   if (m.type === "status-update" || m.type === "end-of-call-report") {
     const ev = planCallEvent(m);
     if (ev.status) return { kind: "status", record: ev.status };
-    if (ev.record) return { kind: "report", rpc: "zella_record_call_result", record: ev.record };
-    if (ev.inbound) return { kind: "report", rpc: "zella_record_inbound_call", record: ev.inbound };
+    const cost = planCallCost(m) as Json | null;
+    if (ev.record) return { kind: "report", rpc: "zella_record_call_result", record: ev.record, cost };
+    if (ev.inbound) return { kind: "report", rpc: "zella_record_inbound_call", record: ev.inbound, cost };
     return { kind: "ignore", reply: {} };
   }
 
@@ -71,6 +73,8 @@ export function plan(body: unknown): Plan {
       if (ctx.callerNumber) { clean.caller_number = ctx.callerNumber; if (!clean.phone) clean.phone = ctx.callerNumber; }
       return ACTIONS.includes(action) ? { toolCallId: id, name, kind: "rules", action, args: clean } : { toolCallId: id, name, kind: "unsupported", action: null, args: clean };
     }
+    // the call and the business come from the signed message and the registered number, never from the model's arguments
+    if (name === "do_not_record") return { toolCallId: id, name, kind: "optout", action: null, args: {} };
     if (BRAIN_TOOLS.includes(name)) {
       const p = planBrainTool(tc, ctx);
       return p.invalid ? { toolCallId: id, name, kind: "invalid", action: null, args: {}, why: p.invalid }
@@ -121,7 +125,9 @@ export function transferReply(ok: boolean, d: Json | null): Json {
   return { error: line(typeof r.message === "string" ? r.message : "Transfer is not available right now.", 200) };
 }
 
-// Answer to Vapi's assistant-request (ServerMessageResponseAssistantRequest, @vapi-ai/server-sdk 3.0.0): the transient
+// Answer to Vapi's assistant-request (ServerMessageResponseAssistantRequest, @vapi-ai/server-sdk 3.0.0): the business's
+// own saved assistant (its id, with this call's variables as assistantOverrides.variableValues) while it holds exactly
+// the current settings, else the transient
 // assistant built from the business's current settings, or the standby assistant the platform set, or an error, which
 // Vapi speaks to the caller before ending the call. Nothing about a business is returned for a number that isn't its.
 export const CANT_TAKE = "Sorry, we can't take your call right now. Please call again a little later.";
@@ -133,6 +139,19 @@ export const FORWARD_MESSAGE = "Connecting you now.";
 // Minutes used up (or unknown) with no number to forward to, or the business's limit on calls at the same time
 // (sql/zella_call_limits.sql): Vapi says this and ends the call (owner's wording, 18 Nov 2026).
 export const CLOSED_MESSAGE = "Sorry, we can't take your call right now. Please try again later.";
+// The saved assistant's per-call variables: a plain object of short strings with Liquid-safe names, else null.
+const VAR_NAME = /^[a-z][a-z0-9_]{0,40}$/;
+function savedVariables(v: unknown): Record<string, string> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const out: Record<string, string> = {};
+  const entries = Object.entries(v as Json);
+  if (entries.length > 20) return null;
+  for (const [k, x] of entries) {
+    if (!VAR_NAME.test(k) || typeof x !== "string" || x.length > 20000) return null;
+    out[k] = x;
+  }
+  return out;
+}
 export function assistantReply(ok: boolean, d: unknown): Json {
   const r = obj(d);
   if (ok && r.outcome === "closed") return { error: CLOSED_MESSAGE };
@@ -140,6 +159,12 @@ export function assistantReply(ok: boolean, d: unknown): Json {
     return { destination: { type: "number", number: r.forward_number, message: FORWARD_MESSAGE } };
   }
   if (ok && r.ok === true && r.assistant && typeof r.assistant === "object" && !Array.isArray(r.assistant)) return { assistant: r.assistant };
+  // the business's own saved assistant (D-276): its Vapi id and this call's Liquid variables. Only with ok true and
+  // outcome served, so it can never be confused with the standby branch below (ok false, fallback_assistant_id)
+  const vars = savedVariables(r.variables);
+  if (ok && r.ok === true && r.outcome === "served" && typeof r.assistant_id === "string" && UUID.test(r.assistant_id) && vars) {
+    return { assistantId: r.assistant_id, assistantOverrides: { variableValues: vars } };
+  }
   if (ok && typeof r.fallback_assistant_id === "string" && UUID.test(r.fallback_assistant_id)) return { assistantId: r.fallback_assistant_id };
   return { error: CANT_TAKE };
 }
@@ -164,4 +189,20 @@ export function recordRefusal(record: (args: Record<string, unknown>) => Promise
   try { p = Promise.resolve(record(args)).catch(() => undefined); } catch { return; }
   // keep the edge runtime alive for the count after the answer is sent, where it can
   try { (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(p); } catch { /* not on the edge runtime */ }
+}
+
+// The caller asked not to be recorded (owner, 14 Dec 2026, option a; sql/zella_recording_per_plan.sql). Vapi can't stop
+// a recording part way, so the call is marked and the database keeps nothing of it, whenever its report arrives. Only a
+// call this request verified (its signed call id and the business of the number called) is marked; anything else, or a
+// failure, tells the receptionist plainly that the recording can't be stopped and to offer a call back.
+export const OPTOUT_FAILED = "This could not be noted. Tell the caller you cannot stop the recording on this call, and offer to have a person from the team call them back instead.";
+type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+export async function optOutCall(rpc: Rpc, providerCallId: string | null, businessId: string | null, toolCallId: string): Promise<Json> {
+  const name = "do_not_record";
+  if (!providerCallId || !businessId) return { name, toolCallId, error: OPTOUT_FAILED };
+  const r = await rpc("zella_call_recording_optout", { p_provider_call_id: providerCallId, p_business_id: businessId });
+  const d = obj(r.data);
+  if (r.error || typeof d.say !== "string") return { name, toolCallId, error: OPTOUT_FAILED };
+  if (d.ok !== true) return { name, toolCallId, error: line(d.say, 600) };
+  return { name, toolCallId, result: JSON.stringify({ status: "noted", instruction: line(d.say, 600) }) };
 }

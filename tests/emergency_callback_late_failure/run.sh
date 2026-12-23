@@ -101,8 +101,10 @@ fresh() { local rc; "${P[@]}" -d postgres -c "create database \"$1\"" > /dev/nul
     || { echo "REFUSED: $1 could not be made (it may exist now); this suite uses only databases it creates" >&2; exit 1; }
   mark "$1"; DB=$1; "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match > /dev/null; rc=$?
   mark "$DB"; zclaim_record; [ $rc = 0 ] || { bad "build $1"; finish; }
-  # a template this run made must be recorded, or a passing run would leave it behind (#740)
-  [ "$TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { bad "the template $ZPG_TEMPLATE was made but not recorded; drop it by this exact name"; finish; }; }
+  # a template this run made must be recorded, or a passing run would leave it behind (#740). A past state
+  # (build_live.sh --until) makes no template, so the check is for one that exists by this run's name: a failed lookup
+  # still fails it (16 Dec 2026, deploy batch 4: the check expected a template --until never makes)
+  [ "$TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { bad "the template $ZPG_TEMPLATE was made but not recorded; drop it by this exact name"; finish; }; }
 CW="zella_admin_access_safety zella_live_switches zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window"
 UNDER="zella_message_caller_match zella_callback_customer zella_tool_policy_shared zella_one_callback_per_transfer"
 
@@ -189,7 +191,7 @@ q "do \$\$ begin execute replace(pg_get_functiondef('$T'::regprocedure), 'begin 
   && "${P[@]}" -d "$DB" -f "$REPO/sql/zella_voice_assistant.sql" > /dev/null 2>&1 && [ "$(md)" = 0c55bd05/0c1142fb ] \
   && ok "the voice assistant marker stays; running zella_voice_assistant.sql again changes nothing" || bad "voice assistant re-run: $(md)"
 
-# production's order (docs/admin/deploy-order.txt; review of #292): production now (#678, #725), the live switches
+# production's order (docs/admin/deploy-order.d; review of #292): production now (#678, #725), the live switches
 # chain, contact window (3a3e563f), #235 (8786da22), #278 (2390e0c9), this file (0c55bd05/5f43e8e3). Main's
 # sql/zella_contact_window.sql (#731's rebuild, merged) accepts production's zella_create_callback, so this path runs; a
 # contact window file that refuses it is reported NOT RUN, never passed. ZCONTACT_WINDOW_FILE runs it with another file.

@@ -1,27 +1,36 @@
+// The Support page in the UI Kit (owner, 20 Dec 2026, from the approved mock-up): tickets from businesses, one ticket at
+// a time with its conversation, internal notes and support access, and a new ticket. A reply to the business waits 10
+// seconds with Undo before it is sent; categories are a fixed list.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Icon } from "./BusinessUI";
-import "./OwnerPages.css";
-import "./SupportTickets.css";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { StateView } from "@/components/zv/StateView.jsx";
+import { Icon } from "@/Icon";
 import { callOwnerFunction } from "./CreateBusinessWizard";
-import { Pill } from "./OwnerOverview";
-import { formatDateTime, timeAgo } from "./ownerFormat";
+import { timeAgo } from "./ownerFormat";
 import { friendlyError } from "./admin/adminOps";
-import { businessHoursText } from "./adminAccess";
 import { readTickets } from "./admin/ticketsRead";
+import { formatTimeZone } from "./lib/format.js";
 import { usePhoneUi } from "./navigation/phoneContext";
 import { Skeleton, SwipeRow, usePendingViews } from "./navigation/PhoneNav";
 import { BottomSheet } from "./navigation/BottomSheet";
 import { createKeyedQueue, createPendingStore, deferChange, panelReplacesPending, pendingToastText, undoAll } from "./navigation/phoneHelpers";
 import { keepaliveReady, sendKeepalive } from "./navigation/keepalive";
-import { PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, categoryText, label } from "./supportLabels";
-
-// "First reply: within a business hour." / "First reply: after 2.5 business hours."
-const firstReplyText = (h) => (Number.isFinite(h) && h < 1 ? "First reply: within a business hour." : `First reply: after ${businessHoursText(h)}.`);
+import { CATEGORIES, PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, label, ticketTopic } from "./supportLabels";
+import { REPLY_UNDO_MS, TAP, replyKey, supportHoursText, ticketMatches } from "./admin/supportKit/supportWords.js";
+import { ErrorNote, TicketView } from "./admin/supportKit/TicketView.jsx";
+import { NewTicket } from "./admin/supportKit/NewTicket.jsx";
 
 const EMPTY_TICKET = { businessId: "", subject: "", description: "", category: "", priority: "normal" };
+const FILTERS = [["active", "Open and in progress"], ["overdue", "Waiting too long"], ...STATUSES, ["all", "All"]];
 
 // refreshRef: given the page's refresh (a promise that settles when the read has finished), for pull to refresh
-export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, statusReset }) {
+// startTicket: { key, businessId, subject, description } opens a new ticket filled in (Live chat's "Create ticket from
+// this chat", D-342); a new key opens it again
+export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, statusReset, startTicket }) {
   // On a phone the list is rows you can swipe (approved 25 Nov 2026, P19 and P20): Assign to yourself or Resolve, shown
   // at once with Undo, and only sent once the Undo window has passed (navigation/phoneHelpers.js deferChange).
   const ui = usePhoneUi();
@@ -41,15 +50,16 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
   const [filter, setFilter] = useState({ status: "active", reset: statusReset });
   const statusFilter = filter.reset === statusReset ? filter.status : "active";
   const setStatusFilter = useCallback((status) => setFilter({ status, reset: statusReset }), [statusReset]);
+  const [category, setCategory] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState(EMPTY_TICKET);
   const [note, setNote] = useState("");
-  const [reply, setReply] = useState("");
-  // drafts belong to one ticket: switching tickets (or closing) starts fresh ones
+  // the reply being written, for one ticket: switching tickets (or closing) starts a fresh one
+  const [reply, setReplyState] = useState({ ticket: null, text: "" });
   // a ticket just created, opened as soon as a regular list holding it arrives (the overdue tab never holds it)
   const [openWhenListed, setOpenWhenListed] = useState(null);
-  const selectTicket = (id) => { setSelectedId(id); setNote(""); setReply(""); setOpenWhenListed(null); };
+  const selectTicket = (id) => { setSelectedId(id); setNote(""); setReplyState({ ticket: id, text: "" }); setOpenWhenListed(null); };
 
   // only the latest load may show its result, so an older refresh can't replace the list read after a reply
   const request = useRef(0);
@@ -101,7 +111,7 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
       setOpenWhenListed(null);
     }
   }, [openWhenListed, overdueTab, loading, data, setStatusFilter]);
-  // reply times are known only once the server says conversations are available (sql/zella_support_replies.sql)
+  // reply times are known only once the server says conversations are available
   const timesKnown = data?.conversations === true;
 
   // the list shown is only ever the answer for this kind of tab (overdue only, or the regular list); until that answer
@@ -109,18 +119,15 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
   const listMatches = Boolean(data) && data.overdueOnly === overdueTab;
   // an empty list is "No tickets here" only when the latest read for this tab succeeded and nothing is loading
   const emptyIsCurrent = listMatches && !loading && !error;
-  // without reply times (sql/zella_support_replies.sql not applied) the server can't tell which tickets are overdue
+  // without reply times the server can't tell which tickets are overdue
   const overdueUnknown = overdueTab && listMatches && !timesKnown;
-  const tickets = (listMatches && !overdueUnknown ? data.tickets ?? [] : []).map((t) => (pendingViews.get(t.id) ? { ...t, ...pendingViews.get(t.id) } : t)).filter((t) =>
-    statusFilter === "all" ? true : statusFilter === "overdue" ? t.overdue === true : statusFilter === "active" ? ["open", "in_progress"].includes(t.status) : t.status === statusFilter
-  );
+  const tickets = (listMatches && !overdueUnknown ? data.tickets ?? [] : []).map((t) => (pendingViews.get(t.id) ? { ...t, ...pendingViews.get(t.id) } : t))
+    .filter((t) => ticketMatches(t, statusFilter)).filter((t) => !category || t.category === category);
   const selected = data?.tickets?.find((t) => t.id === selectedId) ?? null;
-  // with the detail panel open the table is narrow: Business moves into each row's second line and Assigned is in the panel
-  const detailOpen = Boolean(selected || creating);
 
   async function update(payload) {
     // the admin's last explicit choice wins: a quick change still waiting for this ticket is called off when this sets
-    // the same field (a status or an assignee); a note or a reply leaves it to go ahead
+    // the same field (a status or an assignee); a note leaves it to go ahead
     // compared with the waiting change's own fields, not the row's merged view: an assignee already sent (settled)
     // must not make an assignee only save call off a waiting Resolve
     if (store.has(selectedId) && panelReplacesPending(store.pendingView(selectedId), payload)) store.change(selectedId)?.undo();
@@ -128,12 +135,9 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
     setError("");
     try {
       const id = selectedId;
-      const r = await writes.run(id, () => callOwnerFunction("ticket_update", { ticketId: id, ...payload }));
+      await writes.run(id, () => callOwnerFunction("ticket_update", { ticketId: id, ...payload }));
       // clear only the text that was sent; anything typed since stays
       if (payload.note) setNote((current) => (current === payload.note ? "" : current));
-      // the other changes were saved but the reply wasn't: say so, and keep the reply to send again on its own
-      if (r?.replyFailed) setError(`The other changes were saved, but the reply wasn't sent: ${r.replyFailed}`);
-      else if (payload.reply) setReply((current) => (current === payload.reply ? "" : current));
       await loadRef.current();
     } catch (err) {
       setError(friendlyError(err));
@@ -141,6 +145,32 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
       setBusy(false);
     }
   }
+
+  // A reply waits 10 seconds with Undo (owner, 20 Dec 2026), in the app's store of waiting changes: leaving Support
+  // keeps its Undo in the message at the bottom and it is still sent by its own timer, never early; closing the tab
+  // sends it with a keepalive request (pagehide), and where that can't be done the browser asks first (beforeunload).
+  // Undo, or a failed send, puts the words back in the reply box.
+  function sendReply(text) {
+    const t = selected;
+    const key = replyKey(t.id);
+    if (store.has(key)) return;
+    const restore = () => setReplyState((cur) => (cur.ticket === t.id && !cur.text.trim() ? { ticket: t.id, text } : cur));
+    const change = deferChange({
+      ms: REPLY_UNDO_MS,
+      commit: async () => {
+        await writes.run(t.id, () => callOwnerFunction("ticket_update", { ticketId: t.id, reply: text }));
+        store.succeed(key);
+      },
+      revert: () => { store.rollback(key); restore(); },
+      beacon: () => sendKeepalive("function", "owner-provision-business", { action: "ticket_update", ticketId: t.id, reply: text }),
+      beaconReady: keepaliveReady,
+      onError: (err) => ui.toast(`Your reply to ${t.business_name} wasn't sent. ${friendlyError(err)}`),
+    });
+    store.add(key, change, { replyText: text, replyDeadline: change.deadline });
+    setReplyState((cur) => (cur.ticket === t.id && cur.text === text ? { ticket: t.id, text: "" } : cur));
+    ui.toast(pendingToastText(`Reply to ${t.business_name} sending in 10 seconds`, store.waiting()), { undo: () => undoAll(store.changes()) });
+  }
+  const waitingReply = selected && store.has(replyKey(selected.id)) ? store.pendingView(replyKey(selected.id)) : null;
 
   // The signed in admin in the list of people a ticket can be assigned to.
   const me = (data?.assignees ?? []).find((a) => a.email && myEmail && a.email.toLowerCase() === myEmail.toLowerCase()) ?? null;
@@ -164,12 +194,14 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
     // one toast whose Undo calls off every change still waiting, so an earlier one never loses its Undo
     ui.toast(pendingToastText(resolve ? "Ticket resolved" : "Ticket assigned to you", store.waiting()), { undo: () => undoAll(store.changes()) });
   }
-  // on a phone the detail sits under the list: bring the new ticket form, or the opened ticket, into view
+  // opening a ticket or the new ticket form shows the top of the page (scrolled up only when it is out of view) and
+  // moves focus to that view's heading, so focus isn't lost when the control that opened it goes away
+  const top = useRef(null);
   useEffect(() => {
-    if (!ui.phone) return;
-    if (creating) document.querySelector("form.st-detail")?.scrollIntoView({ block: "start" });
-    else if (selectedId) document.querySelector(".st-detail")?.scrollIntoView({ block: "start" });
-  }, [ui.phone, selectedId, creating]);
+    if (!selectedId && !creating) return;
+    top.current?.scrollIntoView?.({ block: "nearest" });
+    top.current?.querySelector("[data-view-heading]")?.focus({ preventScroll: true });
+  }, [selectedId, creating]);
 
   async function create(event) {
     event.preventDefault();
@@ -191,41 +223,54 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
     }
   }
 
-  return (
-    <section className="owner-page st-page">
-      <div className="owner-page-heading">
-        <div>
-          <div className="owner-eyebrow">Operations</div>
-          <h1>Support tickets</h1>
-          <p>Issues raised for client businesses, who's handling them and where they stand.</p>
+  const hours = supportHoursText(data?.supportHours, formatTimeZone(data?.supportHours?.timezone));
+  const startNew = () => { setCreating(true); selectTicket(null); };
+  useEffect(() => {
+    if (!startTicket?.key) return;
+    setDraft({ ...EMPTY_TICKET, businessId: startTicket.businessId ?? "", subject: startTicket.subject ?? "", description: startTicket.description ?? "" });
+    setCreating(true);
+    setSelectedId(null);
+  }, [startTicket?.key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const ageLine = (t) => [t.business_name, ticketTopic(t), timeAgo(t.created_at)].filter(Boolean).join(". ");
+  const emptyText = overdueUnknown ? "Waiting too long starts once reply times are recorded." : statusFilter === "active" && !category ? "No open tickets." : "No tickets here.";
+
+  const listFailed = !creating && !selected && !tickets.length && !loading && !emptyIsCurrent && !overdueUnknown;
+  let body;
+  if (creating) {
+    body = <NewTicket draft={draft} setDraft={setDraft} businesses={data?.businesses ?? []} busy={busy} onSubmit={create} onCancel={() => setCreating(false)} />;
+  } else if (selected) {
+    body = (
+      <TicketView ticket={pendingViews.get(selected.id) ? { ...selected, ...pendingViews.get(selected.id) } : selected} data={data} busy={busy}
+        onBack={() => selectTicket(null)} onOpenBusiness={onOpenBusiness} onUpdate={update}
+        note={note} setNote={setNote}
+        reply={reply.ticket === selected.id ? reply.text : ""} setReply={(text) => setReplyState({ ticket: selected.id, text })}
+        pendingReply={waitingReply ? { text: waitingReply.replyText, deadline: waitingReply.replyDeadline } : null}
+        onSendReply={sendReply} onUndoReply={() => store.change(replyKey(selected.id))?.undo()} />
+    );
+  } else {
+    body = (
+      <>
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+          <div role="group" aria-label="Show" className="tw:flex tw:flex-wrap tw:gap-2">
+            {FILTERS.map(([key, text]) => (
+              <Button key={key} size="sm" variant={statusFilter === key ? "secondary" : "ghost"} aria-pressed={statusFilter === key} className={TAP} onClick={() => setStatusFilter(key)}>{text}</Button>
+            ))}
+          </div>
+          <NativeSelect aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <NativeSelectOption value="">Every category</NativeSelectOption>
+            {CATEGORIES.map(([k, v]) => <NativeSelectOption key={k} value={k}>{v}</NativeSelectOption>)}
+          </NativeSelect>
         </div>
-        <div className="op-heading-actions">
-          <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>
-            {loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
-          </button>
-          <button type="button" className="owner-primary-button" onClick={() => { setCreating(true); selectTicket(null); }}>
-            <Icon name="add" size="sm" />New ticket
-          </button>
-        </div>
-      </div>
-
-      {error && <div className="owner-form-error op-gap" role="alert">{error}</div>}
-
-      <div className="ag-filters op-gap" role="tablist">
-        {[["active", "Open & in progress"], ["overdue", "Waiting too long"], ...STATUSES, ["all", "All"]].map(([key, text]) => (
-          <button key={key} type="button" role="tab" aria-selected={statusFilter === key} className={statusFilter === key ? "active" : ""} onClick={() => setStatusFilter(key)}>
-            {text}
-          </button>
-        ))}
-      </div>
-
-      <div className={`st-layout ${detailOpen ? "with-detail" : ""}`}>
-        {ui.phone ? (
+        {!tickets.length ? (
+          loading && !listMatches ? (ui.phone ? <Skeleton label="Loading tickets" /> : <StateView state="loading" />)
+            : emptyIsCurrent || overdueUnknown ? (
+              <Card><CardContent><StateView state="empty" title={emptyText} detail="A ticket shows here when a business asks for help from its dashboard, or when staff open one for a business." /></CardContent></Card>
+            ) : loading ? <StateView state="loading" />
+              : <Card><CardContent><StateView state="error" title="Tickets didn't load" detail={error || undefined} onRetry={load} retrying={loading} /></CardContent></Card>
+        ) : ui.phone ? (
           <section aria-label="Tickets">
-            {tickets.length > 0 && <p className="pn-hint"><Icon name="swipe_left" />Swipe a ticket left to assign it to you or resolve it</p>}
-            {!tickets.length ? (loading && !data ? <Skeleton label="Loading tickets" /> : (
-              <div className="op-empty">{overdueUnknown ? "Overdue tracking isn't switched on yet. It needs reply times to be recorded." : emptyIsCurrent ? "No tickets here." : loading ? "Loading tickets…" : "Tickets didn't load. Reload the page to try again."}</div>
-            )) : (
+            <p className="pn-hint"><Icon name="swipe_left" />Swipe a ticket left to assign it to you or resolve it</p>
+            {(
               <ul className="pn-list pn-swipes">
                 {tickets.map((t) => {
                   const done = ["resolved", "closed"].includes(t.status);
@@ -237,8 +282,8 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
                   return (
                     <SwipeRow key={t.id} actions={actions}>
                       <div className="pn-row">
-                        <button type="button" className="pn-item" aria-pressed={t.id === selectedId} onClick={() => { if (t.id !== selectedId) selectTicket(t.id); else document.querySelector(".st-detail")?.scrollIntoView({ block: "start" }); setCreating(false); }}>
-                          <span className="pn-main"><strong>{t.subject}</strong><small>{t.business_name}, {t.assignee ?? "Unassigned"}, {timeAgo(t.created_at)}</small></span>
+                        <button type="button" className="pn-item" onClick={() => { selectTicket(t.id); setCreating(false); }}>
+                          <span className="pn-main"><strong>{t.subject}</strong><small>{t.business_name}, {t.assignee ?? "Not assigned"}, {timeAgo(t.created_at)}</small></span>
                           <span className={`pn-meta ${!waiting && timesKnown && t.overdue === true ? "late" : ""}`}>{waiting ? "Saving" : timesKnown && t.overdue === true ? "No reply yet" : label(STATUSES, t.status)}</span>
                         </button>
                         <button type="button" className="pn-more" aria-label={`More for ${t.subject}`} aria-haspopup="dialog" onClick={() => setRowMenu(t)}><Icon name="more_horiz" /></button>
@@ -250,179 +295,48 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
             )}
           </section>
         ) : (
-        <section className="owner-panel">
-          <div className="owner-table-wrap" tabIndex={0}>
-            <table className="owner-table">
-              <thead><tr><th>Ticket</th>{!detailOpen && <th>Business</th>}<th>Priority</th><th>Status</th>{!detailOpen && <th>Assigned</th>}</tr></thead>
-              <tbody>
+          <Card className="tw:py-0"><CardContent className="tw:px-0">
+            <Table>
+              <TableHeader><TableRow><TableHead>Ticket</TableHead><TableHead>Priority</TableHead><TableHead>Status</TableHead><TableHead>Assigned</TableHead><TableHead className="tw:text-right"><span className="tw:sr-only">Open</span></TableHead></TableRow></TableHeader>
+              <TableBody>
                 {tickets.map((t) => {
-                  const open = () => { if (t.id !== selectedId) selectTicket(t.id); setCreating(false); };
+                  const late = timesKnown && t.overdue === true;
                   return (
-                    <tr key={t.id} className={`st-row ${t.id === selectedId ? "selected" : ""}`} onClick={open}>
-                      <td>
-                        <div className="st-ticket-cell">
-                          <button type="button" className="st-title owner-table-primary" title={t.subject} aria-pressed={t.id === selectedId} onClick={(e) => { e.stopPropagation(); open(); }}>{t.subject}</button>
-                          <span className="owner-table-secondary st-sub">
-                            <span className="st-sub-business">{t.business_name}, </span>
-                            {t.category ? `${categoryText(t.category)}, ` : ""}{timeAgo(t.created_at)}
-                          </span>
-                        </div>
-                      </td>
-                      {!detailOpen && <td className="st-nowrap st-col-business">{t.business_name}</td>}
-                      <td><Pill tone={PRIORITY_TONE[t.priority]}>{label(PRIORITIES, t.priority)}</Pill></td>
-                      <td>
-                        <span className="st-status">
-                          <Pill tone={STATUS_TONE[t.status]}>{label(STATUSES, t.status)}</Pill>
-                          {timesKnown && t.overdue === true && <Pill tone="danger">No reply yet</Pill>}
-                        </span>
-                      </td>
-                      {!detailOpen && (
-                        <td className="st-col-assigned">
-                          {t.assignee
-                            ? <span className="owner-cell-truncate" title={t.assignee}>{t.assignee}</span>
-                            : <span className="op-muted st-nowrap">Unassigned</span>}
-                        </td>
-                      )}
-                    </tr>
+                    <TableRow key={t.id}>
+                      <TableCell className="tw:whitespace-normal">
+                        <div className="tw:font-medium">{t.subject}</div>
+                        <div className="tw:text-xs tw:text-muted-foreground">{ageLine(t)}{late && <span className="tw:text-[var(--zella-danger)]">. No reply yet</span>}</div>
+                      </TableCell>
+                      <TableCell><StatusBadge tone={PRIORITY_TONE[t.priority]}>{label(PRIORITIES, t.priority)}</StatusBadge></TableCell>
+                      <TableCell><StatusBadge tone={STATUS_TONE[t.status]}>{label(STATUSES, t.status)}</StatusBadge></TableCell>
+                      <TableCell className="tw:max-w-[220px] tw:truncate tw:text-sm" title={t.assignee ?? undefined}>{t.assignee ?? <span className="tw:text-muted-foreground">Not assigned</span>}</TableCell>
+                      <TableCell className="tw:text-right"><Button variant="ghost" size="sm" className={TAP} aria-label={`Open ${t.subject}`} onClick={() => { selectTicket(t.id); setCreating(false); }}>Open</Button></TableCell>
+                    </TableRow>
                   );
                 })}
-                {!tickets.length && (
-                  <tr><td colSpan={detailOpen ? 3 : 5}><div className="op-empty">{overdueUnknown ? "Overdue tracking starts once reply times are recorded." : emptyIsCurrent ? (
-                    statusFilter === "active" ? <>No open tickets. <button type="button" className="owner-secondary-button op-small" onClick={() => { setCreating(true); selectTicket(null); }}>New ticket</button></> : "No tickets here."
-                  ) : loading ? "Loading tickets…" : <>Tickets didn't load. <button type="button" className="owner-secondary-button op-small" onClick={load} disabled={loading}>Try again</button></>}</div></td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+              </TableBody>
+            </Table>
+          </CardContent></Card>
         )}
+      </>
+    );
+  }
 
-        {creating && (
-          <form className="wiz-section st-detail" onSubmit={create}>
-            <div className="wiz-section-head"><div><h3>New ticket</h3></div></div>
-            <div className="st-fields">
-              <label className="owner-field">
-                <span>Business *</span>
-                <select required value={draft.businessId} onChange={(e) => setDraft({ ...draft, businessId: e.target.value })}>
-                  <option value="">Select business</option>
-                  {(data?.businesses ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              </label>
-              <label className="owner-field">
-                <span>Subject *</span>
-                <input required value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} />
-              </label>
-              <label className="owner-field">
-                <span>Category</span>
-                <input value={draft.category} placeholder="e.g. Phone, AI answers, Billing" onChange={(e) => setDraft({ ...draft, category: e.target.value })} />
-              </label>
-              <label className="owner-field">
-                <span>Priority</span>
-                <select value={draft.priority} onChange={(e) => setDraft({ ...draft, priority: e.target.value })}>
-                  {PRIORITIES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </label>
-              <label className="owner-field">
-                <span>Description</span>
-                <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
-              </label>
-            </div>
-            <div className="ic-actions">
-              <button type="button" className="owner-secondary-button" onClick={() => setCreating(false)} disabled={busy}>Cancel</button>
-              <button type="submit" className="owner-primary-button" disabled={busy}>{busy ? "Creating…" : "Create ticket"}</button>
-            </div>
-          </form>
-        )}
-
-        {selected && !creating && (
-          <aside className="wiz-section st-detail">
-            <div className="wiz-section-head">
-              <div>
-                <h3>{selected.subject}</h3>
-                <p>
-                  <button type="button" className="op-link" onClick={() => onOpenBusiness(selected.business_id)}>{selected.business_name}</button>
-                  {", "}opened {formatDateTime(selected.created_at)}
-                  {selected.creator && <> by <span className="owner-cell-truncate st-creator" title={selected.creator}>{selected.creator}</span></>}
-                </p>
-              </div>
-              <button type="button" className="owner-modal-close" aria-label="Close ticket" onClick={() => selectTicket(null)}><Icon name="close" size="sm" /></button>
-            </div>
-
-            {selected.description && <p className="st-description">{selected.description}</p>}
-            <p className="op-muted st-response">
-              {!timesKnown
-                ? "Reply times aren't available yet (they need the latest database update)."
-                : selected.firstResponseHours !== null && selected.firstResponseHours !== undefined
-                ? firstReplyText(selected.firstResponseHours)
-                : `No reply yet: open for ${businessHoursText(selected.ageHours) || "under a business hour"}${selected.overdue === true ? `, past the ${data?.supportHours?.first_response_hours ?? 4} business hour goal` : ""}.`}
-            </p>
-
-            <div className="st-fields">
-              <label className="owner-field">
-                <span>Status</span>
-                <select value={selected.status} disabled={busy} onChange={(e) => update({ status: e.target.value })}>
-                  {STATUSES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </label>
-              <label className="owner-field">
-                <span>Priority</span>
-                <select value={selected.priority} disabled={busy} onChange={(e) => update({ priority: e.target.value })}>
-                  {PRIORITIES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </label>
-              <label className="owner-field">
-                <span>Assigned to</span>
-                <select value={selected.assigned_to ?? ""} disabled={busy} onChange={(e) => update({ assignedTo: e.target.value })}>
-                  <option value="">Unassigned</option>
-                  {(data?.assignees ?? []).map((a) => <option key={a.id} value={a.id}>{a.email}</option>)}
-                </select>
-              </label>
-            </div>
-
-            <div className="st-notes">
-              <h4>Conversation with the business</h4>
-              {data?.conversations !== true ? (
-                <p className="op-muted">Conversations with businesses aren't available yet: they need the latest database update (sql/zella_support_replies.sql).</p>
-              ) : selected.messages?.length ? (
-                <ul>
-                  {selected.messages.map((m, i) => (
-                    <li key={i}>
-                      <p>{m.text}</p>
-                      <span>{m.side === "zella" ? `Zella Voice (${m.author ?? "support"})` : selected.business_name}, {formatDateTime(m.created_at)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="op-muted">No replies yet. The business sees everything in this conversation.</p>}
-              {data?.conversations === true && (
-                <>
-                  <textarea className="wiz-textarea" aria-label="Reply to the business" value={reply} maxLength={4000} placeholder="Write a reply the business will see" onChange={(e) => setReply(e.target.value)} />
-                  <button type="button" className="owner-primary-button op-gap-top" disabled={busy || !reply.trim() || reply.length > 4000} onClick={() => update({ reply })}>
-                    {busy ? "Sending…" : "Send reply"}
-                  </button>
-                </>
-              )}
-            </div>
-
-            <div className="st-notes">
-              <h4>Internal notes</h4>
-              {selected.notes.length ? (
-                <ul>
-                  {selected.notes.map((n, i) => (
-                    <li key={i}>
-                      <p>{n.text}</p>
-                      <span>{n.author ?? "Unknown"}, {formatDateTime(n.created_at)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="op-muted">No notes yet. Only Zella Voice admins can see these.</p>}
-              <textarea className="wiz-textarea" value={note} placeholder="Add a note for the Zella Voice team" onChange={(e) => setNote(e.target.value)} />
-              <button type="button" className="owner-secondary-button op-gap-top" disabled={busy || !note.trim()} onClick={() => update({ note })}>
-                {busy ? "Saving…" : "Add note"}
-              </button>
-            </div>
-          </aside>
-        )}
+  return (
+    <section className="tw:flex tw:flex-col tw:gap-4" ref={top}>
+      <div className="tw:flex tw:flex-wrap tw:items-end tw:justify-between tw:gap-3">
+        <div>
+          <h1 className="tw:m-0 tw:text-2xl tw:font-semibold">Support</h1>
+          <p className="tw:m-0 tw:mt-1 tw:text-muted-foreground">Tickets from businesses.{hours ? ` ${hours}` : ""}</p>
+        </div>
+        <div className="tw:flex tw:flex-wrap tw:gap-2">
+          <Button variant="outline" className={TAP} onClick={load} disabled={loading}><Icon name="refresh" size="sm" /> {loading ? "Loading" : "Refresh"}</Button>
+          <Button className={TAP} onClick={startNew}><Icon name="add" size="sm" /> New ticket</Button>
+        </div>
       </div>
+      {/* the list's own failed read says so in its place (with Try again); anything else is said here */}
+      {!listFailed && <ErrorNote error={error} />}
+      {body}
       {rowMenu && (
         <BottomSheet title={rowMenu.subject} description={`${rowMenu.business_name}, ${label(STATUSES, rowMenu.status)}`} size="fit" onClose={() => setRowMenu(null)}>
           <div className="pn-menu-list">

@@ -1,5 +1,5 @@
 // The AI and phone admin area (owner decisions AP1 to AP12, AA1 to AA16, MA1; approved mock-up 2 Dec 2026): the pure
-// rules behind its seven views. Every fact comes from the server's answer; these only turn it into words, tones and
+// rules behind its six views. Every fact comes from the server's answer; these only turn it into words, tones and
 // the action a person can ask for (the database decides again). src/admin/aiPhone.js.
 //   cd web && node --test tests/aiPhone.test.mjs
 import test from "node:test";
@@ -10,16 +10,16 @@ import {
   rolloutSteps, rolloutApproval, moneyText, keyRows, providerCards, sampleTile, VERDICTS, gapBars, approverNote,
   numberPanelActions, CALL_FILTERS, callFilterArgs,
   rolloutOpen, rolloutCanCancel, moveCanCancel, switchSummary, usageTile, periodWords, readSuccess, readFailure,
-  switchLists, switchDecideWords, askStopWords, cancelFailWords, openRollouts, moveDialogWords,
+  switchLists, switchDecideWords, askStopWords, cancelFailWords, openRollouts, moveDialogWords, moveCompleteWords,
 } from "../src/admin/aiPhone.js";
 
 const NOW = Date.parse("2026-12-02T15:10:00Z");
 const BANNED = /[–—·]|\be\.g\.|!|\bZella\b(?! Voice)/;
 const words = (v) => JSON.stringify(v);
 
-test("seven views in one row, in job order, with their own addresses", () => {
-  assert.deepEqual(VIEWS.map(([k]) => k), ["today", "numbers", "receptionists", "calls", "quality", "providers", "switches"]);
-  assert.deepEqual(VIEWS.map(([, l]) => l), ["Today", "Numbers", "Receptionists", "Calls", "Quality", "Providers", "Switches"]);
+test("six views in one row, in job order, with their own addresses (Providers moved to its own page, 16 Dec 2026)", () => {
+  assert.deepEqual(VIEWS.map(([k]) => k), ["today", "numbers", "receptionists", "calls", "quality", "switches"]);
+  assert.deepEqual(VIEWS.map(([, l]) => l), ["Today", "Numbers", "Receptionists", "Calls", "Quality", "Switches"]);
   assert.equal(viewOf(undefined), "today");
   assert.equal(viewOf("calls"), "calls");
   assert.equal(viewOf("constructor"), "today");
@@ -34,7 +34,9 @@ test("old addresses open the view that has them now (AP1)", () => {
   assert.equal(legacyTarget("/voice/numbers"), "/ai-phone/numbers");
   assert.equal(legacyTarget("/voice/calls"), "/ai-phone/calls");
   assert.equal(legacyTarget("/voice/routing"), "/ai-phone/receptionists");
-  assert.equal(legacyTarget("/voice/providers"), "/ai-phone/providers");
+  assert.equal(legacyTarget("/voice/providers"), "/providers/vapi");
+  // the old AI and phone Providers view moved to the Providers page (owner, 16 Dec 2026): saved links open Vapi's page
+  assert.equal(legacyTarget("/ai-phone/providers"), "/providers/vapi");
   assert.equal(legacyTarget("/voice/anything"), "/ai-phone");
   assert.equal(legacyTarget("/businesses"), null);
   assert.equal(legacyTarget("/voicemail"), null);
@@ -249,8 +251,12 @@ test("emergency acknowledgement within 15 minutes (AP9)", () => {
 });
 
 test("a call's result in words; failure reasons read as words, never codes", () => {
-  assert.deepEqual(callResult({ status: "completed" }), { word: "Answered", tone: "ok" });
-  assert.deepEqual(callResult({ status: "answered" }), { word: "Answered", tone: "ok" });
+  // "Answered" only from the server's flag (D-286, owner 13 Dec 2026): a completed call without it never claims it, and
+  // status "answered" is a picked-up call still going
+  assert.deepEqual(callResult({ status: "completed", answered: true }), { word: "Answered", tone: "ok" });
+  assert.deepEqual(callResult({ status: "completed", answered: false }), { word: "Not answered", tone: "grey" });
+  assert.deepEqual(callResult({ status: "completed" }), { word: "Ended", tone: "grey" });
+  assert.deepEqual(callResult({ status: "answered" }), { word: "In progress", tone: "grey" });
   assert.deepEqual(callResult({ status: "failed" }), { word: "Failed", tone: "red" });
   assert.deepEqual(callResult({ status: "missed" }), { word: "Missed", tone: "amb" });
   assert.deepEqual(callResult({ status: "completed", transfer_status: "failed" }), { word: "Transfer didn't connect", tone: "amb" });
@@ -373,6 +379,17 @@ test("each number move dialog names the action it sends: cancel never reads as d
   assert.deepEqual(moveDialogWords({ approve: true }), { title: "Approve the move", confirmLabel: "Approve", cancelLabel: "Cancel", danger: false, reason: true });
   assert.deepEqual(moveDialogWords({ complete: true }), { title: "Complete the move", confirmLabel: "Complete", cancelLabel: "Cancel", danger: false, reason: false });
   assert.doesNotMatch(words([{ cancel: true }, { approve: false }, { approve: true }, { complete: true }].map(moveDialogWords)), BANNED);
+});
+
+// D-272: a move whose receiving business was paused or canceled after approval is canceled by the server when it is
+// completed; the page must never say "Moved" then (the answer is { status: "cancelled", cancelled_because }).
+test("completing a move says Moved only when the server moved it (D-272)", () => {
+  assert.equal(moveCompleteWords({ status: "completed", number_status: "paused" }), "Moved. The number is paused at the new business until it is set up there.");
+  assert.equal(moveCompleteWords({ status: "cancelled", cancelled_because: "DESTINATION_CLOSED" }),
+    "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is.");
+  assert.doesNotMatch(moveCompleteWords({ status: "cancelled" }), /^Moved/);
+  assert.doesNotMatch(moveCompleteWords(null), /^Moved/);
+  assert.doesNotMatch(words([{ status: "completed" }, { status: "cancelled" }, null].map(moveCompleteWords)), BANNED);
 });
 
 test("the sample tile never says no samples beside a nonzero count, and a missing count is not zero", () => {

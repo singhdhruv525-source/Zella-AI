@@ -1,5 +1,8 @@
 # Create Business wizard (admin dashboard)
 
+> **Self sign-up (21 Dec 2026):** a business that signs itself up does not use this wizard. It follows
+> `docs/ARCHITECTURE.md` §10.21 (D-324, D-320, D-332; designed, not built). This wizard and the invite flow are unchanged.
+
 `web/src/CreateBusinessWizard.jsx`, server: `web/supabase/functions/owner-provision-business` (`index.ts` setup actions,
 `onboarding.ts` for operations, team and documents), industry questions: `web/src/onboardingConfig.js`.
 

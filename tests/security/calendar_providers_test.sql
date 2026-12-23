@@ -56,12 +56,12 @@ select set_config('request.jwt.claims', '{"sub":"ec000000-0000-0000-0000-0000000
 do $$ begin
   assert (select count(*) from public.calendar_connections) = 2, 'staff see the business''s connections';
   begin perform vault_secret_name from public.calendar_connections; raise exception 'staff read the secret name';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'permission denied for table calendar_connections' then raise; end if; end;
   assert not public.zella_calendar_can_manage('ec000000-0000-0000-0000-0000000000a1'), 'staff can''t manage';
   begin perform public.zella_calendar_disconnect('ec000000-0000-0000-0000-0000000000a1'); raise exception 'staff disconnected';
   exception when others then if sqlerrm <> 'NOT_ALLOWED' then raise; end if; end;
   begin perform public.zella_calendar_connect_provider('ec000000-0000-0000-0000-0000000000a1', 'google', 'ec000000-0000-0000-0000-00000000000c', 'x', 'rt'); raise exception 'member called the server function';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm not like 'permission denied for function zella_calendar_connect_provider' then raise; end if; end;
 end $$;
 select set_config('request.jwt.claims', '{"sub":"ec000000-0000-0000-0000-00000000000d","role":"authenticated","aal":"aal1"}', true);
 do $$ begin

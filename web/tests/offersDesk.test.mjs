@@ -181,11 +181,10 @@ test("payments on, off or unknown: unknown says it isn't available, never off", 
   assert.doesNotMatch(PAYMENTS_UNKNOWN_OFFERS, /are off|are on/);
   assert.equal(chargesNote("off"), "Payments are off");
   assert.equal(chargesNote("unknown"), "Payments status unavailable");
-  const d = src("admin/OffersDesk.jsx"), o = src("OffersPage.jsx");
-  assert.match(d, /export function PaymentsNote\(\{ state \}\)/);
+  const d = src("admin/OffersDesk.jsx"), o = src("admin/plansKit/OffersTabs.jsx");
   assert.match(d, /chargesNote\(payments\)/);
-  assert.doesNotMatch(o, /PaymentsNote on=/);
-  assert.match(o, /<PaymentsNote state=\{payments\} \/>/);
+  // the Offers tab's line says on or off only when the server said so; otherwise it isn't shown
+  assert.match(o, /payments === "on" \? "Payments are on\.[^"]*" : payments === "off" \? "Payments are off\.[^"]*" : "Whether payments are on isn't shown\./);
 });
 
 test("an offer opened by id that isn't loaded is read by id: loading or unavailable, never a placeholder's fields", () => {
@@ -194,17 +193,17 @@ test("an offer opened by id that isn't loaded is read by id: loading or unavaila
   const row = offerFromDetail({ offer: { id: "o1", name: "Spring", status: "active", problems: null },
     redemptions: [{ status: "pending" }, { status: "confirmed" }, { status: "cancelled" }, { status: "reversed" }] });
   assert.deepEqual([row.id, row.name, row.claims, row.problems], ["o1", "Spring", 2, []]);
-  const o = src("OffersPage.jsx");
-  assert.doesNotMatch(o, /\{ id: openId \}\)/);
-  assert.match(o, /rpc\("zella_offer_detail", \{ p_id: openId \}\)/);
+  const o = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(o, /rpc\("zella_offer_detail", \{ p_id: id \}\)/);
+  assert.match(o, /const o = offerFromDetail\(d\);/);
   assert.match(o, /This offer isn't available/);
-  assert.match(o, /Loading the offer…/);
+  assert.match(o, /<StateView state="loading" \/>/);
 });
 
 test("offers past 1,000: Previous and Next under the cards", () => {
-  const o = src("OffersPage.jsx");
-  assert.match(o, /<OfferCards offers=\{all\}[^\n]*\n\s*\{views && \(/);
-  assert.match(o, /onClick=\{\(\) => setView\(views\.previous\)\}>Previous</);
+  const o = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(o, /\{views && \(\s*<span/);
+  assert.match(o, /onClick=\{\(\) => onView\(views\.previous\)\}>Previous</);
 });
 
 // PR 177 review fixes
@@ -268,45 +267,45 @@ test("Copy as new carries the terms, never the old code or dates", () => {
   // what the form can't hold starts blank, so nothing is chosen for the owner
   const f = copyStart({ name: "Odd", discount_kind: "percent", percent_off_bp: 500, duration: "forever", eligibility: { match: "any", rules: [{ field: "x", values: ["y"] }] } });
   assert.deepEqual(f, { name: "Odd (copy)", coupon: false, kind: "percent", amount: "5", months: "", who: "", per: "", total: "" });
-  assert.match(src("OffersPage.jsx"), /copyStart\(o\)/);
+  assert.match(src("admin/plansKit/OffersTabs.jsx"), /setCopyFrom\(copyStart\(o\)\)/);
 });
 
 test("Offers page: a draft survives a tab change; the detail follows a hero action; focus moves on open and back", () => {
-  const o = src("OffersPage.jsx");
-  // the new offer form stays mounted (hidden) on other tabs, so what was typed is still there on return
-  assert.match(o, /<div hidden=\{tab !== "Offers"[^}]*\}>\s*<NewOffer/);
+  const page = src("admin/plansKit/PlansOffersPage.jsx"), o = src("admin/plansKit/OffersTabs.jsx"), detail = src("OffersPage.jsx");
+  // the Offers tab stays mounted (hidden) on other tabs while a new offer is written, so what was typed is still there
+  assert.match(page, /\(tab === "offers" \|\| newOffer\) && \(\s*<div hidden=\{tab !== "offers"\}><OffersTab/);
+  assert.doesNotMatch(page, /setNewOffer\(false\);\s*window\.history/);
   // a hero action refreshes the lower detail too, without remounting it
   assert.match(o, /refresh=\{detailTick\}/);
-  assert.match(o, /useEffect\(\(\) => \{ load\(\); \}, \[load, refresh\]\)/);
-  assert.match(o, /onChanged=\{\(\) => \{ load\(\); setDetailTick\(/);
-  // focus: the detail heading on open, the card (or the Offers heading) on Back
-  assert.match(o, /headingRef=\{detailHead\}/);
-  assert.match(o, /headingRef=\{offersHead\}/);
-  assert.match(o, /data-offer-open/);
-  assert.match(src("admin/OffersDesk.jsx"), /data-offer-open=\{o\.id\}/);
-  assert.match(src("admin/PlansHome.jsx"), /export function AreaTop\(\{ title, sub, children, headingRef \}\)/);
+  assert.match(detail, /useEffect\(\(\) => \{ load\(\); \}, \[load, refresh\]\)/);
+  assert.match(o, /onChanged=\{\(\) => \{ onChanged\(\); setDetailTick\(/);
+  // focus: the offer's heading on open, the card it was opened from (or the first card) on Back
+  assert.match(o, /useEffect\(\(\) => \{ head\.current\?\.focus\(\); \}, \[\]\);/);
+  assert.match(o, /data-offer-open=\{o\.id\}/);
+  assert.match(o, /backTo\.current = openId; onOpen\(null\)/);
   // an offer opened by id is read by id even when the list failed
-  assert.match(o, /if \(!openId \|\| isListed\) return undefined;/);
+  assert.match(o, /if \(isListed\) return undefined;/);
 });
 
 test("Offers page: an offer opened while a draft is open shows; the draft stays mounted and comes back", () => {
-  const o = src("OffersPage.jsx");
-  assert.match(o, /<div hidden=\{tab !== "Offers" \|\| Boolean\(openId\)\}>\s*<NewOffer/);
-  assert.match(o, /newOffer && isOwner && !openId \? null/);
+  const o = src("admin/plansKit/OffersTabs.jsx");
+  assert.match(o, /<div hidden=\{Boolean\(openId\)\}>\s*<NewOfferForm/);
+  assert.match(o, /if \(openId\) \{\s*return \(\s*<>\s*\{draft\}/);
   // Copy as new never replaces a draft that is still open
-  assert.match(o, /onCopy=\{\(o\) => \(newOffer \? say\(/);
+  assert.match(o, /onCopy=\{\(o\) => \(draft \? setSaid\(/);
 });
 
 test("Offers page: reads that were overtaken never overwrite newer ones; an action refreshes what it changed", () => {
-  const o = src("OffersPage.jsx");
+  const o = src("OffersPage.jsx"), k = src("admin/plansKit/OffersTabs.jsx");
   // the detail keeps only the newest read (an older reply after an action's own refresh is dropped)
   assert.match(o, /const mine = \+\+reads\.current;/);
   assert.match(o, /if \(mine !== reads\.current\) return;/);
-  // an offer opened by id (Monitoring) is read again after a change, keeping the last answer on screen meanwhile
-  assert.match(o, /\[openId, isListed, byIdTry, byIdTick\]/);
-  assert.match(o, /setByIdTick\(\(n\) => n \+ 1\)/);
+  // an offer opened by id (Automation) is read again after a change, newest read only, the last answer kept meanwhile
+  assert.match(k, /const mine = \+\+reads\.current;/);
+  assert.match(k, /\[id, isListed, tick\]/);
+  assert.match(k, /setTick\(\(n\) => n \+ 1\)/);
   // a claim given, canceled or reversed below reloads the hero's claims card
-  assert.match(o, /refresh=\{claimsTick\}/);
+  assert.match(k, /refresh=\{claimsTick\}/);
   const d = src("admin/OffersDesk.jsx");
   assert.match(d, /<WhoUsed offerId=\{row\.id\} refresh=\{refresh\} \/>/);
   assert.match(d, /\[offerId, page, refresh, key\]/);

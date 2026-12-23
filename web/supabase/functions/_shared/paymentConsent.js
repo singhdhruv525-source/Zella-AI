@@ -45,6 +45,16 @@ export function consentText({ kind = "plan", todayMinor, autopay = true, renewal
   return extra > 0 ? `${text} Add ons are one time.` : text;
 }
 
+// The consent pop up for turning automatic payment off or on (owner, 20 Dec 2026, D-329): one sentence for each
+// direction, no figures. The database writes the same words (sql/zella_autopay_consent.sql,
+// zella_billing_autopay_consent_text; tests/autopay_consent checks them) and records them with who, when and the direction.
+/** @param {boolean} on @returns {string} */
+export function autopayConsentText(on) {
+  return on
+    ? "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge my saved card for my plan on each renewal date, until I turn automatic payment off or cancel."
+    : "I agree to turn automatic payment off. I will renew my plan myself before each renewal date, and if I don't, my service stops until I pay.";
+}
+
 // sha256 of the words, lower case hex (Web Crypto: the browser, Deno and Node all have it).
 export async function consentHash(text) {
   const bytes = new TextEncoder().encode(String(text));
