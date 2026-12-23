@@ -31,6 +31,7 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
   "production||a278daabcdd89449c3eacaff4f68accf 6d530a85b61c04c850f4d0ce534a69f6 9130de92c69a64e0c851e566f93c1162 ab9fa091c063309aad52690b02795caa"
+  "after #728|tests/erase_customer_call_metadata/after_728.sql|e41f3d8ba1385e7e376ba2392f088f36 6d530a85b61c04c850f4d0ce534a69f6 9130de92c69a64e0c851e566f93c1162 ab9fa091c063309aad52690b02795caa"
   "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|a278daabcdd89449c3eacaff4f68accf 6d530a85b61c04c850f4d0ce534a69f6 9130de92c69a64e0c851e566f93c1162 ab9fa091c063309aad52690b02795caa"
 )
 for c in "${cases[@]}"; do
