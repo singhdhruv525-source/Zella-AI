@@ -37,6 +37,14 @@ JOBS=2 tests/run_all.sh                          # every suite, two at a time
 - **Disk:** a full run leaves about 340 databases behind (12 GB) and needs about 10 GB more while it runs. On the 17 server, when nobody uses it,
   drop them all: `tests/lib/pg17/setup.sh --stop`, delete its `data` folder, run the script again.
 
+## A live business in a test (since 23 Dec 2026)
+
+Production refuses a business written as live without a fallback number (`sql/zella_fallback_number_required.sql`). A suite whose subject is
+something else sets `ZLIVE_BUSINESSES=1` before it builds: `tests/lib/build_live.sh` then loads `tests/lib/live_businesses.sql` into that copy,
+and a business written as live goes the way a real one does: in setup, a default receptionist with a made-up number, then live. Every check of
+the rule stays on. The second part of a suite on `tests/lib/own_state.sh` has it by default. Leave it off (`0`) when the suite is about fallback
+numbers. A suite that makes the receptionist itself, or updates a business to live, gives its settings a number.
+
 ## Never pipe into `grep -q`
 
 With `set -o pipefail`, `echo "$out" | grep -q x` can say no although `x` is there: grep stops at its first match, the writer is cut off, and the
