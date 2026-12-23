@@ -3,6 +3,8 @@
 Two kinds:
 
 - `security-journeys.cjs`: an earlier check that runs against a stubbed backend (canned answers).
+- `google-profile-choose.cjs`: the Reviews page's Google profile chooser by keyboard, and a review's buttons while the list
+  is read again (stubbed backend).
 - `integrations-unknown.cjs`: the Integrations page offers no action and claims nothing before a status is read (stubbed
   backend).
 - `keep-forms.cjs`: a half typed form in the CRM, signup and the admin dashboard survives the sign in being checked again,
