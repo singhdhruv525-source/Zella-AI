@@ -27,7 +27,7 @@ insert into public.businesses (id, name, timezone, is_active, onboarding_status,
 -- each has a receptionist with a made-up fallback number: a sent owner invitation and going live need one (D-131, D-228)
 with a as (insert into public.ai_agents (business_id, name, agent_type, is_default) select id, 'Receptionist', 'receptionist', true from public.businesses
             where name like 'Acceptance _' returning id, business_id)
-  insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) select id, business_id, '{"fallback_number": "+15125550190"}' from a;
+  insert into public.ai_agent_configs (agent_id, escalation_rules) select id, '{"fallback_number": "+15125550190"}' from a;   -- its business_id, where the column exists, is filled by its trigger
 insert into public.business_members (business_id, user_id, role, status) values
   ('0a000000-0000-0000-0000-0000000000a1', '0a000000-0000-0000-0000-000000000001', 'owner', 'invited'),
   ('0a000000-0000-0000-0000-0000000000a1', '0a000000-0000-0000-0000-000000000002', 'owner', 'invited'),
