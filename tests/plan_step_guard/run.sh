@@ -31,7 +31,7 @@ snap() { "${PP[@]}" -d "$1" -c "select md5(string_agg(x, '|' order by x)) from (
     union all select 'default:' || coalesce(column_default, '') from information_schema.columns
                where table_schema = 'public' and table_name = 'billing_discount_policy' and column_name = 'approval_above_bp') s" || echo "snapshot-failed-$RANDOM"; }
 # the first error of a file, or nothing when it ran cleanly (a file that can't be read is an error too)
-err() { local o; o=$("${PP[@]}" -d "$1" -f "$2" 2>&1) && return 0; echo "$o" | grep -m1 -E 'ERROR|No such file' | sed -E 's/.*ERROR: +//' | grep . || echo "failed"; }
+err() { local o; o=$("${PP[@]}" -d "$1" -f "$2" 2>&1) && return 0; grep -m1 -E 'ERROR|No such file' <<< "$o" | sed -E 's/.*ERROR: +//' | grep . || echo "failed"; }
 
 # ---------------------------------------------------------------------------------------------------------------
 # 1. The wrong prior version: production as it is (no catalog lock), and a plan_get changed by hand
