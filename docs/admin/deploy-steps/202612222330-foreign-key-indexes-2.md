@@ -1,6 +1,8 @@
 # Indexes for newer foreign keys, and the brand in two review notices (22 Dec 2026)
 
-Two files, each with the owner's approval (NN-4), in any order with each other and with every other pending file. No data changes and
+Two files, each with the owner's approval (NN-4), one at a time. The indexes
+may go before or after any other pending file. The brand file goes after `zella_brand_name_full` (applied) and before
+`zella_send_unknown`. No data changes and
 nothing in the database waits for them. The brand file has the earlier key (12:25), so that it goes before `zella_send_unknown`, whose
 steps publish the Review Replies workflow that calls both functions.
 

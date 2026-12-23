@@ -8,7 +8,8 @@
 --   there once; otherwise VERSION_MISMATCH and nothing changes. The original bodies are archived first
 --   (zella_function_archive, 'zella_review_brand_name'). Read committed, zella_schema_change lock, safe to run twice (DB-2).
 -- TESTS: tests/db_index_brand_fixes/run.sh (isolated Postgres only). ROLLBACK (exact): sql/rollback/zella_review_brand_name_rollback.sql.
--- DEPLOY: with the owner's approval (NN-4), in any order with the other pending files.
+-- DEPLOY: with the owner's approval (NN-4), after sql/zella_brand_name_full.sql (applied) and before sql/zella_send_unknown.sql,
+--   whose steps publish the Review Replies workflow that calls both functions.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
