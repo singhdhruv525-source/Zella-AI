@@ -153,17 +153,21 @@ begin
   end;
   raise notice 'PASS sent marks it sent; a reminder that is not unknown is refused (NOT_UNKNOWN)';
 end $$;
-  -- an email reminder can't be reconciled here: its log is email_messages, and its "not sent" would hit the same
-  -- duplicate trap (only the SMS Sender produces unknown today)
+-- an email reminder: refused by this file alone (its log is email_messages); since sql/zella_email_same_key.sql (applied 23 Dec 2026) it is
+-- resolved as a text is. Tried and undone, so what follows starts the same in both
 reset role;
-do $$ begin
+do $$ declare v_new boolean := (select prosrc like '%zella_email_same_key%' from pg_proc where oid = 'public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure);
+begin
   update public.appointment_reminders set status = 'unknown', channel = 'email' where id = 'd6770000-0000-0000-0000-000000000103';
   begin
-    perform public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000103', false, null);
-    raise exception 'FAIL an email reminder was reconciled';
-  exception when others then if sqlerrm not like 'CHANNEL_NOT_SUPPORTED%' then raise; end if;
+    perform public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000103', true, null);
+    if not v_new then raise exception 'FAIL an email reminder was reconciled'; end if;
+    if (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-000000000103') <> 'sent' then raise exception 'FAIL an email reminder marked sent is not sent'; end if;
+    raise exception 'zz_undo';
+  exception when others then
+    if sqlerrm <> 'zz_undo' and (v_new or sqlerrm not like 'CHANNEL_NOT_SUPPORTED%') then raise; end if;
   end;
-  raise notice 'PASS an email reminder is refused (CHANNEL_NOT_SUPPORTED)';
+  raise notice 'PASS an email reminder: %', case when v_new then 'an unknown one can be marked sent (zella_email_same_key)' else 'refused (CHANNEL_NOT_SUPPORTED)' end;
 end $$;
 reset role;
 -- "not sent" hours later: a reminder whose appointment has started meanwhile is never queued again, and the claim sends
