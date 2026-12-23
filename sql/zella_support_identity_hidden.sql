@@ -14,7 +14,7 @@
 --   zella_security_log           who: "Zella Voice" by the rule above
 --   zella_location_history       a member of the business gets "Zella Voice" and no user id; Zella Voice admins read it as before
 --   zella_automation_history     new: the Automations page's audit trail, by the rule, for any active member (who read it before)
---   audit_logs, support_access_grants   no direct read for signed-in people any more. The three functions above, the timeline and
+--   audit_logs, support_access_grants   no direct read for signed-in people any more, and no other right (MAINTAIN). The three functions above, the timeline and
 --                                zella_support_access_list are how a business reads them. The policies stay
 --   zella_export_row_filter      the export leaves out Zella Voice's entries by the same rule (it kept those of someone who is both)
 --   zella_export_platform_only   the export leaves out who opened and who ended a support access
@@ -46,13 +46,16 @@ begin
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', e.sig;
     end if;
   end loop;
-  -- the grants: signed-in people read each table as a whole (before this file), or not at all (after it)
+  -- the grants: signed-in people read each table as a whole (before this file), or hold nothing on it (after it). Production,
+  -- on version 17, also gives them MAINTAIN on audit_logs (vacuum, analyze, reindex, lock), which version 16 doesn't have
   foreach t in array array['public.audit_logs', 'public.support_access_grants'] loop
     if to_regclass(t) is null then raise exception 'VERSION_MISMATCH: % is missing', t; end if;
     select string_agg(coalesce(r.rolname, 'public') || ':' || a.privilege_type || ':' || a.is_grantable, ',' order by a.privilege_type, r.rolname) into g
       from pg_class c, aclexplode(c.relacl) a left join pg_roles r on r.oid = a.grantee
      where c.oid = t::regclass and coalesce(r.rolname, 'public') in ('public', 'anon', 'authenticated');
-    if g is distinct from (case when v_applied then null else 'authenticated:SELECT:false' end)
+    if g is distinct from (case when v_applied then null
+         when t = 'public.audit_logs' and current_setting('server_version_num')::int >= 170000 then 'authenticated:MAINTAIN:false,authenticated:SELECT:false'
+         else 'authenticated:SELECT:false' end)
        or exists (select 1 from pg_attribute x where x.attrelid = t::regclass and x.attacl is not null) then
       raise exception 'VERSION_MISMATCH: the grants on % are not the ones this file was written for (%)', t, g;
     end if;
@@ -179,6 +182,7 @@ end $f$;
 revoke all on function public.zella_automation_history(uuid) from public, anon, service_role;
 grant execute on function public.zella_automation_history(uuid) to authenticated;
 
-revoke select on public.audit_logs from authenticated;
-revoke select on public.support_access_grants from authenticated;
+-- all: the read, and on version 17 the MAINTAIN on audit_logs, which a signed-in person has no use for
+revoke all on public.audit_logs from authenticated;
+revoke all on public.support_access_grants from authenticated;
 commit;

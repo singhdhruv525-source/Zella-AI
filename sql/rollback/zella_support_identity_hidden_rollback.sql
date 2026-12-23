@@ -32,7 +32,9 @@ begin
     select string_agg(coalesce(r.rolname, 'public') || ':' || x.privilege_type || ':' || x.is_grantable, ',' order by x.privilege_type, r.rolname) into g
       from pg_class c, aclexplode(c.relacl) x left join pg_roles r on r.oid = x.grantee
      where c.oid = t::regclass and coalesce(r.rolname, 'public') in ('public', 'anon', 'authenticated');
-    if g is distinct from (case when n = 7 then null else 'authenticated:SELECT:false' end) then
+    if g is distinct from (case when n = 7 then null
+         when t = 'public.audit_logs' and current_setting('server_version_num')::int >= 170000 then 'authenticated:MAINTAIN:false,authenticated:SELECT:false'
+         else 'authenticated:SELECT:false' end) then
       raise exception 'ROLLBACK_DRIFT: the grants on % are not what zella_support_identity_hidden.sql made or found. Nothing was changed.', t;
     end if;
   end loop;
@@ -44,6 +46,8 @@ begin
   drop function public.zella_audit_by_zella(text, text, jsonb, text);
   drop function public.zella_audit_person(uuid, uuid);
   grant select on public.audit_logs to authenticated;
+  -- production's version 17 also gave them MAINTAIN on it; version 16 has no such right (nor the word, so it is not parsed there)
+  if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on public.audit_logs to authenticated'; end if;
   -- the server's own read is granted again after it, in this one transaction, so the list of grants is in its old order too
   if has_table_privilege('service_role', 'public.support_access_grants', 'select') then
     revoke select on public.support_access_grants from service_role;

@@ -9,3 +9,5 @@
 - Lesson: `revoke` waits for no table lock, but creating a SQL function does, on every table it names.
 - Open: other tables a business reads directly still hold a staff member's id, never a name or email, for example who reviewed a
   verification document. An id alone shows nothing on any page.
+- Lesson: production runs version 17, where signed-in people also hold MAINTAIN on `audit_logs`; version 16 has no such right, so a
+  guard on grants written on 16 refused production. The file now names each version's grants, and takes MAINTAIN away as well.

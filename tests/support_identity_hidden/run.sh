@@ -121,6 +121,9 @@ is "nor support_access_grants" "$(for i in 01 02 08; do direct "${U}$i" support_
 is "the business still sees its support accesses, through the function, with nobody named" \
   "$(as "${U}01" "select (public.zella_support_access_list('$BA')::text ~ '$G') || '/' || (public.zella_support_access_list('$BA')::text ~ '${U}08|person8@|Sam')")" "true/false"
 
+is "signed-in people hold no right of any kind on either table (MAINTAIN included, on version 17)" \
+  "$(q "select count(*) from pg_class c, aclexplode(c.relacl) a where c.oid in ('public.audit_logs'::regclass, 'public.support_access_grants'::regclass) and a.grantee in (0, 'authenticated'::regrole, 'anon'::regrole)")" 0
+
 # ---- a location's history
 H=$(as "${U}01" "select public.zella_location_history('$LA')::text")
 [[ "$H" == *'"by_name": "Zella Voice"'* && "$H" == *'Olive Owner'* && ! "$H" =~ $STAFF_RE ]] && ok "a location's history: Zella Voice for ours, the owner by name" || bad "location history: ${H:0:400}"
@@ -171,6 +174,14 @@ T0=$(date +%s%N); for _ in 1 2 3 4 5; do list "${U}01" > /dev/null; done; MS=$((
 [ "$(q "select count(*) >= 50000 from public.audit_logs")" = t ] && [ "$MS" -lt 500 ] && ok "the 200 newest of 50,000 entries come back in $MS ms, connection included (limit 500)" || bad "slow: $MS ms"
 
 # ---- drift
+# grants: any right this file wasn't written for stops it, before it and after it
+rollback $M; G0=$(q "select relacl::text from pg_class where oid = 'public.audit_logs'::regclass")
+[ "$(q "select current_setting('server_version_num')::int >= 170000")" = t ] && GW='authenticated=rm/postgres' || GW='authenticated=r/postgres'
+[[ "$G0" == *"$GW"* ]] && ok "after the rollback signed-in people hold exactly production's rights on audit_logs for this version ($GW)" || bad "rolled back grants: $G0"
+q "grant insert on public.audit_logs to authenticated" > /dev/null; S1=$(snapshot)
+apply $M; is "an extra right on audit_logs stops the file" "$(grep -o -m1 'VERSION_MISMATCH: the grants on public.audit_logs' "$ZLOG/apply_$M")" "VERSION_MISMATCH: the grants on public.audit_logs"
+is "changing nothing" "$(snapshot)" "$S1"
+q "revoke insert on public.audit_logs from authenticated" > /dev/null; apply $M && ok "and it applies once that is gone" || bad "apply after the grant drift: $(apply_err $M)"
 q "create or replace function public.zella_audit_person(p_business uuid, p_user uuid) returns text language sql stable security definer set search_path = '' as 'select null::text'" > /dev/null
 S1=$(snapshot)
 apply $M; is "a changed rule stops the file" "$(grep -o -m1 VERSION_MISMATCH "$ZLOG/apply_$M")" VERSION_MISMATCH
