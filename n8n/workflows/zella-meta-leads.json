@@ -133,12 +133,13 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Meta Leads: build the request for Meta. The token comes from the database; without one the event is retried later.\nconst plan = $('Plan').item.json;\nconst t = $json.body;\nconst token = typeof t === 'string' && t.length >= 20 && t.length < 1000 ? t : null;\nif (!plan.valid) return { json: { ...plan, fail: { p_event_id: plan.event_id, p_error: 'bad_event', p_permanent: true } } };\nif (!token) return { json: { ...plan, fail: { p_event_id: plan.event_id, p_error: 'no_token_reconnect_needed', p_permanent: false } } };\nreturn {\n  json: {\n    ...plan, fail: null,\n    url: 'https://graph.facebook.com/v25.0/' + plan.leadgen_id + '?fields=field_data,campaign_name,ad_name,form_id,created_time',\n    auth: 'Bearer ' + token,\n  },\n};\n"
+        "jsCode": "// Zella Voice - Meta Leads: build the request for Meta. The token comes from the database; without one the event is retried later.\nconst plan = $('Plan').item.json;\nconst t = $json.body;\nconst token = typeof t === 'string' && t.length >= 20 && t.length < 1000 ? t : null;\nconst read = Number($json.statusCode) >= 200 && Number($json.statusCode) < 300;\nif (!plan.valid) return { json: { ...plan, fail: { p_event_id: plan.event_id, p_error: 'bad_event', p_permanent: true } } };\nif (!token) return { json: { ...plan, fail: { p_event_id: plan.event_id, p_error: read ? 'no_token_reconnect_needed' : 'database_no_answer', p_permanent: false } } };\nreturn {\n  json: {\n    ...plan, fail: null,\n    url: 'https://graph.facebook.com/v25.0/' + plan.leadgen_id + '?fields=field_data,campaign_name,ad_name,form_id,created_time',\n    auth: 'Bearer ' + token,\n  },\n};\n"
       },
       "id": "a298f184-f485-4bc7-8f13-b457d0d29f95",
       "name": "Build request",
@@ -214,7 +215,8 @@
       "position": [
         1680,
         0
-      ]
+      ],
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -296,7 +298,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -331,7 +334,8 @@
           "id": "",
           "name": "Zella Supabase service role"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {

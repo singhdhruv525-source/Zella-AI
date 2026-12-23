@@ -4006,6 +4006,12 @@ flowchart TD
   Meta ends on 29 July 2028; v21.0 ends on 21 January 2027. A test refuses a version written anywhere else and fails 60
   days before the constant's last day. The app's own version and each webhook field's are set in Meta's app settings
   (`n8n/GO-LIVE.md`).
+- **One item's lost connection never stops a run** (23 Dec 2026, CodeAnt on #951): in every workflow that claims work, a
+  request that gets no answer (our own database, a provider or a calendar) goes on to the step that reads it, which records a
+  failed or unclear try and never calls it done; the other claimed items go on. What the next try does is safe by the rules
+  above: a text already logged is held, an email is the same email under the same key, a call without a written attempt isn't
+  placed. A finish with no answer raises one alert, and the sweep takes that item up. Two kinds of step still stop the run: the
+  claim itself, and AI Text Replies (one text per run). `n8n/test.mjs` holds both lists with their reasons.
 - **An email with no clear answer** (audit R1, 22 Dec 2026; `sql/zella_email_same_key.sql`, built, not applied): every
   email through Resend carries an `Idempotency-Key` of ours, which Resend keeps 24 hours. The first try freezes the email
   and a random key in the database (`zella_email_send_begin`); no answer, a 5xx, a 408 or a 409 "still running" means the

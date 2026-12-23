@@ -29,3 +29,8 @@ Audit fixes, built and tested locally only: nothing was applied, deployed, publi
   them brings the next), then the newest failures. A mailbox or Meta redirect is held too, like every answer that isn't a
   clear refusal. **Lesson:** a list with one limit over two states hides the rarer one. A failed follow up on that page gave only the general sentence: its reason is on the task and the
   list never returned it. Now it does. **Lesson:** before a page reads a field, check that the answer has it for every kind of row.
+- **CodeAnt on PR 951 again (23 Dec 2026): a lost connection stopped the whole run.** n8n stops at the first request box that
+  fails unless the box says otherwise, so the other claimed items waited for the sweep, and a calendar whose sign in box timed out
+  was never recorded. Every request in a claiming workflow now goes on. **Lesson:** letting a run go on is only safe when each
+  reader knows "no answer": three didn't. The Event Router would have filed the event as a dead letter, Meta Health would have
+  told the business to reconnect its page, and the finish check would have said nothing changed.
