@@ -24,6 +24,8 @@ state() { "${P[@]}" -c "select md5(string_agg(x, '|' order by x)) from (
   union all select 'pol:' || polname || coalesce(pg_get_expr(polqual, polrelid), '') from pg_policy where polrelid = 'storage.objects'::regclass
   union all select 'col:' || column_name || data_type from information_schema.columns where table_schema = 'public' and table_name = 'business_export_jobs'
   union all select 'linkcol:' || column_name || data_type from information_schema.columns where table_schema = 'public' and table_name = 'business_export_links'
+  union all select 'con:' || conrelid::regclass || conname || pg_get_constraintdef(oid) from pg_constraint where conrelid in ('public.business_export_jobs'::regclass, 'public.platform_emails'::regclass)
+  union all select 'idx:' || indexdef from pg_indexes where schemaname = 'public' and tablename in ('business_export_jobs', 'platform_emails')
   union all select 'arch:' || migration || signature from public.zella_function_archive where migration = 'zella_export_owner_delivery') s"; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }

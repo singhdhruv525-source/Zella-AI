@@ -12,6 +12,7 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '2s';   -- every lock waits at most 2 seconds (AI-12)
 do $$
 declare
   sig constant text := 'public.zella_export_request(uuid,uuid,text)';
@@ -61,6 +62,7 @@ begin
   end if;
   if not exists (select 1 from public.business_export_jobs where owner_email_id is not null or owner_notice_seen_at is not null) then
     alter table public.business_export_jobs drop column if exists owner_email_id, drop column if exists owner_notice_seen_at;
+    alter table public.platform_emails drop constraint if exists platform_emails_business_id_id_key;
   end if;
   if md5(pg_get_functiondef(to_regprocedure(sig))) <> 'f47b159a55dbc664012efcc5f31a91d3' then
     raise exception 'ROLLBACK_DRIFT: % did not return to production''s version', sig;

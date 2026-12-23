@@ -292,5 +292,15 @@ begin
   assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_INVALID', 'opened a gone export';
   update public.business_export_jobs set status = 'ready' where id = j;
   assert pg_temp.try($q$select public.zella_export_link_open(gen_random_uuid(), 'zz')::text$q$) = 'LINK_INVALID', 'a malformed code was looked up';
+  -- the email named on an export is always one of the same business's; deleting the business leaves the export's row with neither (D-229)
+  begin
+    update public.business_export_jobs set owner_email_id = e where id = other_job;
+    raise exception 'TEST: an export took another business''s email';
+  exception when foreign_key_violation then null; end;
+  update public.business_members set role = 'owner' where user_id = 'd1000000-0000-4000-8000-000000000001';
+  delete from public.billing_email_intents where business_id = 'd2000000-0000-4000-8000-000000000001';   -- the test's own rows, which hold the business on purpose
+  delete from public.businesses where id = 'd2000000-0000-4000-8000-000000000001';
+  assert (select business_id is null and owner_email_id is null from public.business_export_jobs where id = j) and not exists (select 1 from public.business_export_links where job_id = j),
+    'deleting the business did not leave the export alone';
 end $$;
 rollback;

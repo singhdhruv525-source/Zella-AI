@@ -50,6 +50,8 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+set local lock_timeout = '2s';   -- every lock waits at most 2 seconds (AI-12); then nothing has changed
+set local client_min_messages = warning;
 
 do $$
 declare sig constant text := 'public.zella_export_request(uuid,uuid,text)'; d text;
@@ -96,6 +98,22 @@ end $$;
 
 alter table public.business_export_jobs add column if not exists owner_email_id uuid;
 alter table public.business_export_jobs add column if not exists owner_notice_seen_at timestamptz;
+-- the email is always one of the same business's (F-10): a key with the business in it, and its index (DB-15)
+do $$ begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.platform_emails'::regclass and conname = 'platform_emails_business_id_id_key') then
+    alter table public.platform_emails add constraint platform_emails_business_id_id_key unique (business_id, id);
+  end if;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.business_export_jobs'::regclass and conname = 'business_export_jobs_owner_email_same_biz') then
+    alter table public.business_export_jobs add constraint business_export_jobs_owner_email_same_biz
+      foreign key (business_id, owner_email_id) references public.platform_emails (business_id, id) on delete set null (owner_email_id);
+  end if;
+  -- deleting a business clears the job's business first, so the key above no longer matches it: this one clears the email
+  if not exists (select 1 from pg_constraint where conrelid = 'public.business_export_jobs'::regclass and conname = 'business_export_jobs_owner_email_id_fkey') then
+    alter table public.business_export_jobs add constraint business_export_jobs_owner_email_id_fkey
+      foreign key (owner_email_id) references public.platform_emails (id) on delete set null;
+  end if;
+end $$;
+create index if not exists business_export_jobs_owner_email_idx on public.business_export_jobs (owner_email_id, business_id) where owner_email_id is not null;
 comment on column public.business_export_jobs.owner_email_id is 'D-88: the V6 email (platform_emails.id) that tells the owner who asked that the export is ready';
 comment on column public.business_export_jobs.owner_notice_seen_at is 'D-88: when the owner closed the "Your export has been mailed." pop-up';
 
