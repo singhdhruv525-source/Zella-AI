@@ -53,8 +53,8 @@ const GROUPS = [
     { id: "memberships", label: "Memberships and packages", icon: "card_membership" },
     { id: "cards", label: "Client cards", icon: "palette" },
   ] },
-  { label: "Ava and growth", items: [
-    { id: "ava", label: "Ava", icon: "record_voice_over", module: "ai-receptionist" },
+  { label: "Siva and growth", items: [
+    { id: "ava", label: "Siva", icon: "record_voice_over", module: "ai-receptionist" },
     { id: "automations", label: "Automations", icon: "bolt", module: "automations", roles: LEAD },
     { id: "reports", label: "Reports", icon: "monitoring", roles: LEAD },
   ] },
@@ -193,7 +193,7 @@ function DateRangePicker({ open }) {
 }
 
 // The page title row as the kit lays it out: title left; date range and the dark main button right.
-function PageHead({ title, sub, range, rangeOpen, children }) {
+export function PageHead({ title, sub, range, rangeOpen, children }) {
   return (
     <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
       <div><h1 className="tw:text-2xl tw:font-semibold">{title}</h1>{sub ? <p className="tw:text-sm tw:text-muted-foreground">{sub}</p> : null}</div>
@@ -245,7 +245,7 @@ const CRM_CSS = `
 [data-sidebar="group"] { padding-block: 0; }
 [data-sidebar="group-label"] { height: 20px; margin-top: 2px; }
 [data-sidebar="menu"] { gap: 0; }
-[data-sidebar="menu-badge"] { top: 50%; transform: translateY(-50%); right: 8px; }
+[data-sidebar="menu-badge"] { top: 50% !important; translate: none !important; transform: translateY(-50%); right: 8px; }
 [data-sidebar="footer"] { padding-top: 0; }
 [data-collapsible="icon"] .zv-brand { padding-left: 0; padding-right: 0; }
 [data-collapsible="icon"] .zv-brand-full { opacity: 0; }
@@ -287,7 +287,7 @@ function Frame({ theme, nav: groups, current, brand, header, children }) {
   );
 }
 
-function Shell({ current, role = "owner", open, children }) {
+export function Shell({ current, role = "owner", open, children }) {
   return (
     <MockTheme>
       {(theme) => (
