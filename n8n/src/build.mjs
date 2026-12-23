@@ -4,7 +4,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadCode } from './load.mjs';
+import { loadCode, META_GRAPH } from './load.mjs';
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'workflows');
 mkdirSync(out, { recursive: true });
@@ -59,8 +59,14 @@ const link = (to, index = 0) => ({ node: to, type: 'main', index });
 const FAILURE_WORKFLOW_ID = id('Zella - Failure Alert');
 // workflows whose runs carry secrets or call content: no execution data is saved, failed or manual runs included
 const NO_SAVED_RUNS = { errorWorkflow: FAILURE_WORKFLOW_ID, saveDataSuccessExecution: 'none', saveDataErrorExecution: 'none', saveManualExecutions: false, saveExecutionProgress: false };
+// One item's lost connection never stops the others (CodeAnt on PR 951): in a workflow that claims work, a request box that gets
+// no answer goes on to the box that reads it, which never takes that for "done". Two kinds still stop, and n8n/test.mjs holds the
+// reasons: the claim itself (nothing to go on with), and AI Text Replies, which takes one text per run.
+const ONE_ITEM_RUNS = ['Zella Voice - AI Text Replies'];
+const goOn = (name, nodes) => (ONE_ITEM_RUNS.includes(name) || !nodes.some((n) => n.name.startsWith('Claim ')) ? nodes
+  : nodes.map((n) => (n.type === 'n8n-nodes-base.httpRequest' && !n.onError && !n.name.startsWith('Claim ') ? { ...n, onError: 'continueRegularOutput' } : n)));
 const wf = (name, nodes, connections, extraSettings = {}) => ({
-  name, nodes, connections, active: false,
+  name, nodes: goOn(name, nodes), connections, active: false,
   settings: { executionOrder: 'v1', executionTimeout: 300, errorWorkflow: FAILURE_WORKFLOW_ID, saveDataSuccessExecution: 'none', ...extraSettings }, pinData: {},
   meta: { templateCredsSetupCompleted: false },
 });
@@ -176,7 +182,33 @@ const envelopeFinishNode = (name, pos, completions) => rpcNode(name, pos, '',
 // app registration, kept in n8n credentials (Custom Auth: client_id and client_secret in the body), named here; the
 // send box itself ships with NO credential (the access token goes in its header). Because a token passes through
 // these runs, the email workflows keep no execution data (NO_SAVED_RUNS).
-const mailToken = (name, pos, provider) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
+// A token request that fails means nothing was sent: it goes on as token_failed and is tried again as before.
+// The branch after every token box (MS1): keep the provider's new sign in, if it sent one, and say so when that fails. It
+// sits above the token box, and n8n runs the upper branch first, so the token is kept before the send or sync goes on; no
+// failure in it stops the run. p: a word for its step names, unique in the workflow.
+const TOKEN_KEEP = {
+  mail: { p: 'mail', vars: { PLAN: 'Plan mailbox', ID_NODE: 'After log', ID_FIELD: 'message_id', KIND: 'mail' }, what: 'A business mailbox' },
+  sync: { p: 'sync', vars: { PLAN: 'Plan sync', ID_NODE: 'Plan sync', ID_FIELD: 'queue_id', KIND: 'calendar_queue' }, what: 'A business calendar' },
+  pull: { p: 'pull', vars: { PLAN: 'Plan pull', ID_NODE: 'Plan pull', ID_FIELD: 'connection_id', KIND: 'calendar' }, what: 'A business calendar' },
+};
+const tokenKeepNodes = ({ p, vars, what }, [x, y]) => [
+  code('New ' + p + ' token', [x, y], 'token-new.js', vars),
+  ifBool('Keep ' + p + ' token', [x + 200, y], '={{ !!$json.save }}'),
+  { ...rpcNode('Save ' + p + ' token', [x + 400, y], '', '={{ JSON.stringify($json.save.body) }}', { full: true, urlExpr: `={{ '${SUPABASE}/rest/v1/rpc/' + $json.save.rpc }}` }),
+    retryOnFail: true, maxTries: 3, waitBetweenTries: 2000, onError: 'continueRegularOutput' },
+  code('Check ' + p + ' token', [x + 600, y], 'token-saved.js', { KIND: vars.KIND, WHAT: what }),
+  ifBool(p + ' token not kept', [x + 800, y], '={{ !!$json.alert }}'),
+  { ...rpcNode('Raise ' + p + ' token alert', [x + 1000, y], 'zella_platform_alert', '={{ JSON.stringify($json.alert) }}'),
+    retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' },
+];
+const tokenKeepConnections = ({ p }) => ({
+  ['New ' + p + ' token']: { main: [[link('Keep ' + p + ' token')]] },
+  ['Keep ' + p + ' token']: { main: [[link('Save ' + p + ' token')], []] },
+  ['Save ' + p + ' token']: { main: [[link('Check ' + p + ' token')]] },
+  ['Check ' + p + ' token']: { main: [[link(p + ' token not kept')]] },
+  [p + ' token not kept']: { main: [[link('Raise ' + p + ' token alert')], []] },
+});
+const mailToken = (name, pos, provider) => ({ ...node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
   method: 'POST', url: provider === 'outlook' ? 'https://login.microsoftonline.com/common/oauth2/v2.0/token' : 'https://oauth2.googleapis.com/token',
   authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
   sendHeaders: true, headerParameters: { parameters: [{ name: 'Content-Type', value: 'application/x-www-form-urlencoded' }] },
@@ -187,7 +219,7 @@ const mailToken = (name, pos, provider) => node(name, 'n8n-nodes-base.httpReques
     ...(provider === 'outlook' ? [{ name: 'scope', value: 'offline_access Mail.Send' }] : []),
   ] },
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-}, { credentials: { httpCustomAuth: { id: '', name: provider === 'outlook' ? 'Zella Microsoft mail client' : 'Zella Google mail client' } } });
+}, { credentials: { httpCustomAuth: { id: '', name: provider === 'outlook' ? 'Zella Microsoft mail client' : 'Zella Google mail client' } } }), onError: 'continueErrorOutput' });
 const mailboxNodes = (skip) => [
   ifBool('Is mailbox', [2280, -100], "={{ $json.transport === 'gmail' || $json.transport === 'outlook' }}"),
   // through Resend: the email and its key are frozen first (sql/zella_email_same_key.sql), so a retry is the same email
@@ -200,14 +232,16 @@ const mailboxNodes = (skip) => [
   ifBool('Mailbox is Outlook', [2760, -400], "={{ $json.provider === 'outlook' }}"),
   mailToken('Get Google mail token', [2880, -340], 'gmail'),
   mailToken('Get Microsoft mail token', [2880, -460], 'outlook'),
+  ...tokenKeepNodes(TOKEN_KEEP.mail, [2880, -700]),
   code('Build mailbox send', [3000, -400], 'mailbox-build.js'),
   ifBool('Can send', [3120, -400], '={{ !$json.mailbox_fail }}'),
-  node('Send via mailbox', 'n8n-nodes-base.httpRequest', 4.2, [3240, -400], {
+  // a mailbox has no retry key and we may not read its sent mail: no answer or a server error is held (ARC-4)
+  { ...node('Send via mailbox', 'n8n-nodes-base.httpRequest', 4.2, [3240, -400], {
     method: 'POST', url: '={{ $json.request.url }}', authentication: 'none',
     sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.access_token }}' }] },
     sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.request.body) }}',
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-  }),
+  }), onError: 'continueErrorOutput' },
 ];
 const mailboxConnections = (send) => ({
   'Send for real': { main: [[link('Is mailbox')], [link(send.finishName)]] },
@@ -219,11 +253,12 @@ const mailboxConnections = (send) => ({
   'Plan mailbox': { main: [[link('Mailbox key ok')]] },
   'Mailbox key ok': { main: [[link('Mailbox is Outlook')], [link('After send')]] },
   'Mailbox is Outlook': { main: [[link('Get Microsoft mail token')], [link('Get Google mail token')]] },
-  'Get Google mail token': { main: [[link('Build mailbox send')]] },
-  'Get Microsoft mail token': { main: [[link('Build mailbox send')]] },
+  'Get Google mail token': { main: [[link('New mail token'), link('Build mailbox send')], [link('Build mailbox send')]] },
+  'Get Microsoft mail token': { main: [[link('New mail token'), link('Build mailbox send')], [link('Build mailbox send')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.mail),
   'Build mailbox send': { main: [[link('Can send')]] },
   'Can send': { main: [[link('Send via mailbox')], [link('After send')]] },
-  'Send via mailbox': { main: [[link('After send')]] },
+  'Send via mailbox': { main: [[link('After send')], [link('After send')]] },
 });
 
 // The same safe pipeline serves reminders and follow-up texts. Only the claim step and the small
@@ -380,29 +415,53 @@ const followupSender = smsFlow('Zella Voice - Follow-up Texts', {
 // Dry-run by default: until calls_live is true and Vapi is set up, nothing is dialled and the item is put back
 // for later. The Vapi box ships with NO credential, for the same reason as Telnyx and Resend. The result of a
 // call (answered, no answer, voicemail) arrives afterwards from Vapi's end-of-call report.
+// A call with no answer from Vapi may be ringing (ARC-4): each one is written down first (Register attempt), looked up by our
+// own id when nothing is known (Claim call checks), and never dialled again by itself (sql/zella_send_unknown.sql). The
+// lookup box ships with no credential too. Vapi's list carries other calls' words, so no run is kept.
 const outboundCalls = wf('Zella Voice - Outbound Calls', [
   runTrigger('outbound-calls'),
   rpcNode('Claim callback calls', [240, 100], 'zella_claim_callback_calls', '={{ JSON.stringify({ p_limit: 10 }) }}'),
   rpcNode('Claim follow-up calls', [240, 300], 'zella_claim_followup_calls', '={{ JSON.stringify({ p_limit: 10 }) }}'),
   code('Plan', [480, 200], 'call-plan.js'),
   ifBool('Place call', [720, 200], '={{ !!$json.call }}'),
-  node('Start Vapi call', 'n8n-nodes-base.httpRequest', 4.2, [960, 100], {
+  rpcNode('Register attempt', [960, 0], 'zella_call_attempt_begin', '={{ JSON.stringify({ p_source: $json.source, p_id: $json.id, p_assistant_id: $json.call.assistantId, p_phone_number_id: $json.call.phoneNumberId }) }}', { full: true }),
+  code('Add attempt', [1200, 0], 'call-attempt.js'),
+  ifBool('Attempt written', [1440, 0], '={{ !!$json.attempt_id }}'),
+  { ...node('Start Vapi call', 'n8n-nodes-base.httpRequest', 4.2, [1680, 0], {
     method: 'POST', url: 'https://api.vapi.ai/call', authentication: 'none',
     sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.call) }}',
-    options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-  }),
-  code('After call', [1200, 100], 'call-after.js'),
-  rpcNode('Record call', [1440, 200], '', '={{ JSON.stringify($json.record.body) }}',
+    options: { timeout: 60000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+  }), onError: 'continueErrorOutput' },
+  code('After call', [1920, 0], 'call-after.js'),
+  rpcNode('Record attempt', [2160, 0], 'zella_call_attempt_result', '={{ JSON.stringify($json.record) }}', { full: true }),
+  rpcNode('Record call', [960, 300], '', '={{ JSON.stringify($json.record.body) }}',
     { full: true, urlExpr: `={{ '${SUPABASE}/rest/v1/rpc/' + $json.record.rpc }}` }),
+  rpcNode('Claim call checks', [240, 600], 'zella_call_attempts_to_check', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+  code('Plan check', [480, 600], 'call-check-plan.js'),
+  ifBool('Can look up', [720, 600], '={{ !$json.skip }}'),
+  { ...node('Look up call', 'n8n-nodes-base.httpRequest', 4.2, [960, 600], {
+    method: 'GET', url: '={{ $json.url }}', authentication: 'none',
+    options: { timeout: 30000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+  }), onError: 'continueErrorOutput' },
+  code('Read check', [1200, 600], 'call-check-read.js'),
+  rpcNode('Record check', [1440, 600], 'zella_call_attempt_checked', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
-  'Run now': { main: [[link('Claim callback calls'), link('Claim follow-up calls')]] },
+  'Run now': { main: [[link('Claim callback calls'), link('Claim follow-up calls'), link('Claim call checks')]] },
   'Claim callback calls': { main: [[link('Plan')]] },
   'Claim follow-up calls': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Place call')]] },
-  'Place call': { main: [[link('Start Vapi call')], [link('Record call')]] },
-  'Start Vapi call': { main: [[link('After call')]] },
-  'After call': { main: [[link('Record call')]] },
-});
+  'Place call': { main: [[link('Register attempt')], [link('Record call')]] },
+  'Register attempt': { main: [[link('Add attempt')]] },
+  'Add attempt': { main: [[link('Attempt written')]] },
+  'Attempt written': { main: [[link('Start Vapi call')], []] },
+  'Start Vapi call': { main: [[link('After call')], [link('After call')]] },
+  'After call': { main: [[link('Record attempt')]] },
+  'Claim call checks': { main: [[link('Plan check')]] },
+  'Plan check': { main: [[link('Can look up')]] },
+  'Can look up': { main: [[link('Look up call')], []] },
+  'Look up call': { main: [[link('Read check')], [link('Read check')]] },
+  'Read check': { main: [[link('Record check')]] },
+}, NO_SAVED_RUNS);
 
 // Call results: Vapi posts an end-of-call report when a call Zella Voice placed ends. Event-driven (runs only then).
 // Point the Vapi assistant's server URL at <n8n>/webhook/zella/vapi with the header X-Zella-Secret, and set its
@@ -644,7 +703,7 @@ const googleToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.httpReq
     { name: 'refresh_token', value: tokenExpr },
   ] },
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Google calendar client' } } });
+}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Google calendar client' } }, onError: 'continueErrorOutput' });
 // Outlook / Microsoft 365 through Microsoft Graph: the same flow with Microsoft's token box (client id and secret of the
 // Zella Voice app registration in Microsoft Entra ID, stored in a Custom Auth credential like Google's).
 const microsoftToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
@@ -657,7 +716,7 @@ const microsoftToken = (name, pos, tokenExpr) => node(name, 'n8n-nodes-base.http
     { name: 'scope', value: 'offline_access Calendars.ReadWrite' },
   ] },
   options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Microsoft calendar client' } } });
+}, { credentials: { httpCustomAuth: { id: '', name: 'Zella Microsoft calendar client' } }, onError: 'continueErrorOutput' });
 const googleAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $json.body.access_token }}' }] } };
 // after a step in between (the D-120 check), the access token is read from the token step itself
 const tokenOkAuthHeader = { sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }] } };
@@ -672,6 +731,7 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   ifBool('Is Outlook', [840, 0], "={{ $('Plan sync').item.json.provider === 'outlook' }}"),
   googleToken('Get Google token', [960, 0], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
   microsoftToken('Get Microsoft token', [960, -120], "={{ $('Plan sync').item.json.token_form.refresh_token }}"),
+  ...tokenKeepNodes(TOKEN_KEEP.sync, [1200, -640]),
   ifBool('Token ok', [1200, 0], '={{ !!$json.body && !!$json.body.access_token }}'),
   // D-120: a stored event is read back from the connected calendar and verified before it is changed or deleted
   ifBool('Needs verify', [1320, -60], "={{ !!$('Plan sync').item.json.verify_url }}"),
@@ -724,6 +784,7 @@ const calendarSync = wf('Zella Voice - Calendar Sync', [
   ifBool('Pull is Outlook', [600, 500], "={{ $json.provider === 'outlook' }}"),
   googleToken('Get pull token', [720, 500], "={{ $('Plan pull').item.json.token_form ? $('Plan pull').item.json.token_form.refresh_token : '' }}"),
   microsoftToken('Get Microsoft pull token', [720, 380], "={{ $('Plan pull').item.json.token_form ? $('Plan pull').item.json.token_form.refresh_token : '' }}"),
+  ...tokenKeepNodes(TOKEN_KEEP.pull, [960, 240]),
   ifBool('Pull token ok', [960, 500], '={{ !!$json.body && !!$json.body.access_token }}'),
   node('Pull page', 'n8n-nodes-base.code', 2, [1080, 400], { mode: 'runOnceForEachItem', jsCode: `if ($json.next_url) return { json: { ...$json, url: $json.next_url } };
 return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.access_token, pages: [], seen: [] } };` }),
@@ -745,8 +806,9 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Plan sync': { main: [[link('Needs Google')]] },
   'Needs Google': { main: [[link('Is Outlook')], [link('Read result')]] },
   'Is Outlook': { main: [[link('Get Microsoft token')], [link('Get Google token')]] },
-  'Get Google token': { main: [[link('Token ok')]] },
-  'Get Microsoft token': { main: [[link('Token ok')]] },
+  'Get Google token': { main: [[link('New sync token'), link('Token ok')], [link('Token ok')]] },
+  'Get Microsoft token': { main: [[link('New sync token'), link('Token ok')], [link('Token ok')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.sync),
   'Token ok': { main: [[link('Needs verify')], [link('Read result')]] },
   'Needs verify': { main: [[link('Get stored event')], [link('Is delete')]] },
   'Get stored event': { main: [[link('Verify event')]] },
@@ -767,8 +829,9 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
   'Claim refreshes': { main: [[link('Plan pull')]] },
   'Plan pull': { main: [[link('Pull is Outlook')]] },
   'Pull is Outlook': { main: [[link('Get Microsoft pull token')], [link('Get pull token')]] },
-  'Get pull token': { main: [[link('Pull token ok')]] },
-  'Get Microsoft pull token': { main: [[link('Pull token ok')]] },
+  'Get pull token': { main: [[link('New pull token'), link('Pull token ok')], [link('Pull token ok')]] },
+  'Get Microsoft pull token': { main: [[link('New pull token'), link('Pull token ok')], [link('Pull token ok')]] },
+  ...tokenKeepConnections(TOKEN_KEEP.pull),
   'Pull token ok': { main: [[link('Pull page')], [link('Map busy')]] },
   'Pull page': { main: [[link('List events')]] },
   'List events': { main: [[link('Map busy')]] },
@@ -903,13 +966,16 @@ const metaSender = wf('Zella Voice - Meta Sender', [
   }, { credentials: SUPABASE_CRED }),
   code('Build request', [1200, 100], 'meta-send-request.js'),
   ifBool('Can send', [1440, 100], '={{ !$json.fail }}'),
-  node('Send reply', 'n8n-nodes-base.httpRequest', 4.2, [1680, 0], {
+  // no answer or a server error: the reply is held, never sent again by itself (ARC-4, zella_meta_send_unknown)
+  { ...node('Send reply', 'n8n-nodes-base.httpRequest', 4.2, [1680, 0], {
     method: 'POST', url: '={{ $json.url }}', authentication: 'none', sendHeaders: true,
     headerParameters: { parameters: [{ name: 'Authorization', value: '={{ $json.auth }}' }] },
     sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.body) }}',
     options: { timeout: 15000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
-  }),
+  }), onError: 'continueErrorOutput' },
   code('Read result', [1920, 200], 'meta-send-after.js'),
+  ifBool('Provider answered', [2040, 200], '={{ !$json.hold }}'),
+  rpcNode('Hold reply', [2160, 400], 'zella_meta_send_unknown', '={{ JSON.stringify($json.hold) }}', { full: true }),
   rpcNode('Record send', [2160, 200], 'zella_meta_record_send', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim replies')]] },
@@ -919,8 +985,9 @@ const metaSender = wf('Zella Voice - Meta Sender', [
   'Get token': { main: [[link('Build request')]] },
   'Build request': { main: [[link('Can send')]] },
   'Can send': { main: [[link('Send reply')], [link('Read result')]] },
-  'Send reply': { main: [[link('Read result')]] },
-  'Read result': { main: [[link('Record send')]] },
+  'Send reply': { main: [[link('Read result')], [link('Read result')]] },
+  'Read result': { main: [[link('Provider answered')]] },
+  'Provider answered': { main: [[link('Record send')], [link('Hold reply')]] },
 }, { saveDataSuccessExecution: 'none', saveDataErrorExecution: 'none' });
 
 const metaHealth = wf('Zella Voice - Meta Health', [
@@ -935,7 +1002,7 @@ const metaHealth = wf('Zella Voice - Meta Health', [
   code('Read result', [1920, 200], 'meta-health-after.js'),
   rpcNode('Record check', [2160, 200], 'zella_meta_record_check', '={{ JSON.stringify($json.record) }}', { full: true }),
   ifBool('Has WhatsApp', [2400, 200], "={{ $('Read result').item.json.templates }}"),
-  graphGet('Get templates', [2640, 100], "={{ 'https://graph.facebook.com/v21.0/' + $('Build request').item.json.waba_id + '/message_templates?fields=name,language,status,category,components&limit=100' }}", "={{ $('Build request').item.json.auth }}"),
+  graphGet('Get templates', [2640, 100], "={{ '" + META_GRAPH.url + "' + $('Build request').item.json.waba_id + '/message_templates?fields=name,language,status,category,components&limit=100' }}", "={{ $('Build request').item.json.auth }}"),
   code('Map templates', [2880, 100], 'meta-templates-map.js'),
   ifBool('Has templates', [3120, 100], '={{ !!$json.record }}'),
   rpcNode('Record templates', [3360, 100], 'zella_meta_record_templates', '={{ JSON.stringify($json.record) }}', { full: true }),

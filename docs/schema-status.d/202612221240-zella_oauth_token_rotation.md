@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_oauth_token_rotation.sql` | **Built, not applied.** Audit MS1 (22 Dec 2026; AUT-10, SEC-14): `zella_oauth_token_rotated` replaces the kept mail or calendar refresh token only while it is still the one that was sent; `zella_oauth_sign_in_refused` marks a calendar as needing to be connected again, with one notice, when a booking's copy is refused with invalid_grant. Server only, no token in any answer, error, alert or audit row; exact rollback. Tests `tests/oauth_token_rotation/run.sh`: 25 passed, 0 failed (isolated server, production's state, made up tokens, 22 Dec 2026) | No |

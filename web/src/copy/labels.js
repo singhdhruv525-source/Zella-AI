@@ -59,7 +59,7 @@ const LABELS = {
 
   // providers and products: their own names
   vapi: "Vapi", telnyx: "Telnyx", twilio: "Twilio", resend: "Resend", stripe: "Stripe", n8n: "n8n",
-  google: "Google", google_calendar: "Google Calendar", meta: "Meta", facebook: "Facebook", instagram: "Instagram",
+  google: "Google", google_calendar: "Google Calendar", meta: "Meta", facebook: "Facebook", instagram: "Instagram", messenger: "Messenger",
   whatsapp: "WhatsApp", "11labs": "ElevenLabs", elevenlabs: "ElevenLabs", deepgram: "Deepgram",
   anthropic: "Anthropic", openai: "OpenAI", supabase: "Supabase", microsoft: "Microsoft", outlook: "Outlook",
 
