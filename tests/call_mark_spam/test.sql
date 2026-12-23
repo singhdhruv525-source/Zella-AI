@@ -32,6 +32,15 @@ create function pg_temp.sent() returns text language sql security definer as $$ 
 insert into public.callbacks (id, business_id, call_id, reason, status, contact_number, due_at, created_by) values
  ('cb110000-0000-4000-8000-0000000000e1', :A, pg_temp.c('c8'), 'requested', 'scheduled', '+15555550101', now() + interval '1 day', 'staff');
 create function pg_temp.auto() returns text language sql security definer as $$ select count(*)::text from public.callbacks where business_id = 'cb110000-0000-4000-8000-0000000000a1' and public.zella_digits(contact_number) = '5555550101' and created_by <> 'staff' and status not in ('completed', 'cancelled') $$;
+-- one phone, two people (D-235): c9 missed from it, with its automatic callback; Kid asked by web form, and somebody asked for a call back, on the same number
+insert into public.customers (id, business_id, first_name, phone, source) values ('cb110000-0000-4000-8000-0000000000f1', :A, 'Kid', '+15555550109', 'website');
+insert into public.calls (id, business_id, direction, status, from_number, created_at, ended_at, ai_handled) values (pg_temp.c('c9'), :A, 'inbound', 'missed', '+15555550109', '2026-12-11 12:00+00', '2026-12-11 12:01+00', true);
+delete from public.callbacks where business_id = :A and contact_number = '+15555550109';
+update public.calls set customer_id = null where id = pg_temp.c('c9');
+insert into public.callbacks (id, business_id, customer_id, call_id, reason, status, contact_number, due_at, created_by) values
+ ('cb110000-0000-4000-8000-0000000000e2', :A, null, pg_temp.c('c9'), 'missed_call', 'scheduled', '+15555550109', now() + interval '1 hour', 'ai'),
+ ('cb110000-0000-4000-8000-0000000000e3', :A, 'cb110000-0000-4000-8000-0000000000f1', null, 'new_lead', 'scheduled', '+15555550109', now() + interval '1 hour', 'system'),
+ ('cb110000-0000-4000-8000-0000000000e4', :A, null, null, 'requested', 'scheduled', '+15555550109', now() + interval '1 hour', 'ai');
 grant execute on all functions in schema pg_temp to authenticated;
 set local role authenticated;
 select pg_temp.me(1) \gset
@@ -61,6 +70,9 @@ select pg_temp.mark('c5', true) m0 \gset
 select pg_temp.is('a caller waiting for a person no longer waits', :'m0' || ' ' || (select (escalation_resolved_at is not null)::text || ' ' || (escalation_resolved_by = auth.uid()) from public.calls where id = pg_temp.c('c5')), 'true 2 true true');
 select pg_temp.is('a call under way, one we made and a missing answer are refused', pg_temp.mark('c6', true) || ' ' || pg_temp.mark('c7', true) || ' ' || pg_temp.mark('c1', null), 'CALL_IN_PROGRESS NOT_INBOUND BAD_INPUT');
 select pg_temp.is('a callback a person added for another call stays', (select status from public.callbacks where id = 'cb110000-0000-4000-8000-0000000000e1'), 'scheduled');
+select pg_temp.mark('c9', true) m0 \gset
+select pg_temp.is('two people on one phone: only the spam call''s own callback is canceled, not what somebody else asked for', :'m0' || ' ' ||
+  (select string_agg(right(id::text, 2) || ' ' || status, ', ' order by id) from public.callbacks where contact_number = '+15555550109'), 'true 1 e2 cancelled, e3 scheduled, e4 scheduled');
 select pg_temp.is('marking started nothing: no new callback, follow up, text, email or call', pg_temp.sent(), :'before');
 select pg_temp.me(1) \gset
 select pg_temp.all_open() open \gset
@@ -75,7 +87,7 @@ select pg_temp.mark('c1', true) m0 \gset
 select pg_temp.is('it can be marked again after', :'m0' || ' ' || (select status from public.spam_incidents where sender = '5555550101'), 'true 0 confirmed_spam');
 reset role;
 select pg_temp.is('every change is in the audit log with who made it', (select string_agg(action || ':' || right(user_id::text, 1) || ':' || right(entity_id::text, 2), ' ' order by created_at, ctid) from public.audit_logs where business_id = :A and action like 'call.marked%'),
-  'call.marked_spam:3:c1 call.marked_spam:3:c2 call.marked_spam:2:c3 call.marked_spam:2:c4 call.marked_spam:2:c5 call.marked_not_spam:1:c2 call.marked_not_spam:1:c1 call.marked_spam:1:c1');
+  'call.marked_spam:3:c1 call.marked_spam:3:c2 call.marked_spam:2:c3 call.marked_spam:2:c4 call.marked_spam:2:c5 call.marked_spam:2:c9 call.marked_not_spam:1:c2 call.marked_not_spam:1:c1 call.marked_spam:1:c1');
 select pg_temp.is('nobody is alerted about what a person decided', (select count(*)::text from public.staff_notifications where business_id = :A and kind like 'spam%'), '0');
 select pg_temp.is('signed out: refused', has_function_privilege('anon', 'public.zella_call_mark_spam(uuid,boolean)', 'execute')::text, 'false');
 rollback;

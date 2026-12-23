@@ -38,7 +38,7 @@ begin
     end if;
   end loop;
   if (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'zella_call_mark_spam') <> (case when mine is null then 0 else 1 end)
-     or (mine is not null and md5(pg_get_functiondef(mine)) <> '89146691bc5a0724aeefddf1e62d4f06') then
+     or (mine is not null and md5(pg_get_functiondef(mine)) <> '8c6bf35f43104e9171d94a75b2ab648c') then
     raise exception 'VERSION_MISMATCH: another zella_call_mark_spam is there';
   end if;
 end $$;
@@ -79,11 +79,13 @@ begin
     select status into v_status from public.spam_incidents where id = v_incident for update;
     if v_status <> 'confirmed_spam' then perform public.zella_spam_review(v_incident, 'confirmed_spam', 'Marked on the call', false); end if;
 
-    -- REQ-MC-13: a spam call never starts outbound contact. Repeat calls from one number share one callback, on the latest call
+    -- REQ-MC-13: a spam call never starts outbound contact: its own callback, and the automatic missed call one that repeat calls from the
+    -- number share (kept on the latest call), are canceled. What another customer on the same phone, or anybody, asked for stays (D-235)
     update public.callbacks set status = 'cancelled', outcome = 'marked_spam', locked_at = null, completed_at = now(), updated_at = now(),
            note = left(coalesce(note || ' ', '') || 'Canceled: the call was marked as spam.', 1000)
      where business_id = c.business_id and status not in ('completed', 'cancelled')
-       and (call_id = c.id or (created_by <> 'staff' and public.zella_digits(contact_number) = public.zella_digits(c.from_number)));
+       and (call_id = c.id or (reason = 'missed_call' and created_by <> 'staff' and customer_id is not distinct from c.customer_id
+                               and public.zella_digits(contact_number) = public.zella_digits(c.from_number)));
     get diagnostics v_closed = row_count;
 
     if c.outcome is not distinct from 'spam' and v_status = 'confirmed_spam' and v_closed = 0 then
@@ -126,7 +128,7 @@ revoke all on function public.zella_call_mark_spam(uuid, boolean) from public, a
 grant execute on function public.zella_call_mark_spam(uuid, boolean) to authenticated, service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_call_mark_spam(uuid,boolean)'::regprocedure)) <> '89146691bc5a0724aeefddf1e62d4f06' then
+  if md5(pg_get_functiondef('public.zella_call_mark_spam(uuid,boolean)'::regprocedure)) <> '8c6bf35f43104e9171d94a75b2ab648c' then
     raise exception 'VERSION_MISMATCH: zella_call_mark_spam came out different';
   end if;
 end $$;

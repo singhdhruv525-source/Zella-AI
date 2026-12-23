@@ -10,7 +10,7 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$ declare mine oid := to_regprocedure('public.zella_call_mark_spam(uuid,boolean)'); begin
-  if mine is not null and md5(pg_get_functiondef(mine)) <> '89146691bc5a0724aeefddf1e62d4f06' then raise exception 'ROLLBACK_DRIFT: zella_call_mark_spam is not this file''s version'; end if;
+  if mine is not null and md5(pg_get_functiondef(mine)) <> '8c6bf35f43104e9171d94a75b2ab648c' then raise exception 'ROLLBACK_DRIFT: zella_call_mark_spam is not this file''s version'; end if;
 end $$;
 drop function if exists public.zella_call_mark_spam(uuid, boolean);
 commit;

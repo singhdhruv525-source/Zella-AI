@@ -10,5 +10,6 @@
   read every minute. The time is `calls_view` asking who may read, again for each row; a trial of the view asking once per business read the same
   20,000 rows in 5 ms on the test copy. Not done: it changes an access check and needs its own review.
 - **Lesson:** a missed call from a number that already has an open callback shares it, on its latest call. Marking one call as spam therefore
-  cancels the number's automatic callbacks, not only those of the call.
+  cancels that shared missed call callback too, but only when it is the same person's: what another customer on the phone, or anybody, asked
+  for stays (D-235; the audit found the first version canceled them all).
 - **Lesson:** an outgoing call has our own number in `from_number`. Who to call back is `otherNumber` in `web/src/calls/callWords.js`.
