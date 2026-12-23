@@ -1,5 +1,6 @@
 # D-139 follow-up 1 (PRV-5, #690): erasure clears calls.metadata except the keys the billing, usage and integrity
-# triggers read. After zella_erase_customer_everything (#686, applied). Its key puts it after zella_quarantined_events (F-11, tenant
-# isolation), which accepts only production's versions of two functions this file also changes.
+# triggers read. After zella_erase_customer_everything (#686, applied), and after zella_quarantined_events (F-11), which accepts only
+# production's versions of two functions this file also changes.
 sql: sql/zella_erase_customer_call_metadata.sql
 after: zella_erase_customer_everything
+after: zella_quarantined_events
