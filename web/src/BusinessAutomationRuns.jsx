@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { changedBy, statusChange } from "./automationHistory";
 import { inFlight } from "./crm/inFlight";
 import { supabase } from "./supabase";
 import { Icon, Pill } from "./BusinessUI";
@@ -180,7 +181,7 @@ export function RunsPanel({ runs, audits, nameOf, people, canManage, tz, onNotic
               <span className="ba-thread-icon"><Icon name="history" size="sm" /></span>
               <div>
                 <strong>{AUDIT_LABEL[a.action] ?? a.action}</strong>
-                <small>{nameOf[a.user_id] ?? "A team member"}, {timeAgo(a.created_at)}{a.new_data?.status && a.old_data?.status !== a.new_data.status ? `, ${a.old_data?.status ?? "None"} to ${a.new_data.status}` : ""}</small>
+                <small>{changedBy(a, nameOf)}, {timeAgo(a.at)}{statusChange(a)}</small>
               </div>
             </li>
           ))}

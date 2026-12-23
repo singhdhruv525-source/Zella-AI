@@ -1,0 +1,2 @@
+# D-363: a business sees "Zella Voice", never a staff member's name, email or id, in its audit history. The web app goes first.
+sql: sql/zella_support_identity_hidden.sql
