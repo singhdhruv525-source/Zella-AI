@@ -636,13 +636,17 @@ subscription too. So:
 - **When the next phase has started** the schedule is released (`schedule_done`): while one is attached Stripe refuses
   cancelling and any other schedule.
 - **Cancelling the plan while a schedule is attached** (`sql/zella_stripe_cancel_with_schedule.sql`, built, not applied):
-  Stripe refuses any change of `cancel_at_period_end` then. The schedule is released first (a scheduled switch is
-  cancelled, today's plan kept in our records and the owner told; a finished schedule is only released), and the cancelling
-  is sent when Stripe confirms the release, from that answer. A release refused or with no clear answer is held with its one
+  Stripe refuses any change of `cancel_at_period_end` then. The schedule is released first (a finished schedule is
+  only released), and the cancelling is sent when Stripe confirms the release, from that answer. Only then is a scheduled
+  switch cancelled, today's plan kept in our records and the owner told the switch is gone: never while the release is queued,
+  refused or unclear. A release refused or with no clear answer is held with its one
   alert and nothing is sent on a guess; "released already" counts as released. **A paid renewal's schedule isn't
   released before the paid period starts:** one alert (`cancel_after_paid_renewal`) asks a person, and keeping the plan closes
-  it. Once that period has started the schedule did its work and is released (`schedule_done`), then the cancelling is sent. Changing one's mind
-  before the release is confirmed ends in the last choice. A plan change is refused while the plan is cancelling
+  it. Once that period has started the schedule did its work and is released (`schedule_done`), then the cancelling is sent. If
+  it has started but the paid change never reached Stripe (`change_status` still `pending`), nothing is released or sent
+  and the same alert asks a person; once that step is refused and nothing is attached, the cancelling is sent and the alert
+  closes. Changing one's mind before the release is confirmed ends in the last choice: a release not sent yet is taken back
+  and the switch stays scheduled; one already sent can't be, so the switch is gone and the owner is told how to choose it again. A plan change is refused while the plan is cancelling
   (`PLAN_CANCELLING`): Stripe takes the cancelling off once such a schedule's phases are set.
 - **Nothing else changes the items meanwhile:** a plan change (`CHANGE_OPEN`) or a new extra (`PLAN_CHANGE_OPEN`) is refused
   while a paid renewal's schedule waits, and a renewal checkout (`PLAN_CHANGE_OPEN`) while a plan change is under way.
