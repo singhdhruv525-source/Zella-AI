@@ -49,6 +49,7 @@ LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5548844b3c00012b2fc49badbd9f2a96 2f70
 # tests/erase_customer_everything/as_728.sql, then #686)
 cases=(
   "production|                                                                                      |0bb61f0be7e5e1dd13023d36e9647336 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
+  "after zella_quarantined_events|sql/zella_quarantined_events.sql|a278daabcdd89449c3eacaff4f68accf 0184108cd86c06e9a09b049ebafd76c9 ${LATE_FNS/97b7cf92e71d29f87b4396c9232ac46b/f4b460c9e60c2df44214549d2cf72558}"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)

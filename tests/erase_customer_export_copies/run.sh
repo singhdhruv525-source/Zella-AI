@@ -37,6 +37,7 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 # | zella_export_rows before and after this file
 cases=(
   "production||0bb61f0be7e5e1dd13023d36e9647336 a212e45aabb4b3e7b50ed4c1dae9a4f1|c35c7bc3e6fccea14805b970a03dd3b1 b70d20cf0b4e69e054c6c666cede5abe"
+  "after zella_export_list|sql/zella_quarantined_events.sql sql/zella_export_list.sql|a278daabcdd89449c3eacaff4f68accf a212e45aabb4b3e7b50ed4c1dae9a4f1|6f9bd54e71466fb35f0187bbaa44f068 312e5f24eccdeed2ddf58b03dfff7133"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want rows <<< "$c"; want=$(echo $want); read -r rows_before rows_after <<< "$rows"
