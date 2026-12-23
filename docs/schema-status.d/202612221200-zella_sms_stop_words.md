@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_sms_stop_words.sql` | **Built, not applied.** Audit T2 (22 Dec 2026; NN-8): `zella_sms_stop_keyword` adds REVOKE and OPTOUT (so OPT OUT and OPT-OUT too); `zella_handle_inbound_sms_keyword` and `zella_check_response_times` ask it instead of their own copies; `zella_update_outbound_sms` takes 'blocked' (Telnyx 40300) and records the person's opt out from that business. md5 guards on production's versions, archived, exact rollback. Tests `tests/sms_stop_words/run.sh`: 172 passed, 0 failed; with `BEFORE=1` 101 passed, 58 failed (isolated server, production's state, 22 Dec 2026) | No |

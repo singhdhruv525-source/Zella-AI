@@ -291,6 +291,8 @@ html.pn-phone .owner-modal-overlay:has([data-pn-sheet]) { align-items: flex-end;
 .pn-item .pn-main { flex: 1; min-width: 0; }
 .pn-item .pn-main strong { display: block; overflow: hidden; font-size: 15px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .pn-item .pn-main small { display: block; margin-top: 2px; overflow: hidden; color: var(--zella-text-secondary); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+/* a summary whose every part matters (a ticket's assignee and time) goes on to a second line instead of being cut off */
+.pn-item .pn-main small.wrap { white-space: normal; overflow-wrap: anywhere; }
 .pn-item .pn-lead { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; background: var(--zella-subtle); color: var(--zella-text-secondary); font-size: 13px; font-weight: 500; }
 .pn-item .pn-lead .ba-icon { font-size: 18px; }
 .pn-item .pn-lead.warn { background: var(--zella-warning-bg); color: var(--zella-warning); }
