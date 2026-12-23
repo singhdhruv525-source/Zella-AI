@@ -120,7 +120,9 @@ Deno.test("business_delete_draft removes its files in the other buckets too, onl
 Deno.test("business_delete_draft explains why a business is not a draft, and keeps database errors", async () => {
   const cases: [string, number, string][] = [
     ["NOT_A_DRAFT: calls,phone_numbers", 409, "it has calls, it has phone numbers"],
-    ["NOT_A_DRAFT: legal_hold,billing", 409, "it is on a legal hold, it has billing records"], ["PURGE_LIST_INCOMPLETE: new_table", 409, "nothing was deleted"],
+    ["NOT_A_DRAFT: legal_hold,billing", 409, "it is on a legal hold, it has billing records"],
+    ["NOT_A_DRAFT: calls,legal_hold,purge_list_incomplete,assistant_active", 409, "it has calls, it is on a legal hold, Zella Voice stores a new kind of data that deleting a business doesn't cover yet (tell the Zella Voice developer), its receptionist still answers calls"],
+    ["PURGE_LIST_INCOMPLETE: new_table", 409, "nothing was deleted"],
     ["NAME_MISMATCH", 400, "doesn't match"], ["NOT_FOUND", 404, "not found"], ["NOT_ALLOWED", 403, "super admin"],
     ["BUSY: an invitation for this business is being accepted right now", 409, "Try again"],
   ];

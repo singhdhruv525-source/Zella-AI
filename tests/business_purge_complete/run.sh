@@ -132,6 +132,15 @@ r=$(try "$HOLD; $DUE"); r1=$(line REQUEST "$r"); [ "$r1" = "blocked LEGAL_HOLD" 
 f "$HOLD" > /dev/null
 [ "$(f "begin; $EXEC; rollback" | code)" = NOT_PAST_RETENTION ] && ok "a legal hold stops the approved purge" || bad "hold, approved: $(f "begin; $EXEC; rollback" | code)"
 r=$(f "begin; set local session_replication_role = replica; $DRAFT; set local session_replication_role = origin; $DELD; rollback" | grep -m1 ERROR); [[ "$r" == *"NOT_A_DRAFT: legal_hold"* ]] && ok "a legal hold stops deleting a draft, in words" || bad "hold, draft: $r"
+# every reason a draft can't be deleted is given at once, not only the first (CodeAnt on #958)
+DWHY() { f "begin; set local session_replication_role = replica; $DRAFT; $1; set local session_replication_role = origin; $DELD; rollback" | sed -n 's/^.*ERROR: *//p' | head -1; }
+ASSIST="update public.business_assistants set lifecycle = 'active' where business_id = '$A'"; NEWT="create table public.zt_new (id uuid, business_id uuid)"
+r=$(DWHY "update public.businesses set is_active = true where id = '$A'; $ASSIST; select zpf.fill_one('billing_events', '$A'); select zpf.fill_one('business_phone_numbers', '$A'); select zpf.fill_one('offer_redemptions', '$A'); $NEWT")
+[ "$r" = "NOT_A_DRAFT: active,phone_numbers,offers,legal_hold,purge_list_incomplete,billing,assistant_active" ] && ok "a draft with seven reasons against deleting it is refused with all seven" || bad "every reason: $r"
+f "delete from public.legal_holds where reason = 'test hold'" > /dev/null
+[ "$(DWHY "$ASSIST")" = "NOT_A_DRAFT: assistant_active" ] && ok "a draft whose assistant still answers says so" || bad "draft, assistant: $(DWHY "$ASSIST")"
+[ "$(DWHY "$NEWT")" = "PURGE_LIST_INCOMPLETE: zt_new" ] && ok "a new kind of data alone still names its table" || bad "draft, new table: $(DWHY "$NEWT")"
+f "$HOLD" > /dev/null
 [ "$(f "select public.zella_business_purge_rows('$A')" | code)" = LEGAL_HOLD ] && ok "the removal itself refuses a business on hold" || bad "hold, rows"
 f "delete from public.legal_holds where reason = 'test hold'" > /dev/null
 # a hold placed at the same moment: whichever comes second waits. The hold first: the purge then sees it

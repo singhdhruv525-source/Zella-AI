@@ -18,13 +18,13 @@
 --      linked to its business (on delete cascade) or listed, else the test fails and a purge refuses
 --      (PURGE_LIST_INCOMPLETE).
 --   3. zella_business_purge_stop(business): why it can't be purged now (LEGAL_HOLD, BILLING_RECORDS_KEPT,
---      OFFER_HISTORY_KEPT, NUMBERS_STILL_ASSIGNED, ASSISTANT_ACTIVE, PURGE_LIST_INCOMPLETE), or null.
+--      OFFER_HISTORY_KEPT, NUMBERS_STILL_ASSIGNED, ASSISTANT_ACTIVE, PURGE_LIST_INCOMPLETE), or null; _stops: every reason.
 --   4. zella_business_purge_files(business): its files in storage.
 --   5. zella_business_purge_rows(business): removes everything that doesn't go with the row: provider copies queued, Vault
 --      secrets, listed rows, open exports ended. Under the legal hold lock; refuses with (3).
 --   6 to 8. The three places that delete a business use them: the approved purge, the daily purge of accounts their owner
 --      asked to delete (one that fails waits with an alert and no longer stops the others; files left to remove raise an
---      alert), and deleting a never finished draft (also refused for a legal hold or billing records, NOT_A_DRAFT).
+--      alert), and deleting a never finished draft (also refused for these, every reason in NOT_A_DRAFT).
 -- What is kept, the approvals, the periods, the switch (off) and the audit entries are as before. Nothing is deleted by
 -- applying this file, and nothing new is scheduled.
 -- Replaces (archived in zella_function_archive): zella_business_purge_execute, zella_business_deletion_purge_due and
@@ -50,14 +50,15 @@ declare f record;
   owned constant jsonb := '{
     "public.zella_business_purge_rules()": "04c783b7dec73592405f826b18539504",
     "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
-    "public.zella_business_purge_stop(uuid)": "d6e42249662587256fabaae514e7db2c",
+    "public.zella_business_purge_stops(uuid)": "247bd93c3042bf945e83515efdfbe74b",
+    "public.zella_business_purge_stop(uuid)": "ec3e67ddc98fa6cd64170b67b9545c30",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
     "public.zella_business_purge_rows(uuid)": "4d070996f42ff9f123eee3debc3cedb3"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
     "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "e269a0c014dbc1b6c7efef488eb7faa9"],
-    "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "d1a422af58210cff01493e1075563ebf"]
+    "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "115b05eb7105a5f3525e3ae1b894cf00"]
   }';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('vault.secrets') is null
@@ -197,25 +198,30 @@ language sql stable security definer set search_path = '' as $$
    order by 1;
 $$;
 
--- 3. why a business can't be purged now, or null. Read before anything is removed, and again by the removal itself
-create or replace function public.zella_business_purge_stop(p_business uuid) returns text
+-- 3. every reason a business can't be purged now, most important first (none: an empty list). Read before anything is
+-- removed, and again by the removal itself. zella_business_purge_stop is the first one, or null
+create or replace function public.zella_business_purge_stops(p_business uuid) returns text[]
 language plpgsql stable security definer set search_path = '' as $$
-declare r record; v_has boolean; v_left text;
+declare r record; v_has boolean; v_left text; v_out text[] := '{}';
 begin
-  if public.zella_retention_on_hold(p_business) then return 'LEGAL_HOLD'; end if;
+  if public.zella_retention_on_hold(p_business) then v_out := array_append(v_out, 'LEGAL_HOLD'); end if;
   select string_agg(u, ', ') into v_left from public.zella_business_purge_unlisted() u;
-  if v_left is not null then return 'PURGE_LIST_INCOMPLETE: ' || v_left; end if;
+  if v_left is not null then v_out := array_append(v_out, 'PURGE_LIST_INCOMPLETE: ' || v_left); end if;
   for r in select x.tbl, x.code, x.match from public.zella_business_purge_rules() x where x.rule = 'blocks'
             order by array_position(array['BILLING_RECORDS_KEPT', 'OFFER_HISTORY_KEPT', 'NUMBERS_STILL_ASSIGNED'], x.code), x.tbl loop
-    if to_regclass('public.' || quote_ident(r.tbl)) is null then continue; end if;
+    if r.code = any (v_out) or to_regclass('public.' || quote_ident(r.tbl)) is null then continue; end if;
     execute format('select exists (select 1 from public.%I where %s)', r.tbl, r.match) into v_has using p_business;
-    if v_has then return r.code; end if;
+    if v_has then v_out := array_append(v_out, r.code); end if;
   end loop;
   -- the same rule as zella_assistant_on_business_delete: never purge a business whose assistant still answers
   if exists (select 1 from public.business_assistants a where a.business_id = p_business
-              and (a.lifecycle = 'active' or (a.lifecycle = 'wanted' and a.vapi_assistant_id is not null))) then return 'ASSISTANT_ACTIVE'; end if;
-  return null;
+              and (a.lifecycle = 'active' or (a.lifecycle = 'wanted' and a.vapi_assistant_id is not null))) then
+    v_out := array_append(v_out, 'ASSISTANT_ACTIVE');
+  end if;
+  return v_out;
 end $$;
+create or replace function public.zella_business_purge_stop(p_business uuid) returns text
+language sql stable security definer set search_path = '' as $$ select (public.zella_business_purge_stops(p_business))[1] $$;
 
 -- 4. the business's files in storage, each as bucket/path. Export files are under the export's id and are removed with
 -- the export (D-229)
@@ -393,6 +399,8 @@ declare
   v_earlier jsonb;
   v_industry text;
   v_why text;
+  v_code text;
+  v_new text;
   v_files text[];
   v_removed jsonb;
 begin
@@ -427,11 +435,16 @@ begin
   if exists (select 1 from offer_redemptions where business_id = b.id) or exists (select 1 from offer_events where business_id = b.id) then
     v_blockers := array_append(v_blockers, 'offers');
   end if;
-  -- a legal hold, billing records of any kind, or a table nobody listed (zella_business_purge_stop)
-  v_why := public.zella_business_purge_stop(b.id);
-  if v_why = 'LEGAL_HOLD' then v_blockers := array_append(v_blockers, 'legal_hold');
-  elsif v_why = 'BILLING_RECORDS_KEPT' and not ('payments' = any (v_blockers)) then v_blockers := array_append(v_blockers, 'billing');
-  elsif v_why is not null and cardinality(v_blockers) = 0 then raise exception '%', v_why; end if;
+  -- and every reason the purge itself would refuse: a legal hold, billing records of any kind, numbers, offers, an
+  -- assistant that still answers, or a table nobody listed (zella_business_purge_stops)
+  foreach v_why in array public.zella_business_purge_stops(b.id) loop
+    if cardinality(v_blockers) = 0 and v_why like 'PURGE_LIST_INCOMPLETE%' then v_new := v_why; end if;
+    v_code := case split_part(v_why, ':', 1) when 'BILLING_RECORDS_KEPT' then 'billing' when 'OFFER_HISTORY_KEPT' then 'offers'
+                when 'NUMBERS_STILL_ASSIGNED' then 'phone_numbers' else lower(split_part(v_why, ':', 1)) end;
+    if not v_code = any (v_blockers) and not (v_code = 'billing' and 'payments' = any (v_blockers)) then v_blockers := array_append(v_blockers, v_code); end if;
+  end loop;
+  -- a table nobody listed as the only reason: said with the table's name, for the developer
+  if v_new is not null and cardinality(v_blockers) = 1 then raise exception '%', v_new; end if;
   if cardinality(v_blockers) > 0 then
     raise exception 'NOT_A_DRAFT: %', array_to_string(v_blockers, ',');
   end if;
@@ -461,9 +474,9 @@ begin
 end
 $function$;
 
-revoke all on function public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stop(uuid),
+revoke all on function public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid),
   public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid) from public, anon, authenticated;
-grant execute on function public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stop(uuid) to service_role;
+grant execute on function public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid) to service_role;
 revoke all on function public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid) from service_role;   -- only the three functions above
 
 do $$ declare v_left text; begin

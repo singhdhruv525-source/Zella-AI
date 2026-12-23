@@ -55,6 +55,7 @@ const NOT_A_DRAFT_WORDS: Record<string, string> = {
   phone_numbers: "it has phone numbers", subscriptions: "it has a subscription", payments: "it has payments",
   assistant_deliveries: "its receptionist was delivered", offers: "it has offer history",
   legal_hold: "it is on a legal hold", billing: "it has billing records",
+  assistant_active: "its receptionist still answers calls", purge_list_incomplete: "Zella Voice stores a new kind of data that deleting a business doesn't cover yet (tell the Zella Voice developer)",
 };
 
 // The industry launch gate's refusals (sql/zella_industry_launch_gate.sql, BIZ-8), in words; null for any other error.
