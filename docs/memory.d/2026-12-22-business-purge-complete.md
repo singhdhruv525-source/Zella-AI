@@ -14,12 +14,17 @@
   file may be applied first.
 - **Copies at n8n, Resend, Telnyx and Stripe** aren't deleted: `docs/admin/PROVIDER_COPIES_AFTER_DELETION.md`.
 - **Account emails (23 Dec 2026):** `billing_email_intents` holds every account email, not only billing, so one "new admin" email
-  stopped a purge for good. **Proposed, awaiting the owner, not decided:** the emails that are not about money go with the business;
+  stopped a purge for good. **Decided (D-364, owner, 23 Dec 2026):** the emails that are not about money go with the business;
   those about money still stop it. The list is `zella_business_purge_email_codes()`. About money: every billing notice (A to I), P2 (it
   holds the extra location's monthly price), M1 (retired; the amount due) and U1 to U4 (use of the plan's paid period). A new
   code must be placed there: the test fails, and a purge refuses (`EMAIL_CODE_UNCLASSIFIED`), until it is. An email the
   provider has at that moment makes the purge wait for the next run (`EMAIL_BEING_SENT`); one still queued is never sent.
-- **Owner decisions open:** whether a billing notice (A to I) should stop a deletion at all; how long billing records are kept after a deletion (until then a business with any can't be
+- **Every other queue (23 Dec 2026):** texts, customer emails, calls, Messenger, Instagram and WhatsApp replies, review replies, calendar
+  entries, a receptionist or texting profile being saved, an email domain being removed and a number being bought could each be deleted
+  while a worker had it at the provider, and still go out. The purge now waits for them (`WORK_IN_PROGRESS`, `NUMBER_BEING_BOUGHT`;
+  `zella_business_purge_sending()`). What is deleted is the same. A staff alert's email and text, a reminder and an AI reply only
+  claimed need no wait: the worker's next step needs the business. A new queue must be placed, or the test fails.
+- **Owner decisions open:** how long billing records are kept after a deletion (until then a business with any can't be
   deleted: every paying one); phone number orders, with each try to buy, and offer history (kept without the business
   for now); proof of consent and
   opt-outs (deleted with the business today); a former member's own sign in account and profile (kept today).

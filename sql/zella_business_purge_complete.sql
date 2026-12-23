@@ -19,9 +19,12 @@
 --      (PURGE_LIST_INCOMPLETE).
 --   3. zella_business_purge_stop(business): why it can't be purged now (LEGAL_HOLD, BILLING_RECORDS_KEPT,
 --      OFFER_HISTORY_KEPT, NUMBERS_STILL_ASSIGNED, ASSISTANT_ACTIVE, PURGE_LIST_INCOMPLETE,
---      EMAIL_CODE_UNCLASSIFIED, EMAIL_BEING_SENT), or null; _stops: every reason.
+--      EMAIL_CODE_UNCLASSIFIED, EMAIL_BEING_SENT, NUMBER_BEING_BOUGHT, WORK_IN_PROGRESS), or null; _stops: every reason.
+--      zella_business_purge_sending() lists the queues a worker may have something of the business from at a provider now:
+--      texts, emails, calls, social and review replies, calendar entries, a number being bought. The purge waits, as short as
+--      the claim lasts, and what it deletes is the same.
 --      billing_email_intents holds every account email, not only billing: zella_business_purge_email_codes() says which stop a
---      purge (money) and which are deleted (the rest); one in neither list stops it (proposed, awaiting the owner).
+--      purge (money) and which are deleted (the rest); one in neither list stops it (D-364).
 --   4. zella_business_purge_files(business): its files in storage.
 --   5. zella_business_purge_rows(business): removes everything that doesn't go with the row: provider copies queued, Vault
 --      secrets, listed rows, open exports ended. Under the legal hold lock; refuses with (3).
@@ -52,16 +55,17 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_business_purge_email_codes()": "f0851aa6073a6b945c6e69a2e324be42",
-    "public.zella_business_purge_rules()": "f05566f7060c2c8b3267a71f4ada3a6b",
+    "public.zella_business_purge_rules()": "46677cda97297e483988ec6fc3979cca",
     "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
-    "public.zella_business_purge_stops(uuid)": "ca6e8817fe4954cf8f538b649220e81c",
+    "public.zella_business_purge_sending()": "efad2cf9a9787b706ece949dc8381fb6",
+    "public.zella_business_purge_stops(uuid)": "079a7212fbbbd04527ba1840b0fa9fc0",
     "public.zella_business_purge_stop(uuid)": "ec3e67ddc98fa6cd64170b67b9545c30",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "a19a87847648321eff813994ce675662"
+    "public.zella_business_purge_rows(uuid)": "bc74acbf89b7a71cd7b30feb14b57856"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
-    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "ce0b5c27d155967f81d69f8e89d9cb47"],
+    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "13ba6a16a86fd3dff7e9bef5dd2f8c27"],
     "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "115b05eb7105a5f3525e3ae1b894cf00"]
   }';
 begin
@@ -94,9 +98,8 @@ end $$;
 
 -- 1a. the emails a business gets through billing_email_intents (sql/zella_email_intents_one_queue.sql), which holds far more than
 -- billing: which are a record of money (billing: the purge stops, as for every billing table) and which are not (account: they
--- go with the business). PROPOSED, 23 Dec 2026, awaiting the owner; whether a billing notice should stop a purge at all is the
--- owner's open question, unchanged. A code in neither list stops the purge (EMAIL_CODE_UNCLASSIFIED), and
--- tests/business_purge_complete fails when the catalogue (_shared/businessEmails.js) or the database has one
+-- go with the business): D-364 (owner, 23 Dec 2026). How long billing records are kept after a deletion is
+-- still open. A code in neither list stops the purge (EMAIL_CODE_UNCLASSIFIED), and tests/business_purge_complete fails when the catalogue (_shared/businessEmails.js) or the database has one
 create or replace function public.zella_business_purge_email_codes() returns table (code text, kind text)
 language sql immutable set search_path = '' as $$
   select c, 'billing' from unnest(string_to_array(
@@ -140,7 +143,7 @@ language sql immutable set search_path = '' as $$
     ('backup_20261104_records',        'delete', null, 'business_id = $1', 'A manual copy of the business''s records (PRV-5, every copy)'),
     ('backup_20261104_types',          'delete', null, 'business_id = $1', 'A manual copy of the business''s record types (PRV-5, every copy)'),
     ('billing_email_intents',          'delete', null, 'business_id = $1 and code in (select e.code from public.zella_business_purge_email_codes() e where e.kind = ''account'')',
-                                       'The same queue''s emails that are not about money: names, numbers and locations (PRV-4; proposed 23 Dec 2026, awaiting the owner)'),
+                                       'The same queue''s emails that are not about money: names, numbers and locations (PRV-4, D-364)'),
     ('legal_holds',                    'delete', null, 'business_id = $1 and released_at is not null', 'Released holds; an active one stops the purge (PRV-4)'),
     ('audit_logs',                     'keep', null, null, 'Audit history is never deleted with a business: business_id becomes null (ACC-10, PRV-4: 7 years)'),
     ('audit_logs_pre_partition',       'keep', null, null, 'Audit history (ACC-10, PRV-4: 7 years)'),
@@ -226,6 +229,30 @@ language sql stable security definer set search_path = '' as $$
    order by 1;
 $$;
 
+-- 2b. work of the business a worker has taken and may be doing at a provider now. busy: which of its rows; null: a queue whose
+-- worker can't send without the business, so it never makes the purge wait (it is locked all the same, so a claim and a
+-- purge never wait for each other). Each claim ends by itself, after the time its own queue gives up on it, so the next run
+-- purges. A new queue must be placed here or in tests/business_purge_complete/claimed_tables.txt
+create or replace function public.zella_business_purge_sending() returns table (tbl text, busy text, code text, reason text)
+language sql immutable set search_path = '' as $$
+  select * from (values
+    ('platform_emails',                'status = ''sending'' and next_attempt_at > now()', 'EMAIL_BEING_SENT', 'An account email, a staff alert included, at the email provider'),
+    ('number_orders',                  'kind = ''purchase'' and status = ''placing''', 'NUMBER_BEING_BOUGHT', 'A number being bought: it would be bought, and paid for, for nobody. Settled, or handed to a person, within about 3 hours'),
+    ('sms_messages',                   'direction = ''outbound'' and status = ''queued'' and metadata ->> ''rate_limited'' is distinct from ''true'' and greatest(created_at, updated_at) > now() - interval ''30 minutes''', 'WORK_IN_PROGRESS', 'A text to a customer or the team: written here just before it is sent'),
+    ('email_messages',                 'direction = ''outbound'' and status = ''queued'' and greatest(created_at, updated_at) > now() - interval ''30 minutes''', 'WORK_IN_PROGRESS', 'An email to a customer: written here just before it is sent'),
+    ('callbacks',                      'status = ''in_progress'' and auto_call and locked_at > now() - interval ''45 minutes''', 'WORK_IN_PROGRESS', 'A call back being placed'),
+    ('followup_tasks',                 'status = ''in_progress'' and channel = ''call'' and claimed_at > now() - interval ''45 minutes''', 'WORK_IN_PROGRESS', 'A follow-up call being placed; its texts and emails are in sms_messages and email_messages'),
+    ('meta_outbox',                    'status = ''sending'' and claimed_at > now() - interval ''10 minutes''', 'WORK_IN_PROGRESS', 'A reply on Messenger, Instagram or WhatsApp'),
+    ('reviews',                        'status = ''posting'' and post_claimed_at > now() - interval ''15 minutes''', 'WORK_IN_PROGRESS', 'A public reply to a Google review'),
+    ('calendar_sync_queue',            'status = ''in_progress'' and claimed_at > now() - interval ''30 minutes''', 'WORK_IN_PROGRESS', 'An appointment being written to the business''s own calendar'),
+    ('business_assistants',            'sync in (''claimed'', ''sending'') and greatest(sent_at, claimed_at) > now() - interval ''10 minutes''', 'WORK_IN_PROGRESS', 'A receptionist being saved at the voice provider: its id would be lost and the copy would stay there'),
+    ('business_messaging_profiles',    'status = ''creating'' and claimed_at > now() - interval ''5 minutes''', 'WORK_IN_PROGRESS', 'A texting profile being made at the texting provider'),
+    ('business_email_domain_removals', 'status = ''sending'' and next_attempt_at > now()', 'WORK_IN_PROGRESS', 'An email domain being removed at the email provider'),
+    ('staff_notifications',            null, 'WORK_IN_PROGRESS', 'Its email is sent from platform_emails and its text from sms_messages, which both need the business'),
+    ('appointment_reminders',          null, 'WORK_IN_PROGRESS', 'Its text or email is sent from sms_messages or email_messages, which both need the business')
+  ) s(tbl, busy, code, reason);
+$$;
+
 -- 3. every reason a business can't be purged now, most important first (none: an empty list). Read before anything is
 -- removed, and again by the removal itself. zella_business_purge_stop is the first one, or null
 create or replace function public.zella_business_purge_stops(p_business uuid) returns text[]
@@ -246,11 +273,14 @@ begin
               and (a.lifecycle = 'active' or (a.lifecycle = 'wanted' and a.vapi_assistant_id is not null))) then
     v_out := array_append(v_out, 'ASSISTANT_ACTIVE');
   end if;
-  -- an email of the business is with the provider now (claimed, its 10 minutes not over): deleting its row would lose what
-  -- happened to it. It passes by itself, so the next run purges; an older claim has no answer coming
-  if exists (select 1 from public.platform_emails e where e.business_id = p_business and e.status = 'sending' and e.next_attempt_at > now()) then
-    v_out := array_append(v_out, 'EMAIL_BEING_SENT');
-  end if;
+  -- something of the business is being sent, or done at a provider, now: removing its row would lose what happened to it, and
+  -- it could still arrive after the business is gone
+  for r in select x.tbl, x.code, x.busy from public.zella_business_purge_sending() x where x.busy is not null
+            order by array_position(array['EMAIL_BEING_SENT', 'NUMBER_BEING_BOUGHT', 'WORK_IN_PROGRESS'], x.code), x.tbl loop
+    if r.code = any (v_out) or to_regclass('public.' || quote_ident(r.tbl)) is null then continue; end if;
+    execute format('select exists (select 1 from public.%I where business_id = $1 and %s)', r.tbl, r.busy) into v_has using p_business;
+    if v_has then v_out := array_append(v_out, r.code); end if;
+  end loop;
   return v_out;
 end $$;
 create or replace function public.zella_business_purge_stop(p_business uuid) returns text
@@ -276,13 +306,16 @@ begin
   if p_business is null or not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
   -- the same lock as zella_legal_hold_place: a hold never lands in the middle of a purge
   perform pg_advisory_xact_lock(hashtextextended('zella_legal_holds', 0));
-  -- the business's emails are locked, so none is claimed for sending from here on (zella_claim_platform_emails skips a locked
-  -- row) and none can be added (the callers hold the business's row); one being claimed at this moment stops the purge, never
-  -- waited for. A worker still turning a queue row into an email finds no business and sends nothing
-  begin
-    perform 1 from public.platform_emails where business_id = p_business for update nowait;
-  exception when lock_not_available then raise exception 'EMAIL_BEING_SENT';
-  end;
+  -- the business's queues are locked, so nothing in them is claimed for sending from here on (a claim skips a locked row) and
+  -- nothing can be added (the callers hold the business's row); something being claimed at this moment stops the purge, never
+  -- waited for. A worker still preparing a message finds no business and sends nothing
+  for r in select x.tbl, x.code from public.zella_business_purge_sending() x order by x.code, x.tbl loop
+    if to_regclass('public.' || quote_ident(r.tbl)) is null then continue; end if;
+    begin
+      execute format('select 1 from public.%I where business_id = $1 for update nowait', r.tbl) using p_business;
+    exception when lock_not_available then raise exception '%', r.code;
+    end;
+  end loop;
   v_why := public.zella_business_purge_stop(p_business);
   if v_why is not null then raise exception '%', v_why; end if;
   -- the copies at the voice provider: queued with the business still there, sent only while vapi_deletion_live is on
@@ -418,7 +451,7 @@ begin
     v_n := v_n + 1;
     exception when others then
       update public.business_deletion_requests set status = 'blocked', last_error = left(sqlerrm, 300) where id = r.id;
-      perform public.zella_platform_alert('business_deletion_blocked', 'An account deletion is waiting', r.business_name || ': ' || left(sqlerrm, 300), case when sqlerrm = 'EMAIL_BEING_SENT' then 'warning' else 'urgent' end, r.business_id, r.id::text);
+      perform public.zella_platform_alert('business_deletion_blocked', 'An account deletion is waiting', r.business_name || ': ' || left(sqlerrm, 300), case when sqlerrm in ('EMAIL_BEING_SENT', 'NUMBER_BEING_BOUGHT', 'WORK_IN_PROGRESS') then 'warning' else 'urgent' end, r.business_id, r.id::text);
     end;
   end loop;
   return jsonb_build_object('purged', v_n);
@@ -514,9 +547,9 @@ begin
 end
 $function$;
 
-revoke all on function public.zella_business_purge_email_codes(), public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid),
+revoke all on function public.zella_business_purge_email_codes(), public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_sending(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid),
   public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid) from public, anon, authenticated;
-grant execute on function public.zella_business_purge_email_codes(), public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid) to service_role;
+grant execute on function public.zella_business_purge_email_codes(), public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_sending(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid) to service_role;
 revoke all on function public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid) from service_role;   -- only the three functions above
 
 do $$ declare v_left text; begin

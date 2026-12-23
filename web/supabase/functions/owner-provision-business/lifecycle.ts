@@ -56,6 +56,8 @@ const NOT_A_DRAFT_WORDS: Record<string, string> = {
   assistant_deliveries: "its receptionist was delivered", offers: "it has offer history",
   legal_hold: "it is on a legal hold", billing: "it has billing records",
   email_being_sent: "an email to it is being sent right now (try again in 10 minutes)",
+  number_being_bought: "a phone number is being bought for it (try again once the order is finished)",
+  work_in_progress: "Zella Voice is sending or saving something for it right now (try again in 45 minutes)",
   email_code_unclassified: "it has an email of a kind Zella Voice hasn't placed yet (tell the Zella Voice developer)",
   assistant_active: "its receptionist still answers calls", purge_list_incomplete: "Zella Voice stores a new kind of data that deleting a business doesn't cover yet (tell the Zella Voice developer)",
 };
@@ -345,6 +347,8 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
       }
       if (m.includes("PURGE_LIST_INCOMPLETE")) throw new InputError("Zella Voice stores a new kind of data that deleting a business doesn't cover yet, so nothing was deleted. Tell the Zella Voice developer.", 409);
       if (m.includes("EMAIL_BEING_SENT")) throw new InputError("An email to this business is being sent right now, so nothing was deleted. Try again in 10 minutes.", 409);
+      if (m.includes("NUMBER_BEING_BOUGHT")) throw new InputError("A phone number is being bought for this business, so nothing was deleted. Try again once the order is finished.", 409);
+      if (m.includes("WORK_IN_PROGRESS")) throw new InputError("Zella Voice is sending or saving something for this business right now, so nothing was deleted. Try again in 45 minutes.", 409);
       if (m.includes("NAME_MISMATCH")) throw new InputError("The name you typed doesn't match the business.");
       if (m.includes("BUSY")) throw new InputError("Someone is accepting an invitation for this business right now. Try again in a moment.", 409);
       if (m.includes("REASON_REQUIRED")) throw new InputError("Give a short reason (it goes in the audit log).");

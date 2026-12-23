@@ -230,7 +230,7 @@ Deno.test("a legal hold placed while a purge removes that business's files is re
 });
 
 Deno.test("business purge: each refusal keeps its meaning, and nothing is removed from storage", async () => {
-  for (const [code, status] of [["AUDIT_HISTORY_AT_RISK", 409], ["BILLING_RECORDS_KEPT", 409], ["NUMBERS_STILL_ASSIGNED", 409], ["ASSISTANT_ACTIVE", 409], ["PURGE_LIST_INCOMPLETE", 409], ["EMAIL_BEING_SENT", 409], ["EMAIL_CODE_UNCLASSIFIED", 409], ["EXPORT_OFFER_TOO_RECENT", 409], ["NOT_PAST_RETENTION", 409], ["PURGE_SWITCHED_OFF", 409], ["APPROVER_REQUIRED", 403], ["CONFIRM_MISMATCH", 400]] as const) {
+  for (const [code, status] of [["AUDIT_HISTORY_AT_RISK", 409], ["BILLING_RECORDS_KEPT", 409], ["NUMBERS_STILL_ASSIGNED", 409], ["ASSISTANT_ACTIVE", 409], ["PURGE_LIST_INCOMPLETE", 409], ["EMAIL_BEING_SENT", 409], ["NUMBER_BEING_BOUGHT", 409], ["WORK_IN_PROGRESS", 409], ["EMAIL_CODE_UNCLASSIFIED", 409], ["EXPORT_OFFER_TOO_RECENT", 409], ["NOT_PAST_RETENTION", 409], ["PURGE_SWITCHED_OFF", 409], ["APPROVER_REQUIRED", 403], ["CONFIRM_MISMATCH", 400]] as const) {
     const d = db(() => ({ error: `${code}: details` }));
     const err = await assertRejects(() => run(d, "business_purge_execute", { id: "c3000000-0000-0000-0000-000000000009", confirmName: "Closed Test Salon" }, "zella_owner"), InputError);
     assertEquals((err as InputError).status, status);

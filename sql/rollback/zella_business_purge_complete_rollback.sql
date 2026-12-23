@@ -1,5 +1,5 @@
 -- Zella Voice: undo sql/zella_business_purge_complete.sql exactly: the three functions that delete a business come back from
--- zella_function_archive, then this file's five functions go. No data changes; what was purged meanwhile stays purged.
+-- zella_function_archive, then this file's own functions go. No data changes; what was purged meanwhile stays purged.
 -- Refuses, changing nothing:
 --   ROLLBACK_BLOCKED the purge switch is on: the earlier versions leave data behind, so switch it off first
 --   ROLLBACK_DRIFT   a function is not this file's version (someone changed it since)
@@ -20,16 +20,17 @@ do $$
 declare f record; arch record; v_n int := 0;
   owned constant jsonb := '{
     "public.zella_business_purge_email_codes()": "f0851aa6073a6b945c6e69a2e324be42",
-    "public.zella_business_purge_rules()": "f05566f7060c2c8b3267a71f4ada3a6b",
+    "public.zella_business_purge_rules()": "46677cda97297e483988ec6fc3979cca",
     "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
-    "public.zella_business_purge_stops(uuid)": "ca6e8817fe4954cf8f538b649220e81c",
+    "public.zella_business_purge_sending()": "efad2cf9a9787b706ece949dc8381fb6",
+    "public.zella_business_purge_stops(uuid)": "079a7212fbbbd04527ba1840b0fa9fc0",
     "public.zella_business_purge_stop(uuid)": "ec3e67ddc98fa6cd64170b67b9545c30",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "a19a87847648321eff813994ce675662"
+    "public.zella_business_purge_rows(uuid)": "bc74acbf89b7a71cd7b30feb14b57856"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
-    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "ce0b5c27d155967f81d69f8e89d9cb47"],
+    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "13ba6a16a86fd3dff7e9bef5dd2f8c27"],
     "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "115b05eb7105a5f3525e3ae1b894cf00"]
   }';
 begin
@@ -57,5 +58,5 @@ begin
   delete from public.zella_function_archive where migration = 'zella_business_purge_complete';
 end $$;
 drop function if exists public.zella_business_purge_rows(uuid), public.zella_business_purge_files(uuid), public.zella_business_purge_stop(uuid), public.zella_business_purge_stops(uuid),
-  public.zella_business_purge_unlisted(), public.zella_business_purge_rules(), public.zella_business_purge_email_codes();
+  public.zella_business_purge_sending(), public.zella_business_purge_unlisted(), public.zella_business_purge_rules(), public.zella_business_purge_email_codes();
 commit;

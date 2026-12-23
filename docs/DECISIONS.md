@@ -348,6 +348,7 @@ Not found (no record anywhere).
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
 | [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
+| [D-364](#d-364) | 23 Dec 2026 | Decided (built, not applied) | Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion | [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open) |
 
 ## Each decision
 
@@ -2773,6 +2774,23 @@ assigned to, the owner answered: "Allow unassigned too". Staff may finish such a
 lead; it does not become theirs. Work assigned to someone else stays closed to them, only managers, Admins and owners assign (D-91),
 and a callback nobody has still waits to be assigned. Widens D-231. D-357 to D-360 are recorded on the CRM base branch.
 _(23 Dec 2026; Decided; rules: TEN-9; [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open))_
+
+### D-364
+
+**Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion (owner, 23 Dec 2026).**
+Asked "Do you approve the deletion rule, and can I push these 7 updates to GitHub?", with the rule shown, the owner answered:
+"approve". The rule, for the emails kept in `billing_email_intents`:
+- **Deleted with the business:** phone number, new admin, access, privacy, service and location emails (P1, P3 to P16, S7, M2 to M6,
+  M8 to M18, M21 to M25, M27).
+- **Kept, and they stop the deletion:** every billing notice (A to I and M1), "extra location requested" (P2, it shows a price) and the
+  texts and emails used notices (U1 to U4).
+- **A type nobody has placed** stops the deletion until it is placed.
+- **An email still waiting is never sent** once its business is deleted. One being sent makes the deletion stop and try again.
+
+Still open: how long billing records are kept after a deletion; until that is decided, a business with any can't be deleted.
+The list is `zella_business_purge_email_codes()`.
+_(23 Dec 2026; Decided; rules: PRV-4, REQ-PRV-01; [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open);
+`sql/zella_business_purge_complete.sql`, built, not applied)_
 
 ## Needs a number or conflicts
 

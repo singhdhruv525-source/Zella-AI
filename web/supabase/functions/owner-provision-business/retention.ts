@@ -107,6 +107,8 @@ export const REFUSALS: Record<string, [string, number]> = {
   ASSISTANT_ACTIVE: ["This business's AI receptionist still answers. Retire it first.", 409],
   PURGE_LIST_INCOMPLETE: ["Zella Voice stores a new kind of data that deleting a business doesn't cover yet, so nothing was deleted. Tell the Zella Voice developer.", 409],
   EMAIL_BEING_SENT: ["An email to this business is being sent right now, so nothing was deleted. Try again in 10 minutes.", 409],
+  NUMBER_BEING_BOUGHT: ["A phone number is being bought for this business, so nothing was deleted. Try again once the order is finished.", 409],
+  WORK_IN_PROGRESS: ["Zella Voice is sending or saving something for this business right now, so nothing was deleted. Try again in 45 minutes.", 409],
   EMAIL_CODE_UNCLASSIFIED: ["This business has an email of a kind Zella Voice hasn't placed yet: it may be a billing notice, so nothing was deleted. Tell the Zella Voice developer.", 409],
   NUMBERS_STILL_ASSIGNED: ["Release this business's phone numbers on Voice & numbers first.", 409],
   // sql/zella_legal_hold_deletions.sql: a stuck call deletion

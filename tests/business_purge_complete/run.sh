@@ -159,8 +159,8 @@ for t in ${BLOCKS//[\',]/ }; do case $t in offer_redemptions) w=OFFER_HISTORY_KE
 [ "$(f "select string_agg(distinct quote_literal(tbl), ',' order by quote_literal(tbl)) from public.zella_business_purge_rules() where rule = 'blocks'" | tail -1)" = "$(tr ',' '\n' <<< "$BLOCKS" | sort | paste -sd, -)" ] && ok "this list is the rules' own" || bad "the test's list of blocking tables differs from the rules"
 r=$(try "reset role; update public.business_assistants set lifecycle = 'active' where business_id = '$A'; set local role service_role; $DUE"); [ "$(line REQUEST "$r")" = "blocked ASSISTANT_ACTIVE" ] && ok "a business whose assistant still answers waits" || bad "assistant: $(line REQUEST "$r")"
 
-# 5b. account emails waiting in billing_email_intents: those about money stop a purge, the others go with the business (proposed,
-# 23 Dec 2026, awaiting the owner). INT <codes> <business>: one row per code and status; CODES <kind>: the list
+# 5b. account emails waiting in billing_email_intents: those about money stop a purge, the others go with the business (D-364).
+# INT <codes> <business>: one row per code and status; CODES <kind>: the list
 INT() { echo "insert into public.billing_email_intents (business_id, code, dedupe_key, data, status) select '$2', c, 'email:' || c || ':zt:' || s || ':$2', '{\"person\": \"Test Person\"}', s from unnest(array[$1]::text[]) c, unnest(array['pending', 'claimed', 'queued', 'held']) s"; }
 CODES() { f "select string_agg(quote_literal(code), ',') from public.zella_business_purge_email_codes() where kind = '$1'" | tail -1; }
 ACC=$(CODES account); BIL=$(CODES billing); LEFTI="select 'INTENTS ' || count(*) filter (where business_id = '$A') || ' ' || count(*) filter (where business_id = '$B' and dedupe_key like '%:zt:%') from public.billing_email_intents"
@@ -223,6 +223,71 @@ r=$(unplaced "$(f "$WRITES" | tail -1)"); [ "$r" = ok ] && ok "every email of th
 r=$(unplaced "$(f "begin; create function public.zt_mail() returns void language sql as 'select public.zella_business_email(null, ''M98'', null, null)'; $WRITES; rollback" | tail -1)"); [ "$r" = "M98 is not placed" ] && ok "a function that writes a new code is caught" || bad "a new code is not caught: $r"
 r=$(q "select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.billing_email_intents'::regclass and conname = 'billing_email_intents_code_check'" | tail -1)
 [[ "$r" == *"'^([A-I][0-9]{1,2}|P[0-9]{1,2}|S7|M[0-9]{1,2}|U[1-4])\$'"* ]] && ok "the queue takes no other family of codes" || bad "the queue takes other codes now: place them, then change this check: $r"
+
+# 5e. the same for every other queue a worker takes work from (zella_business_purge_sending): while a worker has something of
+# the business at a provider the purge waits; once its claim is over, it doesn't. BUSY <table> <what> <values>; one row each
+HAVE() { f "do \$x\$ begin if not exists (select 1 from public.$1 where business_id = '$A') then perform zpf.fill_one('$1', '$A'); end if; end \$x\$" > /dev/null; }
+BUSY() { local t=$1 what=$2 code=$3 now=$4 over=$5 r1 r2 r3; HAVE "$t"
+  r1=$(try "reset role; set local session_replication_role = replica; update public.$t set $now where business_id = '$A'; set local session_replication_role = origin; set local role service_role; $DUE" "select 'KEPT ' || count(*) from public.$t where business_id = '$A'")
+  r2=$(try "reset role; set local session_replication_role = replica; update public.$t set $over where business_id = '$A'; set local session_replication_role = origin; set local role service_role; $DUE")
+  r3=$(DWHY "do \$x\$ begin if not exists (select 1 from public.$t where business_id = '$A') then perform zpf.fill_one('$t', '$A'); end if; end \$x\$; update public.$t set $now where business_id = '$A'")
+  [ "$(line REQUEST "$r1")" = "blocked $code" ] && [ "$(line BIZ "$r1")" = "1 1" ] && [ "$(line KEPT "$r1")" -ge 1 ] && [ "$(line REQUEST "$r2")" = purged ] && [[ ",${r3#NOT_A_DRAFT: }," == *",${code,,},"* ]] \
+    && ok "$what: the purge waits and removes nothing, a draft too; not for good" || bad "$what: now $(line REQUEST "$r1") $(line BIZ "$r1") $(grep -m1 ERROR <<< "$r1"); later $(line REQUEST "$r2") $(grep -m1 ERROR <<< "$r2"); draft $r3"; }
+W=WORK_IN_PROGRESS
+BUSY sms_messages "a text being sent (a customer's, or a staff alert)" $W "direction = 'outbound', status = 'queued', metadata = '{}', created_at = now() - interval '1 hour', updated_at = now()" "direction = 'outbound', status = 'queued', metadata = '{}', created_at = now() - interval '31 minutes', updated_at = now() - interval '31 minutes'"
+BUSY email_messages "an email to a customer being sent" $W "direction = 'outbound', status = 'queued', created_at = now(), updated_at = now()" "direction = 'outbound', status = 'queued', created_at = now() - interval '31 minutes', updated_at = now() - interval '31 minutes'"
+BUSY callbacks "a call back being placed" $W "status = 'in_progress', auto_call = true, locked_at = now()" "status = 'in_progress', auto_call = true, locked_at = now() - interval '46 minutes'"
+BUSY followup_tasks "a follow-up call being placed" $W "status = 'in_progress', channel = 'call', claimed_at = now()" "status = 'in_progress', channel = 'call', claimed_at = now() - interval '46 minutes'"
+BUSY meta_outbox "a Messenger, Instagram or WhatsApp reply being sent" $W "status = 'sending', claimed_at = now()" "status = 'sending', claimed_at = now() - interval '11 minutes'"
+BUSY reviews "a reply to a Google review being posted" $W "status = 'posting', post_claimed_at = now()" "status = 'posting', post_claimed_at = now() - interval '16 minutes'"
+BUSY calendar_sync_queue "an appointment being written to its calendar" $W "status = 'in_progress', claimed_at = now()" "status = 'in_progress', claimed_at = now() - interval '31 minutes'"
+BUSY business_assistants "a receptionist being saved at the voice provider" $W "sync = 'sending', claim_token = gen_random_uuid(), claimed_at = now(), sent_at = now()" "sync = 'sending', claim_token = gen_random_uuid(), claimed_at = now() - interval '11 minutes', sent_at = now() - interval '11 minutes'"
+BUSY business_assistants "one just claimed, last saved long ago" $W "sync = 'claimed', claim_token = gen_random_uuid(), claimed_at = now(), sent_at = now() - interval '9 days'" "sync = 'in_sync', claim_token = null, claimed_at = null"
+BUSY business_messaging_profiles "a texting profile being made" $W "status = 'creating', claim_token = gen_random_uuid(), claimed_at = now()" "status = 'creating', claim_token = gen_random_uuid(), claimed_at = now() - interval '6 minutes'"
+BUSY business_email_domain_removals "an email domain being removed" $W "status = 'sending', next_attempt_at = now() + interval '9 minutes'" "status = 'sending', next_attempt_at = now() - interval '1 minute'"
+BUSY number_orders "a phone number being bought" NUMBER_BEING_BOUGHT "kind = 'purchase', status = 'placing', updated_at = now() - interval '2 hours'" "kind = 'purchase', status = 'needs_check'"
+r=$(try "reset role; set local session_replication_role = replica; update public.sms_messages set direction = 'outbound', status = 'queued', metadata = '{\"rate_limited\": \"true\"}', created_at = now(), updated_at = now() where business_id = '$A'; set local session_replication_role = origin; set local role service_role; $DUE")
+[ "$(line REQUEST "$r")" = purged ] && ok "a text waiting for a later try is not with the provider: it goes with the business" || bad "rate limited text: $(line REQUEST "$r") $(grep -m1 ERROR <<< "$r")"
+
+# 5f. claimed, but nothing is at a provider yet: the purge needn't wait, because the worker's next step needs the business
+HAVE staff_notifications; HAVE appointment_reminders; HAVE followup_tasks; HAVE ai_text_replies; HAVE meta_outbox
+CLAIMED="reset role; set local session_replication_role = replica; update public.staff_notifications set delivery_status = 'sending', claimed_at = now(), sms_status = 'pending' where business_id = '$A';
+  update public.appointment_reminders set status = 'sending', claimed_at = now(), claim_expires_at = now() + interval '14 minutes' where business_id = '$A';
+  update public.followup_tasks set status = 'in_progress', channel = 'sms', claimed_at = now(), claim_expires_at = now() + interval '14 minutes' where business_id = '$A';
+  update public.ai_text_replies set status = 'claimed', claim_token = '$MID', claimed_at = now(), claim_expires_at = now() + interval '4 minutes' where business_id = '$A';
+  create temp table was on commit drop as select 'staff' k, id from public.staff_notifications where business_id = '$A' union all select 'ai', id from public.ai_text_replies where business_id = '$A' union all select 'meta', id from public.meta_outbox where business_id = '$A';
+  set local session_replication_role = origin; set local role service_role; $DUE; reset role"
+LATE="$CLAIMED; create function pg_temp.late(p text) returns text language plpgsql as \$x\$ declare v text; begin execute p into v; return coalesce(v, 'nothing'); exception when others then return split_part(sqlerrm, ':', 1); end \$x\$;
+  select 'ALERTMAIL ' || pg_temp.late(\$q\$select public.zella_queue_platform_email('$A', 'M15', 'email:M15:' || id, 'x@purge.test', 'S', 'h', 't', true)::text from was where k = 'staff' limit 1\$q\$);
+  select 'ALERTDONE ' || pg_temp.late(\$q\$select public.zella_finish_owner_email(id, 'sent') from was where k = 'staff' limit 1\$q\$);
+  select 'TEXT ' || pg_temp.late(\$q\$select public.zella_log_outbound_sms('$A', null, '+15555550100', '+15555550101', 'hello', 'task:late-one')::text\$q\$);
+  select 'EMAIL ' || pg_temp.late(\$q\$select public.zella_log_outbound_email('$A', null, 'x@purge.test', 'y@purge.test', 'S', 't', 'h', 'task:late-two')::text\$q\$);
+  select 'META ' || pg_temp.late(\$q\$select public.zella_meta_send_token(id) from was where k = 'meta' limit 1\$q\$);
+  select 'AITOOL ' || pg_temp.late(\$q\$select public.zella_ai_text_tool(id, '$MID', 'booking', 'book', '{}')::text from was where k = 'ai' limit 1\$q\$);
+  select 'AI ' || pg_temp.late(\$q\$select public.zella_ai_text_report(id, '$MID', '{\"kind\": \"reply\", \"text\": \"hi\"}')::text from was where k = 'ai' limit 1\$q\$)"
+r=$(try "$LATE" "select 'NEW ' || (select count(*) from public.sms_messages where metadata ->> 'dedupe_key' like 'task:late%') || (select count(*) from public.email_messages where metadata ->> 'dedupe_key' like 'task:late%') || (select count(*) from public.platform_emails where dedupe_key in (select 'email:M15:' || id from was)) || (select count(*) from public.staff_notifications where id in (select id from was))")
+[ "$(line REQUEST "$r")" = purged ] && [ "$(line BIZ "$r")" = "0 1" ] && ok "staff alerts, reminders, follow-up texts and AI replies only claimed: the purge doesn't wait" || bad "only claimed: $(line REQUEST "$r") $(grep -m1 ERROR <<< "$r")"
+[[ "$(line ALERTMAIL "$r")" == *"violates foreign key"* ]] && [ "$(line ALERTDONE "$r")" = sent ] && [ "$(line TEXT "$r")" = INVALID_BUSINESS ] && [ "$(line EMAIL "$r")" = INVALID_BUSINESS ] && [ "$(line META "$r")" = nothing ] \
+  && [ "$(line AITOOL "$r")" = CLAIM_INVALID ] && [ "$(line AI "$r")" = CLAIM_INVALID ] && [ "$(line NEW "$r")" = 0000 ] && ok "and each worker's next step finds no business: no alert email, reminder, text, social or AI reply goes out" || bad "late workers: $(grep -E '^(ALERT|TEXT|EMAIL|META|AI|NEW)' <<< "$r" | tr '\n' ';')"
+
+# at the same moment, on the locks: any of these queues held by a claim stops the purge, with a warning, never a deadlock
+TM=$(mktemp); r2=""
+for t in $(f "select string_agg(tbl, ' ') from public.zella_business_purge_sending()" | grep -E '^[a-z_ ]+$'); do HAVE "$t"; f "select count(*) from public.$t where business_id = '$A'" | tail -1 | grep -qx 0 && { r2="$r2 $t:norow"; continue; }
+  holding "select 1 from public.$t where business_id = '$A' for update"
+  w=2s; [ "$t" = business_assistants ] && w=10s   # noting on the request that it waits touches the receptionist's row (zella_assistant_on_deletion_request), after the purge let go of everything of the business
+  r=$(try "set local lock_timeout = '$w'; $DUE" "select 'ALERT ' || severity from public.platform_alerts where kind = 'business_deletion_blocked' and business_id = '$A' and status = 'open'"); f "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'zbp_hold_$$'" > /dev/null; wait $HP 2>/dev/null
+  case "$(line REQUEST "$r")" in "blocked EMAIL_BEING_SENT"|"blocked NUMBER_BEING_BOUGHT"|"blocked $W") [ "$(line ALERT "$r")" = warning ] || r2="$r2 $t:$(line ALERT "$r")";; *) r2="$r2 $t:$(line REQUEST "$r")";; esac; done; rm -f "$TM"
+[ -z "$r2" ] && ok "each queue being claimed at the same moment: the purge stops, never a deadlock, and waits for the next run, with a warning" || bad "claims at the same moment:$r2"
+
+# 5g. no queue is forgotten: every table with a claim, or a status that says a worker has it, is in the list or in claimed_tables.txt with its reason
+QUEUES="select string_agg(c.relname, ' ' order by c.relname) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition and (
+   exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attname ~ '(^|_)(claim|claimed_at|claim_token|claim_expires_at|locked_at|lease_until|dispatched_at)\$')
+   or exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'c' and pg_get_constraintdef(k.oid) ~ '''(sending|claimed|posting|placing|processing|in_progress|creating|running)'''))"
+missing() { local t o=""; for t in $1; do grep -qE "^$t \| " "$HERE/claimed_tables.txt" || [[ " $LISTED " == *" $t "* ]] || o="$o $t"; done; echo "$o"; }
+LISTED=$(q "select string_agg(tbl, ' ') from public.zella_business_purge_sending()"); FOUND=$(q "$QUEUES")
+r=$(missing "$FOUND"); [ "$(wc -w <<< "$FOUND")" -gt 30 ] && [ -z "$r" ] && ok "every queue a worker takes work from ($(wc -w <<< "$FOUND") tables) is placed" || bad "place it in zella_business_purge_sending() or claimed_tables.txt:$r"
+r=$(missing "$(q "begin; create table public.zt_queue (id uuid, business_id uuid references public.businesses (id) on delete cascade, claimed_at timestamptz); $QUEUES; rollback" | grep zt_queue)"); [ "$r" = " zt_queue" ] && ok "a new queue is caught" || bad "a new queue is not caught:$r"
+r=$(q "select string_agg(t || c, ' ') from (select x.tbl t, '' c from public.zella_business_purge_sending() x where not exists (select 1 from pg_constraint k where k.conrelid = to_regclass('public.' || x.tbl) and k.contype = 'f' and k.confrelid = 'public.businesses'::regclass) union all select x.tbl, ':both' from public.zella_business_purge_sending() x where x.tbl = any (string_to_array('$(grep -vE '^#' "$HERE/claimed_tables.txt" | cut -d' ' -f1 | tr '\n' ' ')', ' '))) y"); [ -z "$r" ] && ok "each listed queue exists, names its business, and is placed once" || bad "listed queues: $r"
 
 # 6. one that can't be deleted doesn't stop the others
 OTHERREQ="insert into public.businesses (id, name) values ('$X', 'Cedar Test Salon'); insert into public.business_deletion_requests (business_id, business_name, status, reason, requested_by, confirmed_by, confirmed_at, purge_after) values ('$X', 'Cedar Test Salon', 'confirmed', 'test', '$ADM', '$ADM', now(), now() - interval '9 days');
