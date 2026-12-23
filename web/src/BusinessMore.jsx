@@ -526,14 +526,13 @@ function StoreCard({ workspace, onNotice }) {
 }
 
 function GoogleLeadsCard({ workspace, onNotice }) {
-  const canSee = ["owner", "admin", "manager"].includes(workspace.role);
   const canManage = ["owner", "admin"].includes(workspace.role);
   const [version, setVersion] = useState(0);
   const [fresh, setFresh] = useState(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const status = useLoad(async () => {
-    if (!canSee) return null;
+    if (!canManage) return null;
     const r = await supabase.rpc("zella_google_lead_status", { p_business_id: workspace.id });
     if (r.error) return /could not find the function/i.test(r.error.message) ? { missing: true } : { error: explain(r.error) };
     return r.data;
@@ -554,7 +553,7 @@ function GoogleLeadsCard({ workspace, onNotice }) {
     setFresh(null); setVersion((v) => v + 1); onNotice("Google leads stopped.");
   }
   const copy = (text, what) => navigator.clipboard?.writeText(text).then(() => onNotice(`${what} copied.`), () => {});
-  if (!canSee || status.data?.missing) return null;
+  if (!canManage || status.data?.missing) return null;
   const st = status.data ?? {};
   const live = st.has_key && st.enabled;
   return (
@@ -586,7 +585,7 @@ function GoogleLeadsCard({ workspace, onNotice }) {
 }
 
 export function IntegrationsPage({ workspace, refreshKey, onNotice }) {
-  const canManage = ["owner", "admin", "manager"].includes(workspace.role);
+  const canManage = ["owner", "admin"].includes(workspace.role);
   const { data, error, loading, reload } = useLoad(async () =>
     orThrow(await supabase.from("integrations").select("id, provider, status, account_email").eq("business_id", workspace.id)), [workspace.id, refreshKey]);
   const rowFor = (item) => (data ?? []).find((r) => {

@@ -262,7 +262,7 @@ function ServicesEditor({ w, data }) {
   }
   return (
     <Card title="Services" sub="What callers can ask about and book. Your AI receptionist names these services, asks which one the caller wants, and books it for the right length. It quotes a price only when you enter one.">
-      {!edit && <Banner tone="warn">Only owners, admins and managers can change services. You can see them.</Banner>}
+      {!edit && <Banner tone="warn">Only an owner or admin can change services. You can see them.</Banner>}
       {rows.length === 0 && <Empty title="No services yet">Add the services callers can book, like "Haircut, 30 minutes".</Empty>}
       {rows.map((r, i) => (
         <div key={i} className="zs-grid" style={{ marginBottom: 12, paddingBottom: 12, borderBottom: "1px solid var(--zs-line, rgba(0,0,0,.08))" }}>
@@ -311,7 +311,9 @@ const ROLE_ROWS = [
   ["See customers, calendar, calls", ["owner", "admin", "manager", "staff", "viewer"]],
   ["Add and edit customers and appointments", ["owner", "admin", "manager", "staff"]],
   ["Listen to recordings, read transcripts", ["owner", "admin", "manager"]], // staff too where the owner allows it (Call recording and privacy)
-  ["Change automations, hours, AI receptionist", ["owner", "admin", "manager"]],
+  ["Change automations, hours, services, AI receptionist", ["owner", "admin"]],
+  ["Connect apps, website forms, lead sources", ["owner", "admin"]],
+  ["See reports", ["owner", "admin", "manager"]],
   ["Business profile, logo, words", ["owner", "admin"]],
   ["Invite people and change roles", ["owner", "admin"]],
   ["Approve sensitive actions, security log", ["owner", "admin"]],
@@ -377,14 +379,14 @@ function ConfigFacts({ w, onGo, pick }) {
   const [emergencyPolicy] = useEmergencyPolicy();   // the Emergencies line says what the server does (UX-1)
   return (
     <LoadState state={state}>{(d) => {
-      if (!roleIn(w, LEAD)) return <Banner tone="warn">An owner, admin or manager can see and change how calls are handled.</Banner>;
+      if (!roleIn(w, LEAD)) return <Banner tone="warn">Only an owner, admin or manager can see how calls are handled.</Banner>;
       const rules = d.config?.escalation_rules ?? {};
       return (
         <>
           <Card title="Current settings" sub="What the AI receptionist does right now (the live version).">
             <Facts rows={pick(rules, d.config ?? {}, emergencyPolicy)} />
           </Card>
-          <LinkRows rows={[{ title: "Change these", detail: "Voice and personality: instructions, after hours, hand over and emergencies", onClick: () => onGo("settings/receptionist/voice") }]} />
+          <LinkRows rows={[{ title: roleIn(w, MANAGE) ? "Change these" : "See all of them", detail: "Voice and personality: instructions, after hours, hand over and emergencies", onClick: () => onGo("settings/receptionist/voice") }]} />
         </>
       );
     }}</LoadState>
@@ -732,7 +734,7 @@ const EXPORTS = {
 function DataExport({ w }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState({ text: "", error: "" });
-  const allowed = roleIn(w, LEAD);
+  const allowed = roleIn(w, MANAGE);   // ARCHITECTURE §27: customers, export: owner and Admin
   async function run(table) {
     setBusy(table);
     setMsg({ text: "", error: "" });
@@ -754,7 +756,7 @@ function DataExport({ w }) {
     } catch (err) { setMsg({ text: "", error: say(err) }); } finally { setBusy(""); }
   }
   return (
-    <Card title="Export your records" sub="CSV files with your business's records only, each time both in UTC and in your business's time zone. Owners, admins and managers.">
+    <Card title="Export your records" sub="CSV files with your business's records only, each time both in UTC and in your business's time zone. For owners and admins.">
       <Banner tone="success">{msg.text}</Banner><Banner tone="error">{msg.error}</Banner>
       {allowed ? <ul className="zs-rows">{Object.entries(EXPORTS).map(([t, [label]]) => <li key={t}><div><strong>{label}</strong><small>All of them, as CSV</small></div><button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => run(t)}>{busy === t ? "Exporting…" : "Download"}</button></li>)}</ul>
         : <p className="zs-muted">Your role can't export records.</p>}
@@ -953,7 +955,7 @@ function Privacy({ w, onOpenPerson, onNotice }) {
           ["If you cancel", "Records kept 30 days after you cancel, then scheduled for deletion."],
           ["If you delete your account", "Frozen at once, then deleted 30 days after Zella Voice confirms, unless you cancel"]]} />
       </Card>
-      {roleIn(w, DATA_RIGHTS_ROLES) ? <DataRightsList workspace={w} onOpenPerson={onOpenPerson} onNotice={onNotice} /> : <p className="zs-muted">Managers and above handle customer data requests.</p>}
+      {roleIn(w, DATA_RIGHTS_ROLES) ? <DataRightsList workspace={w} onOpenPerson={onOpenPerson} onNotice={onNotice} /> : <p className="zs-muted">Owners and admins handle customer data requests.</p>}
       <LegalDocs w={w} />
       <DeleteAccount w={w} />
     </>
@@ -1051,8 +1053,8 @@ function registry(w) {
     ] },
     { key: "crm", label: "CRM and customers", icon: "group", items: [
       page("records", "Customer records", (c) => <CustomerRecords w={w} records={c.records} onNotice={c.onNotice} />, "fields duplicate status"),
-      page("leads", "Lead management", () => <LeadSourcesPage workspace={w} refreshKey={0} />, "sources"),
-      page("forms", "Website forms", () => <WebsiteForms w={w} />, "website form contact embed code key allowed websites"),
+      page("leads", "Lead management", () => only(manage, <LeadSourcesPage workspace={w} refreshKey={0} />), "sources"),
+      page("forms", "Website forms", () => only(manage, <WebsiteForms w={w} />), "website form contact embed code key allowed websites"),
       page("assignment", "Lead assignment rules", () => <LeadRules w={w} />, "assign route priority urgent keyword source rule"),
       page("questions", "Qualifying questions", () => <LeadQuestions w={w} />, "qualify qualification questions required answer"),
       page("pipeline", "Pipeline", lazyNeeds("Pipeline stages aren't editable yet.", "Leads move through the fixed stages on the Leads page; changing stage never changes the customer's details.")),
@@ -1077,7 +1079,8 @@ function registry(w) {
       page("suggestions", "You might also need", () => <CrossSellPanel w={w} />, "cross sell upsell suggest offer after service follow up"),
       page("recovery", "Failure recovery", (c) => only(lead, <FailedWorkPage workspace={w} refreshKey={0} onNotice={c.onNotice} />), "failed retry"),
     ] },
-    { key: "integrations", label: "Integrations", icon: "extension", items: [
+    // hidden below Admin (ARCHITECTURE §27): the server refuses their changes too
+    manage && { key: "integrations", label: "Integrations", icon: "extension", items: [
       page("available", "Integrations", (c) => <IntegrationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "google outlook connected accounts health reconnect"),
       page("calendar", "Calendar accounts", () => <CalendarConnections w={w} />, "calendar"),
       page("health", "Integration health", () => <PhoneTroubleshooting w={w} />, "errors sync"),
@@ -1105,7 +1108,7 @@ function registry(w) {
     { key: "reports", label: "Reports and preferences", icon: "monitoring", items: [
       page("dashboard", "Dashboard preferences", lazyNeeds("Dashboard preferences aren't available yet.", "Today opens first; each report remembers its period while you're on it.")),
       page("reporting", "Reporting preferences", () => <ReportSchedule key={`${w.id}:${roleIn(w, LEAD)}`} w={w} />, "daily report summary time recipients schedule"),
-      page("performance", "Business performance", () => <ReportsPage workspace={w} refreshKey={0} />, "calls leads appointments"),
+      page("performance", "Business performance", () => only(lead, <ReportsPage workspace={w} refreshKey={0} />), "calls leads appointments"),
       page("export", "Data export", () => <DataExport w={w} />, "csv"),
     ] },
     { key: "help", label: "Help and support", icon: "help", items: [
@@ -1120,7 +1123,7 @@ function registry(w) {
       page("appearance", "Appearance", () => <AppearancePanel />, "sidebar dock notification sound chime"),
       page("logout", "Sign out", (c) => <SignOutPanel who="you" onSignOut={c.onSignOut} signOutError={c.signOutError} />, "logout"),
     ] },
-  ];
+  ].filter(Boolean);
 }
 
 // What really happens to texts and emails for this business, from the server (zella_messaging_status), not a fixed
