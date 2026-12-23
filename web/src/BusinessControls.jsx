@@ -10,7 +10,8 @@ import { OwnRuleButton } from "./BusinessOwnRule";
 import { CATALOG, NOTIFY_OPTIONS, isPreferred, orderTypes } from "./automationCatalog";
 
 const MANAGERS = ["owner", "admin", "manager"];
-export const canControl = (workspace) => MANAGERS.includes(workspace.role);
+export const canControl = (workspace) => MANAGERS.includes(workspace.role);   // tries a failed run again
+const canChange = (workspace) => ["owner", "admin"].includes(workspace.role);   // switches and options (ARCHITECTURE §27)
 
 function Switch({ on, onChange, label, disabled }) {
   return (
@@ -66,7 +67,7 @@ function ChannelReview({ row, canDecide, onNotice, onChanged }) {
   );
 }
 
-function AutomationCard({ row, role, live, canManage, recommended, runs, audits, historyFailed, people, nameOf, tz, onNotice, onChanged }) {
+function AutomationCard({ row, role, live, canManage, canEdit, recommended, runs, audits, historyFailed, people, nameOf, tz, onNotice, onChanged }) {
   const isBase = CATALOG.some(([t]) => t === row.trigger_type);
   const fields = [...(AUTOMATION_OPTIONS[row.trigger_type] ?? []), { key: "notify_via", label: "Tell the owner by", options: NOTIFY_OPTIONS }];
   const [draft, setDraft] = useState(row.trigger_config ?? {});
@@ -108,7 +109,7 @@ function AutomationCard({ row, role, live, canManage, recommended, runs, audits,
         </div>
         <div className="ba-auto-side">
           <Pill tone={row.status === "active" ? "success" : on ? "warning" : ""}>{stateText}</Pill>
-          {canManage && <Switch on={on} disabled={busy} label={`${row.name} on or off`} onChange={(next) => call(next, null, `${row.name} is ${next ? "on" : "off"}.`)} />}
+          {canEdit && <Switch on={on} disabled={busy} label={`${row.name} on or off`} onChange={(next) => call(next, null, `${row.name} is ${next ? "on" : "off"}.`)} />}
         </div>
       </div>
       {canManage && <ChannelReview row={row} canDecide={["owner", "admin"].includes(role)} onNotice={onNotice} onChanged={onChanged} />}
@@ -123,7 +124,7 @@ function AutomationCard({ row, role, live, canManage, recommended, runs, audits,
         <button type="button" className="ba-link ba-auto-toggle" aria-expanded={history} onClick={() => setHistory(!history)}>
           {history ? "Hide history" : `History${failedRecently ? ` (${failedRecently} failed)` : ""}`}
         </button>
-        {canManage && (row.status === "active" || row.status === "disabled" || row.status === "paused") && (
+        {canEdit && (row.status === "active" || row.status === "disabled" || row.status === "paused") && (
           <button type="button" className="ba-link ba-auto-toggle" disabled={busy} onClick={() => call(row.status === "disabled", null, `${row.name} is ${row.status === "disabled" ? "on" : "paused"}.`)}>
             {row.status === "disabled" ? "Resume" : "Pause"}
           </button>
@@ -131,7 +132,7 @@ function AutomationCard({ row, role, live, canManage, recommended, runs, audits,
       </div>
       {history && historyFailed && <p className="ba-muted">Run history unavailable</p>}
       {history && !historyFailed && <RunsPanel runs={runs} audits={audits} nameOf={nameOf} people={people} canManage={canManage} tz={tz} onNotice={onNotice} onChanged={onChanged} />}
-      {canManage && fields.length > 0 && (
+      {canEdit && fields.length > 0 && (
         <>
           <button type="button" className="ba-link ba-auto-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? "Hide options" : "Change options"}
@@ -185,6 +186,7 @@ const WEEK = 7 * 86400000;
 
 export function AutomationsPage({ workspace, refreshKey, onNotice }) {
   const canManage = canControl(workspace);
+  const canEdit = canChange(workspace);
   const tz = workspace.timezone;
   const [tab, setTab] = useState("all");
   const roster = useRoster(workspace);
@@ -230,7 +232,7 @@ export function AutomationsPage({ workspace, refreshKey, onNotice }) {
   return (
     <>
       <PageHead crumb="AI and automation / Automations" title="Automations"
-        sub={canManage ? "See what's running, what happened, and fix what failed. Changes apply straight away." : "Follow ups, reminders and check ins that run for you."}>
+        sub={canEdit ? "See what's running, what happened, and fix what failed. Changes apply straight away." : canManage ? "See what's running, what happened, and fix what failed." : "Follow ups, reminders and check ins that run for you."}>
         <OwnRuleButton workspace={workspace} onNotice={onNotice} onSaved={reload} />
       </PageHead>
       <Notice error={error} onRetry={reload} />
@@ -255,14 +257,14 @@ export function AutomationsPage({ workspace, refreshKey, onNotice }) {
         ) : (
           <ul className="ba-autos">
             {shown.map((row) => (
-              <AutomationCard key={row.id} row={row} role={workspace.role} live={live} canManage={canManage} recommended={Boolean(workspace.industry) && isPreferred(row.trigger_type, workspace.industry)}
+              <AutomationCard key={row.id} row={row} role={workspace.role} live={live} canManage={canManage} canEdit={canEdit} recommended={Boolean(workspace.industry) && isPreferred(row.trigger_type, workspace.industry)}
                 historyFailed={data.runsFailed || data.auditsFailed} runs={runsFor(row.id)} audits={auditsFor(row.id)} people={data.people} nameOf={roster.nameOf} tz={tz}
                 onNotice={onNotice} onChanged={reload} />
             ))}
           </ul>
         )}
       </section>
-      {!canManage && <p className="ba-muted ba-gap">Only owners, admins and managers can change automations.</p>}
+      {!canEdit && <p className="ba-muted ba-gap">Only an owner or admin can change automations.</p>}
     </>
   );
 }
