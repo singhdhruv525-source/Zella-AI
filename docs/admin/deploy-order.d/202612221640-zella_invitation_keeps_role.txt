@@ -1,2 +1,0 @@
-# Tenant isolation audit F-23 (22 Dec 2026). Independent.
-sql: sql/zella_invitation_keeps_role.sql

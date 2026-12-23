@@ -11,7 +11,9 @@
 --      (zella_call_integrity_trg), awaiting_report and ended_at_source (zella_calls_usage_trg, zella_process_call_usage),
 --      spam and is_spam (zella_billing_call_trg, zella_billing_charge_call), and reconcile_attempts, reconcile_claimed_at
 --      and reconcile_status (zella_calls_to_reconcile), and provider_status_rank (zella_record_call_status refuses a
---      status event older than the last one by it; found by review). Everything else is removed. Billing sees the same call, so
+--      status event older than the last one by it; found by review), and followed_up_at when it holds a time (a missed call
+--      the business marked followed up; without it zella_calls_page counted the erased call as an open missed call again,
+--      CodeAnt on #690). Everything else is removed, who followed up too. Billing sees the same call, so
 --      zella_billing_charge_call answers 'unchanged': no second charge. A call still waiting for its report (no
 --      outcome yet, awaiting_report or never ended) gets reconcile_attempts 6 and reconcile_status 'erased', so
 --      reconciliation never fetches the provider's copy and writes the transcript, summary, recording or number back
@@ -24,7 +26,9 @@
 --      so no transcript, summary, recording, number, callback or lead comes back), a status event
 --      (zella_record_call_status) and reconciliation (zella_reconcile_call). The report and status writers read the
 --      call under its row lock, which the erasure also takes, so a report that arrives while the erasure runs waits for
---      it and is then thrown away; a worker that claimed the call before the erasure is stopped the same way. The report
+--      it and is then thrown away; a worker that claimed the call before the erasure is stopped the same way, and every
+--      write of reconciliation looks at the mark again on the row as it is then (its first look takes no lock, so its
+--      not found, provider error and not ended answers were written over the erasure's; CodeAnt on #690). The report
 --      takes the call's customer FOR KEY SHARE before the call's row lock (the erasure's order since #686 locks the
 --      customer before its first write). The same order, found by review: zella_record_call_status (an ended-with-error
 --      event makes a callback through zella_call_integrity_trg, which needs the customer), zella_record_call_result
@@ -39,7 +43,7 @@
 --      Production's versions only: zella_record_inbound_call 0433ab15543896cf928ce57e09803140 ->
 --      97b7cf92e71d29f87b4396c9232ac46b, zella_record_call_status c4ac79f28fbb18da79ac49839f278236 ->
 --      b4f4b35d733edf59bdb26d46c3ede5b2, zella_reconcile_call 640e83020f7a5f2799aa7860917ef605 (sql/zella_call_costs.sql's,
---      applied) -> 5548844b3c00012b2fc49badbd9f2a96. Also sql/zella_quarantined_events.sql's (F-11, built, not applied)
+--      applied) -> fa9f2c5699c94097e99d7248fcabc597. Also sql/zella_quarantined_events.sql's (F-11, applied 23 Dec 2026)
 --      zella_record_inbound_call d470d7f1e5fd1311b75c641a6d3a7242 -> f4b460c9e60c2df44214549d2cf72558, with its kept
 --      event block left as it is. That file accepts only production's version, so it goes BEFORE this one. Replacing a function takes no table lock; every lock waits at most 2 seconds
 --      (lock_timeout, AI-12).
@@ -57,7 +61,9 @@
 --      zella_record_callback_attempt (it also gives an erased customer's callback no late attempt): production's
 --      c80bef3bd34071a67f5d4009a211dbac -> df4d1efd7ac9fdabe8b44c46567c81aa, after sql/zella_brand_name_full.sql
 --      3144d213ba3264d63071aedd7b455c70 -> a3684419e3e86fd266bbd702e683e247, after sql/zella_contact_window.sql
---      27cd1c73299d6a92ea83394910abcc52 -> 6f57d47079afe2ebfaf38ad7f64c8ee0.
+--      27cd1c73299d6a92ea83394910abcc52 -> 6f57d47079afe2ebfaf38ad7f64c8ee0 (production's today), after
+--      sql/zella_staff_own_work.sql (#255) 21b68b0b0a694fb52b3599b98fbe820c -> 185f5390b7c2d9fa511f3dac921ab033, with that
+--      file's own check (NOT_YOURS) left as it is. #255 refuses this file's version, so it goes BEFORE this one.
 --   5. The lead and callback paths (D-232; found by review). A lead form or call that matched the customer while the
 --      erasure ran used to append its note to the erased customer's row (zella_capture_lead's exact match updates
 --      customers.notes after waiting for the erasure's row lock). New trigger zella_erased_customer_row_guard (before
@@ -67,7 +73,7 @@
 --      review that links them is refused by #686's zella_erased_customer_link_guard.
 --   Nothing else changes.
 -- VERSION GUARD (DB-3): both functions must be #686's versions (or this file's); otherwise VERSION_MISMATCH and nothing
--- changes. zella_erase_customer_records c63e4a461987dc90c41edd5f0e09f75f -> 0184108cd86c06e9a09b049ebafd76c9;
+-- changes. zella_erase_customer_records c63e4a461987dc90c41edd5f0e09f75f -> c889313ac05197300e66e30705a5d2d5;
 -- zella_erase_customer (#686 on production, #215, #223, both; then each of those after #728):
 --   739c8cb28ece4783e2048bf53dc67b2b -> 4897a9642fe7f31498602ce9081ae84f, 68810614a965fd3270d863e66170431f -> 68d8430c5ae02ca854091747063ee719,
 --   93b5948fd34fcdf9bb288c5038f629a3 -> 7a979a8562de6629cb51330a63f7e58a, 972a3f6cad165091985dcca399d6e217 -> 0bb61f0be7e5e1dd13023d36e9647336,
@@ -77,10 +83,10 @@
 --   This file's edit and #728's commute. If #728 is applied after this file, #728 must also accept (old -> what its
 --   edits make): 4897a964 -> 5ce4801f, 68d8430c -> e55ef589, 7a979a85 -> fe2c4d20, 0bb61f0b -> df01f0a3 (full md5s
 --   above). zella_erased_customer_row_guard absent or this file's (06fdfebae78fa20940d6a49ce9456dca).
--- ORDER: right after sql/zella_erase_customer_everything.sql (PR #686). Runs at read committed only, after the schema
+-- ORDER: after sql/zella_erase_customer_everything.sql (PR #686, applied) and sql/zella_staff_own_work.sql (#255). Runs at read committed only, after the schema
 -- change lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged (owners and admins of the business erase; everyone else refused).
--- VERIFY: select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));  -- 0184108c...
+-- VERIFY: select md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));  -- c889313a...
 -- TESTS: tests/erase_customer_call_metadata/run.sh (isolated local test database only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_call_metadata_rollback.sql restores all six functions exactly
 -- and drops the row guard; run it before #686's rollback. It refuses (ROLLBACK_BLOCKED, naming the counts, nothing
@@ -105,7 +111,7 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', '0184108cd86c06e9a09b049ebafd76c9') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', '0184108cd86c06e9a09b049ebafd76c9')) k where k.value = v)) then
+  if not (jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', 'c889313ac05197300e66e30705a5d2d5') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', 'c889313ac05197300e66e30705a5d2d5')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- check public.zella_erase_customer(uuid,uuid)
@@ -116,7 +122,7 @@ begin
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', '0184108cd86c06e9a09b049ebafd76c9') ? v then
+  if jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', 'c889313ac05197300e66e30705a5d2d5') ? v then
     if (length(d) - length(replace(d, $o$  update public.calls set escalation_reason = null, outcome_note = null, failure_context = null,
          failure_reason = case when failure_reason is null then null else '[removed]' end
    where id = any (v_calls) and business_id = p_business_id;
@@ -148,7 +154,10 @@ begin
          -- reconciliation, so the provider's copy is never fetched and written back
          metadata = (select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) from jsonb_each(metadata) e
                       where e.key in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source',
-                                      'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status', 'provider_status_rank', 'erased'))
+                                      'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status', 'provider_status_rank', 'erased')
+                         -- when the business marked a missed call followed up (zella_call_mark_followed_up): without it the
+                         -- call would be an open missed call again (zella_calls_page). Only a time, never who
+                         or (e.key = 'followed_up_at' and e.value #>> '{}' ~ '^\d{4}-\d{2}-\d{2}[T ][0-9:.+Z-]+$'))
                     || case when external_call_id is not null and outcome_at is null
                                  and (metadata ->> 'awaiting_report' = 'true' or ended_at is null)
                             then jsonb_build_object('reconcile_attempts', 6, 'reconcile_status', 'erased') else '{}'::jsonb end
@@ -177,9 +186,9 @@ begin
                                          'customer_responded', 'do_not_contact', 'lead_lost', 'lead_won', 'message_only', 'no_allowed_time')
                         then outcome when outcome is null then null else '[removed]' end
    where business_id = p_business_id and call_id = any (v_calls) and customer_id is null;$n$);
-    if md5(d) <> jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', '0184108cd86c06e9a09b049ebafd76c9') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', 'c889313ac05197300e66e30705a5d2d5') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', '0184108cd86c06e9a09b049ebafd76c9') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('c63e4a461987dc90c41edd5f0e09f75f', 'c889313ac05197300e66e30705a5d2d5') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
   -- change public.zella_erase_customer(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure); v := md5(d);
@@ -352,10 +361,75 @@ begin
   -- row lock above waits for an erasure in progress)
   if c.metadata ->> 'erased' = 'true' then return 'ignored'; end if;
   v_cur := coalesce((c.metadata ->> 'provider_status_rank')::integer, 0);$n$),
-    ('public.zella_reconcile_call(text,integer,jsonb)', '640e83020f7a5f2799aa7860917ef605', '5548844b3c00012b2fc49badbd9f2a96', $o$  if c.id is null then return 'unknown_call'; end if;$o$, $n$  if c.id is null then return 'unknown_call'; end if;
-  -- D-232: an erased customer's call is never reconciled; a worker that read the call before the erasure is stopped
-  -- by zella_record_inbound_call's own check under the row lock
-  if c.metadata ->> 'erased' = 'true' then return 'ignored'; end if;$n$),
+    ('public.zella_reconcile_call(text,integer,jsonb)', '640e83020f7a5f2799aa7860917ef605', 'fa9f2c5699c94097e99d7248fcabc597', $o$  if c.id is null then return 'unknown_call'; end if;
+  if c.outcome_at is not null then return 'already_final'; end if;
+  if p_status_code = 404 then
+    update public.calls set metadata = metadata || jsonb_build_object('reconcile_status',
+             case when coalesce((metadata ->> 'reconcile_attempts')::integer, 0) >= 6 then 'not_found' else 'retry' end) where id = c.id;
+    return 'not_found';
+  end if;
+  if p_status_code is null or p_status_code < 200 or p_status_code >= 300 then
+    update public.calls set metadata = metadata || jsonb_build_object('reconcile_status', 'provider_error', 'reconcile_error', p_status_code) where id = c.id;
+    return 'provider_error';
+  end if;
+  if j ->> 'id' is distinct from p_provider_call_id then return 'mismatch'; end if;     -- never apply another call's data
+  if j ->> 'status' is distinct from 'ended' then
+    update public.calls set metadata = metadata || jsonb_build_object('reconcile_status', 'not_ended', 'provider_status_seen', left(j ->> 'status', 30)) where id = c.id;
+    return 'not_ended';
+  end if;
+  begin v_start := nullif(j ->> 'startedAt', '')::timestamptz; exception when others then v_start := null; end;
+  begin v_end := nullif(j ->> 'endedAt', '')::timestamptz; exception when others then v_end := null; end;
+  v_secs := case when v_start is not null and v_end is not null and v_end >= v_start then extract(epoch from (v_end - v_start))::integer end;
+  v_res := public.zella_record_inbound_call(p_provider_call_id,
+    j #>> '{phoneNumber,number}', left(j ->> 'phoneNumberId', 100), j #>> '{customer,number}', v_start, v_end, v_secs,
+    left(coalesce(j ->> 'endedReason', ''), 80),
+    left(coalesce(j #>> '{analysis,summary}', j ->> 'summary', ''), 1500),
+    case when coalesce(j #>> '{artifact,recordingUrl}', j ->> 'recordingUrl', '') ~ '^https://' then left(coalesce(j #>> '{artifact,recordingUrl}', j ->> 'recordingUrl'), 1000) end,
+    left(coalesce(j #>> '{artifact,transcript}', j ->> 'transcript', ''), 60000),
+    coalesce((j #>> '{analysis,structuredData,callback_requested}')::boolean, false),
+    public.zella_caller_spoke(j));   -- D-286: whether the caller spoke, never the words
+  -- zella_call_costs (owner, 15 Dec 2026): the call's cost from the same record, by the live report's rules; never stops this
+  v_cost := public.zella_call_cost_reconcile(p_provider_call_id, j);
+  update public.calls set metadata = metadata || jsonb_build_object('reconcile_status', 'reconciled', 'reconciled_at', now(), 'reconcile_cost', v_cost) where id = c.id;
+  return v_res;$o$, $n$  if c.id is null then return 'unknown_call'; end if;
+  -- D-232: an erased customer's call is never reconciled. The call is read without a lock, so an erasure can finish after
+  -- this look: each write below looks again (its row is read again once the erasure is committed), and the record itself
+  -- is refused by zella_record_inbound_call's own check under the row lock (CodeAnt on #690)
+  if c.metadata ->> 'erased' = 'true' then return 'ignored'; end if;
+  if c.outcome_at is not null then return 'already_final'; end if;
+  if p_status_code = 404 then
+    update public.calls set metadata = metadata || jsonb_build_object('reconcile_status',
+             case when coalesce((metadata ->> 'reconcile_attempts')::integer, 0) >= 6 then 'not_found' else 'retry' end) where id = c.id and metadata ->> 'erased' is distinct from 'true';
+    if not found then return 'ignored'; end if;
+    return 'not_found';
+  end if;
+  if p_status_code is null or p_status_code < 200 or p_status_code >= 300 then
+    update public.calls set metadata = metadata || jsonb_build_object('reconcile_status', 'provider_error', 'reconcile_error', p_status_code) where id = c.id and metadata ->> 'erased' is distinct from 'true';
+    if not found then return 'ignored'; end if;
+    return 'provider_error';
+  end if;
+  if j ->> 'id' is distinct from p_provider_call_id then return 'mismatch'; end if;     -- never apply another call's data
+  if j ->> 'status' is distinct from 'ended' then
+    update public.calls set metadata = metadata || jsonb_build_object('reconcile_status', 'not_ended', 'provider_status_seen', left(j ->> 'status', 30)) where id = c.id and metadata ->> 'erased' is distinct from 'true';
+    if not found then return 'ignored'; end if;
+    return 'not_ended';
+  end if;
+  begin v_start := nullif(j ->> 'startedAt', '')::timestamptz; exception when others then v_start := null; end;
+  begin v_end := nullif(j ->> 'endedAt', '')::timestamptz; exception when others then v_end := null; end;
+  v_secs := case when v_start is not null and v_end is not null and v_end >= v_start then extract(epoch from (v_end - v_start))::integer end;
+  v_res := public.zella_record_inbound_call(p_provider_call_id,
+    j #>> '{phoneNumber,number}', left(j ->> 'phoneNumberId', 100), j #>> '{customer,number}', v_start, v_end, v_secs,
+    left(coalesce(j ->> 'endedReason', ''), 80),
+    left(coalesce(j #>> '{analysis,summary}', j ->> 'summary', ''), 1500),
+    case when coalesce(j #>> '{artifact,recordingUrl}', j ->> 'recordingUrl', '') ~ '^https://' then left(coalesce(j #>> '{artifact,recordingUrl}', j ->> 'recordingUrl'), 1000) end,
+    left(coalesce(j #>> '{artifact,transcript}', j ->> 'transcript', ''), 60000),
+    coalesce((j #>> '{analysis,structuredData,callback_requested}')::boolean, false),
+    public.zella_caller_spoke(j));   -- D-286: whether the caller spoke, never the words
+  if exists (select 1 from public.calls where id = c.id and metadata ->> 'erased' = 'true') then return 'ignored'; end if;
+  -- zella_call_costs (owner, 15 Dec 2026): the call's cost from the same record, by the live report's rules; never stops this
+  v_cost := public.zella_call_cost_reconcile(p_provider_call_id, j);
+  update public.calls set metadata = metadata || jsonb_build_object('reconcile_status', 'reconciled', 'reconciled_at', now(), 'reconcile_cost', v_cost) where id = c.id and metadata ->> 'erased' is distinct from 'true';
+  return v_res;$n$),
     ('public.zella_record_call_result(text,uuid,text,text,text)', 'ee730b23207e031ccd62063f63a579d2', '2f7018102c0a774db771a2d8d8251b77', $o$    select status into v_status from public.callbacks where id = p_id for update;
     if v_status is null then return 'not_found'; end if;
     if v_status <> 'in_progress' then return 'ignored'; end if;$o$, $n$    -- D-232: the callback's customer first (key share, zella_customer_erased), then the callback under its row lock,
@@ -394,12 +468,12 @@ end $$;
 
 -- zella_record_callback_attempt: the callback's customer first, then the callback (the erasure's lock order; found by
 -- review: an attempt's follow-up text deadlocked with an erasure), and an erased customer's callback takes no late
--- attempt. Production's version, or the one sql/zella_brand_name_full.sql or sql/zella_contact_window.sql leaves (both
--- are applied)
+-- attempt. The version sql/zella_brand_name_full.sql, sql/zella_contact_window.sql (both applied) or
+-- sql/zella_staff_own_work.sql (#255) leaves, or the one before them
 do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_record_callback_attempt(uuid,text,text,text,text)');
-  known constant jsonb := jsonb_build_object('c80bef3bd34071a67f5d4009a211dbac', 'df4d1efd7ac9fdabe8b44c46567c81aa', '3144d213ba3264d63071aedd7b455c70', 'a3684419e3e86fd266bbd702e683e247', '27cd1c73299d6a92ea83394910abcc52', '6f57d47079afe2ebfaf38ad7f64c8ee0');
+  known constant jsonb := jsonb_build_object('c80bef3bd34071a67f5d4009a211dbac', 'df4d1efd7ac9fdabe8b44c46567c81aa', '3144d213ba3264d63071aedd7b455c70', 'a3684419e3e86fd266bbd702e683e247', '27cd1c73299d6a92ea83394910abcc52', '6f57d47079afe2ebfaf38ad7f64c8ee0', '21b68b0b0a694fb52b3599b98fbe820c', '185f5390b7c2d9fa511f3dac921ab033');
   d text; v text;
 begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_record_callback_attempt(uuid,text,text,text,text) is missing'; end if;

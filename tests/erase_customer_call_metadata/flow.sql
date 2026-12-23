@@ -6,12 +6,14 @@ declare
   owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   biz uuid; other_biz uuid; target uuid; neighbour uuid; elsewhere uuid;
   short_call uuid; spam_call uuid; billed_call uuid; await_call uuid; n_call uuid; o_call uuid; o_cb uuid;
+  marked_call uuid; cb_missed uuid; task_missed uuid; open_missed uuid; before_missed jsonb; after_missed jsonb;
   before_charges bigint; before_records bigint; before_issues bigint; before_callbacks bigint; before_alerts bigint;
   n_before jsonb; o_before jsonb; o_cb_before jsonb; r record;
 begin
   set local session_replication_role = replica;   -- the fixture only; the erasure below runs with every trigger
   insert into public.businesses (name, industry_id, is_active) select 'Call metadata test', id, true from public.industries where launch_state = 'launched' order by slug limit 1 returning id into biz;
   insert into public.businesses (name, industry_id, is_active) select 'Call metadata other', id, true from public.industries where launch_state = 'launched' order by slug limit 1 returning id into other_biz;
+  insert into public.business_modules (business_id, module_id) select biz, im.id from public.industry_modules im join public.businesses b on b.industry_id = im.industry_id where b.id = biz and im.slug = 'calls';   -- the calls page reads it
   insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'owner@example.com', now()), (staff_id, 'staff@example.com', now());
   insert into public.business_members (business_id, user_id, role, status) values (biz, owner_id, 'owner', 'active'), (biz, staff_id, 'staff', 'active');
   insert into public.customers (business_id, first_name, phone) values (biz, 'TARGETSECRET', '+15555550100') returning id into target;
@@ -21,8 +23,22 @@ begin
   insert into public.calls (business_id, customer_id, direction, status, from_number, started_at, answered_at, ended_at, duration_seconds, ai_handled,
                             transcript, summary, external_call_id, metadata)
     values (biz, target, 'inbound', 'completed', '+15555550100', now() - interval '1 hour', now() - interval '1 hour', now() - interval '1 hour' + interval '5 seconds', 5, true,
-            'TARGETSECRET said hi', 'TARGETSECRET summary', 'ext-short', '{"ended_reason": "customer-ended-call", "caller_name": "TARGETSECRET"}')
+            'TARGETSECRET said hi', 'TARGETSECRET summary', 'ext-short', '{"ended_reason": "customer-ended-call", "caller_name": "TARGETSECRET", "followed_up_at": "TARGETSECRET rang back"}')
     returning id into short_call;
+  -- four missed calls: marked followed up, with a callback, with a follow-up, and one nobody has followed up. Only the
+  -- last is an open missed call (zella_calls_page), before the erasure and after it (CodeAnt on #690)
+  insert into public.calls (business_id, customer_id, direction, status, from_number, started_at, ended_at, external_call_id, metadata)
+    values (biz, target, 'inbound', 'missed', '+15555550100', now() - interval '6 hours', now() - interval '6 hours', 'ext-marked',
+            jsonb_build_object('followed_up_at', now(), 'followed_up_by', staff_id, 'caller_name', 'TARGETSECRET')) returning id into marked_call;
+  insert into public.calls (business_id, customer_id, direction, status, from_number, started_at, ended_at, external_call_id, metadata)
+    values (biz, target, 'inbound', 'missed', '+15555550100', now() - interval '7 hours', now() - interval '7 hours', 'ext-cb-missed', '{}') returning id into cb_missed;
+  insert into public.callbacks (business_id, customer_id, call_id, reason, status, contact_number, due_at)
+    values (biz, target, cb_missed, 'missed_call', 'scheduled', '+15555550100', now() + interval '1 hour');
+  insert into public.calls (business_id, customer_id, direction, status, from_number, started_at, ended_at, external_call_id, metadata)
+    values (biz, target, 'inbound', 'missed', '+15555550100', now() - interval '8 hours', now() - interval '8 hours', 'ext-task-missed', '{}') returning id into task_missed;
+  insert into public.followup_tasks (business_id, customer_id, call_id, kind, due_at) values (biz, target, task_missed, 'missed_call', now() + interval '1 hour');
+  insert into public.calls (business_id, customer_id, direction, status, from_number, started_at, ended_at, external_call_id, metadata)
+    values (biz, target, 'inbound', 'missed', '+15555550100', now() - interval '9 hours', now() - interval '9 hours', 'ext-open-missed', '{}') returning id into open_missed;
   -- a spam call: not billed while metadata says spam
   insert into public.calls (business_id, customer_id, direction, status, from_number, started_at, answered_at, ended_at, duration_seconds, ai_handled,
                             transcript, external_call_id, metadata)
@@ -83,7 +99,16 @@ begin
     raise exception 'TEST_FAIL: an owner erased another business''s customer';
   exception when others then if sqlerrm <> 'NOT_FOUND' then raise; end if;
   end;
+  before_missed := public.zella_calls_page(biz, 'missed') -> 'missed_open';
+  if before_missed <> '1'::jsonb then raise exception 'TEST_FAIL: fixture: % open missed calls, not 1', before_missed; end if;
   if public.zella_erase_customer(biz, target) is distinct from 'erased' then raise exception 'TEST_FAIL: erasure'; end if;
+
+  -- the open missed calls are the same: a call somebody followed up is not open again
+  after_missed := public.zella_calls_page(biz, 'missed') -> 'missed_open';
+  if after_missed is distinct from before_missed then
+    raise exception 'TEST_FAIL: the erasure changed the open missed calls from % to %: %', before_missed, after_missed, (select metadata from public.calls where id = marked_call);
+  end if;
+  if (select metadata ? 'followed_up_by' from public.calls where id = marked_call) then raise exception 'TEST_FAIL: who followed up was kept'; end if;
 
   -- no missed-call flag, no new callback, no second charge, no usage problem, no alert
   if (select status from public.calls where id = short_call) <> 'completed' then raise exception 'TEST_FAIL: the erasure turned an answered call into a missed call'; end if;
@@ -120,7 +145,7 @@ begin
     if r.metadata::text ~ '(TARGETSECRET|5555550100|target@example)' then raise exception 'TEST_FAIL: personal data left in calls.metadata: %', r.metadata; end if;
     if exists (select 1 from jsonb_object_keys(r.metadata) k where k not in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source',
                                                                              'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status',
-                                                                             'provider_status_rank', 'erased')) then
+                                                                             'provider_status_rank', 'erased', 'followed_up_at')) then
       raise exception 'TEST_FAIL: an unexpected key was kept: %', r.metadata;
     end if;
   end loop;

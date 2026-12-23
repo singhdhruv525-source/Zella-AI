@@ -41,15 +41,16 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 # this file's versions of the provider's late writers (the D-232 fence), in name order
 # (after the row guard, 06fdfebae78fa20940d6a49ce9456dca, which sorts before them; zella_record_callback_attempt's
 # production version 6f57d470 included, so the rollback's exact restore of it is checked too: CodeAnt nitpick)
-LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5548844b3c00012b2fc49badbd9f2a96 2f7018102c0a774db771a2d8d8251b77 b4f4b35d733edf59bdb26d46c3ede5b2 6f57d47079afe2ebfaf38ad7f64c8ee0 97b7cf92e71d29f87b4396c9232ac46b d6eb6d396e2a2eda31ece25ec75a4afe"
+LATE_FNS="06fdfebae78fa20940d6a49ce9456dca fa9f2c5699c94097e99d7248fcabc597 2f7018102c0a774db771a2d8d8251b77 b4f4b35d733edf59bdb26d46c3ede5b2 6f57d47079afe2ebfaf38ad7f64c8ee0 f4b460c9e60c2df44214549d2cf72558 d6eb6d396e2a2eda31ece25ec75a4afe"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 # (then the late writers, $LATE_FNS; last, the older zella_record_inbound_call this file leaves alone)
 # ("+728": zella_erase_customer and zella_receive_inbound_email made #728's versions first, by #728's own edits,
 # tests/erase_customer_everything/as_728.sql, then #686)
+# (production has sql/zella_quarantined_events.sql since 23 Dec 2026; sql/zella_staff_own_work.sql, #255, is built and goes first)
 cases=(
-  "production|                                                                                      |0bb61f0be7e5e1dd13023d36e9647336 0184108cd86c06e9a09b049ebafd76c9 $LATE_FNS"
-  "after zella_quarantined_events|sql/zella_quarantined_events.sql|a278daabcdd89449c3eacaff4f68accf 0184108cd86c06e9a09b049ebafd76c9 ${LATE_FNS/97b7cf92e71d29f87b4396c9232ac46b/f4b460c9e60c2df44214549d2cf72558}"
+  "production||a278daabcdd89449c3eacaff4f68accf c889313ac05197300e66e30705a5d2d5 $LATE_FNS"
+  "after zella_staff_own_work|sql/zella_staff_own_work.sql|a278daabcdd89449c3eacaff4f68accf c889313ac05197300e66e30705a5d2d5 ${LATE_FNS/6f57d47079afe2ebfaf38ad7f64c8ee0/185f5390b7c2d9fa511f3dac921ab033}"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -83,6 +84,9 @@ done
 # while no call is erased under the file yet
 out=$(bash "$REPO/tests/erase_customer_call_metadata/rollback_race.sh" "$DB" 2>&1); [ "$out" = RB_RACE_OK ] && ok "a rollback that comes while an erasure holds its customer waits for it, then refuses (ROLLBACK_BLOCKED)" || bad "rollback race: $out"
 out=$(bash "$REPO/tests/erase_customer_call_metadata/late_race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a report arriving during the erasure waits for it and writes nothing (D-232)" || bad "late race: $out"
+for c in 404 500 not_ended ended; do
+  out=$(bash "$REPO/tests/erase_customer_call_metadata/late_race.sh" "$DB" $c 2>&1); [ "$out" = RACE_OK ] && ok "reconciliation that read the call before the erasure, with the provider's answer ($c), waits for it and writes nothing" || bad "reconciliation race: $out"
+done
 out=$(bash "$REPO/tests/erase_customer_call_metadata/callback_race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a callback result arriving during the erasure waits for it and writes nothing; the callback is closed (D-232)" || bad "callback race: $out"
 # erasure first: a report for a call not yet linked to anyone, a lead form and a callback request, each from the
 # customer's number while the erasure runs (link_race.sh): nothing about the customer comes back

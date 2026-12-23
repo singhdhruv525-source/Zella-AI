@@ -80,7 +80,9 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
          || '|collation=' || case when a.attcollation = 0 then '' else a.attcollation::regcollation::text end
          || '|storage=' || a.attstorage::text || '|compression=' || a.attcompression::text
          || '|stattarget=' || coalesce(a.attstattarget::text, '')
-         || '|options=' || coalesce(array_to_string(array(select o from unnest(a.attoptions) o order by o), ','), '')
+         -- pg_attver is a stamp newer Postgres minors (16.16) put on every column they create, a new number each time: a column
+         -- dropped and made again always differs in it, so only that it is there counts. Every other option is compared in full
+         || '|options=' || coalesce(array_to_string(array(select regexp_replace(o, '^pg_attver=.*$', 'pg_attver') from unnest(a.attoptions) o order by 1), ','), '')
          || '|fdwoptions=' || coalesce(array_to_string(array(select o from unnest(a.attfdwoptions) o order by o), ','), '')
          || '|' || coalesce((select string_agg(x::text, ',' order by x::text) from unnest(a.attacl) x), '')
     from pg_attribute a join pg_class c on c.oid = a.attrelid join ns on ns.oid = c.relnamespace

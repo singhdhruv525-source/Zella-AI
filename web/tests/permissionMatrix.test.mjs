@@ -1,0 +1,51 @@
+// What each business role is shown, against the approved role table (ARCHITECTURE section 27; audit R1-2 and R1-3). The database
+// refuses the same things: tests/permission_matrix/run.sh.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { buildNavigation } from "../src/navigation/navConfig.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+const pages = (role) => {
+  const nav = buildNavigation({ role, modules: new Set(["calls", "calendar", "ai-receptionist", "automations"]), recordTypes: [], capabilities: undefined }, (k) => k);
+  return new Set(nav.flatMap((g) => g.items.flatMap((i) => [i.page, ...(i.children ?? []).map((c) => c.page)])).filter(Boolean));
+};
+
+test("integrations and lead sources are shown to an owner or admin only; reports to a manager too", () => {
+  for (const role of ["owner", "admin"]) for (const p of ["integrations", "lead-sources", "reports"]) assert.ok(pages(role).has(p), `${role} ${p}`);
+  assert.deepEqual(["integrations", "lead-sources", "reports"].filter((p) => pages("manager").has(p)), ["reports"]);
+  for (const role of ["staff", "viewer"]) assert.deepEqual(["integrations", "lead-sources", "reports"].filter((p) => pages(role).has(p)), [], role);
+});
+
+test("a manager still sees automations, the receptionist and knowledge", () => {
+  for (const p of ["automations", "receptionist", "knowledge", "failed", "spam"]) assert.ok(pages("manager").has(p), p);
+});
+
+test("the receptionist's settings are read only below admin, with one line saying who changes them", () => {
+  const s = src("BusinessReceptionist.jsx");
+  assert.match(s, /const CHANGE = \["owner", "admin"\];/);
+  assert.match(s, /<fieldset disabled=\{readOnly\}/);
+  assert.match(s, /\{!readOnly && <div className="ba-panel-foot">/);
+  assert.match(s, /v\.status === "superseded" && !readOnly/);
+  assert.match(s, /Only an owner or admin can change these settings\. You can see them\./);
+});
+
+test("a manager retries a failed run but has no switches or options for automations", () => {
+  const s = src("BusinessControls.jsx");
+  assert.match(s, /const canChange = \(workspace\) => \["owner", "admin"\]\.includes\(workspace\.role\)/);
+  assert.match(s, /\{canEdit && <Switch/); assert.match(s, /\{canEdit && fields\.length > 0/); assert.match(s, /<RunsPanel[^>]*canManage=\{canManage\}/);
+});
+
+test("settings: integrations are left out below admin; website forms, lead management and exports are for an owner or admin", () => {
+  const s = src("BusinessSettings.jsx");
+  assert.match(s, /manage && \{ key: "integrations"/); assert.match(s, /\]\.filter\(Boolean\);\n\}/);
+  assert.match(s, /only\(manage, <WebsiteForms/); assert.match(s, /only\(manage, <LeadSourcesPage/); assert.match(s, /only\(lead, <ReportsPage/);
+  assert.match(s, /const allowed = roleIn\(w, MANAGE\);/);
+  assert.match(s, /\["Change automations, hours, services, AI receptionist", \["owner", "admin"\]\]/);
+  assert.match(src("BusinessDataRights.jsx"), /DATA_RIGHTS_ROLES = \["owner", "admin"\]/);
+});
+
+test("no screen tells a manager they can change what the server refuses", () => {
+  for (const f of ["BusinessHours.jsx", "BusinessControls.jsx", "BusinessOnCall.jsx", "BusinessReceptionist.jsx", "settings/VoicePanel.jsx", "settings/CrossSellPanel.jsx", "settings/voiceChoices.js"])
+    assert.doesNotMatch(src(f), /(owners?, admins? (and|or) managers?|owner or manager) can change/i, f);
+});
