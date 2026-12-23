@@ -1,0 +1,2 @@
+# #274 (D-93): an admin of the business can end Zella Voice support access too, not only an owner.
+sql: sql/zella_support_access_admin_end.sql
