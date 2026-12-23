@@ -6,7 +6,7 @@ const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const done = (rpc, body) => ({ json: { reminder_id: d.reminder_id, finish: { rpc, body } } });
 
 if (!(status >= 200 && status < 300)) {
-  return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: false, p_error: 'The database call zella_log_outbound_sms returned ' + status + '.' });
+  return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: false, p_error: 'The database call zella_log_outbound_sms' + (status ? ' returned ' + status : ' gave no answer') + '.' });
 }
 if (b.duplicate === true) {
   if (b.status === 'sent' || b.status === 'delivered') return done('zella_complete_reminder', { p_reminder_id: d.reminder_id, p_ok: true });
