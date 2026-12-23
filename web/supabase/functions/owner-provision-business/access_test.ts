@@ -481,3 +481,25 @@ Deno.test("audit rows: either Zella Voice owner reads plan save rows; an owner r
   assertEquals(neq(accessRole("zella_owner", false)), [["neq", "action", "billing.plan_saved"]], "owner role without the database's flag");
   assertEquals(neq(accessRole("billing_admin", false)), [["neq", "action", "billing.plan_saved"]], "another admin");
 });
+
+import { actorName, AUTOMATIC_ACTOR } from "./access.ts";
+Deno.test("an automatic approval is shown as Approved automatically, never as the person who switched it on (D-356)", () => {
+  const automatic = { user_id: "u1", new_data: { actor: "zella_voice_automatic_approval", actor_name: "Zella Voice automatic approval", enabled_by: "u1" } };
+  assertEquals(actorName(automatic, "owner@example.test"), AUTOMATIC_ACTOR);
+  assertEquals(actorName({ ...automatic, user_id: null }, null), AUTOMATIC_ACTOR);
+  assertEquals(AUTOMATIC_ACTOR, "Approved automatically (Zella Voice automatic approval)");
+  assertEquals(actorName({ user_id: "u1", new_data: { by: "hand" } }, "owner@example.test"), "owner@example.test");
+  assertEquals(actorName({ user_id: "u1", new_data: null }, null), null);
+  // the export says the same; the id column and the detail keep who is accountable
+});
+Deno.test("the audit export names an automatic approval, and keeps the id of who switched it on", async () => {
+  const row = { id: "a1", created_at: "2026-12-22T10:00:00Z", action: "setup.saved", business_id: null, user_id: "11111111-1111-4111-8111-111111111111", entity_type: "business", entity_id: null,
+    old_data: null, new_data: { actor: "zella_voice_automatic_approval", enabled_by: "11111111-1111-4111-8111-111111111111" }, ip_address: null, user_agent: null };
+  // deno-lint-ignore no-explicit-any
+  const q: any = new Proxy({}, { get: (_t, k) => k === "then" ? (ok: (v: unknown) => void) => ok({ data: [row], error: null }) : () => q });
+  const admin = { from: () => q, auth: { admin: { getUserById: () => Promise.resolve({ data: { user: { email: "owner@example.test" } } }) } } } as unknown as SupabaseClient;
+  const out = (await accessHandlers(admin, {}, "me", kit, "zella_owner").handlers.audit_export()) as { csv: string };
+  assertEquals(out.csv.includes("Approved automatically (Zella Voice automatic approval)"), true);
+  assertEquals(out.csv.includes("owner@example.test"), false);
+  assertEquals(out.csv.includes(row.user_id), true);
+});

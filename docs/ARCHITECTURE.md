@@ -2262,6 +2262,48 @@ Create Business already uses; only the joining is new.
   owner sees "Almost ready. We're connecting your number and Ava." with a simple progress list, and the Welcome screen
   ("Ava is live") only when every step is Done.
 
+**Built, not applied (22 Dec 2026, D-351; `sql/zella_signup_provision.sql`, tests `tests/signup_provision/run.sh`).** The
+runner is a database job (`zella_signup_provision_sweep`, every minute, `FOR UPDATE SKIP LOCKED`), not a call to the edge
+functions: step 2 runs Create Business's own saves in the database with the inputs owner-provision-business builds for the
+wizard (`zella_signup_setup_inputs`), and a test proves the result is the same rows as Create Business for the same answers
+(REQ-LC-03). The provider steps never call a provider: the number waits for `number_orders_enabled` (NN-3); once it is on,
+the signup's approval is the number's approval (owner, 22 Dec 2026, D-351, replacing AP4's second person for a signup's
+first number only): the number worker `signup-number-worker` (D-356; woken each minute by `zella_dispatch_signup_number`,
+X-Zella-Secret from the Vault `zella_signup_number_secret`, claims at most 5 jobs with `zella_signup_number_claim`, SKIP
+LOCKED, a token and a 10 minute lease) asks Telnyx for an available local number with voice and texts by the rule: the
+chosen area code (`zella_signup_area_code`; for "Keep my number", the kept number's), then the business's city and state,
+then its state; the database refuses a number outside the rule's area code or state (REGION_MISMATCH). It calls
+`zella_signup_number_order`, which asks for it through `zella_number_order_request` and approves it with the signup, once
+per job and round (`zella_signup_number_key`; a second number is refused, KEY_REUSED), audited; the worker then places it
+through the one purchase code (`_shared/telnyxNumbers.ts`, shared with owner-provision-business, and
+`zella_number_order_claim` / `zella_number_order_finish`, which assigns it). Telnyx has no idempotency key on number
+orders, so the attempt is recorded before it is sent (`number_order_attempts`, our `customer_reference`
+`zella-voice-<order id>`) and an outcome that isn't clear is looked up, never sent again blindly: adopted when found,
+sent once more only after 30 minutes and 4 clean checks that find nothing, else stopped with one urgent alert
+(`number_order_unresolved`) for a person (D-356). Provider errors retry after 1 and 5 minutes,
+then the step fails with one alert. No number found: the step waits (`no_number_found`), both owners get one urgent alert
+(`signup_number_not_found`), and the Setting up card offers **Pick a number** (the business's Phone page) and **Search
+again** (a new round). **Automatic approvals act as the system identity "Zella Voice automatic approval" (D-356):** the
+permission checks run as the owner who switched `signup_auto_approve_live` on (`zella_signup_provision_actor`), and inside
+the job's transaction (`zella_signup_provision_context`) a trigger on `audit_logs` (`zella_audit_system_actor`) adds the
+label to each row's detail (`actor` `zella_voice_automatic_approval`, `actor_name`, `enabled_by`: that owner's id) and
+never touches `user_id`. It believes only the job's own row, which holds the running transaction's id (`system_xact`,
+written by server functions only), so nobody can label or hide their own action. The admin card says "Approved
+automatically by Zella Voice automatic approval, after all N checks passed."; the audit log, a business's Activity, the
+home page and the export say "Approved automatically (Zella Voice automatic approval)"; the orders list names it too. The receptionist asks the existing sync (`zella_assistant_mark_wanted`) only while
+`dedicated_receptionist_live` is on; texting registration is a Finish setting up card; go live waits for a person to run
+the checks (BIZ-9, REQ-LC-14). The owner's other answers (22 Dec 2026, D-351): the signup's hours card is Create
+Business's day by day picker (`web/src/signup/HoursDays.jsx` reuses the wizard's `DayRow`), confirmed only with real
+opening times (`zella_signup_teach_save` replaced, HOURS_INVALID; `zella_signup_week_problem`), and saved as opening
+times by the hours save; the industry's default automations are on from the start, saved by Create Business's own
+`zella_setup_save_automations` with the rows the wizard sends (`zella_signup_automation_inputs`, held as data and
+checked against the wizard's code by `signup_automation_defaults_test.ts`; the plan decides which may be on); sending
+still waits for each automation's own switches; the applicant's own verified account becomes the active owner at once
+(`zella_signup_owner_seat`, no invitation email; only the person who sent the signup, email verified, once; never when
+another person already holds the seat). Retries after 1
+and 5 minutes, then failed with one urgent alert (`signup_provision_failed`); Try again on the signup page (businesses.manage,
+audited). The signup page's side panel shows a Setting up card (`web/src/admin/signups/SettingUp.jsx`).
+
 **The steps, in order.**
 
 | # | Step | Provider | What it does | Live switch | Exists today / to build |
