@@ -3,7 +3,7 @@
 # version guard (CodeAnt on #728, thread 4832057769; docs/admin/DEPLOY_ORDER.md, #728's section). Run again after
 # #728's files, each would silently restore the older function (recorded_at only), so they must never run again. They are
 # applied history (DB-7: never edited), so this pins what keeps them from running: each one is listed in
-# docs/admin/before-baseline.txt and in neither sql/MANIFEST nor docs/admin/deploy-order.txt, which
+# docs/admin/before-baseline.txt and in neither sql/MANIFEST nor docs/admin/deploy-order.d, which
 # tests/release_rehearsal/run.sh enforces for a release ("order: <file> is before the baseline"). It also checks that
 # each still redefines the function named here, so the list stays the true one, and that the list is complete: every
 # file before the baseline that redefines a function named in #728's own files (their version lists and the functions
@@ -16,15 +16,19 @@ pass=0; fail=0; ok() { echo "PASS $*"; pass=$((pass + 1)); }; bad() { echo "FAIL
 names() { sed -e 's/#.*//' "$1" | awk 'NF {print $1}'; }
 defines() { grep -qiE "create( or replace)? function (public\.)?$2\(" "$REPO/sql/$1.sql"; }   # file, function
 PINNED=()
+# the pending files, from docs/admin/deploy-order.d (one file per change); an empty list would make the check below say nothing
+PENDING=$(node "$REPO/scripts/deploy_order.mjs" | grep -oE 'zella_[a-z0-9_]+' | sort -u)
+grep -qx zella_consent_tie_opt_out <<< "$PENDING" || grep -qx zella_consent_tie_opt_out <<< "$(names "$REPO/sql/MANIFEST")" || bad "the pending files could not be read from docs/admin/deploy-order.d"
 check() { # file, the function of #728's it redefines
   local f=$1 fn=$2
   defines "$f" "$fn" || { bad "$f: no longer redefines $fn (update this list)"; return; }
   names "$REPO/docs/admin/before-baseline.txt" | grep -qx "$f" && ! names "$REPO/sql/MANIFEST" | grep -qx "$f" \
-    && ! names "$REPO/docs/admin/deploy-order.txt" | grep -qx "$f" \
-    && ok "$f (redefines $fn): before the baseline, never pending (not in sql/MANIFEST or docs/admin/deploy-order.txt)" \
+    && ! grep -qx "$f" <<< "$PENDING" \
+    && ok "$f (redefines $fn): before the baseline, never pending (not in sql/MANIFEST or docs/admin/deploy-order.d)" \
     || bad "$f (redefines $fn): must stay in docs/admin/before-baseline.txt only; run again after #728 it would undo #728's $fn"
   PINNED+=("$f $fn")
 }
+check zella_sms_sender zella_update_outbound_sms
 check zella_automation_foundation zella_can_contact
 check zella_automation_foundation zella_record_consent
 check zella_automation_foundation zella_handle_inbound_sms_keyword

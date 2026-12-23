@@ -264,7 +264,8 @@ merge (option B; the merge marks it with `merged_at` in its evidence) (one rule,
 functions' definitions before (the archive keeps them too) and proof after.
 
 1. `sql/zella_consent_tie_opt_out.sql`: `zella_can_contact`, `zella_unsubscribe_email` and `zella_admin_contact_lookup`,
-   production's versions only (db66f83d, 90e42430, 35ca7417); no other built file changes them. It adds the server-only
+   production's versions only (db66f83d, 90e42430, 35ca7417); no other built file changes them. It also gives
+   `zella_update_outbound_sms` the rule, on `sql/zella_sms_stop_words.sql`'s version (64f9c723, live since 23 Dec 2026). It adds the server-only
    `zella_evidence_uuid` (89a958a990a398060903a33883097f1d; the same for an id, customers.metadata's `merged_into`;
    only this file creates it, its rollback drops it once unused); it needs `sql/zella_merge_ledger.sql`'s `zella_evidence_time` (4be8b3fa9720cedf95afbadd48ab86ee; the one safe reader of a merge time in evidence: NULL for a
    bad value, never an error; `sql/zella_consent_tie_callbacks.sql` and #726's `sql/zella_form_lead_match.sql` create the

@@ -24,6 +24,9 @@
 --   against its result; anything else VERSION_MISMATCH, nothing changes. Originals in zella_function_archive. Also
 --   zella_claim_callbacks' number read (backend review on #728): contact window's version (a02b3cdd) only, an exact pair
 --   to sql/zella_consent_tie_callbacks.sql's own result (31f7d800), which that file then accepts as done.
+--   And zella_update_outbound_sms, whose lookup sql/zella_sms_stop_words.sql added on 23 Dec 2026 (it asks whether a person
+--   the carrier blocked is opted out already): that file's version (64f9c723) only. By recorded_at alone it could at worst
+--   record a second opt-out, never an opt-in. Without that file the function reads no consent and is left alone.
 -- ORDER (ruling on #728, CodeAnt 4835721674): after the messaging safety order, sql/zella_live_switches.sql (#730) and
 --   sql/zella_contact_window.sql (#731), which change zella_claim_callbacks from production's version only. On
 --   production's (f461b104) or live switches' (0852ba59) version this file refuses (VERSION_MISMATCH, naming both)
@@ -174,6 +177,38 @@ begin
   end if;
   v_to := (select p ->> 1 from jsonb_array_elements(pairs) p where p ->> 0 = md5(d));
   if v_to is null then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, md5(d); end if;
+  if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then
+    raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
+  end if;
+  v_new := replace(d, o, n);
+  if md5(v_new) <> v_to then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_consent_tie_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
+  execute v_new;
+end $$;
+
+-- zella_update_outbound_sms (sql/zella_sms_stop_words.sql, 23 Dec 2026): the same rule in its lookup
+do $$
+declare
+  s constant text := 'public.zella_update_outbound_sms(uuid,text,text,text)';
+  v_from constant text := '64f9c7230632fd1f46b9f5dab4e0eb2b'; v_to constant text := '450d8f8b4e89b19f12a9ef0e33649627';
+  o constant text := $o$and c.phone_digits = public.zella_digits(m.to_number) order by c.recorded_at desc limit 1)$o$;
+  n constant text := $n$and c.phone_digits = public.zella_digits(m.to_number)
+                and (c.status = 'opted_out' or (c.recorded_at <= clock_timestamp() and not coalesce(c.recorded_at > public.zella_merge_marker_time(c.business_id, c.evidence), false)))
+              order by c.recorded_at desc, (c.status = 'opted_out') desc limit 1)$n$;
+  d text; v_new text;
+begin
+  if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
+  d := pg_get_functiondef(s::regprocedure);
+  if d !~ 'contact_consents' then return; end if;   -- before sql/zella_sms_stop_words.sql: it reads no consent
+  if md5(d) = v_to then
+    if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_opt_out' and a.signature = s
+                     and md5(a.definition) = a.definition_md5 and a.definition_md5 = v_from) then
+      raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', s;
+    end if;
+    return;
+  end if;
+  if md5(d) <> v_from then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, md5(d); end if;
   if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then
     raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
   end if;

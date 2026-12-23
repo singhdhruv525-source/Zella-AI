@@ -1,6 +1,7 @@
 -- Rollback of sql/zella_consent_tie_opt_out.sql: exact. zella_can_contact, zella_unsubscribe_email and
 -- zella_admin_contact_lookup go back to the definitions that file found (from zella_function_archive), and so does
--- zella_claim_callbacks when that file edited it (production's or contact window's version), and
+-- zella_claim_callbacks when that file edited it (production's or contact window's version), and zella_update_outbound_sms
+-- when it did (sql/zella_sms_stop_words.sql's version), and
 -- zella_consent_latest is dropped (sql/rollback/zella_merge_keeps_opt_out_rollback.sql first: the merge uses it; refused,
 -- ROLLBACK_DRIFT naming them, while any function's source mentions it, whatever its version, or anything depends on it).
 -- The source is matched as it is, comments and strings included, case-insensitively as a whole word
@@ -32,7 +33,8 @@ declare
     {"sig": "public.zella_can_contact(uuid,uuid,text,text)", "from": "db66f83dd854c97d30c5ee08b6b310db", "to": "afa07dc5f588757d45e9e7dfccae6f4b"},
     {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "5a0f48f280928d329ca5434419f06c5d"},
     {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "038e18d1c603a35e5b8baa8bf54bfa60"}]';
-  r jsonb; s text; cur text; a record; n_applied integer := 0; n_original integer := 0; ca record;
+  r jsonb; s text; cur text; a record; n_applied integer := 0; n_original integer := 0; ca record; ua record;
+  us constant text := 'public.zella_update_outbound_sms(uuid,text,text,text)';   -- edited only when sql/zella_sms_stop_words.sql was there
   cs constant text := 'public.zella_claim_callbacks(integer)';
   cpairs constant jsonb := '[["a02b3cdd66649320c5037a3447eddec9", "31f7d8005535f2fdec7291af6dd30fe1"]]';   -- contact window's only (ruling on #728)
   h constant text := 'public.zella_consent_latest(uuid,uuid,text,text,text,text)';
@@ -89,15 +91,25 @@ begin
        where p ->> 0 = ca.definition_md5 and p ->> 1 = md5(pg_get_functiondef(to_regprocedure(cs))))) then
     raise exception 'ROLLBACK_DRIFT: zella_claim_callbacks or its archived original is not what zella_consent_tie_opt_out.sql made or found. Nothing was changed.';
   end if;
-  if n_original = 3 and to_regprocedure(h) is null and ca.definition is null then return; end if;   -- already rolled back
+  -- zella_update_outbound_sms, the same way
+  select * into ua from public.zella_function_archive where migration = 'zella_consent_tie_opt_out' and signature = us;
+  if ua.definition is not null and not (md5(ua.definition) = ua.definition_md5 and ua.definition_md5 = '64f9c7230632fd1f46b9f5dab4e0eb2b'
+       and md5(pg_get_functiondef(to_regprocedure(us))) = '450d8f8b4e89b19f12a9ef0e33649627') then
+    raise exception 'ROLLBACK_DRIFT: zella_update_outbound_sms or its archived original is not what zella_consent_tie_opt_out.sql made or found. Nothing was changed.';
+  end if;
+  if n_original = 3 and to_regprocedure(h) is null and ca.definition is null and ua.definition is null then return; end if;   -- already rolled back
   if n_applied <> 3 or to_regprocedure(h) is null or md5(pg_get_functiondef(to_regprocedure(h))) <> v_helper then raise exception 'ROLLBACK_DRIFT: only some of the functions are this file''s version. Nothing was changed.'; end if;
   for r in select * from jsonb_array_elements(v) loop
     execute (select definition from public.zella_function_archive where migration = 'zella_consent_tie_opt_out' and signature = r ->> 'sig');
   end loop;
   if ca.definition is not null then execute ca.definition; end if;
+  if ua.definition is not null then execute ua.definition; end if;
   delete from public.zella_function_archive where migration = 'zella_consent_tie_opt_out';
   if ca.definition is not null and md5(pg_get_functiondef(to_regprocedure(cs))) <> ca.definition_md5 then
     raise exception 'ROLLBACK_DRIFT: zella_claim_callbacks was not restored to the version the file found';
+  end if;
+  if ua.definition is not null and md5(pg_get_functiondef(to_regprocedure(us))) <> ua.definition_md5 then
+    raise exception 'ROLLBACK_DRIFT: zella_update_outbound_sms was not restored to the version the file found';
   end if;
   select string_agg(c, ', ' order by c) into v_callers from (
     select p.oid::regprocedure::text c from pg_catalog.pg_proc p where p.prosrc ~* '\mzella_consent_latest\M' and not exists (select 1 from jsonb_array_elements(v_allow) al where to_regprocedure(al ->> 'sig') = p.oid and md5(p.prosrc) = al ->> 'src_md5') and p.oid <> to_regprocedure(h)

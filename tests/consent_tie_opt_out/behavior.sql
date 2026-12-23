@@ -104,5 +104,28 @@ select pg_temp.check((select count(*) from public.contact_consents where custome
 create temp table got2 as select pg_temp.lookup('5555550908') as a;
 select pg_temp.check((select count(*) = 1 and bool_and(c ->> 'status' = 'opted_out') from got2, jsonb_array_elements(got2.a -> 'consents') c where c ->> 'channel' = 'call'),
                      'zella_admin_contact_lookup: an opt-in dated in the future does not show over an earlier opt-out');
+-- 7. a text the carrier blocked (zella_update_outbound_sms, sql/zella_sms_stop_words.sql, on production now): it asks whether
+--    the person is opted out already by the same rule. Opted out, with an opt-in at the same moment or dated in the future: they
+--    are, so nothing is recorded; only opted in: the opt-out is recorded, for both purposes
+select pg_get_functiondef('public.zella_update_outbound_sms(uuid,text,text,text)'::regprocedure) ~ 'contact_consents' as blocked_known \gset
+\if :blocked_known
+select set_config('request.jwt.claims', '', true);   -- as the server, which is what records a blocked text
+insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at)
+select '0e510000-0000-0000-0000-0000000000a1', public.zella_digits(v.phone), 'sms', u.p, v.status, 'staff', v.at
+  from (values ('+15555550921', 'opted_out', now() - interval '2 days'), ('+15555550921', 'opted_in', now() - interval '2 days'),
+               ('+15555550922', 'opted_out', now() - interval '2 days'), ('+15555550922', 'opted_in', now() + interval '30 days'),
+               ('+15555550923', 'opted_in', now() - interval '2 days')) v(phone, status, at), (values ('marketing'), ('transactional')) u(p);
+alter table public.sms_messages disable trigger user;
+insert into public.sms_messages (id, business_id, direction, from_number, to_number, message_body, status)
+select ('0e510000-0000-0000-0000-0000000007' || right(n, 2))::uuid, '0e510000-0000-0000-0000-0000000000a1', 'outbound', '+15555550900', n, 'Hello', 'queued'
+  from unnest(array['+15555550921', '+15555550922', '+15555550923']) n;
+alter table public.sms_messages enable trigger user;
+select public.zella_update_outbound_sms(id, 'blocked') from public.sms_messages where business_id = '0e510000-0000-0000-0000-0000000000a1' and id::text like '0e510000-0000-0000-0000-0000000007%';
+select pg_temp.check((select bool_and(n = 2) from (select count(*) filter (where k.status = 'opted_out') n from public.contact_consents k
+                       where k.business_id = '0e510000-0000-0000-0000-0000000000a1' and k.channel = 'sms' and k.phone_digits in (public.zella_digits('+15555550921'), public.zella_digits('+15555550922')) group by k.phone_digits) x),
+                     'zella_update_outbound_sms: a blocked text to someone already opted out records nothing, whatever opt-in ties with it or is dated in the future');
+select pg_temp.check((select count(*) = 2 from public.contact_consents k where k.business_id = '0e510000-0000-0000-0000-0000000000a1' and k.channel = 'sms' and k.status = 'opted_out'
+                       and k.phone_digits = public.zella_digits('+15555550923')), 'zella_update_outbound_sms: a blocked text to someone opted in records the opt-out');
+\endif
 select 'ALL PASSED';
 rollback;

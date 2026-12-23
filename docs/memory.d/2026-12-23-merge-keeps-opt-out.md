@@ -11,3 +11,5 @@
   the copy was built as production now, without a word. Fixed with a here-string, as #953 does. Any suite that builds a past state
   could fail, or pass, on the wrong state before this. `tests/lib/build_live_until_test.sh` makes the old line fail every time.
 - Lesson: an empty error text isn't proof that a file applied. A lost connection gives the same. Check psql's own result.
+- `sql/zella_sms_stop_words.sql`, applied on 23 Dec 2026, brought a new latest-consent lookup (`zella_update_outbound_sms`) without the
+  D-247 rule. It could only have recorded an extra opt-out. The tie file now covers it; the suite's check on production now found it.
