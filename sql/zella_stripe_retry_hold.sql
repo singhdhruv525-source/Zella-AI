@@ -24,9 +24,9 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text; a_txt text; a_md5 text; v_have boolean; m constant text := 'zella_stripe_retry_hold';
   known constant jsonb := '{
-    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["1bf2d3758a2a53914e1b2029f950609a", "4c48ef1b713513ce1af656df17f78822"],
-    "public.zella_stripe_cancel_check(billing_events,jsonb)": ["fbfb923606af688cbaf3ff1582901a51", "ce2b447493bf52e2618ed6b7e24d9723"],
-    "public.zella_stripe_cancel_resume(uuid)": ["ca7e63cc254cf3b16f022ce09859fbf4", "d74e4559878b70835ee6fa118da41755"]
+    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["ad2e878111212bb6b6cb344d98aea900", "d4f0058bd7d79070309a254d47420a46"],
+    "public.zella_stripe_cancel_check(billing_events,jsonb)": ["4bf22a3f909ae2514a9969057d8fd1f4", "a4a52b8a54cabb9c9194bf9d109a7d81"],
+    "public.zella_stripe_cancel_resume(uuid)": ["6fe83167a97c7e0495a7f1a5f86e58ad", "f5ade67ff3b50d4bc0385c9def3cab40"]
   }';
 begin
   if to_regprocedure('public.zella_stripe_cancel_resume(uuid)') is null or to_regclass('public.zella_function_archive') is null then
@@ -67,7 +67,7 @@ begin
   execute d;
 end $$;
 
-select pg_temp.zella_patch('public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)', '1bf2d3758a2a53914e1b2029f950609a',
+select pg_temp.zella_patch('public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)', 'ad2e878111212bb6b6cb344d98aea900',
   $a$  v_fn := 'zella_stripe_failed_' || r.kind;
   if to_regprocedure$a$,
   $b$  v_fn := 'zella_stripe_failed_' || r.kind;
@@ -79,11 +79,11 @@ select pg_temp.zella_patch('public.zella_billing_outbox_result(uuid,boolean,text
                                       when public.zella_stripe_refused(r) then 'A Stripe command was refused'
                                       else 'A Stripe command had no clear answer: check it in Stripe before anything is sent again' end$b$);
 -- a held command of the same choice needs a person: never a new key by itself
-select pg_temp.zella_patch('public.zella_stripe_cancel_check(billing_events,jsonb)', 'fbfb923606af688cbaf3ff1582901a51',
+select pg_temp.zella_patch('public.zella_stripe_cancel_check(billing_events,jsonb)', '4bf22a3f909ae2514a9969057d8fd1f4',
   $a$status in ('pending', 'retry_wait', 'sending')) then$a$,
   $b$(status in ('pending', 'retry_wait', 'sending')
             or (status = 'held' and starts_with(idempotency_key, 'cancel:' || s.external_subscription_id || ':' || s.cancel_version || ':')))) then$b$);
-select pg_temp.zella_patch('public.zella_stripe_cancel_resume(uuid)', 'ca7e63cc254cf3b16f022ce09859fbf4',
+select pg_temp.zella_patch('public.zella_stripe_cancel_resume(uuid)', '6fe83167a97c7e0495a7f1a5f86e58ad',
   $a$status in ('pending', 'retry_wait', 'sending')) then$a$,
   $b$(status in ('pending', 'retry_wait', 'sending')
             or (status = 'held' and starts_with(idempotency_key, 'cancel:' || s.external_subscription_id || ':' || s.cancel_version || ':')))) then$b$);
@@ -93,9 +93,9 @@ drop function pg_temp.zella_patch(text, text, text[]);
 do $$
 declare s text;
   mine constant jsonb := '{
-    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "4c48ef1b713513ce1af656df17f78822",
-    "public.zella_stripe_cancel_check(billing_events,jsonb)": "ce2b447493bf52e2618ed6b7e24d9723",
-    "public.zella_stripe_cancel_resume(uuid)": "d74e4559878b70835ee6fa118da41755"
+    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "d4f0058bd7d79070309a254d47420a46",
+    "public.zella_stripe_cancel_check(billing_events,jsonb)": "a4a52b8a54cabb9c9194bf9d109a7d81",
+    "public.zella_stripe_cancel_resume(uuid)": "f5ade67ff3b50d4bc0385c9def3cab40"
   }';
 begin
   for s in select jsonb_object_keys(mine) loop

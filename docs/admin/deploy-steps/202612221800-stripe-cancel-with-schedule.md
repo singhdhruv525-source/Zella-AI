@@ -8,6 +8,6 @@ step (NN-4). It switches nothing on and sends nothing.
    `sql/zella_stripe_schedule_phases.sql` (it refuses without it).
 2. **Deploy the web app** (one new refusal in words: "Your plan is set to end. Keep your plan first, then switch. Nothing changed.").
 3. **Check after applying** (read only): `select count(*) from public.zella_function_archive where migration = 'zella_stripe_cancel_with_schedule'`
-   answers 7, and `select to_regprocedure('public.zella_stripe_cancel_resume(uuid)') is not null` answers true.
-4. **Rollback** (only if needed), before the schedule file's: brings the seven functions back exactly. It refuses
-   (`ROLLBACK_IN_USE`) while a cancelling waits for a release, because nothing would send it afterwards.
+   answers 10, and `select to_regprocedure('public.zella_stripe_cancel_resume(uuid)') is not null` answers true.
+4. **Rollback** (only if needed), before the schedule file's: brings the ten functions back exactly. It refuses
+   (`ROLLBACK_IN_USE`) while a cancelling is held for a release or for a paid period, because nothing would send it afterwards.

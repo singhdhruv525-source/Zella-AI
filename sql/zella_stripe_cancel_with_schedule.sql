@@ -16,7 +16,11 @@
 --      cancelling, sends nothing and leaves the schedule alone; a release not sent yet is taken back.
 --   3. A release with no clear answer, or refused, stays held with the one alert it already has, and the cancelling is not
 --      sent on a guess. Stripe answering that the schedule is released already is taken as the release.
---   4. A plan change is refused while the plan is cancelling (PLAN_CANCELLING).
+--   4. A cancelling never ends the plan before the end of a period that is paid for (zella_stripe_cancel_hold): a renewal paid
+--      ahead, or paid for a period Stripe's own doesn't match, holds it with one alert (cancel_after_paid_renewal). It goes
+--      when Stripe's period is the paid one; when it never will be, a person decides. One Stripe has already is taken back,
+--      and a renewal paid after cancelling moves the end to the end of what is paid.
+--   5. A plan change is refused while the plan is cancelling (PLAN_CANCELLING).
 -- No table changes. Needs sql/zella_stripe_schedule_phases.sql (before this). Read committed only, under the
 -- zella_schema_change and zella_billing_chain locks. Safe to run twice. Rollback:
 -- sql/rollback/zella_stripe_cancel_with_schedule_rollback.sql. Tests: tests/stripe_cancel_with_schedule/run.sh.
@@ -33,19 +37,23 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text; a_txt text; a_md5 text; v_have boolean; m constant text := 'zella_stripe_cancel_with_schedule';
   known constant jsonb := '{
-    "public.zella_stripe_cancel_sync(uuid,integer)": ["95a45270466f1cd39ee5c389b911e56a", "f91c71cdc3a1e41188d4500d1cf10b58"],
+    "public.zella_stripe_cancel_sync(uuid,integer)": ["95a45270466f1cd39ee5c389b911e56a", "7101a686a9458f780ca39a21f76aea47"],
     "public.zella_stripe_after_schedule_release(billing_outbox)": ["637c3441d7fa1f5bfb5ab2e7673915a6", "954e293c18e387d02d63910c9ab0a00a"],
     "public.zella_stripe_failed_schedule_release(billing_outbox)": ["b2a06b9b50eac41d194923ec162cd9bb", "d48ce21e63abe4bfefd8ee4469fbdae2"],
     "public.zella_stripe_failed_schedule(billing_outbox)": ["edd928bf9e15d156bdd42b674dd909c5", "1e3d063ff34bfacd84f099fb8c02f847"],
-    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["e85fc90ac99b0466468f90908edf0015", "1bf2d3758a2a53914e1b2029f950609a"],
+    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["e85fc90ac99b0466468f90908edf0015", "ad2e878111212bb6b6cb344d98aea900"],
     "public.zella_plan_change_begin(uuid,text,text,text,uuid)": ["8af93a8b3195e5c4e5a018bd1e39d294", "f6274cecd9d0670b8fc3365f27dcbfe3"],
-    "public.zella_renewal_change_undo(uuid,text,text,uuid)": ["2912d7f2a80eca1a58ccf0bc0d8c6501", "dcbb00043ce773d94a9484fcdd97e283"]
+    "public.zella_renewal_change_undo(uuid,text,text,uuid)": ["2912d7f2a80eca1a58ccf0bc0d8c6501", "154be01ffa69e3ee5263f051e8ce1670"],
+    "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": ["6fc892e4238e92710977b16e5684b42e", "65c0ca169e8b924729bcbb21eeab9c47"],
+    "public.zella_stripe_after_cancel(billing_outbox)": ["7c65d1baa034eced5c2803761f21139c", "5b99799750d4b3c27396c2670a57dbb3"],
+    "public.zella_stripe_cancel_check(billing_events,jsonb)": ["fbfb923606af688cbaf3ff1582901a51", "4bf22a3f909ae2514a9969057d8fd1f4"]
   }';
   owned constant jsonb := '{
     "public.zella_schedule_release_state(text[])": "557b86d60f05ca64d603303cf5cea194",
     "public.zella_schedule_released_already(billing_outbox)": "baf1e1fa0ab03b5074eaec9f0326855d",
     "public.zella_stripe_schedule_clear(uuid,uuid,boolean)": "628dbae74df35b9e4191b649c605b24e",
-    "public.zella_stripe_cancel_resume(uuid)": "ca7e63cc254cf3b16f022ce09859fbf4",
+    "public.zella_stripe_cancel_resume(uuid)": "6fe83167a97c7e0495a7f1a5f86e58ad",
+    "public.zella_stripe_cancel_hold(uuid)": "8c98db24d20613b33064d965ddf7ef7d",
     "public.zella_stripe_after_schedule_done(billing_outbox)": "16594ddea2583c0382d632ac1c9320c4",
     "public.zella_stripe_after_renewal_release(billing_outbox)": "3015778055b9939c891e7704dd8c9548",
     "public.zella_stripe_failed_schedule_done(billing_outbox)": "1f793f93a3cb8d437b2800beeff0a132",
@@ -156,9 +164,28 @@ end $$;
 -- ---------------------------------------------------------------------------------------------------------------
 -- 2. the cancelling, sent once nothing is attached
 -- ---------------------------------------------------------------------------------------------------------------
+-- Whether cancelling at Stripe now would end the plan before the end of a period the owner has paid for (cancel_at_period_end
+-- ends it with the period Stripe is in): null when it would not, else the paid renewal, the end of what is paid for, whether
+-- that period is still ahead, and why (server only):
+--   change  its plan change waits in a schedule or hasn't reached Stripe yet
+--   ahead   its period hasn't started; Stripe's next period is the paid one, so the cancelling can go when it starts
+--   short   Stripe's own period will not end with the paid one (paid after Stripe's renewal day, or a switch to another
+--           interval or to a new period from today failed): no date here is safe, a person decides
+create or replace function public.zella_stripe_cancel_hold(p_subscription uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when x.why is not null then jsonb_build_object('checkout_id', x.id, 'why', x.why, 'ahead', x.period_start > now(), 'paid_to', x.period_end, 'plan_change', x.plan_change) end
+    from (select r.*, case
+            when r.plan_change and (r.change_status = 'pending' or (r.change_status = 'done' and r.change_when = 'renewal' and r.period_start > now())) then 'change'
+            when r.plan_change and r.change_status = 'failed' and (r.change_when = 'now' or r.billing_interval is distinct from s.billing_interval) then 'short'
+            when r.period_start = r.paid_at and not (r.plan_change and r.change_when = 'now') then 'short'
+            when r.period_start > now() then 'ahead' end as why
+            from public.renewal_checkouts r join public.subscriptions s on s.id = r.subscription_id
+           where r.subscription_id = p_subscription and r.status = 'paid' and r.period_end > now() order by r.period_end desc limit 1) x;
+$$;
+
 create or replace function public.zella_stripe_cancel_sync(p_business_id uuid, p_attempt integer default 1) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare s public.subscriptions; o public.billing_outbox; v_key text; v_now boolean; v_sched text; v_paid public.renewal_checkouts;
+declare s public.subscriptions; o public.billing_outbox; v_key text; v_now boolean; v_sched text; v_hold jsonb; v_text text; v_maybe boolean;
 begin
   select * into s from public.subscriptions where business_id = p_business_id and provider = 'stripe' and external_subscription_id is not null for update;
   if s.id is null or s.status in ('cancelled', 'expired', 'pending_payment') or s.desired_cancel_at_period_end is null then return null; end if;
@@ -166,6 +193,8 @@ begin
   -- one key per choice (version) and attempt: a new choice is never answered by an older, cancelled command
   v_key := case when v_now then 'cancelnow:' || s.external_subscription_id || ':' || s.cancel_version
                 else 'cancel:' || s.external_subscription_id || ':' || s.cancel_version || ':' || p_attempt end;
+  v_maybe := coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false) or exists (select 1 from public.billing_outbox b where b.kind = 'cancel' and b.local_id = s.id
+    and b.status = 'retry_wait' and (b.body ->> 'cancel_at_period_end')::boolean);   -- Stripe has the cancelling, or may have
   -- older versions still waiting are never sent: the latest choice wins (one already being sent stays tracked)
   update public.billing_outbox set status = 'cancelled', updated_at = now()
    where business_id = p_business_id and kind = 'cancel' and status in ('pending', 'retry_wait') and local_id = s.id and idempotency_key <> v_key;
@@ -184,40 +213,54 @@ begin
        and b.idempotency_key = 'release:' || c.id and c.subscription_id = s.id and c.status = 'scheduled' and c.failure_reason is null
        and not exists (select 1 from public.audit_logs l where l.business_id = p_business_id and l.entity_id = c.id and l.action = 'billing.plan_downgrade_cancelled');
   end if;
-  -- Stripe refuses either choice while a schedule is attached (sql/zella_stripe_cancel_with_schedule.sql): release it
-  -- first when cancelling; this is asked again when the release is confirmed (zella_stripe_cancel_resume)
-  v_sched := public.zella_stripe_schedule_clear(p_business_id, s.id, s.desired_cancel_at_period_end);
-  if v_sched <> 'none' then
-    -- a paid plan change still ahead, or one whose period has started without it reaching Stripe
-    select * into v_paid from public.renewal_checkouts x
-     where x.subscription_id = s.id and x.status = 'paid' and x.plan_change and x.change_when = 'renewal' and x.change_status in ('pending', 'done')
-       and (x.period_start > now() or x.change_status = 'pending') order by x.created_at desc limit 1;
-    if s.desired_cancel_at_period_end and v_paid.id is not null then
-      perform public.zella_platform_alert('cancel_after_paid_renewal', 'A plan was cancelled after its renewal was paid',
-        case when v_paid.period_start > now() then 'The owner paid the next period and its plan change waits in a Stripe schedule, so the cancelling was not sent: Stripe refuses it, and releasing the schedule would undo a paid change.'
-             else 'The period the owner paid for has started, but its plan change never reached Stripe, so the cancelling was not sent. Check the renewal''s commands and the plan Stripe bills.' end
-          || ' Agree with the owner what happens to the paid period, then cancel in Stripe by hand.',
-        'urgent', p_business_id, 'cancel_after_paid_renewal:' || v_paid.id, jsonb_build_object('checkout_id', v_paid.id));
+  if s.desired_cancel_at_period_end then v_hold := public.zella_stripe_cancel_hold(s.id); end if;
+  if v_hold is not null then
+    -- a cancelling never ends the plan before the end of a period that is paid for: held, with one alert. One Stripe has
+    -- already is taken back there (not while a schedule is attached or being made: Stripe refuses it, and the schedule takes
+    -- the cancelling off itself). Asked again after every renewal answer and subscription event
+    v_text := case when v_hold ->> 'why' = 'ahead' then 'The owner paid the next period' || case when (v_hold ->> 'plan_change')::boolean then ', but its plan change failed' else '' end
+             || '. Stripe would end the plan before it, so the cancelling is not sent yet. It goes by itself when that period starts, which closes this alert.'
+        when v_hold ->> 'why' = 'change' and (v_hold ->> 'ahead')::boolean then 'The owner paid the next period and its plan change waits in a Stripe schedule, so the cancelling was not sent: Stripe refuses it, and releasing the schedule would undo a paid change. Agree with the owner what happens to the paid period, then cancel in Stripe by hand.'
+        when v_hold ->> 'why' = 'change' then 'The period the owner paid for has started, but its plan change never reached Stripe, so the cancelling was not sent. Check the renewal''s commands and the plan Stripe bills. Agree with the owner what happens to the paid period, then cancel in Stripe by hand.'
+        else 'The owner paid for a period that Stripe''s own period doesn''t match, so cancelling in the normal way would end the plan before the paid period does and was not sent. Agree with the owner what happens, then set the end in Stripe by hand.' end
+      || ' Paid until ' || to_char((v_hold ->> 'paid_to')::timestamptz at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC.';
+    if not exists (select 1 from public.platform_alerts a where a.kind = 'cancel_after_paid_renewal' and a.business_id = p_business_id and a.status <> 'resolved' and a.detail = v_text) then
+      perform public.zella_platform_alert('cancel_after_paid_renewal', 'A plan was cancelled after its renewal was paid', v_text,
+        case when v_hold ->> 'why' = 'ahead' and not (v_hold ->> 'plan_change')::boolean then 'warning' else 'urgent' end,
+        p_business_id, 'cancel_after_paid_renewal:' || (v_hold ->> 'checkout_id'), jsonb_build_object('checkout_id', v_hold ->> 'checkout_id', 'why', v_hold ->> 'why'));
+    end if;
+    update public.billing_outbox set status = 'cancelled', error = 'a paid period would have ended too early', updated_at = now()
+     where kind = 'cancel' and local_id = s.id and status in ('pending', 'retry_wait') and (body ->> 'cancel_at_period_end')::boolean;
+    if v_maybe and not exists (select 1 from public.billing_outbox b where b.kind = 'cancel' and b.local_id = s.id and (b.status in ('pending', 'sending', 'retry_wait')
+                         or (b.status = 'held' and not (b.body ->> 'cancel_at_period_end')::boolean and starts_with(b.idempotency_key, 'cancel:' || s.external_subscription_id || ':' || s.cancel_version || ':'))))   -- one refused, or unclear, has its own alert
+       and public.zella_stripe_schedule_clear(p_business_id, s.id, false) = 'none' then
+      o := public.zella_billing_outbox_add(p_business_id, 'cancel', 'cancel:' || s.external_subscription_id || ':' || s.cancel_version || ':' || public.zella_stripe_cancel_next_attempt(s),
+        'POST', '/v1/subscriptions/' || s.external_subscription_id, jsonb_build_object('cancel_at_period_end', false), 'subscription', s.id);
+      return o.id;
     end if;
     return null;
   end if;
-  -- the paid period has started and nothing is in the way any more: the question to a person is over
-  if not exists (select 1 from public.renewal_checkouts x where x.subscription_id = s.id and x.status = 'paid' and x.plan_change and x.change_when = 'renewal' and x.period_start > now()) then
-    perform public.zella_resolve_platform_alerts('cancel_after_paid_renewal', p_business_id, null, 'The cancelling goes to Stripe');
-  end if;
+  -- Stripe refuses either choice while a schedule is attached (sql/zella_stripe_cancel_with_schedule.sql): release it
+  -- first when cancelling; this is asked again when the release is confirmed (zella_stripe_cancel_resume)
+  v_sched := public.zella_stripe_schedule_clear(p_business_id, s.id, s.desired_cancel_at_period_end);
+  if v_sched <> 'none' then return null; end if;
+  -- Stripe's period is the paid one now, and nothing is in the way: the question to a person is over
+  perform public.zella_resolve_platform_alerts('cancel_after_paid_renewal', p_business_id, null, 'The cancelling goes to Stripe');
   o := public.zella_billing_outbox_add(p_business_id, 'cancel', v_key,
     'POST', '/v1/subscriptions/' || s.external_subscription_id, jsonb_build_object('cancel_at_period_end', s.desired_cancel_at_period_end), 'subscription', s.id);
   return o.id;
 end $$;
 
--- A schedule is gone: the owner's latest choice, if Stripe doesn't have it yet (server only).
+-- A schedule is gone, or a renewal moved on: the owner's latest choice, if Stripe doesn't have it yet; and a cancelling Stripe
+-- has that would cut a paid period short is taken back (server only).
 create or replace function public.zella_stripe_cancel_resume(p_business_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare s public.subscriptions;
 begin
   select * into s from public.subscriptions where business_id = p_business_id and provider = 'stripe' for update;
   if s.id is null or s.desired_cancel_at_period_end is null
-     or s.desired_cancel_at_period_end = coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false) then return; end if;
+     or (s.desired_cancel_at_period_end = coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false)
+         and (not s.desired_cancel_at_period_end or public.zella_stripe_cancel_hold(s.id) is null)) then return; end if;
   if exists (select 1 from public.billing_outbox where kind = 'cancel' and local_id = s.id and status in ('pending', 'retry_wait', 'sending')) then return; end if;
   perform public.zella_stripe_cancel_sync(p_business_id, public.zella_stripe_cancel_next_attempt(s));
 end $$;
@@ -305,18 +348,50 @@ select pg_temp.zella_patch('public.zella_stripe_failed_schedule(billing_outbox)'
 $a$, $b$'no code') || ')', r.id);
   perform public.zella_stripe_cancel_resume(r.business_id);
 $b$);
--- a paid renewal's plan change given up before Stripe had a schedule, in the period it paid for: nothing is attached and no
--- release will answer, so the cancelling goes on from here (before that period, the person's question stays open)
+-- a paid renewal's plan change given up before Stripe had a schedule: nothing is attached and no release will answer, so
+-- the cancelling is asked again from here
 select pg_temp.zella_patch('public.zella_renewal_change_undo(uuid,text,text,uuid)', '2912d7f2a80eca1a58ccf0bc0d8c6501',
   $a$You don''t need to do anything or pay again.', 'warning', 'settings');
 $a$, $b$You don''t need to do anything or pay again.', 'warning', 'settings');
-  if c.stripe_schedule_id is null and c.change_when = 'renewal' and c.period_start <= now() then perform public.zella_stripe_cancel_resume(c.business_id); end if;
+  if c.stripe_schedule_id is null then perform public.zella_stripe_cancel_resume(c.business_id); end if;
 $b$);
 -- a command settled by its own handler (released already) needs no alert
 select pg_temp.zella_patch('public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)', 'e85fc90ac99b0466468f90908edf0015',
   $a$  if exists (select 1 from public.platform_alerts a where$a$,
   $b$  if public.zella_schedule_released_already(r) then return 'held'; end if;
-  if exists (select 1 from public.platform_alerts a where$b$);
+  if exists (select 1 from public.platform_alerts a where$b$,
+  $a$using r; end if;
+    return 'sent';$a$, $b$using r; end if;
+    if r.local_kind = 'renewal' then perform public.zella_stripe_cancel_resume(r.business_id); end if;   -- a paid plan change moved on
+    return 'sent';$b$);
+-- paid after cancelling (a checkout still open): the plan ends with the period paid for, here and at Stripe
+select pg_temp.zella_patch('public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)', '6fc892e4238e92710977b16e5684b42e',
+  $a$  update public.billing_events set business_id = r.business_id where id = e.id;
+$a$, $b$  update public.businesses set cancel_at = r.period_end, updated_at = now() where id = r.business_id and cancel_at < r.period_end and cancelled_at is null;
+  perform public.zella_stripe_cancel_resume(r.business_id);
+  update public.billing_events set business_id = r.business_id where id = e.id;
+$b$);
+-- Stripe took a cancelling that would now cut a paid period short: taken back
+select pg_temp.zella_patch('public.zella_stripe_after_cancel(billing_outbox)', '7c65d1baa034eced5c2803761f21139c',
+  $a$    perform public.zella_stripe_cancel_sync(s.business_id, public.zella_stripe_cancel_next_attempt(s));
+  end if;
+$a$, $b$    perform public.zella_stripe_cancel_sync(s.business_id, public.zella_stripe_cancel_next_attempt(s));
+  elsif s.desired_cancel_at_period_end and public.zella_stripe_cancel_hold(s.id) is not null then
+    perform public.zella_stripe_cancel_sync(s.business_id, public.zella_stripe_cancel_next_attempt(s));
+  end if;
+$b$);
+-- the same, seen in Stripe's own event while the paid period is still ahead. Later, a cancelling Stripe has is the end a person
+-- set: left alone, and the question is over
+select pg_temp.zella_patch('public.zella_stripe_cancel_check(billing_events,jsonb)', 'fbfb923606af688cbaf3ff1582901a51',
+  $a$    return 'applied';
+  end if;
+$a$, $b$    return 'applied';
+  end if;
+  if s.desired_cancel_at_period_end and (o ->> 'cancel_at_period_end')::boolean then
+    if coalesce((public.zella_stripe_cancel_hold(s.id) ->> 'ahead')::boolean, false) then perform public.zella_stripe_cancel_sync(s.business_id, public.zella_stripe_cancel_next_attempt(s));
+    else perform public.zella_resolve_platform_alerts('cancel_after_paid_renewal', s.business_id, null, 'Stripe has the cancelling'); end if;
+  end if;
+$b$);
 -- a switch while the plan is cancelling: its schedule would take the cancelling off at Stripe
 select pg_temp.zella_patch('public.zella_plan_change_begin(uuid,text,text,text,uuid)', '8af93a8b3195e5c4e5a018bd1e39d294',
   $a$then raise exception 'NO_ACTIVE_SUBSCRIPTION'; end if;
@@ -329,7 +404,7 @@ drop function pg_temp.zella_patch(text, text, text[]);
 -- 4. rights: every new part is server only; the replaced functions keep theirs
 -- ---------------------------------------------------------------------------------------------------------------
 do $$ declare f text; begin
-  foreach f in array array['zella_schedule_release_state(text[])', 'zella_schedule_released_already(billing_outbox)', 'zella_stripe_schedule_clear(uuid,uuid,boolean)', 'zella_stripe_cancel_resume(uuid)',
+  foreach f in array array['zella_schedule_release_state(text[])', 'zella_schedule_released_already(billing_outbox)', 'zella_stripe_schedule_clear(uuid,uuid,boolean)', 'zella_stripe_cancel_resume(uuid)', 'zella_stripe_cancel_hold(uuid)',
     'zella_stripe_after_schedule_done(billing_outbox)', 'zella_stripe_after_renewal_release(billing_outbox)', 'zella_stripe_failed_schedule_done(billing_outbox)', 'zella_stripe_failed_renewal_release(billing_outbox)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
@@ -340,17 +415,21 @@ end $$;
 do $$
 declare s text;
   mine constant jsonb := '{
-    "public.zella_stripe_cancel_sync(uuid,integer)": "f91c71cdc3a1e41188d4500d1cf10b58",
+    "public.zella_stripe_cancel_sync(uuid,integer)": "7101a686a9458f780ca39a21f76aea47",
     "public.zella_stripe_after_schedule_release(billing_outbox)": "954e293c18e387d02d63910c9ab0a00a",
     "public.zella_stripe_failed_schedule_release(billing_outbox)": "d48ce21e63abe4bfefd8ee4469fbdae2",
     "public.zella_stripe_failed_schedule(billing_outbox)": "1e3d063ff34bfacd84f099fb8c02f847",
-    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "1bf2d3758a2a53914e1b2029f950609a",
+    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "ad2e878111212bb6b6cb344d98aea900",
     "public.zella_plan_change_begin(uuid,text,text,text,uuid)": "f6274cecd9d0670b8fc3365f27dcbfe3",
-    "public.zella_renewal_change_undo(uuid,text,text,uuid)": "dcbb00043ce773d94a9484fcdd97e283",
+    "public.zella_renewal_change_undo(uuid,text,text,uuid)": "154be01ffa69e3ee5263f051e8ce1670",
+    "public.zella_billing_renewal_paid(billing_events,jsonb,billing_stripe_links)": "65c0ca169e8b924729bcbb21eeab9c47",
+    "public.zella_stripe_after_cancel(billing_outbox)": "5b99799750d4b3c27396c2670a57dbb3",
+    "public.zella_stripe_cancel_check(billing_events,jsonb)": "4bf22a3f909ae2514a9969057d8fd1f4",
     "public.zella_schedule_release_state(text[])": "557b86d60f05ca64d603303cf5cea194",
     "public.zella_schedule_released_already(billing_outbox)": "baf1e1fa0ab03b5074eaec9f0326855d",
     "public.zella_stripe_schedule_clear(uuid,uuid,boolean)": "628dbae74df35b9e4191b649c605b24e",
-    "public.zella_stripe_cancel_resume(uuid)": "ca7e63cc254cf3b16f022ce09859fbf4",
+    "public.zella_stripe_cancel_resume(uuid)": "6fe83167a97c7e0495a7f1a5f86e58ad",
+    "public.zella_stripe_cancel_hold(uuid)": "8c98db24d20613b33064d965ddf7ef7d",
     "public.zella_stripe_after_schedule_done(billing_outbox)": "16594ddea2583c0382d632ac1c9320c4",
     "public.zella_stripe_after_renewal_release(billing_outbox)": "3015778055b9939c891e7704dd8c9548",
     "public.zella_stripe_failed_schedule_done(billing_outbox)": "1f793f93a3cb8d437b2800beeff0a132",

@@ -16,9 +16,9 @@ set local lock_timeout = '2s';
 do $$
 declare s text; v_live text; a record; m constant text := 'zella_stripe_retry_hold';
   known constant jsonb := '{
-    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["1bf2d3758a2a53914e1b2029f950609a", "4c48ef1b713513ce1af656df17f78822"],
-    "public.zella_stripe_cancel_check(billing_events,jsonb)": ["fbfb923606af688cbaf3ff1582901a51", "ce2b447493bf52e2618ed6b7e24d9723"],
-    "public.zella_stripe_cancel_resume(uuid)": ["ca7e63cc254cf3b16f022ce09859fbf4", "d74e4559878b70835ee6fa118da41755"]
+    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["ad2e878111212bb6b6cb344d98aea900", "d4f0058bd7d79070309a254d47420a46"],
+    "public.zella_stripe_cancel_check(billing_events,jsonb)": ["4bf22a3f909ae2514a9969057d8fd1f4", "a4a52b8a54cabb9c9194bf9d109a7d81"],
+    "public.zella_stripe_cancel_resume(uuid)": ["6fe83167a97c7e0495a7f1a5f86e58ad", "f5ade67ff3b50d4bc0385c9def3cab40"]
   }';
 begin
   -- everything is checked first, so a refusal changes nothing

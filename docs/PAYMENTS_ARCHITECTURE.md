@@ -648,7 +648,15 @@ subscription too. So:
   it has started but the paid change never reached Stripe (`change_status` still `pending`), nothing is released or sent
   and the same alert asks a person; once that step is refused and nothing is attached, the cancelling is sent and the alert
   closes. Changing one's mind before the release is confirmed ends in the last choice: a release not sent yet is taken back
-  and the switch stays scheduled; one already sent can't be, so the switch is gone and the owner is told how to choose it again. A plan change is refused while the plan is cancelling
+  and the switch stays scheduled; one already sent can't be, so the switch is gone and the owner is told how to choose it again.
+- **Cancelling never ends a plan before the end of a period that is paid for** (`zella_stripe_cancel_hold`, same file):
+  `cancel_at_period_end` ends it with the period Stripe is in, so while a paid renewal is ahead, with or without a plan
+  switch, the cancelling is held with the alert `cancel_after_paid_renewal` and sent by Stripe's first subscription event of
+  the paid period. Where Stripe's own period won't end with the paid one (paid after Stripe's renewal day, or a switch to
+  another interval or to a new period from today failed), a person decides; nothing is sent by itself. A cancelling Stripe
+  already has is taken back (`cancel_at_period_end: false`), and paying a renewal after cancelling moves `cancel_at` to the
+  end of the period paid for; the plan still ends then. The alert closes when the owner keeps the plan, when the cancelling
+  is sent, or when Stripe shows one a person set. A plan change is refused while the plan is cancelling
   (`PLAN_CANCELLING`): Stripe takes the cancelling off once such a schedule's phases are set.
 - **Nothing else changes the items meanwhile:** a plan change (`CHANGE_OPEN`) or a new extra (`PLAN_CHANGE_OPEN`) is refused
   while a paid renewal's schedule waits, and a renewal checkout (`PLAN_CHANGE_OPEN`) while a plan change is under way.
