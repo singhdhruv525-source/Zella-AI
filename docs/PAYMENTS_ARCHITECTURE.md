@@ -480,10 +480,12 @@ one command for each choice:
 |---|---|---|
 | A team member stops it on the business page, or a new plan includes it or doesn't offer it | the item is deleted, `proration_behavior: none` | ends when the paid period does, once Stripe confirms |
 | Kept after all, before it ends | the item is added again, nothing charged | no end again, once Stripe confirms |
+| Changed again before the worker sent it (stopped then kept, or kept then stopped) | nothing: the unsent command is taken back | as before the first choice |
+| Changed again while it is being sent | its answer first, then the last choice's command; a refusal of the old choice raises no alert | the last choice, once Stripe confirms |
 | A smaller plan waits in a schedule | the schedule's phases are sent again without the item | the same |
 | A plan change, an extra or a schedule's release is under way, or the next period is paid with it | nothing yet; looked at again after every answer and event | unchanged |
 | A definite refusal | unchanged | goes on, one alert |
-| No clear answer | unknown | goes on, held with one alert, until a person or Stripe's next subscription event settles it |
+| No clear answer | unknown; putting it back is never tried a second time while one is unclear, so it can't be billed twice | goes on, held with one alert, until a person or Stripe's next subscription event settles it; then the last choice is sent |
 
 Its quantity can't be changed (`ADDON_STRIPE_BILLED`), and saving the setup step never stops one. The renewal page and the
 schedules leave out what was taken off (`zella_renewal_stripe_items`, `zella_schedule_phases`). Owners have no screen for this yet.

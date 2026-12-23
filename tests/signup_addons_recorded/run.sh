@@ -73,7 +73,7 @@ q "select public.zella_signup_addons_record('${CO[N1]}')" > /dev/null 2>&1
 eq "$(q "select count(*) from public.business_addons where business_id = '$b1'")" 3 "recording it again by itself changes nothing either"
 sent "$b1" signup_subscription sub_N1 "{\"items\":$(sitems N1 ai_texting custom_brand_voice extra_user)}" > /dev/null
 eq "$(q "select string_agg(stripe_item, ',' order by addon_code) from public.business_addons where business_id = '$b1'")" "si_ai_texting_N1,si_custom_brand_voice_N1,si_extra_user_N1" "each one's Stripe item is known from Stripe's answer"
-q "update public.businesses set onboarding_status = 'number_setup' where id = '$b1'; update public.businesses set onboarding_status = 'active' where id = '$b1'" > /dev/null 2>&1
+q "update public.businesses set onboarding_status = 'communications_setup' where id = '$b1'; update public.businesses set onboarding_status = 'active' where id = '$b1'" > /dev/null 2>&1
 eq "$(rows "$b1")" "ai_texting:active:1,custom_brand_voice:active:1,extra_user:active:1" "going live adds nothing a second time"
 signup N2 ai_texting; b2=$BZ
 q "insert into public.billing_outbox (business_id, kind, idempotency_key, method, path, body, local_kind, local_id) values ('$b2', 'signup_capture', 'ssa-cap-N2', 'POST', '/v1/payment_intents/pi_N2/capture', '{}', 'signup_application', '${APP[N2]}')" > /dev/null
@@ -106,7 +106,7 @@ q "update public.business_addons set stop_at = now() - interval '1 minute' where
 eq "$(($(lim "$s1") - L1))" -1 "after the period's end its limit is gone"
 q "select public.zella_business_addons_settle('$s1')" > /dev/null; eq "$(rows "$s1")" "ai_texting:active:1,custom_brand_voice:active:1,extra_user:stopped:1" "and it is closed"
 # the setup step
-q "set session_replication_role = replica; update public.businesses set onboarding_status = 'number_setup' where id = '$s1'; set session_replication_role = origin" > /dev/null
+q "set session_replication_role = replica; update public.businesses set onboarding_status = 'communications_setup' where id = '$s1'; set session_replication_role = origin" > /dev/null
 eq "$(as_user_e "$AD" aal2 "select public.zella_admin_setup_save_addons('$s1', '[{\"code\":\"ai_texting\",\"quantity\":1}]'::jsonb, 'ssa-setup-1')")|$(count "$s1" addon_end)" "ADDON_STRIPE_BILLED|2" "a setup save that leaves a paid one out (an old tab, say) is refused, nothing stopped"
 eq "$(jq -r .result <<< "$(as_user "$AD" aal2 "select public.zella_admin_setup_save_addons('$s1', '[{\"code\":\"ai_texting\",\"quantity\":1},{\"code\":\"custom_brand_voice\",\"quantity\":1}]'::jsonb, 'ssa-setup-2')")")" unchanged "a setup save with the same add-ons changes nothing"
 # before Stripe's subscription is made
@@ -131,6 +131,41 @@ q "select public.zella_billing_outbox_result('$ID', false, null, '{\"status\":40
 eq "$(rows "$e3" "$F")|$(alerts "$e3")" "ai_texting:active:1:false/false:period_end|0:0:-" "the item was gone already: that is what was asked, no alert"
 live E4 ai_texting; e4=$BZ; subev evt_e4a E4 > /dev/null; subev evt_e4b E4 > /dev/null
 eq "$(rows "$e4" "$F")|$(q "select title || ':' || occurrences from public.platform_alerts where business_id = '$e4' and status <> 'resolved'")" "ai_texting:active:1:true/true:-|An add-on runs but Stripe doesn't bill it:1" "someone takes it off in Stripe by hand: one alert, nothing assumed"
+
+# ---- 3b. changing one's mind while a command is queued, being sent, or answered -----------------------------------------
+taking() { local id; id=$(next_id "$1" "$2"); q "select id from public.zella_billing_outbox_claim(1, '$id')" > /dev/null; echo "$id"; }   # the worker has it, Stripe hasn't answered
+yes() { q "select public.zella_billing_outbox_result('$1', true, '$2', '{\"id\":\"$2\",\"livemode\":false,\"items\":$3}', null, false, false, 1)" > /dev/null; }
+no() { q "select public.zella_billing_outbox_result('$1', false, null, '{\"status\":400,\"type\":\"invalid_request_error\",\"code\":\"parameter_unknown\"}', 'invalid_request_error: test', false, false, 1)" > /dev/null; }
+waits() { q "select coalesce(string_agg(kind, ',' order by created_at), '-') from public.billing_outbox where business_id = '$1' and local_kind = 'business_addon' and status = 'pending'"; }
+ON=ai_texting:active:1:true/true:-; OFF=ai_texting:active:1:false/false:period_end
+live K1 ai_texting; k1=$BZ; seto "$k1" ai_texting 0 > /dev/null; seto "$k1" ai_texting 1 > /dev/null
+eq "$(waits "$k1")|$(rows "$k1" "$F")" "-|$ON" "stopped, then kept before it was sent: nothing is sent, so Stripe never takes it off"
+seto "$k1" ai_texting 0 > /dev/null; eq "$(waits "$k1")|$(count "$k1" addon_end "status = 'cancelled'")" "addon_end|1" "stopped again: one command, the first is never sent"
+i=$(taking "$k1" addon_end); seto "$k1" ai_texting 1 > /dev/null; eq "$(waits "$k1")" "-" "kept while Stripe is taking it off: nothing until it answers"
+yes "$i" sub_K1 "$(sitems K1)"; eq "$(waits "$k1")" addon_resume "it was taken off: it is put back on, as the last choice says"
+seto "$k1" ai_texting 0 > /dev/null; eq "$(waits "$k1")|$(rows "$k1" "$F")" "-|$OFF" "stopped again before that was sent: it isn't put back on"
+seto "$k1" ai_texting 1 > /dev/null; sent "$k1" addon_resume sub_K1 "{\"items\":$(sitems K1 ai_texting)}" > /dev/null
+eq "$(waits "$k1")|$(rows "$k1" "$F")|$(q "select stop_reason is null from public.business_addons where business_id = '$k1'")|$(alerts "$k1")" "-|$ON|t|0:0:-" "kept in the end: on at Stripe and here, no alert"
+live K2 ai_texting; k2=$BZ; seto "$k2" ai_texting 0 > /dev/null; i=$(taking "$k2" addon_end); seto "$k2" ai_texting 1 > /dev/null; no "$i"
+eq "$(waits "$k2")|$(rows "$k2" "$F")|$(alerts "$k2")" "-|$ON|0:0:-" "Stripe refuses to take off one that was kept meanwhile: that is what was chosen, no alert"
+live K3 ai_texting; k3=$BZ; seto "$k3" ai_texting 0 > /dev/null; i=$(taking "$k3" addon_end); seto "$k3" ai_texting 1 > /dev/null; seto "$k3" ai_texting 0 > /dev/null; no "$i"
+eq "$(waits "$k3")|$(rows "$k3" "$F")|$(alerts "$k3")" "addon_end|ai_texting:active:1:true/false:-|0:0:-" "stopped, kept and stopped again while the first was being sent and refused: the last stop is sent, not dropped"
+eq "$(refused "$k3" addon_end)|$(rows "$k3" "$F")|$(alerts "$k3")" "held|$ON|1:1:urgent" "refused too: it stays on, one alert"
+off() { live "$1" ai_texting; seto "$BZ" ai_texting 0 > /dev/null; sent "$BZ" addon_end "sub_$1" "{\"items\":$(sitems "$1")}" > /dev/null; seto "$BZ" ai_texting 1 > /dev/null; }   # taken off, then kept
+off K4; k4=$BZ; i=$(taking "$k4" addon_resume); seto "$k4" ai_texting 0 > /dev/null; no "$i"
+eq "$(waits "$k4")|$(rows "$k4" "$F")|$(alerts "$k4")" "-|$OFF|0:0:-" "Stripe refuses to put back one that was stopped again meanwhile: no alert"
+off K5; k5=$BZ; unknown "$k5" addon_resume > /dev/null; seto "$k5" ai_texting 0 > /dev/null; seto "$k5" ai_texting 1 > /dev/null
+eq "$(waits "$k5")|$(count "$k5" addon_resume)|$(alerts "$k5")" "-|1|1:1:urgent" "no clear answer to putting it back, then stopped and kept: never sent a second time, it could be billed twice"
+subev evt_k5 K5 ai_texting > /dev/null
+eq "$(waits "$k5")|$(rows "$k5" "$F")|$(alerts "$k5")" "-|$ON|0:0:-" "Stripe's event shows it there: on, and the alert is closed"
+seto "$k5" ai_texting 0 > /dev/null; sent "$k5" addon_end sub_K5 "{\"items\":$(sitems K5)}" > /dev/null; seto "$k5" ai_texting 1 > /dev/null
+eq "$(waits "$k5")" addon_resume "and once that is settled, later choices are sent again"
+off K6; k6=$BZ; unknown "$k6" addon_resume > /dev/null; seto "$k6" ai_texting 0 > /dev/null; subev evt_k6 K6 ai_texting > /dev/null
+eq "$(waits "$k6")|$(rows "$k6" "$F")|$(alerts "$k6")" "addon_end|ai_texting:active:1:true/false:-|0:0:-" "no clear answer, stopped again, and Stripe's event shows it was put back: it is taken off, not billed on unseen"
+live K7 ai_texting; k7=$BZ; seto "$k7" ai_texting 0 > /dev/null; unknown "$k7" addon_end > /dev/null; seto "$k7" ai_texting 1 > /dev/null
+eq "$(waits "$k7")|$(rows "$k7" "$F")|$(alerts "$k7")" "-|$ON|1:1:urgent" "no clear answer to taking it off, then kept: nothing is sent on a guess"
+subev evt_k7 K7 > /dev/null
+eq "$(waits "$k7")|$(rows "$k7" "$F")|$(alerts "$k7")" "addon_resume|ai_texting:active:1:false/true:period_end|0:0:-" "Stripe's event shows it gone: it is put back on, as the last choice says"
 
 # ---- 4. schedules, plan changes and renewals ------------------------------------------------------------------------
 live D1 ai_texting custom_brand_voice; d1=$BZ; c1=$(begin_change "$d1" core); to_schedule "$d1" "$CORE" CD1

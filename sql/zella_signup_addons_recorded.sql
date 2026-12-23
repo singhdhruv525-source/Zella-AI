@@ -9,6 +9,7 @@
 --      alert (sql/zella_stripe_retry_hold.sql) and the add-on goes on until a person, or Stripe's own next event, settles it.
 --      A switch to a smaller plan waiting in a Stripe schedule: the schedule is sent again without the item. Anything else
 --      changing the subscription, or a period paid for in advance: it waits for that.
+--      Changing one's mind: a command not sent yet is taken back; one being sent is answered first, then the last choice is sent.
 --      stripe_want is the choice and stripe_on what Stripe last confirmed; zella_addon_stripe_next sends the difference.
 --   3. The first payment refunded in full, or the subscription ended: none is left.
 --   4. The renewal page and the schedules (zella_renewal_stripe_items, zella_schedule_phases) leave out what was taken off.
@@ -32,7 +33,7 @@ declare s text; d text; a_txt text; a_md5 text; v_have boolean; m constant text 
     "public.zella_stripe_grant_signup_capture(billing_events,jsonb,billing_stripe_links)": ["ff1def611d212df1c840b121bef6428b", "3823d2644aa112e3236efc6cd9bb6ddd"],
     "public.zella_stripe_after_signup_subscription(billing_outbox)": ["9d1fb05420fdc2de62bd370fb73af514", "7971b90062311d3838c43107206931a3"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["862950b5848204451a4823a0bee162ce", "ed3c1a776bb98a4cf765e0978f75f70a"],
-    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["4c48ef1b713513ce1af656df17f78822", "76e5841543dfbfa9e91a4a853986e15f"],
+    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": ["4c48ef1b713513ce1af656df17f78822", "c69610c40bfdfde61ca1fdfca8902721"],
     "public.zella_renewal_stripe_items(uuid)": ["c795c205e006fb53c7e627d8b9493e45", "0875117eda0632a562d8ee6fae912d3c"],
     "public.zella_schedule_phases(uuid,jsonb,text,text,text,text,boolean)": ["ef61a82f0a0a8512828e2bf8f951245d", "3cf976699a62a8886b52598de0402522"],
     "public.zella_admin_business_addons_set(uuid,jsonb,text,text)": ["0cdd4ee32d8493802cf3e155e8686fff", "c0788e2e97fed043a9eec80d38065a5c"],
@@ -47,19 +48,19 @@ declare s text; d text; a_txt text; a_md5 text; v_have boolean; m constant text 
     "public.zella_addon_leaving(uuid)": "b7826a8444b5d596fc7d16ff9fa12c58",
     "public.zella_addon_stripe_audit(business_addons,text,jsonb)": "e26ddff3ac80c8ad291085e92183b825",
     "public.zella_signup_addons_record(uuid)": "89c62712a0c2e49ac53357f6fad8ee6e",
-    "public.zella_addon_stripe_next(uuid)": "0960db3d80d5fc6a9168f6214fd9c4ee",
-    "public.zella_addon_stripe_want(uuid,boolean,text)": "807115fb52657a26139ca23ab632d2b0",
+    "public.zella_addon_stripe_next(uuid)": "dac13abf602336a2040c8a5c3ba2cd05",
+    "public.zella_addon_stripe_want(uuid,boolean,text)": "3686cf49c6a74211e5870f4b9b0a783d",
     "public.zella_addon_billed_change(business_addons,integer)": "a97781d2cb0d579deb2519b85881a5f3",
     "public.zella_addon_stripe_off(uuid,jsonb)": "e60e2ac21288f252c79344c12070a550",
-    "public.zella_addon_stripe_back(uuid,text)": "3c908f1914c4a75847de4f2a5ea78bc9",
+    "public.zella_addon_stripe_back(uuid,text)": "045e2d25eda773226c47baab06cc5bfa",
     "public.zella_stripe_after_addon_end(billing_outbox)": "8b4233808740a21fd4bfac1072b7687c",
     "public.zella_stripe_after_addon_schedule(billing_outbox)": "9e1e45b67adeb2258152c50d540601f7",
     "public.zella_stripe_after_addon_resume(billing_outbox)": "1b3ea15a3c8ff0fb78cb2744896dd1b2",
     "public.zella_addon_gone_already(billing_outbox)": "145a09c0bd9c5a72ad565d49a44f813e",
-    "public.zella_stripe_failed_addon_end(billing_outbox)": "87a1903963e08e9de3d1d02b5d9461b1",
+    "public.zella_stripe_failed_addon_end(billing_outbox)": "76a7d46eaaff66358b4379322638209a",
     "public.zella_stripe_failed_addon_schedule(billing_outbox)": "8ffcecfef2fd149ce1efb9e1d82604b4",
     "public.zella_stripe_failed_addon_resume(billing_outbox)": "ea54d07ef92b9d5057549766dd3e55c5",
-    "public.zella_addon_items_seen(uuid,jsonb)": "b671f366bd0a2be4bb45733de636cad0",
+    "public.zella_addon_items_seen(uuid,jsonb)": "369ea8dae935171cffdf5533f50a7fbf",
     "public.zella_signup_addons_refund_trg()": "b4b53709d35666ec38a92f668b17d448",
     "public.zella_signup_addons_ended_trg()": "928abc8753199f4b4a7395ebc3cdd1ae"
   }';
@@ -191,9 +192,10 @@ begin
      or exists (select 1 from public.billing_extra_lines x where x.business_id = p_business_id and x.status = 'confirmed') then return; end if;
   select * into c from public.billing_plan_changes p where p.subscription_id = s.id and p.status = 'scheduled' and p.stripe_schedule_id is not null order by p.created_at desc limit 1;
   for a in select * from public.business_addons where business_id = p_business_id and status = 'active' and stripe_on is distinct from stripe_want order by addon_code for update loop
-    -- one on its way, or this choice's command is held for a person: never a second
+    -- one on its way, or this choice's command is held for a person: never a second. Putting it back with no clear answer
+    -- stops any later try too: it may be on the bill already, and a second would bill it twice
     if exists (select 1 from public.billing_outbox b where b.local_kind = 'business_addon' and b.local_id = a.id
-                 and (b.status in ('pending', 'sending', 'retry_wait') or (b.status = 'held' and b.idempotency_key ~ (':' || a.stripe_version || '$')))) then continue; end if;
+                 and (b.status in ('pending', 'sending', 'retry_wait') or (b.status = 'held' and (b.idempotency_key ~ (':' || a.stripe_version || '$') or (b.kind = 'addon_resume' and not public.zella_stripe_refused(b)))))) then continue; end if;
     v_price := public.zella_addon_stripe_price(a.checkout_addon_id);
     if not a.stripe_want then
       if public.zella_addon_paid_ahead(p_business_id, v_price) then continue; end if;
@@ -235,6 +237,9 @@ begin
          updated_by = coalesce(auth.uid(), updated_by), updated_at = now() where id = a.id returning * into a;
   perform public.zella_addon_stripe_audit(a, case when p_want then 'billing.addon_keep_asked' else 'billing.addon_stop_asked' end,
     jsonb_strip_nulls(jsonb_build_object('reason', p_reason, 'paid_until', public.zella_addon_paid_until(a.business_id))));
+  -- the other choice's command, if the worker hasn't taken it: never sent. One being sent is answered first, then followed
+  update public.billing_outbox set status = 'cancelled', error = 'the choice changed before this was sent', updated_at = now()
+   where local_kind = 'business_addon' and local_id = a.id and status = 'pending' and attempts = 0;
   perform public.zella_addon_stripe_next(a.business_id);
 end $$;
 
@@ -300,7 +305,7 @@ begin
     return;
   end if;
   update public.business_addons set stripe_on = true, stripe_item = case when p_item ~ '^si_[A-Za-z0-9_]{1,250}$' then p_item end, stop_at = null, quantity_after_stop = null,
-         updated_at = now() where id = a.id returning * into a;
+         stop_reason = case when stripe_want then null else stop_reason end, updated_at = now() where id = a.id returning * into a;
   perform public.zella_resolve_platform_alerts('signup_addon_stripe_failed', a.business_id, 'signup_addon:' || a.id, 'Back on at Stripe');
   perform public.zella_addon_stripe_audit(a, 'billing.addon_back_at_stripe');
 end $$;
@@ -321,7 +326,8 @@ create or replace function public.zella_addon_gone_already(r public.billing_outb
 language sql immutable set search_path = public as $$
   select coalesce(r.kind = 'addon_end' and public.zella_stripe_refused(r) and r.error ~* '(no subscription item with this id|no such subscription.?item)', false);
 $$;
--- a definite refusal: the record goes on as Stripe has it, and a person is told once. No clear answer: nothing is assumed.
+-- a definite refusal: the record goes on as Stripe has it, and a person is told once. The choice changed while it was being
+-- sent: the refusal no longer matters (settled, no alert), the latest choice goes on. No clear answer: nothing is assumed.
 create or replace function public.zella_stripe_failed_addon_end(r public.billing_outbox) returns void
 language plpgsql security definer set search_path = public as $$
 declare a public.business_addons; v_back boolean := r.kind = 'addon_resume';
@@ -329,6 +335,11 @@ begin
   if not public.zella_stripe_refused(r) then return; end if;
   if public.zella_addon_gone_already(r) then
     perform public.zella_addon_stripe_off(r.local_id, '{}'::jsonb);
+    perform public.zella_addon_stripe_next(r.business_id);
+    return;
+  end if;
+  if exists (select 1 from public.business_addons x where x.id = r.local_id and r.idempotency_key !~ (':' || x.stripe_version || '$')) then
+    update public.billing_outbox set status = 'cancelled', updated_at = now() where id = r.id;
     perform public.zella_addon_stripe_next(r.business_id);
     return;
   end if;
@@ -350,7 +361,7 @@ language sql security definer set search_path = public as $$ select public.zella
 -- answer really did
 create or replace function public.zella_addon_items_seen(p_business_id uuid, o jsonb) returns void
 language plpgsql security definer set search_path = public as $$
-declare a public.business_addons; i jsonb; b record;
+declare a public.business_addons; i jsonb; b record; v_end boolean; v_back boolean;
 begin
   if jsonb_typeof(o #> '{items,data}') is distinct from 'array' or o #> '{items,data}' = '[]'::jsonb or o ->> 'status' in ('canceled', 'incomplete_expired') then return; end if;
   for a in select * from public.business_addons where business_id = p_business_id and checkout_addon_id is not null and status = 'active' order by addon_code for update loop
@@ -360,8 +371,11 @@ begin
     end if;
     if exists (select 1 from public.billing_outbox x where x.local_kind = 'business_addon' and x.local_id = a.id and x.status in ('pending', 'sending', 'retry_wait')) then continue; end if;
     if i is null and coalesce((o #>> '{items,has_more}')::boolean, false) then continue; end if;
-    if not a.stripe_want and a.stripe_on and i is null then perform public.zella_addon_stripe_off(a.id, o);
-    elsif a.stripe_want and not a.stripe_on and i is not null then perform public.zella_addon_stripe_back(a.id, i ->> 'id');
+    -- a command with no clear answer counts even when the choice changed since: zella_addon_stripe_next then sends the latest one
+    select coalesce(bool_or(x.kind <> 'addon_resume'), false), coalesce(bool_or(x.kind = 'addon_resume'), false) into v_end, v_back
+      from public.billing_outbox x where x.local_kind = 'business_addon' and x.local_id = a.id and x.status = 'held' and not public.zella_stripe_refused(x);
+    if a.stripe_on and i is null and (not a.stripe_want or v_end) then perform public.zella_addon_stripe_off(a.id, o);
+    elsif not a.stripe_on and i is not null and (a.stripe_want or v_back) then perform public.zella_addon_stripe_back(a.id, i ->> 'id');
     elsif a.stripe_want and a.stripe_on and i is null then
       if not exists (select 1 from public.platform_alerts where kind = 'signup_addon_stripe_failed' and dedupe_key = 'signup_addon:' || a.id and status <> 'resolved') then
         perform public.zella_platform_alert('signup_addon_stripe_failed', 'An add-on runs but Stripe doesn''t bill it',
@@ -371,8 +385,9 @@ begin
       continue;
     else continue;
     end if;
-    -- a held command of this add-on is answered now
+    -- a held command of this add-on is answered now: settled, so it stops no later choice
     for b in select x.id from public.billing_outbox x where x.local_kind = 'business_addon' and x.local_id = a.id and x.status = 'held' loop
+      update public.billing_outbox set status = 'cancelled', updated_at = now() where id = b.id;
       perform public.zella_resolve_platform_alerts('billing_outbox_held', p_business_id, 'billing_outbox:' || b.id, 'Stripe''s subscription shows it was done');
     end loop;
   end loop;
@@ -453,7 +468,8 @@ select pg_temp.zella_patch('public.zella_billing_outbox_result(uuid,boolean,text
     perform public.zella_addon_stripe_next(r.business_id);
     return 'sent';$b$,
   $a$if public.zella_schedule_released_already(r) then return 'held'; end if;$a$,
-  $b$if public.zella_schedule_released_already(r) or public.zella_addon_gone_already(r) then return 'held'; end if;$b$);
+  $b$if public.zella_schedule_released_already(r) or public.zella_addon_gone_already(r)
+     or (r.local_kind = 'business_addon' and exists (select 1 from public.billing_outbox x where x.id = r.id and x.status = 'cancelled')) then return 'held'; end if;$b$);
 -- what Stripe bills beside the plan, and the schedules: without what was taken off
 select pg_temp.zella_patch('public.zella_renewal_stripe_items(uuid)', 'c795c205e006fb53c7e627d8b9493e45',
   $a$       where a.business_id = p_business_id
@@ -554,7 +570,7 @@ declare s text;
     "public.zella_stripe_grant_signup_capture(billing_events,jsonb,billing_stripe_links)": "3823d2644aa112e3236efc6cd9bb6ddd",
     "public.zella_stripe_after_signup_subscription(billing_outbox)": "7971b90062311d3838c43107206931a3",
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": "ed3c1a776bb98a4cf765e0978f75f70a",
-    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "76e5841543dfbfa9e91a4a853986e15f",
+    "public.zella_billing_outbox_result(uuid,boolean,text,jsonb,text,boolean,boolean,integer)": "c69610c40bfdfde61ca1fdfca8902721",
     "public.zella_renewal_stripe_items(uuid)": "0875117eda0632a562d8ee6fae912d3c",
     "public.zella_schedule_phases(uuid,jsonb,text,text,text,text,boolean)": "3cf976699a62a8886b52598de0402522",
     "public.zella_admin_business_addons_set(uuid,jsonb,text,text)": "c0788e2e97fed043a9eec80d38065a5c",
@@ -567,19 +583,19 @@ declare s text;
     "public.zella_addon_leaving(uuid)": "b7826a8444b5d596fc7d16ff9fa12c58",
     "public.zella_addon_stripe_audit(business_addons,text,jsonb)": "e26ddff3ac80c8ad291085e92183b825",
     "public.zella_signup_addons_record(uuid)": "89c62712a0c2e49ac53357f6fad8ee6e",
-    "public.zella_addon_stripe_next(uuid)": "0960db3d80d5fc6a9168f6214fd9c4ee",
-    "public.zella_addon_stripe_want(uuid,boolean,text)": "807115fb52657a26139ca23ab632d2b0",
+    "public.zella_addon_stripe_next(uuid)": "dac13abf602336a2040c8a5c3ba2cd05",
+    "public.zella_addon_stripe_want(uuid,boolean,text)": "3686cf49c6a74211e5870f4b9b0a783d",
     "public.zella_addon_billed_change(business_addons,integer)": "a97781d2cb0d579deb2519b85881a5f3",
     "public.zella_addon_stripe_off(uuid,jsonb)": "e60e2ac21288f252c79344c12070a550",
-    "public.zella_addon_stripe_back(uuid,text)": "3c908f1914c4a75847de4f2a5ea78bc9",
+    "public.zella_addon_stripe_back(uuid,text)": "045e2d25eda773226c47baab06cc5bfa",
     "public.zella_stripe_after_addon_end(billing_outbox)": "8b4233808740a21fd4bfac1072b7687c",
     "public.zella_stripe_after_addon_schedule(billing_outbox)": "9e1e45b67adeb2258152c50d540601f7",
     "public.zella_stripe_after_addon_resume(billing_outbox)": "1b3ea15a3c8ff0fb78cb2744896dd1b2",
     "public.zella_addon_gone_already(billing_outbox)": "145a09c0bd9c5a72ad565d49a44f813e",
-    "public.zella_stripe_failed_addon_end(billing_outbox)": "87a1903963e08e9de3d1d02b5d9461b1",
+    "public.zella_stripe_failed_addon_end(billing_outbox)": "76a7d46eaaff66358b4379322638209a",
     "public.zella_stripe_failed_addon_schedule(billing_outbox)": "8ffcecfef2fd149ce1efb9e1d82604b4",
     "public.zella_stripe_failed_addon_resume(billing_outbox)": "ea54d07ef92b9d5057549766dd3e55c5",
-    "public.zella_addon_items_seen(uuid,jsonb)": "b671f366bd0a2be4bb45733de636cad0",
+    "public.zella_addon_items_seen(uuid,jsonb)": "369ea8dae935171cffdf5533f50a7fbf",
     "public.zella_signup_addons_refund_trg()": "b4b53709d35666ec38a92f668b17d448",
     "public.zella_signup_addons_ended_trg()": "928abc8753199f4b4a7395ebc3cdd1ae"
   }';
