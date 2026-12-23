@@ -16,10 +16,11 @@ const ERRORS = {
   NOT_ALLOWED: "You don't have permission to do this.",
   ALREADY_DECIDED: "Someone has already dealt with this message.",
   CANNOT_REACH: "This person can't be messaged. They may have opted out or have no phone or email saved.",
+  MESSAGE_TOO_LONG: "This text is too long. Shorten it to 1,600 characters or fewer.",
   NO_MARKETING_OR_PRICES: "Messages can't include prices or promotions.",
 };
 const say = (error) => ERRORS[Object.keys(ERRORS).find((k) => (error?.message ?? "").includes(k))] ?? friendly(error);
-const MOST = 300;
+const MOST = { reply: 1600, follow_up: 300 };   // a reply in its conversation is a text as any other
 
 // compact: above the reply box of its conversation; otherwise on its own, open for editing, for a person without one
 export function SuggestionCard({ draft, compact = false, receptionist, userId, workspace, canWrite = true, onDone, onNotice }) {
@@ -30,7 +31,7 @@ export function SuggestionCard({ draft, compact = false, receptionist, userId, w
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [unsure, setUnsure] = useState(null);   // what was asked when no answer came: { send }
-  const who = nameOr(draft.customer, "No name yet");
+  const who = nameOr(draft.customer, "No name yet"), most = MOST[draft.kind] ?? MOST.follow_up;
 
   const finish = (words) => { clearDraft(key); onNotice(words); onDone(); };
   // No answer: is it still waiting? The server decides each one once, so asking again can't send it twice.
@@ -61,8 +62,8 @@ export function SuggestionCard({ draft, compact = false, receptionist, userId, w
         : <div><p className="tw:m-0 tw:font-semibold">{who}</p><p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{draft.reason ? `${draft.reason} · ` : ""}{timeAgoLabel(draft.created_at)}</p></div>}
       {editing ? (
         <>
-          <Textarea rows={3} maxLength={MOST} value={text} readOnly={locked} aria-label={`Message to ${who}`} onChange={(e) => saveDraft(key, { body: e.target.value, edited: true })} />
-          <p className="tw:m-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums">{text.length} of {MOST}</p>
+          <Textarea rows={3} maxLength={most} value={text} readOnly={locked} aria-label={`Message to ${who}`} onChange={(e) => saveDraft(key, { body: e.target.value, edited: true })} />
+          <p className="tw:m-0 tw:text-xs tw:text-muted-foreground tw:tabular-nums">{text.length} of {most.toLocaleString("en-US")}</p>
         </>
       ) : <p className="tw:m-0 tw:break-words tw:whitespace-pre-wrap">{text}</p>}
       {error && <Notice role="alert" tone="warning" icon="error">{error}</Notice>}
