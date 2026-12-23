@@ -1,0 +1,2 @@
+# usage_records and money_ledger refuse changes (BIL-2). Independent of every other pending file.
+sql: sql/zella_ledgers_append_only.sql

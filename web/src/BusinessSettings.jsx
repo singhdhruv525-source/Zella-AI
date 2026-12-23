@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { exportCsv } from "./csvExport";
 import { zoneDay } from "./lib/time";
 import { templatesForBusiness } from "./templatePrecedence.js";
@@ -35,7 +35,7 @@ import { AppearancePanel } from "./settings/AppearancePanel";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Needs, Pill, SaveBar, Table, useAsync, useForm, when, words } from "./settings/SettingsKit";
 import { usePlatformInfo } from "./platformInfo";
 import { REQUEST_KINDS, requestType } from "./supportLabels";
-import { sendRequest } from "./settings/supportRequest";
+import { heldRequest, requestOnce } from "./settings/supportRequest";
 import { BusinessModulesPanel } from "./settings/BusinessModulesPanel";
 import { BusinessEmailPanel } from "./settings/BusinessEmailPanel";
 import TicketThread from "./settings/panels/TicketThread";
@@ -70,7 +70,10 @@ async function rpc(name, args) {
   if (error) throw new Error(say(error));
   return data;
 }
-const callRpc = (name, args) => supabase.rpc(name, args);
+// how a request to Zella Voice is sent, and looked up by its reference when no answer comes back (supportRequest.js
+// looks twice itself, so the client's own retries, 7 seconds more, are off)
+const requestIo = (w, more) => ({ say, call: (name, args) => supabase.rpc(name, args),
+  find: (ref) => supabase.from("support_tickets").select("id").eq("business_id", w.id).eq("metadata->details->>ref", ref).limit(1).retry(false), ...more });
 const settingsOf = (w) => rpc("zella_business_settings", { p_business_id: w.id });
 const entitlementsOf = (w) => rpc("zella_business_entitlements", { p_business_id: w.id });
 const noRole = (who = "an owner or admin") => <Banner tone="warn">Only {who} can change this. You can see it.</Banner>;
@@ -573,9 +576,29 @@ function BillingNeeds({ title, have, children }) {
   return <Needs title={title} have={have}>{children}</Needs>;
 }
 
-function Cancellation({ w }) {
+function Cancellation({ w, userId }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState("");
+  const [failed, setFailed] = useState("");   // the words of the last one that wasn't sent
+  // the last one that failed, by its reference (supportRequest.js), and whether it may have arrived: checked before another
+  // is sent, and sent again with the same reference. Closing the dialog or leaving the page keeps it, and its reason
+  const name = `${userId}:${w.id}:cancellation`;
+  const [held] = useState(() => heldRequest(name));
+  const [last, setLast] = useState(held?.last ?? null);
+  const [unsure, setUnsure] = useState(Boolean(held));
+  const [typed, setTyped] = useState(held?.typed ?? "");
+  const send = async (reason) => {
+    setTyped(reason);
+    try {
+      const { arrived } = await requestOnce(requestIo(w, { kept: "Your reason is still here." }), name, { typed: reason, last, unsure,
+        args: { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason } });
+      setLast(null); setUnsure(false); setFailed(""); setTyped("");
+      setDone(`${arrived ? "The connection dropped, but your request arrived." : "Request sent."} The Zella Voice team confirms the end date with you; nothing stops until then.`);
+    } catch (err) {
+      setLast(err.last); setUnsure(err.unsure); setFailed(err.unsure ? "" : err.message);
+      throw err;
+    }
+  };
   if (w.cancelled_at) return <Card title="Your plan has ended" sub="Contact Zella Voice support to start again." />;
   return (
     <>
@@ -588,10 +611,9 @@ function Cancellation({ w }) {
           ? <button type="button" className="zs-btn danger-outline" onClick={() => setOpen(true)}>Request cancellation</button>
           : <p className="zs-muted">Only the owner can request cancellation.</p>}
       </Card>
-      {open && <Confirm title="Request cancellation?" danger reason confirmLabel="Send request" onClose={() => setOpen(false)} onConfirm={async (reason) => {
-        await sendRequest(callRpc, { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason }, say);
-        setDone("Request sent. The Zella Voice team confirms the end date with you; nothing stops until then.");
-      }}>The Zella Voice team will confirm the end date with you before anything stops.</Confirm>}
+      {open && <Confirm title="Request cancellation?" danger reason reasonText={typed} reasonLocked={unsure} errorText={failed} onReason={setTyped}
+        confirmLabel={unsure ? "Check again" : failed ? "Try again" : "Send request"} onClose={() => setOpen(false)} onConfirm={send}>
+        The Zella Voice team will confirm the end date with you before anything stops.{unsure ? " Your last request may already have been sent, so we check that first." : ""}</Confirm>}
     </>
   );
 }
@@ -845,29 +867,47 @@ function HelpCenter() {
   );
 }
 
-function SupportTickets({ w, kind = "support" }) {
+function SupportTickets({ w, userId, kind = "support" }) {
   const state = useAsync(() => supabase.from("support_tickets").select("id, subject, status, priority, category, kind:metadata->>kind, created_at, resolved_at").eq("business_id", w.id).order("created_at", { ascending: false }).limit(50).then(orThrow), [w.id]);
-  const form = useForm({ kind, subject: "", description: "", urgent: false });
+  // a request of this form that may have been sent, from an earlier visit to this page: shown again, locked.
+  // By the page, not the Type chosen in it: the page has to find it before anyone has chosen one
+  const name = `${userId}:${w.id}:${kind}`;
+  const [held] = useState(() => heldRequest(name));
+  const form = useForm({ kind, subject: "", description: "", urgent: false }, held && { values: held.typed, error: held.message });
   const v = form.values;
   const [open, setOpen] = useState(null);   // the request whose conversation is shown (OPS-25)
+  // the last one that failed, by its reference (supportRequest.js): Try again sends it with the same one. While it may
+  // have arrived (unsure), the form only checks again, and nothing in it can be changed or thrown away
+  const [last, setLast] = useState(held?.last ?? null);
+  const [unsure, setUnsure] = useState(Boolean(held));
+  const locked = unsure || form.busy;   // what was sent is what is shown
+  const sent = useRef("");   // how the last one went, for the words shown once it is saved
+  const send = async (x) => {
+    try {
+      const { arrived } = await requestOnce(requestIo(w), name, { typed: x, last, unsure,
+        args: { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } } });
+      sent.current = arrived ? "The connection dropped, but your request arrived." : "Sent.";
+      setLast(null); setUnsure(false);
+    } catch (err) {
+      setLast(err.last); setUnsure(err.unsure);
+      throw err;
+    }
+    state.reload();
+    return { subject: "", description: "", urgent: false };
+  };
   return (
     <>
       <Card title={kind === "feedback" ? "Send feedback" : "New support request"}>
         {roleIn(w, ["viewer"]) ? <p className="zs-muted">Viewers can't send requests.</p> : <>
           <div className="zs-grid">
-            <Field label="Type"><select value={v.kind} onChange={form.set("kind")}>
+            <Field label="Type"><select value={v.kind} onChange={form.set("kind")} disabled={locked}>
               {REQUEST_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
-            <Field label="Subject"><input value={v.subject} onChange={form.set("subject")} maxLength={200} /></Field>
-            <Field label="Details" full><textarea rows={4} value={v.description} onChange={form.set("description")} maxLength={5000} /></Field>
-            {v.kind === "issue" && <label className="zs-check full"><input type="checkbox" checked={v.urgent} onChange={form.set("urgent")} /><span>Urgent: calls or bookings aren't working</span></label>}
+            <Field label="Subject"><input value={v.subject} onChange={form.set("subject")} maxLength={200} readOnly={locked} /></Field>
+            <Field label="Details" full><textarea rows={4} value={v.description} onChange={form.set("description")} maxLength={5000} readOnly={locked} /></Field>
+            {v.kind === "issue" && <label className="zs-check full"><input type="checkbox" checked={v.urgent} onChange={form.set("urgent")} disabled={locked} /><span>Urgent: calls or bookings aren't working</span></label>}
           </div>
-          <SaveBar form={form} label={form.status.error ? "Try again" : "Send"} disabled={v.subject.trim().length < 3} onSave={() => form.save(async (x) => {
-            // after a lost answer the list is read again, so a request that did arrive shows below
-            try { await sendRequest(callRpc, { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } }, say); }
-            catch (err) { if (err.unsure) state.reload(); throw err; }
-            state.reload();
-            return { subject: "", description: "", urgent: false };
-          }, "Sent. Zella Voice support replies here, under Your requests.")} />
+          <SaveBar form={form} locked={unsure} label={unsure ? "Check again" : form.status.error ? "Try again" : "Send"} disabled={v.subject.trim().length < 3}
+            onSave={() => form.save(send, () => `${sent.current} Zella Voice support replies here, under Your requests.`)} />
         </>}
       </Card>
       <LoadState state={state}>{(rows) => (
@@ -1004,7 +1044,7 @@ function registry(w) {
       page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />, "offer promo code discount deal claim"),
       page("payment-methods", "Payment methods", lazyNeeds("Payment methods aren't managed in Zella Voice yet", "Nothing is charged from Zella Voice today.", "Adding a card needs the payment provider's secure page; Zella Voice never stores card numbers.")),
       page("changes", "Plan changes", (c) => <PlanChangesPanel w={w} onGo={c.onGo} />, "upgrade downgrade compare switch plan core nova apex"),
-      page("cancellation", "Cancellation", () => <Cancellation w={w} />, "cancel"),
+      page("cancellation", "Cancellation", (c) => <Cancellation w={w} userId={c.userId} />, "cancel"),
     ] },
     { key: "calendar", label: "Calendar and appointments", icon: "calendar_today", items: [
       page("connections", "Calendar connections", () => <CalendarConnections w={w} />, "google outlook sync"),
@@ -1075,9 +1115,9 @@ function registry(w) {
     ] },
     { key: "help", label: "Help and support", icon: "help", items: [
       page("center", "Help center", () => <HelpCenter />, "docs guides"),
-      page("tickets", "Support requests", () => <SupportTickets w={w} />, "ticket"),
+      page("tickets", "Support requests", (c) => <SupportTickets w={w} userId={c.userId} />, "ticket"),
       page("status", "System status", () => <SystemStatus w={w} />, "status"),
-      page("feedback", "Feedback", () => <SupportTickets w={w} kind="feedback" />, "feature issue"),
+      page("feedback", "Feedback", (c) => <SupportTickets w={w} userId={c.userId} kind="feedback" />, "feature issue"),
     ] },
     { key: "me", label: "Personal profile", icon: "person", items: [
       page("profile", "My profile", (c) => <MyProfilePanel email={c.email} />, "name picture"),

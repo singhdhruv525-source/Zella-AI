@@ -1,2 +1,0 @@
-# #255 (D-91, D-270): needs only production's zella_can_read_record_secrets and zella_can_see_record_file, which no pending file replaces.
-sql: sql/zella_private_record_access.sql
