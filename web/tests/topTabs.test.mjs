@@ -143,41 +143,45 @@ test("the shell's styles: 44 px targets, reduce motion, tokens only, a tinted ba
 });
 
 // ---------------------------------------------------------------- where the shell is used
-test("the price list: the plan in the header band in its tint, the picker a radio group in the actions, sections as tabs", () => {
-  const s = src("admin/PriceList.jsx");
-  assert.doesNotMatch(s, /sp-brail/);
-  assert.match(s, /<TopTabs tint=\{tierTint\(plan\)\}/);
-  assert.match(s, /actions=\{\[\{ key: "plan", node: picker \}, refresh\]\}/);
-  assert.match(s, /role="radiogroup" aria-label="Plan" onKeyDown=\{chipKeys\}/);
-  assert.match(s, /label: "Price list sections", idPrefix: "pr", current: section/);
-  assert.match(s, /role="tabpanel" aria-labelledby=\{`pr-tab-\$\{section\}`\}/);
+// The price list and the plan detail left this shell on 20 Dec 2026: the Plans and offers page is in the UI Kit (owner,
+// "One combined page"), the price list a tab of it with its sections as chips, every plan side by side; a plan's card
+// opens the price list (the separate plan detail is gone)
+test("the price list: a tab of the Plans and offers page, every plan side by side, its sections as chips", () => {
+  const s = src("admin/plansKit/PlansTabs.jsx");
+  assert.doesNotMatch(s, /TopTabs|sp-brail/);
+  assert.match(s, /const SECTIONS = PRICE_RAIL\.flatMap\(\(g\) => g\.sections\);/);
+  assert.match(s, /<Chips label="Part of the price list"/);
+  assert.match(s, /onClick=\{\(\) => onTab\("price"\)\} aria-label=\{`See \$\{c\.name\} in the price list`\}/);
 });
 
-test("plan detail: the same shell, back to all plans, four tabs, the panel labelled by its tab", () => {
-  const s = src("admin/PlansHome.jsx");
-  assert.doesNotMatch(s, /po-rail|po-rnav/);
-  assert.match(s, /back=\{\{ label: "All plans", onClick: onBack \}\}/);
-  assert.match(s, /idPrefix: "po", current: tab, onSelect: setTab/);
-  assert.match(s, /id="po-panel" role="tabpanel" aria-labelledby=\{`po-tab-\$\{tab\}`\}/);
-});
-
-test("Settings: the admin's categories as tabs and its pages as a second row; the business app keeps its tree", () => {
+test("Settings: the workspace keeps its tabs layout and the business app its tree; the admin uses the kit side menu", () => {
   const w = src("settings/SettingsWorkspace.jsx");
   assert.match(w, /layout = "tree"/);
   assert.match(w, /if \(layout === "tabs"\) \{/);
   assert.match(w, /idPrefix: "zs-cat"/);
   assert.match(w, /<PillNav label=\{`\$\{cat\.label\} pages`\} className="zt-sub"/);
   assert.match(w, /actions=\{\[\{ key: "search", node: searchBox \}\]\}/, "the search stays, in the header");
-  assert.match(src("SettingsPage.jsx"), /layout="tabs" \/>/);
+  // the admin's Settings is the owner's UI Kit settings page now (owner, 20 Dec 2026): a side menu, not tabs
+  assert.doesNotMatch(src("SettingsPage.jsx"), /SettingsWorkspace|layout="tabs"/);
+  assert.match(src("SettingsPage.jsx"), /<SettingsLayout active=\{active\} go=\{go\}/);
   assert.doesNotMatch(src("BusinessSettings.jsx"), /layout="tabs"/, "the CRM is out of scope");
 });
 
 test("the screens that already had top tabs use the same pills", () => {
   assert.match(src("admin/adminOps.jsx"), /<PillTabs label=\{label\} idPrefix=\{id\} controls=\{null\}/);
-  assert.match(src("SecurityAbuse.jsx"), /<PillTabs label="Security and abuse sections"/);
+  // Security and abuse moved to the owner's UI Kit (owner approved mock-up, 20 Dec 2026): one row of kit tabs
+  assert.match(src("SecurityAbuse.jsx"), /<TabRow label="Security and abuse sections"/);
+  assert.match(src("admin/secaudit/parts.jsx"), /role="tablist"/);
   assert.doesNotMatch(src("SecurityAbuse.jsx"), /className="op-tabs"/);
-  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<PillNav label="AI and phone views"/);
-  for (const f of ["admin/AutomationsPage.jsx", "admin/MessagingPage.jsx", "admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
+  // AI and phone moved to the UI Kit (owner, 20 Dec 2026): its six views are tabs that are addresses, the current one
+  // marked for screen readers (aria-current), as the pills were
+  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /<nav aria-label="AI and phone views"/);
+  assert.match(src("admin/aiphone/AiPhonePage.jsx"), /aria-current=\{view === key \? "page" : undefined\}/);
+  for (const f of ["admin/BillingRecords.jsx"]) assert.match(src(f), /<Tabs label="[^"]+ sections"/, f);
+  // Automations is a tab of the one Operations page now (owner, 20 Dec 2026): its views are a kit row of buttons
+  assert.match(src("admin/opsKit/AutomationsTab.jsx"), /<nav aria-label="Automations views"/);
+  // Messaging moved to the UI Kit (owner, 20 Dec 2026): its tab row is a labelled nav with the current tab marked
+  assert.match(src("admin/MessagingPage.jsx"), /<nav aria-label="Messaging sections"[^>]*>[\s\S]*aria-current=\{tab === k \? "page" : undefined\}/);
 });
 
 test("the band never clips Manage or a picker: its decoration is a clipped layer of its own", () => {

@@ -40,11 +40,11 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
   || zclaim_fail "the functions' md5s could not be read"; }
 # this file's versions of the provider's late writers (the D-232 fence), in name order
 # (after the row guard, 06fdfebae78fa20940d6a49ce9456dca, which sorts before them; zella_record_callback_attempt's
-# production version df4d1efd included, so the rollback's exact restore of it is checked too: CodeAnt nitpick)
-LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5c1dd2c5d4b24c8f13aee8c7afec9cf6 2f7018102c0a774db771a2d8d8251b77 b4f4b35d733edf59bdb26d46c3ede5b2 df4d1efd7ac9fdabe8b44c46567c81aa 97b7cf92e71d29f87b4396c9232ac46b"
+# production version 6f57d470 included, so the rollback's exact restore of it is checked too: CodeAnt nitpick)
+LATE_FNS="06fdfebae78fa20940d6a49ce9456dca 5548844b3c00012b2fc49badbd9f2a96 2f7018102c0a774db771a2d8d8251b77 b4f4b35d733edf59bdb26d46c3ede5b2 6f57d47079afe2ebfaf38ad7f64c8ee0 97b7cf92e71d29f87b4396c9232ac46b d6eb6d396e2a2eda31ece25ec75a4afe"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
-# (then the three late writers, $LATE_FNS)
+# (then the late writers, $LATE_FNS; last, the older zella_record_inbound_call this file leaves alone)
 # ("+728": zella_erase_customer and zella_receive_inbound_email made #728's versions first, by #728's own edits,
 # tests/erase_customer_everything/as_728.sql, then #686)
 cases=(
@@ -118,7 +118,7 @@ before=$(snapshot); out=$(q -f "$RB" 2>&1)
   && ok "with an erased customer and no erased call, the rollback refuses (ROLLBACK_BLOCKED), nothing changes" || bad "rollback with an erased customer only: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
-{ zclaim_check; zclaim_build > /dev/null; } || bad "build for the order check"
+{ zclaim_check; zclaim_build --until zella_erase_customer_everything > /dev/null; } || bad "build for the order check"
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "refused on production's version without the files it stacks on (VERSION_MISMATCH), nothing changes" || bad "order guard: $out"
 q -c "create or replace function public.zella_erase_customer(p_business_id uuid, p_customer_id uuid) returns text language sql as \$f\$ select 'other version' \$f\$" > /dev/null

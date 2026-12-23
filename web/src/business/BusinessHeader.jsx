@@ -24,8 +24,10 @@ const DOT = {
 
 // view: headerView(data); icon: the industry's Material Symbol; tabs: tabRow(...); current: the open tab's slug.
 // onEdit: Edit setup; menu: [{ key, label, detail, danger, disabled, run }] (Refresh, then the Manage items); busy turns
-// the menu's actions off while one is saving.
-export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu, busy, tabs, current, onSelect }) {
+// the menu's actions off while one is saving. A signup opened from Businesses, Signups uses the same header (D-348):
+// backLabel names where Back goes, actions are its own buttons (Approve, Ask for changes, Decline; Send finish link),
+// ariaLabel names its row of tabs.
+export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu, busy, tabs, current, onSelect, backLabel = "Businesses", actions = null, ariaLabel = "Business sections" }) {
   const refs = useRef([]);
   // the shared row (ui/TopTabs.jsx): the open tab is brought into the row when it changes and when the row's width
   // changes (a phone turned), never moving the page; fade marks the edge that has more tabs
@@ -35,7 +37,7 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
     <>
       <div>
         <Button type="button" variant="ghost" size="sm" className="tw:-ms-2 tw:text-muted-foreground" onClick={onBack}>
-          <Icon name="arrow_back" size="sm" />Businesses
+          <Icon name="arrow_back" size="sm" />{backLabel}
         </Button>
       </div>
       <Card className="tw:gap-0 tw:overflow-clip tw:py-0 tw:shadow-[var(--zella-shadow-md)]">
@@ -59,7 +61,9 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
                 </ul>
               )}
             </div>
-            <div className="tw:flex tw:shrink-0 tw:gap-2">
+            {/* a signup's several buttons may wrap on a phone; a business's two never need to */}
+            <div className={cn("tw:flex tw:flex-wrap tw:gap-2", actions ? "tw:min-w-0" : "tw:shrink-0")}>
+              {actions}
               {/* before live, finishing setup is the page's one main action; once live it steps back (UX-7) */}
               {edit && (
                 <Button type="button" variant={edit.primary ? "default" : "outline"} disabled={edit.disabled} title={edit.title} onClick={onEdit}>
@@ -88,27 +92,34 @@ export default function BusinessHeader({ name, view, icon, onBack, onEdit, menu,
         </div>
         <div className={`bd-tabrow${fadeClass(fade)}`}>
           <div ref={row} className="tw:overflow-x-auto tw:px-3 tw:md:px-4">
-          <div role="tablist" aria-label="Business sections" aria-orientation="horizontal" className="tw:flex tw:w-max tw:gap-1">
+          <div role="tablist" aria-label={ariaLabel} aria-orientation="horizontal" className="tw:flex tw:w-max tw:gap-1">
             {tabs.map((t, i) => {
               const on = t.slug === current;
               return (
-                <button key={t.slug} ref={(el) => { refs.current[i] = el; }} type="button" role="tab" id={`bd-tab-${t.slug}`}
+                <Fragment key={t.slug}>
+                {/* a thin line between the groups (Run it, Set up, Money); decoration only */}
+                {t.divider && <span aria-hidden="true" className="tw:my-3 tw:w-px tw:shrink-0 tw:self-stretch tw:bg-border" />}
+                <button ref={(el) => { refs.current[i] = el; }} type="button" role="tab" id={`bd-tab-${t.slug}`}
                   aria-selected={on} aria-controls={`bd-panel-${t.slug}`} aria-label={t.name} tabIndex={on ? 0 : -1}
                   onClick={() => onSelect(t.slug)}
                   onKeyDown={(event) => {
                     const next = tabKeyTarget(event.key, i, tabs.length, "horizontal");
                     if (next === null) return;
                     event.preventDefault();
-                    onSelect(tabs[next].slug);
-                    refs.current[next]?.focus();
+                    // focus moves only when the tab changed: a person who chose to stay keeps it here (CodeAnt on #899)
+                    if (onSelect(tabs[next].slug) !== false) refs.current[next]?.focus();
                   }}
                   className={cn(
                     "tw:-mb-px tw:inline-flex tw:h-12 tw:items-center tw:gap-1.5 tw:border-b-2 tw:px-3 tw:text-sm tw:whitespace-nowrap tw:outline-none tw:focus-visible:rounded-[var(--zella-radius-control)] tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:ring-inset",
                     on ? "tw:border-foreground tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground tw:hover:text-foreground",
                   )}>
                   {t.label}
+                  {/* the count as a plain small number after the label, as the owner-approved mock-up; its words are in the
+                      tab's name */}
+                  {t.count !== undefined && <span aria-hidden="true" className="tw:text-xs tw:font-normal tw:tabular-nums tw:text-muted-foreground">{t.count}</span>}
                   {t.dot && <span className={cn("tw:size-1.5 tw:shrink-0 tw:rounded-full", DOT[t.dot])} aria-hidden="true" />}
                 </button>
+                </Fragment>
               );
             })}
           </div>

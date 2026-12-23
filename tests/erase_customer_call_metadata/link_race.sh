@@ -10,7 +10,8 @@
 #             call, no last contact on the customer, no callback and no new lead or customer for that number.
 #   lead      a lead form (zella_capture_lead) with the number and a note. It must be refused (CUSTOMER_ERASED) and the
 #             note must not reach the erased customer's row.
-#   callback  a callback request (zella_create_callback) for the number. It must be refused (CUSTOMER_ERASED), and no
+#   callback  a callback request staff enter (zella_create_callback) for the number (only a trusted number is matched to
+#             a customer, D-128). It must be refused (CUSTOMER_ERASED), and no
 #             callback may be kept.
 # B matches the customer by phone before E commits, then waits for E (the customer row, which E holds FOR UPDATE). E
 # commits once B is seen waiting on a lock in pg_locks (the activity snapshot cleared before every look), or once B has
@@ -40,7 +41,7 @@ case "$MODE" in
   call) BSQL="select public.zella_record_inbound_call('$EXT', '+15555550199', null, '$PHONE', now() - interval '5 minutes', now(), 300,
           'customer-ended-call', 'LINKSECRET summary', 'https://example.com/LINKSECRET.mp3', 'LINKSECRET transcript', true)" ;;
   lead) BSQL="select public.zella_capture_lead('$biz', 'LINKSECRET', 'Lead', '$PHONE', null, 'website', 'LINKSECRET lead note')" ;;
-  callback) BSQL="select public.zella_create_callback('$biz', '$PHONE', 'requested', 'normal', 'LINKSECRET callback summary')" ;;
+  callback) BSQL="select public.zella_create_callback('$biz', '$PHONE', 'requested', 'normal', 'LINKSECRET callback summary', p_created_by => 'staff')" ;;
   *) echo "LINK_RACE_FAIL unknown mode $MODE"; exit 1 ;;
 esac
 # E: erase, then keep the transaction open until B waits on a lock or B has finished

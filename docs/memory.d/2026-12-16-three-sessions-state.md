@@ -2,8 +2,8 @@
 
 The owner runs three Claude sessions at once (owner, 15 Dec 2026: "let one session build and one session keep
 deploying and one work on prs"). Each one reads this file first. Nothing below was applied, deployed or switched on
-without the owner's approval of that exact step. Live switches (production, read only, 20 Dec 2026): 16 of the 18
-`*_live` keys are off; `payments_live` and `voice_samples_live` are on. Nothing turned them on in these sessions.
+without the owner's approval of that exact step. Live switches, checked later than this snapshot (production, read only, on
+20 Dec 2026): 16 of the 18 `*_live` keys are off; `payments_live` and `voice_samples_live` are on. Nothing turned them on in these sessions.
 
 ## The three sessions
 

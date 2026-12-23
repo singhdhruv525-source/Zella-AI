@@ -6,6 +6,9 @@
 -- only for erased customers). The erased customer's row takes no new personal detail (zella_erased_customer_row_guard),
 -- while opt-out flags still change (NN-8). Isolated test database only (QA-1); fake values.
 begin;
+-- recording counts as on for this transaction, so a report's transcript is kept (zella_recording_calls_trg, D-294): with it off,
+-- a late transcript would be dropped for that reason and prove nothing here
+create or replace function public.zella_recording_effective(p_business uuid) returns boolean language sql stable as $f$ select true $f$;
 do $$
 declare
   owner_id constant uuid := gen_random_uuid();

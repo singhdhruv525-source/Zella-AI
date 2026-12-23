@@ -7,6 +7,13 @@
 -- from production's known versions (checked read only 30 Nov 2026), and each change is checked after it is made.
 -- Rollback: sql/rollback/zella_stripe_plan_guard_rollback.sql
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $zlock$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $zlock$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare sig regprocedure; body_hash text;
 begin

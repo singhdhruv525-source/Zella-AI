@@ -10,7 +10,7 @@ import { DETAIL_TABS, tabKeyTarget } from "../src/business/tabs.js";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
 test("three groups hold every section exactly once", () => {
-  assert.deepEqual(SECTION_GROUPS.map((g) => g.label), ["Run it", "Set up", "Money and support"]);
+  assert.deepEqual(SECTION_GROUPS.map((g) => g.label), ["Run it", "Set up", "Money"]);   // support tickets are in Activity and support (owner, 20 Dec 2026)
   const all = SECTION_GROUPS.flatMap((g) => g.tabs);
   assert.deepEqual([...all].sort(), DETAIL_TABS.map((t) => t.slug).sort());
 });
@@ -19,7 +19,7 @@ test("groupedTabs keeps only the sections this admin may open, and drops empty g
   const tabs = DETAIL_TABS.filter((t) => t.slug !== "activity");
   const g = groupedTabs(tabs);
   assert.deepEqual(g[0].tabs.map((t) => t.slug), ["overview", "calls", "automations"]);
-  assert.deepEqual(groupedTabs(DETAIL_TABS.filter((t) => ["billing", "support"].includes(t.slug))).map((x) => x.label), ["Money and support"]);
+  assert.deepEqual(groupedTabs(DETAIL_TABS.filter((t) => ["billing"].includes(t.slug))).map((x) => x.label), ["Money"]);
 });
 
 test("sectionHints: what's missing, only from what the server sent", () => {
@@ -49,7 +49,9 @@ test("sections running across (the top tabs, at every width) leave up and down t
   assert.match(src("BusinessDetails.jsx"), /<BusinessHeader /);
   const header = src("business/BusinessHeader.jsx");
   assert.match(header, /tabKeyTarget\(event\.key, i, tabs\.length, "horizontal"\)/);
-  assert.match(header, /role="tablist" aria-label="Business sections" aria-orientation="horizontal"/);
+  // the row's name is a prop: "Business sections" on a business, "Signup sections" on a signup (D-348 layout)
+  assert.match(header, /role="tablist" aria-label=\{ariaLabel\} aria-orientation="horizontal"/);
+  assert.match(header, /ariaLabel = "Business sections"/);
 });
 
 test("the page: a header card and one row of the sections in their order, the Overview's summary only on Overview", () => {
@@ -60,11 +62,12 @@ test("the page: a header card and one row of the sections in their order, the Ov
   assert.doesNotMatch(d, /<TopTabs/);
   assert.doesNotMatch(d, /sp-bpage-title/);
   assert.match(d, /<BusinessHeader name=\{b\.name\} view=\{view\}/);
-  assert.match(d, /tabRow\(tabs, hints, \{ locations: locHint\?\.tone, billing: billHint\?\.tone \}\)/);
-  assert.match(src("business/header.js"), /groupedTabs\(tabs\)\.flatMap\(\(g\) => g\.tabs\)/);
+  // the tab counts come from business_detail only (sectionKit.js tabCounts; owner-approved mock-up, 13 Dec 2026)
+  assert.match(d, /tabRow\(tabs, hints, \{ locations: locHint\?\.tone, billing: billHint\?\.tone \}, tabCounts\(data\)\)/);
+  assert.match(src("business/header.js"), /groupedTabs\(tabs\)\.flatMap\(\(g, gi\) => g\.tabs\.map\(\(t, ti\) => \(\{ t, divider: gi > 0 && ti === 0 \}\)\)\)/);
   assert.match(d, /sectionHints\(data\)/);
   // the stat cards, the go live list and the rest of the summary are the Overview tab's own
-  assert.match(src("business/OverviewTab.jsx"), /<StatCards tiles=\{live \? liveTiles\(data\) : setupTiles\(data\)\} \/>/);
+  assert.match(src("business/OverviewTab.jsx"), /<StatCards tiles=\{live \? liveTiles\(data, calls30\) : setupTiles\(data\)\} \/>/);
   // one tab stop and every panel labelled by its tab, as before (WAI-ARIA tabs)
   assert.match(d, /role="tabpanel" id=\{`bd-panel-\$\{t\.slug\}`\} aria-labelledby=\{`bd-tab-\$\{t\.slug\}`\}/);
 });
@@ -88,8 +91,13 @@ test("one primary button per screen: setup is the primary only while setting up,
 });
 
 test("go live checks not done yet are grey 'to do', red stays for failures", () => {
-  assert.match(src("business/shared.jsx"), /export function Check\(\{ ok, later, notNeeded, pending, title, detail \}\)/);
-  assert.match(src("business/OverviewCards.jsx"), /<Check key=\{r\.key\} ok=\{r\.ok\} notNeeded=\{r\.notNeeded\} pending title=/);
+  // the kit's check row (business/kit.jsx CheckRow, owner-approved mock-up 13 Dec 2026): pending is the grey "To do",
+  // a needed check that failed stays red, and every state has its word for screen readers
+  const kit = src("business/kit.jsx");
+  assert.match(kit, /export function CheckRow\(\{ ok, later, notNeeded, pending, title, detail \}\)/);
+  assert.match(kit, /todo: \["radio_button_unchecked", "tw:text-muted-foreground", "To do"\]/);
+  assert.match(kit, /missing: \["error", "tw:text-\[var\(--zella-danger\)\]", "Needed"\]/);
+  assert.match(src("business/OverviewCards.jsx"), /<CheckRow key=\{r\.key\} ok=\{r\.ok\} notNeeded=\{r\.notNeeded\} pending title=/);
 });
 
 test("selected chips and tabs: the soft tint with a hairline, never a midnight fill (DESIGN_SYSTEM.md, Tabs)", () => {

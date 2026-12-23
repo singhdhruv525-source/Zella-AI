@@ -4,11 +4,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { authErrorIs } from "../src/authCodes.js";
 
 const source = readFileSync(new URL("../src/BusinessShared.jsx", import.meta.url), "utf8");
 const start = source.indexOf("const NEEDS_UPDATE");
 const end = source.indexOf("return message;\n};", start) + "return message;\n};".length;
-const context = vm.createContext({});
+const context = vm.createContext({ authErrorIs });
 vm.runInContext(`${source.slice(start, end).replaceAll("export ", "")}; this.friendly = friendly;`, context);
 
 test("PAYMENT_REQUIRED reads as words: what happened, nothing saved, how to pay", () => {

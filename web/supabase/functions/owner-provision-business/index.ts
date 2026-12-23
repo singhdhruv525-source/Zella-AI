@@ -20,7 +20,11 @@ import { RETENTION_PERMISSIONS, retentionHandlers } from "./retention.ts";
 import { approverMayAct, SAFETY_PERMISSIONS, safetyHandlers } from "./safety.ts";
 import { AIPHONE_PERMISSIONS, aiphoneHandlers } from "./aiphone.ts";
 import { CLOSURE_PERMISSIONS, closureHandlers } from "./closures.ts";
+import { FINISH_CHECK_PERMISSIONS, finishCheck } from "./finish_check.ts";
+import { AUTOMATION_PLAN_PERMISSIONS, automationPlanHandlers } from "./automation_plan.ts";
 import { OPS_PERMISSIONS, opsHandlers, serverConfiguration } from "./ops.ts";
+import { PROVIDER_HEALTH_PERMISSIONS, providerHealthHandlers } from "./provider_health.ts";
+import { PROVIDER_MORE_PERMISSIONS, providerMoreHandlers } from "./provider_more.ts";
 import { INDUSTRY_CONTROL_PERMISSIONS, industryControlHandlers, industryExtras } from "./industry_controls.ts";
 import {
   DETAIL_PERMISSIONS, RESEND_COOLDOWN_MINUTES, adminPermissions, beforeOf, businessDetail, detailHandlers, lifecycleOf,
@@ -38,7 +42,9 @@ import { US_NUMBER_WORDS, usDestinationProblem } from "./us_number.ts";
 import { LIFECYCLE_PERMISSIONS, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
 import { approverStatus, withApprover } from "./approvers.ts";
 import { liveSync, setupSave } from "./setup_saves.ts";
+import { loadAiTexting, saveAiTexting } from "./ai_texting.ts";
 import { accessRole, platformOwner } from "./owner_flag.ts";
+import { assigneeName, ticketCategory } from "./tickets.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -785,6 +791,16 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
   return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
+// A refusal from the plan rule names the automation by its stored name; a standard one is named by its kind instead, the
+// wizard's row (its title there differs: "Lead reactivation" is "Win back quiet customers"), so the step marks the right
+// row (CodeAnt on #846). An industry rule's name is its row's own.
+export function namedByKind(error: unknown) {
+  const named = (error as { automation?: unknown })?.automation;
+  if (typeof named !== "string") return error;
+  const kind = AUTOMATION_TYPES.find((type) => AUTOMATIONS[type].name === named);
+  return kind ? Object.assign(error as object, { automation: kind }) : error;
+}
+
 // The standard automations are built here from their definitions; the database function gives each its status
 // (zella_setup_automation_status, BIZ-07) with the switch passed in, checks the rows and writes them with the
 // industry's rules and the daily report, in one transaction.
@@ -813,6 +829,7 @@ async function saveAutomations(fields: Json, save: Save) {
       return { name: text(item.name, 100), enabled: bool(item.enabled, false), notify_via: oneOf(item.notifyVia, ["sms", "email", "both"] as const, "both") };
     })
     : null;
+  // a plan refusal names a standard automation by its kind, the wizard's row
   return await save("setup_save_automations", { p_business_id: businessId, p_input: {
     standard,
     rules,
@@ -822,7 +839,7 @@ async function saveAutomations(fields: Json, save: Save) {
     // BIZ-07 (live.ts): with the switch on, an enabled automation of a live business starts at once
     start_on_save: startOnSave(Deno.env.get(START_ON_SAVE_SWITCH)),
     audit: { enabled: AUTOMATION_TYPES.filter((type) => bool(obj(input[type]).enabled)) },
-  } });
+  } }).catch((error) => { throw namedByKind(error); });
 }
 
 // The daily report: sent at the hour chosen here (business time), never at an assumed one. Saved only when the request
@@ -858,6 +875,17 @@ async function finishSetup(admin: SupabaseClient, fields: Json, actorId: string)
   const business = await getBusiness(admin, businessId);
   const iso = () => new Date().toISOString();
   try {
+    // the database's list first (sql/zella_setup_finish_check.sql): anything on it stops the finish before the owner's
+    // invitation is touched; until it is installed the checks below decide, as before. A cancelled or suspended business
+    // isn't asked (the database refuses it, NOT_ALLOWED): the finish's own 409 below says what to do (CodeAnt on #856)
+    if (!business.cancelled_at && !business.suspended_at) {
+      let check;
+      try { check = await finishCheck(admin, businessId); } catch (e) {
+        console.error("Finish check failed", e instanceof Error ? e.message : String(e));
+        throw new FinishError("What blocks finishing couldn't be checked, so nothing was changed. Try again.", 503);
+      }
+      if (check.available && !check.ready) throw new FinishError(`Before finishing: ${check.problems.map((p) => p.text).join(" ")}`, 400);
+    }
     const result = await finishSetupWith({
       business: () => Promise.resolve(business),
       async ownerInvitation() {
@@ -956,7 +984,8 @@ export function permissionFor(action: string): string | undefined {
   return PERMISSIONS[action] ?? ONBOARDING_PERMISSIONS[action] ?? PLATFORM_PERMISSIONS[action] ?? CONFIG_PERMISSIONS[action] ??
     DETAIL_PERMISSIONS[action] ?? ACCESS_PERMISSIONS[action] ?? LIFECYCLE_PERMISSIONS[action] ?? OPS_PERMISSIONS[action] ??
     PROVIDER_PERMISSIONS[action] ?? RETENTION_PERMISSIONS[action] ?? SAFETY_PERMISSIONS[action] ?? AIPHONE_PERMISSIONS[action] ??
-    CLOSURE_PERMISSIONS[action] ?? INDUSTRY_CONTROL_PERMISSIONS[action];
+    CLOSURE_PERMISSIONS[action] ?? AUTOMATION_PLAN_PERMISSIONS[action] ?? PROVIDER_HEALTH_PERMISSIONS[action] ?? PROVIDER_MORE_PERMISSIONS[action] ??
+    FINISH_CHECK_PERMISSIONS[action] ?? INDUSTRY_CONTROL_PERMISSIONS[action];
 }
 
 // One helper for every audit row; returns whether the row was written, and callers act on a failed write (an audit
@@ -991,7 +1020,8 @@ function requestContext(req: Request, userId: string): AuditContext {
 // summarised as counts so the log stays readable.
 // deno-lint-ignore no-explicit-any
 export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> = {
-  platform_setting_save: (_fields, r) => ({
+  // a sender setting is recorded by the database itself, with the reason (senderSettingSave): no second row
+  platform_setting_save: (_fields, r) => (r?.audited === true ? (null as unknown as AuditEntry) : {
     action: "platform.setting_updated",
     entity_type: "platform_setting",
     old_data: { key: r.key, value: r.previous },
@@ -2113,16 +2143,27 @@ async function integrationsOverview(admin: SupabaseClient) {
 const TICKET_STATUSES = ["open", "in_progress", "resolved", "closed"] as const;
 const TICKET_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 
+// tickets_list's filters, checked: status, one business, and one ticket (the business page's ticket panel reads only its
+// own ticket, never all of a business's; CodeAnt on #816)
+export function ticketListFilters(fields: Json): [string, string][] {
+  const out: [string, string][] = [];
+  const status = text(fields.status, 20);
+  if (status) out.push(["status", oneOf(status, TICKET_STATUSES, "open")]);
+  const businessId = text(fields.businessId, 64);
+  if (businessId) out.push(["business_id", requireId(businessId, "business")]);
+  const ticketId = text(fields.ticketId, 64);
+  if (ticketId) out.push(["id", requireId(ticketId, "ticket")]);
+  return out;
+}
+
 async function ticketsList(admin: SupabaseClient, fields: Json = {}) {
+  const filters = ticketListFilters(fields);
   // OPS-27: filtered on the server (status, business); OPS-25: first_response_at once sql/zella_support_replies.sql is
   // applied (before that the column is missing and the list reads as before).
   const cols = "id, business_id, subject, description, category, priority, status, assigned_to, created_by, metadata, created_at, updated_at, resolved_at";
   const listQuery = (withFirst: boolean) => {
     let q = admin.from("support_tickets").select(withFirst ? `${cols}, first_response_at` : cols).order("created_at", { ascending: false }).limit(500);
-    const status = text(fields.status, 20);
-    if (status) q = q.eq("status", oneOf(status, TICKET_STATUSES, "open"));
-    const businessId = text(fields.businessId, 64);
-    if (businessId) q = q.eq("business_id", requireId(businessId, "business"));
+    for (const [column, value] of filters) q = q.eq(column, value);
     return q;
   };
   let ticketsResult = await listQuery(true);
@@ -2224,7 +2265,8 @@ async function ticketsList(admin: SupabaseClient, fields: Json = {}) {
     // false before sql/zella_support_replies.sql: the page says conversations aren't available instead of "No replies yet"
     conversations: messages.available,
     businesses: businessesResult.data ?? [],
-    assignees: adminIds.map((id) => ({ id, email: emails[id] ?? id })),
+    // an email or plain words, never a user id on screen
+    assignees: adminIds.map((id) => ({ id, email: emails[id] ?? null, name: assigneeName(emails[id]) })),
   };
 }
 
@@ -2331,6 +2373,10 @@ async function ticketCreate(admin: SupabaseClient, fields: Json, userId: string)
   const businessId = requireId(fields.businessId);
   const subject = text(fields.subject, 200);
   if (!subject) throw new InputError("Enter a subject");
+  // a listed key only, refused with words before the database's check would (sql/zella_support_ticket_categories.sql)
+  const picked = ticketCategory(fields.category);
+  if ("refusal" in picked) throw new InputError(picked.refusal);
+  const category = picked.key;
   await getBusiness(admin, businessId);
 
   const { data, error } = await admin
@@ -2339,7 +2385,7 @@ async function ticketCreate(admin: SupabaseClient, fields: Json, userId: string)
       business_id: businessId,
       subject,
       description: text(fields.description, 5000) || null,
-      category: text(fields.category, 60) || null,
+      category,
       priority: oneOf(fields.priority, TICKET_PRIORITIES, "normal"),
       status: "open",
       created_by: userId,
@@ -2356,7 +2402,7 @@ async function ticketUpdate(admin: SupabaseClient, fields: Json, userId: string)
 
   const { data: ticket, error: ticketError } = await admin
     .from("support_tickets")
-    .select("id, business_id, status, priority, assigned_to, metadata")
+    .select("id, business_id, status, priority, category, assigned_to, metadata")
     .eq("id", ticketId)
     .maybeSingle();
   if (ticketError) throw ticketError;
@@ -2380,6 +2426,15 @@ async function ticketUpdate(admin: SupabaseClient, fields: Json, userId: string)
     if (priority !== ticket.priority) {
       update.priority = priority;
       changes.priority = { from: ticket.priority, to: priority };
+    }
+  }
+
+  if (fields.category !== undefined) {
+    const picked = ticketCategory(fields.category);
+    if ("refusal" in picked) throw new InputError(picked.refusal);
+    if (picked.key !== ticket.category) {
+      update.category = picked.key;
+      changes.category = { from: ticket.category, to: picked.key };
     }
   }
 
@@ -2440,8 +2495,8 @@ async function ticketUpdate(admin: SupabaseClient, fields: Json, userId: string)
     const { error: replyError } = await admin.rpc("zella_admin_ticket_reply", { p_ticket: ticketId, p_author: userId, p_body: reply });
     if (replyError) {
       const why = /zella_admin_ticket_reply|does not exist|PGRST202/i.test(replyError.message ?? "")
-        ? "Replies to the business need the latest database update (sql/zella_support_replies.sql)." : "The reply could not be sent. Try again.";
-      if (Object.keys(changes).length === 0) throw new InputError(why, /latest database update/.test(why) ? 503 : 500);
+        ? "Replies to the business aren't switched on yet. Ask the Zella Voice team to finish the support update." : "The reply could not be sent. Try again.";
+      if (Object.keys(changes).length === 0) throw new InputError(why, /switched on yet/.test(why) ? 503 : 500);
       console.error("Ticket reply failed after other changes were saved", replyError.message);
       return { ticketId, businessId: ticket.business_id, changes, replyFailed: why };
     }
@@ -3075,11 +3130,40 @@ async function platformSettingSave(admin: SupabaseClient, fields: Json, userId: 
   const rule = EDITABLE_SETTINGS[key];
   if (!rule) throw new InputError("This setting can't be changed here", 400);
   const value = rule.check(fields.value);
+  // the sender number and address: only through the database's own save, with a reason, recorded there with before
+  // and after (owner, 20 Dec 2026; sql/zella_sender_setting_rules.sql); the database refuses any other write of them
+  if (SENDER_SETTING_KEYS.has(key)) return await senderSettingSave(admin, key, String(value ?? ""), fields.reason, userId);
   const { data: before } = await admin.from("platform_settings").select("value").eq("key", key).maybeSingle();
   const { error } = await admin.from("platform_settings")
     .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw error;
   return { key, value, previous: before?.value ?? null };
+}
+
+export const SENDER_SETTING_KEYS = new Set(["sms_from_number", "email_from_address"]);
+export const SENDER_SETTING_WORDS: Record<string, [string, number]> = {
+  OWNER_REQUIRED: ["Only a Zella Voice owner can change the sender number or address. Nothing was changed.", 403],
+  REASON_REQUIRED: ["Write a reason of 10 to 500 characters. It is kept in the activity log. Nothing was changed.", 400],
+  INVALID_SENDER_NUMBER: ["Enter the number with its country code, like +15551234567. Nothing was changed.", 400],
+  INVALID_SENDER_ADDRESS: ["Enter a valid email address. Nothing was changed.", 400],
+  INVALID_SETTING: ["This setting can't be changed here. Nothing was changed.", 400],
+};
+export const SENDER_SETTING_NOT_INSTALLED = "Changing the sender needs the latest Zella Voice database update. Nothing was changed.";
+
+// The database's save of a sender setting (it checks the owner, the reason and the value again, and writes the audit
+// row with before, after and the reason, so the edge's own audit row is left out for it: AUDITED below)
+export async function senderSettingSave(admin: SupabaseClient, key: string, value: string, reason: unknown, userId: string) {
+  const { data, error } = await admin.rpc("zella_admin_sender_setting_save", {
+    p_actor: userId, p_key: key, p_value: value, p_reason: typeof reason === "string" ? reason : "",
+  });
+  if (error) {
+    if (error.code === "PGRST202") throw new InputError(SENDER_SETTING_NOT_INSTALLED, 503);
+    const code = Object.keys(SENDER_SETTING_WORDS).find((k) => String(error.message ?? "").startsWith(k));
+    if (code) throw Object.assign(new InputError(SENDER_SETTING_WORDS[code][0], SENDER_SETTING_WORDS[code][1]), { code });
+    throw error;
+  }
+  const r = (data ?? {}) as Json;
+  return { key, value: r.value ?? value, previous: r.previous ?? null, changed: r.changed === true, audited: true };
 }
 
 // Events that failed for good, newest first. The payload is left out (it can hold customer details).
@@ -3351,7 +3435,15 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       setup_save_receptionist: () => saveReceptionist(adminClient, fields, save),
       setup_save_integrations: () => saveIntegrations(adminClient, fields, save),
       setup_save_automations: () => saveAutomations(fields, save),
+      // two way AI texting on the Automations step (ai_texting.ts, sql/zella_ai_texting.sql)
+      setup_load_ai_texting: () => loadAiTexting(adminClient, user.id, requireId(fields.businessId), InputError),
+      setup_save_ai_texting: () => {
+        const businessId = requireId(fields.businessId);
+        return saveAiTexting({ ...fields, businessId }, save, () => loadAiTexting(adminClient, user.id, businessId, InputError), InputError);
+      },
       setup_finish: () => finishSetup(adminClient, fields, user.id),
+      // what still blocks finishing, from the database (finish_check.ts); the Review step shows it
+      setup_finish_check: () => finishCheck(adminClient, requireId(fields.businessId)),
       overview_data: () => overviewData(adminClient),
       // The Businesses page opening (it then reads zella_admin_businesses_page): due cancellations take effect first,
       // as businesses_list and dashboard_data did (BIZ-03), while the scheduled jobs are off in production.
@@ -3401,11 +3493,14 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     }, callerClient);   // document_review decides as the admin themselves (zella_admin_document_decide, I8)
     const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole, callerClient);
     const ops = opsHandlers(adminClient, fields);
+    const providerHealth = providerHealthHandlers(adminClient, fields, user.id, { InputError });
+    const providerMore = providerMoreHandlers(adminClient, fields, user.id, { InputError });
     const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const closures = closureHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
+    const automationPlan = automationPlanHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const industryControls = industryControlHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, ownerRole);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
@@ -3413,7 +3508,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
       enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
-    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? industryControls.handlers[action];
+    const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? automationPlan.handlers[action] ?? providerHealth.handlers[action] ?? providerMore.handlers[action] ?? industryControls.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 
     try {
@@ -3457,7 +3552,10 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
         const addon = (error as { addon?: unknown }).addon;
         // a refused team member is named by their place in the screen's list (onboarding.ts saveTeam)
         const member = (error as { member?: unknown }).member;
-        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}) } : { error: error.message }, error.status);
+        const service = (error as { service?: unknown }).service;
+        // an automation the database refused, by its name or kind (setup_saves.ts), so the automations step marks its row
+        const automation = (error as { automation?: unknown }).automation;
+        return respond(typeof code === "string" ? { error: error.message, code, ...(typeof addon === "string" ? { addon } : {}), ...(typeof member === "number" ? { member } : {}), ...(typeof service === "number" ? { service } : {}), ...(typeof automation === "string" ? { automation } : {}) } : { error: error.message }, error.status);
       }
       console.error(`Setup action ${action} failed`, errorTag(error));
       return respond({ error: "That didn't work. Reload the page to see what was saved, then try again." }, 500);

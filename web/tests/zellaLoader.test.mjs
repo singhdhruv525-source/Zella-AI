@@ -151,5 +151,7 @@ test("a failed load inside an empty state is announced at once (role alert), not
   const records = readFileSync(new URL("../src/BusinessRecords.jsx", import.meta.url), "utf8");
   assert.match(records, /\{loadError \? <div className="ba-panel-body"><Empty icon="error" title=\{loadError\}>/);
   const activity = readFileSync(new URL("../src/business/ActivityTab.jsx", import.meta.url), "utf8");
-  assert.match(activity, /\{supportUnavailable \? <Empty alert icon="error">Support access history didn't load\./);
+  // the kit's Activity tab (owner-approved mock-up, 13 Dec 2026): the failed read is StateView's error, which is role alert
+  assert.match(activity, /\{supportUnavailable \? <BodyState state="error" title="Support access history didn't load"/);
+  assert.match(readFileSync(new URL("../src/components/zv/StateView.jsx", import.meta.url), "utf8"), /const alert = state === "error" \|\| state === "stale";\s*return \(\s*<div\s*role=\{alert \? "alert" : "status"\}/);
 });

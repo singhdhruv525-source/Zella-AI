@@ -1,4 +1,0 @@
-# D-139 follow-up 1 (PRV-5, #690): erasure clears calls.metadata except the keys the billing, usage and integrity
-# triggers read. Right after zella_erase_customer_everything (#686, applied), whose helper version its guard accepts.
-sql: sql/zella_erase_customer_call_metadata.sql
-after: zella_erase_customer_everything

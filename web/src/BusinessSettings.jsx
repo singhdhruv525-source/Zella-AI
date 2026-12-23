@@ -33,12 +33,14 @@ import { AccountSecurityPanel, MyProfilePanel, SignOutPanel, uploadImage } from 
 import { AppearancePanel } from "./settings/AppearancePanel";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Needs, Pill, SaveBar, Table, useAsync, useForm, when, words } from "./settings/SettingsKit";
 import { usePlatformInfo } from "./platformInfo";
+import { REQUEST_KINDS, requestType } from "./supportLabels";
+import { sendRequest } from "./settings/supportRequest";
 import { BusinessModulesPanel } from "./settings/BusinessModulesPanel";
 import { BusinessEmailPanel } from "./settings/BusinessEmailPanel";
 import TicketThread from "./settings/panels/TicketThread";
 import { CallContentAccess, CapabilitiesPanel } from "./settings/CapabilitiesPanel";
 import { BusinessCallingUsage } from "./settings/CallingUsagePanels";
-import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel, PaymentsSettingsPanel } from "./settings/BillingPanels";
+import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel, PaymentsSettingsPanel, SpendCapPanel } from "./settings/BillingPanels";
 import { AssignmentSettings, BusinessOffersSettings, LeadQuestions, LeadRules, WebsiteForms, WebsiteSources } from "./settings/BusinessLeadPanels";
 import { formatTimeZone } from "./lib/format";
 import PlanChangesPanel from "./settings/PlanChangesPanel";
@@ -67,6 +69,7 @@ async function rpc(name, args) {
   if (error) throw new Error(say(error));
   return data;
 }
+const callRpc = (name, args) => supabase.rpc(name, args);
 const settingsOf = (w) => rpc("zella_business_settings", { p_business_id: w.id });
 const entitlementsOf = (w) => rpc("zella_business_entitlements", { p_business_id: w.id });
 const noRole = (who = "an owner or admin") => <Banner tone="warn">Only {who} can change this. You can see it.</Banner>;
@@ -583,7 +586,7 @@ function Cancellation({ w }) {
           : <p className="zs-muted">Only the owner can request cancellation.</p>}
       </Card>
       {open && <Confirm title="Request cancellation?" danger reason confirmLabel="Send request" onClose={() => setOpen(false)} onConfirm={async (reason) => {
-        await rpc("zella_business_request", { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason });
+        await sendRequest(callRpc, { p_business_id: w.id, p_kind: "cancellation", p_subject: "Cancellation request", p_description: reason }, say);
         setDone("Request sent. The Zella Voice team confirms the end date with you; nothing stops until then.");
       }}>The Zella Voice team will confirm the end date with you before anything stops.</Confirm>}
     </>
@@ -840,7 +843,7 @@ function HelpCenter() {
 }
 
 function SupportTickets({ w, kind = "support" }) {
-  const state = useAsync(() => supabase.from("support_tickets").select("id, subject, status, priority, category, created_at, resolved_at").eq("business_id", w.id).order("created_at", { ascending: false }).limit(50).then(orThrow), [w.id]);
+  const state = useAsync(() => supabase.from("support_tickets").select("id, subject, status, priority, category, kind:metadata->>kind, created_at, resolved_at").eq("business_id", w.id).order("created_at", { ascending: false }).limit(50).then(orThrow), [w.id]);
   const form = useForm({ kind, subject: "", description: "", urgent: false });
   const v = form.values;
   const [open, setOpen] = useState(null);   // the request whose conversation is shown (OPS-25)
@@ -850,13 +853,15 @@ function SupportTickets({ w, kind = "support" }) {
         {roleIn(w, ["viewer"]) ? <p className="zs-muted">Viewers can't send requests.</p> : <>
           <div className="zs-grid">
             <Field label="Type"><select value={v.kind} onChange={form.set("kind")}>
-              {[["support", "Question or help"], ["issue", "Something isn't working"], ["feature", "Feature request"], ["feedback", "Feedback"]].map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
+              {REQUEST_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
             <Field label="Subject"><input value={v.subject} onChange={form.set("subject")} maxLength={200} /></Field>
             <Field label="Details" full><textarea rows={4} value={v.description} onChange={form.set("description")} maxLength={5000} /></Field>
             {v.kind === "issue" && <label className="zs-check full"><input type="checkbox" checked={v.urgent} onChange={form.set("urgent")} /><span>Urgent: calls or bookings aren't working</span></label>}
           </div>
-          <SaveBar form={form} label="Send" disabled={v.subject.trim().length < 3} onSave={() => form.save(async (x) => {
-            await rpc("zella_business_request", { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } });
+          <SaveBar form={form} label={form.status.error ? "Try again" : "Send"} disabled={v.subject.trim().length < 3} onSave={() => form.save(async (x) => {
+            // after a lost answer the list is read again, so a request that did arrive shows below
+            try { await sendRequest(callRpc, { p_business_id: w.id, p_kind: x.kind, p_subject: x.subject, p_description: x.description, p_details: { urgent: x.urgent } }, say); }
+            catch (err) { if (err.unsure) state.reload(); throw err; }
             state.reload();
             return { subject: "", description: "", urgent: false };
           }, "Sent. Zella Voice support replies here, under Your requests.")} />
@@ -864,7 +869,7 @@ function SupportTickets({ w, kind = "support" }) {
       </Card>
       <LoadState state={state}>{(rows) => (
         <Card title="Your requests">
-          <Table rows={rows} empty="No requests yet." columns={[["Subject", (t) => t.subject], ["Type", (t) => words(t.category)], ["Priority", (t) => words(t.priority)],
+          <Table rows={rows} empty="No requests yet." columns={[["Subject", (t) => t.subject], ["Type", requestType], ["Priority", (t) => words(t.priority)],
             ["Status", (t) => <Pill tone={["resolved", "closed"].includes(t.status) ? "success" : "warning"}>{words(t.status)}</Pill>], ["Opened", (t) => when(t.created_at)],
             ["", (t) => <button type="button" className="zs-btn sm" onClick={() => setOpen(t)}>Conversation</button>]]} />
         </Card>
@@ -991,6 +996,7 @@ function registry(w) {
       page("protection", "AI usage protection", () => <UsageProtection w={w} />, "pay as you go spending limit 80 100 fallback"),
       page("invoices", "Invoices and payments", () => <PaymentsSettingsPanel w={w} />, "invoices pay now payment card update renewal auto charge buy pack receipt"),
       page("balances", "Balances and packs", () => <BillingBalancesPanel w={w} />, "rollover reset remaining packs top up minutes texts emails expiry"),
+      page("spend-cap", "Spend cap", () => <SpendCapPanel w={w} />, "spend cap monthly spending limit raise lower charges above plan"),
       page("auto-reload", "Auto reload", () => <AutoReloadPanel w={w} />, "auto reload top up pack spending cap limit"),
       page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />, "offer promo code discount deal claim"),
       page("payment-methods", "Payment methods", lazyNeeds("Payment methods aren't managed in Zella Voice yet", "Nothing is charged from Zella Voice today.", "Adding a card needs the payment provider's secure page; Zella Voice never stores card numbers.")),

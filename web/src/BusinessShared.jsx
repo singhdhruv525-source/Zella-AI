@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
+import { authErrorIs } from "./authCodes";
 import { EmptyState } from "./ui/EmptyState";
 import { ZellaLoader } from "./ui/ZellaLoader";
 import { humanize } from "./copy/labels";
@@ -152,7 +153,7 @@ const CODES = {
   NOT_SIGNED_IN: "Your session has ended. Please sign in again.",
   REASON_REQUIRED: "Pick a reason first.",
   BAD_INPUT: "Something in the form isn't valid. Check it and try again.",
-  CAP_ABOVE_PLAN: "That's above your highest monthly limit. Nothing changed.",
+  CAP_ABOVE_PLAN: "That's above your monthly spend cap. Raise your spend cap in Billing and subscription first. Nothing changed.",
   APPROVAL_REQUIRED: "A second owner or admin must approve this first. A request has been sent to them.",
   NOT_CHANGED: "Nothing was changed. Your role may not allow this, or it was removed meanwhile.",
   PLAN_ENDED: "Your plan's end date has passed, so it can't be continued here. Nothing was changed.",
@@ -176,7 +177,7 @@ export async function changed(query) {
 export const friendly = (error) => {
   const message = error?.message ?? String(error);
   if (/does not exist|schema cache|Could not find the/i.test(message)) return NEEDS_UPDATE;
-  if (/JWT expired|invalid JWT|refresh token/i.test(message)) return CODES.NOT_SIGNED_IN;
+  if (authErrorIs(error, "sessionEnded")) return CODES.NOT_SIGNED_IN;
   if (/failed to fetch|network|load failed/i.test(message)) return "Couldn't reach Zella Voice. Check your internet connection and try again.";
   if (CODES[message.trim()]) return CODES[message.trim()];
   // an internal code no screen explains yet: say what happened and keep the code for support

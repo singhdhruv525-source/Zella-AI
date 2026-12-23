@@ -9,6 +9,7 @@ import { RescheduleModal } from "./BusinessForms";
 import { BookingMessages } from "./BookingMessages";
 import { bookingFields, fieldValue, todayConfig } from "./todayConfig";
 import { formatPhone } from "./lib/format";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 // The side panel a booking opens in, from the calendar. Sections: booking details, customer, assignment, activity
 // and actions. Everything is read and changed with the member's own session (row level security keeps it to this
@@ -16,7 +17,7 @@ import { formatPhone } from "./lib/format";
 // Booking fields follow the industry (todayConfig.js), so a plumber never sees a table and a restaurant never sees
 // a service address.
 
-const WRITE_ROLES = ["owner", "admin", "manager", "staff"];
+export const WRITE_ROLES = ["owner", "admin", "manager", "staff"];
 const ref = (id) => String(id).slice(0, 8).toUpperCase();
 const mins = (a) => (a.end_time ? Math.round((new Date(a.end_time) - new Date(a.start_time)) / 60000) : null);
 
@@ -90,7 +91,7 @@ function BookingFor({ workspace, appt, canWrite, onChanged, onNotice }) {
   );
 }
 
-export function BookingPanel({ workspace, industry, appt, person, staff, blocks, tz, term, onClose, onChanged, onNotice, onOpenPerson }) {
+export function BookingPanel({ workspace, industry, stopped = false, appt, person, staff, blocks, tz, term, onClose, onChanged, onNotice, onOpenPerson }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [moving, setMoving] = useState(false);
@@ -100,7 +101,8 @@ export function BookingPanel({ workspace, industry, appt, person, staff, blocks,
   const panel = useRef(null);
   const cfg = todayConfig(industry);
   const staffName = Object.fromEntries(staff.map((m) => [m.id, m.name]));
-  const canWrite = WRITE_ROLES.includes(workspace.role);
+  // stopped: the failed payment stop (R12e); the database refuses the change (R12b), so none is offered
+  const canWrite = WRITE_ROLES.includes(workspace.role) && !stopped;
   const requested = appt.booking_state === "requested";
   // a visit booked from a recurring plan (Release 2) holds the time without a hold expiry until it's confirmed
   const planned = appt.booking_state === "tentative" && Boolean(appt.metadata?.planned);
@@ -321,7 +323,7 @@ export function BookingPanel({ workspace, industry, appt, person, staff, blocks,
             {open && new Date(appt.start_time) < new Date() && !arrived && <button type="button" className="ba-btn danger-outline" disabled={busy} onClick={() => setStatus("no_show")}>No show</button>}
             {(open || requested) && <button type="button" className="ba-btn danger-outline" disabled={busy} onClick={() => setStatus("cancelled")}>Cancel</button>}
           </footer>
-        ) : <footer className="bp-foot"><span className="ba-muted">Your role can view {term("appointments").toLowerCase()} but not change them.</span></footer>}
+        ) : <footer className="bp-foot"><span className="ba-muted">{stopped ? PAYMENT_STOP_READ_ONLY : `Your role can view ${term("appointments").toLowerCase()} but not change them.`}</span></footer>}
       </aside>
     </div>
   );

@@ -15,13 +15,15 @@ function caller(answer: { data?: unknown; error?: { code?: string; message?: str
   return { client: client as unknown as SupabaseClient, calls };
 }
 
-// ten with step 3's texting registration (D-303)
-Deno.test("each of the ten saves has its one database function", () => {
+// ten with step 3's texting registration (D-303), eleven with two way AI texting
+Deno.test("each of the eleven saves has its one database function", () => {
   assertEquals(SAVE_FUNCTIONS, {
     setup_save_business: "zella_setup_save_business", setup_save_owner: "zella_setup_save_owner", setup_save_operations: "zella_setup_save_operations",
     setup_save_team: "zella_setup_save_team", setup_save_receptionist: "zella_setup_save_receptionist", setup_save_integrations: "zella_setup_save_integrations",
     setup_save_spam: "zella_setup_save_spam", setup_save_automations: "zella_setup_save_automations", setup_save_terminology: "zella_setup_save_terminology",
     setup_save_texting: "zella_setup_save_texting",
+    // two way AI texting on the Automations step (ai_texting.ts, sql/zella_ai_texting.sql)
+    setup_save_ai_texting: "zella_setup_save_ai_texting",
   });
 });
 
@@ -86,6 +88,57 @@ Deno.test("a team member the staff rule refuses is said in words and named by th
     const err = await assertRejects(() => setupSave(c.client, "setup_save_team", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
     assertEquals("member" in err, false, String(details));
   }
+});
+
+// the Hours and services step (sql/zella_operations_save_rules.sql): the words, the service named by its place, the day named
+Deno.test("a service, hours or booking the step's rules refuse is said in words, the service and the day named", async () => {
+  const cases: [string, RegExp][] = [
+    ["SERVICE_NAME_REQUIRED", /^Give this service a name\. Nothing was saved\.$/],
+    ["SERVICE_NAME_TOO_LONG", /^Use a service name of up to 120 characters\. Nothing was saved\.$/],
+    ["SERVICE_DETAIL_TOO_LONG", /^Keep this service's description to 600 characters, and its price and usual length to 60 each\. Nothing was saved\.$/],
+    ["SERVICE_DUPLICATE", /^Two services have the same name\. Rename or remove one\. Nothing was saved\.$/],
+  ];
+  for (const [code, words] of cases) {
+    const c = caller({ error: { code: "P0001", message: code, details: "1" } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_operations", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    const e = err as unknown as { status: number; code: string; service?: number };
+    assertEquals([e.status, e.code, e.service], [400, code, 1], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+  for (const details of [undefined, "", "x", "-1"]) {
+    const c = caller({ error: { code: "P0001", message: "SERVICE_DUPLICATE", details } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_operations", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    assertEquals("service" in err, false, String(details));
+  }
+  for (const [code, details, words] of [
+    ["SERVICES_TOO_MANY", undefined, /^A business can list up to 100 services\. Remove some to save\. Nothing was saved\.$/],
+    ["HOURS_CLOSE_BEFORE_OPEN", "5", /^On Friday a closing time is at or before its opening time\. Nothing was saved\.$/],
+    ["HOURS_CLOSE_BEFORE_OPEN", "9", /^A closing time must be after its opening time\. Nothing was saved\.$/],
+    ["ABOUT_TOO_LONG", undefined, /^Keep the short description to 3000 characters\. Nothing was saved\.$/],
+    ["BOOKING_INVALID", undefined, /^One of the booking choices isn't offered\. Choose one from the list\. Nothing was saved\.$/],
+  ] as [string, string | undefined, RegExp][]) {
+    const c = caller({ error: { code: "P0001", message: code, details } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_operations", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    assertEquals([(err as unknown as { status: number }).status, (err as unknown as { code: string }).code], [400, code], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+});
+
+// the automations step by plan (sql/zella_automation_plan_rules.sql, D-311): the words, and the automation named
+Deno.test("an automation the plan doesn't include, or a choice not offered, is said in words and named", async () => {
+  for (const [code, details, words] of [
+    ["AUTOMATION_NOT_IN_PLAN", "New lead callback", /^This automation isn't in the business's plan\. Switch it off, add its pack on the Add ons step, or choose a plan that includes it\. Nothing was saved\.$/],
+    ["AUTOMATION_SETTING_INVALID", "no_show_follow_up", /^One of this automation's choices isn't offered\. Choose one from the list\. Nothing was saved\.$/],
+  ] as const) {
+    const c = caller({ error: { code: "P0001", message: code, details } });
+    const err = await assertRejects(() => setupSave(c.client, "setup_save_automations", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+    const e = err as unknown as { status: number; code: string; automation?: string };
+    assertEquals([e.status, e.code, e.automation], [400, code, details], code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+  }
+  const bare = caller({ error: { code: "P0001", message: "AUTOMATION_NOT_IN_PLAN" } });
+  const err = await assertRejects(() => setupSave(bare.client, "setup_save_automations", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), InputError);
+  assertEquals("automation" in err, false);
 });
 
 Deno.test("a plan's languages and a refused voice say why, from the refusal's detail", async () => {

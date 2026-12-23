@@ -249,6 +249,8 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
       if (rpcError) {
         const m = rpcError.message ?? "";
         if (/LAST_OWNER/.test(m)) throw new k.InputError("This is the business's only active owner, so they can't be deactivated", 409);
+        // sql/zella_one_active_owner.sql (owner, 20 Dec 2026): a business has one active owner
+        if (/ONE_OWNER_ONLY/.test(m)) throw new k.InputError("A business has one active owner. Ownership moves only by an ownership transfer. Nothing was changed.", 409);
         if (/STALE|UNCHANGED|NOT_SUSPENDED/.test(m)) throw new k.InputError("This member changed meanwhile. Reload the page to see them.", 409);
         if (/NOT_MEMBER|NOT_FOUND/.test(m)) throw new k.InputError("This person isn't a member of this business", 404);
         if (memberAdminMissing(m)) throw new k.InputError(MEMBER_ADMIN_MISSING, 503);

@@ -28,9 +28,9 @@ const LIVE = {
   tabs: [["Overview"], ["Calls", "128"], ["Automations"], ["Activity"], ["AI receptionist"], ["Phone and integrations"],
     ["People", "3"], ["Configuration"], ["Locations"], ["Billing"], ["Support", "1"]],
   // the four cards the real page draws (business/vitals.js liveTiles): there is no 30 day or answered by the AI count
-  stats: [["Calls", "1,284", "All time"], ["Open support tickets", "1", "Open or in progress"],
-    ["Open alerts", "0", "Nothing needs attention"], ["Plan", "Growth", "Monthly, version 2"]],
-  activity: [["Owner changed opening hours", "Saturday now 9 AM to 1 PM", "2 hours ago"], ["Plan renewed", "Growth plan, monthly", "Dec 1, 2026"],
+  stats: [["Calls, last 30 days", "128", "1,284 all time"], ["Answered by the AI", "119", "93% of calls"],
+    ["Open support tickets", "1", "Open or in progress"], ["Open alerts", "0", "Nothing needs attention"]],
+  activity: [["Owner changed opening hours", "Saturday now 9 AM to 1 PM", "2 hours ago"], ["Plan renewed", "Nova plan, monthly", "Dec 1, 2026"],
     ["Staff member added", "Second technician", "Nov 28, 2026"]],
 };
 const CHECKS = [
@@ -104,7 +104,7 @@ function PlanUsage() {
     <Card>
       <CardHeader>
         <H2>Plan and usage</H2>
-        <CardDescription>Growth plan, monthly. This period Dec 1 to Dec 31.</CardDescription>
+        <CardDescription>Nova plan, monthly. This period Dec 1 to Dec 31.</CardDescription>
         <CardAction><Button variant="ghost" size="sm">Billing</Button></CardAction>
       </CardHeader>
       <CardContent className="tw:flex tw:flex-col tw:gap-2 tw:text-sm">
@@ -180,7 +180,8 @@ function Activity({ rows }) {
   );
 }
 
-export function KitBusinessProfile({ live = false }) {
+// tab, onTab, body, headerAction and infoCard let other mock-ups (KitLiveEdit) reuse this page; left out, it is the page as approved
+export function KitBusinessProfile({ live = false, tab = 0, onTab, body, headerAction, infoCard }) {
   const v = live ? LIVE : SETUP;
   return (
     <div className="tw:flex tw:flex-col tw:gap-4">
@@ -206,7 +207,7 @@ export function KitBusinessProfile({ live = false }) {
             </div>
             <div className="tw:flex tw:gap-2">
               {/* before live, finishing setup is the one main action; once live nothing is urgent, so it steps back */}
-              <Button variant={live ? "outline" : "default"}><Icon name="edit" size="sm" /> Edit setup</Button>
+              {headerAction !== undefined ? headerAction : <Button variant={live ? "outline" : "default"}><Icon name="edit" size="sm" /> Edit setup</Button>}
               <Button variant="outline" size="icon" aria-label="More actions"><Icon name="more_horiz" size="sm" /></Button>
             </div>
           </div>
@@ -214,8 +215,8 @@ export function KitBusinessProfile({ live = false }) {
         <nav aria-label="Business sections" className="tw:overflow-x-auto tw:border-t tw:px-3 tw:md:px-4">
           <div className="tw:flex tw:w-max tw:gap-1">
             {v.tabs.map(([t, n, hint], i) => (
-              <button key={t} type="button" aria-current={i === 0 ? "page" : undefined} aria-label={n === "!" ? `${t}, ${hint}` : undefined}
-                className={`tw:inline-flex tw:h-12 tw:items-center tw:gap-1.5 tw:border-b-2 tw:px-3 tw:text-sm tw:whitespace-nowrap ${i === 0 ? "tw:border-foreground tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
+              <button key={t} type="button" aria-current={i === tab ? "page" : undefined} aria-label={n === "!" ? `${t}, ${hint}` : undefined} onClick={onTab ? () => onTab(i) : undefined}
+                className={`tw:inline-flex tw:h-12 tw:items-center tw:gap-1.5 tw:border-b-2 tw:px-3 tw:text-sm tw:whitespace-nowrap ${i === tab ? "tw:border-foreground tw:font-semibold tw:text-foreground" : "tw:border-transparent tw:text-muted-foreground"}`}>
                 {t}
                 {n === "!" ? <span className="tw:size-1.5 tw:rounded-full tw:bg-[var(--zella-warning)]" aria-hidden="true" /> : n ? <span className="tw:text-xs">{n}</span> : null}
               </button>
@@ -224,10 +225,10 @@ export function KitBusinessProfile({ live = false }) {
         </nav>
       </Card>
 
-      <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      {body ?? <div className="tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
           {live ? <><Health /><PlanUsage /></> : <GoLive />}
-          <Card>
+          {infoCard ?? <Card>
             <CardHeader>
               <H2>Business information</H2>
               <CardAction><Button variant="ghost" size="sm">Edit</Button></CardAction>
@@ -237,7 +238,7 @@ export function KitBusinessProfile({ live = false }) {
                 {INFO.map(([k, val]) => <div key={k} className="tw:contents"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:m-0">{val}</dd></div>)}
               </dl>
             </CardContent>
-          </Card>
+          </Card>}
           <Verification live={live} />
         </div>
 
@@ -272,7 +273,7 @@ export function KitBusinessProfile({ live = false }) {
             </Card>
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

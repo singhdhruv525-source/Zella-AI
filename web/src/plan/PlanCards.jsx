@@ -1,170 +1,202 @@
-// Choose a plan: Billing (a two option radio group) before Plan (a radio group of cards), then Compare plans. Every
-// price and limit is the price list's (options); nothing here is typed by hand. Keyboard: each group is one tab stop;
-// arrows, Home and End move and select (roving tabindex). On a narrow screen the cards are a scroll snap track with
-// Previous and Next. Shared pieces: .bp-seg (billing.css), Badge, the owner buttons, .owner-table, .zs-vc-dot.
-import { useEffect, useId, useRef, useState } from "react";
+// Choose a plan (Create Business step 2, and the business's Billing tab): the owner approved mock-up create-plan
+// (15 Dec 2026, "yes i apprrove the plan and pricing mockups"), built from the owner's shadcn UI Kit Pricing Table 4:
+// Billing tabs, a radio list of the plans beside a card for the chosen plan, and Compare plans. Every price and limit is
+// the price list's (options); what the plan sets for the later steps is the database's read of the same price list
+// (zella_plan_step_next_steps, plan/nextSteps.js). Nothing here is typed by hand. Keyboard: the kit's radio group and
+// tabs (arrows, Home and End move and select).
+import { useEffect, useId, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { tabsListVariants } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "../Icon";
-import { Badge } from "../wizard/fields";
+import { supabase } from "../supabase";
 import { PLAN_KEYS, billingNote, cardView, compareRows, minimumText, priceListLabel } from "./planModel.js";
-import { tierLabel } from "../lib/tiers.js";
-import "../billing.css";
-import "../settings/settings.css";
+import { nextRowsFor, readNextSteps } from "./nextSteps.js";
+import { tierLabel, webCrmLine } from "../lib/tiers.js";
 
-// arrow keys for a radio group: the index to select, or null
-function moveKey(key, i, n) {
-  if (key === "ArrowRight" || key === "ArrowDown") return (i + 1) % n;
-  if (key === "ArrowLeft" || key === "ArrowUp") return (i - 1 + n) % n;
-  if (key === "Home") return 0;
-  if (key === "End") return n - 1;
-  return null;
-}
-
-function useRadios(values, value, onPick, disabled) {
-  const refs = useRef([]);
-  const at = Math.max(0, values.indexOf(value));
-  const props = (v, i) => ({
-    role: "radio", "aria-checked": v === value, tabIndex: i === at ? 0 : -1, "aria-disabled": disabled || undefined,
-    ref: (el) => { refs.current[i] = el; },
-    onClick: () => { if (!disabled) onPick(v); },
-    onKeyDown: (e) => {
-      if (disabled) return;
-      if (e.key === " " || e.key === "Enter") { e.preventDefault(); onPick(v); return; }
-      const j = moveKey(e.key, i, values.length);
-      if (j === null) return;
-      e.preventDefault();
-      onPick(values[j]);
-      refs.current[j]?.focus();
-    },
-  });
-  return { props, refs };
-}
+// Monthly or Yearly is a choice, so it is a radio group (CodeAnt on #848), drawn as the approved mock-up's tabs: the kit's
+// tab list and the trigger's look, with "checked" where the tab has "active" (components/ui/tabs.jsx)
+const SEGMENT = cn(
+  "tw:relative tw:inline-flex tw:flex-1 tw:cursor-pointer tw:items-center tw:justify-center tw:gap-1.5 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-transparent tw:px-4 tw:py-1 tw:text-base tw:font-medium tw:whitespace-nowrap tw:text-foreground/60 tw:motion-safe:transition-all tw:hover:text-foreground tw:focus-visible:border-ring tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:outline-1 tw:focus-visible:outline-ring tw:disabled:pointer-events-none tw:disabled:opacity-50 tw:data-[state=checked]:shadow-sm",
+  "tw:data-[state=checked]:bg-[var(--zella-nav-active)] tw:data-[state=checked]:font-semibold tw:data-[state=checked]:text-foreground",
+);
 
 export function BillingChoice({ value, onPick, disabled, note = "" }) {
-  const id = useId();
-  const { props } = useRadios(["monthly", "yearly"], value, onPick, disabled);
   return (
-    <>
-      <span className="ps-label" id={`${id}-l`}>Billing</span>
-      <div className="bp-seg" role="radiogroup" aria-labelledby={`${id}-l`}>
-        <button type="button" {...props("monthly", 0)}>Monthly</button>
-        <button type="button" {...props("yearly", 1)}>Yearly{note && <Badge tone="success">{note}</Badge>}</button>
-      </div>
-      {value === "yearly" && <p className="ps-hint">Billed annually. Minutes, texts and emails reset monthly.</p>}
-    </>
+    <div className="tw:flex tw:flex-col tw:gap-2">
+      <RadioGroupPrimitive.Root value={value} onValueChange={(v) => { if (!disabled) onPick(v); }} aria-label="Billing" orientation="horizontal"
+        className={cn(tabsListVariants(), "tw:h-auto")}>
+        <RadioGroupPrimitive.Item value="monthly" disabled={disabled} className={SEGMENT}>Monthly</RadioGroupPrimitive.Item>
+        <RadioGroupPrimitive.Item value="yearly" disabled={disabled} className={SEGMENT}>Yearly{note && <StatusBadge tone="success">{note}</StatusBadge>}</RadioGroupPrimitive.Item>
+      </RadioGroupPrimitive.Root>
+      {value === "yearly" && <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Billed annually. Minutes, texts and emails reset monthly.</p>}
+    </div>
   );
 }
 
-function Limits({ lines }) {
+// what the plan sets for the later steps: read from the database, again whenever the price list shown changes (version),
+// so the rows always go with the prices beside them (CodeAnt on #848)
+function useNextSteps(version) {
+  const [state, setState] = useState({ status: "loading" });
+  useEffect(() => {
+    let live = true;
+    setState({ status: "loading" });
+    supabase.rpc("zella_plan_step_next_steps").then(
+      ({ data, error }) => { if (live) setState(error ? { status: "error" } : readNextSteps(data)); },
+      () => { if (live) setState({ status: "error" }); });
+    return () => { live = false; };
+  }, [version]);
+  return state;
+}
+
+function NextSteps({ next, tier, version }) {
+  if (tier === "custom") return <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">A Custom plan's later steps follow the terms set below, once a Zella Voice owner approves them.</p>;
+  if (next.status === "loading") return <div className="tw:flex tw:flex-col tw:gap-2" aria-hidden="true">{[0, 1, 2].map((i) => <Skeleton key={i} className="tw:h-9 tw:w-full" />)}</div>;
+  const rows = nextRowsFor(next, tier, version);
+  if (!rows.length) return <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">What this plan sets for the next steps couldn't be read. The plan can still be chosen and saved.</p>;
   return (
-    <ul className="ps-limits">
-      {lines.map((parts, i) => <li key={i}>{parts.map(([k, t], j) => (k === "b" ? <b key={j}>{t}</b> : <span key={j}>{t}</span>))}</li>)}
+    <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">
+      {rows.map(([icon, step, text]) => (
+        <li key={step} className="tw:flex tw:gap-3">
+          <span className="tw:flex tw:size-9 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-[var(--zella-subtle)]"><Icon name={icon} /></span>
+          <div className="tw:min-w-0"><p className="tw:m-0 tw:text-sm tw:font-medium">{step}</p><p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">{text}</p></div>
+        </li>
+      ))}
     </ul>
   );
 }
 
-function SkeletonCard() {
+// which plans get the web CRM (D-278): "Web CRM and app" with a tick, or "App only" with a cross; the words carry it, the
+// icon repeats it. The words wrap on a narrow card or with larger text, never running into what is beside them.
+function WebCrm({ tier }) {
+  const l = webCrmLine(tier);
   return (
-    <div className="ps-plan is-skel" aria-hidden="true">
-      <div className="ps-sk h-lg w-half" />
-      <div className="ps-sk h-xl w-60" />
-      <div className="ps-sk w-70" />
-      {[0, 1, 2, 3, 4].map((i) => <div key={i} className="ps-sk" />)}
-    </div>
+    <p className="ps-access tw:m-0 tw:flex tw:items-center tw:gap-2 tw:text-sm">
+      <Icon name={l.icon} className={l.tone === "yes" ? "tw:shrink-0 tw:text-[var(--zella-success)]" : "tw:shrink-0 tw:text-muted-foreground"} />
+      <span className="tw:min-w-0 tw:[overflow-wrap:anywhere]">{l.text}</span>
+    </p>
+  );
+}
+
+// one plan in the radio list: its name, its main limits in a line, its price
+function PlanOption({ k, options, interval, disabled }) {
+  const c = k === "custom" ? null : cardView(options, k, interval);
+  const line = c ? c.limits.slice(0, 1).map((parts) => parts.map(([, t]) => t).join("")).join(", ") : "Custom pricing";
+  return (
+    <Label htmlFor={`plan-${k}`} className="tw:flex tw:min-h-[64px] tw:cursor-pointer tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-border tw:bg-card tw:p-4 tw:font-normal tw:leading-normal tw:transition-colors tw:hover:bg-[var(--zella-subtle)] tw:has-[[data-state=checked]]:border-[var(--zella-live)] tw:has-[[data-state=checked]]:bg-[var(--zella-primary-soft)] tw:has-[:disabled]:cursor-default">
+      <RadioGroupItem value={k} id={`plan-${k}`} disabled={disabled} />
+      <div className="tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:justify-between tw:gap-3">
+        <div className="tw:min-w-0">
+          <span className="tw:font-semibold">{tierLabel(k)}</span>
+          <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">{k === "custom" ? "For larger businesses" : line}</p>
+        </div>
+        {c ? (
+          <span className="tw:shrink-0 tw:whitespace-nowrap tw:text-right"><span className="tw:text-lg tw:font-semibold tw:tabular-nums">{c.price}</span><span className="tw:text-xs tw:text-muted-foreground">{c.per}</span></span>
+        ) : <span className="tw:shrink-0 tw:text-sm tw:font-semibold">Custom pricing</span>}
+      </div>
+    </Label>
+  );
+}
+
+// the chosen plan: its price, setup fee, limits, and what it sets for the next steps
+function PlanDetail({ tier, options, interval, next, minimum }) {
+  if (!tier) {
+    return (
+      <div className="tw:flex tw:min-h-[240px] tw:flex-col tw:items-center tw:justify-center tw:gap-1 tw:rounded-[var(--zella-radius-card)] tw:border tw:border-dashed tw:border-border tw:p-6 tw:text-center">
+        <Icon name="sell" /><p className="tw:m-0 tw:text-sm tw:font-medium">No plan chosen yet</p>
+        <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">Choose one to see what it includes and what it sets for the next steps.</p>
+      </div>
+    );
+  }
+  const c = tier === "custom" ? null : cardView(options, tier, interval);
+  return (
+    <Card className="tw:shadow-none">
+      <CardHeader>
+        <CardTitle><h3 className="tw:m-0 tw:text-lg tw:font-semibold">{tierLabel(tier)}</h3></CardTitle>
+        <CardDescription>{tier === "custom" ? (minimum || "For larger businesses") : "Every plan includes the AI receptionist and the Zella Voice app with its CRM."}</CardDescription>
+      </CardHeader>
+      <CardContent className="tw:flex tw:flex-col tw:gap-5">
+        {c && (
+          <div>
+            <p className="tw:m-0 tw:flex tw:items-baseline tw:gap-1"><span className="tw:text-3xl tw:font-semibold tw:tracking-[-0.025em] tw:tabular-nums">{c.price}</span><span className="tw:text-sm tw:text-muted-foreground">{c.per}</span></p>
+            <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground">{c.setup}</p>
+          </div>
+        )}
+        {c && (
+          <ul className="tw:m-0 tw:grid tw:list-none tw:grid-cols-2 tw:gap-x-4 tw:gap-y-2 tw:p-0 tw:text-sm tw:tabular-nums">
+            {c.limits.map((parts, i) => <li key={i}>{parts.map(([k, t], j) => (k === "b" ? <b key={j} className="tw:font-semibold">{t}</b> : <span key={j} className="tw:text-muted-foreground">{t}</span>))}</li>)}
+          </ul>
+        )}
+        {tier === "custom" && <p className="tw:m-0 tw:text-sm">The price and allowances are set for this business below, and a Zella Voice owner approves them.</p>}
+        <WebCrm tier={tier} />
+        <Separator />
+        <div className="tw:flex tw:flex-col tw:gap-3">
+          <h4 className="tw:m-0 tw:text-sm tw:font-semibold">What it sets for the next steps</h4>
+          <NextSteps next={next} tier={tier} version={options?.catalogVersion} />
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
 export function PlanCards({ options, tier, interval, onTier, onInterval, disabled, phase, onRetry, changedAt }) {
   const id = useId();
   const [compare, setCompare] = useState(false);
-  const { props, refs } = useRadios(PLAN_KEYS, tier, onTier, disabled);
-  const track = useRef(null);
-  const first = useRef(true);
-  const at = PLAN_KEYS.indexOf(tier);
+  const next = useNextSteps(options?.catalogVersion);
   const minimum = minimumText(options?.custom?.eligibility);
-
-  // the selected card is centred in the track on load and on every change (the track scrolls, never the page)
-  useEffect(() => {
-    const t = track.current, el = refs.current[at];
-    if (!t || !el || t.scrollWidth <= t.clientWidth) return;
-    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    t.scrollTo({ left: el.offsetLeft - (t.clientWidth - el.clientWidth) / 2, behavior: reduce || first.current ? "auto" : "smooth" });
-    first.current = false;
-  }, [at, refs, phase]);
-
-  const step = (d) => onTier(PLAN_KEYS[Math.min(PLAN_KEYS.length - 1, Math.max(0, (at < 0 ? 0 : at) + d))]);
   const label = priceListLabel(options?.catalogVersion);
 
   return (
-    <section className="ps-card" aria-labelledby={`${id}-h`}>
-      <div className="ps-card-head">
-        <h2 id={`${id}-h`}>Choose a plan</h2>
-        {label && <span className="ps-admin-note">{label}{changedAt ? `, updated ${changedAt}` : ""}</span>}
-      </div>
-      <p className="ps-incl"><Icon name="check" />Every plan includes the AI receptionist and CRM.</p>
-
-      {phase === "nolist" ? (
-        <div className="banner-warning is-band" role="alert">
-          <Icon name="warning" />
-          <div><strong>No price list is published yet. Tell the Zella Voice owner.</strong><p>Plans can't be chosen until there is one. Nothing was saved.</p></div>
-          {onRetry && <button type="button" className="owner-secondary-button" onClick={onRetry}>Check again</button>}
-        </div>
-      ) : phase === "error" ? (
-        <div className="zs-banner error is-band" role="alert">
-          <Icon name="warning" />
-          <div><strong>The price list didn't load.</strong><p>Nothing was saved. Check your connection, then try again.</p></div>
-          {onRetry && <button type="button" className="owner-secondary-button" onClick={onRetry}>Try again</button>}
-        </div>
-      ) : (
-        <>
-          <BillingChoice value={interval} onPick={onInterval} disabled={disabled || phase === "loading"} note={options ? billingNote(options) : ""} />
-          <span className="ps-label" id={`${id}-p`}>Plan</span>
-          {phase === "loading" ? (
-            <>
-              <p className="ps-hint" role="status">Loading the price list…</p>
-              <div className="ps-plans" aria-busy="true">{PLAN_KEYS.map((k) => <SkeletonCard key={k} />)}</div>
-            </>
-          ) : (
-            <>
-              <div className="ps-plans" role="radiogroup" aria-labelledby={`${id}-p`} ref={track}>
-                {PLAN_KEYS.map((k, i) => {
-                  const sel = k === tier;
-                  const head = (
-                    <span className="ps-plan-nm"><span className="ps-radio" aria-hidden="true" />{tierLabel(k)}{sel && <Badge>Selected</Badge>}</span>
-                  );
-                  if (k === "custom") {
-                    return (
-                      <div key={k} className="ps-plan" {...props(k, i)} aria-describedby={minimum ? `${id}-min` : undefined}>
-                        {head}
-                        <div className="ps-blurb">For larger businesses<span>Custom pricing</span></div>
-                        {minimum && <div className="ps-min" id={`${id}-min`}>{minimum}</div>}
-                      </div>
-                    );
-                  }
-                  const c = cardView(options, k, interval);
-                  return (
-                    <div key={k} className="ps-plan" {...props(k, i)}>
-                      {head}
-                      <div className="ps-price">{c.price}<span className="ps-unit">{c.per}</span></div>
-                      <div className="ps-setup">{c.setup}</div>
-                      <Limits lines={c.limits} />
-                    </div>
-                  );
-                })}
+    <Card aria-labelledby={`${id}-h`}>
+      <CardHeader>
+        <CardTitle><h2 id={`${id}-h`} className="tw:m-0 tw:text-base tw:font-semibold">Choose a plan</h2></CardTitle>
+        <CardDescription className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-2">
+          <span className="tw:inline-flex tw:items-center tw:gap-1"><Icon name="check" />Every plan includes the AI receptionist and the Zella Voice app with its CRM.</span>
+          {label && <span className="tw:text-xs">{label}{changedAt ? `, updated ${changedAt}` : ""}</span>}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="tw:flex tw:flex-col tw:gap-4">
+        {phase === "nolist" ? (
+          <Alert role="alert" className="tw:border-[var(--zella-warning-border)] tw:bg-[var(--zella-warning-bg)]">
+            <Icon name="warning" /><AlertTitle className="tw:line-clamp-none">No price list is published yet. Tell the Zella Voice owner.</AlertTitle>
+            <AlertDescription><p className="tw:m-0">Plans can't be chosen until there is one. Nothing was saved.</p>
+              {onRetry && <Button type="button" variant="outline" className="tw:mt-2" onClick={onRetry}>Check again</Button>}</AlertDescription>
+          </Alert>
+        ) : phase === "error" ? (
+          <Alert variant="destructive" role="alert" className="tw:border-[var(--zella-danger-border)] tw:bg-[var(--zella-danger-bg)]">
+            <Icon name="warning" /><AlertTitle className="tw:line-clamp-none">The price list didn't load.</AlertTitle>
+            <AlertDescription><p className="tw:m-0">Nothing was saved. Check your connection, then try again.</p>
+              {onRetry && <Button type="button" variant="outline" className="tw:mt-2" onClick={onRetry}>Try again</Button>}</AlertDescription>
+          </Alert>
+        ) : (
+          <>
+            <BillingChoice value={interval} onPick={onInterval} disabled={disabled || phase === "loading"} note={options ? billingNote(options) : ""} />
+            {phase === "loading" ? (
+              <div className="tw:flex tw:flex-col tw:gap-3" aria-busy="true">
+                <p className="tw:m-0 tw:text-[13px] tw:text-muted-foreground" role="status">Loading the price list…</p>
+                {PLAN_KEYS.map((k) => <Skeleton key={k} className="tw:h-16 tw:w-full" />)}
               </div>
-              <div className="ps-track-nav">
-                <button type="button" className="owner-secondary-button ps-arrow" aria-label="Previous plan" disabled={disabled || at <= 0} onClick={() => step(-1)}><Icon name="chevron_left" /></button>
-                <span className="ps-dots">
-                  {PLAN_KEYS.map((k) => <span key={k} className={`zs-vc-dot${k === tier ? " on" : ""}`} aria-hidden="true" />)}
-                  <span>{at >= 0 ? `${at + 1} of ${PLAN_KEYS.length}` : `${PLAN_KEYS.length} plans`}</span>
-                </span>
-                <button type="button" className="owner-secondary-button ps-arrow" aria-label="Next plan" disabled={disabled || at >= PLAN_KEYS.length - 1} onClick={() => step(1)}><Icon name="chevron_right" /></button>
+            ) : (
+              <div className="tw:grid tw:items-start tw:gap-4 ps-pick">
+                <RadioGroup value={tier || ""} onValueChange={(v) => { if (!disabled) onTier(v); }} aria-label="Plan" className="tw:gap-3">
+                  {PLAN_KEYS.map((k) => <PlanOption key={k} k={k} options={options} interval={interval} disabled={disabled} />)}
+                </RadioGroup>
+                <PlanDetail tier={tier} options={options} interval={interval} next={next} minimum={minimum} />
               </div>
-              <ComparePlans options={options} interval={interval} open={compare} onToggle={() => setCompare((o) => !o)} />
-            </>
-          )}
-        </>
-      )}
-    </section>
+            )}
+            {phase !== "loading" && <ComparePlans options={options} interval={interval} open={compare} onToggle={() => setCompare((o) => !o)} />}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -172,10 +204,8 @@ function ComparePlans({ options, interval, open, onToggle }) {
   const id = useId();
   const { cols, rows } = compareRows(options, interval);
   return (
-    <>
-      <div className="ps-disclose">
-        <button type="button" className="owner-secondary-button" aria-expanded={open} aria-controls={`${id}-t`} onClick={onToggle}>Compare plans <Icon name="expand_more" /></button>
-      </div>
+    <div>
+      <Button type="button" variant="outline" aria-expanded={open} aria-controls={`${id}-t`} onClick={onToggle}>Compare plans <Icon name={open ? "expand_less" : "expand_more"} /></Button>
       {open && (
         <div id={`${id}-t`}>
           {rows.length === 0 ? <p className="ps-hint">The price list doesn't set any other limits.</p> : (
@@ -194,6 +224,6 @@ function ComparePlans({ options, interval, open, onToggle }) {
           <p className="ps-hint">A blank cell means the price list doesn't set that limit. Custom values are the ones agreed for the business.</p>
         </div>
       )}
-    </>
+    </div>
   );
 }

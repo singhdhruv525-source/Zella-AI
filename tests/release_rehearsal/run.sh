@@ -22,6 +22,11 @@
 #             sql/baseline plus its own MIGRATIONS list, so some tests fail on production itself: those are listed
 #             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files; a run that
 #             exits without a PASS line ran no test and is no result, a failure of its own
+#   settings  production's configuration rows that the migrations alone don't give (set in the admin: the voice
+#             settings) are set by the base build itself (tests/lib/build_live.sh, sql/live/production_settings.sql:
+#             just before sql/zella_cartesia_only_voices.sql in the MANIFEST replay, or at its end while that file is
+#             pending; a value a migration changed is left as it is), so a file that guards on production's exact
+#             configuration meets it here as in production; printed as SEED from the build's own log
 #   owner admin  the copy has no data, so before the rollbacks one fake owner admin (rehearsal-owner@example.com, role
 #             zella_owner; SEC-4) is added to this run's own database only, for a rollback that refuses without one on
 #             purpose (sql/zella_partner_equal_owner.sql's); printed as SEED every run. Where sql/zella_rollback_approvals.sql
@@ -42,7 +47,11 @@
 #   whole run the schema after every rollback equals the one before the first apply
 #   second apply  every file applied again after the rollback; the result must equal the first apply's (DB-2): its
 #             schema and every table's number of rows (CodeAnt on #284). The schema snapshot includes each column's
-#             identity mode and generated kind, so a rollback that turns GENERATED ALWAYS into BY DEFAULT is reported
+#             identity mode and generated kind, so a rollback that turns GENERATED ALWAYS into BY DEFAULT is reported.
+#             Two differences are accepted, only when exact, and each is printed (EXPLAINED): a table the apply makes
+#             as a copy of rows the rollbacks or this run's SEED wrote before the second apply (audit rows copied
+#             into zella_partition_monthly_1's partitions), and a time the apply wrote during its own run
+#             (published_at = now()); see explained()
 # By default the first failing apply stops the applies (later files build on it, as in a real deploy); the files applied
 # before it are still rolled back and checked. --keep-going applies the rest too, to list every failing file.
 #
@@ -53,9 +62,14 @@
 #   docs/admin/deploy-order.d's layout, the default), ZRR_BEFORE_BASELINE, ZRR_MANIFEST (default $ZRR_SQL/MANIFEST),
 #   ZRR_BASE=empty (an empty database instead of production's), ZRR_SECURITY=0 (security suite not run; 1, the default,
 #   runs it), ZRR_SECURITY_SUITE (another suite). Any other value, or a path that isn't there, stops the run (exit 2).
+# ZPG_COLLATION=icu:<locale> (for example icu:und; default C) builds the base with that default collation
+# (sql/baseline/restore.sh), as production sorts text, so a check that depends on how text sorts fails here as it would
+# there (sql/zella_pricing_v12.sql's VERSION_MISMATCH, 21 Dec 2026). Production base only; printed as NOTE, and the
+# base's collation is checked.
 set -uo pipefail
 export LC_ALL=C   # one sort order for sort, comm and diff
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/collation.sh"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"
 # every exit prints exactly one RESULT line (the backend specialist on #284, NN-11): until this run has databases to
@@ -75,6 +89,13 @@ BASE=${ZRR_BASE:-production}; SECURITY=${ZRR_SECURITY-1}
 [ -d "$SQL" ] || { echo "ZRR_SQL: $SQL is not a directory" >&2; exit 2; }
 for f in ${ORDER:+"$ORDER"} "$BEFORE" "$MANIFEST"; do [ -f "$f" ] || { echo "ZRR_ORDER, ZRR_BEFORE_BASELINE, ZRR_MANIFEST: $f is not a file" >&2; exit 2; }; done
 [ -n "$ORDER" ] || [ -d "$ORDER_DIR" ] || { echo "ZRR_ORDER_DIR: $ORDER_DIR is not a directory" >&2; exit 2; }
+COLL=${ZPG_COLLATION:-C}
+case "$COLL" in
+  C) ;;
+  icu:*) [[ "${COLL#icu:}" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "ZPG_COLLATION: '$COLL' is not icu:<locale>" >&2; exit 2; }
+         [ "$BASE" = production ] || { echo "ZPG_COLLATION applies to the production base only, not ZRR_BASE=$BASE" >&2; exit 2; };;
+  *) echo "ZPG_COLLATION must be C or icu:<locale> (got '$COLL')" >&2; exit 2;;
+esac
 if [ -n "${ZRR_SECURITY_SUITE+x}" ]; then [ -x "$ZRR_SECURITY_SUITE" ] || { echo "ZRR_SECURITY_SUITE: '$ZRR_SECURITY_SUITE' is not an executable file" >&2; exit 2; }; fi
 
 RID="zrr$$$(printf '%04d' $((RANDOM % 10000)))"
@@ -240,8 +261,17 @@ if [ "$BASE" = production ]; then
   [ -n "$w_oid" ] && made "$WORK"
   [ $code = 0 ] || { fail "base: the baseline plus MANIFEST does not build: $(grep -m1 -E 'ERROR|failed' "$TMP/base.log")"; result; exit 1; }
   mine=$("${P[@]}" -d "$WORK" -f "$REPO/sql/live/fingerprint.sql" | awk -F'|' '{print $1 " " substr($2, 1, 8)}')
+  have=$("${P[@]}" -d "$WORK" -c "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()")
+  [ "$COLL" = C ] || echo "NOTE ZPG_COLLATION=$COLL: the base sorts text by that collation, as production does"
+  if zella_collation_matches "$COLL" "$have"; then pass "base: collation $COLL"; else fail "base: the collation is '$have', not $COLL"; result; exit 1; fi
   if [ "$mine" = "$(grep -v '^#' "$REPO/sql/live/production.fingerprint")" ]; then pass "base: production's structure (fingerprint matches sql/live/production.fingerprint)"
   else fail "base: the build's fingerprint differs from production's (run tests/lib/live_check.sh)"; result; exit 1; fi
+  # production's configuration rows that no migration creates (set in the admin): the base build sets them itself
+  # (tests/lib/build_live.sh, sql/live/production_settings.sql; configuration only, never customer data). Its log line
+  # is shown here as SEED; a build that couldn't set them has already failed above
+  seeded=$(grep -m1 "^build_live: production's configuration rows:" "$TMP/base.log" | sed "s/^build_live: production's configuration rows: //")
+  [ -n "$seeded" ] || { fail "base: the build didn't report production's configuration rows (tests/lib/build_live.sh)"; result; exit 1; }
+  echo "SEED production's configuration rows in this run's own copy $WORK, set by the base build (sql/live/production_settings.sql; configuration only): $seeded"
 else
   echo "NOTE ZRR_BASE=empty: the base is an empty database, not production (this script's own tests only)"
   "${P[@]}" -d postgres -c "create database \"$WORK\"" > /dev/null || { fail "base: cannot create $WORK"; result; exit 1; }
@@ -277,19 +307,24 @@ err() { local e; e=$(grep -m1 -E 'ERROR|FATAL|refused' "$1" | sed -E 's/^psql:[^
 # a failed file must leave nothing at all, so a change it made only to an updated_at, an identity or a secret is residue
 # too. The allow-list above is for the idempotency comparisons only, where a rerun writes new values there by design.
 # A secret's value is still never printed: only an md5 over the whole table is.
-rows() {
-  local keep="a.attidentity = ''
+KEEP_COLS="a.attidentity = ''
                           and (n.nspname, c.relname, a.attname) not in (('vault', 'secrets', 'secret'))
                           and coalesce(pg_get_expr(d.adbin, d.adrelid), '') !~* '(now\(\)|current_timestamp|clock_timestamp|statement_timestamp|transaction_timestamp|localtimestamp|gen_random_uuid|uuid_generate_v[14]|nextval\()'"
-  [ "${2:-}" = strict ] && keep=true
-  "${P[@]}" -d "$WORK" -c "with t as (
+tables_cte() { # keep [column expression]: every table and populated materialized view, with the columns the keep
+  # condition leaves in (each as the expression, by default its plain name)
+  echo "with t as (
       select n.nspname, c.relname, c.oid,
-             coalesce((select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
+             coalesce((select string_agg(${2:-quote_ident(a.attname)}, ', ' order by a.attnum)
                          from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
-                        where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and $keep),
+                        where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and $1),
                       'null::text as none') cols
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
-       where (c.relkind in ('r', 'p') or (c.relkind = 'm' and c.relispopulated)) and n.nspname !~ '^pg_' and n.nspname <> 'information_schema')
+       where (c.relkind in ('r', 'p') or (c.relkind = 'm' and c.relispopulated)) and n.nspname !~ '^pg_' and n.nspname <> 'information_schema')"
+}
+rows() {
+  local keep=$KEEP_COLS
+  [ "${2:-}" = strict ] && keep=true
+  "${P[@]}" -d "$WORK" -c "$(tables_cte "$keep")
     select nspname || '.' || relname || '|' || (xpath('/row/c/text()', x))[1]::text || '|' || (xpath('/row/m/text()', x))[1]::text
       from t, lateral query_to_xml(format('select count(*) as c, md5(coalesce(string_agg(r::text, chr(10) order by r::text), '''')) as m from (select %s from %I.%I) r', cols, nspname, relname), false, true, '') x
     union all
@@ -307,6 +342,24 @@ rows() {
      order by 1" > "$1" 2> "$1.err" \
     || { fail "row counts: the query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1; }
 }
+# rowsums() out [from to]: one line per row of every table, <table>|<md5 of the row>, over the same columns as rows()
+# (volatile ones left out), sorted. Used only by explained(), below. Only md5s: no value is ever printed (NN-2). With an
+# apply's clock window (from to, read from the server's clock just before and just after that apply), a timestamp value
+# inside the window counts as "apply clock": a time the apply itself wrote (published_at = now()), not its value
+rowsums() {
+  local expr=""
+  [ -n "${3:-}" ] && expr="case when a.atttypid in ('timestamptz'::regtype, 'timestamp'::regtype)
+      then format('case when %1\$I::timestamptz between %2\$L::timestamptz and %3\$L::timestamptz then ''apply clock'' else %1\$I::text end as %1\$I', a.attname, '$2', '$3')
+      else quote_ident(a.attname) end"
+  { tables_cte "$KEEP_COLS" "$expr"
+    echo "select format('select %L || ''|'' || md5(r::text) from (select %s from %I.%I) r', nspname || '.' || relname, cols, nspname, relname) from t"
+    echo '\gexec'; } | "${P[@]}" -d "$WORK" -f - 2> "$1.err" | sort > "$1"
+  [ "${PIPESTATUS[1]}" = 0 ] || { fail "row sums: the query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1; }
+}
+clock() { # var: the server's clock now, into var
+  local c; c=$("${P[@]}" -d "$WORK" -c "select clock_timestamp()") && [ -n "$c" ] && { printf -v "$1" '%s' "$c"; return 0; }
+  fail "clock: the server's time could not be read, nothing can be compared"; result; exit 1
+}
 snap() { # out
   "${P[@]}" -d "$WORK" -f "$HERE/schema.sql" > "$1" 2> "$1.err" && [ -s "$1" ] && return 0
   fail "snapshot: the schema query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1
@@ -314,16 +367,60 @@ snap() { # out
 rowdelta() { # before1 after1 before2 after2: per table, rows the first apply added (after1 - before1) against the second's
   awk -F'|' 'FILENAME == ARGV[1] { b1[$1] = $2; t[$1] = 1; next } FILENAME == ARGV[2] { a1[$1] = $2; t[$1] = 1; next }
              FILENAME == ARGV[3] { b2[$1] = $2; t[$1] = 1; next } { a2[$1] = $2; t[$1] = 1 }
-             END { n = 0; for (k in t) { d1 = a1[k] - b1[k]; d2 = a2[k] - b2[k]; if (d1 != d2) { if (n < 8) printf "    %s|%+d|%+d\n", k, d1, d2; n++ } }
-                   if (n > 8) printf "    ... %d more\n", n - 8; exit (n > 0 ? 0 : 1) }' "$1" "$2" "$3" "$4"
+             END { n = 0; for (k in t) { d1 = a1[k] - b1[k]; d2 = a2[k] - b2[k]; if (d1 != d2) { printf "    %s|%+d|%+d\n", k, d1, d2; n++ } }
+                   exit (n > 0 ? 0 : 1) }' "$1" "$2" "$3" "$4"
 }
 valdiff() { # start applied end again: tables the rollbacks restored exactly (same count and md5 at the end as at the
   # start, or absent both times) must hold the very same rows after the second apply as after the first
   awk -F'|' 'FILENAME == ARGV[1] { s[$1] = $2 "|" $3; t[$1] = 1; next } FILENAME == ARGV[2] { a1[$1] = $2 "|" $3; t[$1] = 1; next }
              FILENAME == ARGV[3] { e[$1] = $2 "|" $3; t[$1] = 1; next } { a2[$1] = $2 "|" $3; t[$1] = 1 }
-             END { n = 0; for (k in t) if (s[k] == e[k] && a1[k] != a2[k]) { if (n < 8) printf "    %s\n", k; n++ }
-                   if (n > 8) printf "    ... %d more\n", n - 8; exit (n > 0 ? 0 : 1) }' "$1" "$2" "$3" "$4"
+             END { n = 0; for (k in t) if (s[k] == e[k] && a1[k] != a2[k]) { printf "    %s\n", k; n++ }
+                   exit (n > 0 ? 0 : 1) }' "$1" "$2" "$3" "$4"
 }
+# explained() startrows endrows startsums endsums appliedclock againclock findings: the findings of rowdelta and valdiff
+# (one "    <table>..." line each) that are explained exactly, one "<table>|<why>|<rows more>|<rows fewer>" line each.
+# The second apply does not start from the first's data, nor at the first's time:
+# - clock: an apply that writes the time (published_at = now(), on a row the rollback restores) writes another time
+#   on the second apply. Explained when the table's rows after the two applies are the same once every timestamp
+#   inside that apply's own clock window counts as "apply clock" (appliedclock, againclock: rowsums with each window).
+# - copy: the rollbacks (an audited rollback writes its audit row) and this run's SEED rows (the fake owner admin, and
+#   its audit rows) are there before the second apply and were not before the first. A table the apply makes by copying
+#   another (zella_partition_monthly_1 renames audit_logs to audit_logs_pre_partition and copies its rows into the new
+#   monthly partitions) then holds those rows as well. Explained only when the table was absent before the first apply
+#   and after the rollbacks (the apply made it and the rollback dropped it, so every row in it is the apply's), every
+#   row it holds after the second apply and not after the first is identical (same columns as compared, md5) to a row
+#   that appeared between the two starts (in any table), and every row it held after the first apply and not after the
+#   second is identical to one that went away between them.
+# A sequence's state is never explained. Any other row or value is not explained and still fails
+explained() {
+  python3 - "$@" <<'PY2'
+import sys
+from collections import Counter
+def tables(p): return {l.split('|', 1)[0] for l in open(p) if l.strip()}
+def sums(p):
+    d = {}
+    for l in open(p):
+        l = l.rstrip('\n')
+        if l: t, m = l.rsplit('|', 1); d.setdefault(t, Counter())[m] += 1
+    return d
+st, en = tables(sys.argv[1]), tables(sys.argv[2])
+s, e, a1, a2 = (sums(p) for p in sys.argv[3:7])
+came, went = Counter(), Counter()
+for t in set(s) | set(e):
+    came += e.get(t, Counter()) - s.get(t, Counter()); went += s.get(t, Counter()) - e.get(t, Counter())
+seen = set()
+for l in open(sys.argv[7]):
+    t = l.strip().split('|', 1)[0]
+    if not t or t.startswith('seq:') or t in seen: continue   # a sequence's state is never explained
+    seen.add(t)
+    x1, x2 = a1.get(t, Counter()), a2.get(t, Counter())
+    more, fewer = x2 - x1, x1 - x2
+    if not more and not fewer: print('%s|clock|0|0' % t)
+    elif t not in st and t not in en and not (more - came) and not (fewer - went):
+        print('%s|copy|%d|%d' % (t, sum(more.values()), sum(fewer.values())))
+PY2
+}
+upto8() { head -8 "$1"; local n; n=$(wc -l < "$1"); [ "$n" -gt 8 ] && echo "    ... $((n - 8)) more"; return 0; }
 differs() { # expected actual: prints up to 8 differing items, "-" only in the expected state, "+" only now
   diff "$1" "$2" | grep -E '^[<>] ' | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
   [ -s "$TMP/d" ] || return 1
@@ -398,8 +495,8 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
 [ "$SECURITY" = 1 ] && security "$TMP/security_base" "the base"
 
 # ---- apply, each file twice ---------------------------------------------------------------------------------------
-snap "$TMP/start"; rows "$TMP/startrows"
-STOPPED=""
+snap "$TMP/start"; rows "$TMP/startrows"; rowsums "$TMP/startsums"
+STOPPED=""; clock W1A
 for n in "${ORDERED[@]}"; do
   if [ -n "${SKIP_REASON[$n]:-}" ]; then echo "SKIP $n: ${SKIP_REASON[$n]}"; SKIPPED+=("$n: ${SKIP_REASON[$n]}"); continue; fi
   if [ -n "$STOPPED" ]; then echo "NOT RUN $n: apply (stopped after $STOPPED failed$([ -f "$TMP/partial" ] && echo ", leaving changes behind" || echo "; --keep-going applies the rest"))"; continue; fi
@@ -445,7 +542,7 @@ for n in "${ORDERED[@]}"; do
     else pass "$n: second run (DB-2)"; fi
   fi
 done
-snap "$TMP/applied"; rows "$TMP/appliedrows"
+clock W1B; snap "$TMP/applied"; rows "$TMP/appliedrows"; rowsums "$TMP/appliedclock" "$W1A" "$W1B"
 
 # ---- security suite on the result ---------------------------------------------------------------------------------
 if [ "$SECURITY" != 1 ]; then echo "NOT RUN security suite (ZRR_SECURITY=0)"
@@ -682,7 +779,7 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
     else pass "$n: second run of the rollback"; fi
   fi
 done
-snap "$TMP/end"; rows "$TMP/endrows"
+snap "$TMP/end"; rows "$TMP/endrows"; rowsums "$TMP/endsums"
 diff "$TMP/start" "$TMP/end" | grep -E '^[<>] ' | unkept | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
 [ -s "$TMP/keep_pat" ] && kept_note=" (except what the rollbacks keep on purpose, KEPT above)" || kept_note=""
 if [ -s "$TMP/d" ]; then
@@ -694,20 +791,36 @@ else pass "schema after the rollback matches the state before the first apply$ke
 if [ $RB_OK != 1 ]; then echo "NOT RUN second apply (the rollback did not restore the start exactly)"
 elif [ ${#APPLIED[@]} = 0 ]; then echo "NOT RUN second apply (nothing was applied)"
 else
-  again=1
+  again=1; clock W2A
   for n in "${APPLIED[@]}"; do
     apply_file "$SQL/$n.sql" "$TMP/again.$n" || { fail "$n: second apply (after the rollback): $(err "$TMP/again.$n")"; again=0; break; }
   done
   if [ $again = 1 ]; then
-    snap "$TMP/again"; rows "$TMP/againrows"
+    clock W2B; snap "$TMP/again"; rows "$TMP/againrows"; rowsums "$TMP/againclock" "$W2A" "$W2B"
+    rowdelta "$TMP/startrows" "$TMP/appliedrows" "$TMP/endrows" "$TMP/againrows" > "$TMP/rd"
+    valdiff "$TMP/startrows" "$TMP/appliedrows" "$TMP/endrows" "$TMP/againrows" > "$TMP/vd"
+    cat "$TMP/rd" "$TMP/vd" > "$TMP/rdvd"
+    explained "$TMP/startrows" "$TMP/endrows" "$TMP/startsums" "$TMP/endsums" "$TMP/appliedclock" "$TMP/againclock" "$TMP/rdvd" > "$TMP/expl" \
+      || { fail "second apply: the rows before it could not be compared"; : > "$TMP/expl"; }
+    for f in rd vd; do   # the findings left once the explained tables are taken out
+      awk -F'|' 'FILENAME == ARGV[1] { x[$1] = 1; next } { k = $1; sub(/^    /, "", k); if (!(k in x)) print }' "$TMP/expl" "$TMP/$f" > "$TMP/$f.left"
+    done
+    while IFS='|' read -r t why m f; do
+      if [ "$why" = clock ]; then
+        echo "EXPLAINED second apply: $t differs from the first apply only in times each apply wrote during its own run (its clock); nothing else differs"
+      else
+        echo "EXPLAINED second apply: $t (made by the apply, dropped by the rollback) holds $m rows more and $f fewer than after the first apply, each identical to a row that the rollbacks or this run's SEED wrote or removed before the second apply (the apply copies it); nothing else differs"
+      fi
+    done < "$TMP/expl"
     if differs "$TMP/applied" "$TMP/again" > "$TMP/dd"; then fail "second apply (after the rollback) differs from the first:"; cat "$TMP/dd"
     # the rows too, not only the schema (CodeAnt on #284): the apply after the rollback adds or removes, per table, as
     # many rows as the first apply did. Compared as changes, since the rollbacks and this run's own SEED rows (audit,
-    # the fake owner admin, kept tables) are there before the second apply and were not before the first
-    elif rowdelta "$TMP/startrows" "$TMP/appliedrows" "$TMP/endrows" "$TMP/againrows" > "$TMP/dd"; then
-      fail "second apply (after the rollback) changed other row counts than the first (table|first apply|second apply):"; cat "$TMP/dd"
-    elif valdiff "$TMP/startrows" "$TMP/appliedrows" "$TMP/endrows" "$TMP/againrows" > "$TMP/dd"; then
-      fail "second apply (after the rollback) wrote other values than the first, in tables the rollbacks restored exactly:"; cat "$TMP/dd"
+    # the fake owner admin, kept tables) are there before the second apply and were not before the first. A table the
+    # apply makes as a copy of such rows is left out only where explained() shows exactly that (EXPLAINED, above)
+    elif [ -s "$TMP/rd.left" ]; then
+      fail "second apply (after the rollback) changed other row counts than the first (table|first apply|second apply):"; upto8 "$TMP/rd.left"
+    elif [ -s "$TMP/vd.left" ]; then
+      fail "second apply (after the rollback) wrote other values than the first, in tables the rollbacks restored exactly:"; upto8 "$TMP/vd.left"
     else pass "second apply (after the rollback) reproduces the first, schema, row counts and values: ${#APPLIED[@]} files"; fi
   fi
 fi

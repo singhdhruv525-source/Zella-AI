@@ -123,10 +123,33 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     const input = obj(fields.operations);
     const { rows, kb: hoursKb } = cleanHours(obj(input.hours), kit);
 
-    const services = (Array.isArray(input.services) ? input.services : []).slice(0, 100).map((item) => {
+    // the services as typed (only a row left wholly empty is skipped): the database decides, and says why
+    // (sql/zella_operations_save_rules.sql: a name, at most 100, no two the same, length limits), never cut short here.
+    // A list past the request's bound is refused whole in the database's own words (SERVICES_TOO_MANY), never cut to its
+    // first rows (CodeAnt on #852).
+    // services sent but not a list, or a booking sent but not an object, is a malformed request: refused, nothing saved,
+    // never read as no services or the default booking (CodeAnt on #852); absent or null stays "none sent"
+    const invalid = (words: string) => Object.assign(new InputError(words), { code: "INVALID_INPUT" });
+    if (input.services != null && !Array.isArray(input.services)) throw invalid("The services couldn't be read. Nothing was saved.");
+    if (input.booking != null && (typeof input.booking !== "object" || Array.isArray(input.booking))) throw invalid("The booking choices couldn't be read. Nothing was saved.");
+    const rawServices = Array.isArray(input.services) ? input.services : [];
+    if (rawServices.length > 1000) throw new InputError("A business can list up to 100 services. Remove some to save. Nothing was saved.");
+    // Each kept with its place on the screen's list, so a refusal names the screen's row though empty rows were skipped;
+    // a service that isn't an object goes as sent, so the database refuses it (SERVICE_NAME_REQUIRED) and nothing is
+    // saved, never dropped on the way (CodeAnt on #852).
+    const kept: { entry: unknown; at: number }[] = [];
+    rawServices.forEach((item, at) => {
+      if (item === null || typeof item !== "object" || Array.isArray(item)) { kept.push({ entry: item ?? null, at }); return; }
       const s = obj(item);
-      return { name: text(s.name, 120), description: text(s.description, 600), price: text(s.price, 60), duration: text(s.duration, 60) };
-    }).filter((s) => s.name);
+      // a field that isn't text ({ price: 123 }) is refused here, naming the screen's row: never skipped as a blank row, and
+      // never sent on, since the database reads a number as its digits and would keep it (CodeAnt on #852)
+      if (["name", "description", "price", "duration"].some((k) => s[k] !== undefined && s[k] !== null && typeof s[k] !== "string")) {
+        throw Object.assign(invalid("A service's details couldn't be read. Nothing was saved."), { service: at });
+      }
+      const entry = { name: text(s.name, 2000), description: text(s.description, 5000), price: text(s.price, 2000), duration: text(s.duration, 2000) };
+      if (entry.name || entry.description || entry.price || entry.duration) kept.push({ entry, at });
+    });
+    const services = kept.map((k) => k.entry);
 
     // Industry questions arrive as [{ key, label, value }]; only short, plain facts are kept.
     const details = (Array.isArray(input.details) ? input.details : []).slice(0, 30).map((item) => {
@@ -137,24 +160,33 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
     }).filter((d) => KEY_RE.test(d.key) && d.label && d.value !== "" && d.value !== null);
 
     const booking = obj(input.booking);
-    const minutes = (v: unknown, lo: number, hi: number, fallback: number | null) => {
-      const n = Number(v);
-      return Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n) : fallback;
+    // a choice not given takes the step's default; one given is passed on as it is, and the database refuses one the
+    // step doesn't offer (BOOKING_INVALID, sql/zella_operations_save_rules.sql) instead of it being swapped here
+    // only a number, or a number written as digits, is a choice; anything else (a list, an object, true, a word) is
+    // passed on as -1, which the database refuses, never read as 0 the way Number([]) would (CodeAnt on #852)
+    // only a choice not sent at all takes the default: one sent as null or empty is malformed and refused (-1), never
+    // swapped for the default (CodeAnt on #852)
+    const minutes = (v: unknown, fallback: number) => {
+      if (v === undefined) return fallback;
+      if (v === null || v === "") return -1;
+      if (typeof v === "number") return Number.isFinite(v) ? v : -1;
+      return typeof v === "string" && /^\d{1,4}$/.test(v.trim()) ? Number(v.trim()) : -1;
     };
     const bookingRules = bool(input.appointments, true) ? {
-      default_minutes: minutes(booking.defaultMinutes, 5, 480, 30),
-      buffer_minutes: minutes(booking.bufferMinutes, 0, 120, 0),
-      min_notice_hours: minutes(booking.minNoticeHours, 0, 168, 2),
-      max_days_ahead: minutes(booking.maxDaysAhead, 1, 365, 60),
+      default_minutes: minutes(booking.defaultMinutes, 30),
+      buffer_minutes: minutes(booking.bufferMinutes, 0),
+      min_notice_hours: minutes(booking.minNoticeHours, 2),
+      max_days_ahead: minutes(booking.maxDaysAhead, 60),
       // 0 = exact times; otherwise callers are offered arrival windows of this length (sql/zella_arrival_windows.sql)
-      arrival_window_minutes: [0, 60, 120, 180, 240].includes(Number(booking.arrivalWindowMinutes)) ? Number(booking.arrivalWindowMinutes) : 0,
+      arrival_window_minutes: minutes(booking.arrivalWindowMinutes, 0),
     } : null;
-    const about = text(input.about, 3000);
+    const about = text(input.about, 10000);
     const area = details.find((d) => d.key === "service_area" || d.key === "areas_covered");
 
     // hours, the business's description, its setup answers and what the receptionist knows (merged, so the receptionist
     // step's own answers stay): one database transaction, which refuses a business without a receptionist first
-    return await kit.save("setup_save_operations", { p_business_id: businessId, p_input: {
+    try {
+      return await kit.save("setup_save_operations", { p_business_id: businessId, p_input: {
       hours: rows,
       setup: { details, booking: bookingRules, appointments: bookingRules !== null },
       about,
@@ -165,6 +197,15 @@ export function onboardingHandlers(admin: SupabaseClient, fields: Json, userId: 
       },
       booking: bookingRules,
     } });
+    } catch (e) {
+      // the database names the refused service's place in what was sent; the screen gets its place in its own list
+      const service = (e as { service?: unknown }).service;
+      if (typeof service === "number") {
+        const sent = kept[service];
+        if (sent) (e as { service?: number }).service = sent.at; else delete (e as { service?: unknown }).service;
+      }
+      throw e;
+    }
   };
 
   const saveTeam = async () => {

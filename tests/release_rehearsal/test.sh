@@ -291,8 +291,10 @@ cleaned "keep scope"
 
 # 22. CodeAnt P2 on #284: every switch takes only the values it documents; anything else stops the run before any
 # database is made (a typo never silently skips a check, e.g. ZRR_SECURITY=treu leaving the security suite out)
+# (ZPG_COLLATION=icu:und is refused here only because these cases use the empty base: it is for production's base)
 for bad_env in "ZRR_SECURITY=treu" "ZRR_SECURITY=" "ZRR_BASE=Empty" "ZRR_SQL=$HERE/fixtures/no_such_dir" "ZRR_ORDER=$HERE/fixtures/no_such_order.txt" \
-               "ZRR_BEFORE_BASELINE=$HERE/fixtures/no_such_before.txt" "ZRR_MANIFEST=$HERE/fixtures/no_such_manifest" "ZRR_SECURITY_SUITE=$HERE/fixtures/no_such_suite.sh"; do
+               "ZRR_BEFORE_BASELINE=$HERE/fixtures/no_such_before.txt" "ZRR_MANIFEST=$HERE/fixtures/no_such_manifest" "ZRR_SECURITY_SUITE=$HERE/fixtures/no_such_suite.sh" \
+               "ZPG_COLLATION=icu" "ZPG_COLLATION=en_US" "ZPG_COLLATION=icu:und;drop" "ZPG_COLLATION=icu:und"; do
   out3=$(env ZRR_SQL="$HERE/fixtures/clean/migrations" ZRR_ORDER="$HERE/fixtures/clean/order.txt" ZRR_BEFORE_BASELINE="$HERE/fixtures/clean/before-baseline.txt" \
              ZRR_BASE=empty ZRR_SECURITY=0 "$bad_env" "$HERE/run.sh" 2>&1); c3=$?
   if [ "$c3" = 2 ] && ! grep -q "^run id:\|^created database\|RESULT: PASSED" <<< "$out3" && [ "$(grep -c '^RESULT: FAILED$' <<< "$out3")" = 1 ] \
@@ -323,6 +325,39 @@ if [ "$CODE" = 1 ] && has "FAIL second apply (after the rollback) wrote other va
   ok "rows: an apply after the rollback that writes other values (same number of rows) fails, naming the table"
 else bad "rows: an apply after the rollback with other values passed (exit $CODE)"; show value_reapply; fi
 cleaned "value reapply"
+# 23b. a table the apply makes as a copy of a table the rollbacks write to (zella_partition_monthly_1 copies audit_logs,
+# and the rollbacks and the fake owner admin add audit rows, 20 Dec 2026): the apply after the rollback copies those
+# rows too. Only rows identical to rows that appeared between the state before the first apply and the state before the
+# second are accepted, each table named (EXPLAINED); any other row or value still fails
+rehearse reapply_copy
+if [ "$CODE" = 0 ] && has "EXPLAINED second apply: public.zrrfx_backup" && has "PASS second apply (after the rollback) reproduces the first"; then
+  ok "rows: a table the apply copies from a log the rollbacks wrote to passes, the copied rows named as explained"
+else bad "rows: a copy of a log the rollbacks wrote to failed the second apply (exit $CODE)"; show reapply_copy; fi
+cleaned "reapply copy"
+rehearse reapply_derived
+if [ "$CODE" = 1 ] && has "FAIL second apply (after the rollback) changed other row counts than the first" && has "public.zrrfx_backup|+0|+2"; then
+  ok "rows: a copy that also gains a row nothing before the second apply explains still fails, with the counts"
+else bad "rows: a copy with an unexplained extra row passed (exit $CODE)"; show reapply_derived; fi
+cleaned "reapply derived"
+rehearse reapply_derived_vals
+if [ "$CODE" = 1 ] && has "FAIL second apply (after the rollback) wrote other values than the first" && has "public.zrrfx_backup"; then
+  ok "rows: a table the apply fills with a value that the rollbacks changed (same number of rows) still fails"
+else bad "rows: a derived value that changed passed (exit $CODE)"; show reapply_derived_vals; fi
+cleaned "reapply derived values"
+# 23c. an apply that writes the time it ran (zella_pricing_v12: published_at = now(), on rows its rollback restores)
+# writes another time on the apply after the rollback. Only a time inside each apply's own run is accepted (EXPLAINED);
+# any other value still fails
+rehearse reapply_clock
+if [ "$CODE" = 0 ] && has "EXPLAINED second apply: public.zrrfx_list differs from the first apply only in times each apply wrote" \
+   && has "PASS second apply (after the rollback) reproduces the first"; then
+  ok "rows: an apply that writes the time it ran passes the apply after the rollback, named as explained"
+else bad "rows: an apply that writes the time it ran failed the apply after the rollback (exit $CODE)"; show reapply_clock; fi
+cleaned "reapply clock"
+rehearse reapply_clock_other
+if [ "$CODE" = 1 ] && has "FAIL second apply (after the rollback) wrote other values than the first" && has "public.zrrfx_list" && ! has "EXPLAINED"; then
+  ok "rows: a time that is not the apply's own (another value) still fails the apply after the rollback"
+else bad "rows: a time outside the apply's run passed (exit $CODE)"; show reapply_clock_other; fi
+cleaned "reapply clock other"
 
 # 24. CodeAnt P2 on #284: settings that change behaviour are in the snapshot: a sequence's increment and cache, a view's
 # options (security_invoker), a table's replica identity, a column's collation

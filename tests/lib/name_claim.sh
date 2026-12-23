@@ -67,11 +67,13 @@ zclaim_held_sql() { local pid=$1 app=$2; shift 2; local IFS=,
      and l.classid = ((x.k >> 32) & 4294967295)::oid and l.objid = (x.k & 4294967295)::oid
      and exists (select 1 from pg_stat_activity a where a.pid = l.pid and a.application_name = '$app')"; }
 # the build fingerprint tests/lib/build_live.sh stamps on a template (its comment): the md5 of the schema baseline,
-# sql/MANIFEST and every file it lists, first 12 characters; fails when an input can't be read. build_live.sh uses it too
+# sql/MANIFEST and every file it lists, first 12 characters; fails when an input can't be read. build_live.sh uses it too.
+# A collation other than C (ZPG_COLLATION, sql/baseline/restore.sh) is an input too, so a template built with one is
+# never reused for a build with another (with C, the default, the fingerprint is the same as before)
 zclaim_inputs() {
-  local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST" "$ZCLAIM_REPO/sql/live/production_text.sql" "$ZCLAIM_REPO/sql/live/production_backups.sql"); set -o pipefail
+  local - f files=("$ZCLAIM_REPO"/sql/baseline/*.sql "$ZCLAIM_REPO/sql/MANIFEST" "$ZCLAIM_REPO/sql/live/production_text.sql" "$ZCLAIM_REPO/sql/live/production_backups.sql" "$ZCLAIM_REPO/sql/live/production_settings.sql"); set -o pipefail
   while read -r f; do files+=("$ZCLAIM_REPO/sql/$f.sql"); done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZCLAIM_REPO/sql/MANIFEST" | grep -v '^$')
-  cat "${files[@]}" | md5sum | cut -c1-12; }
+  { cat "${files[@]}"; [ "${ZPG_COLLATION:-C}" = C ] || echo "collation ${ZPG_COLLATION}"; } | md5sum | cut -c1-12; }
 zclaim_psql() { psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d postgres "$@"; }
 zclaim_fail() { [ -z "$ZCLAIM_FAILS" ] || echo "$*" >> "$ZCLAIM_FAILS"; echo "FAIL $*"; }
 zclaim_oid() { zclaim_psql -c "select oid from pg_database where datname = '$1'"; }   # fails when the lookup failed
