@@ -11,7 +11,7 @@
 HERE="$(cd "$(dirname "$0")" && pwd)"; export OPC_TEMPLATE=${OPC_TEMPLATE:-zssp_live}; . "$HERE/../owner_plan_change/lib.sh"
 SDB=${SRH_DB:-zssp_retry}; M=zella_stripe_retry_hold
 need=(); for f in zella_stripe_schedule_phases zella_stripe_cancel_with_schedule; do
-  sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZF_REPO/sql/MANIFEST" | grep -qxF -- "$f" || need+=("$f"); done
+  grep -qxF -- "$f" <<< "$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZF_REPO/sql/MANIFEST")" || need+=("$f"); done
 opc_build "$SDB" ${need[@]+"${need[@]}"}
 if [ "${BEFORE:-0}" = 1 ]; then echo "BEFORE: $M is not applied"
 else zf_cycle $M ${M}_rollback 'public.zella_stripe_cancel_check(billing_events,jsonb)'
