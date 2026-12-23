@@ -751,6 +751,17 @@ for d in $(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "
   psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database \"$d\" with (force)" > /dev/null; done
 rm -f "$CNT"
 
+# 5b. the column stamp of newer Postgres minors (pg_attver, 16.16): its number differs each time a column is made, so it is
+# not a difference; a real column option still is. This server may not stamp, so the test writes the catalog itself
+SDB=zrrst_$TID; own_make "$SDB" || exit 1
+S=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$SDB")
+"${S[@]}" -c "create table public.zst (a int, b int)" > /dev/null
+snap() { "${S[@]}" -c "set allow_system_table_mods = on" -c "update pg_attribute set attoptions = '$1' where attrelid = 'public.zst'::regclass and attname = 'a'" > /dev/null && "${S[@]}" -f "$HERE/schema.sql" | md5sum; }
+one=$(snap '{pg_attver=19330601352}'); two=$(snap '{pg_attver=19330601999}'); opt=$(snap '{pg_attver=19330601999,n_distinct=5}'); opt2=$(snap '{n_distinct=6,pg_attver=7}'); none=$(snap '{}')
+if [ -n "$one" ] && [ "$one" = "$two" ]; then ok "column stamp: a column made again, with another stamp, is no difference"; else bad "column stamp: another number reads as a difference"; fi
+if [ "$opt" != "$two" ] && [ "$opt" != "$opt2" ] && [ "$none" != "$one" ]; then ok "column stamp: a real column option, its value, and a missing stamp are still differences"; else bad "column stamp: a real option is missed"; fi
+own_drop "$SDB"
+
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"

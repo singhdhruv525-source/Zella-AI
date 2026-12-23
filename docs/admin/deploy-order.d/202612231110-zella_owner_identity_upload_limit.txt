@@ -1,0 +1,3 @@
+# An owner's identity uploads: 10 links a day (SEC-12). One new function that nothing else pending touches, so its place is free; it goes
+# before the owner-onboarding edge function that calls it.
+sql: sql/zella_owner_identity_upload_limit.sql
