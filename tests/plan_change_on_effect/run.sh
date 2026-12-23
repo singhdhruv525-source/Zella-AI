@@ -103,7 +103,7 @@ read -r b3 v3 <<< "$(opc_biz "Effect Three" E3)"; u3=$(owner_of "$b3")
 c3=$(q "select public.zella_plan_change_begin('$b3', 'core', 'owner', 'Owner chose it in Settings', '$u3') ->> 'change_id'")
 zf_sent "$b3" price_E3C "{\"unit_amount\":$(opc_price core)}" > /dev/null
 [ -n "$(q "select id from public.billing_outbox where idempotency_key = 'downgrade:$c3'")" ] && ok "a smaller plan asks Stripe for a schedule, nothing charged" || bad "schedule"
-zf_sent "$b3" sub_sched_E3 '{"phases":[{"start_date":1797945489,"end_date":1800623889,"items":[{"price":"price_E3","quantity":1}]}]}' > /dev/null
+zf_sent "$b3" sub_sched_E3 "$(opc_sched price_E3)" > /dev/null
 [ "$(q "select body #>> '{phases,1,items,0,price}' from public.billing_outbox where idempotency_key = 'downgrade:$c3:phases'")" = "price_E3C" ] && ok "its next phase is the change's own Price" || bad "phases"
 [ "$(q "select count(*) from public.business_plans where business_id = '$b3'")" = "1" ] && ok "no version before Stripe has the schedule" || bad "early"
 zf_sent "$b3" sub_sched_E3 > /dev/null

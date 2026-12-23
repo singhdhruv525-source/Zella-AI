@@ -11,10 +11,13 @@
 #   6. the renewal checkout charges for everything Stripe will bill, and a refused schedule after payment never says
 #      nothing was charged
 #   BEFORE=1 runs the same checks without the file (they must fail).
-HERE="$(cd "$(dirname "$0")" && pwd)"; export OPC_TEMPLATE=${OPC_TEMPLATE:-zssp_live}; . "$HERE/../owner_plan_change/lib.sh"
-SDB=${SSP_DB:-zssp_t}; M=zella_stripe_schedule_phases
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_schedule_phases   # just before the file, then production now
+export OPC_TEMPLATE=${OPC_TEMPLATE:-zssp_live}; . "$HERE/../owner_plan_change/lib.sh"
+SDB=${SSP_DB:-zssp_$$}; M=zella_stripe_schedule_phases
 opc_build "$SDB"
 if [ "${BEFORE:-0}" = 1 ]; then echo "BEFORE: $M is not applied"
+elif zown_now; then echo "production now: $M is applied, nothing to apply"
 else zf_cycle $M ${M}_rollback 'public.zella_extra_schedule_phases(billing_plan_changes)'
   out=$("${P[@]}" -d "$DB" -c "begin isolation level repeatable read" -f "$ZF_REPO/sql/$M.sql" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refuses to run outside read committed" || bad "isolation"
 fi
