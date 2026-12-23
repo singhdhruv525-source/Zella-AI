@@ -2,21 +2,25 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Textarea } from "@/components/ui/textarea";
 import { Notice } from "@/components/zv/Notice.jsx";
 import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { initials, personName } from "../BusinessUI";
-import { explain, useLoad } from "../BusinessShared";
-import { formatPhone } from "../lib/format";
+import { explain, plural, useLoad } from "../BusinessShared";
+import { formatDay, formatTime } from "../businessTime";
+import { NewTaskModal } from "../BusinessWork";
+import { whatHappened, whenWords, lengthWords } from "../calls/callWords";
+import { countOf, rowsOf } from "../home/useCard";
+import { formatPhoneUs } from "../lib/format";
 import { replyBlock, threadFrom } from "../crm/inbox";
 import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { supabase } from "../supabase";
-import { ChipSelect } from "../ui/ChipSelect.jsx";
 import { Composer } from "./Composer";
-import { consentWords, conversationWords, deliveryOf, draftKey, isUnread, listName, mergeMessages, messageTime, ownWords, saveDraft, standing, threadItems } from "./messageModel";
+import { SavedReplies } from "./SavedReplies";
+import { answering, consentWords, conversationWords, deliveryOf, draftKey, isUnread, listName, mergeMessages, messageTime, ownWords, saveDraft, threadItems } from "./messageModel";
 import { oneColumn } from "./oneColumn";
 import { SuggestionCard } from "./Suggested";
 import { useDraft } from "./useDraft";
@@ -53,21 +57,32 @@ function Bubble({ m, tz, customer, receptionist, nameOf, delivery, say }) {
 function InternalNote({ n, tz }) {
   return (
     <div className="tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-warning-border)] tw:px-3 tw:py-2 tw:text-sm">
-      <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground"><Icon name="sticky_note_2" size="sm" /><span className="tw:font-semibold tw:text-foreground">Internal note by {n.author_name ?? "Team"}</span> · <time dateTime={n.created_at}>{messageTime(n.created_at, tz)}</time></p>
+      <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground"><Icon name="sticky_note_2" size="sm" /><span className="tw:font-semibold tw:text-foreground">Team note by {n.author_name ?? "your team"}</span> · <time dateTime={n.created_at}>{messageTime(n.created_at, tz)}</time></p>
       <p className="tw:m-0 tw:break-words tw:whitespace-pre-wrap">{n.body}</p>
     </div>
   );
 }
 
-// One conversation: its messages, who answers it, what the team set on it, and the reply. Opening it marks it read.
+// A call with the same person, among the messages: one story, with the call a press away.
+function CallLine({ call, tz, receptionist, href, onOpen }) {
+  const who = call.direction === "outbound" ? "Outgoing call" : call.status === "missed" ? "Missed call" : `Call answered by ${call.ai_handled ? receptionist : "your team"}`;
+  const body = <><Icon name="call" size="sm" /><span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:font-medium">{who}{call.duration_seconds > 0 ? `, ${lengthWords(call.duration_seconds)}` : ""}</span><span className="tw:line-clamp-2 tw:text-xs tw:text-muted-foreground">{whenWords(call.created_at, tz)}{call.summary?.trim() ? `. ${whatHappened(call)}` : ""}</span></span></>;
+  const box = "tw:flex tw:min-h-[var(--zella-tap-min)] tw:shrink-0 tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:px-3 tw:py-2 tw:text-sm tw:text-foreground";
+  return href ? <a href={href} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); onOpen(href); }} className={`${box} tw:no-underline tw:outline-none tw:hover:bg-secondary/60 tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring`}>{body}<span className="tw:shrink-0 tw:font-medium">Open call</span></a> : <div className={box}>{body}</div>;
+}
+
+// One conversation, in the Calls layout (D-369): what to do on top, who it is and who answers, their next visit, the messages with the
+// calls and the team's notes among them, what the receptionist suggests, and the reply. Opening it marks it read; auto: it is only the
+// first of the list, nobody opened it, so it isn't.
 export function ConversationPane({ c, ready, readError, onRetryRead, person, personStatus, workspace, userId, roster, integrations, live, receptionist, clientWord, clientsWord, canReply,
-  suggestions, onSuggestion, canWrite, stopped, focusOnOpen, onChanged, onListChanged, onNotice, onOpenPerson, onBack, onRetrySupport }) {
+  suggestions, onSuggestion, canWrite, canSpam, stopped, focusOnOpen, auto = false, ai, failed, callHref, onOpenCall, onBook, visitWord, onOffer, onChanged, onListChanged, onNotice, onOpenPerson, onBack, onRetrySupport }) {
   const tz = workspace.timezone;
   const say = (text) => ownWords(text, { receptionist, client: clientWord, clients: clientsWord });
-  const [open, setOpen] = useState(false);   // on a phone: who answers, assignment, priority and status, folded away
   const channel = c.channel;
   const noteKey = draftKey(userId, workspace.id, c.id, "note");
   const note = useDraft(noteKey).body ?? "";
+  const [noting, setNoting] = useState(Boolean(note));   // the box writes a team note instead of a reply
+  const [task, setTask] = useState(false);
   const setNote = (body) => saveDraft(noteKey, { body });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -101,8 +116,19 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   }
   const messages = kept.current.length ? kept.current : data?.messages ?? [];
   const more = older.more ?? data?.more ?? false;
-  // the team's notes sit where they were written; one older than the messages shown waits for "Show earlier"
-  const shown = threadItems(messages, data?.notes ?? [], more);
+  // the same person's calls and next visit: each reads on its own, so one that fails never hides the messages
+  const about = useLoad(async () => {
+    if (!c.customer_id) return { calls: [], visit: null, visits: 0 };
+    const [calls, next, visits] = await Promise.all([
+      callHref ? rowsOf(supabase.from("calls_view").select("id, direction, status, ai_handled, summary, metadata, duration_seconds, created_at").eq("business_id", workspace.id).eq("customer_id", c.customer_id).order("created_at", { ascending: false }).limit(20)) : [],
+      rowsOf(supabase.from("appointments").select("id, title, start_time").eq("business_id", workspace.id).eq("customer_id", c.customer_id).in("status", ["scheduled", "confirmed"]).gte("start_time", new Date().toISOString()).order("start_time").limit(1)),
+      countOf(supabase.from("appointments").select("id", { count: "exact", head: true }).eq("business_id", workspace.id).eq("customer_id", c.customer_id).eq("status", "completed")).catch(() => 0),   // extra: without it the rest still shows
+    ]);
+    return { calls, visit: next[0] ?? null, visits };
+  }, [workspace.id, c.customer_id, Boolean(callHref)]);
+  const visit = about.data?.visit;
+  // the team's notes and the calls sit where they happened; one older than the messages shown waits for "Show earlier"
+  const shown = threadItems(messages, data?.notes ?? [], more, about.data?.calls);
   const lastId = shown.at(-1)?.id;
   const scroller = useRef(null);
   const hold = useRef(null);
@@ -128,10 +154,10 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   useEffect(() => {
     let live = true;
     // never while stopped or for a viewer: the server refuses the write, so no "couldn't mark read" error either (CodeAnt on #888)
-    if (isUnread(c) && canWrite) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else if (live) onChanged(); else onListChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
+    if (isUnread(c) && canWrite && !auto) opening.current = supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: true }).then(({ error: readFailed }) => { if (readFailed) { if (live) setError(`Couldn't mark this conversation read. ${explain(readFailed)}`); } else if (live) onChanged(); else onListChanged(); }).catch(() => { if (live) setError("Couldn't mark this conversation read. Check your connection, then try again."); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [c.id]);
+  }, [c.id, auto]);
 
   async function run(key, work, message, after) {
     if (!ready) return;
@@ -150,7 +176,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   const update = (extra, message) => run("update", () => supabase.rpc("zella_inbox_update", { p_conversation_id: c.id, ...extra }), message);
   const addNote = (event) => {
     event.preventDefault();
-    if (note.trim()) run("note", () => supabase.rpc("zella_inbox_add_note", { p_conversation_id: c.id, p_body: note.trim() }), "Note added.", () => setNote(""));
+    if (note.trim()) run("note", () => supabase.rpc("zella_inbox_add_note", { p_conversation_id: c.id, p_body: note.trim() }), "Note added.", () => { setNote(""); setNoting(false); });
   };
 
   // B3-06: a reply needs the person's contact preferences and the channel's connection to be known. If either lookup
@@ -183,112 +209,115 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   const markDone = () => update({ p_status: closed ? "open" : "closed" }, closed ? "Opened again." : "Marked done.");
   const doneWord = closed ? "Reopen" : "Mark done";
   const assignee = c.assigned_to ? roster.nameOf[c.assigned_to] : null;
+  const who = answering(c, { receptionist, assignee });
+  const spam = Boolean(c.spam);
+  // the receptionist can have it back where it really answers by itself (sql/zella_crm_messages.sql zella_messages_ai)
+  const canHandBack = channel === "sms" && !c.ai_handled && !closed && ai?.answers;
+  const handOver = () => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? `You took over from ${receptionist}.` : `Handed back to ${receptionist}.`);
+  const markSpam = (yes) => run("spam", () => supabase.rpc("zella_conversation_mark_spam", { p_conversation_id: c.id, p_spam: yes }), yes ? "Marked as spam. Nobody gets a reply." : "Not spam. It's back in your messages.");
+  const [callIcon, callWord, callLink] = contact.find(([icon]) => icon === "call") ?? [];
+  const urgent = c.priority === "urgent";
+  const label = "tw:max-xl:sr-only";
+  const noteButton = <Button type="button" variant="ghost" aria-label="Team note" onClick={() => setNoting(true)}><Icon name="sticky_note_2" size="sm" /><span aria-hidden="true" className="tw:max-sm:hidden">Team note</span></Button>;
+  const menu = [
+    person && ["person", `Open ${clientWord}`, () => onOpenPerson(person.id)],
+    ...contact.filter(([icon]) => icon !== "call").map(([icon, word, href]) => [icon, `${word} from this device`, () => { window.location.href = href; }]),
+    canWrite && person && onBook && ["event", `Book ${/^[aeiou]/i.test(visitWord) ? "an" : "a"} ${visitWord}`, () => onBook({ id: person.id, name })],
+    canWrite && person && ["add_task", "Create task", () => setTask(true)],
+    canWrite && !spam && ["priority_high", urgent ? "Not urgent" : "Mark as urgent", () => update({ p_priority: urgent ? "normal" : "urgent" }, urgent ? "No longer urgent." : "Marked as urgent."), locked],
+    canUnread && ["mark_email_unread", "Mark unread", () => run("unread", async () => { await opening.current; return supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }); }, "Marked unread."), locked],
+    canSpam && !spam && ["gpp_maybe", "Mark as spam", () => markSpam(true), locked],
+  ].filter(Boolean);
 
   return (
     <section aria-label={`Conversation with ${name}`} className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:lg:min-h-0">
-      <header className="tw:flex tw:items-center tw:justify-between tw:gap-3 tw:border-b tw:border-border tw:p-4 tw:max-lg:sticky tw:max-lg:top-16 tw:max-lg:z-[2] tw:max-lg:bg-card tw:max-lg:px-2 tw:max-lg:py-2">
-        <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-2">
-          <Button variant="ghost" size="icon" className="tw:lg:hidden" aria-label="Back to the list" onClick={onBack}><Icon name="arrow_back" size="sm" /></Button>
-          <div className="tw:min-w-0">
-            <h2 ref={heading} tabIndex={-1} className="tw:m-0 tw:text-base tw:font-semibold tw:break-words tw:outline-none">{name}</h2>
-            <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">
-              {conversationWords(channel)}{agreed && <> · <span className={agreed.startsWith("Opted out") ? "tw:text-destructive" : ""}>{agreed}</span></>}
-              {/* one person's own conversation, not a list: the number is all there is to know them by */}
-              {person?.phone && name === "No name yet" ? ` · ${formatPhone(person.phone)}` : ""}
-            </p>
-            {c.subject && <p className="tw:m-0 tw:text-sm tw:break-words">{c.subject}</p>}
-          </div>
-        </div>
-        <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-2">
-          {contact.map(([icon, word, href]) => <Button key={word} asChild variant="outline" size="icon" className="tw:max-lg:hidden"><a href={href} aria-label={`${word} ${name}`} title={word}><Icon name={icon} size="sm" /></a></Button>)}
-          {person && <Button variant="outline" className="tw:max-lg:hidden" onClick={() => onOpenPerson(person.id)}>Open {clientWord}</Button>}
-          {canWrite && <Button variant="outline" className="tw:max-lg:hidden" disabled={locked} onClick={markDone}>{doneWord}</Button>}
-          {(canUnread || person || canWrite) && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className={canUnread ? "" : "tw:lg:hidden"} aria-label={`More actions for ${name}`}><Icon name="more_vert" size="sm" /></Button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {person && <DropdownMenuItem className={`${ITEM} tw:lg:hidden`} onSelect={() => onOpenPerson(person.id)}><Icon name="person" size="sm" />Open {clientWord}</DropdownMenuItem>}
-                {canWrite && <DropdownMenuItem className={`${ITEM} tw:lg:hidden`} disabled={locked} onSelect={markDone}><Icon name="check" size="sm" />{doneWord}</DropdownMenuItem>}
-                {canUnread && <DropdownMenuItem className={ITEM} disabled={locked} onSelect={() => run("unread", async () => { await opening.current; return supabase.rpc("zella_inbox_mark_read", { p_conversation_id: c.id, p_read: false }); }, "Marked unread.")}><Icon name="mark_email_unread" size="sm" />Mark unread</DropdownMenuItem>}
+      <div className="tw:flex tw:min-h-14 tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:border-border tw:bg-card tw:px-2 tw:py-1 tw:max-lg:sticky tw:max-lg:top-16 tw:max-lg:z-[2]">
+        <Button variant="ghost" size="icon" className="tw:lg:hidden" aria-label="Back to the list" onClick={onBack}><Icon name="arrow_back" size="sm" /></Button>
+        {spam ? canSpam && canWrite && c.spam === "review" && <Button variant="ghost" disabled={locked} onClick={() => markSpam(true)}><Icon name="block" size="sm" />It's spam</Button> : <>
+          {canWrite && <Button variant="ghost" disabled={locked} onClick={markDone}><Icon name={closed ? "undo" : "check"} size="sm" /><span className={label}>{doneWord}</span></Button>}
+          {canWrite && (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild><Button variant="ghost" disabled={locked} aria-label={`Assign. Now: ${assignee ?? (c.assigned_to ? "team member" : "nobody")}`}><Icon name="person_add" size="sm" /><span aria-hidden="true" className={label}>Assign</span></Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="zv tw:max-h-80 tw:overflow-y-auto">
+                <DropdownMenuRadioGroup value={c.assigned_to ?? ""} onValueChange={(v) => update(v ? { p_assign_to: v } : { p_unassign: true }, "Assignment saved.")}>
+                  {[["", "Nobody yet"], ...(c.assigned_to && !assignee ? [[c.assigned_to, "Team member"]] : []), ...roster.list.map((m) => [m.user_id, m.name])].map(([v, l]) => <DropdownMenuRadioItem key={v} value={v} className={ITEM}>{l}</DropdownMenuRadioItem>)}
+                </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+          {callLink && <Button asChild variant="ghost"><a href={callLink} aria-label={`${callWord} ${name}`}><Icon name={callIcon} size="sm" /><span aria-hidden="true" className={label}>{callWord}</span></a></Button>}
+        </>}
+        <span className="tw:ms-auto" />
+        {spam ? canSpam && canWrite && <Button disabled={locked} onClick={() => markSpam(false)}><Icon name="undo" size="sm" />Not spam</Button>
+          : canWrite && (who.who === "siva" ? <Button disabled={locked} onClick={handOver}><Icon name="front_hand" size="sm" />Take over</Button>
+          : canHandBack && <Button variant="outline" disabled={locked} onClick={handOver}><Icon name="support_agent" size="sm" />Hand back to {receptionist}</Button>)}
+        {menu.length > 0 && (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`More actions for ${name}`}><Icon name="more_vert" size="sm" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="zv">{menu.map(([icon, word, act, off]) => <DropdownMenuItem key={word} className={ITEM} disabled={off} onSelect={act}><Icon name={icon} size="sm" />{word}</DropdownMenuItem>)}</DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+
+      <header className="tw:flex tw:shrink-0 tw:flex-wrap tw:items-center tw:gap-x-3 tw:gap-y-2 tw:border-b tw:border-border tw:px-4 tw:py-3">
+        <PersonAvatar name={name} known={Boolean(person) && name !== "No name yet"} />
+        <div className="tw:min-w-0 tw:flex-1 tw:basis-48">
+          <h2 ref={heading} tabIndex={-1} className="tw:m-0 tw:text-base tw:font-semibold tw:break-words tw:outline-none">{name}</h2>
+          {/* one person's own conversation, not a list: their number may show */}
+          <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{[channel === "email" ? person?.email : person?.phone && formatPhoneUs(person.phone), person?.created_at && `${clientWord} since ${new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: tz }).format(new Date(person.created_at))}`, about.data?.visits > 0 && plural(about.data.visits, "visit")].filter(Boolean).join(", ") || conversationWords(channel)}{agreed && <>. <span className={agreed.startsWith("Opted out") ? "tw:text-destructive" : ""}>{agreed}</span></>}</p>
+          {c.subject && <p className="tw:m-0 tw:text-sm tw:break-words">{c.subject}</p>}
         </div>
+        {!spam && <div className="tw:text-right tw:max-sm:w-full tw:max-sm:text-left"><StatusBadge tone={who.tone}>{who.label}</StatusBadge>{who.more && <p className="tw:m-0 tw:mt-1 tw:text-xs tw:text-muted-foreground">{who.more}</p>}</div>}
+        {visit && (
+          <button type="button" onClick={() => onOpenPerson(c.customer_id)} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:w-full tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-md)] tw:bg-secondary tw:px-3 tw:py-2 tw:text-left tw:text-sm tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring">
+            <Icon name="event" size="sm" /><span className="tw:min-w-0 tw:flex-1"><span className="tw:font-semibold">Next {visitWord}</span> {formatDay(visit.start_time, tz)} at {formatTime(visit.start_time, tz)}{visit.title ? `, ${visit.title}` : ""}</span><span className="tw:font-medium">Open</span>
+          </button>
+        )}
       </header>
 
-      <div className="tw:flex tw:items-center tw:gap-2 tw:border-b tw:border-border tw:px-2 tw:py-1 tw:lg:hidden">
-        <button type="button" aria-expanded={open} aria-controls={`handling-${c.id}`} onClick={() => setOpen(!open)}
-          className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:min-w-0 tw:flex-1 tw:items-center tw:gap-2 tw:rounded-[var(--zella-radius-control)] tw:px-2 tw:text-left tw:text-sm tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring">
-          <span className="tw:min-w-0 tw:flex-1 tw:break-words">{standing(c, { receptionist, assignee })}</span><Icon name={open ? "expand_less" : "expand_more"} size="sm" />
-        </button>
-        {contact.map(([icon, word, href]) => <Button key={word} asChild variant="outline" size="icon"><a href={href} aria-label={`${word} ${name}`} title={word}><Icon name={icon} size="sm" /></a></Button>)}
-      </div>
-      <div id={`handling-${c.id}`} className={`tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-x-4 tw:gap-y-2 tw:border-b tw:border-border tw:px-4 tw:py-2 ${open ? "" : "tw:max-lg:hidden"}`}>
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-          {closed ? <StatusBadge>Closed</StatusBadge>
-            : c.ai_handled ? <StatusBadge tone="info">{`${receptionist} (AI) is answering`}</StatusBadge>
-            : c.handover_at ? <span title={messageTime(c.handover_at, tz)}><StatusBadge tone="warning">A person took over</StatusBadge></span>
-            : <StatusBadge>Your team replies to this one</StatusBadge>}
-          {canWrite && <Button variant="outline" size="sm" disabled={locked}
-            onClick={() => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? `You took over from ${receptionist}.` : c.handover_at ? `Handed back to ${receptionist}.` : `Handed to ${receptionist}.`)}>
-            {c.ai_handled ? "Take over" : c.handover_at ? `Hand back to ${receptionist}` : `Hand to ${receptionist}`}
-          </Button>}
-        </div>
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-          <ChipSelect label="Assigned to" value={c.assigned_to ?? ""} disabled={locked} missing="Team member"
-            lead={assignee ? <span className="tw:text-xs tw:font-semibold">{initials(assignee)}</span> : <Icon name="person_add" size="sm" />}
-            options={[["", "Unassigned"], ...roster.list.map((m) => [m.user_id, m.name])]}
-            onChange={(v) => update(v ? { p_assign_to: v } : { p_unassign: true }, "Assignment saved.")} />
-          <ChipSelect label="Priority" value={c.priority ?? "normal"} disabled={locked}
-            tone={c.priority === "urgent" ? "danger" : c.priority === "high" ? "warning" : ""} lead={<Icon name="flag" size="sm" />}
-            options={[["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]]}
-            onChange={(v) => update({ p_priority: v }, "Priority saved.")} />
-          <ChipSelect label="Status" value={c.status} disabled={locked}
-            tone={c.status === "open" ? "info" : c.status === "pending" ? "warning" : "success"} lead={<span className="zv-chip-dot" />}
-            options={[["open", "Open"], ["pending", "Waiting on them"], ["closed", "Closed"]]}
-            onChange={(v) => update({ p_status: v }, "Status saved.")} />
-        </div>
-      </div>
-
-      <div className="tw:flex tw:flex-col tw:gap-2 tw:px-4 tw:empty:hidden tw:[&>*]:mt-3">
+      <div className="tw:flex tw:shrink-0 tw:flex-col tw:gap-2 tw:px-4 tw:empty:hidden tw:[&>*]:mt-3">
         {!ready && readError && <Notice tone="warning" icon="warning" action={<Button variant="outline" size="sm" onClick={onRetryRead}>Try again</Button>}>{`Couldn't check this conversation's status. ${readError}`}</Notice>}
         {error && <Notice role="alert" tone="warning" icon="error">{error}</Notice>}
         {threadError && data && <Notice tone="warning" icon="warning" action={<Button variant="outline" size="sm" onClick={reload}>Try again</Button>}>{`Couldn't refresh the messages. ${threadError}`}</Notice>}
         {data?.partial && <Notice tone="warning" icon="warning" action={<Button variant="outline" size="sm" onClick={reload}>Try again</Button>}>{data.notesFailed ? "Some messages or internal notes couldn't be loaded." : "Some messages couldn't be loaded."}</Notice>}
+        {about.error && <Notice tone="warning" icon="warning" action={<Button variant="outline" size="sm" onClick={about.reload}>Try again</Button>}>Their calls and next visit couldn't be loaded.</Notice>}
+        {spam && <Notice icon="gpp_maybe">{c.spam === "review" ? "This looks like spam. Nobody gets a reply until someone chooses. Don't open links in it." : "Marked as spam. Nobody gets a reply. Don't open links in it."}{!canSpam && c.spam === "review" ? " A manager can say whether it is." : ""}</Notice>}
       </div>
 
-      <div ref={scroller} tabIndex={oneColumn() ? undefined : 0} role="region" aria-label="Messages" className="tw:flex tw:min-h-48 tw:flex-1 tw:flex-col tw:gap-4 tw:p-4 tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:ring-inset tw:lg:overflow-y-auto">
+      <div ref={scroller} tabIndex={oneColumn() ? undefined : 0} role="region" aria-label="Messages" className="tw:flex tw:min-h-48 tw:flex-1 tw:flex-col tw:gap-4 tw:p-4 tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:ring-inset tw:lg:min-h-0 tw:lg:overflow-y-auto">
         {!data ? <StateView state={threadError ? "error" : "loading"} title="The messages didn't load" onRetry={reload} /> : (
           <>
             {more && <Button variant="ghost" size="sm" className="tw:self-center" disabled={older.busy} onClick={showEarlier}>{older.busy ? "Loading…" : "Show earlier messages"}</Button>}
             {older.error && <p role="alert" className="tw:m-0 tw:text-center tw:text-sm tw:text-destructive">Couldn't load earlier messages. {older.error}</p>}
             {!shown.length && <p className="tw:m-auto tw:text-sm tw:text-muted-foreground">{data.partial ? "No messages to show." : "No messages yet."}</p>}
-            {shown.map((m) => m.note ? <InternalNote key={m.id} n={m} tz={tz} /> : <Bubble key={m.id} m={m} tz={tz} customer={name} receptionist={receptionist} nameOf={roster.nameOf} say={say}
+            {shown.map((m) => m.call ? <CallLine key={m.id} call={m} tz={tz} receptionist={receptionist} href={callHref?.(m.id)} onOpen={onOpenCall} /> : m.note ? <InternalNote key={m.id} n={m} tz={tz} /> : <Bubble key={m.id} m={m} tz={tz} customer={name} receptionist={receptionist} nameOf={roster.nameOf} say={say}
               delivery={deliveryOf(m, { log: data.log, since: data.since, live: channelLive })} />)}
           </>
         )}
-        {canWrite && !blocked && suggestions.map((s) => <SuggestionCard key={s.id} draft={s} compact receptionist={receptionist} userId={userId} workspace={workspace} onDone={() => { onSuggestion(); reload(); }} onNotice={onNotice} />)}
+        {failed}
       </div>
 
-      {canWrite && (
-        <details className="tw:border-t tw:border-border tw:px-4" open={Boolean(note) || undefined}>
-          <summary className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-2 tw:text-sm tw:font-medium tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring"><Icon name="sticky_note_2" size="sm" />Add an internal note</summary>
-          <form className="tw:flex tw:items-center tw:gap-2 tw:pb-3" onSubmit={addNote}>
-            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Customers never see this" aria-label="Internal note" className="tw:min-h-[var(--zella-tap-min)] tw:min-w-0 tw:flex-1" />
-            <Button type="submit" variant="outline" disabled={!note.trim() || locked}>Add note</Button>
+      {spam ? null : <div className="pn-pin tw:flex tw:shrink-0 tw:flex-col tw:gap-2 tw:border-t tw:border-border tw:bg-card tw:p-3">
+        {canWrite && !blocked && !noting && suggestions.map((s) => <SuggestionCard key={s.id} draft={s} compact receptionist={receptionist} userId={userId} workspace={workspace} onDone={() => { onSuggestion(); reload(); }} onNotice={onNotice} />)}
+        {onOffer && channel === "sms" && !c.ai_handled && !noting && <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-x-2 tw:text-sm tw:text-muted-foreground"><span>Want {receptionist} to answer texts by itself? {onOffer.price} a month.</span><Button variant="link" className="tw:px-0" onClick={onOffer.open}>See AI texting</Button></p>}
+        {noting && canWrite ? (
+          <form className="tw:flex tw:flex-col tw:gap-2" onSubmit={addNote}>
+            <Textarea autoFocus rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Only your team sees this, never the ${clientWord}`} aria-label="Team note" className="tw:max-h-48 tw:min-h-[var(--zella-tap-min)] tw:border-dashed" />
+            <div className="tw:flex tw:justify-end tw:gap-2"><Button type="button" variant="ghost" onClick={() => setNoting(false)}>Back to the reply</Button><Button type="submit" disabled={!note.trim() || locked}>Add note</Button></div>
           </form>
-        </details>
-      )}
-      {blocked ? (
-        <div data-blocked className="pn-pin tw:bg-card tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:border-t tw:border-border tw:p-4 tw:text-sm tw:text-muted-foreground"><p className="tw:m-0">{blocked.text}</p>{blocked.retry && <Button variant="outline" size="sm" onClick={onRetrySupport}>Try again</Button>}</div>
-      ) : (
-        <Composer className="pn-pin tw:max-lg:bg-card tw:max-lg:p-3" id={draftKey(userId, workspace.id, c.id)} channel={channel} label={`Reply to ${name}`} subjectHint={c.subject}
-          hint={channelLive === false ? `${channel === "email" ? "Emails" : "Texts"} aren't live yet, so this is saved here and not delivered.` : c.ai_handled ? `Replying also takes over from ${receptionist}.` : `Replies follow the ${clientWord}'s consent and contact hours.`}
-          send={(request, d) => supabase.rpc("zella_message_send", { p_business_id: workspace.id, p_request_id: request, p_conversation_id: c.id, p_body: d.body.trim(), p_subject: channel === "email" ? d.subject?.trim() || null : null })}
-          onSent={async () => { onNotice("Reply queued to send."); await onChanged(); reload(); }} />
-      )}
+        ) : blocked ? (
+          <div data-blocked className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><p className="tw:m-0 tw:flex-1 tw:basis-48">{blocked.text}</p>{blocked.retry && <Button variant="outline" size="sm" onClick={onRetrySupport}>Try again</Button>}{canWrite && noteButton}</div>
+        ) : (
+          <Composer id={draftKey(userId, workspace.id, c.id)} channel={channel} label={`Reply to ${name}`} subjectHint={c.subject}
+            tools={(add, busyNow) => <><SavedReplies workspace={workspace} onPick={add} disabled={busyNow} />{noteButton}</>}
+            hint={channelLive === false ? `${channel === "email" ? "Emails" : "Texts"} aren't live yet, so this is saved here and not delivered.` : ""}
+            send={(request, d) => supabase.rpc("zella_message_send", { p_business_id: workspace.id, p_request_id: request, p_conversation_id: c.id, p_body: d.body.trim(), p_subject: channel === "email" ? d.subject?.trim() || null : null })}
+            onSent={async () => { onNotice("Reply queued to send."); await onChanged(); reload(); }} />
+        )}
+      </div>}
+      {task && <NewTaskModal workspace={workspace} about={{ id: person.id, name }} onClose={() => setTask(false)} onSaved={(m) => { setTask(false); onNotice(m); }} />}
     </section>
   );
 }
 
-export const PersonAvatar = ({ name, known }) => <Avatar className="tw:size-9"><AvatarFallback>{known ? initials(name) : <Icon name="person" size="sm" />}</AvatarFallback></Avatar>;
+export const PersonAvatar = ({ name, known }) => <Avatar className="tw:size-11"><AvatarFallback>{known ? initials(name) : <Icon name="person" size="sm" />}</AvatarFallback></Avatar>;

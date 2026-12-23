@@ -21,8 +21,8 @@ export const channelOf = (key) => CHANNEL[key] ?? CHANNEL.other;
 export const conversationWords = (key) => (key === "sms" ? "Text messages" : key === "email" ? "Emails" : `${channelOf(key)[1]} messages`);
 
 export const isUnread = (c) => Boolean(c.last_inbound_at) && (!c.last_read_at || new Date(c.last_inbound_at) > new Date(c.last_read_at));
-// the same rule as the menu's count (home/homeReads.js messagesWaiting)
-export const needsPerson = (c) => !c.ai_handled && Boolean(c.handover_at) && c.status !== "closed";
+// someone asked for a person, or a person took over, and nobody has answered since (conversations.waiting: the To do list)
+export const needsPerson = (c) => Boolean(c.waiting && c.handover_at);
 
 // Who a conversation is with, in a list: never a phone number (it can be read over a shoulder).
 export const listName = (name, { failed = false, linked = true } = {}) => nameOr(name, failed && linked ? "Name unavailable" : linked ? "No name yet" : "Unknown contact");
@@ -51,38 +51,64 @@ export function openRow(kept, own, listed) {
 export const mergeMessages = (kept, more) => [...new Map([...kept, ...more].map((m) => [m.id, m])).values()]
   .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1));
 
-// The team's notes among the messages, by time. more: earlier messages aren't loaded, so neither are the notes from then.
-export function threadItems(messages, notes, more) {
-  const from = more && messages.length ? new Date(messages[0].created_at) : null;
-  return mergeMessages(messages, notes.filter((n) => !from || new Date(n.created_at) >= from).map((n) => ({ ...n, note: true })));
+// The team's notes and the calls with this person among the messages, by time. more: earlier messages aren't loaded, so neither are the
+// notes and calls from then.
+export function threadItems(messages, notes, more, calls = []) {
+  const from = more && messages.length ? new Date(messages[0].created_at) : null, since = (rows) => rows.filter((r) => !from || new Date(r.created_at) >= from);
+  return mergeMessages(messages, [...since(notes).map((n) => ({ ...n, note: true })), ...since(calls).map((c) => ({ ...c, call: true }))]);
 }
 
-// ---------- Tabs ----------
-// Each tab's address: the four pages this one replaces keep theirs (/inbox, /messages, /drafts, /failed).
-export const LIST_TABS = ["all", "sms", "email", "social"];
+// ---------- Choices on top ----------
+// To do, All and Spam are the list the server pages; Suggested and Failed have their own. The four addresses the pages had still open
+// it: /inbox and /messages the list, /drafts Suggested, /failed Failed.
+export const LIST_TABS = ["todo", "all", "spam"];
 export const tabPage = (tab) => (tab === "suggested" ? "drafts" : tab === "failed" ? "failed" : "inbox");
-export const pageTab = (page, list = "all") => (page === "drafts" ? "suggested" : page === "failed" ? "failed" : list);
-// What this person sees: suggested messages need a role that can write, sending failed a manager or above (section 27).
-// The numbers are what waits for a person, by the menu's own rule, so All says what the menu says and the others add up to it.
-export function tabsFor({ role, hasSocial, receptionist, waiting = {}, suggested }) {
-  const count = (n) => (n > 0 ? (n > 99 ? "99+" : String(n)) : null);
+export const pageTab = (page, list = "todo") => (page === "drafts" ? "suggested" : page === "failed" ? "failed" : list);
+export const CHANNELS = [["all", "All channels"], ["sms", "Texts"], ["email", "Emails"], ["social", "Social"]];
+// What this person sees (section 27): suggestions need a role that can write, what failed a manager or above. To do's number is the
+// menu's own (conversations.waiting). basic: the database file isn't there yet, so there is no spam list.
+export function tabsFor({ role, todo, suggested, failed, spam, basic = false }) {
+  const manager = ["owner", "admin", "manager"].includes(role);
   return [
-    { key: "all", label: "All", count: count(waiting.all), counts: "waiting" },
-    { key: "sms", label: "Texts", count: count(waiting.sms), counts: "waiting" },
-    { key: "email", label: "Emails", count: count(waiting.email), counts: "waiting" },
-    hasSocial && { key: "social", label: "Social", count: count(waiting.social), counts: "waiting" },
-    ["owner", "admin", "manager", "staff"].includes(role) && { key: "suggested", label: `Suggested by ${receptionist}`, count: count(suggested), counts: "to check" },
-    ["owner", "admin", "manager"].includes(role) && { key: "failed", label: "Sending failed" },
+    { key: "todo", label: "To do", count: todo ?? 0, noun: "waiting" },
+    { key: "all", label: "All", count: 0 },
+    (manager || role === "staff") && { key: "suggested", label: "Suggested", count: suggested ?? 0, noun: "to check" },
+    manager && { key: "failed", label: "Failed", count: failed ?? 0, noun: "not sent" },
+    !basic && { key: "spam", label: "Spam", count: spam ?? 0, noun: "to check" },
   ].filter(Boolean);
 }
 
-// How things stand, in one line, where the controls are folded away (a phone).
-export const standing = (c, { receptionist, assignee }) => [
-  c.status === "closed" ? "Closed" : c.ai_handled ? `${receptionist} (AI) is answering` : c.handover_at ? "A person took over" : "Your team replies",
-  c.assigned_to ? assignee ?? "Team member" : "Unassigned",
-  c.priority === "urgent" ? "Urgent" : c.priority === "high" && "High priority",
-  c.status === "pending" ? "Waiting on them" : c.status === "open" && "Open",
-].filter(Boolean).join(" · ");
+// One row's words in a list: what it came to, never more than one badge.
+export function rowBadge(c, { receptionist, assignee }) {
+  if (c.spam === "review") return ["Please check", "warning"];
+  if (c.spam) return ["Spam", "neutral"];
+  if (c.status === "closed") return ["Done", "neutral"];
+  if (c.priority === "urgent") return ["Urgent", "danger"];
+  if (needsPerson(c)) return assignee ? [`${assignee.split(" ")[0]} has it`, "info"] : ["Needs a person", "danger"];
+  if (c.waiting) return ["Needs a reply", "warning"];
+  if (c.ai_handled) return [`${receptionist} is answering`, "success"];
+  return ["Answered", "neutral"];
+}
+
+// Who answers the open conversation, and what the receptionist does in it (D-369). It answers texts only.
+//   { who: "siva" | "person" | "team" | "done", label, more, tone }
+export function answering(c, { receptionist, assignee }) {
+  const only = ["sms", "email"].includes(c.channel) ? `${receptionist} only suggests replies here.` : "";
+  if (c.status === "closed") return { who: "done", label: "Done", more: "", tone: "neutral" };
+  if (c.ai_handled) return { who: "siva", label: `${receptionist} is answering`, more: "Sending your own message takes over.", tone: "success" };
+  if (c.assigned_to) return { who: "person", label: `${assignee ?? "A team member"} is answering`, more: only, tone: "info" };
+  return c.handover_at && c.waiting ? { who: "person", label: "Waiting for a person", more: only, tone: "warning" } : { who: "team", label: "Your team is answering", more: only, tone: "neutral" };
+}
+
+// How many texts the phone companies count a message as: 160 letters, or 70 once it has an emoji or a letter outside their basic
+// alphabet; a longer one is cut in parts of 153, or 67. The line that says how to stop can add one, so it is "at least".
+const BASIC = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\[~\]|€]*$/;
+export function textParts(text) {
+  const basic = BASIC.test(text), size = basic ? text.length + (text.match(/[\^{}\\[~\]|€]/g)?.length ?? 0) : text.length;
+  const [one, part] = basic ? [160, 153] : [70, 67];
+  return size <= one ? 1 : Math.ceil(size / part);
+}
+export const lengthHint = (text) => { const n = textParts(text); return text.length < 100 && n === 1 ? "" : `${text.length.toLocaleString("en-US")} characters${n > 1 ? `, counts as at least ${n} texts` : ""}`; };
 
 // ---------- What became of a message we sent ----------
 // A message and the text or email it became are written in one transaction, so they carry the same moment; the AI's also

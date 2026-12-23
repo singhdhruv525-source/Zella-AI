@@ -7,7 +7,7 @@ import { inFlight } from "../src/crm/inFlight.js";
 import { failedReason } from "../src/copy/sendReasons.js";
 const page = readFileSync(new URL("../src/messages/SendingFailed.jsx", import.meta.url), "utf8");
 test("a held reply says it may have been sent and offers It was sent beside Send again", () => {
-  assert.match(page, />\{say\(failedReason\(r\)\)\}\. /);
+  assert.match(page, />\{why\(r\)\}\. /);
   assert.equal(failedReason({ kind: "social", unknown: true, error: "no_clear_answer_503" }), "May have been sent. Check the conversation in your own inbox first");
   assert.match(page, /r\.unknown \? "Not sure" : "Not sent"/, "never called failed");
   assert.match(page, /r\.unknown && <Button disabled=\{busy\(r\)\} onClick=\{\(\) => markSent\(r\)\}>\{working\.has\(`sent-\$\{r\.key\}`\) \? "Saving…" : "It was sent"\}</);
@@ -22,7 +22,7 @@ test("sending one again that may have been sent asks first, in words; a plain fa
 
 // CodeAnt on PR 951: both buttons shared one key, so "It was sent" made the other one say "Sending again…"
 test("each button has its own key: only the one that was pressed says it is working, and both are off meanwhile", () => {
-  assert.match(page, /key: `\$\{kind\}-\$\{r\.id\}`/);
+  assert.match(page, /key: `\$\{r\.type\}-\$\{r\.id\}`/);
   assert.match(page, /const busy = \(r\) => working\.has\(`again-\$\{r\.key\}`\) \|\| working\.has\(`sent-\$\{r\.key\}`\);/);
   assert.match(page, /run\(`\$\{what\}-\$\{r\.key\}`, [^\n]*\[`\$\{other\}-\$\{r\.key\}`\]\)/);
   assert.match(page, /act\(r, "again", "sent", [^\n]*zella_retry_failed/);

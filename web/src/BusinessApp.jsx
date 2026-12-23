@@ -221,7 +221,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const [busy, setBusy] = useState(false);
   const [notice, setNoticeRaw] = useState("");
   const [messagesChanged, setMessagesChanged] = useState(0);   // the menu's count is read again when Messages changes something
-  const [messageList, setMessageList] = useState("all");   // Messages: which of its lists is open (All, Texts, Emails, Social)
+  const [messageList, setMessageList] = useState("todo");   // Messages: which of its lists is open (To do, All, Spam)
   // P21: on a phone, messages after an action appear above the bar (a toast) instead of the banner at the top.
   // `phone` and `toaster` are set further down; this only runs later, from an event.
   const setNotice = (message) => (phone && message ? toaster.show(warm(message, workspace)) : setNoticeRaw(warm(message, workspace)));
@@ -490,6 +490,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "checkins" && <CheckInsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {["inbox", "messages", "drafts", "failed"].includes(key) && (
         <MessagesPage key={workspace.id} workspace={workspace} userId={userId} page={key} list={messageList} onChanged={() => setMessagesChanged((n) => n + 1)} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
+          callHref={canGo("calls") ? (id) => `${base}/calls?call=${id}` : undefined} onOpenCall={navigate} onBook={canBook ? (customer) => openBooking({ customer }) : undefined}
+          onPlans={["owner", "admin"].includes(workspace.role) ? () => navigate(`${base}/settings/billing`) : undefined}
           onTab={(tab) => { if (LIST_TABS.includes(tab)) setMessageList(tab); if (tabPage(tab) !== current.key) setPage(tabPage(tab)); }} />
       )}
       {key === "lead-sources" && <LeadSourcesPage workspace={workspace} refreshKey={refreshKey} />}

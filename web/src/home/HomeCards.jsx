@@ -142,7 +142,7 @@ export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, r
     const week = iso(new Date(Date.now() - 7 * 864e5));
     const parts = await Promise.allSettled([
       rowsOf(callbacksOverdue(supabase.from("callbacks").select("id, customer_id, reason, summary, due_at"), id, CB_CLOSED).order("due_at").limit(SHOWN)),
-      rowsOf(messagesWaiting(supabase.from("conversations").select("id, channel, subject, customer_id, handover_at"), id).order("handover_at").limit(SHOWN)),
+      rowsOf(messagesWaiting(supabase.from("conversations").select("id, channel, subject, customer_id, handover_at, last_inbound_at"), id).order("last_inbound_at").limit(SHOWN)),
       rowsOf(supabase.from("calls_view").select("id, customer_id, created_at, metadata").eq("business_id", id).eq("status", "missed").gte("created_at", week).order("created_at", { ascending: false }).limit(50)),
     ]);
     if (parts.every((p) => p.status === "rejected")) throw parts[0].reason;

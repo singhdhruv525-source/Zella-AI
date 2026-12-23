@@ -5222,7 +5222,7 @@ items (D-353):
 | # | Group | Items | Comes from today |
 |---|---|---|---|
 | 1 | **Home** | Home (the family template's dashboard), with **Needs attention** as a combined view of calls and messages waiting | Today (renamed); Needs attention |
-| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (texts and emails: the inbox; suggested messages and sending failed as tabs); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
+| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (to do, all, suggested, failed and spam; D-369); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
 | 3 | **Schedule** | Calendar, or the family's main view (§18.4a.4) | Calendar; Resources, Recurring visits, Check ins, Waitlist become its tabs |
 | 4 | **[Industry work]**, named by the industry ("Jobs", "Listings", "Stays") | The industry's record types, on the family template's pages | Business operations (renamed per industry) and Customize records |
 | 5 | **Siva and growth** (the receptionist's own name; Siva until the business chooses one, D-365) | Siva (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
@@ -5490,19 +5490,34 @@ its lines show no time and aren't marked while the recording plays; the page alr
 Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
 
-**Messages (REQ-CRM-06, REQ-CRM-14, REQ-CRM-15; built 23 Dec 2026, not deployed).** One page (`web/src/messages/`) with its own tabs
-(`ownTabs` in `navConfig.js`, so no `PageFamily` row): `/app/inbox` and `/app/messages` open the list, `/app/drafts` Suggested
-(staff and up), `/app/failed` Sending failed (manager and up). Settings shows the same list (Delivery history) and the same failures.
+**Messages (REQ-CRM-06, REQ-CRM-14, REQ-CRM-15; D-353, D-367, D-369; approved and built 23 Dec 2026, not deployed).** One page
+(`web/src/messages/`) in the Calls layout: the title and its buttons, the choices as plain words with a line, the list on the left, the
+open conversation on the right (over the list on a phone). `ownTabs` in `navConfig.js`, so no `PageFamily` row.
+- **Choices:** To do, All, Suggested (staff and up), Failed (manager and up), Spam. `/app/inbox` and `/app/messages` open the list,
+  `/app/drafts` Suggested, `/app/failed` Failed. The channel (texts, emails, social) is a filter.
+- **To do** is one worked out column, `conversations.waiting`: the customer wrote after the team last did, the receptionist isn't
+  answering, not done, not spam, not a call. The list, its number in the menu and Home all read it. Needs a person first, then the
+  longest wait.
+- **Who answers (D-369):** the receptionist by itself (Take over), or a person or the team, and then it only suggests. Hand back is there
+  only where it really answers texts by itself (`zella_messages_ai`). A suggestion sits above the reply box and goes only when a person
+  presses Send.
+- **One story:** the person's calls and the team's notes sit among the messages; their next visit is on top.
+- **Spam (REQ-MC-13):** `conversations.spam` is `review` (the check isn't sure) or `spam` (a person said so). Nobody is answered while it
+  is set, there is no reply box, and a manager and up decides; Spam protection and Messages follow each other.
+- **Saved replies** are the business's own rows of `message_templates` (`saved_reply_...`), so row security, export, purge and the payment
+  stop already cover them. Picking one only fills the reply box.
+- The first conversation of the list is open beside it, but only one a person opens is marked read.
+- Settings shows the same page (Delivery history) and the same failures.
 
 | Shown or done | Through |
 |---|---|
-| The list, its counts, search, days and paging | `zella_messages_page` (security invoker: the member's own row security); no calls, D-353. `waiting` per channel is the menu's rule (`messagesWaiting`), so the menu's number is what Needs a person shows |
+| The list, its counts, search, days and paging | `zella_messages_page` (security invoker: the member's own row security); no calls, D-353. `waiting` is the row's own column, the one the menu counts, so the menu's number is what To do shows |
 | The list before `sql/zella_crm_messages.sql` is applied | `conversations` (`oldList.js`): no search, days, counts, New message or replies; the page says so |
 | Previews, people, connected channels, live or not | `zella_inbox_previews`, `customers`, `integrations`, `zella_messaging_status`; each fails on its own |
 | One conversation | `conversations`, `conversation_messages` (the newest 100, then earlier ones), `conversation_notes`, `contact_consents` |
 | What became of a message | its row in `sms_message_log` or `email_message_log`, written in the same transaction (same `created_at`), or `metadata.sms_id` |
 | Send, reply or write first | `zella_message_send(business, request id, ...)`, which goes through `zella_inbox_reply` |
-| Suggested; failed | `zella_list_drafts`, `zella_decide_draft`; `zella_failed_work`, `zella_retry_failed`, `zella_social_mark_sent` |
+| Suggested; failed | `zella_list_drafts`, `zella_decide_draft`; `zella_messages_failed` (before the file: `zella_failed_work`), `zella_retry_failed`, `zella_social_mark_sent` |
 
 *Sending once (`ARC-4`, `NN-11`).* The browser makes a request id when Send is pressed. No answer: it asks again with the same id, and
 the server answers `already` if the first one went. Still no answer: the text stays, locked, with Check again. Only a refusal by the
