@@ -1194,7 +1194,7 @@ Every link stays inside one business: each child row carries `business_id` and l
   after it cannot recall a send already handed to the provider: that send's result is recorded (or reconciled as
   `unknown`, REQ-AUT-05) and shown on the timeline, and the opt-out applies to everything not yet dispatched.
   Built, not applied (audit R4-1, 23 Dec 2026, `sql/zella_opt_out_at_send.sql`), for consent, suppression and cancellation. Until
-  then they were checked only when a message was prepared. The one check is `zella_send_refused`; it runs in the last database step
+  then they were checked only when a message was prepared. The one check is `zella_send_refused` (for a number that is no customer yet, by `zella_consent_latest`, the same rule as everywhere: `sql/zella_send_refused_opt_out.sql`, built, not applied); it runs in the last database step
   before each provider: `zella_log_outbound_sms` (Telnyx), `zella_email_send_begin` (Resend, after `zella_log_outbound_email`),
   `zella_business_email_mailbox_credentials` (the business's mailbox), `zella_call_attempt_begin` (Vapi) and
   `zella_meta_send_token` (Meta). The lock is on the person's phone, email and customer at that business: a send holds it alone for
