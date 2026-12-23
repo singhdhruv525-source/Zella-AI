@@ -3141,7 +3141,7 @@ for (const [file, claimName] of [['zella-sms-sender.json', 'Claim reminders'], [
     assert.equal(f.parameters.jsonBody.replace(list, 'LIST'), "={{ JSON.stringify(Object.assign({}, $json.finish.body, LIST.includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}");
   });
   test(file + ': the finish answers are checked last', () => {
-    assert.deepEqual(w.connections['Finish reminder'].main, [[{ node: 'Check finish', type: 'main', index: 0 }]]);
+    assert.deepEqual(w.connections['Finish reminder'].main[0].map((l) => l.node), ['Check finish', 'One at a time']);
     const c = w.nodes.find((x) => x.name === 'Check finish'); assert.equal(c.parameters.mode, 'runOnceForAllItems');
   });
 }
@@ -3213,7 +3213,7 @@ test('a follow-up row without an envelope gets an empty one, so the database ref
     assert.equal(w.settings.saveDataErrorExecution, 'none'); assert.equal(w.settings.saveManualExecutions, false);
   });
   test('follow-up texts: the finish answers are checked last', () => {
-    assert.deepEqual(w.connections['Finish follow-up'].main, [[{ node: 'Check finish', type: 'main', index: 0 }]]);
+    assert.deepEqual(w.connections['Finish follow-up'].main[0].map((l) => l.node), ['Check finish', 'One at a time']);
     assert.equal(w.nodes.find((x) => x.name === 'Check finish').parameters.mode, 'runOnceForAllItems');
   });
 }
@@ -3788,6 +3788,127 @@ test('ai texts: the workflow is woken by the database, keeps no run data, and re
   assert.deepEqual(w.connections['Has request'].main.map((b) => b[0].node), ['Ask AI', 'Report']);
   assert.deepEqual(w.connections['Needs tool'].main.map((b) => b[0].node), ['Use tool', 'Report']);
   assert.deepEqual(w.connections['Read final'].main[0].map((l) => l.node), ['Report']);
+});
+
+// ---- an opt-out always wins at the moment of sending (audit R4-1, sql/zella_opt_out_at_send.sql) ----
+// Each customer sender takes one claimed item at a time: the database's last check runs right before that item's own send,
+// never for a whole batch first. Every way through the boxes is walked here (each If and error output both ways).
+const LAST_CHECK = {
+  'zella-sms-sender.json': { 'Send via Telnyx': 'zella_log_outbound_sms' }, 'zella-followup-texts.json': { 'Send via Telnyx': 'zella_log_outbound_sms' },
+  'zella-email-sender.json': { 'Send via Resend': 'zella_email_send_begin', 'Send via mailbox': 'zella_business_email_mailbox_credentials' },
+  'zella-followup-emails.json': { 'Send via Resend': 'zella_email_send_begin', 'Send via mailbox': 'zella_business_email_mailbox_credentials' },
+  'zella-meta-sender.json': { 'Send reply': 'zella_meta_send_token' }, 'zella-outbound-calls.json': { 'Start Vapi call': 'zella_call_attempt_begin' },
+};
+const LOOP_BOX = 'One at a time';
+const twoWays = (n) => /\.(if)$/.test(n.type) || n.onError === 'continueErrorOutput';
+// every way one item can go through the loop: back = how often it reaches the loop again. An output that leads nowhere counts.
+function loopWays(w) {
+  const box = (n) => w.nodes.find((x) => x.name === n), ways = [];
+  const walk = (choices) => {
+    const path = []; let back = 0; const undecided = [];
+    const visit = (n) => {
+      if (n === LOOP_BOX) { back++; return; }
+      assert.ok(!path.includes(n), n + ' runs twice for one item in ' + path.join(' > ')); path.push(n);
+      const outs = (w.connections[n] || { main: [] }).main, count = Math.max(outs.length, twoWays(box(n)) ? 2 : 1);
+      if (count > 1 && !(n in choices)) { undecided.push(n); return; }
+      for (const l of outs[count > 1 ? choices[n] : 0] || []) visit(l.node);
+    };
+    for (const l of w.connections[LOOP_BOX].main[1]) visit(l.node);
+    if (undecided.length) { const most = Math.max(2, (w.connections[undecided[0]] || { main: [] }).main.length); for (let c = 0; c < most; c++) walk({ ...choices, [undecided[0]]: c }); return; }
+    ways.push({ path, back });
+  };
+  walk({}); return ways;
+}
+// A box from which the loop can't be reached runs beside the item's own way (an alert, a renewed sign in). It needs no way back
+// (one would take the loop on twice for one item), but it must not stop the run either: a request there goes on after an error.
+function besideProblems(w) {
+  const reach = (n, seen = new Set()) => { for (const o of (w.connections[n] || { main: [] }).main) for (const l of o || []) if (!seen.has(l.node)) { seen.add(l.node); if (l.node !== LOOP_BOX) reach(l.node, seen); } return seen; };
+  return [...reach(LOOP_BOX)].filter((n) => n !== LOOP_BOX && !reach(n).has(LOOP_BOX)).map((n) => w.nodes.find((x) => x.name === n))
+    .filter((n) => n.type.endsWith('.httpRequest') && n.onError !== 'continueRegularOutput').map((n) => n.name);
+}
+// A claim that hands out a work envelope: its token must reach every box that reads it. A claim that hands out none (the queue
+// hasn't moved, F-06) gives its items no token, and the database then asks for none.
+function tokenProblems(w) {
+  const code = (n) => JSON.stringify(n.parameters), out = [];
+  const claims = w.nodes.filter((n) => /\/rpc\/zella_claim_/.test(String(n.parameters.url))), enveloped = claims.some((n) => /_enveloped/.test(n.parameters.url));
+  for (const n of w.nodes) {
+    const text = code(n).replace(/\\n\s*\/\/.*?(?=\\n)/g, '');
+    const from = [...text.matchAll(/\$\('([^']+)'\)\.item\.json\.envelope/g)].map((m) => m[1]);
+    for (const [, name, src] of text.matchAll(/const (\w+) = \$\('([^']+)'\)\.item\.json;/g)) if (new RegExp('\\b' + name + '\\.envelope\\b').test(text)) from.push(src);
+    for (const src of new Set(from)) {
+      const sets = /\benvelope: env\b/.test(code(w.nodes.find((x) => x.name === src)));
+      const needs = n.type.endsWith('.httpRequest');   // a request takes it as it is; code may read it only when it is there
+      if (!sets && (enveloped || needs)) out.push(n.name + ' reads the envelope from ' + src + ', which never sets it');
+    }
+  }
+  if (enveloped && !w.nodes.some((n) => /\$\('Plan'\)\.item\.json\.envelope/.test(code(n)))) out.push('the envelope never reaches the finish');
+  return out;
+}
+const ALL_WORKFLOWS = readdirSync(new URL('./workflows/', import.meta.url)).filter((f) => f.endsWith('.json'));
+test('every workflow: each way an item can go comes back to the loop once, boxes beside it never stop the run, and a claim token is set where it is read (CodeAnt on PR 968)', () => {
+  const loops = ALL_WORKFLOWS.filter((f) => wfJson(f).nodes.some((n) => n.type.endsWith('.splitInBatches')));
+  assert.deepEqual(loops.sort(), Object.keys(LAST_CHECK).sort(), 'a new loop is listed in LAST_CHECK, so its last check is tested too');
+  for (const f of loops) {
+    for (const { path, back } of loopWays(wfJson(f))) assert.equal(back, 1, f + ' goes back ' + back + ' times: ' + path.join(' > '));
+    assert.deepEqual(besideProblems(wfJson(f)), [], f);
+  }
+  for (const f of ALL_WORKFLOWS) assert.deepEqual(tokenProblems(wfJson(f)), [], f);
+});
+test('and both faults are found when they are there', () => {
+  const broken = (f, change) => { const w = wfJson(f); change(w); return w; };
+  const backs = (w) => new Set(loopWays(w).map((x) => x.back));
+  assert.ok(backs(broken('zella-followup-emails.json', (w) => { w.connections['May send'].main.pop(); })).has(0), 'an If output that leads nowhere');
+  assert.ok(backs(broken('zella-sms-sender.json', (w) => { w.connections['Finish reminder'].main[0].pop(); })).has(0), 'a finish that never goes on');
+  assert.ok(backs(broken('zella-followup-emails.json', (w) => { w.connections['Raise mail token alert'] = { main: [[{ node: LOOP_BOX, type: 'main', index: 0 }]] }; })).has(2),
+    'the alert beside the item must not go back: the loop would move on twice');
+  assert.deepEqual(besideProblems(broken('zella-followup-emails.json', (w) => { delete w.nodes.find((n) => n.name === 'Raise mail token alert').onError; })), ['Raise mail token alert']);
+  const noEnv = (w) => { const p = w.nodes.find((n) => n.name === 'Plan').parameters; p.jsCode = p.jsCode.replaceAll('envelope: env', ''); };
+  for (const f of ['zella-sms-sender.json', 'zella-email-sender.json', 'zella-followup-texts.json']) assert.match(tokenProblems(broken(f, noEnv)).join(), /Decide reads the envelope from Plan/);
+  // the day follow-up emails move to an enveloped claim, their Plan has to pass it on
+  assert.match(tokenProblems(broken('zella-followup-emails.json', (w) => { const c = w.nodes.find((n) => n.name === 'Claim follow-up emails').parameters; c.url = c.url.replace('zella_claim_followup_emails', 'zella_claim_followup_emails_enveloped'); })).join(), /Decide reads the envelope from Plan/);
+});
+for (const [file, checks] of Object.entries(LAST_CHECK)) {
+  const w = wfJson(file), box = (n) => w.nodes.find((x) => x.name === n), LOOP = LOOP_BOX;
+  test(file + ': one claimed item at a time, and every way an item can end goes on to the next', () => {
+    assert.equal(box(LOOP).type, 'n8n-nodes-base.splitInBatches'); assert.equal(box(LOOP).parameters.batchSize, 1);
+    assert.deepEqual(w.connections[LOOP].main.map((b) => b.map((l) => l.node)), [[], ['Plan']], 'output 0 is done, output 1 the next item');
+    for (const n of w.nodes.filter((x) => /^Claim (?!call checks)/.test(x.name))) assert.deepEqual(w.connections[n.name].main, [[{ node: LOOP, type: 'main', index: 0 }]], n.name);
+    const ways = loopWays(w); assert.ok(ways.length > 2);
+    for (const { path, back } of ways) {
+      assert.equal(back, 1, 'goes back ' + back + ' times: ' + path.join(' > '));
+      for (const [send, fn] of Object.entries(checks)) if (path.includes(send)) {
+        const at = path.findIndex((n) => String(box(n).parameters.url).includes('/rpc/' + fn));
+        assert.ok(at >= 0 && at < path.indexOf(send), fn + ' runs before ' + send);
+      }
+    }
+  });
+}
+test('outbound calls: each of the two claims starts the loop afresh, nothing else does', () => {
+  const o = wfJson('zella-outbound-calls.json').nodes.find((x) => x.name === 'One at a time').parameters.options;
+  assert.equal(o.reset, '={{ ["Claim callback calls","Claim follow-up calls"].includes($prevNode.name) }}');
+  for (const f of Object.keys(LAST_CHECK).filter((x) => x !== 'zella-outbound-calls.json')) assert.deepEqual(wfJson(f).nodes.find((x) => x.name === 'One at a time').parameters.options, {});
+});
+test('refused at the last check: finished with the reason, nothing sent, nothing called failed', () => {
+  const no = { id: null, duplicate: true, status: 'blocked', reason: 'opted_out' };
+  for (const [r, rpc, key] of [[tAfterLog(200, no), 'zella_skip_followup_task', 'p_task_id'], [eAfterLog(200, no), 'zella_skip_reminder', 'p_reminder_id'], [teAfterLog(200, no), 'zella_skip_followup_task', 'p_task_id'],
+    [runCode('sms-after-log.js', { json: { statusCode: 200, body: no }, nodes: { Decide: { reminder_id: R.reminder_id, live: true } } }).json, 'zella_skip_reminder', 'p_reminder_id']]) {
+    assert.equal(r.finish.rpc, rpc); assert.equal(r.finish.body.p_reason, 'opted_out'); assert.ok(r.finish.body[key]);
+    assert.equal(r.telnyx, undefined); assert.equal(r.resend, undefined); assert.equal(r.mail, undefined);
+  }
+  assert.equal(tAfterLog(200, { ...no, reason: undefined }).finish.body.p_reason, 'duplicate_suppressed'); assert.equal(tAfterLog(200, { ...no, reason: 'A long <b>text</b>' }).finish.body.p_reason, 'duplicate_suppressed');
+  const start = runCode('email-start.js', { json: { statusCode: 200, body: { state: 'blocked', reason: 'opted_out' } }, nodes: { 'After log': { task_id: 't', message_id: 'm1' } }, vars: { SKIP_RPC: 'zella_skip_followup_task', SKIP_ID: 'p_task_id' } }).json;
+  assert.equal(start.resend, undefined); assert.deepEqual(start.finish, { rpc: 'zella_skip_followup_task', body: { p_task_id: 't', p_reason: 'opted_out' } });
+  const plan = mplan(200, { ok: false, reason: 'opted_out' }); assert.equal(plan.mailbox_fail, 'blocked'); assert.equal(plan.token_form, null);
+  for (const [f, ids, rpc] of [['email-after-send.js', { reminder_id: 'r' }, 'zella_skip_reminder'], ['email-task-after-send.js', { task_id: 't' }, 'zella_skip_followup_task']]) {
+    const a = runCode(f, { json: plan, nodes: { 'After log': { ...ids, message_id: 'm1', transport: 'gmail' } } }).json;
+    assert.equal(a.update, undefined); assert.equal(a.hold, true); assert.equal(a.finish.rpc, rpc); assert.equal(a.finish.body.p_reason, 'opted_out');
+  }
+});
+test("email: the envelope's claim token rides in the log call only, as for texts", () => {
+  const d = runCode('email-decide.js', { json: { statusCode: 200, body: { ...okEmail, live: true, from: 'hello@zella.example' } }, nodes: { Plan: { ...ePlanned, envelope: envPlan } } }).json;
+  assert.equal(d.log.p_meta.claim_token, 'test-claim-token');
+  assert.equal(JSON.stringify({ ...d, log: { ...d.log, p_meta: { ...d.log.p_meta, claim_token: undefined } } }).includes('test-claim-token'), false);
+  assert.equal('claim_token' in edecide(200, { ...okEmail, live: true, from: 'hello@zella.example' }).log.p_meta, false);
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);
