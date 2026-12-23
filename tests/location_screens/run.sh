@@ -169,7 +169,7 @@ c() { as "${U}01" "select public.zella_location_card('$LCH') -> 'calls_today' ->
 
 # ---- history
 H=$(as "${U}01" "select public.zella_location_history('$LCH', 2)")
-echo "$H" | grep -q '"action": "location.setting_changed"' && ok "the history lists the location's changes (who, when, what)" || bad "history $H"
+grep -q '"action": "location.setting_changed"' <<< "$H" && ok "the history lists the location's changes (who, when, what)" || bad "history $H"
 NB=$(as "${U}01" "select public.zella_location_history('$LCH', 1) ->> 'next_before'")
 [ -n "$NB" ] && [ "$(as "${U}01" "select jsonb_array_length(public.zella_location_history('$LCH', 10, '$NB') -> 'items')")" -ge 1 ] && ok "and pages back in time" || bad "history paging"
 # three rows at the same moment: paging one at a time with the cursor reaches every row once

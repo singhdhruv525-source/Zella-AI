@@ -250,6 +250,7 @@ w_oid=$(dboid "$WORK") || { echo "REFUSED: could not check whether database $WOR
 [ -z "$w_oid" ] || { echo "REFUSED: database $WORK already exists; this run only uses databases it creates" >&2; exit 1; }
 
 if [ "$BASE" = production ]; then
+  unset ZPG_STATE_CACHE   # the rehearsal replays every file itself and reads the build's log, so a kept state won't do
   # build_live.sh builds a template of the given name; with the target equal to it, it builds just that one database
   ZPG_TEMPLATE="$WORK" "$REPO/tests/lib/build_live.sh" "$WORK" > "$TMP/base.log" 2>&1; code=$?
   # whether the build made $WORK, read explicitly (CodeAnt P2 on #284): a lookup that fails is a cleanup failure that
@@ -260,6 +261,8 @@ if [ "$BASE" = production ]; then
   fi
   [ -n "$w_oid" ] && made "$WORK"
   [ $code = 0 ] || { fail "base: the baseline plus MANIFEST does not build: $(grep -m1 -E 'ERROR|failed' "$TMP/base.log")"; result; exit 1; }
+  # built in place, so it carries a template's mark; it is this run's own database, and the guard refuses a marked one to every suite
+  "${P[@]}" -d postgres -c "comment on database \"$WORK\" is null" > /dev/null || { fail "base: the template mark could not be removed"; result; exit 1; }
   mine=$("${P[@]}" -d "$WORK" -f "$REPO/sql/live/fingerprint.sql" | awk -F'|' '{print $1 " " substr($2, 1, 8)}')
   have=$("${P[@]}" -d "$WORK" -c "select case when datlocprovider = 'i' then 'icu:' || daticulocale else datcollate end from pg_database where datname = current_database()")
   [ "$COLL" = C ] || echo "NOTE ZPG_COLLATION=$COLL: the base sorts text by that collation, as production does"

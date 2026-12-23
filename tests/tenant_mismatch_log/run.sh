@@ -7,11 +7,12 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" zella_tenant_mismatch_log   # applied (sql/MANIFEST): the state just before it, then production now
 DB=zt6_mismatch_$$   # one database per run, dropped at the end
 . "$REPO/tests/lib/isolated_guard.sh"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
-bash "$REPO/tests/lib/build_live.sh" "$DB" --until zella_tenant_mismatch_log > /dev/null
+bash "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off)
 MIG="$REPO/sql/zella_tenant_mismatch_log.sql"
 RB="$REPO/sql/rollback/zella_tenant_mismatch_log_rollback.sql"
@@ -26,6 +27,7 @@ rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U 
 pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }
 fail() { echo "FAIL $1"; exit 1; }
 
+if ! zown_now; then
 before=$(state)
 [[ "$before" == "no table||0|0" ]] || fail "the isolated copy already has the mismatch log: $before"
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null 2>&1 && fail "the cases passed without the file"
@@ -72,10 +74,12 @@ ok "the file refuses a function or table that is not its version and changes not
 [ "$(state)" = "$after" ] || fail "the second run changed something"
 [ "$("${P[@]}" -c "$check")" = "t|t|t|t" ] || fail "the pre-apply check does not accept the applied file: $("${P[@]}" -c "$check")"
 ok "the file applies twice with the same result, and the DEPLOY_ORDER pre-apply check accepts it (t|t|t|t)"
-
+fi
 out=$("${P[@]}" -f "$HERE/cases.sql" 2>&1) || fail "cases: $out"
-echo "$out" | grep '^PASS' | sed 's/^/  /'; pass=$((pass + $(echo "$out" | grep -c '^PASS')))
+echo "$out" | grep '^PASS' | sed 's/^/  /'; n=$(echo "$out" | grep -c '^PASS'); pass=$((pass + n))
+[ "$n" -gt 0 ] && ok "every case passes with the file ($n)" || fail "the cases checked nothing"
 
+if ! zown_now; then
 if out=$(rollback 2>&1); then fail "the rollback dropped security records"; fi
 [[ "$out" == *ROWS_PRESENT* && "$(state)" == "$after" ]] || fail "rows refusal: $out"
 ok "the rollback refuses while the log holds records (ROWS_PRESENT) and changes nothing"
@@ -160,4 +164,5 @@ if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then
 wait "$writer"
 [[ "$out" == *LOCK_BUSY* ]] && [ "$("${P[@]}" -c "select to_regclass('public.tenant_mismatches') is not null")" = t ] || fail "lock busy: $out"
 ok "the rollback waits at most 5 seconds for the table, then stops with LOCK_BUSY and changes nothing"
+fi
 echo "ALL PASSED ($pass checks)"

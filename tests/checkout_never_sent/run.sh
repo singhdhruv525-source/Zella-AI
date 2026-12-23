@@ -7,6 +7,7 @@
 # production (QA-1). Fake businesses only (SEC-4). No Stripe call. Each run builds and drops its own database.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_checkout_never_sent   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zchecksent_$ZSFX}
 # the names, the isolation check, the claim held for the whole run, the OIDs and the cleanup are tests/lib/name_claim.sh's
@@ -17,7 +18,7 @@ ZSFX="$$_$RANDOM"; DB=${ZT_DB:-zchecksent_$ZSFX}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zchecksent_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
-zclaim_build --until zella_checkout_never_sent > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded"; ZCLAIM_STATUS=1; exit 1; }
 # sql/MANIFEST lists zella_checkout_never_sent (applied 8 Dec): --until builds the past state fresh and makes no template
 if [ "$ZCLAIM_TPL_NEW" = 1 ] && [ -z "$ZCLAIM_TPL_OID" ]; then
@@ -31,6 +32,7 @@ fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { ech
 finish() { echo "$passes passed, $fails failed"; [ $fails -eq 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"; }   # the library drops what this run made
 F="$REPO/sql/zella_checkout_never_sent.sql"; RB="$REPO/sql/rollback/zella_checkout_never_sent_rollback.sql"
 fnsum() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f'"; }
+if ! zown_now; then
 B0=$(fnsum)
 
 # ---- apply: read committed only, twice is the same, rollback twice gives production back
@@ -93,7 +95,7 @@ S2=$(fnsum)
 # each wait names its own job: a bare wait would also wait for the name claim session (tests/lib/name_claim.sh)
 sleep 1; t0=$(date +%s); "${P[@]}" -f "$F" > /dev/null 2>&1; t1=$(date +%s); wait $CHAIN
 [ $((t1 - t0)) -ge 1 ] && ok "the apply waits for the billing chain lock (zella_billing_chain)" || bad "no chain lock wait ($((t1 - t0))s)"
-
+fi
 # ---- who may call them: the server only
 G=$(q "select string_agg(r || ':' || has_function_privilege(r, f, 'execute')::text, ',' order by r, f) from unnest(array['anon', 'authenticated', 'service_role']) r,
   unnest(array['public.zella_billing_checkout_release(uuid,text,text)', 'public.zella_billing_checkout_sweep_preparing(integer)', 'public.zella_billing_checkout_hold(uuid)', 'public.zella_billing_checkout_unhold(text)', 'public.zella_billing_checkout_hold_bind(text,uuid)']) f")
@@ -323,8 +325,10 @@ q "select public.zella_billing_checkout_unhold('$HU1')" > /dev/null; q "select p
 [ "$(relh "$CU" interrupted "$HU2")/$(st "$CU")" = "released/failed" ] && ok "a request's end drops its hold (twice is the same), so the next release goes through" || bad "unhold: $(st "$CU")"
 q "delete from public.billing_checkout_holds" > /dev/null
 
+if ! zown_now; then
 # ---- the rollback keeps every checkout as it is (released ones stay failed: a record, DB-4)
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && [ "$(st "$C1")/$(st "$NEWC")" = "failed/preparing" ] \
   && [ -z "$(q "select to_regclass('public.billing_checkout_holds')")" ] && [ -z "$(q "select to_regclass('public.billing_checkouts_business_id_id_key')")" ] \
   && ok "rollback: production's functions exactly, the holds table gone, every checkout row kept as it is" || bad "final rollback"
+fi
 finish

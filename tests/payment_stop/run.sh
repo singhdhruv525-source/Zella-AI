@@ -11,9 +11,11 @@
 # other businesses untouched; rollback (refuses while the switch is on; keeps a record that has rows), twice, applies
 # again; drift refused both ways.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paystop}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paystop_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
+. "$REPO/tests/lib/own_state.sh" zella_payment_stop   # applied (sql/MANIFEST): the state before it, then production now
 # zella_payment_stop is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
-export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_payment_stop}
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_payment_stop.sql"; RB="$REPO/sql/rollback/zella_payment_stop_rollback.sql"
 fns() { q "select count(*) from pg_proc where oid in (to_regprocedure('public.zella_payment_stop(uuid)'), to_regprocedure('public.zella_payment_stop_note(uuid,text)'))"; }
@@ -34,6 +36,7 @@ MEM=${U}8
 q "insert into auth.users (id, email, invited_at) values ('$MEM', 'member@aiphone.test', now());
    insert into public.business_members (business_id, user_id, role, status) values ('$A', '$MEM', 'owner', 'active')" > /dev/null
 
+if ! zown_now; then
 [ "$(fns)" = 0 ] && [ "$(setting)" = none ] && ok "before: no switch, no check, nothing records a stop" || bad "before"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
@@ -104,6 +107,7 @@ done
 M1=$(mds)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mds)" = "$M1" ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 1 ] \
   && ok "applies again (idempotent, one switch)" || bad "second apply"
+fi
 [ "$(setting)" = false ] && ok "payment_stop_live is listed and off (D-125)" || bad "setting $(setting)"
 [ "$(srv "update public.platform_settings set value = 'true'::jsonb where key = 'payment_stop_live'")" != "" ] && [ "$(setting)" = false ] \
   && ok "the server key can't turn it on directly (live switch guard)" || bad "direct on: $(setting)"
@@ -149,7 +153,7 @@ srv "select public.zella_live_switch_decide('${U}2', '$ID', true, 'ON', 'Partner
 [ "$(setting)" = true ] && [ "$(stop "'$A'" enforced)/$(stop "'$B'" enforced)" = "true/false" ] && ok "with the other owner's yes: enforced for the stopped business only" || bad "on $(setting)"
 [ "$(note "$A" calls)" = true ] && [ "$(q "select mode || '|' || (counts -> 'stopped' ->> 'calls') || '|' || (counts -> 'dry_run' ->> 'calls') from public.payment_stop_events where business_id = '$A'")" = "stopped|1|2" ] \
   && ok "while on: recorded as stopped, the dry run counts kept" || bad "stopped $(rec "$A")"
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(setting)" = true ] && ok "a re-run keeps the owners' switch on" || bad "rerun on"
+zown_now || { "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(setting)" = true ] && ok "a re-run keeps the owners' switch on" || bad "rerun on"; }
 
 # paying ends it at once; a new failure is a new stop
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
@@ -161,6 +165,10 @@ q "update public.subscriptions set status = 'past_due', past_due_since = now() w
 [ "$(note "$A" writes)" = true ] && [ "$(rec "$A")" = 'stopped|past_due|{"stopped": {"writes": 1}}' ] && [ "$(q "select ended_at is null from public.payment_stop_events where business_id = '$A'")" = t ] \
   && ok "a new failed payment starts a new record, open again" || bad "new stop $(rec "$A")"
 
+# off again: one owner is enough
+if zown_now; then srv "select public.zella_live_switch_off('${U}1', 'payment_stop_live', null, 'OFF', 'Test over')" > /dev/null
+  [ "$(setting)/$(stop "'$A'" enforced)" = "false/false" ] && ok "one owner turns it off: nothing is enforced any more" || bad "off $(setting)"
+  finish; exit; fi
 # rollback
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses while the switch is on" || bad "rollback while on"
 srv "select public.zella_live_switch_off('${U}1', 'payment_stop_live', null, 'OFF', 'Test over')" > /dev/null

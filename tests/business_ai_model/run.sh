@@ -15,11 +15,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zbmod_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_business_ai_model   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zbmod_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_business_ai_model.sql"; RB="$REPO/sql/rollback/zella_business_ai_model_rollback.sql"
 WORK=$(mktemp -d); zclaim_on_exit() { rm -rf "$WORK"; }
 REC="$REPO/sql/zella_recording_per_plan.sql"
@@ -53,9 +54,11 @@ for e in "model-default:true" "model-a:true" "model-b:false"; do IFS=: read -r v
 q "alter default privileges in schema public grant all on tables to anon, authenticated, service_role" > /dev/null
 base_cfg=$(cfg_md5)
 
-chk "before: no per business model (the gap)" "$(q "select to_regprocedure('public.zella_business_model_save(uuid,text,text)') is null")" t
+zown_now || chk "before: no per business model (the gap)" "$(q "select to_regprocedure('public.zella_business_model_save(uuid,text,text)') is null")" t
+if ! zown_now; then
 out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && ok "the file applies" || { bad "apply: $(echo "$out" | grep -m1 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 c1=$(cfg_md5); out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && [ "$(cfg_md5)" = "$c1" ] && ok "the file applies again, changing nothing" || bad "second apply: $(echo "$out" | grep -m1 ERROR)"
+fi
 chk "nothing is chosen by the file" "$(q "select count(*) from public.business_ai_models")" 0
 chk "every business keeps the platform model" "$(model_of "$BIZ")" model-default
 
@@ -94,17 +97,22 @@ q "insert into public.ai_model_choices (setting_key, value, reason, added_by) va
 q "delete from public.business_ai_models" > /dev/null
 ( "${P[@]}" -d "$DB" -c "begin" -c "insert into public.business_ai_models (business_id, model, reason) values ('$BIZ2', 'model-a', 'In flight')" -c "select pg_sleep(2.5)" -c "commit" > /dev/null 2>&1 ) &
 inflight=$!; sleep 1
+if ! zown_now; then
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
 wait "$inflight"
 [[ "$out" == *ROLLBACK_HAS_CHOICES* ]] && [ "$(q "select count(*) from public.business_ai_models where business_id = '$BIZ2'")" = 1 ] \
   && ok "a save committed while the rollback waits is seen, not dropped (ROLLBACK_HAS_CHOICES)" || bad "in flight: $out / table: $(q "select to_regclass('public.business_ai_models')")"
 q "delete from public.business_ai_models where business_id = '$BIZ2'" > /dev/null
+fi
 q "insert into public.business_ai_models (business_id, model, reason, set_by) select '$BIZ', 'model-a', 'Faster replies for a busy salon', '$OWNER' where not exists (select 1 from public.business_ai_models where business_id = '$BIZ')" > /dev/null
+if ! zown_now; then
 out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1); [[ "$out" == *ROLLBACK_HAS_CHOICES* ]] && ok "the rollback refuses while a business has its own model" || bad "rollback with choices: $out"
+fi
 v=$(save "$OWNER" "null" "'Back to the platform model'"); [[ "$v" == *'"chosen": null'* && "$v" == *'"effective": "model-default"'* ]] && ok "null goes back to the platform default" || bad "clear $v"
 chk "and it is audited" "$(q "select count(*) from public.audit_logs where action = 'business.ai_model_set' and business_id = '$BIZ'")" 2
 # CodeAnt on #834: at repeatable read the count could use a snapshot from before the lock wait, so the rollback refuses
 # anything but read committed, before it takes any lock, and undoes nothing
+if ! zown_now; then
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
 [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "the rollback refuses repeatable read" || bad "rollback at repeatable read: ${out:0:160}"
 chk "nothing undone at repeatable read" "$(q "select to_regclass('public.business_ai_models') is not null")" t
@@ -144,6 +152,7 @@ if [ -n "$REC" ]; then
   "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 && chk "the rollback gives back the recording file's version" "$(cfg_md5)" "$rec_cfg" || bad "rollback on recording"
 else
   bad "the recording file is not available to test against"
+fi
 fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"

@@ -50,7 +50,7 @@ q "update public.locations set status = 'active', went_live_at = now() where id 
 as "${U}01" "select public.zella_location_pause('$LUP', timestamptz '2027-01-15 15:00Z', 'Repairs')" > /dev/null
 [ "$(n P5)/$(fact P5 resumeDate)" = "1/Jan 15, 2027 at 9:00 AM, Chicago time" ] && ok "P5: the resume date is written on Uptown's own clock (9:00 AM Chicago, not 15:00 UTC)" || bad "P5 $(fact P5 resumeDate)"
 as "${U}01" "select public.zella_location_resume('$LUP')" > /dev/null
-[ "$(n P6)" = 1 ] && fact P6 time | grep -q 'Chicago time' && ok "P6: resuming queues one email, its time in Chicago time" || bad "P6"
+[ "$(n P6)" = 1 ] && grep -q 'Chicago time' <<< "$(fact P6 time)" && ok "P6: resuming queues one email, its time in Chicago time" || bad "P6"
 # two pause and resume cycles inside the same second are two events each (the key keeps the microseconds)
 for ms in 100 200; do
   q "update public.locations set status = 'paused', paused_at = date_trunc('second', now()) + interval '$ms milliseconds', pause_reason = 'Quick check' where id = '$LUP'" > /dev/null
@@ -89,12 +89,12 @@ q "insert into public.business_phone_numbers (business_id, e164, status) values 
 [ "$(n P11)/$(n S7)/$(fact S7 location)" = "1/1/Uptown" ] && ok "P11 and S7: the order and the connected number each queue one email (S7 is the existing one)" || bad "P11/S7 $(n P11)/$(n S7)"
 q "update public.location_number_choices set mode = 'forward', status = 'forward_unverified', e164 = '+15555550160' where location_id = '$LUP';
    update public.location_number_choices set status = 'forward_verified', verified_at = now() where location_id = '$LUP'" > /dev/null
-[ "$(n P12)" = 1 ] && fact P12 time | grep -q 'Chicago time' && ok "P12: forwarding verified queues one email, on the location's clock" || bad "P12"
+[ "$(n P12)" = 1 ] && grep -q 'Chicago time' <<< "$(fact P12 time)" && ok "P12: forwarding verified queues one email, on the location's clock" || bad "P12"
 q "update public.business_phone_numbers set business_id = '$BB' where e164 = '+15555550142'" > /dev/null
 [ "$(n P13 "$BA")/$(n P13 "$BB")" = "1/1" ] && [ "$(q "select data ->> 'direction' from public.billing_email_intents where code = 'P13' and business_id = '$BB'")" = in ] \
   && ok "P13: a number moved between businesses queues one email for each side, each about its own side" || bad "P13"
 [ "$(q "select count(*) from public.billing_email_intents i, jsonb_array_elements(i.people) p where i.code = 'P13' and i.business_id = '$BB' and p ->> 'user_id' <> '${U}06'")" = 0 ] \
-  && q "select data ->> 'time' from public.billing_email_intents where code = 'P13' and business_id = '$BB'" | grep -q 'Denver time' \
+  && grep -q 'Denver time' <<< "$(q "select data ->> 'time' from public.billing_email_intents where code = 'P13' and business_id = '$BB'")" \
   && ok "the receiving business's email goes to its own owner only, in Denver time" || bad "P13 people"
 # moving it back and forth inside one transaction: each move is its own event for each side
 q "begin; update public.business_phone_numbers set business_id = '$BA' where e164 = '+15555550142';
