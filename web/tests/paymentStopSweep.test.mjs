@@ -20,26 +20,26 @@ test("Callbacks: no Add callback, no Called or round check, no change in the det
   assert.match(page, /const stopped = useStopped\(\);/);
   assert.match(page, /\{!stopped && <button[^\n]*Add callback/);
   assert.match(page, /stopped \? <p className="pn-hint">\{PAYMENT_STOP_READ_ONLY\}<\/p>/);
-  assert.match(page, /const writable = !closed && !stopped;/);
+  assert.match(page, /const writable = !closed && !stopped && mayWorkOn\(workspace, c\.assigned_to\);/);
   assert.match(page, /\{writable && <button type="button" className="pn-check"/);
   assert.match(page, /writable && \{ key: "called"/);
-  assert.match(page, /if \(stopped\) return;/, "Call doesn't try to record a try the database refuses");
-  assert.match(page, /\{!stopped && <button type="button" className="ba-btn sm" onClick=\{\(\) => setOpen\(\{ cb: c, finishing: true \}\)\}>Mark contacted/);
+  assert.match(page, /if \(stopped \|\| !mayWorkOn\([^\n]*\) return;/, "Call doesn't try to record a try the database refuses");
+  assert.match(page, /\{!stopped && mayWorkOn\(workspace, c\.assigned_to\) && <button type="button" className="ba-btn sm" onClick=\{\(\) => setOpen\(\{ cb: c, finishing: true \}\)\}>Mark contacted/);
   const detail = between(f, "function CallbackDetail", "const TABS");
   assert.match(detail, /const stopped = useStopped\(\);/);
   assert.match(detail, /\{!closed && stopped && <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
-  assert.match(detail, /\{!closed && !stopped && \(/);
+  assert.match(detail, /\{!closed && !stopped && mine && \(/);
 });
 
 test("Tasks: no Add task, Done, Dismiss, round check or duplicate choices", () => {
   const page = between(src("BusinessWork.jsx"), "export function TasksPage", "function JoinWaitlistModal");
   assert.match(page, /const stopped = useStopped\(\);/);
   assert.match(page, /\{!stopped && <button type="button" className="ba-btn primary" onClick=\{\(\) => setAdding\(true\)\}><Icon name="add_task"/);
-  assert.match(page, /!stopped && \{ key: "done", label: "Done"/, "the swipe keeps Call back, a phone link");
-  assert.match(page, /\{isOpen && !stopped && <button type="button" className="pn-check"/);
+  assert.match(page, /!stopped && mine\(t\) && \{ key: "done", label: "Done"/, "the swipe keeps Call back, a phone link");
+  assert.match(page, /\{isOpen && !stopped && mine\(t\) && <button type="button" className="pn-check"/);
   assert.match(page, /stopped \? <p className="pn-hint">\{PAYMENT_STOP_READ_ONLY\}<\/p>/);
-  assert.equal((page.match(/isOpen && !stopped && <button type="button" className="pn-row-link"/g) ?? []).length, 2, "the row menu's Mark done and Dismiss");
-  assert.match(page, /\{t\.status === "open" && !stopped && \(\s*<div className="ba-form-actions">/);
+  assert.equal((page.match(/isOpen && !stopped && mine\(t\) && <button type="button" className="pn-row-link"/g) ?? []).length, 2, "the row menu's Mark done and Dismiss");
+  assert.match(page, /\{t\.status === "open" && !stopped && mine\(t\) && \(\s*<div className="ba-form-actions">/);
   assert.match(page, /\{!stopped && <div className="ba-form-actions wrap">/, "duplicate choices");
 });
 
