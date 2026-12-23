@@ -46,7 +46,13 @@ Authoritative duration: `calls.duration_seconds`, set by `zella_record_inbound_c
 (`durationSeconds` when sent, else Vapi's `endedAt - startedAt`) or by `zella_reconcile_call` from Vapi `GET /call`.
 Vapi's `cost` and telephony billing are not used and not assumed equal to call time.
 
-## Policy (platform setting `call_usage_policy`)
+## Policy
+
+**Since `sql/zella_usage_as_charged.sql` (built, not applied):** `zella_usage_policy` is the charging rule itself (whole minutes, rounded
+up; calls shorter than `billing_rules.min_call_seconds` not counted), and the screens show what was charged (`zella_call_minutes`). The
+setting below is then no longer read. Before it:
+
+The platform setting `call_usage_policy`:
 
 `{"increment_seconds": 1, "rounding": "up", "minimum_billable_seconds": 0, "ignore_under_seconds": 0}` — the
 **testing default: exact seconds**, no rounding, no minimum. Not a commercial decision; change it before plans go live.
