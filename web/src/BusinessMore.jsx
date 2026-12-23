@@ -550,15 +550,24 @@ function GoogleLeadsCard({ workspace, onNotice }) {
     return r.data;
   }, [workspace.id, canManage, version]);
   const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-lead`;
-  // a new key replaces the live one and the server doesn't ask, so nothing is offered until the status has been read
+  // a new key ends the live one, so nothing is offered until the status has been read
   const known = Boolean(status.data) && !status.loading && !status.error;
   async function create() {
     if (!known) return;
     if (status.data.has_key && !window.confirm("Make a new key? Lead forms using the old key stop sending until you paste the new one.")) return;
+    // the key this card shows, named by its created_at exactly as the server wrote it: any other key there now is left alone
+    // (sql/zella_google_lead_key_replace.sql). Before that file is applied there is only create, which replaces as before
+    const seen = status.data.has_key ? status.data.created_at : null;
     setBusy(true); setProblem("");
-    const r = await supabase.rpc("zella_google_lead_key_create", { p_business_id: workspace.id });
+    let r = seen ? await supabase.rpc("zella_google_lead_key_replace", { p_business_id: workspace.id, p_created_at: seen }) : {};
+    if (!seen || r.error?.code === "PGRST202") r = await supabase.rpc("zella_google_lead_key_create", { p_business_id: workspace.id });
     setBusy(false);
-    if (r.error) { setVersion((v) => v + 1); return setProblem(explain(r.error)); }   // a lost answer may have made one: read again
+    if (r.error) {
+      setVersion((v) => v + 1);   // a lost answer may have made one: read again
+      if (!/KEY_EXISTS|KEY_CHANGED/.test(r.error.message)) return setProblem(explain(r.error));
+      setFresh(null);   // a key shown here earlier isn't the live one any more
+      return setProblem("Your business got a new Google leads key after this page opened, so nothing was changed. Check who made it before you make another.");
+    }
     setFresh(r.data.key); setVersion((v) => v + 1);
   }
   async function revoke() {
