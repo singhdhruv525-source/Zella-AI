@@ -1,6 +1,7 @@
 -- Restricted platform roles: can be stored after zella_platform_roles_fix.sql, and grant only their matrix.
 \set ON_ERROR_STOP on
 begin;
+\ir lib/fixtures.sql
 -- the live matrix (same rows as zella_settings_system.sql, checked against production 2026-11-04)
 insert into public.platform_role_permissions (role, permission) values
   ('platform_operations', 'businesses.view'), ('platform_operations', 'businesses.manage'), ('platform_operations', 'integrations.manage'),
@@ -14,11 +15,12 @@ insert into public.platform_role_permissions (role, permission) values
   ('read_only_admin', 'analytics.view')
 on conflict do nothing;
 insert into auth.users (id, email, email_confirmed_at) values ('e0000000-0000-0000-0000-000000000001', 'ro@zella.test', now());
+select pg_temp.verified_email('e0000000-0000-0000-0000-000000000001');
 insert into public.platform_admins (user_id, role) values ('e0000000-0000-0000-0000-000000000001', 'read_only_admin');
 do $$ begin
   begin insert into public.platform_admins (user_id, role) values ('e0000000-0000-0000-0000-000000000001', 'made_up_role');
         raise exception 'unknown role was accepted';
-  exception when others then if sqlerrm not like '%INVALID_ADMIN_ROLE%' and sqlerrm not like '%platform_admins_role_check%' then raise; end if; end;
+  exception when others then if sqlerrm not like '%INVALID_ADMIN_ROLE%' and sqlerrm not like '%"platform_admins_role_check"%' then raise; end if; end;
 end $$;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e0000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}', true);

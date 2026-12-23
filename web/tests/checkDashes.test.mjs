@@ -420,3 +420,41 @@ test("the billing words add-on(s), one-time, 6-digit, 5-day and sign-in pass, in
     assert.match(r.out, word);
   }
 });
+
+test("prefixed Tailwind class lists are code, and words next to them are still checked", () => {
+  const cls = 'export const v = "tw:inline-flex tw:[a&]:hover:bg-primary/90 tw:focus-visible:ring-[3px] tw:has-[>svg]:px-3";\n';
+  assert.equal(check(cls).code, 0);
+  assert.equal(check('export const A = () => <div className="tw:flex tw:gap-2 tw:text-muted-foreground" />;\n').code, 0);
+  const mixed = check('export const title = "Book a follow-up tw:flex";\nexport const A = () => <p>{title}</p>;\n');
+  assert.equal(mixed.code, 1);
+  assert.match(mixed.out, /follow-up/);
+});
+
+test("a CSS color-mix() formula is code", () => {
+  assert.equal(check('const c = { a: "color-mix(in oklab, var(--primary) 65%, transparent)" };\nexport const A = () => <p style={{ color: c.a }}>Hi</p>;\n').code, 0);
+  assert.equal(check('export const s = (i) => `color-mix(in oklab, var(--primary) ${25 + i}%, transparent)`;\n').code, 0);
+});
+
+// Owner decision D-317 (20 Dec 2026): an empty value shows one en dash on its own; a dash inside words is still found.
+test("a lone en dash for an empty value is allowed", () => {
+  assert.equal(check('export const EMPTY = "–";\n').code, 0);
+  assert.equal(check("export const E = '–';\n").code, 0);
+  assert.equal(check('export const A = ({ v }) => <td>{v ?? "–"}</td>;\n').code, 0);
+  assert.equal(check("export const B = () => <td>–</td>;\n").code, 0);
+  assert.equal(check("export const C = () => <td> – </td>;\n").code, 0);
+});
+
+test("an en dash inside a sentence, an em dash, or two dashes are still found", () => {
+  for (const src of [
+    'export const s = "Calls – all of them";\n',
+    "export const A = () => <p>Calls – all of them</p>;\n",
+    'export const s = "–";\nexport const t = "Paused – pay now";\n',
+    'export const s = "—";\n',
+    'export const s = "––";\n',
+    "export const A = () => <td>– –</td>;\n",
+  ]) {
+    const r = check(src);
+    assert.equal(r.code, 1, src);
+    assert.match(r.out, /long dash/);
+  }
+});

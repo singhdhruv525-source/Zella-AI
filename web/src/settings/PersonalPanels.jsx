@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import { passwordProblems } from "../formValidation";
+import { authErrorIs } from "../authCodes";
 import { changeAdminPassword, finishMfaEnrollment, mfaStatus, removeMfaFactor, startMfaEnrollment } from "../mfa";
 import { Banner, Card, Confirm, Facts, Field, LoadState, SaveBar, Table, useAsync, useForm, when } from "./SettingsKit";
 import { friendly } from "../BusinessShared";
@@ -180,7 +181,7 @@ function PasswordCard({ email, admin = false }) {
             return { password: "", confirm: "", code: "" };
           }
           const { error } = await supabase.auth.updateUser({ password: v.password });
-          if (error) throw new Error(/reauthenticat|recent/i.test(error.message) ? "For safety, use the email link below to change it." : error.message);
+          if (error) throw new Error(authErrorIs(error, "signInAgain") ? "For safety, use the email link below to change it." : error.message);
           return { password: "", confirm: "", code: "" };
         }, "Password changed.")} />
       <p className="zs-muted">

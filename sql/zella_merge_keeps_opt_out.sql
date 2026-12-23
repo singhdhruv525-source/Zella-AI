@@ -509,22 +509,23 @@ begin
   perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || p_business_id::text, 0));   -- the customer-structure lock, shared, before any customer lock (CodeAnt P1 on #728)
   v_cust := public.zella_customer_lock_final(p_business_id, p_customer_id);
   select * into c from public.customers where id = v_cust and business_id = p_business_id;$n$),
-    -- production's receiver, or main's sql/zella_inbound_email_sender.sql's (6a50df02) when that file is applied first
+    -- production's receiver (d9ab498e, 23 Dec 2026; 1f3faa7e and 6a50df02 before it), or sql/zella_quarantined_events.sql's (0cd356b3) when that file is
+    -- applied first, as the deploy order has it. The edit sits after every "no business" answer, which that file rewrites
     jsonb_build_object('sig', 'public.zella_receive_inbound_email(text,jsonb)',
-      'pairs', '[["1f3faa7e6a9fe868b8fd87c4cf22c880", "acfa29914d10ac61f4bda3bfb8cd5f21"], ["6a50df0218c690b415494d843fbacdcc", "dbadd571114e05e76bb6dcb08c351f0f"]]'::jsonb,
+      'pairs', '[["0cd356b322b3e8e9b4aa9c84812a0408", "eb78a8f901260e8d07fdbae7c521cd53"], ["d9ab498e48124d06b0f899c1959e1459", "52f17b291be631c0913bbc0822df6678"], ["1f3faa7e6a9fe868b8fd87c4cf22c880", "d4c8f07061f09f3737d77b1ccee9c6bd"], ["6a50df0218c690b415494d843fbacdcc", "505906fa318aae24495f2aecf0b0ad89"]]'::jsonb,
       'edits', jsonb_build_array(
-        jsonb_build_array($o$  if v_biz is null then return jsonb_build_object('result', 'no_business'); end if;$o$,
-          $n$  if v_biz is null then return jsonb_build_object('result', 'no_business'); end if;
-  -- zella_merge_keeps_opt_out (CodeAnt P1 on #728; NN-8): it finds its customer by the sender's address and writes rows
+        jsonb_build_array($o$  if exists (select 1 from public.email_messages e where e.business_id = v_biz and e.direction = 'inbound' and e.external_message_id = v_mid) then$o$,
+          $n$  -- zella_merge_keeps_opt_out (CodeAnt P1 on #728; NN-8): it finds its customer by the sender's address and writes rows
   -- that reference it, so it takes the business's customer-structure lock in shared mode first, before any customer
   -- read or lock: a merge in progress finishes first
-  perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_biz::text, 0));$n$),
+  perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended('zella_merge|' || v_biz::text, 0));
+  if exists (select 1 from public.email_messages e where e.business_id = v_biz and e.direction = 'inbound' and e.external_message_id = v_mid) then$n$),
         jsonb_build_array($o$      update public.customers set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'unsubscribed'$o$,
           $n$      v_cust := public.zella_customer_lock_final(v_biz, v_cust);   -- zella_merge_keeps_opt_out: after any merge wait, the kept customer
       update public.customers set do_not_email = true, email_suppressed_at = now(), email_suppressed_reason = 'unsubscribed'$n$))),
     -- production's keyword handler (STOP, START): it finds its customer by the number and logs the message against it
     -- (a key lock on that customer) before it records the consent, so it takes the lock first (CodeAnt P1 on #728)
-    jsonb_build_object('sig', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'pairs', '[["8edd6d1e4963e5c3e1bbb7474b543e00", "c74d488c6228a44c39bf593851810f3f"]]'::jsonb,
+    jsonb_build_object('sig', 'public.zella_handle_inbound_sms_keyword(uuid,text,text)', 'pairs', '[["5cf991db95930c55abe90e5e864412a0", "3d493d075005bf5d5586d9b53a85f385"], ["8edd6d1e4963e5c3e1bbb7474b543e00", "c74d488c6228a44c39bf593851810f3f"]]'::jsonb,
       'edits', jsonb_build_array(
         jsonb_build_array($o$begin
   select m.customer_id into v_cust from public.zella_match_customer(p_business_id, p_from, null) m where m.certainty = 'exact' limit 1;$o$,
@@ -798,7 +799,7 @@ end $n$))),
         $n$      update public.customers set reactivate_after = null where id = c.id and reactivate_after is not null and not public.zella_customer_merged_away(business_id, id);$n$))),
     -- zella_erase_customer: production's version and each version main's erase chain makes (the resolution note,
     -- erasure hold, qualification and lost reason files, in their DEPLOY_ORDER order; owner ruling on #728)
-    jsonb_build_object('sig', 'public.zella_erase_customer(uuid,uuid)', 'pairs', '[["10a0c8c72a742121f30d39cdeede5c35", "200f4bc1b16c31dba0101a8eda00f6b0"], ["20720c3001195bfe73048d05f74b2252", "c2be72511db3b9c95bf54ed740901001"], ["2970037ddd43de9697b76db73e8f5d44", "518480900aeb90306250cd9e569e0ce4"], ["358e371d1c5114fc5d0817ef43749387", "0b9e9563bea1f0a1574d1d02d7e4e99b"], ["389b0421fde19766c8f8223e27aeec5b", "a40055607891d7dce7a87492750c6b5a"], ["3d9807c5e2bfdf797159b1d2a67ec0e9", "271472cb3465421de676935fdd28f4a3"], ["580c04d202388b9e9f4e1b01f8e0730c", "bcdbfecaa2d47d0e899a3b8f6335cdfa"], ["5bdfe8bea4e0ab27d041e022aa145540", "7501e3d5861aa4c5647ea28cea529a53"], ["6448460379d947aa784efe481b965caa", "173b9f8328dd2509098020c691c4ba22"], ["7c5d2561f8db45f9f7adcee5d1d054c6", "fb7de46c7ed73a07610c2e9e587aa6e5"], ["ba909e6c5fb325f92c7e943739f322c8", "5ab2f1cfab1bd5cdb6390a4a38bf8866"], ["cb3dea72734a983fefb44551d09f95fe", "2b9208caea05cf2ea99f9141dc5975ff"]]'::jsonb, 'edits', jsonb_build_array(
+    jsonb_build_object('sig', 'public.zella_erase_customer(uuid,uuid)', 'pairs', '[["25fc9e8fe9a4ccd6db286d193dc1769d", "33307a72d828181ed858df33f67d4eda"], ["972a3f6cad165091985dcca399d6e217", "12710692940f06df240ac99b6936c802"], ["10a0c8c72a742121f30d39cdeede5c35", "200f4bc1b16c31dba0101a8eda00f6b0"], ["20720c3001195bfe73048d05f74b2252", "c2be72511db3b9c95bf54ed740901001"], ["2970037ddd43de9697b76db73e8f5d44", "518480900aeb90306250cd9e569e0ce4"], ["358e371d1c5114fc5d0817ef43749387", "0b9e9563bea1f0a1574d1d02d7e4e99b"], ["389b0421fde19766c8f8223e27aeec5b", "a40055607891d7dce7a87492750c6b5a"], ["3d9807c5e2bfdf797159b1d2a67ec0e9", "271472cb3465421de676935fdd28f4a3"], ["580c04d202388b9e9f4e1b01f8e0730c", "bcdbfecaa2d47d0e899a3b8f6335cdfa"], ["5bdfe8bea4e0ab27d041e022aa145540", "7501e3d5861aa4c5647ea28cea529a53"], ["6448460379d947aa784efe481b965caa", "173b9f8328dd2509098020c691c4ba22"], ["7c5d2561f8db45f9f7adcee5d1d054c6", "fb7de46c7ed73a07610c2e9e587aa6e5"], ["ba909e6c5fb325f92c7e943739f322c8", "5ab2f1cfab1bd5cdb6390a4a38bf8866"], ["cb3dea72734a983fefb44551d09f95fe", "2b9208caea05cf2ea99f9141dc5975ff"]]'::jsonb, 'edits', jsonb_build_array(
       jsonb_build_array($o$  if not public.zella_approval_ok(p_business_id, 'erase_customer', p_customer_id) then raise exception 'APPROVAL_REQUIRED'; end if;$o$,
         $n$  -- zella_merge_keeps_opt_out: the customer-structure lock, shared, before the first write (the approval is used
   -- below, then the customer's messages, calls and tasks before the customer row), so an erase never meets a merge

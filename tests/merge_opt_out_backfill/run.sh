@@ -32,6 +32,13 @@
 #   databases this run made are dropped, by OID (tests/lib/name_claim.sh); a database name that already exists is
 #   refused up front.
 set -u
+# Two runs, one after the other (23 Dec 2026): on the state #728 was written for (before sql/zella_message_caller_match.sql,
+# with the messaging safety order applied here), and on production now, where that order is already applied. A check
+# about a file production already has belongs to the first run only (ZBASE=past). ZBASE=past or now runs one of them.
+if [ -z "${ZBASE:-}" ]; then
+  rc=0; for z in past now; do echo "---- base: $z"; ZBASE=$z "$0" "$@" || rc=1; done; exit $rc
+fi
+UNTIL=(); [ "$ZBASE" = past ] && UNTIL=(--until zella_message_caller_match)
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/merge_opt_out_backfill"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 RID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)   # run-unique default names
@@ -51,7 +58,7 @@ FPFAIL=$(mktemp); zclaim_on_exit() { rm -f "${FPFAIL:-}"; }
 finish() { [ -s "$FPFAIL" ] && bad "the structure fingerprint could not be read ($(sort -u "$FPFAIL" | head -3 | tr '\n' ' ')); every check comparing fingerprints is void"
   [ -s "$ZCLAIM_FAILS" ] && bad "$(wc -l < "$ZCLAIM_FAILS") failure(s) outside the checks: $(head -3 "$ZCLAIM_FAILS" | tr '\n' ' ')"
   rm -f "$FPFAIL"; echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; ZCLAIM_STATUS=$?; exit "$ZCLAIM_STATUS"; }
-zclaim_build > /dev/null || { bad "build (what it made is dropped by its recorded OID)"; finish; }
+zclaim_build "${UNTIL[@]}" > /dev/null || { bad "build (what it made is dropped by its recorded OID)"; finish; }
 err() { "${P[@]}" -d "$DB" "${@:2}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: +canceling statement due to lock timeout.*/LOCK_TIMEOUT/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1 | tail -1; }
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }

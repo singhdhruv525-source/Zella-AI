@@ -7,6 +7,13 @@
 # exact, twice; the finding is back; the file applies again. Then, with sql/zella_merge_keeps_opt_out.sql too, every
 # function that reads contact_consents orders an opt-out first at the same recorded_at (one rule, ARC-7).
 set -u
+# Two runs, one after the other (23 Dec 2026): on the state #728 was written for (before sql/zella_message_caller_match.sql,
+# with the messaging safety order applied here), and on production now, where that order is already applied. A check
+# about a file production already has belongs to the first run only (ZBASE=past). ZBASE=past or now runs one of them.
+if [ -z "${ZBASE:-}" ]; then
+  rc=0; for z in past now; do echo "---- base: $z"; ZBASE=$z "$0" "$@" || rc=1; done; exit $rc
+fi
+UNTIL=(); [ "$ZBASE" = past ] && UNTIL=(--until zella_message_caller_match)
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/consent_tie_opt_out"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 RID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)   # run-unique default names
@@ -46,11 +53,11 @@ zclaim_more() { # name...: claimed on this run's claim session, and absent
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
 blive() { # db: tests/lib/build_live.sh onto a name this run claimed, from its own template; the OID recorded either way
   local rc o
-  if [ "$1" = "$DB" ]; then zclaim_build; rc=$?
+  if [ "$1" = "$DB" ]; then zclaim_build "${UNTIL[@]}"; rc=$?
   else
     [ -n "${CLAIMED[$1]:-}" ] || { echo "FAIL $1 is not a name this run claimed" >&2; return 1; }
     zclaim_check
-    ZPG_TEMPLATE=$ZCLAIM_TPL "$REPO/tests/lib/build_live.sh" "$1"; rc=$?
+    ZPG_TEMPLATE=$ZCLAIM_TPL "$REPO/tests/lib/build_live.sh" "$1" "${UNTIL[@]}"; rc=$?
     zclaim_record   # the template, when this build made it
     o=$(zclaim_oid "$1") && [[ "$o" =~ ^[0-9]+$ ]] && MADE[$1]=$o
   fi

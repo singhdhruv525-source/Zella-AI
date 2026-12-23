@@ -222,7 +222,7 @@ async function shot(page, look, width, state, axeSource) {
   }
 
   // 320 wide: the layout holds in the narrowest phone (no screenshots)
-  for (const look of [LOOKS[0], LOOKS[3]]) {
+  for (const look of LOOKS) {
     const n = await open(browser, { look, viewport: { width: 320, height: 640 }, seeded: seededPay, scenario: "pay" });
     check(`${look.name} 320: ready, no horizontal scroll`, !(await overflow(n.page)));
     await startPay(n.page);
@@ -400,7 +400,7 @@ async function shot(page, look, width, state, axeSource) {
   // VIDEO=<folder>: a recording of pay -> processing -> confirmed in the Zella Voice look and Glass over a picture
   if (process.env.VIDEO) {
     fs.mkdirSync(process.env.VIDEO, { recursive: true });
-    for (const look of [LOOKS[0], LOOKS[3]]) {
+    for (const look of LOOKS) {
       const v = await open(browser, { look, viewport: { width: 1440, height: 900 }, seeded: seededPay, scenario: "pay", video: process.env.VIDEO });
       await v.page.waitForTimeout(800);
       await v.page.hover(".zgc-cardcol .zgc-card"); await v.page.waitForTimeout(900);

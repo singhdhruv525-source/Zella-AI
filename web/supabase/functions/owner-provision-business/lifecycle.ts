@@ -1,4 +1,4 @@
-// Admin dashboard: the business lifecycle (Lane B, docs/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
+// Admin dashboard: the business lifecycle (Lane B, docs/archive/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
 //
 // Every action runs after index.ts has checked the caller's sign in, platform role and the permission listed in
 // LIFECYCLE_PERMISSIONS. Actions that change something return what changed, and `audited` turns that into the audit
@@ -171,6 +171,7 @@ export const SETUP_STEPS: Record<string, string> = {
   setup_save_business: "business", setup_save_owner: "owner", setup_save_operations: "operations", setup_save_team: "team",
   setup_save_terminology: "terminology", setup_save_modules: "modules", setup_save_receptionist: "receptionist",
   setup_save_integrations: "integrations", setup_save_spam: "spam", setup_save_automations: "automations",
+  setup_save_texting: "texting",   // step 3's texting registration (D-303; CodeAnt nitpick on #837)
   setup_finish: "finish",
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

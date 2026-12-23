@@ -26,11 +26,15 @@ M=zella_texting_registration_send_again
 zclaim_on_exit() { rm -rf "$ZLOG"; }   # tests/locations/lib.sh's own EXIT trap is replaced by the library's
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 # loc_build, with the OIDs recorded at the build, whether or not it passed
-zclaim_build || { echo "FAIL build"; exit 1; }
+zclaim_build --until zella_texting_registration_send_again || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+# a build --until an applied file makes no template, so there is none to record
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || zclaim_absent "$ZPG_TEMPLATE" || { echo "FAIL the template's OID was not recorded (or its lookup failed); $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+# prerequisites the build already holds (sql/MANIFEST before this file, applied 9 Dec 2026) are not applied again
+IN_BUILD=" $(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$' | awk '$0 == "zella_texting_registration_send_again" {exit} {print}' | tr '\n' ' ') "
 for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers; do
+  case "$IN_BUILD" in *" $f "*) continue;; esac
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
 done
 loc_people
