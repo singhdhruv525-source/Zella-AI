@@ -36,7 +36,7 @@ import { mask, maskText } from "./mask.ts";
 import { START_ON_SAVE_SWITCH, startOnSave } from "./live.ts";
 import { BOOKING_MODELS, CONFIG_PERMISSIONS, allRows, cleanAutomationDefaults, missingColumn, configHandlers, connectionCounts, connectionsFor, deliveriesFor, moduleUsage, switchOffCheck, switchOffMessage } from "./config.ts";
 import { supportHours, ticketTiming } from "./access.ts";
-import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessChangesReady, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, inviteSaveFailed, nextAuditCursor, recordRefusal } from "./access.ts";
+import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessChangesReady, actorName, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, inviteSaveFailed, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
 import { US_NUMBER_WORDS, usDestinationProblem } from "./us_number.ts";
 import { LIFECYCLE_PERMISSIONS, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
@@ -801,13 +801,11 @@ export function namedByKind(error: unknown) {
   return kind ? Object.assign(error as object, { automation: kind }) : error;
 }
 
-// The standard automations are built here from their definitions; the database function gives each its status
-// (zella_setup_automation_status, BIZ-07) with the switch passed in, checks the rows and writes them with the
-// industry's rules and the daily report, in one transaction.
-async function saveAutomations(fields: Json, save: Save) {
-  const businessId = requireId(fields.businessId);
-  const input = obj(fields.automations);
-  const standard = AUTOMATION_TYPES.map((type) => {
+// The standard automations as the setup save sends them, from the wizard's choices ({ type: { enabled, settings } }).
+// Self sign-up's setting up sends the same rows for the industry's defaults (sql/zella_signup_provision.sql holds them,
+// checked against this by signup_automation_defaults_test.ts, D-351).
+export function automationStandard(input: Json) {
+  return AUTOMATION_TYPES.map((type) => {
     const definition = AUTOMATIONS[type];
     const item = obj(input[type]);
     return {
@@ -823,6 +821,15 @@ async function saveAutomations(fields: Json, save: Save) {
       actions: definition.actions,
     };
   });
+}
+
+// The standard automations are built here from their definitions; the database function gives each its status
+// (zella_setup_automation_status, BIZ-07) with the switch passed in, checks the rows and writes them with the
+// industry's rules and the daily report, in one transaction.
+async function saveAutomations(fields: Json, save: Save) {
+  const businessId = requireId(fields.businessId);
+  const input = obj(fields.automations);
+  const standard = automationStandard(input);
   const rules = Array.isArray(fields.industryRules)
     ? fields.industryRules.map((raw) => {
       const item = obj(raw);
@@ -1229,7 +1236,7 @@ async function overviewData(admin: SupabaseClient) {
       .in("status", ["error", "disconnected"]),
     // "Recent activity" is what admins did: the database's own system records (no person) stay in the audit log
     admin.from("audit_logs")
-      .select("id, action, business_id, user_id, entity_type, created_at")
+      .select("id, action, business_id, user_id, entity_type, created_at, actor_key:new_data->>actor")
       .not("user_id", "is", null)
       .order("created_at", { ascending: false })
       .limit(12),
@@ -1343,9 +1350,9 @@ async function overviewData(admin: SupabaseClient) {
         createdAt: b.created_at,
       })),
     attention,
-    activity: logs.map((l) => ({
+    activity: logs.map(({ actor_key, ...l }) => ({
       ...l,
-      actor: actors[l.user_id] ?? null,
+      actor: actorName({ new_data: { actor: actor_key } }, actors[l.user_id]),
       business_name: l.business_id ? nameById.get(l.business_id) ?? null : null,
     })),
   };
@@ -1393,7 +1400,7 @@ async function auditLogList(admin: SupabaseClient, fields: Json, role: string | 
   return {
     logs: page.map((r) => ({
       ...r,
-      actor: r.user_id ? actors[r.user_id] ?? null : null,
+      actor: actorName(r, r.user_id ? actors[r.user_id] : null),
       business_name: r.business_id ? names[r.business_id] ?? null : null,
     })),
     nextCursor: rows.length > limit ? nextAuditCursor(page[page.length - 1]) : null,

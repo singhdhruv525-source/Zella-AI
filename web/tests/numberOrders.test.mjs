@@ -84,3 +84,8 @@ test("CodeAnt on #823: a number that left the business while it was put on the p
   const both = orderDoneWords({ messaging: { status: "ready", numbers_refused: ["+14155550104"], numbers_left_business: ["+14155550102"] } }, "Outcome recorded.");
   assert.match(both, /^Outcome recorded\. 1 of the business's numbers wasn't put on its messaging profile\. Open the business's Phone tab: Texting shows what's left to do\. 1 of the business's numbers left it /);
 });
+
+test("a purchase Telnyx didn't confirm says it is being checked and isn't bought twice (D-356)", () => {
+  assert.equal(orderDoneWords({ order: { status: "placing" }, checking: true }, "Recorded. Check the order's status."),
+    "Telnyx didn't confirm this purchase yet. Zella Voice is checking and won't buy it twice. This order shows the result, and the owners get an alert if a person has to look.");
+});
