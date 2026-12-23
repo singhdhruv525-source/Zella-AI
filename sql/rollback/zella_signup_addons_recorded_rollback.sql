@@ -37,7 +37,7 @@ declare s text; v_live text; v_used boolean; a record; m constant text := 'zella
     "public.zella_signup_addons_record(uuid)": "89c62712a0c2e49ac53357f6fad8ee6e",
     "public.zella_addon_stripe_next(uuid)": "0960db3d80d5fc6a9168f6214fd9c4ee",
     "public.zella_addon_stripe_want(uuid,boolean,text)": "807115fb52657a26139ca23ab632d2b0",
-    "public.zella_addon_billed_change(business_addons,integer)": "efa9f7e1c38fe1c68de95aa882ddc457",
+    "public.zella_addon_billed_change(business_addons,integer)": "a97781d2cb0d579deb2519b85881a5f3",
     "public.zella_addon_stripe_off(uuid,jsonb)": "e60e2ac21288f252c79344c12070a550",
     "public.zella_addon_stripe_back(uuid,text)": "3c908f1914c4a75847de4f2a5ea78bc9",
     "public.zella_stripe_after_addon_end(billing_outbox)": "8b4233808740a21fd4bfac1072b7687c",

@@ -85,7 +85,7 @@ eq "$(paid evt_n3 N3)|$(rows "$b3")" "applied|ai_texting:active:1,extra_user:act
 # ---- 2. a team member stops one ------------------------------------------------------------------------------------
 live S1 ai_texting custom_brand_voice extra_user; s1=$BZ; L1=$(lim "$s1")
 R=$(seto "$s1" extra_user 0)
-eq "$(jq -c '.changes | map([.code, .from, .to, .effective])' <<< "$R")" '[["extra_user",1,0,"period_end"]]' "stopping one: the page is told it ends with the period"
+eq "$(jq -c '.changes | map([.code, .from, .to, .effective, .billed_by_stripe])' <<< "$R")" '[["extra_user",1,0,"period_end",true]]' "stopping one: the page is told it ends with the paid period, because Stripe bills it"
 eq "$(q "select body from public.billing_outbox where business_id = '$s1' and kind = 'addon_end'")|$(q "select path from public.billing_outbox where business_id = '$s1' and kind = 'addon_end'")" \
    '{"items": [{"id": "si_extra_user_S1", "deleted": true}], "proration_behavior": "none"}|/v1/subscriptions/sub_S1' "its item, and only its item, is taken off the subscription, without a refund"
 eq "$(rows "$s1" "$F")" "ai_texting:active:1:true/true:-,custom_brand_voice:active:1:true/true:-,extra_user:active:1:true/false:-" "until Stripe confirms, our record has no end"

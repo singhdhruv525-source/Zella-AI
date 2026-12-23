@@ -49,7 +49,7 @@ declare s text; d text; a_txt text; a_md5 text; v_have boolean; m constant text 
     "public.zella_signup_addons_record(uuid)": "89c62712a0c2e49ac53357f6fad8ee6e",
     "public.zella_addon_stripe_next(uuid)": "0960db3d80d5fc6a9168f6214fd9c4ee",
     "public.zella_addon_stripe_want(uuid,boolean,text)": "807115fb52657a26139ca23ab632d2b0",
-    "public.zella_addon_billed_change(business_addons,integer)": "efa9f7e1c38fe1c68de95aa882ddc457",
+    "public.zella_addon_billed_change(business_addons,integer)": "a97781d2cb0d579deb2519b85881a5f3",
     "public.zella_addon_stripe_off(uuid,jsonb)": "e60e2ac21288f252c79344c12070a550",
     "public.zella_addon_stripe_back(uuid,text)": "3c908f1914c4a75847de4f2a5ea78bc9",
     "public.zella_stripe_after_addon_end(billing_outbox)": "8b4233808740a21fd4bfac1072b7687c",
@@ -247,7 +247,7 @@ begin
     if not a.stripe_want then return '[]'::jsonb; end if;
     perform public.zella_addons_flag_limit(a.business_id, a.addon_code, a.quantity, 0, v_until);
     perform public.zella_addon_stripe_want(a.id, false, 'removed');
-    return jsonb_build_array(jsonb_build_object('code', a.addon_code, 'from', a.quantity, 'to', 0, 'effective', 'period_end', 'at', v_until));
+    return jsonb_build_array(jsonb_build_object('code', a.addon_code, 'from', a.quantity, 'to', 0, 'effective', 'period_end', 'at', v_until, 'billed_by_stripe', true));   -- so the page says when the paid period ends
   elsif p_quantity <> a.quantity then raise exception 'ADDON_STRIPE_BILLED' using detail = a.addon_code;
   elsif a.stripe_want then return '[]'::jsonb;
   end if;
@@ -569,7 +569,7 @@ declare s text;
     "public.zella_signup_addons_record(uuid)": "89c62712a0c2e49ac53357f6fad8ee6e",
     "public.zella_addon_stripe_next(uuid)": "0960db3d80d5fc6a9168f6214fd9c4ee",
     "public.zella_addon_stripe_want(uuid,boolean,text)": "807115fb52657a26139ca23ab632d2b0",
-    "public.zella_addon_billed_change(business_addons,integer)": "efa9f7e1c38fe1c68de95aa882ddc457",
+    "public.zella_addon_billed_change(business_addons,integer)": "a97781d2cb0d579deb2519b85881a5f3",
     "public.zella_addon_stripe_off(uuid,jsonb)": "e60e2ac21288f252c79344c12070a550",
     "public.zella_addon_stripe_back(uuid,text)": "3c908f1914c4a75847de4f2a5ea78bc9",
     "public.zella_stripe_after_addon_end(billing_outbox)": "8b4233808740a21fd4bfac1072b7687c",

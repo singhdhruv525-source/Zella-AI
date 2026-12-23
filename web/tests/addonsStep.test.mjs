@@ -90,6 +90,9 @@ test("saves and refusals in words, naming the add on when a rule named one", () 
   assert.equal(addonRefusal({ status: 409, code: "AUTOMATION_LIMIT", addon: "single_automation" }, {}), "Single automation: more automations than this plan allows. Nothing was changed.");
   assert.equal(addonRefusal({ status: 409, code: "ADDON_STRIPE_BILLED", addon: "extra_user" }, names),
     "Extra user: paid for at sign up and billed by Stripe with the plan, so its quantity can't be changed. To stop it, set it to 0 on the business page. Nothing was changed.");
+  // what zella_addon_billed_change answers for an add-on Stripe bills, with every key it sends
+  const billedChange = readFileSync(new URL("../../sql/zella_signup_addons_recorded.sql", import.meta.url), "utf8").match(/jsonb_build_object\(('code', a\.addon_code[^\n]*'period_end'[^\n]*?)\)\);/)[1];
+  assert.deepEqual([...billedChange.matchAll(/'(\w+)', (?:a\.\w+|0|'\w+'|v_until|true)/g)].map((m) => m[1]), ["code", "from", "to", "effective", "at", "billed_by_stripe"]);
   assert.match(changeLines({ changes: [{ code: "extra_user", from: 1, to: 0, effective: "period_end", at: "2027-01-22T18:00:00Z", billed_by_stripe: true }] }, names)[0], /^Extra user: 1 to 0\. Stops when the paid period ends \(/);
   assert.equal(addonRefusal({ status: 403, code: "NOT_ALLOWED" }, {}), "Your role can't change add ons. Nothing was changed.");
   assert.equal(addonRefusal({ status: 403, message: "Not allowed" }, {}), "Your role can't change add ons. Nothing was changed.");
