@@ -228,6 +228,7 @@ zella_meta_staff_template | managers | Inbox; suggested messages; sending failed
 zella_retry_automation_run | managers | Inbox; suggested messages; sending failed; reviews
 zella_retry_dead_letter | managers | Inbox; suggested messages; sending failed; reviews
 zella_retry_failed | managers | Inbox; suggested messages; sending failed; reviews
+zella_social_mark_sent | managers | Inbox; suggested messages; sending failed; reviews | after zella_send_unknown
 zella_review_add | managers | Inbox; suggested messages; sending failed; reviews
 zella_review_decide | managers | Inbox; suggested messages; sending failed; reviews
 

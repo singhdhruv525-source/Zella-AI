@@ -217,6 +217,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const [refreshKey, setRefreshKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNoticeRaw] = useState("");
+  const [messagesChanged, setMessagesChanged] = useState(0);   // the menu's count is read again when Messages changes something
   const [messageList, setMessageList] = useState("all");   // Messages: which of its lists is open (All, Texts, Emails, Social)
   // P21: on a phone, messages after an action appear above the bar (a toast) instead of the banner at the top.
   // `phone` and `toaster` are set further down; this only runs later, from an event.
@@ -374,7 +375,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   // read on every screen size: the bell shows "Needs you now" too (owner, 25 Nov 2026)
   const signals = useCrmSignals(workspace, { enabled: !navPreview, attention, refreshKey });
   // the menu's counts beside the waiting callers: Home counts only what is urgent (owner, 22 Dec 2026)
-  const counts = useMenuCounts(workspace, { enabled: !navPreview, refreshKey });
+  const counts = useMenuCounts(workspace, { enabled: !navPreview, refreshKey: `${refreshKey}:${messagesChanged}` });
   const badges = { urgent: attention + (counts.callbacks ?? 0), attention, messages: counts.messages ?? 0 };
   const strip = phone && current.key !== "attention" ? crmStrip(attention, signals.oldest) : null;
   const canLead = workspace.role !== "viewer" && !stopped;
@@ -481,7 +482,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "checkins" && <CheckInsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {key === "attention" && <AttentionPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {["inbox", "messages", "drafts", "failed"].includes(key) && (
-        <MessagesPage key={workspace.id} workspace={workspace} userId={userId} page={key} list={messageList} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
+        <MessagesPage key={workspace.id} workspace={workspace} userId={userId} page={key} list={messageList} onChanged={() => setMessagesChanged((n) => n + 1)} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
           onTab={(tab) => { if (LIST_TABS.includes(tab)) setMessageList(tab); if (tabPage(tab) !== current.key) setPage(tabPage(tab)); }} />
       )}
       {key === "lead-sources" && <LeadSourcesPage workspace={workspace} refreshKey={refreshKey} />}

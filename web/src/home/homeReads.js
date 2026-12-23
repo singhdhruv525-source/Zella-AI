@@ -57,9 +57,10 @@ export function trend(cur, prev, upIsGood = true, { against, none } = { against:
 // A callback more than an hour late (the Callbacks page's own "Overdue"); one that is with a person already isn't.
 export const callbacksOverdue = (query, businessId, closed, now = Date.now()) =>
   query.eq("business_id", businessId).not("status", "in", `(${[...closed, "needs_review", "escalated"].join(",")})`).lt("due_at", new Date(now - HOUR).toISOString());
-// A text or email a person should answer: the receptionist handed it over and it isn't closed (the Inbox's own "Needs a person").
+// A message a person should answer: the receptionist handed it over and it isn't closed. The same rule as Messages' "Needs a
+// person" and its tabs' numbers (sql/zella_crm_messages.sql), so the menu never counts what isn't inside: a call's is on Calls.
 export const messagesWaiting = (query, businessId) =>
-  query.eq("business_id", businessId).eq("ai_handled", false).not("handover_at", "is", null).neq("status", "closed");
+  query.eq("business_id", businessId).eq("ai_handled", false).not("handover_at", "is", null).neq("status", "closed").neq("channel", "call");
 
 // ---------- Needs attention ----------
 // A caller's name, never a phone number: a list can be read over a shoulder.

@@ -18,7 +18,7 @@ declare v text := md5(pg_get_functiondef(to_regprocedure('public.zella_inbox_con
 begin
   if v = old_md5 and not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_messages_page', 'zella_message_send')) then return; end if;
   for r in select * from (values ('public.zella_inbox_conv(uuid)', '8e80ff3930a950cd98d231ced70e508a'),
-                                 ('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)', '69c194be9e9bcf91a95109d2a81a13fa'),
+                                 ('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)', '95563c5747257b5386267ce7437a479b'),
                                  ('public.zella_message_send(uuid,uuid,text,uuid,uuid,text,text)', '4557dc2feaa2d69eaec9766914d687f7')) x(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(r.sig))) is distinct from r.want then raise exception 'ROLLBACK_DRIFT: % is not the version this file made', r.sig; end if;
   end loop;

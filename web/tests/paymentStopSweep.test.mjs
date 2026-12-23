@@ -86,9 +86,9 @@ test("Customers and Leads lists: no Add button", () => {
 test("Messages: no reply, take over, assignment, status, unread, note, suggestion or new message while stopped; the composer says why", () => {
   const page = src("messages/MessagesPage.jsx"), pane = src("messages/ConversationPane.jsx");
   assert.match(page, /const canWrite = workspace\.role !== "viewer" && !stopped;/);
-  assert.match(page, /\{canWrite && <NewMessage /);
-  assert.match(page, /const newButton = canWrite && /);
-  assert.match(pane, /const blocked = stopped \? \{ text: PAYMENT_STOP_READ_ONLY \} : !canWrite \? /);
+  assert.match(page, /\{canWrite && !old && <NewMessage /);
+  assert.match(page, /const newButton = canWrite && !old && /);
+  assert.match(pane, /const asksNow = stopped \? \{ text: PAYMENT_STOP_READ_ONLY \} : !canWrite \? /);
   assert.match(pane, /const locked = Boolean\(busy\) \|\| !ready \|\| !canWrite;/);
   assert.match(pane, /\{canWrite && <Button variant="outline" size="sm" disabled=\{locked\}\s*onClick=\{\(\) => run\("handover"/);
   assert.equal((pane.match(/<ChipSelect label="(Assigned to|Priority|Status)"[^\n]*disabled=\{locked\}/g) ?? []).length, 3, "assigned, priority, status");

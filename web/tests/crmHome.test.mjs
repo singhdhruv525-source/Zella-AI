@@ -98,7 +98,7 @@ test("the menu's counts ask for this business only, with the Callbacks page's an
   assert.deepEqual(calls, [["eq", "business_id", "biz"], ["not", "status", "in", "(completed,cancelled,needs_review,escalated)"], ["lt", "due_at", "2026-12-22T14:00:00.000Z"]]);
   calls.length = 0;
   messagesWaiting(q, "biz");
-  assert.deepEqual(calls, [["eq", "business_id", "biz"], ["eq", "ai_handled", false], ["not", "handover_at", "is", null], ["neq", "status", "closed"]]);
+  assert.deepEqual(calls, [["eq", "business_id", "biz"], ["eq", "ai_handled", false], ["not", "handover_at", "is", null], ["neq", "status", "closed"], ["neq", "channel", "call"]]);
   assert.match(read("BusinessCallbacks.jsx"), /return now - due > HOUR \? "overdue" : "now";/, "the page's own rule is still one hour");
   // the Messages page's own rule is the same (web/tests/messages.test.mjs)
   assert.match(read("messages/messageModel.js"), /needsPerson = \(c\) => !c\.ai_handled && Boolean\(c\.handover_at\) && c\.status !== "closed"/);

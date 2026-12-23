@@ -5409,7 +5409,7 @@ on its own (`home/useCard.js`), and days are the business's own (`home/homeReads
 | Calls answered | `calls_view`, `ai_handled`, by `created_at` |
 | Missed calls | `calls_view`, status `missed` |
 | Bookings | `appointments` not canceled or no show, by `start_time` |
-| Messages waiting (and the Messages count) | `conversations` handed over (`handover_at`), not with the AI, not closed: the Inbox's "Needs a person" |
+| Messages waiting (and the Messages count) | `conversations` handed over (`handover_at`), not with the AI, not closed, and not a call's (those are on Calls): Messages' "Needs a person" |
 | Tasks due today | `crm_tasks` open, due today |
 | Callers asking for a person | `calls_view` `needs_human` not resolved (the same read as the bell) |
 | Late callbacks | `callbacks` more than an hour past due, not closed and not already with a person |
@@ -5439,7 +5439,8 @@ actions in Recent activity. "Finish setting up" has its place, with nothing in i
 
 | Shown or done | Through |
 |---|---|
-| The list, its counts, search, days and paging | `zella_messages_page` (security invoker: the member's own row security); no calls, D-353 |
+| The list, its counts, search, days and paging | `zella_messages_page` (security invoker: the member's own row security); no calls, D-353. `waiting` per channel is the menu's rule (`messagesWaiting`), so the menu's number is what Needs a person shows |
+| The list before `sql/zella_crm_messages.sql` is applied | `conversations` (`oldList.js`): no search, days, counts, New message or replies; the page says so |
 | Previews, people, connected channels, live or not | `zella_inbox_previews`, `customers`, `integrations`, `zella_messaging_status`; each fails on its own |
 | One conversation | `conversations`, `conversation_messages` (the newest 100, then earlier ones), `conversation_notes`, `contact_consents` |
 | What became of a message | its row in `sms_message_log` or `email_message_log`, written in the same transaction (same `created_at`), or `metadata.sms_id` |

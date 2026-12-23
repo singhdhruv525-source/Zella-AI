@@ -4,9 +4,18 @@ import { addDays, nameOr } from "../home/homeReads.js";
 import { sendReason } from "../copy/sendReasons.js";
 
 // The receptionist's name: the business's own, or this until it picks one (owner, 23 Dec 2026).
-// Goes away once the shared default (claude/receptionist-name-lez) is merged: use that one then.
-const DEFAULT_RECEPTIONIST = "Lez";
+// Goes away once the shared default is merged: use that one then.
+const DEFAULT_RECEPTIONIST = "Siva";
 export const receptionistOf = (workspace) => workspace?.receptionist?.name?.trim() || DEFAULT_RECEPTIONIST;
+
+// Words written for everyone (by the server, or copy/sendReasons.js), in this business's own: its receptionist's name, and
+// what it calls its customers.
+export function ownWords(text, { receptionist, client = "customer", clients = "customers" }) {
+  const like = (was, word) => (was[0] === was[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word);
+  return String(text ?? "").replace(/\b(?:the|your) AI(?: receptionist)?\b/gi, () => receptionist)
+    .replace(/\bcustomers\b/gi, (w) => like(w, clients))
+    .replace(/\b(?:(an?) )?(customer)\b/gi, (_, a, w) => (a ? `${like(a, /^[aeiou]/i.test(client) ? "an" : "a")} ` : "") + like(w, client));
+}
 
 export const CHANNEL = {
   sms: ["sms", "Text"], email: ["mail", "Email"], messenger: ["forum", "Messenger"], instagram: ["photo_camera", "Instagram"],
@@ -58,17 +67,26 @@ export const LIST_TABS = ["all", "sms", "email", "social"];
 export const tabPage = (tab) => (tab === "suggested" ? "drafts" : tab === "failed" ? "failed" : "inbox");
 export const pageTab = (page, list = "all") => (page === "drafts" ? "suggested" : page === "failed" ? "failed" : list);
 // What this person sees: suggested messages need a role that can write, sending failed a manager or above (section 27).
-export function tabsFor({ role, hasSocial, receptionist, unread = {}, suggested }) {
+// The numbers are what waits for a person, by the menu's own rule, so All says what the menu says and the others add up to it.
+export function tabsFor({ role, hasSocial, receptionist, waiting = {}, suggested }) {
   const count = (n) => (n > 0 ? (n > 99 ? "99+" : String(n)) : null);
   return [
-    { key: "all", label: "All" },
-    { key: "sms", label: "Texts", count: count(unread.sms), counts: "unread" },
-    { key: "email", label: "Emails", count: count(unread.email), counts: "unread" },
-    hasSocial && { key: "social", label: "Social", count: count(unread.social), counts: "unread" },
-    ["owner", "admin", "manager", "staff"].includes(role) && { key: "suggested", label: `Suggested by ${receptionist}`, count: count(suggested), counts: "waiting" },
+    { key: "all", label: "All", count: count(waiting.all), counts: "waiting" },
+    { key: "sms", label: "Texts", count: count(waiting.sms), counts: "waiting" },
+    { key: "email", label: "Emails", count: count(waiting.email), counts: "waiting" },
+    hasSocial && { key: "social", label: "Social", count: count(waiting.social), counts: "waiting" },
+    ["owner", "admin", "manager", "staff"].includes(role) && { key: "suggested", label: `Suggested by ${receptionist}`, count: count(suggested), counts: "to check" },
     ["owner", "admin", "manager"].includes(role) && { key: "failed", label: "Sending failed" },
   ].filter(Boolean);
 }
+
+// How things stand, in one line, where the controls are folded away (a phone).
+export const standing = (c, { receptionist, assignee }) => [
+  c.status === "closed" ? "Closed" : c.ai_handled ? `${receptionist} (AI) is answering` : c.handover_at ? "A person took over" : "Your team replies",
+  c.assigned_to ? assignee ?? "Team member" : "Unassigned",
+  c.priority === "urgent" ? "Urgent" : c.priority === "high" && "High priority",
+  c.status === "pending" ? "Waiting on them" : c.status === "open" && "Open",
+].filter(Boolean).join(" · ");
 
 // ---------- What became of a message we sent ----------
 // A message and the text or email it became are written in one transaction, so they carry the same moment; the AI's also

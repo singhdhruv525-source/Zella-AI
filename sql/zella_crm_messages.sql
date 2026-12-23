@@ -4,7 +4,8 @@
 -- Purpose:
 --   1. zella_messages_page(uuid, text, text, text, timestamptz, timestamptz, integer, jsonb), new, a read: one page of the
 --      business's conversations without calls, by channel (texts, emails, everything else), unread or waiting for a person,
---      the days shown and a name, company, subject or phone number typed; newest first, with the unread count per channel.
+--      the days shown and a name, company, subject or phone number typed; newest first, with how many wait for a person per channel, by the
+--      menu's own rule, and how many are unread. A text conversation that also had a call is a text conversation: it is here.
 --      zella_inbox_page can't do it: it mixes calls in, and has no social channels, days or search. It is left as it is.
 --   2. zella_message_send(uuid, uuid, text, uuid, uuid, text, text), new, a write: a typed text or email, either a reply in a
 --      conversation or a new message to a customer. The caller gives each message its own id, so when the answer is lost the
@@ -54,7 +55,7 @@ begin
     if (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('zella_messages_page', 'zella_message_send')) <> 2 then
       raise exception 'VERSION_MISMATCH: this file''s functions are not all there';
     end if;
-    for r in select * from (values ('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)', '69c194be9e9bcf91a95109d2a81a13fa'),
+    for r in select * from (values ('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)', '95563c5747257b5386267ce7437a479b'),
                                    ('public.zella_message_send(uuid,uuid,text,uuid,uuid,text,text)', '4557dc2feaa2d69eaec9766914d687f7')) x(sig, want) loop
       if md5(pg_get_functiondef(to_regprocedure(r.sig))) is distinct from r.want then raise exception 'VERSION_MISMATCH: % is not this file''s version', r.sig; end if;
     end loop;
@@ -98,14 +99,14 @@ begin
   with base as (
     select x.id, coalesce(x.last_message_at, x.created_at) at, x.customer_id, x.subject, x.status, x.ai_handled, x.handover_at,
            case when x.channel in ('sms', 'email') then x.channel else 'social' end grp,
-           x.last_inbound_at is not null and (x.last_read_at is null or x.last_inbound_at > x.last_read_at) unread
+           x.last_inbound_at is not null and (x.last_read_at is null or x.last_inbound_at > x.last_read_at) unread,
+           not x.ai_handled and x.handover_at is not null and x.status <> 'closed' waiting   -- the menu's own rule (homeReads.js messagesWaiting)
       from public.conversations x
      where x.business_id = p_business_id and x.channel <> 'call'
-       and not exists (select 1 from public.calls_view v where v.business_id = p_business_id and v.conversation_id = x.id)
   ), wanted as (
     select b.id, b.at from base b
      where (p_channel = 'all' or b.grp = p_channel)
-       and (p_show = 'all' or (p_show = 'unread' and b.unread) or (p_show = 'human' and not b.ai_handled and b.handover_at is not null and b.status <> 'closed'))
+       and (p_show = 'all' or (p_show = 'unread' and b.unread) or (p_show = 'human' and b.waiting))
        and (p_from is null or b.at >= p_from) and (p_to is null or b.at < p_to)
        and (v_text is null or b.subject ilike v_like or exists (
              select 1 from public.customers k where k.id = b.customer_id and k.business_id = p_business_id
@@ -120,7 +121,8 @@ begin
     'rows', (select coalesce(jsonb_agg(jsonb_build_object('at', s.at, 'id', s.id, 'row', (select to_jsonb(x) from public.conversations x where x.id = s.id)) order by s.at desc, s.id desc), '[]') from shown s),
     'next', case when (select count(*) from page) > v_limit then (select jsonb_build_object('t', at, 'id', id) from (select * from shown order by at, id limit 1) q) end,
     'total', (select count(*) from wanted),
-    'unread', (select jsonb_build_object('all', count(*), 'sms', count(*) filter (where grp = 'sms'), 'email', count(*) filter (where grp = 'email'), 'social', count(*) filter (where grp = 'social')) from base where unread),
+    'unread', (select count(*) from base where unread),
+    'waiting', (select jsonb_build_object('all', count(*), 'sms', count(*) filter (where grp = 'sms'), 'email', count(*) filter (where grp = 'email'), 'social', count(*) filter (where grp = 'social')) from base where waiting),
     'has_social', exists (select 1 from base where grp = 'social'))
   into v_out;
   return v_out;
@@ -188,7 +190,7 @@ revoke all on function public.zella_inbox_conv(uuid) from public, anon, authenti
 
 do $$ declare r record; begin
   for r in select * from (values ('public.zella_inbox_conv(uuid)', '8e80ff3930a950cd98d231ced70e508a'),
-                                 ('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)', '69c194be9e9bcf91a95109d2a81a13fa'),
+                                 ('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)', '95563c5747257b5386267ce7437a479b'),
                                  ('public.zella_message_send(uuid,uuid,text,uuid,uuid,text,text)', '4557dc2feaa2d69eaec9766914d687f7')) x(sig, want) loop
     if md5(pg_get_functiondef(to_regprocedure(r.sig))) is distinct from r.want then
       raise exception 'VERSION_MISMATCH: stored % differs (md5 %)', r.sig, md5(pg_get_functiondef(to_regprocedure(r.sig)));

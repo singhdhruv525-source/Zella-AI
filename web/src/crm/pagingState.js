@@ -23,7 +23,7 @@ export function pageReduce(state, event) {
       return { ...state, data: event.data, dataPage: state.page, loading: false, error: "" };
     case "fail":
       if (event.seq !== state.seq || event.key !== state.key) return state;
-      return { ...state, loading: false, error: event.error || "Couldn't load this list." };
+      return { ...state, loading: false, error: event.error || "Couldn't load this list.", code: event.code };
     case "next": {
       const next = state.data?.next;
       if (!next || state.loading || state.page !== state.dataPage) return state;

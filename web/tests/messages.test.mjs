@@ -1,9 +1,11 @@
 // The CRM's Messages page (D-353): its rules. The page itself is checked in a browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, openRow, pageTab, readDraft, receptionistOf, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
+import { messagesWaiting } from "../src/home/homeReads.js";
+import { notThereYet, readOldList } from "../src/messages/oldList.js";
+import { clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, readDraft, receptionistOf, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, standing, tabPage, tabsFor } from "../src/messages/messageModel.js";
 
-const keys = (role, over = {}) => tabsFor({ role, receptionist: "Lez", hasSocial: false, ...over }).map((t) => t.key);
+const keys = (role, over = {}) => tabsFor({ role, receptionist: "Siva", hasSocial: false, ...over }).map((t) => t.key);
 
 test("the tabs follow the role table: suggested for anyone who writes, sending failed for a manager up", () => {
   for (const role of ["owner", "admin", "manager"]) assert.deepEqual(keys(role), ["all", "sms", "email", "suggested", "failed"]);
@@ -13,13 +15,13 @@ test("the tabs follow the role table: suggested for anyone who writes, sending f
 });
 
 test("a tab's count is shown only when there is one, and the receptionist keeps its own name", () => {
-  const tabs = tabsFor({ role: "owner", receptionist: "Sophie", hasSocial: true, unread: { sms: 0, email: 3, social: 120 }, suggested: undefined });
-  assert.deepEqual(tabs.map((t) => [t.label, t.count ?? null]), [["All", null], ["Texts", null], ["Emails", "3"], ["Social", "99+"], ["Suggested by Sophie", null], ["Sending failed", null]]);
+  const tabs = tabsFor({ role: "owner", receptionist: "Sophie", hasSocial: true, waiting: { all: 123, sms: 0, email: 3, social: 120 }, suggested: undefined });
+  assert.deepEqual(tabs.map((t) => [t.label, t.count ?? null]), [["All", "99+"], ["Texts", null], ["Emails", "3"], ["Social", "99+"], ["Suggested by Sophie", null], ["Sending failed", null]]);
 });
 
-test("the receptionist's name is the business's own, Lez only until it has one", () => {
+test("the receptionist's name is the business's own, Siva only until it has one", () => {
   assert.equal(receptionistOf({ receptionist: { name: "Sophie" } }), "Sophie");
-  for (const w of [{}, { receptionist: null }, { receptionist: { name: " " } }]) assert.equal(receptionistOf(w), "Lez");
+  for (const w of [{}, { receptionist: null }, { receptionist: { name: " " } }]) assert.equal(receptionistOf(w), "Siva");
 });
 
 test("every old address opens its tab", () => {
@@ -171,4 +173,55 @@ test("a second press while it is being sent does nothing", async () => {
   assert.equal(await sendDraft(key("s4"), () => assert.fail("sent twice"), quick), null);
   done({ data: {}, error: null, status: 200 });
   assert.equal((await first).result, "sent");
+});
+
+// a stand-in for the browser's Supabase reads, over rows in memory
+function table(rows) {
+  const asked = [];
+  const from = () => {
+    let out = rows; const q = {};
+    const keep = (name, f) => (...a) => { asked.push([name, ...a]); out = out.filter((r) => f(r, ...a)); return q; };
+    const list = (v) => v.replace(/[()]/g, "").split(",");
+    Object.assign(q, { select: () => q, eq: keep("eq", (r, c, v) => r[c] === v), neq: keep("neq", (r, c, v) => r[c] !== v), not: keep("not", (r, c, op, v) => (op === "is" ? r[c] !== null : !list(v).includes(r[c]))),
+      order: () => q, limit: (n) => Promise.resolve({ data: out.slice(0, n) }), range: (a, b) => Promise.resolve({ data: out.slice(a, b + 1) }), then: (done) => done({ data: out }) });
+    return q;
+  };
+  return { from, asked };
+}
+const convo = (id, channel, over = {}) => ({ id, business_id: "biz", channel, status: "open", ai_handled: false, handover_at: "t", last_message_at: "t", ...over });
+const ROWS = [convo("1", "sms"), convo("2", "email"), convo("3", "call"), convo("4", "instagram"), convo("5", "sms", { status: "closed" }), convo("6", "sms", { ai_handled: true }), convo("7", "sms", { handover_at: null }), convo("8", "sms", { business_id: "other" })];
+
+test("the menu counts exactly what Needs a person shows inside: never a call, a closed one or one the receptionist answers", async () => {
+  const menu = (await messagesWaiting(table(ROWS).from().select(), "biz")).data.map((r) => r.id);
+  assert.deepEqual(menu, ROWS.filter((r) => r.business_id === "biz" && r.channel !== "call" && needsPerson(r)).map((r) => r.id));
+  assert.deepEqual(menu, ["1", "2", "4"]);
+});
+
+test("before the database file is there: the conversations themselves, a page at a time, without calls", async () => {
+  assert.equal(notThereYet("PGRST202"), true);
+  for (const code of ["P0001", "42501", "", undefined]) assert.equal(notThereYet(code), false, "any other failure stays a failure");
+  const read = async (args, limit = 50, after = null) => { const { data } = await readOldList(table(ROWS), { business: "biz", channel: "all", show: "all", ...args }, limit, after); return [data.rows.map((r) => r.id).join(""), data.next, data.has_social]; };
+  assert.deepEqual(await read({}), ["124567", null, true]);
+  assert.deepEqual(await read({ channel: "sms" }), ["1567", null, true]);
+  assert.deepEqual(await read({ channel: "social" }), ["4", null, true]);
+  assert.deepEqual(await read({ show: "human" }), ["124", null, true]);
+  assert.deepEqual(await read({}, 4), ["1245", { n: 4 }, true]);
+  assert.deepEqual(await read({}, 4, { n: 4 }), ["67", null, true]);
+});
+
+test("words written for everyone, in this business's own", () => {
+  const say = (t, client = "client") => ownWords(t, { receptionist: "Siva", client, clients: `${client}s` });
+  assert.equal(say("The AI receptionist handed this conversation to the team: the customer asked for a person."), "Siva handed this conversation to the team: the client asked for a person.");
+  assert.equal(say("The AI receptionist handed this conversation to the team: the AI was not sure of the answer."), "Siva handed this conversation to the team: Siva was not sure of the answer.");
+  assert.equal(say("A team member took over from the AI receptionist."), "A team member took over from Siva.");
+  assert.equal(say("The customer's phone number isn't valid. Check the number"), "The client's phone number isn't valid. Check the number");
+  assert.equal(say("Customers and a customer", "owner"), "Owners and an owner");
+  assert.equal(ownWords("the AI receptionist", { receptionist: "$& Co" }), "$& Co", "a name is never a pattern");
+});
+
+test("how things stand, in one line", () => {
+  const line = (c, assignee) => standing({ status: "open", ai_handled: false, handover_at: "t", ...c }, { receptionist: "Siva", assignee });
+  assert.equal(line({ priority: "high" }), "A person took over · Unassigned · High priority · Open");
+  assert.equal(line({ ai_handled: true, assigned_to: "u", status: "pending" }, "Theo"), "Siva (AI) is answering · Theo · Waiting on them");
+  assert.equal(line({ status: "closed" }), "Closed · Unassigned");
 });

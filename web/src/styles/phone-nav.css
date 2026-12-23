@@ -71,6 +71,11 @@ html:root .pn-top { background: color-mix(in srgb, var(--zella-bg) 92%, transpar
 /* the bells keep their own popovers; on a phone their buttons get the full 44px target */
 html.pn-phone .pn-top :is(.owner-icon-button, .ba-btn.icon) { min-width: 44px; min-height: 44px; }
 
+/* What must stay in reach at the bottom of a long page (Messages: the reply box) sits above the bar and the strip, never
+   under them; without them (a tablet, or the keyboard open) at the window's own bottom */
+@media (max-width: 1023px) { .pn-pin { position: sticky; bottom: 0; z-index: 2; max-height: 60dvh; overflow-y: auto; } }
+html.pn-phone:not(.pn-kb) .pn-pin { bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h) + 4px); box-shadow: 0 64px 0 var(--zella-card); }   /* nothing shows between it and the bar */
+
 /* ---------- Bottom stack: sticky action, live strip, tab bar ---------- */
 .pn-bottom {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; display: flex; flex-direction: column;

@@ -7,7 +7,7 @@ import { inFlight } from "../src/crm/inFlight.js";
 import { failedReason } from "../src/copy/sendReasons.js";
 const page = readFileSync(new URL("../src/messages/SendingFailed.jsx", import.meta.url), "utf8");
 test("a held reply says it may have been sent and offers It was sent beside Send again", () => {
-  assert.match(page, />\{failedReason\(r\)\}\. /);
+  assert.match(page, />\{say\(failedReason\(r\)\)\}\. /);
   assert.equal(failedReason({ kind: "social", unknown: true, error: "no_clear_answer_503" }), "May have been sent. Check the conversation in your own inbox first");
   assert.match(page, /r\.unknown \? "Not sure" : "Not sent"/, "never called failed");
   assert.match(page, /r\.unknown && <Button disabled=\{busy\(r\)\} onClick=\{\(\) => markSent\(r\)\}>\{working\.has\(`sent-\$\{r\.key\}`\) \? "Saving…" : "It was sent"\}</);

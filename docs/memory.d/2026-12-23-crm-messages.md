@@ -9,7 +9,9 @@
   earlier ones on request.
 - **Found on the way:** a reply whose answer got lost was shown as an error, so pressing Send again could send it twice. Each send now
   has its own id and the server counts it once.
+- **Found on the way:** the menu's Messages count also counted call conversations and ones linked to a call, which the page didn't
+  show. One rule now, tested in the browser code and in the database: a message that isn't a call, handed over and not closed.
 - Lesson: supabase-js doesn't throw when the network fails. It answers `status: 0` with an empty `code`, so "no answer" and "refused"
   must be told apart by the database's own error code (`sendOutcome`, `web/src/messages/messageModel.js`).
 - Left as it was: social messages can be read but not answered in the CRM (`zella_meta_staff_reply` exists on the server).
-- The receptionist's fallback name is one constant in `messageModel.js`; replace it with the shared default when that is merged.
+- The receptionist's fallback name (Siva, owner, 23 Dec 2026) is one constant in `messageModel.js`; replace it with the shared default when that is merged.

@@ -10,7 +10,7 @@ import { useDraft } from "./useDraft";
 // Writing one message. What is typed lives under id (messageModel.js), so it is there again after leaving; a send with no
 // answer keeps it locked until it is known whether it went (never a second message, never "failed").
 //   send(request, draft) makes the call; onSent(answer) runs once it is queued
-export function Composer({ id, channel, label, subjectHint, hint, send, onSent, disabled }) {
+export function Composer({ id, channel, label, subjectHint, hint, send, onSent, disabled, className = "" }) {
   const d = useDraft(id);
   const sending = d.state === "sending", unsure = d.state === "unsure", locked = sending || unsure;
   const submit = async (event) => {
@@ -20,7 +20,7 @@ export function Composer({ id, channel, label, subjectHint, hint, send, onSent, 
     if (r?.result === "sent") await onSent(r.data);
   };
   return (
-    <form onSubmit={submit} className="tw:flex tw:flex-col tw:gap-2 tw:border-t tw:border-border tw:p-4">
+    <form onSubmit={submit} className={`tw:flex tw:flex-col tw:gap-2 tw:border-t tw:border-border tw:p-4 ${className}`}>
       {d.error && <Notice role="alert" tone="warning" icon="error">{d.error}</Notice>}
       {unsure && <Notice tone="warning" icon="help" action={<Button type="submit" variant="outline" size="sm">Check again</Button>}>We didn't get an answer, so this may or may not have been queued. Check again before writing another: it can't go twice.</Notice>}
       {channel === "email" && <Input value={d.subject ?? ""} disabled={locked} onChange={(e) => saveDraft(id, { subject: e.target.value })} placeholder={subjectHint || "Subject"} aria-label="Subject" className="tw:min-h-[var(--zella-tap-min)]" />}

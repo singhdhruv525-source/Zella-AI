@@ -28,6 +28,8 @@ async function login(b, email, { business = ALPHA, path = "/app", mobile = false
   return { ctx, p, errors, blocked };
 }
 const go = async (p, path) => { await p.goto(APP + path); await p.waitForTimeout(2200); };
+// Messages, once its list and what supports it have answered (a busy machine can take longer than a fixed wait)
+const openMessages = async (p) => { await go(p, "/app/inbox"); await p.locator("[data-conversation]").first().waitFor(); await p.waitForTimeout(1500); };
 const text = (p, sel) => p.locator(sel).first().innerText().catch(() => "");
 const shot = (p, name) => OUT ? p.screenshot({ path: `${OUT}/${name}.png` }) : null;
 // the count beside Calls in the menu (the callers waiting for a person)
@@ -170,7 +172,7 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
 
   // ---------------- B3-02 inbox and B3-06 partial failures
   s = await login(b, "own-a@b3.test", { path: "/app/inbox" });
-  await go(s.p, "/app/inbox");
+  await openMessages(s.p);
   const foot = () => text(s.p, 'nav[aria-label="Pages"]');
   const total = Number(/(\d+) conversations, page 1 of/.exec(await foot())?.[1]);
   check(total > 200, "B3-02 Messages counts every conversation, more than the 200 it once stopped at", await foot());
@@ -192,7 +194,7 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
 
   // previews fail: the list still shows, with a warning and "Preview unavailable"
   s = await login(b, "own-a@b3.test", { path: "/app/inbox", block: [(q) => q.url().includes("/rpc/zella_inbox_previews")] });
-  await go(s.p, "/app/inbox");
+  await openMessages(s.p);
   check(await s.p.locator("[data-conversation]").count() === 50 && /message previews/.test(await text(s.p, '[data-partial="messages"]'))
     && await s.p.locator("[data-conversation]", { hasText: "Preview unavailable" }).count() > 0, "B3-06 failed previews: full list, a warning, 'Preview unavailable'");
   s.blocked.rules.length = 0;
@@ -202,7 +204,7 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
 
   // integrations fail: not shown as "not connected"; replying is paused
   s = await login(b, "own-a@b3.test", { path: "/app/inbox", block: [(q) => q.url().includes("/rest/v1/integrations")] });
-  await go(s.p, "/app/inbox");
+  await openMessages(s.p);
   await s.p.locator("[data-conversation]", { hasText: /Message 5/ }).first().click(); await s.p.waitForTimeout(1500);
   const blockedText = await text(s.p, "[data-blocked]");
   check(/Couldn't check whether (text messaging|email) is connected/.test(blockedText) && !/isn't connected yet/.test(blockedText), "B3-06 failed integrations: 'couldn't check', not 'not connected'", blockedText);
@@ -211,7 +213,7 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
 
   // people (contact preferences) fail: replying is paused, never allowed
   s = await login(b, "own-a@b3.test", { path: "/app/inbox", block: [(q) => q.url().includes("/rest/v1/customers") && q.url().includes("do_not_contact")] });
-  await go(s.p, "/app/inbox");
+  await openMessages(s.p);
   await s.p.locator("[data-conversation]", { hasText: /Message 5/ }).first().click(); await s.p.waitForTimeout(1500);
   check(/contact preferences/.test(await text(s.p, "[data-blocked]")) && await s.p.locator('textarea[aria-label^="Reply"]').count() === 0, "B3-06 failed consent lookup: no reply box");
   await shot(s.p, "b3-06-consent-paused");
@@ -236,7 +238,7 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
       const rows = await response.json();
       return route.fulfill({ json: rows.map((row) => ({ ...row, do_not_contact: optedOut, do_not_sms: false, do_not_email: false })) });
     });
-    await go(s.p, "/app/inbox");
+    await openMessages(s.p);
     const row = s.p.locator("[data-conversation]", { hasText: /Message 5/ }).first();
     const name = await row.locator("span.tw\\:truncate").first().innerText();
     await row.click();
@@ -264,7 +266,7 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
 
   // ---------------- phone: inbox list -> conversation -> back
   s = await login(b, "own-a@b3.test", { path: "/app/inbox", mobile: true });
-  await go(s.p, "/app/inbox");
+  await openMessages(s.p);
   await s.p.locator("[data-conversation]").first().click(); await s.p.waitForTimeout(1200);
   const back = s.p.getByRole("button", { name: "Back to the list" });
   check(await back.isVisible(), "phone: the open item shows Back");

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { replyBlock, supportProblems } from "../src/crm/inbox.js";
+import { notThereYet } from "../src/messages/oldList.js";
 import * as model from "../src/messages/messageModel.js";
 
 const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -20,7 +21,7 @@ test("paging keeps the open conversation, its client and whether a reply is allo
   const states = [], loads = [], asked = [];
   let s, l, pending;
   const context = vm.createContext({
-    ...model, supportProblems, PAGE: 50, workspaceTerm: null, makeTerm: () => (k) => k, todayInput: () => "2026-12-23", rangeBounds: () => null,
+    ...model, supportProblems, notThereYet, PAGE: 50, makeTerm: () => (k) => k, todayInput: () => "2026-12-23", rangeBounds: () => null,
     useRef: (v) => ({ current: v }), useEffect() {}, useStopped: () => false, useRoster: () => ({ nameOf: {}, list: [] }), useSettled: (v) => v, useServerPages: () => list,
     useState: (first) => { const i = s++; if (!(i in states)) states[i] = first; return [states[i], (v) => { states[i] = v; }]; },
     useLoad(loader, deps) {
@@ -101,7 +102,7 @@ test("who answers: closed, the receptionist, a real take over, or the team; back
 });
 
 test("the receptionist is never named by hand", () => {
-  for (const f of ["MessagesPage", "ConversationPane", "Suggested", "SendingFailed", "NewMessage", "Composer"]) assert.doesNotMatch(read(`messages/${f}.jsx`), /\b(Ava|Lez)\b/, f);
+  for (const f of ["MessagesPage", "ConversationPane", "Suggested", "SendingFailed", "NewMessage", "Composer"]) assert.doesNotMatch(read(`messages/${f}.jsx`), /\b(Ava|Lez|Siva)\b/, f);
 });
 
 test("Messages draws its own tabs: no second row of links, one title, and the four addresses open the one page", () => {
@@ -110,4 +111,21 @@ test("Messages draws its own tabs: no second row of links, one title, and the fo
   assert.equal((page.match(/<h1/g) ?? []).length, 1);
   assert.match(read("BusinessApp.jsx"), /\["inbox", "messages", "drafts", "failed"\]\.includes\(key\) && \(\s*<MessagesPage key=\{workspace\.id\}/);
   assert.match(read("BusinessSettings.jsx"), /<MessagesPage embedded key=\{w\.id\}/);
+});
+
+test("on a phone the reply box and why there is none are pinned above the bar and the waiting caller, never under them", () => {
+  const css = read("styles/phone-nav.css");
+  assert.match(css, /\.pn-pin \{ position: sticky; bottom: 0;/);
+  assert.match(css, /html\.pn-phone:not\(\.pn-kb\) \.pn-pin \{ bottom: calc\(var\(--pn-bar-h\) \+ var\(--pn-safe\) \+ var\(--pn-strip-h\) \+ 4px\);/);
+  assert.match(pane, /<Composer className="pn-pin /);
+  assert.match(pane, /<div data-blocked className="pn-pin /);
+  assert.doesNotMatch(page, /<Card className="tw:grid[^"]*tw:overflow-hidden/, "a hidden overflow would unpin it");
+});
+
+test("before the database file is there the list still loads, and what it can't do is not offered", () => {
+  assert.match(page, /if \(!old && notThereYet\(list\.code\)\) setOld\(true\);/);
+  assert.match(page, /const newButton = canWrite && !old && /);
+  assert.match(page, /LIST_TABS\.includes\(tab\) && !old && <DateRangePicker/);
+  assert.match(page, /\{!old && <InputGroup /);
+  assert.match(page, /canReply=\{!old\}/);
 });

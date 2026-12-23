@@ -36,8 +36,8 @@ q "set session_replication_role = replica;
    ('${V}02','$A','${C}02','email','open','Gift card question',false,'2026-12-19 10:00Z','2026-12-19 10:00Z','2026-12-19 11:00Z','2026-12-19 10:00Z'),
    ('${V}03','$A','${C}03','sms','closed',null,false,'2026-12-18 10:00Z','2026-12-18 10:00Z','2026-12-18 11:00Z','2026-12-18 10:00Z'),
    ('${V}04','$A','${C}04','instagram','open',null,true,'2026-12-17 10:00Z','2026-12-17 10:00Z',null,null),
-   ('${V}05','$A','${C}01','call','open',null,true,'2026-12-21 10:00Z',null,null,null),
-   ('${V}06','$A','${C}01','sms','open',null,true,'2026-12-21 11:00Z',null,null,null),
+   ('${V}05','$A','${C}01','call','open',null,false,'2026-12-21 10:00Z',null,null,'2026-12-21 10:00Z'),
+   ('${V}06','$A','${C}01','sms','open',null,false,'2026-12-21 11:00Z',null,null,'2026-12-21 11:00Z'),
    ('${V}09','$B','${C}09','sms','open','Gift card question',true,'2026-12-21 10:00Z','2026-12-21 10:00Z',null,null);
  insert into public.calls (id, business_id, customer_id, conversation_id, status, direction, created_at) values ('5d700000-0000-4000-8000-0000000004a1','$A','${C}01','${V}06','completed','inbound','2026-12-21 11:00Z');
  insert into public.business_modules (business_id, module_id, enabled) select '$A', id, true from public.industry_modules where slug = 'calls' and industry_id = (select industry_id from public.businesses where id = '$A') on conflict do nothing" > /dev/null || { echo "FAIL fixtures"; exit 1; }
@@ -70,16 +70,18 @@ is "someone of another business can't" "$(as 09 "select public.zella_inbox_add_n
 is "the server's own key is refused, as before" "$("${P[@]}" -c "set role service_role" -c "select public.zella_inbox_add_note('${V}01', 'hi')" 2>&1 | code)" NOT_ALLOWED
 
 # 2. the page
-is "newest first, without calls or a call's own conversation" "$(page 04)" 1234
-is "texts, emails, everything else" "$(page 04 "'sms'") $(page 04 "'email'") $(page 04 "'social'")" "13 2 4"
-is "unread, and waiting for a person (never a closed one)" "$(page 04 "'all', 'unread'") $(page 04 "'all', 'human'")" "14 2"
+is "newest first, without calls; a text conversation that had a call stays" "$(page 04)" 61234
+is "texts, emails, everything else" "$(page 04 "'sms'") $(page 04 "'email'") $(page 04 "'social'")" "613 2 4"
+is "unread, and waiting for a person (never a closed one)" "$(page 04 "'all', 'unread'") $(page 04 "'all', 'human'")" "14 62"
 is "the days shown: from is kept, to is not" "$(page 04 "'all', 'all', null, '2026-12-18 10:00Z', '2026-12-20 10:00Z'")" 23
-is "a name, a company, a subject" "$(page 04 "'all','all','ana ex'") $(page 04 "'all','all','flowers'") $(page 04 "'all','all','gift'")" "1 3 2"
+is "a name, a company, a subject" "$(page 04 "'all','all','ana ex'") $(page 04 "'all','all','flowers'") $(page 04 "'all','all','gift'")" "61 3 2"
 is "a percent sign or underscore is a letter, not a pattern" "$(page 04 "'all','all','100%_'") $(page 04 "'all','all','%'") $(page 04 "'all','all','n_e'")|" "2 2 |"
 is "a phone number however it is written; three digits aren't one" "$(page 04 "'all','all','(555) 555-0104'") $(page 04 "'all','all','010'")|" "4 |"
-is "the unread counts, whatever is filtered" "$(as 04 "select (p ->> 'unread') || (p ->> 'has_social') || (p ->> 'total') from public.zella_messages_page('$A', 'email') p")" '{"all": 2, "sms": 1, "email": 0, "social": 1}true1'
-is "a viewer reads the page" "$(page 05)" 1234
-is "two a page: every one once, in order" "$(as 04 "with recursive t(p, n) as (select public.zella_messages_page('$A', p_limit => 1), 1 union all select public.zella_messages_page('$A', p_limit => 1, p_after => p -> 'next'), n + 1 from t where p -> 'next' <> 'null') select string_agg(right(p #>> '{rows,0,id}', 1), '' order by n) from t")" 1234
+is "how many wait and are unread, whatever is filtered" "$(as 04 "select (p ->> 'waiting') || (p ->> 'unread') || (p ->> 'has_social') || (p ->> 'total') from public.zella_messages_page('$A', 'email') p")" '{"all": 2, "sms": 1, "email": 1, "social": 0}2true1'
+# the menu's read (web/src/home/homeReads.js messagesWaiting), as the member: the same number, though a call waits too
+is "the menu's count is what waits inside" "$(as 04 "select count(*) from public.conversations where business_id = '$A' and not ai_handled and handover_at is not null and status <> 'closed' and channel <> 'call'")" "$(as 04 "select p #>> '{waiting,all}' from public.zella_messages_page('$A') p")"
+is "a viewer reads the page" "$(page 05)" 61234
+is "two a page: every one once, in order" "$(as 04 "with recursive t(p, n) as (select public.zella_messages_page('$A', p_limit => 1), 1 union all select public.zella_messages_page('$A', p_limit => 1, p_after => p -> 'next'), n + 1 from t where p -> 'next' <> 'null') select string_agg(right(p #>> '{rows,0,id}', 1), '' order by n) from t")" 61234
 is "another business's owner is refused, and sees only their own" "$(page 09 | said) $(page 09 '' "$B")" "NOT_A_MEMBER 9"
 is "someone who belongs to nobody is refused" "$(page 08 | said)" NOT_A_MEMBER
 is "anon can't run either" "$(ROLE=anon as 04 "select public.zella_messages_page('$A')" | said) $(ROLE=anon as 04 "select public.zella_message_send('$A', gen_random_uuid(), 'hi', '${V}01')" | said)" "permission denied permission denied"

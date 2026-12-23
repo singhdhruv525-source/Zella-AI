@@ -6,16 +6,17 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { explain, useLoad } from "../BusinessShared";
+import { makeTerm } from "../businessWorkspace";
 import { timeAgoLabel } from "../businessTime";
 import { byChannel, failedReason } from "../copy/sendReasons";
 import { inFlight } from "../crm/inFlight";
 import { useStopped } from "../paymentStopContext";
 import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { supabase } from "../supabase";
-import { sendOutcome } from "./messageModel";
+import { ownWords, receptionistOf, sendOutcome } from "./messageModel";
 
 const KINDS = [["tasks", "task", "Follow up"], ["reminders", "reminder", "Appointment reminder"], ["social", "social", "Social message"]];
-const words = (error) => (/NOT_RETRYABLE/.test(error?.message ?? "") ? "This one can't be sent again. It was already sent again, or its appointment has passed." : explain(error));
+const refused = (error) => (/NOT_RETRYABLE/.test(error?.message ?? "") ? "This one can't be sent again. It was already sent again, or its appointment has passed." : explain(error));
 
 // What couldn't be sent in the last 7 days (zella_failed_work: manager and up). Also Settings, Automations, Failure recovery.
 export function SendingFailed({ workspace, refreshKey, onNotice }) {
@@ -25,6 +26,8 @@ export function SendingFailed({ workspace, refreshKey, onNotice }) {
     if (!d) throw new Error("Failed messages unavailable.");
     return d;
   }, [workspace.id, refreshKey]);
+  const term = makeTerm(workspace), client = term("customer").toLowerCase();
+  const say = (text) => ownWords(text, { receptionist: receptionistOf(workspace), client, clients: term("customers").toLowerCase() });
   const stopped = useStopped();
   const rows = KINDS.flatMap(([key, kind, label]) => (data?.[key] ?? []).map((r) => ({ ...r, kind, label, key: `${kind}-${r.id}` })));
   const [problem, setProblem] = useState("");
@@ -41,7 +44,7 @@ export function SendingFailed({ workspace, refreshKey, onNotice }) {
     if (out.skipped) return;
     const result = sendOutcome(out.value);
     if (result === "sent") onNotice(done);
-    else setProblem(result === "unsure" ? "We didn't get an answer. If it's gone from this list, it worked." : words(out.value.error));
+    else setProblem(result === "unsure" ? "We didn't get an answer. If it's gone from this list, it worked." : refused(out.value.error));
     reload();   // the list says what is still waiting; the server does each only once
   }
   const again = (r) => act(r, "again", "sent", () => supabase.rpc("zella_retry_failed", { p_business_id: workspace.id, p_kind: r.kind, p_id: r.id }), "Queued to send again. It goes out on the next sending run.");
@@ -64,7 +67,7 @@ export function SendingFailed({ workspace, refreshKey, onNotice }) {
               <Icon name={r.unknown ? "help" : "error"} size="sm" className={r.unknown ? "tw:text-[var(--zella-warning)]" : "tw:text-destructive"} />
               <div className="tw:min-w-0 tw:flex-1 tw:basis-56">
                 <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-medium">{r.label}{byChannel(r.channel)}<StatusBadge tone={r.unknown ? "warning" : "danger"}>{r.unknown ? "Not sure" : "Not sent"}</StatusBadge></p>
-                <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{failedReason(r)}. {timeAgoLabel(r.at || r.due_at)}</p>
+                <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{say(failedReason(r))}. {timeAgoLabel(r.at || r.due_at)}</p>
               </div>
               {!stopped && <div className="tw:flex tw:flex-wrap tw:gap-2">
                 {r.unknown && <Button disabled={busy(r)} onClick={() => markSent(r)}>{working.has(`sent-${r.key}`) ? "Saving…" : "It was sent"}</Button>}
@@ -78,7 +81,7 @@ export function SendingFailed({ workspace, refreshKey, onNotice }) {
         <AlertDialogContent className="zv">
           <AlertDialogHeader>
             <AlertDialogTitle>Send this message again?</AlertDialogTitle>
-            <AlertDialogDescription>It may have been sent already, and then the customer gets it twice. Look at the conversation in your own inbox first. If it's there, choose It was sent instead.</AlertDialogDescription>
+            <AlertDialogDescription>It may have been sent already, and then the {client} gets it twice. Look at the conversation in your own inbox first. If it's there, choose It was sent instead.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
