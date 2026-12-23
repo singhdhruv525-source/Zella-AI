@@ -20,7 +20,7 @@ async function rpc(name, args) {
 export function ReconnectBanner({ workspace, onGo, tick }) {
   const { data } = useLoad(() => rpc("zella_connections_to_reconnect", { p_business_id: workspace.id }).catch(() => []), [workspace.id, tick]);
   if (!data?.length) return null;
-  const canFix = ["owner", "admin", "manager"].includes(workspace.role);
+  const canFix = ["owner", "admin"].includes(workspace.role);
   return (
     <div className="ba-banner alert" role="alert">
       <span>
@@ -29,7 +29,7 @@ export function ReconnectBanner({ workspace, onGo, tick }) {
       </span>
       {canFix
         ? <button type="button" className="ba-btn primary sm" onClick={() => onGo("integrations")}>Reconnect</button>
-        : <span className="ba-muted">Ask an owner or manager to reconnect it.</span>}
+        : <span className="ba-muted">Ask an owner or admin to reconnect it.</span>}
     </div>
   );
 }

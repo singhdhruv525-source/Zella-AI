@@ -11,7 +11,7 @@ import { zoneDay } from "./lib/time";
 // approve when the business has two (zella_approval_ok), and every step is in
 // the audit log. Nothing is erased until the request is carried out.
 
-export const DATA_RIGHTS_ROLES = ["owner", "admin", "manager"];
+export const DATA_RIGHTS_ROLES = ["owner", "admin"];
 const CAN_HANDLE = ["owner", "admin"];
 
 const KINDS = {
