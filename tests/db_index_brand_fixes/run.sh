@@ -17,7 +17,15 @@ q() { "${A[@]}" -d "${2:-$DB}" -c "$1" 2>&1; }
 IX=sql/zella_fk_indexes_2.sql; BR=sql/zella_review_brand_name.sql
 run() { "${A[@]}" -d "${2:-$DB}" -f "$REPO/$1" 2>&1; }
 back() { "$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/$1_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "${2:-$DB}" -q 2>&1; }
-fp() { "${A[@]}" -d "${1:-$DB}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
+# the app's structure (sql/live/fingerprint.sql) and what that leaves out: exact function text, grants, index and constraint
+# definitions, comments on indexes, and what the archive holds. A read that fails gives no fingerprint, never an equal one
+WIDE="select x from (
+    select 'f ' || oid::regprocedure || md5(pg_get_functiondef(oid)) || coalesce(proacl::text, '') x from pg_proc where pronamespace = 'public'::regnamespace and prokind in ('f', 'p')
+    union all select 'r ' || relname || relkind::text || relrowsecurity::text || coalesce(relacl::text, '') from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p', 'v', 'S')
+    union all select 'i ' || pg_get_indexdef(indexrelid) || indisvalid::text || coalesce(obj_description(indexrelid, 'pg_class'), '') from pg_index i join pg_class c on c.oid = i.indexrelid where c.relnamespace = 'public'::regnamespace
+    union all select 'k ' || conrelid::regclass || conname || pg_get_constraintdef(oid) from pg_constraint where connamespace = 'public'::regnamespace
+    union all select 'a ' || migration || signature || definition_md5 || md5(definition) from public.zella_function_archive) s order by x collate \"C\""
+fp() { local a b; a=$("${A[@]}" -d "${1:-$DB}" -f "$REPO/sql/live/fingerprint.sql") && b=$("${A[@]}" -d "${1:-$DB}" -c "$WIDE") && [ -n "$a" ] && [ -n "$b" ] || { echo "no fingerprint $RANDOM$RANDOM"; return 1; }; md5sum <<< "$a$b" | cut -c1-32; }
 bare_keys() { "${A[@]}" -d "${1:-$DB}" -f "$HERE/unindexed.sql"; }
 MARKED="select count(*) from pg_class where obj_description(oid, 'pg_class') = 'created by sql/zella_fk_indexes_2.sql'"
 # two indexes one of these files' tables has on the same leading columns in the same order, one of them made here and no longer than the other
@@ -120,7 +128,8 @@ o=$(back zella_review_brand_name); grep -q ROLLBACK_DRIFT <<< "$o" && ok "the br
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_review_post_result(uuid,integer)'::regprocedure), 'tried five times', 'tried 5 times'); end \$\$" > /dev/null
 q "create table public.zz_keep as select * from public.zella_function_archive where migration = 'zella_review_brand_name'; delete from public.zella_function_archive where migration = 'zella_review_brand_name'" > /dev/null
 o=$(back zella_review_brand_name); grep -q ROLLBACK_ARCHIVE <<< "$o" && ok "and a missing archive" || bad "archive: $o"
-q "insert into public.zella_function_archive select * from public.zz_keep; drop table public.zz_keep" > /dev/null
+o=$(q "with x as (insert into public.zella_function_archive select * from public.zz_keep returning 1) select count(*) from x"); t "the archive is put back for the next check" "$o" 2
+o=$(q "drop table public.zz_keep") || bad "drop the kept copy: $o"
 t "the refusals changed nothing" "$(fp)" "$after"
 o=$(back zella_review_brand_name && back zella_review_brand_name && back zella_fk_indexes_2 && back zella_fk_indexes_2) || bad "rollback: $o"
 t "both rollbacks (twice) restore production's structure exactly" "$(fp)" "$before"

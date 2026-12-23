@@ -1,4 +1,4 @@
 # The two Google review notices say "Zella Voice" (NN-12). Before zella_send_unknown (12:30), whose deploy steps publish Review Replies:
-# that workflow calls both functions. Independent of every other pending file.
+# that workflow calls both functions. After zella_brand_name_full (applied). No other pending file matters to it.
 sql: sql/zella_review_brand_name.sql
 after: zella_brand_name_full
