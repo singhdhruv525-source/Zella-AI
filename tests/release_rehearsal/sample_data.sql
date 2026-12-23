@@ -6,9 +6,15 @@
 -- sample businesses: 5a5a0000-0000-4000-8000-00000000000a 5a5a0000-0000-4000-8000-00000000000b
 -- sample rows: public.businesses=2 public.customers=3 public.appointments=2 public.sms_messages=3 public.contact_consents=3
 -- sample row ids: public.businesses=5a5a0000-0000-4000-8000-00000000000a public.businesses=5a5a0000-0000-4000-8000-00000000000b public.customers=5a5a0000-0000-4000-8000-0000000000a1 public.customers=5a5a0000-0000-4000-8000-0000000000a2 public.customers=5a5a0000-0000-4000-8000-0000000000b1 public.appointments=5a5a0000-0000-4000-8000-0000000000a3 public.appointments=5a5a0000-0000-4000-8000-0000000000b3 public.sms_messages=5a5a0000-0000-4000-8000-0000000000a4 public.sms_messages=5a5a0000-0000-4000-8000-0000000000a5 public.sms_messages=5a5a0000-0000-4000-8000-0000000000b4 public.contact_consents=5a5a0000-0000-4000-8000-0000000000a6 public.contact_consents=5a5a0000-0000-4000-8000-0000000000a7 public.contact_consents=5a5a0000-0000-4000-8000-0000000000b6
-insert into public.businesses (id, name, timezone, onboarding_status) values
-  ('5a5a0000-0000-4000-8000-00000000000a', 'Sample Salon A', 'America/New_York', 'active'),
-  ('5a5a0000-0000-4000-8000-00000000000b', 'Sample Plumbing B', 'America/Los_Angeles', 'active');
+insert into public.businesses (id, name, timezone) values
+  ('5a5a0000-0000-4000-8000-00000000000a', 'Sample Salon A', 'America/New_York'),
+  ('5a5a0000-0000-4000-8000-00000000000b', 'Sample Plumbing B', 'America/Los_Angeles');
+-- a business goes live only with a fallback number, as a real one does (sql/zella_fallback_number_required.sql)
+with a as (insert into public.ai_agents (business_id, name, is_default, agent_type)
+           select id, 'Receptionist', true, 'receptionist' from public.businesses where id::text like '5a5a0000-%' returning id, business_id)
+insert into public.ai_agent_configs (agent_id, business_id, escalation_rules)
+select id, business_id, '{"fallback_number": "+12125550111"}'::jsonb from a;
+update public.businesses set onboarding_status = 'active' where id::text like '5a5a0000-%';
 insert into public.customers (id, business_id, first_name, last_name, email, phone, do_not_sms) values
   ('5a5a0000-0000-4000-8000-0000000000a1', '5a5a0000-0000-4000-8000-00000000000a', 'Ana', 'Sample', 'ana@example.com', '+15555550111', false),
   ('5a5a0000-0000-4000-8000-0000000000a2', '5a5a0000-0000-4000-8000-00000000000a', 'Cal', 'Sample', 'cal@example.com', '+15555550112', true),
