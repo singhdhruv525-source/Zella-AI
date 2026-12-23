@@ -1,0 +1,2 @@
+# Tenant isolation audit F-18 (22 Dec 2026). Independent. Not while a business export runs (EXPORT_RUNNING).
+sql: sql/zella_export_list.sql

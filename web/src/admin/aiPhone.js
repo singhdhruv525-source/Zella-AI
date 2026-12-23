@@ -11,17 +11,21 @@ import { formatCount, formatMonthDay } from "../lib/format.js";
 
 // ---------- views and addresses ----------
 export const VIEWS = [["today", "Today"], ["numbers", "Numbers"], ["receptionists", "Receptionists"], ["calls", "Calls"],
-  ["quality", "Quality"], ["providers", "Providers"], ["switches", "Switches"]];
+  ["quality", "Quality"], ["switches", "Switches"]];
 const VIEW_KEYS = new Set(VIEWS.map(([k]) => k));
 export const viewOf = (sub) => (typeof sub === "string" && VIEW_KEYS.has(sub) ? sub : "today");
 export const viewPath = (view) => (view === "today" || !VIEW_KEYS.has(view) ? "/ai-phone" : `/ai-phone/${view}`);
 
 // The old AI receptionists and Voice and numbers addresses open the view that has them now (saved links keep working).
-const LEGACY_VOICE = { numbers: "numbers", calls: "calls", routing: "receptionists", providers: "providers" };
+const LEGACY_VOICE = { numbers: "numbers", calls: "calls", routing: "receptionists" };
+// the Providers view left AI and phone for the Providers page (owner, 16 Dec 2026); its voice parts are on Vapi's page
+const PROVIDERS_NOW = "/providers/vapi";
 export function legacyTarget(pathname) {
   const parts = String(pathname ?? "").split("/").filter(Boolean);
   if (parts[0] === "agents" && parts.length === 1) return viewPath("receptionists");
+  if (parts[0] === "ai-phone" && parts[1] === "providers" && parts.length === 2) return PROVIDERS_NOW;
   if (parts[0] !== "voice") return null;
+  if (parts[1] === "providers") return PROVIDERS_NOW;
   return viewPath(LEGACY_VOICE[parts[1]] ?? "today");
 }
 
@@ -209,6 +213,15 @@ export function moveDialogWords(d) {
   return { title: "Decline the move", confirmLabel: "Decline", cancelLabel: "Cancel", danger: true, reason: true };
 }
 
+// What the page says after "Complete the move" (D-272): the server cancels a move whose receiving business was paused
+// or canceled after approval and answers { status: "cancelled", cancelled_because: "DESTINATION_CLOSED" }, so "Moved"
+// only for a completed move; an answer that says neither is never read as moved.
+export function moveCompleteWords(r) {
+  if (r?.status === "completed") return "Moved. The number is paused at the new business until it is set up there.";
+  if (r?.status === "cancelled") return "Not moved. The business getting the number is paused or canceled, so the move was canceled and the number stays where it is.";
+  return "The answer didn't say whether it moved. Check the move's status in the list.";
+}
+
 // ---------- Receptionists ----------
 export function receptionistStatus(a, available = true) {
   if (!available || typeof a?.live !== "boolean") return { word: "Unknown", tone: "grey" };
@@ -334,12 +347,14 @@ export function failureWords(code) {
 }
 export function callResult(row) {
   if (row?.transfer_status === "failed" || row?.transfer_status === "no_one_available") return { word: "Transfer didn't connect", tone: "amb" };
-  if (row?.status === "completed" || row?.status === "answered") return { word: "Answered", tone: "ok" };
+  // "Answered" only from the server's flag (zella_call_answered, D-286); a picked-up call still going is in progress
+  if (row?.status === "completed") return row.answered === true ? { word: "Answered", tone: "ok" } : row.answered === false ? { word: "Not answered", tone: "grey" } : { word: "Ended", tone: "grey" };
   if (row?.status === "failed") return { word: "Failed", tone: "red" };
   if (row?.status === "missed") return { word: "Missed", tone: "amb" };
   return { word: "In progress", tone: "grey" };
 }
-export const CALL_FILTERS = [["all", "All"], ["completed", "Answered"], ["failed", "Failed"], ["missed", "Missed"], ["inbound", "Inbound"], ["outbound", "Outbound"]];
+// "completed" filters the status (the call ended normally), which is not the same as answered (D-286)
+export const CALL_FILTERS = [["all", "All"], ["completed", "Completed"], ["failed", "Failed"], ["missed", "Missed"], ["inbound", "Inbound"], ["outbound", "Outbound"]];
 export const periodWords = (days) => (days === 1 ? "last 24 hours" : `last ${n(days)} days`);
 export function callFilterArgs(key) {
   return {

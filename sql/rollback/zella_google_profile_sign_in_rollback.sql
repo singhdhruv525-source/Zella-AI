@@ -2,10 +2,12 @@
 --   * Refuses (REVIEWS_LIVE) while reviews_live is on: the restored functions would read and post with Zella Voice's
 --     old shared Google login. Turn it off first. The settings table (against writes) and the connections table are
 --     locked to commit first, so the switch can't be turned on or inserted, nor a connection saved, while it runs.
---   * Each changed function goes back to its archived original, byte for byte: zella_oauth_state_issue (production's or
---     the mailbox file's version, whichever it was), zella_review_claim_fetch, _claim_posts, _work_waiting,
---     zella_reviews_list, zella_review_decide, zella_review_ingest, zella_review_source_save (and its grant to signed-in
---     people), zella_run_scheduled_job and zella_run_schedule_group. Refuses (ROLLBACK_DRIFT) when one is neither this
+--   * Each changed function goes back to its archived original, byte for byte: zella_oauth_state_issue,
+--     zella_review_claim_fetch, _claim_posts, _work_waiting,
+--     zella_reviews_list, zella_review_decide, zella_review_ingest (production's or
+--     sql/zella_review_brand_name.sql's, whichever it was), zella_review_source_save (and its grant to signed-in
+--     people), zella_run_scheduled_job, zella_run_schedule_group and
+--     zella_export_left_out. Refuses (ROLLBACK_DRIFT) when one is neither this
 --     file's version nor the original, for example when another migration changed it since: roll that one back first.
 --   * oauth_states: Google profile sign-ins (short lived, never customer data) are deleted and the provider check is
 --     put back exactly as it was.
@@ -52,18 +54,17 @@ begin
   -- no archive row (a second run, or a lost row) a function must already be one of its originals: anything else is
   -- refused, never taken for "already back" (CodeAnt on #267).
   for r in select sig, array_agg(mine) as mine, array_agg(orig) as orig from (values
-      ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', '7e97f7aa8692087f41a58189db1b1801', '26d8f9711f20f6cef0b889c5848cac16'),
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', '9383a831f71d847afa51975aeebde197', '3c293bb1bf7ccf7dcd378e079467d1f0'),
       ('public.zella_review_claim_fetch(integer)',          '0c2bc4c3d33e269a256e59d559d0640c', 'dacc5e7c8b016b864e17ebbb33099704'),
-      ('public.zella_review_claim_posts(integer)',          '2083111e530b35cdefda3edf66b48a2a', '80818e861c1ade88bfd03d448946d2bd'),
       ('public.zella_review_claim_posts(integer)',          '5e45ee97ac2b0990b5be47a3f36a65e0', 'cf902679ce839cffc5ea888b39aa769f'),
       ('public.zella_review_work_waiting()',                '25117bfa52396f0ef0e3e67eebc2de77', '2324e46734388b42d264c2b15b7d6478'),
       ('public.zella_reviews_list(uuid,text)',              '9ffb157a6e96d5fd06d5764af51ada1f', 'e2786339cb0558569995b908ed0984e8'),
       ('public.zella_review_decide(uuid,text,text)',        '98977cad95f940dd14dac9499efbff34', '3abc7388988bc67c6cec125d4bee4d86'),
       ('public.zella_review_ingest(uuid,integer,jsonb)',    'df98a4bf8ecb5bd80561cdf696978667', '6a30e27a2bca2377eb3964298ae91109'),
+      ('public.zella_review_ingest(uuid,integer,jsonb)',    'df98a4bf8ecb5bd80561cdf696978667', '68a20cbc260f8672091f7f826465579b'),
       ('public.zella_review_source_save(uuid,text,text,boolean)', '8f8344fd3be999bef6fc47bcb45424bd', '66f5340d37049e59141bd049b417f0c9'),
+      ('public.zella_export_left_out()',                    'd9da95162b4eaafc473479e67ea216a1', '5ccd91c7ae5c29c98d1f3147a3a3729c'),
       ('public.zella_run_scheduled_job(text)',              '11f98c25c79c4358e48068d89bb5c64a', 'd18b6abe08cff38711d23510e9597434'),
-      ('public.zella_run_schedule_group(text)',             '76930df8564d05d7cbb59d45511629e9', 'da0cd70442d60d9879d36205d50c5d96'),
       ('public.zella_run_schedule_group(text)',             '4e1f925fbc5a1cc791a06dc276b558ed', 'd8d204d694f2626f2ad393affcff3ac7')) t(sig, mine, orig)
       group by sig loop
     if to_regprocedure(r.sig) is null then raise exception 'ROLLBACK_DRIFT: % is missing', r.sig; end if;
@@ -77,7 +78,7 @@ begin
     end if;
     if md5(d) = any (r.mine) then
       if not v_have then raise exception 'ROLLBACK_ARCHIVE_MISSING: the archived original of % is missing', r.sig; end if;
-      if v_md5 is distinct from r.orig[array_position(r.mine, md5(d))] then
+      if not exists (select 1 from unnest(r.mine, r.orig) u(m, o) where u.m = md5(d) and u.o = v_md5) then
         raise exception 'ROLLBACK_DRIFT: the archived original of % is not the one its current version was made from', r.sig;
       end if;
     elsif not v_have then
@@ -109,11 +110,7 @@ begin
     alter table public.oauth_states drop constraint if exists oauth_states_provider_check;
     execute 'alter table public.oauth_states add constraint oauth_states_provider_check ' || (v_def #>> '{}');
   end if;
-  if (select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.oauth_states'::regclass and conname = 'oauth_states_provider_check') like '%gmail%' then
-    comment on table public.oauth_states is 'Calendar and mailbox sign ins started by calendar-connect and business-email: single use, short lived, server only';
-  else
-    comment on table public.oauth_states is 'Calendar sign ins started by calendar-connect: single use, short lived, server only';
-  end if;
+  comment on table public.oauth_states is 'Calendar and mailbox sign ins started by calendar-connect and business-email: single use, short lived, server only';
 
   -- the new functions. The trigger that removes a deleted connection's Vault token goes only with the connections
   -- table (below, when nobody connected): kept connections keep it, so a business deleted later never leaves a usable

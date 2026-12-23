@@ -71,8 +71,9 @@ test("the Switches view says when a switch off cancelled a waiting request (AI a
 });
 // the AI model page (admin/AiModelGate.jsx) and the AI providers panel are replaced on this branch by the AI and phone
 // views, which don't decide model changes; their checks stay on the branches that have those screens
+// the role editor moved to Security, Users and access (owner, 20 Dec 2026): admin/RolesAccess.jsx
 test("the role editor never asks from a stale or empty form", () => {
-  const ap = src("settings/AdminPanels.jsx");
+  const ap = src("admin/RolesAccess.jsx");
   const confirm = ap.slice(ap.indexOf('title="Ask to change role permissions"'), ap.indexOf("for (const r of changed)"));
   assert.match(confirm, /if \(stale\) throw/);
   assert.match(confirm, /if \(!changed\.length\) throw/);

@@ -177,7 +177,7 @@ test("a confirm with its own fields passes its dirty state: Escape and Close ope
   const { readFileSync } = await import("node:fs");
   const confirm = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
   assert.match(confirm, /dirty=\{Boolean\(dirty \|\| text\.trim\(\) \|\| typed\.trim\(\)\)\}/);
-  const providers = readFileSync(new URL("../src/admin/aiphone/ProvidersView.jsx", import.meta.url), "utf8");
+  const providers = readFileSync(new URL("../src/admin/ProvidersVoice.jsx", import.meta.url), "utf8");
   assert.match(providers, /<GuardConfirm[^>]*dirty=\{isDirty\(START, f\)\}/, "Add a price: a typed price counts as unsaved input");
 });
 

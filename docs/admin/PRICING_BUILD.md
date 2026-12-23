@@ -61,16 +61,16 @@ platform prices, so it isn't reused; it still records each business's own prices
 | Core `plan_core` | 23900 | 239000 | 19900 | |
 | Nova `plan_nova` | 49900 | 499000 | 34900 | |
 | Apex `plan_apex` | 109900 | 1099000 | 79900 | P5: 1,750 minutes, rollover 350 |
-| Custom `plan_custom` | from 249900 | quoted (null) | from 199900 | priced per business; per-business values live in `business_plans` |
+| Custom `plan_custom` | 249900 (no longer a floor or shown, D-318) | quoted (null) | 199900 (no longer a floor or shown) | priced per business with no minimum; per-business values live in `business_plans` |
 
 Limits (`pricing_plan_limits`, value or unlimited; a limit the documents don't state has no row): minutes, texts,
 emails, automation runs, users, locations and numbers included, calls at the same time, AI voices, longest call (10),
 CRM contacts, custom fields, knowledge words, texts per day, default spend cap (cents), rollover percent and the minutes
 cap (minutes only, monthly and yearly, P7: Core 40, Nova 120, Apex 350),
 recording retention days (Nova 30, Apex 90, Custom 365; P4; recording stays off), activation business days (min, max),
-minute packs a month (Core 2), pack minutes a month (500, 1,500, 3,000; L3), Core automation add-on caps (2 packs or 4
-singles), Custom eligibility (10 users, with 4 locations or 3,000 minutes; L4). `tests/pricing_v11/run.sh` holds the full
-expected table.
+minute packs a month (Core 2), pack minutes a month (500, 1,500, 3,000; L3; v12, D-277: Core 500, Nova and Apex no limit), Core automation add-on caps (2 packs or 4
+singles), Custom eligibility (10 users, with 4 locations or 3,000 minutes; L4). `tests/pricing_v11/run.sh` holds v11's full
+expected table; `tests/pricing_v12/run.sh` checks v12's changes (Nova and Apex pack minutes unlimited, the `ai_texting` add-on).
 
 Add-ons: 6 automation, 22 service, 12 packs (`pricing_addons`), each with availability per plan. Custom: Custom
 includes all 44 automations (P1), recordings (1 year), brand voice, spam per location, detailed reports and users;
@@ -112,7 +112,7 @@ Names are in American English (BRD-3): "inquiry" and "enrollment" where the docu
 | Custom fields | **Not built yet** | the record-type field save functions |
 | Knowledge size (words) | **Not built yet** | the knowledge publish function |
 | Rollover (P7: minutes only, monthly and yearly, cap 20% of the plan's minutes: Core 40, Nova 120, Apex 350) | **Yes**: `zella_billing_open_period` and `zella_billing_rollover_reconcile` (`zella_billing_allowances.sql`, live) carry up to 20% of the plan's unused minutes, used first, expiring after one month, never texts or emails; a cancellation loses it. The one gap, a downgrade keeping the higher plan's cap, is fixed by `sql/zella_rollover_minutes_cap.sql` (built, not applied; `tests/rollover_minutes/run.sh`). Packs (P9): they last 90 days from purchase and never roll over, so the carry never passes the plan's cap; built in `sql/zella_pack_90_days.sql` (built, not applied; after the cap file; `tests/pack_90_days/run.sh`). Before it, packs end with their month and 20% of an unused minutes pack rolls over | done once both files are applied |
-| Minute packs a month (Core 2) and pack minutes a month (500 / 1,500 / 3,000) | **Enforced when packs are chosen in setup; the grant and purchase paths are being added** (team decision, 4 Dec 2026: enforced on every grant and purchase; today `zella_admin_pack_grant` has no monthly limit) | the pack grant and the future pack purchase function |
+| Minute packs a month (Core 2) and pack minutes a month (500 / 1,500 / 3,000 in v11; Core 500, Nova and Apex no limit in v12, D-277) | **Enforced when packs are chosen in setup; the grant and purchase paths are being added** (team decision, 4 Dec 2026: enforced on every grant and purchase; today `zella_admin_pack_grant` has no monthly limit) | the pack grant and the future pack purchase function |
 | Users, phone numbers | Yes, from the business's saved plan (`zella_entitlement_allows`; closed by `zella_plan_limits_closed.sql`) | unchanged |
 | Minutes, texts, emails | Metered and gated behind the `usage_enforcement` switches: `messages` on since 29 Nov 2026 (owner's approval), `calls` off (`docs/MEMORY.md` §4, `docs/SCHEMA_STATUS.md`); this file changes neither | unchanged |
 
@@ -172,8 +172,14 @@ Request: `{ action: "pricing_catalog" }`. Answer:
 }
 ```
 
-- Plans are in order Core, Nova, Apex, Custom. `yearly` is `null` for Custom (quoted). For Custom show "from" before
-  the monthly and setup prices (`priced_per_business: true`).
+- Plans are in order Core, Nova, Apex, Custom. `yearly` is `null` for Custom (quoted). Custom shows no price at all
+  (owner, 20 Dec 2026, D-318): only "For enterprise needs, contact Zella Voice"; a business already on Custom sees its own
+  agreed price. The catalogue's Custom row still stores `monthly_price_cents` 249900 and a setup fee, because the column
+  must hold a positive price (`pricing_plans`, not null, above 0); `zella_admin_pricing_catalog` returns them, but they are
+  never shown (the admin price list, plan cards and chips read `priced_per_business` and say "Agreed per business"; the
+  owner's plan cards show Custom with no price, only Talk to Zella Voice) and never charged or used as a floor: a Custom
+  business pays its own `business_plans` price (`zella_renewal_price`, the renewal checkout), and plan checks have no
+  Custom minimum (`sql/zella_custom_no_minimum.sql`, CodeAnt on #896).
 - `limits`: a number, or the word `"unlimited"`. A key that is missing is **not stated** for that plan: show nothing or
   "Set in the contract" (Custom), never 0. `default_spend_cap_cents` is cents. `recording_retention_days` is what the
   plan promises; recording itself is switched off until counsel reviews it (P4): say so next to it.

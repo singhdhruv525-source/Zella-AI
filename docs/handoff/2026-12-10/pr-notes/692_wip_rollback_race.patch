@@ -1,0 +1,119 @@
+diff --git a/sql/rollback/zella_erase_customer_export_copies_rollback.sql b/sql/rollback/zella_erase_customer_export_copies_rollback.sql
+index f038b02c6..8c665d10b 100644
+--- a/sql/rollback/zella_erase_customer_export_copies_rollback.sql
++++ b/sql/rollback/zella_erase_customer_export_copies_rollback.sql
+@@ -11,6 +11,8 @@
+ -- trigger ends them) and run it again. The jobs table is locked in exclusive mode first, for the short transaction
+ -- (plain reads go on; every lock waits at most 2 seconds, AI-12): an erasure locks the business's live exports before it
+ -- marks one, so one under way finishes first and its mark is counted, and one that starts later waits for the rollback.
++-- The customers table is locked in exclusive mode before the jobs table (found by CodeAnt): an erasure holds its
++-- customer row from its first write, so the rollback waits for one under way at that lock, before the check.
+ -- Rules: DB-4, NN-10, AI-12, D-139.
+ begin;
+ do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+@@ -20,6 +22,10 @@ do $$ begin   -- read committed only: a statement after the lock below sees what
+ end $$;
+ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+ set local lock_timeout = '2s';
++-- customers first (CodeAnt on #692): an erasure locks its customer row before its first write, so one under way
++-- finishes (and marks its exports) before the check below, and one that starts later waits for this rollback and then
++-- runs the restored erasure; without it, an erasure waiting on the jobs lock went on after the trigger was dropped
++lock table public.customers in exclusive mode;
+ lock table public.business_export_jobs in exclusive mode;
+ do $$
+ declare n bigint;
+diff --git a/tests/erase_customer_export_copies/rollback_race.sh b/tests/erase_customer_export_copies/rollback_race.sh
+new file mode 100755
+index 000000000..f0444dce2
+--- /dev/null
++++ b/tests/erase_customer_export_copies/rollback_race.sh
+@@ -0,0 +1,74 @@
++#!/usr/bin/env bash
++# Zella Voice: the rollback of sql/zella_erase_customer_export_copies.sql never drops the trigger while an erasure that
++# will mark an export is in flight (CodeAnt on #692). Usage: rollback_race.sh <db>, on a database built with the file
++# applied (isolated test server only, QA-1; called by run.sh after its guard). Fake values only (SEC-4).
++# Session E, the owner, erases a customer whose business has an export being made. A trigger this test adds holds E at
++# its first write (the customer's text message), after it holds the customer row and before it reaches the exports.
++# Session R then runs the rollback. E goes on once R is seen waiting on a lock in pg_locks (the activity snapshot cleared
++# before every look), or once R has finished. The rollback must wait for E and then refuse (ROLLBACK_BLOCKED: E marked
++# the export), never commit while E goes on to mark it: then the export would finish 'ready' with no trigger left to end
++# it. Synchronized on the locks, never on timing; run-unique names; 15 second limits.
++# Prints "RB_RACE_OK" or "RB_RACE_FAIL <why>".
++set -uo pipefail
++DB=$1
++REPO="$(cd "$(dirname "$0")/../.." && pwd)"
++P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
++EAPP="zr_ex_rb_e_$$_$RANDOM"; RAPP="zr_ex_rb_r_$$_$RANDOM"; TRG="zr_ex_rb_hold_$$_$RANDOM"
++ELOG=$(mktemp); RLOG=$(mktemp)
++cleanup() { "${P[@]}" -c "drop trigger if exists $TRG on public.sms_messages" -c "drop function if exists public.$TRG()" > /dev/null 2>&1; rm -f "$ELOG" "$RLOG"; }
++trap cleanup EXIT
++ids=$("${P[@]}" <<'SQL'
++with i as (select id from public.industries limit 1),
++     b as (insert into public.businesses (name, industry_id, is_active) select 'Export rollback race', id, true from i returning id),
++     u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'ex-rb-' || gen_random_uuid() || '@example.com', now()) returning id),
++     m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),
++     c as (insert into public.customers (business_id, first_name, phone, created_at) select id, 'EXRBSECRET', '+15555550187', now() - interval '1 day' from b returning id, business_id),
++     s as (insert into public.sms_messages (business_id, customer_id, direction, status, from_number, to_number, message_body)
++           select business_id, id, 'inbound', 'received', '+15555550187', '+15555550100', 'EXRBSECRET text' from c returning id),
++     j as (insert into public.business_export_jobs (requested_by, request_reason, business_id, business_name, status, attempts, claim_token, claimed_at, started_at, progress)
++           select u.id, 'Test export', c.business_id, 'Export rollback race', 'running', 1, gen_random_uuid(), now(), now(), '{"done": ["customers"]}' from c, u returning id),
++     t as (insert into public.business_export_tables (job_id, table_name, row_count) select j.id, 'customers', 1 from j returning job_id),
++     r as (insert into public.business_export_rows (job_id, table_name, k, r) select j.id, 'customers', c.id::text, jsonb_build_object('first_name', 'EXRBSECRET') from j, c, t returning job_id)
++select c.business_id || ' ' || c.id || ' ' || u.id || ' ' || j.id from c, u, m, s, j, t, r;
++SQL
++)
++read -r biz cust owner job <<< "$ids"
++[ -n "${job:-}" ] || { echo "RB_RACE_FAIL setup"; exit 1; }
++"${P[@]}" > /dev/null <<SQL || { echo "RB_RACE_FAIL hold trigger"; exit 1; }
++create function public.$TRG() returns trigger language plpgsql as \$f\$
++declare n integer := 0;
++begin
++  if new.business_id = '$biz' and current_setting('application_name') = '$EAPP' then
++    loop
++      perform pg_stat_clear_snapshot();
++      if exists (select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
++                  where a.datname = current_database() and a.application_name = '$RAPP' and not l.granted) then
++        raise notice 'ROLLBACK_WAITED'; exit;
++      end if;
++      exit when exists (select 1 from pg_stat_activity a where a.datname = current_database() and a.application_name = '${RAPP}_done');
++      n := n + 1; if n > 300 then raise exception 'RB_RACE_TIMEOUT: the rollback neither waited nor finished'; end if;
++      perform pg_sleep(0.05);
++    end loop;
++  end if;
++  return new;
++end \$f\$;
++create trigger $TRG before update on public.sms_messages for each row execute function public.$TRG();
++SQL
++( PGAPPNAME=$EAPP "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '$owner', 'role', 'authenticated', 'aal', 'aal1')::text, true);
++    set local role authenticated; select public.zella_erase_customer('$biz', '$cust'); commit;" > "$ELOG" 2>&1; echo "e $?" >> "$ELOG" ) &
++epid=$!
++n=0; until [ "$("${P[@]}" -c "select count(*) from pg_stat_activity where datname = current_database() and application_name = '$EAPP' and wait_event = 'PgSleep'")" = 1 ]; do
++  n=$((n + 1)); [ $n -gt 300 ] && { wait "$epid"; echo "RB_RACE_FAIL the erasure was never held: $(cat "$ELOG")"; exit 1; }
++  kill -0 "$epid" 2> /dev/null || { wait "$epid"; echo "RB_RACE_FAIL the erasure ended early: $(cat "$ELOG")"; exit 1; }
++  "${P[@]}" -c "select pg_sleep(0.05)" > /dev/null; done
++PGAPPNAME=$RAPP "${P[@]}" -f "$REPO/sql/rollback/zella_erase_customer_export_copies_rollback.sql" > "$RLOG" 2>&1; rrc=$?
++PGAPPNAME=${RAPP}_done "${P[@]}" -c "select pg_sleep(1)" > /dev/null &
++wait "$epid"
++wait
++marked=$("${P[@]}" -c "select count(*) from public.audit_logs where action = 'export.erasure_pending' and entity_id = '$job'")
++trg=$("${P[@]}" -c "select count(*) from pg_trigger where tgname = 'zella_export_erasure_end'")
++if ! grep -qx 'e 0' "$ELOG"; then echo "RB_RACE_FAIL the erasure: $(grep -m1 ERROR "$ELOG")"
++elif [ "$rrc" = 0 ]; then echo "RB_RACE_FAIL the rollback ran while the erasure was in flight (export marked: $marked, trigger left: $trg)"
++elif ! grep -q "ROLLBACK_BLOCKED: 1 export(s)" "$RLOG" || [ "$trg" != 1 ] || [ "$marked" != 1 ]; then echo "RB_RACE_FAIL rollback: $(grep -m1 ERROR "$RLOG"); marked $marked, trigger $trg"
++elif ! grep -q ROLLBACK_WAITED "$ELOG"; then echo "RB_RACE_FAIL the rollback never waited for the erasure (not synchronized on the locks)"
++else echo RB_RACE_OK; fi
+diff --git a/tests/erase_customer_export_copies/run.sh b/tests/erase_customer_export_copies/run.sh
+index d6bc180bc..f6f488dce 100755
+--- a/tests/erase_customer_export_copies/run.sh
++++ b/tests/erase_customer_export_copies/run.sh
+@@ -70,6 +70,10 @@ done
+ # a table copied by the worker while the erasure runs never keeps the old data (race.sh)
+ zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
+ out=$(bash "$REPO/tests/erase_customer_export_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "an export copying or finishing during the erasure goes on and is ended, never ready (the jobs are locked first)" || bad "race: $out"
++# a rollback that comes while an erasure is under way waits for it and refuses: it never drops the trigger an export
++# the erasure marks needs (rollback_race.sh, CodeAnt on #692)
++zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the rollback race"
++out=$(bash "$REPO/tests/erase_customer_export_copies/rollback_race.sh" "$DB" 2>&1); [ "$out" = RB_RACE_OK ] && ok "a rollback during an erasure waits for it (customers first), then refuses: the export it marked keeps its trigger" || bad "rollback race: $out"
+ 
+ # an export the erasure marked while it was being made: the rollback refuses while it is still being made (its trigger
+ # is what ends it when it finishes), nothing changes; once it has finished (ended by the trigger) the rollback runs

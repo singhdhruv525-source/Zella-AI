@@ -57,3 +57,14 @@ Deno.test("database call times out or throws: 503 so Google retries, and the cal
     assertEquals(signal instanceof AbortSignal, true);
   } finally { globalThis.fetch = realFetch; }
 });
+
+// a null or malformed answer from the database is a database failure: the same safe 503, never an uncaught error (500)
+for (const text of ["null", '"ok"', "42", '[{"ok":true}]']) {
+  Deno.test(`database answers ${text}: 503 try_again so Google retries`, async () => {
+    globalThis.fetch = (() => Promise.resolve(new Response(text, { status: 200 }))) as typeof fetch;
+    try {
+      const r = await post(lead);
+      assertEquals([r.status, await r.json()], [503, { ok: false, error: "try_again" }]);
+    } finally { globalThis.fetch = realFetch; }
+  });
+}

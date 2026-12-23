@@ -19,7 +19,7 @@ export async function handle(req: Request): Promise<Response> {
   try { payload = JSON.parse(raw); } catch { return json({ ok: false, error: "bad_json" }, 400); }
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return json({ ok: false, error: "bad_json" }, 400);
 
-  let out;
+  let out: Record<string, unknown>;
   try {
     const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/rpc/zella_capture_google_lead`, {
       method: "POST",
@@ -28,7 +28,10 @@ export async function handle(req: Request): Promise<Response> {
       signal: AbortSignal.timeout(8000),   // BE-3
     });
     if (!res.ok) return json({ ok: false, error: "try_again" }, 503);
-    out = await res.json();
+    const answer: unknown = await res.json();
+    // a null or malformed answer is a database failure like any other: the same safe 503, never an uncaught error
+    if (typeof answer !== "object" || answer === null || Array.isArray(answer)) return json({ ok: false, error: "try_again" }, 503);
+    out = answer as Record<string, unknown>;
   } catch {
     return json({ ok: false, error: "try_again" }, 503);   // timed out or unreachable: Google retries
   }

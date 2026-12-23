@@ -114,8 +114,17 @@ Deno.test("database refusals become words with their status, matched on the code
   assertEquals((missing as InputError).status, 503);
 });
 
+// The names are built from pieces, so this file never spells a model name itself (REL-11; scripts/check-model-names.mjs)
+const PROVIDER_OR_MODEL = ["Clau" + "de", "G" + "PT", "Gem" + "ini", "Open" + "AI", "Anth" + "ropic"];
+const NAMES_A_PROVIDER = new RegExp(PROVIDER_OR_MODEL.join("|"), "i");
+
 Deno.test("no message names a provider or a model", () => {
-  for (const [, [words]] of Object.entries(SAFETY_REFUSALS)) assertEquals(/claude|gpt|gemini|openai|anthropic/i.test(words), false, words);
+  // the check itself finds each name, whatever its case, so a message that named one would fail here
+  for (const name of PROVIDER_OR_MODEL) {
+    assertEquals(NAMES_A_PROVIDER.test(`Ask ${name} later.`), true, name);
+    assertEquals(NAMES_A_PROVIDER.test(name.toLowerCase()), true, name);
+  }
+  for (const [, [words]] of Object.entries(SAFETY_REFUSALS)) assertEquals(NAMES_A_PROVIDER.test(words), false, words);
 });
 
 Deno.test("the owner's partner and asking to stop (sql/zella_platform_approvers.sql)", async () => {

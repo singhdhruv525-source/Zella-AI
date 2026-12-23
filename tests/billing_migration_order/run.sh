@@ -60,6 +60,11 @@ EF=$S/zella_billing_email_fixes.sql; EMB=$S/zella_stripe_embedded_checkout.sql; 
 XL=$S/zella_extra_line_money_rules.sql; XL_RB=$R/zella_extra_line_money_rules_rollback.sql
 EF_RB=$R/zella_billing_email_fixes_rollback.sql; EMB_RB=$R/zella_stripe_embedded_checkout_rollback.sql; OP_RB=$R/zella_stripe_owner_pay_rollback.sql
 CAP_RB=$R/zella_rollover_minutes_cap_rollback.sql; PK_RB=$R/zella_pack_90_days_rollback.sql
+# production's files between the cap and pack_90_days (sql/MANIFEST order): pack_90_days, still pending, now changes
+# zella_billing_overview_v1, the body zella_billing_overview wraps since zella_billing_tab_reads, so it is applied on
+# them as production has them (deploy queue repair, 15 Dec 2026). Rolled back newest first before the cap's rollback.
+BR=(zella_email_must zella_email_documents zella_billing_admin_reads zella_business_addons zella_billing_tab_reads)
+br_rb() { local i; for ((i = ${#BR[@]} - 1; i >= 0; i--)); do run "$R/${BR[$i]}_rollback.sql" > /dev/null || return 1; done; }
 PIS='public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)'; INV='public.zella_billing_email_invoice_trg()'
 CSU='public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'
 PIS_PROD=e7a39b17547fe5eefda25aa12c7fc0d2; PIS_OP=aa9d3e91554cb0a8286017c849a982c1; PIS_BOTH=ae20513290c73158f4bf1f822edcc29f
@@ -111,7 +116,8 @@ DB=$BASE
 # production's state: the template is built or refreshed by tests/lib/build_live.sh (under its own lock), then copied to
 # this run's database under the template's lock, as build_live.sh copies it
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
-"$REPO/tests/lib/build_live.sh" "$TPL" || { bad "build production's state"; exit 1; }
+# #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
+"$REPO/tests/lib/build_live.sh" "$TPL" --until zella_message_caller_match || { bad "build production's state"; exit 1; }
 exec {tfd}> "$RLOCKS/$TPL.lock" && flock "$tfd" || { bad "lock the template"; exit 1; }
 "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
 "${P[@]}" -d postgres -c "create database \"$BASE\" template \"$TPL\"" > /dev/null || { bad "copy the template"; exit 1; }
@@ -165,6 +171,10 @@ run "$OP" > /dev/null && [ "$(fp)" = "$S_XL" ] && ok "re-running owner-pay over 
 clone "${BASE}_op" "$BASE"   # the chain without the cap and pack_90_days, for the behavior comparison below
 run "$CAP" > /dev/null && ok "4. zella_rollover_minutes_cap.sql applies" || bad "cap: $(run "$CAP" | grep -m1 ERROR)"
 S_CAP=$(fp); run "$CAP" > /dev/null && [ "$(fp)" = "$S_CAP" ] && ok "the cap applied twice changes nothing" || bad "cap twice"
+brfail=""; for f in "${BR[@]}"; do run "$S/$f.sql" > /dev/null || { brfail="$f: $(run "$S/$f.sql" | grep -m1 ERROR)"; break; }; done
+[ -z "$brfail" ] && [ "$(md5f "$PIS")|$(md5f "$INV")|$(md5f "$CSU")" = "$PIS_OP|$INV_OP|$CSU_XL" ] \
+  && ok "production's files between the cap and pack_90_days apply (${BR[*]}), the three shared functions unchanged" || bad "files before pack_90_days: $brfail"
+S_BR=$(fp)
 run "$PK" > /dev/null && [ "$(md5f "$PIS")" = $PIS_BOTH ] && ok "5. zella_pack_90_days.sql applies on owner-pay's payment_intent_succeeded" || bad "pack_90_days: $(run "$PK" | grep -m1 ERROR)"
 S_PK=$(fp); run "$PK" > /dev/null && [ "$(fp)" = "$S_PK" ] && ok "pack_90_days applied twice changes nothing" || bad "pack_90_days twice"
 D=$(q "select pg_get_functiondef('$PIS'::regprocedure)")
@@ -176,9 +186,10 @@ D=$(q "select pg_get_functiondef('$PIS'::regprocedure)")
 # ---------------------------------------------------------------- rollback, newest first (on a copy without business data)
 clone "${BASE}_r" "$BASE"; DB=${BASE}_r
 OPDEF=$("${P[@]}" -d "${BASE}_op" -c "select pg_get_functiondef('$PIS'::regprocedure)")
-run "$PK_RB" > /dev/null && [ "$(q "select pg_get_functiondef('$PIS'::regprocedure)")" = "$OPDEF" ] && [ "$(fp)" = "$S_CAP" ] \
+run "$PK_RB" > /dev/null && [ "$(q "select pg_get_functiondef('$PIS'::regprocedure)")" = "$OPDEF" ] && [ "$(fp)" = "$S_BR" ] \
   && ok "pack_90_days' rollback restores owner-pay's function byte for byte and the state before it exactly" || bad "pack_90_days rollback: $(run "$PK_RB" | grep -m1 ERROR)"
-run "$PK_RB" > /dev/null && [ "$(fp)" = "$S_CAP" ] && ok "pack_90_days' rollback runs twice" || bad "pack_90_days rollback twice"
+run "$PK_RB" > /dev/null && [ "$(fp)" = "$S_BR" ] && ok "pack_90_days' rollback runs twice" || bad "pack_90_days rollback twice"
+br_rb && [ "$(fp)" = "$S_CAP" ] && ok "the files between the cap and pack_90_days roll back, newest first, to the state after the cap exactly" || bad "rollback of ${BR[*]}"
 run "$CAP_RB" > /dev/null && [ "$(fp)" = "$S_XL" ] && ok "the cap's rollback brings back the state before it exactly" || bad "cap rollback: $(run "$CAP_RB" | grep -m1 ERROR)"
 run "$XL_RB" > /dev/null && [ "$(md5f "$CSU")" = $CSU_OP ] && [ "$(fp)" = "$S_OP" ] && ok "extra_line_money_rules' rollback restores owner-pay's customer.subscription.updated exactly and the state before it" || bad "extra_line rollback: $(run "$XL_RB" | grep -m1 ERROR)"
 run "$XL_RB" > /dev/null && [ "$(fp)" = "$S_OP" ] && ok "extra_line_money_rules' rollback runs twice" || bad "extra_line rollback twice"
@@ -207,7 +218,7 @@ dropdb_ "${BASE}_r"
 # the invoice trigger: from owner-pay as the newest file (no extra_line, cap or pack_90_days), where owner-pay's apply and
 # rollback both work, so the changed trigger alone is what makes them refuse
 clone "${BASE}_d" "$BASE"; DB=${BASE}_d
-run "$PK_RB" > /dev/null; run "$CAP_RB" > /dev/null; run "$XL_RB" > /dev/null
+run "$PK_RB" > /dev/null; br_rb; run "$CAP_RB" > /dev/null; run "$XL_RB" > /dev/null
 [ "$(fp)" = "$S_OP" ] && run "$OP" > /dev/null && [ "$(fp)" = "$S_OP" ] && ok "drift setup: owner-pay is the newest file and re-applies with no change" || bad "drift setup"
 clone "${BASE}_d2" "${BASE}_d"; DB=${BASE}_d2
 run "$OP_RB" > /dev/null && [ "$(fp)" = "$S_EMB" ] && ok "unchanged, owner-pay's rollback works there (on a copy)" || bad "drift setup rollback: $(run "$OP_RB" | grep -m1 ERROR)"
@@ -272,7 +283,7 @@ dropdb_ "${BASE}_x"
 # extra_line_money_rules keeps its history (its own rollback refuses, ROLLBACK_HAS_DATA); owner-pay can still be rolled
 # back: only owner-pay's own changes leave the shared handler, no row is touched (DB-4, NN-10)
 clone "${BASE}_u" "$BASE"; DB=${BASE}_u
-run "$PK_RB" > /dev/null; run "$CAP_RB" > /dev/null; [ "$(fp)" = "$S_XL" ] || bad "recovery setup"
+run "$PK_RB" > /dev/null; br_rb; run "$CAP_RB" > /dev/null; [ "$(fp)" = "$S_XL" ] || bad "recovery setup"
 XB=$(q "insert into public.businesses (name) values ('Test Extra History') returning id")
 q "insert into public.billing_extra_lines (business_id, kind, catalog_version, price_cents, status, reason, requested_by, requested_as, location_id, attempt_no)
    select '$XB', 'extra_phone_number', 'v11', 1000, 'payment_failed', 'Test paid extra', gen_random_uuid(), 'platform_admin', id, 1 from public.locations where business_id = '$XB' limit 1" > /dev/null

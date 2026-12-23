@@ -1504,7 +1504,8 @@
       "position": [
         1680,
         600
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -2161,6 +2162,13 @@
         [
           {
             "node": "Reply unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read result",
             "type": "main",
             "index": 0
           }

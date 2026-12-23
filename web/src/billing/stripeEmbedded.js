@@ -2,8 +2,8 @@
 // the owner pressed Pay with payments live and our server returned a client secret. Never in the stand in path (the
 // stand in apis bring their own mount).
 //
-// Loaded once, from https://js.stripe.com only, on the release that matches our pinned API version (2025-09-30.clover:
-// js.stripe.com/clover/stripe.js; docs/PAYMENTS_ARCHITECTURE.md §16.10). Stripe requires it to be loaded directly from
+// Loaded once, from https://js.stripe.com only, on the release that matches our pinned API version (2026-02-25.clover,
+// Clover: js.stripe.com/clover/stripe.js; docs/PAYMENTS_ARCHITECTURE.md §16.10). Stripe requires it to be loaded directly from
 // js.stripe.com, never bundled or hosted by us (the @stripe/stripe-js README, "to be PCI compliant"), and serves updates
 // at that same address, so a fixed Subresource Integrity hash would break it: no SRI. The CSP allows js.stripe.com.
 //

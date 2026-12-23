@@ -18,10 +18,10 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"d0000000-0000-0000-0000-00000000000a","role":"authenticated","aal":"aal1"}', true);
 do $$ declare n int := 0;
 begin
-  begin perform public.zella_set_record_status('d0000000-0000-0000-0000-0000000000c1', 'done'); exception when others then n := n + 1; end;
-  begin perform public.zella_add_record_note('d0000000-0000-0000-0000-0000000000c1', 'hi'); exception when others then n := n + 1; end;
-  begin perform public.zella_save_record('d0000000-0000-0000-0000-0000000000b1', 'jobs', null, 'Viewer job', 'new', null, null, null, '{}'); exception when others then n := n + 1; end;
-  begin perform public.zella_set_lead_stage('d0000000-0000-0000-0000-0000000000c2', 'contacted', null, null); exception when others then n := n + 1; end;
+  begin perform public.zella_set_record_status('d0000000-0000-0000-0000-0000000000c1', 'done'); exception when others then if sqlerrm <> 'NOT_ALLOWED' then raise; end if; n := n + 1; end;
+  begin perform public.zella_add_record_note('d0000000-0000-0000-0000-0000000000c1', 'hi'); exception when others then if sqlerrm <> 'NOT_ALLOWED' then raise; end if; n := n + 1; end;
+  begin perform public.zella_save_record('d0000000-0000-0000-0000-0000000000b1', 'jobs', null, 'Viewer job', 'new', null, null, null, '{}'); exception when others then if sqlerrm <> 'NOT_ALLOWED' then raise; end if; n := n + 1; end;
+  begin perform public.zella_set_lead_stage('d0000000-0000-0000-0000-0000000000c2', 'contacted', null, null); exception when others then if sqlerrm <> 'NOT_ALLOWED' then raise; end if; n := n + 1; end;
   assert n = 4, format('viewer was refused %s of 4 changes', n);
   assert (select count(*) from public.crm_records where business_id = 'd0000000-0000-0000-0000-0000000000b1') = 1, 'viewer can still read records';
 end $$;
@@ -31,6 +31,11 @@ do $$ begin
   perform public.zella_set_record_status('d0000000-0000-0000-0000-0000000000c1', 'done');
   perform public.zella_add_record_note('d0000000-0000-0000-0000-0000000000c1', 'done by staff');
   assert (select status from public.crm_records where id = 'd0000000-0000-0000-0000-0000000000c1') = 'done', 'staff changed the status';
+  -- the other two calls the viewer was refused, with the same values: they work, so only the role was refused
+  perform public.zella_save_record('d0000000-0000-0000-0000-0000000000b1', 'jobs', null, 'Viewer job', 'new', null, null, null, '{}');
+  perform public.zella_set_lead_stage('d0000000-0000-0000-0000-0000000000c2', 'contacted', null, null);
+  assert (select count(*) from public.crm_records where business_id = 'd0000000-0000-0000-0000-0000000000b1') = 2, 'staff added a record';
+  assert (select lead_stage from public.customers where id = 'd0000000-0000-0000-0000-0000000000c2') = 'contacted', 'staff moved the lead';
 end $$;
 select 'PASS view-only members are refused record, note and lead changes; staff still can';
 rollback;

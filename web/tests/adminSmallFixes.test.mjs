@@ -31,14 +31,26 @@ test("Overview: five numbers lead somewhere, each only when the admin may open t
 
 test("Phone tab: the Connections card reads business_detail's connections, says when it isn't available", () => {
   const tab = src("business/PhoneTab.jsx");
-  assert.match(tab, /<ConnectionsCard connections=\{data\.connections\} \/>/);
+  // edit: each kit connection card's action opens the Phone and integrations setup step (owner-approved mock-up, 13 Dec 2026)
+  // the density pass (13 Dec 2026): the cards also take the business's numbers and the card actions come from the tab
+  assert.match(tab, /<ConnectionsCard connections=\{data\.connections\} numbers=\{data\.numbers\}/);
   // a missing connections answer (an older server) shows the unavailable card, never nothing
-  assert.match(tab, /if \(!connections \|\| !connections\.available \|\| !connections\.state\)/);
-  // live also needs the business itself switched on (zella_connection_state.sql), so the card shows that line too
-  assert.match(tab, /<Check ok=\{c\.business_state === "active"\} title="Business switched on"/);
-  for (const f of ["c.phone", "c.vapi_linked", "c.receptionist", "c.answering", "c.calendar", "c.leads", "c.problems", "c.live"]) assert.ok(tab.includes(f), f);
+  assert.match(tab, /export const connectionCardsShown = \(connections\) => Boolean\(connections\?\.available && connections\.state\);[\s\S]*if \(!connectionCardsShown\(connections\)\)/);
+  // live also needs the business itself switched on (zella_connection_state.sql), so the cards show that one too; the
+  // kit's connection cards (owner-approved mock-up, 13 Dec 2026) come from sectionKit.js connectionCards
+  const kit = src("business/sectionKit.js");
+  // the density pass (compare/differences.md, 13 Dec 2026): the business and AI receptionist states are the header's,
+  // so their cards are dropped; answering is the voice card's line, the problems lead the tab
+  for (const f of ["c.phone", "c.vapi_linked", "c.answering", "c.calendar", "c.leads", "c.problems"]) assert.ok(kit.includes(f), f);
   assert.match(tab, /Email isn't tracked/);
   // the integrations table no longer speaks for every connection: only other provider records, and only when there are some
   assert.match(tab, /\{data\.integrations\.length > 0 && \(/);
   assert.doesNotMatch(tab, /most connections aren't recorded here yet/);
+});
+
+test("admin pages: BUSINESS_NOT_AVAILABLE says paused or canceled, never suspended (writing guide)", () => {
+  const ops = src("admin/adminOps.jsx");
+  const line = ops.split("\n").find((l) => /^\s*BUSINESS_NOT_AVAILABLE:/.test(l)) ?? "";
+  assert.match(line, /"This business is paused or canceled\."/);
+  assert.doesNotMatch(line, /suspended/i);
 });

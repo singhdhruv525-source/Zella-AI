@@ -1,0 +1,3 @@
+# Fixture: a declared kept index the apply never made: reported
+zrrfx_ki_base
+zrrfx_ki_file     keeps: index zrrki_never_idx; declared, but the apply never makes it

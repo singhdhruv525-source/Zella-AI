@@ -5,6 +5,8 @@ import { formatTime } from "./businessTime";
 import { Empty, Notice, PageHead, Segment, explain, useLoad } from "./BusinessShared";
 import { FloorPlan, autoPlace } from "./FloorPlan";
 import { wallClock } from "./lib/time";
+import { useStopped } from "./paymentStopContext";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 /* Tables: the live seating board for businesses with "Tables and seating" on (sql/zella_tables.sql).
    Everything here comes from the database's own engine: zella_table_board for what each table is doing now and
@@ -72,9 +74,11 @@ async function loadBoard(workspace, date, period) {
   return { ...data, today };
 }
 
-export function TablesPage({ workspace, refreshKey, onNotice, onBook }) {
+// stopped: the failed payment stop is enforced (R12e), so the database refuses members' writes (R12b) and every write
+// control here is hidden, as the shell's are; the banner says why (UX-3).
+export function TablesPage({ workspace, stopped = false, refreshKey, onNotice, onBook }) {
   const tz = workspace.timezone;
-  const canEdit = EDIT_ROLES.includes(workspace.role);
+  const canEdit = EDIT_ROLES.includes(workspace.role) && !stopped;
   const [date, setDate] = useState(() => todayIn(tz));
   const [serviceKey, setServiceKey] = useState("all");
   const [section, setSection] = useState("all");
@@ -486,7 +490,8 @@ function CloseModal({ reservation, working, onClose, onSubmit }) {
    managers only (the server checks too). A change that would leave a booked party without valid tables is refused
    and the affected bookings are listed; nothing is changed silently. */
 export function TableSetup({ workspace, onNotice }) {
-  const canEdit = ["owner", "admin", "manager"].includes(workspace.role);
+  const stopped = useStopped();   // the failed payment stop: tables, combinations and the plan can't be saved (R12b; CodeAnt on #888)
+  const canEdit = ["owner", "admin", "manager"].includes(workspace.role) && !stopped;
   const state = useLoad(async () => {
     const r = await supabase.rpc("zella_tables", { p_business_id: workspace.id });
     if (r.error) throw r.error;
@@ -530,6 +535,7 @@ export function TableSetup({ workspace, onNotice }) {
   if (!data) return <div className="tb-loading" aria-busy="true">Loading…</div>;
   return (
     <div className="tb-setup">
+      {stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
       {problem && (
         <div className="ba-banner error" role="alert"><span>{problem.text}
           {problem.affected.length > 0 && <ul>{problem.affected.map((a) => <li key={a.appointment_id}>{new Date(a.at).toLocaleString([], { timeZone: workspace.timezone, dateStyle: "medium", timeStyle: "short" })}, party of {a.party}, {(a.tables ?? []).join(" + ")}</li>)}</ul>}</span></div>
