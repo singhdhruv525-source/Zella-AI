@@ -1,3 +1,0 @@
-# #705 (D-151): the business's owner is told when that person joins. After zella_invitation_keeps_role, which refuses once this is applied.
-sql: sql/zella_staff_joined_owners.sql
-after: zella_invitation_keeps_role

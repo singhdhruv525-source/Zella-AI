@@ -1,3 +1,0 @@
-# #705: send again and cancel for those invitations.
-sql: sql/zella_admin_staff_invite_manage.sql
-after: zella_admin_staff_invite

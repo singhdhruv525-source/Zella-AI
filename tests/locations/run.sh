@@ -67,7 +67,7 @@ IX=$(q "select count(*) from (values ('appointments'), ('calls'), ('callbacks'),
 
 # ---- composite keys and the fill trigger
 R=$("${P[@]}" -v VERBOSITY=verbose -c "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BB', 'x', now() + interval '1 day', now() + interval '1 day 1 hour', '$LA')" 2>&1)
-echo "$R" | grep -qE 'ERROR: +23503: .*violates foreign key constraint "appointments_location_fkey"' && ok "a row can't point at another business's location (TEN-5)" || bad "cross-business link: $R"
+grep -qE 'ERROR: +23503: .*violates foreign key constraint "appointments_location_fkey"' <<< "$R" && ok "a row can't point at another business's location (TEN-5)" || bad "cross-business link: $R"
 R=$(q "insert into public.appointments (business_id, title, start_time, end_time, location_id) values ('$BB', 'x', now() + interval '1 day', now() + interval '1 day 1 hour', '$LB') returning location_id" 2>&1)
 [ "$R" = "$LB" ] && ok "the same row at its own business's location is stored (control)" || bad "same-business link: $R"
 q "delete from public.appointments where business_id = '$BB' and title = 'x'" > /dev/null
@@ -100,7 +100,7 @@ R=$(as "${U}02" "select public.zella_location_setting_set('$LA2', 'hours', '[{\"
 [ "$R" = changed_here ] && ok "an admin changes the hours here: 'changed here'" || bad "set hours: $R"
 [ "$(as "${U}01" "select public.zella_location_settings('$LA') -> 'settings' -> 2 ->> 'state'")" = same_as_business ] && ok "changing one location never changes another" || bad "other location changed"
 [ "$(q "select count(*) from public.business_hours where business_id = '$BA' and opens = '09:00'")" = 2 ] && ok "the business's own hours are untouched" || bad "business hours changed"
-q "select public.zella_location_effective('$LA2', 'hours')" | grep -q '10:00' && ok "the effective hours at that location are its own" || bad "effective hours"
+R=$(q "select public.zella_location_effective('$LA2', 'hours')"); grep -q '10:00' <<< "$R" && ok "the effective hours at that location are its own" || bad "effective hours"
 as "${U}01" "select public.zella_location_setting_set('$LA2', 'closures', '[{\"starts_on\":\"2027-01-03\",\"ends_on\":\"2027-01-03\",\"label\":\"Inventory\"}]')" > /dev/null
 [ "$(q "select jsonb_array_length(public.zella_location_effective('$LA2', 'closures'))")" = 2 ] && ok "closed days add to the business's (holiday entered once for all)" || bad "closures"
 for bad_value in "'hours'|'[{\"weekday\":1,\"opens\":\"18:00\",\"closes\":\"10:00\"}]'" "'hours'|'[{\"weekday\":1,\"opens\":\"09:00\",\"closes\":\"12:00\"},{\"weekday\":1,\"opens\":\"11:00\",\"closes\":\"13:00\"}]'" \

@@ -35,7 +35,7 @@ export function SignupWelcome({ go }) {
             ))}
           </div>
           <Card className="tw:shadow-none">
-            <CardHeader><CardTitle>Today's calls</CardTitle><CardDescription>Every call {RECEPTIONIST} answered, and what she did.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>Today's calls</CardTitle><CardDescription>Every call {RECEPTIONIST} answered, and what happened.</CardDescription></CardHeader>
             <CardContent className="tw:divide-y tw:divide-border">
               {ROWS.map(([who, what, did, tone, word]) => (
                 <div key={who} className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:py-3">

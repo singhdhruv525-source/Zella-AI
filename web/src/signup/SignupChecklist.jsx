@@ -105,7 +105,7 @@ function TestCallPanel({ open, item, onSaved }) {
   const [problem, setProblem] = useState("");
   if (!open) {
     return (
-      <Panel id="ck-call" title={`Call ${RECEPTIONIST} yourself`} description={`Call ${RECEPTIONIST} from your phone and hear her answer like a customer would, in one call of up to 2 minutes.`}>
+      <Panel id="ck-call" title={`Call ${RECEPTIONIST} yourself`} description={`Call ${RECEPTIONIST} from your phone and listen like a customer would, in one call of up to 2 minutes.`}>
         <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-alt)] tw:p-3">
           <Icon name="schedule" size="sm" />
           <span><span className="tw:block tw:font-semibold">Test calls open soon</span><span className="tw:text-sm tw:text-muted-foreground">You can submit without one. Your first calls after approval are the real test.</span></span>
@@ -118,7 +118,7 @@ function TestCallPanel({ open, item, onSaved }) {
       <Panel id="ck-call" title={`Call ${RECEPTIONIST} yourself`} description="One call of up to 2 minutes, from your phone.">
         <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-primary-soft)] tw:p-3">
           <Icon name="call" size="sm" />
-          <span><span className="tw:block tw:font-semibold">Your test call is requested</span><span className="tw:text-sm tw:text-muted-foreground">Call {RECEPTIONIST} from your phone once her test line is connected. It shows here. Talk to her like a customer would.</span></span>
+          <span><span className="tw:block tw:font-semibold">Your test call is requested</span><span className="tw:text-sm tw:text-muted-foreground">Call {RECEPTIONIST} from your phone once the test line is connected. It shows here. Talk like a customer would.</span></span>
         </div>
       </Panel>
     );
@@ -130,7 +130,7 @@ function TestCallPanel({ open, item, onSaved }) {
     finally { setBusy(false); }
   }
   return (
-    <Panel id="ck-call" title={`Call ${RECEPTIONIST} from your phone`} description={`You call ${RECEPTIONIST}'s test line from your own phone and talk to her like a customer would, up to 2 minutes. Up to 3 a day. We don't need your number.`}>
+    <Panel id="ck-call" title={`Call ${RECEPTIONIST} from your phone`} description={`You call ${RECEPTIONIST}'s test line from your own phone and talk like a customer would, up to 2 minutes. Up to 3 a day. We don't need your number.`}>
       {problem ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p> : null}
       <div><Button className={TAP} disabled={busy} aria-busy={busy || undefined} onClick={ask}>{busy ? <Spinner /> : <Icon name="call" size="sm" />}Request a test call</Button></div>
     </Panel>

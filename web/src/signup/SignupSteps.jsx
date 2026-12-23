@@ -21,7 +21,7 @@ import { RECEPTIONIST } from "../receptionistName";
 /* ---------------- 2. How the receptionist handles your calls ---------------- */
 
 const KNOW = [
-  ["support_agent", `${RECEPTIONIST} answers for you`, "She listens to each caller, answers from what you teach her, books or takes a message, and writes you a short summary."],
+  ["support_agent", `${RECEPTIONIST} answers for you`, "Listens to each caller, answers from what you teach, books or takes a message, and writes you a short summary."],
   ["mic", "What is recorded and kept", "Recordings and transcripts only if your plan includes them, kept for the time your plan says, then deleted."],
   ["campaign", "Callers hear a notice", "Before anything is recorded, every caller hears a short notice that the call may be recorded."],
   ["lock", "Your data stays yours", "We never sell it or use it to advertise. You can download it or delete your account at any time."],
@@ -245,9 +245,9 @@ export function SignupVoice({ status, refresh, go, catalog }) {
       hint={!catalog ? "Loading…" : !voice ? "Choose a voice to continue." : !ava.trim() ? "Give your receptionist a name to continue." : undefined} saved={saved ? "stored" : undefined}>
       <FieldGroup>
         <Field>
-          <FieldLabel htmlFor="su-ava">Her name</FieldLabel>
+          <FieldLabel htmlFor="su-ava">Name</FieldLabel>
           <Input id="su-ava" value={ava} maxLength={NAME_MAX} onChange={(e) => setAva(e.target.value)} className="tw:h-11" />
-          <FieldDescription>What she calls herself on the phone.</FieldDescription>
+          <FieldDescription>The name callers hear on the phone.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor="su-lang">Languages</FieldLabel>
@@ -269,7 +269,7 @@ export function SignupVoice({ status, refresh, go, catalog }) {
           <FieldDescription>Press play to hear a sample. Voices in your languages come first. You can change it later in Settings.</FieldDescription>
         </Field>
         <Field>
-          <FieldLabel htmlFor="su-greet">How she answers</FieldLabel>
+          <FieldLabel htmlFor="su-greet">Greeting</FieldLabel>
           <Textarea id="su-greet" rows={2} maxLength={GREETING_MAX} value={shownGreeting} onChange={(e) => setGreeting(e.target.value)} />
           <FieldDescription>{shownGreeting.length}/{GREETING_MAX}. You can change it any time in Settings.</FieldDescription>
         </Field>

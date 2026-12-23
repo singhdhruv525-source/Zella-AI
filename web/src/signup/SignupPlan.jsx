@@ -181,7 +181,7 @@ export function SignupReview({ status, refresh, go, catalog }) {
     ["Your business", "business", [["Name", b.name], ["Industry", industry], ["Address", address], ["Time zone", b.timezone ? zoneLabel(b.timezone) : null], ["Website", b.website], ["Phone", b.phone], ["Locations", app.locations === "several" ? "Several locations" : "One location"]]],
     // D-340: before payment the receptionist knows the top questions; the seven parts follow on the checklist (shown here once started)
     [`What ${RECEPTIONIST} knows`, "teach", [TOP_QUESTIONS, ...TEACH.filter((s) => app.teach?.[s.key])].map((s) => [s.title, teachSummary(s, app.teach?.[s.key]?.content)])],
-    [`How ${RECEPTIONIST} sounds`, "voice", [["Her name", app.voice?.receptionist_name], ["Voice", voice], ["Languages", langs], ["Greeting", app.voice?.greeting ? `"${app.voice.greeting}"` : null]]],
+    [`How ${RECEPTIONIST} sounds`, "voice", [["Name", app.voice?.receptionist_name], ["Voice", voice], ["Languages", langs], ["Greeting", app.voice?.greeting ? `"${app.voice.greeting}"` : null]]],
     ["Plan and add-ons", "plan", [["Plan", plan ? `${plan.name}, ${app.plan?.interval === "yearly" ? "yearly" : "monthly"}` : null], ["Add-ons", addonNames.join(", ") || "None"]]],
   ];
   const [busy, setBusy] = useState(false);

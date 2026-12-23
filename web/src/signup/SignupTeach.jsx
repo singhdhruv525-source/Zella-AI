@@ -87,9 +87,9 @@ function KnowCard({ section, value, onChange, onConfirm, state, locked }) {
 function TryIt() {
   return (
     <Card className="tw:gap-3 tw:bg-[var(--zella-subtle)] tw:shadow-none">
-      <CardHeader><CardTitle>Try {RECEPTIONIST} after approval</CardTitle><CardDescription>Once Zella Voice approves your business, you can ask {RECEPTIONIST} anything a caller would and hear how she answers from what's on this page.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Try {RECEPTIONIST} after approval</CardTitle><CardDescription>Once Zella Voice approves your business, you can ask {RECEPTIONIST} anything a caller would and hear the answers from what's on this page.</CardDescription></CardHeader>
       <CardContent className="tw:grid tw:gap-2 tw:text-sm tw:text-muted-foreground">
-        <p className="tw:flex tw:gap-2"><Icon name="lightbulb" size="sm" />The more {RECEPTIONIST} knows, the fewer calls she passes to you. Add your common questions and their answers.</p>
+        <p className="tw:flex tw:gap-2"><Icon name="lightbulb" size="sm" />The more {RECEPTIONIST} knows, the fewer calls come to you. Add your common questions and their answers.</p>
       </CardContent>
     </Card>
   );
@@ -190,7 +190,7 @@ export function SignupTeach({ status, refresh, go }) {
         </Alert>
         {t.failedNames.length ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">Not saved yet: {t.failedNames.join(", ")}. Use Try again above.</p> : null}
         <KnowCard section={TOP_QUESTIONS} value={t.values[TOP_QUESTIONS.key]} state={t.states[TOP_QUESTIONS.key]} onChange={t.change(TOP_QUESTIONS)} onConfirm={t.confirm(TOP_QUESTIONS)} locked={busy} />
-        <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="school" size="sm" />Next, after payment: your services and prices, hours, where you work, emergencies, who {RECEPTIONIST} passes calls to and what she never says.</p>
+        <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><Icon name="school" size="sm" />Next, after payment: your services and prices, hours, where you work, emergencies, who {RECEPTIONIST} passes calls to and what is never said.</p>
         <div className="tw:lg:hidden"><TryIt /></div>
       </div>
     </SignupFrame>
@@ -207,7 +207,7 @@ export function TeachCardsPanel({ status, saved, onSaved, locked }) {
     <section aria-labelledby="teach-panel-title" className="tw:grid tw:min-w-0 tw:gap-4">
       <div className="tw:grid tw:gap-2">
         <h2 id="teach-panel-title" tabIndex={-1} data-panel-heading className="tw:text-lg tw:font-semibold tw:outline-none">Teach {RECEPTIONIST} the rest</h2>
-        <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-medium"><Icon name="school" size="sm" />{RECEPTIONIST} knows {known} of {TEACH.length} things. The more she knows, the fewer calls she passes to you.</p>
+        <p className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-medium"><Icon name="school" size="sm" />{RECEPTIONIST} knows {known} of {TEACH.length} things. The more you teach, the fewer calls come to you.</p>
         <Progress value={(known / TEACH.length) * 100} aria-label={`${RECEPTIONIST} knows ${known} of ${TEACH.length} things`} />
         {t.failedNames.length ? (
           <p role="alert" className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm tw:text-[var(--zella-danger)]">Not saved yet: {t.failedNames.join(", ")}.
