@@ -1,7 +1,7 @@
 # Deleting the stored files of ended business exports
 
 `sql/zella_export_file_purge.sql` (#700, PRV-4, D-139, D-229, D-264), with the owner's approval (NN-4), at read committed, right after
-follow-up 4 (`zella_erase_customer_other_refs.sql`). Then deploy the `business-export` edge function (it also runs `purge.ts` now).
+follow-up 4 (`zella_erase_customer_other_refs.sql`) and after `zella_export_list.sql`. Then deploy the `business-export` edge function (it also runs `purge.ts` now).
 
 - Until now nothing deleted the files of an export that had expired, failed or ended for an erasure. A queue in the database does: a batch
   limit, businesses on a legal hold skipped, retries with a growing delay, an alert after 10 failures, an audit record per export.

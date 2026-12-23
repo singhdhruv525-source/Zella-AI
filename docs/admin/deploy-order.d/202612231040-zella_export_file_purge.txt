@@ -1,3 +1,5 @@
-# #700 (D-139): right after zella_erase_customer_other_refs, whose version of zella_erase_customer_records its guard accepts.
+# #700 (D-139): right after zella_erase_customer_other_refs, whose version of zella_erase_customer_records its guard accepts. And after zella_export_list, whose
+# list of tables an export leaves out it adds its queue to.
 sql: sql/zella_export_file_purge.sql
 after: zella_erase_customer_other_refs
+after: zella_export_list

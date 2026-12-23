@@ -150,6 +150,24 @@ $function$$n$);
   if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
 end $zdo$;
 
+-- the queue leaves zella_export_left_out's list again
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_export_left_out()');
+  known constant jsonb := jsonb_build_object('54d8b9985e8ab4a8df3bd9e401f1c05b', '5ccd91c7ae5c29c98d1f3147a3a3729c',
+    '1f396ffce4e6d2db9559f41c7259276c', '99e1f67b5e74632b79600f036950ddb3');
+  d text; v text;
+begin
+  if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_export_left_out() is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) x where x.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'ROLLBACK_DRIFT: public.zella_export_left_out() is not a version this file was written for'; end if;
+  d := replace(d, $o$'discount_approvals', 'export_file_purges',$o$, $n$'discount_approvals',$n$);
+  if md5(d) <> known ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_export_left_out() definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_export_left_out() differs'; end if;
+end $zdo$;
+
 set local client_min_messages = warning;
 drop function if exists public.zella_export_files_purge_claim(integer);
 drop function if exists public.zella_export_files_purge_result(uuid, uuid, boolean, text);

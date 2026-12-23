@@ -62,6 +62,7 @@
 -- zella_erase_customer_records must be D-139 follow up 4's version 9078024c1b40f9ba26c4cf63d10b618c
 -- (-> ec2efdc7f7ac0ee5df56af6cf7f86a82) or this file's (ORDER: right after sql/zella_erase_customer_other_refs.sql).
 -- Otherwise VERSION_MISMATCH and nothing changes. Runs at read committed only, after the schema change lock.
+-- Also zella_export_left_out (sql/zella_export_list.sql, which goes first): the queue is named there, so no export holds it.
 -- SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: only the server (service_role) claims, dispatches and reports; nobody else can read the queue.
 -- VERIFY: select public.zella_export_files_purge_claim(1);   -- {"live": false, ...} until the owner turns it on
@@ -348,6 +349,25 @@ $function$$n$);
   if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
   execute d;
   if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+end $zdo$;
+
+-- the queue is Zella Voice's own record of an export, so a business's export leaves it out: named in sql/zella_export_list.sql's
+-- list of tables left out (D-185, F-18: every table with a business_id is in one of its two lists)
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_export_left_out()');
+  known constant jsonb := jsonb_build_object('5ccd91c7ae5c29c98d1f3147a3a3729c', '54d8b9985e8ab4a8df3bd9e401f1c05b',
+    '99e1f67b5e74632b79600f036950ddb3', '1f396ffce4e6d2db9559f41c7259276c');   -- as it is, or after sql/zella_export_owner_delivery.sql
+  d text; v text;
+begin
+  if f is null then raise exception 'VERSION_MISMATCH: public.zella_export_left_out() is missing (sql/zella_export_list.sql goes first)'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) x where x.value = v) then return; end if;   -- already done
+  if not known ? v then raise exception 'VERSION_MISMATCH: public.zella_export_left_out() is not a version this file was written for'; end if;
+  d := replace(d, $o$'discount_approvals',$o$, $n$'discount_approvals', 'export_file_purges',$n$);
+  if md5(d) <> known ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_export_left_out() definition'; end if;
+  execute d;
+  if md5(pg_get_functiondef(f)) <> known ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_export_left_out() differs'; end if;
 end $zdo$;
 
 commit;

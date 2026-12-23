@@ -335,6 +335,10 @@ insert into zti_f10_never values
   ('concurrent_call_limit_reasons', 'audit_log_id', 'audit_logs is split by month, so its only unique key includes created_at and none can be on (business_id, id)'),
   ('number_orders', 'assigned_number_id', 'a number can move to another business, and the order stays with the one that bought it'),
   ('support_chats', 'application_id', 'a chat keeps its business while its person''s next application has none yet; a guard is probed below instead');
+-- tables of built files, listed only once they are there
+insert into zti_f10_never select t, c, w from (values
+  ('export_file_purges', 'job_id', 'an export and its purge both outlive their business with no business_id (D-229), so no key can pair it'))
+  v(t, c, w) where to_regclass('public.' || t) is not null;
 do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; v_probed text[] := '{}'; v_stale text; begin
   -- behavior probes for appointments' uuid[] links: B's resource, staff member and table, each on a new appointment of A
   insert into public.resources (id, business_id, name, kind) values ('7a000000-0000-4000-8000-0000000009cb', '7a000000-0000-4000-8000-00000000000b', 'zti B room', 'room');
