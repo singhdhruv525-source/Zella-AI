@@ -28,7 +28,8 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 WANT="d982c04ffb9871bcf33f56aa5596ef98 df174344c35a0ec7209cec56cfe29de7 143f23365396b5f13a74d8e702e280be 8cdd814285fa1a4884375a68292c4a79"
 CASES="$REPO/tests/export_file_purge/review_cases.sql"; NOW="$REPO/tests/export_file_purge/erasure_now.sql"; REVIEW="$REPO/tests/export_file_purge/erasure_review.sql"
 # the erasure files this file stacks on (it changes zella_erase_customer_records, D-264); production already has the rest
-STACK="sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
+# ZER_PRE: a file applied first; the run repeats itself at the end from #728's version of zella_erase_customer
+STACK="${ZER_PRE:-} sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
 build() { zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null || return 1; done; }
 
 build || { bad "build"; exit 1; }
@@ -90,6 +91,10 @@ out=$(q -f "$MIG" 2>&1); [[ "$out" == *"VERSION_MISMATCH: public.export_file_pur
   && ok "a table of the same name with another shape is refused (VERSION_MISMATCH), nothing changes" || bad "table guard: $(grep -m1 ERROR <<< "$out")"
 q -c "drop table public.export_file_purges" > /dev/null
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' q -f "$MIG" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refused outside read committed" || bad "isolation: $out"
+if [ -z "${ZER_PRE:-}" ]; then
+  echo "---- the same from #728's version"
+  env -u ZER_DB -u ZPG_TEMPLATE ZER_PRE=tests/erase_customer_call_metadata/after_728.sql bash "$0" && ok "every check passes after #728 too" || bad "after #728 (above)"
+fi
 echo "export_file_purge: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]; ZCLAIM_STATUS=$?
 exit "$ZCLAIM_STATUS"
