@@ -4200,7 +4200,7 @@ stateDiagram-v2
 | REQ-CHK-01 | Staff check-in: arrived → checked in → in service → completed, each logged with who and when. Undo is possible within a window. |
 | REQ-CHK-02 | **Initial version: staff-managed check-in only.** The design keeps room for customer self check-in later (a signed link in the reminder, a reply "HERE", or a QR code at the location), switched on per business through a business-level permission. |
 | REQ-CHK-03 | Late arrival and no-show rules: after N minutes [D-36], prompt staff to mark no-show. Nothing is assumed automatically. |
-| REQ-CHK-04 | Check-in cancels pending reminders for that appointment. |
+| REQ-CHK-04 | Check-in cancels pending reminders for that appointment, whichever way it is recorded (`zella_appointment_after`, reason `appointment_checked_in`). One being sent, sent or held as unknown is left alone. Undoing a check-in before the visit puts back those whose time is still ahead. `sql/zella_checkin_ends_reminders.sql`, built, not applied. |
 
 ### 15.3 Waitlist
 
@@ -4641,7 +4641,9 @@ fees (owner, 4 Dec 2026; closes D-65).
   authority for live charges (`NN-11`, `UX-1`).
 - Extra numbers and locations have one source of truth, the per-business extra lines (`billing_extra_lines`, AA24;
   `ARC-7`).
-- Billing history is never deleted by a cascade; only the audited purge removes it (`BIL-2`, `PRV-4`).
+- Billing history is never deleted by a cascade; only the audited purge removes it (`BIL-2`, `PRV-4`). `usage_records` and `money_ledger`
+  refuse every change and delete in the database (`sql/zella_ledgers_append_only.sql`, built, not applied), except the reconciliation
+  mark and the usage records of a business that is itself deleted.
 - Core's monthly minute-pack cap is enforced on every grant and purchase (`NN-6`).
 
 - **Downgrade that loses a paid add-on** (closes D-64): a feature the lower plan sells as an add-on stops at the change,
@@ -4805,7 +4807,7 @@ owner and the partner only (O3).
 
 | ID | Requirement |
 |---|---|
-| REQ-BIL-14 | **Calls:** counted per call, rounded up to the next full minute. Calls under 15 seconds and calls flagged as spam are not counted. |
+| REQ-BIL-14 | **Calls:** counted per call, rounded up to the next full minute. Calls under 15 seconds and calls flagged as spam are not counted. `zella_billing_charge_call` charges by this rule from the real seconds. Every screen, notice and total shows the minutes that were charged (`zella_call_minutes`, `sql/zella_usage_as_charged.sql`, built, not applied); the older setting `call_usage_policy` (to the second) is no longer read then. **Who can still be on the old allowance path:** `zella_call_allowance` reads the balance of every business with a saved plan. Only a business with an active subscription that points at an old shared plan row (`plans.limits.voice_minutes`) and has no saved plan counts from its records instead. Nobody does: production had no subscription and no such plan row on 23 Dec 2026, and both functions that make a subscription do so for a saved plan. That path counts by the same rule, and says "used up", which the call gate reads, no sooner than the real call time would. |
 | REQ-BIL-15 | **Texts:** counted by message part, as carriers count them: GSM-7 text (the GSM character set, which includes common accented letters such as é, è, ñ and ü; ^ { } \\ [ ] ~ \| € take two places) is 160 characters in one part or 153 per part when longer; any other text (other accented or non-Latin letters, emoji) is UCS-2, 70 in one part or 67 per part, with most emoji taking two places. |
 | REQ-BIL-16 | **Emails:** one per email sent, regardless of language. |
 | REQ-BIL-16a | **Usage month without a subscription** (owner decision T5, 1 Dec 2026): the business's own calendar month in its time zone, from the first instant of its first day (a midnight that happens twice starts it at the first one; `zella_business_month`, `sql/zella_usage_month.sql`, not applied yet); with a subscription, its billing period. |
@@ -6781,7 +6783,7 @@ The database enforces every cell; the UI only reflects it.
 | Callbacks and leads: assign to others | ✓ | ✓ | ✓ | — | — |
 | Records and jobs, ordinary or private: assign or claim (D-91) | ✓ | ✓ | ✓ | — | — |
 | Records and jobs assigned to them: work on, update, close (D-91) | ✓ | ✓ | ✓ | A (D-91, D-231) | — |
-| Lead-call sequences: start, pause, stop | ✓ | ✓ | ✓ | A (pause/stop) | — |
+| Lead-call sequences: start, pause, stop; cancel a waiting follow-up (`zella_cancel_followup_task`: staff for a customer assigned to them) | ✓ | ✓ | ✓ | A (pause/stop) | — |
 | Inbox: reply, take over from the AI, hand back | ✓ | ✓ | ✓ | ✓ | — |
 | Suggested messages: approve and send | ✓ | ✓ | ✓ | ✓ | — |
 | Sending failed: retry | ✓ | ✓ | ✓ | — | — |
