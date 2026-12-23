@@ -33,7 +33,7 @@ list_before=$(q "$LIST")
 # a name collision: our name taken by an index on other columns stops the file and changes nothing
 q "create index zella_fk_customer_consents_business_id_idx on public.customer_consents (given_by_customer_id)" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_fk_indexes.sql" 2>&1) && bad "a colliding index name was accepted" || {
-  echo "$out" | grep -q VERSION_MISMATCH && ok "an index under our name that does not cover the key stops the file" || bad "collision failed for another reason: $(echo "$out" | grep -m1 ERROR)"; }
+  grep -q VERSION_MISMATCH <<< "$out" && ok "an index under our name that does not cover the key stops the file" || bad "collision failed for another reason: $(echo "$out" | grep -m1 ERROR)"; }
 # checked before any cleanup: the helper was not left behind and no index was created or marked
 [ "$(q "select to_regprocedure('public.zella_fk_index_list()') is null")" = t ] \
   && [ "$(q "select count(*) from pg_class where obj_description(oid, 'pg_class') = 'created by sql/zella_fk_indexes.sql'")" = 0 ] \

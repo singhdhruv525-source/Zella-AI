@@ -37,15 +37,15 @@ OLD_CAPS='{"gmail": 500, "outlook": 300, "microsoft_365": 2000, "google_workspac
 NEW_CAPS='{"gmail": 400, "outlook": 240, "per_minute": 20, "microsoft_365": 8000, "google_workspace": 1600}'
 
 # before its prerequisites, and on foreign versions
-out=$(apply "$MIG" "$DB2"); echo "$out" | grep -q "apply sql/zella_business_email.sql" && ok "refused before the business email data model" || bad "applied without prerequisites: $out"
+out=$(apply "$MIG" "$DB2"); grep -q "apply sql/zella_business_email.sql" <<< "$out" && ok "refused before the business email data model" || bad "applied without prerequisites: $out"
 for f in "${STACK[@]}"; do apply "$REPO/$f" "$DB2" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
 q2 "select public.zella_patch_function('$SND', '/* other */', 'v_from text :=', '/* other */ v_from text :=')" > /dev/null
-out=$(apply "$MIG" "$DB2"); echo "$out" | grep -q VERSION_MISMATCH && [ "$(q2 "select value::text from platform_settings where key = 'business_email_mailbox_caps'")" = "$OLD_CAPS" ] \
+out=$(apply "$MIG" "$DB2"); grep -q VERSION_MISMATCH <<< "$out" && [ "$(q2 "select value::text from platform_settings where key = 'business_email_mailbox_caps'")" = "$OLD_CAPS" ] \
   && [ "$(q2 "select to_regprocedure('public.zella_business_email_mailbox_cap(text,text)') is null")" = t ] \
   && ok "a sender it wasn't written for is refused; nothing changes" || bad "foreign sender not refused: $out"
 q2 "select public.zella_patch_function('$SND', 'zzz_never', '/* other */ v_from text :=', 'v_from text :=')" > /dev/null
 q2 "update platform_settings set value = '{\"gmail\": 450}' where key = 'business_email_mailbox_caps'" > /dev/null
-out=$(apply "$MIG" "$DB2"); echo "$out" | grep -q "business_email_mailbox_caps is not the value" && [ "$(q2 "select to_regprocedure('$SAV5') is not null")" = t ] \
+out=$(apply "$MIG" "$DB2"); grep -q "business_email_mailbox_caps is not the value" <<< "$out" && [ "$(q2 "select to_regprocedure('$SAV5') is not null")" = t ] \
   && ok "a caps value it wasn't written for is refused; nothing changes" || bad "foreign caps not refused: $out"
 "${P[@]}" -d postgres -c "drop database if exists $DB2" > /dev/null
 
@@ -138,12 +138,12 @@ r=$(q "select public.zella_business_email_paced('task', '$TSK', now() + interval
 [ "$(q "select status || ' ' || attempts || ' ' || (due_at <= now() + interval '2 minutes 1 second') from followup_tasks where id = '$TSK'")" = "pending 1 true" ] \
   && ok "paced: a follow up the same way, never more than two minutes away" || bad "paced task: $r"
 [ "$(q "select public.zella_business_email_paced('reminder', '$REM', now()) ->> 'ok'")" = false ] && ok "paced: only an item still being sent" || bad "paced a pending reminder"
-out=$(q "select public.zella_business_email_paced('call', '$REM', now())" 2>&1); echo "$out" | grep -q BAD_ITEM && ok "paced: an unknown item is refused" || bad "unknown item: $out"
+out=$(q "select public.zella_business_email_paced('call', '$REM', now())" 2>&1); grep -q BAD_ITEM <<< "$out" && ok "paced: an unknown item is refused" || bad "unknown item: $out"
 q "delete from email_messages where business_id = '$A'" > /dev/null
 
 # the rollback
 q "select public.zella_patch_function('$STA', '/* drift */', '-- the route set up', '/* drift */ -- the route set up')" > /dev/null
-out=$(rollback); echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(q "select to_regprocedure('$SAV6') is not null")" = t ] && ok "rollback: refused on a status read that changed since; nothing changes" || bad "drift not refused: $out"
+out=$(rollback); grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(q "select to_regprocedure('$SAV6') is not null")" = t ] && ok "rollback: refused on a status read that changed since; nothing changes" || bad "drift not refused: $out"
 q "select public.zella_patch_function('$STA', 'zzz_never', '/* drift */ -- the route set up', '-- the route set up')" > /dev/null
 for i in 1 2; do out=$(rollback) || bad "rollback (run $i): $out"; done
 [ "$(md5of "$SND") $(md5of "$STA") $(md5of "$SAV5")" = "$B_SND $B_STA $B_SAV" ] && [ "$(q "select to_regprocedure('$SAV6') is null and to_regprocedure('public.zella_business_email_mailbox_cap(text,text)') is null")" = t ] \

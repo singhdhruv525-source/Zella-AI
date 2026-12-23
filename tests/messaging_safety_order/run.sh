@@ -89,11 +89,11 @@ fn0=$(q "$FN"); st0=$(q "$ST")
 [ "$(q "$M3")" = "$PROD3" ] && ok "start: the three shared functions are production's" || bad "start: not production's: $(q "$M3")"
 
 e=$(err "$CW")
-echo "$e" | grep -q 'VERSION_MISMATCH.*apply sql/zella_live_switches.sql first' && [ "$(q "$FN")" = "$fn0" ] && [ "$(q "$ST")" = "$st0" ] \
+grep -q 'VERSION_MISMATCH.*apply sql/zella_live_switches.sql first' <<< "$e" && [ "$(q "$FN")" = "$fn0" ] && [ "$(q "$ST")" = "$st0" ] \
   && ok "wrong order: contact window alone on production refuses (VERSION_MISMATCH, apply sql/zella_live_switches.sql first) and changes nothing" \
   || bad "wrong order: contact window first: [$e]"
 e=$(err "$TS")
-echo "$e" | grep -q 'VERSION_MISMATCH.*apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first' && [ "$(q "$FN")" = "$fn0" ] && [ "$(q "$ST")" = "$st0" ] \
+grep -q 'VERSION_MISMATCH.*apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first' <<< "$e" && [ "$(q "$FN")" = "$fn0" ] && [ "$(q "$ST")" = "$st0" ] \
   && ok "wrong order: texting sender alone on production refuses (VERSION_MISMATCH, apply live switches, then contact window first) and changes nothing" \
   || bad "wrong order: texting sender first: [$e]"
 
@@ -101,7 +101,7 @@ run "$LS" && [ "$(q "$M3")" = "$LS3" ] && ok "live switches applies on productio
 fn1=$(q "$FN"); st1=$(q "$ST")
 run "$LS" && [ "$(q "$FN")" = "$fn1" ] && [ "$(q "$ST")" = "$st1" ] && ok "live switches: a second run changes nothing (DB-2)" || bad "live switches second run"
 e=$(err "$TS")
-echo "$e" | grep -q 'VERSION_MISMATCH.*apply sql/zella_contact_window.sql first' && [ "$(q "$FN")" = "$fn1" ] && [ "$(q "$ST")" = "$st1" ] \
+grep -q 'VERSION_MISMATCH.*apply sql/zella_contact_window.sql first' <<< "$e" && [ "$(q "$FN")" = "$fn1" ] && [ "$(q "$ST")" = "$st1" ] \
   && ok "wrong order: texting sender on live switches alone refuses (VERSION_MISMATCH, apply sql/zella_contact_window.sql first) and changes nothing" \
   || bad "wrong order: texting sender before contact window: [$e]"
 
@@ -116,7 +116,7 @@ e=$(err "$LS")
 [ -n "$e" ] && [ "$(q "$FN")" = "$fn2" ] && [ "$(q "$ST")" = "$st2" ] \
   && ok "live switches run again on top of contact window refuses ($(echo "$e" | sed -E 's/.*ERROR: +([A-Z_]+).*/\1/')) and changes nothing" || bad "live switches over contact window: [$e]"
 e=$(err "$LSRB")
-echo "$e" | grep -q 'ROLLBACK_DRIFT' && [ "$(q "$FN")" = "$fn2" ] && [ "$(q "$ST")" = "$st2" ] \
+grep -q 'ROLLBACK_DRIFT' <<< "$e" && [ "$(q "$FN")" = "$fn2" ] && [ "$(q "$ST")" = "$st2" ] \
   && ok "wrong rollback order: live switches' rollback refuses while contact window sits on top (ROLLBACK_DRIFT) and changes nothing" || bad "live switches rollback first: [$e]"
 
 run "$CWRB" && [ "$(q "$FN")" = "$fn1" ] && [ "$(q "$ST")" = "$st1" ] && [ "$(q "$M3")" = "$LS3" ] \
@@ -127,14 +127,14 @@ run "$CWRB" && [ "$(q "$FN")" = "$fn1" ] && ok "contact window's rollback: a sec
 q "create table public._mso_keep as select pg_get_functiondef('$SIG_CB'::regprocedure) d" > /dev/null
 q "do \$\$ begin execute replace((select d from public._mso_keep), 'limit greatest(1', '/* changed by hand */ limit greatest(1'); end \$\$" > /dev/null
 fnd=$(q "$FN"); e=$(err "$CW")
-echo "$e" | grep -q 'VERSION_MISMATCH' && [ "$(q "$FN")" = "$fnd" ] && ok "a hand-changed zella_claim_callbacks stops contact window (VERSION_MISMATCH), nothing changed (DB-3)" || bad "apply drift: [$e]"
+grep -q 'VERSION_MISMATCH' <<< "$e" && [ "$(q "$FN")" = "$fnd" ] && ok "a hand-changed zella_claim_callbacks stops contact window (VERSION_MISMATCH), nothing changed (DB-3)" || bad "apply drift: [$e]"
 q "do \$\$ begin execute (select d from public._mso_keep); end \$\$" > /dev/null
 [ "$(q "$FN")" = "$fn1" ] || bad "drift restore before apply"
 run "$CW" && [ "$(q "$FN")" = "$fn2" ] && [ "$(q "$M3")" = "$m2" ] && ok "contact window applies again after its rollback, to the same functions" || bad "re-apply: $(err "$CW")"
 q "drop table public._mso_keep; create table public._mso_keep as select pg_get_functiondef('$SIG_SMS'::regprocedure) d" > /dev/null
 q "do \$\$ begin execute replace((select d from public._mso_keep), 'declare', 'declare /* changed by hand */'); end \$\$" > /dev/null
 fnd=$(q "$FN"); e=$(err "$CWRB")
-echo "$e" | grep -q "ROLLBACK_DRIFT: $SIG_SMS" && [ "$(q "$FN")" = "$fnd" ] && ok "a hand-changed zella_prepare_sms stops contact window's rollback (ROLLBACK_DRIFT), nothing changed" || bad "rollback drift: [$e]"
+grep -q "ROLLBACK_DRIFT: $SIG_SMS" <<< "$e" && [ "$(q "$FN")" = "$fnd" ] && ok "a hand-changed zella_prepare_sms stops contact window's rollback (ROLLBACK_DRIFT), nothing changed" || bad "rollback drift: [$e]"
 q "do \$\$ begin execute (select d from public._mso_keep); end \$\$; drop table public._mso_keep" > /dev/null
 [ "$(q "$FN")" = "$fn2" ] || bad "drift restore before rollback"
 
@@ -155,7 +155,7 @@ for f in "$CW" "$LS"; do
 done
 for f in "$CWRB" "$LSRB"; do
   e=$(err "$f")
-  echo "$e" | grep -q 'ROLLBACK_DRIFT' && [ "$(q "$FN")" = "$fn3" ] && [ "$(q "$ST")" = "$st3" ] \
+  grep -q 'ROLLBACK_DRIFT' <<< "$e" && [ "$(q "$FN")" = "$fn3" ] && [ "$(q "$ST")" = "$st3" ] \
     && ok "wrong rollback order: $(basename "$f") refuses while texting sender sits on top (ROLLBACK_DRIFT) and changes nothing" || bad "$(basename "$f") under texting sender: [$e]"
 done
 run "$TSRB" && [ "$(q "$FN")" = "$fn2" ] && [ "$(q "$ST")" = "$st2" ] && [ "$(q "$M3")" = "$m2" ] && [ "$(q "select md5(pg_get_functiondef('$LOGSIG'::regprocedure))")" = "$logmd5" ] \
@@ -166,13 +166,13 @@ run "$TS" && [ "$(q "$FN")" = "$fn3" ] && ok "texting sender applies again after
 q "create table public._mso_keep as select pg_get_functiondef('$SIG_SMS'::regprocedure) d" > /dev/null
 q "do \$\$ begin execute replace((select d from public._mso_keep), 'declare', 'declare /* changed by hand */'); end \$\$" > /dev/null
 fnd=$(q "$FN"); e=$(err "$TSRB")
-echo "$e" | grep -q "ROLLBACK_DRIFT: $SIG_SMS" && [ "$(q "$FN")" = "$fnd" ] && ok "a hand-changed zella_prepare_sms stops texting sender's rollback (ROLLBACK_DRIFT), nothing changed" || bad "texting sender rollback drift: [$e]"
+grep -q "ROLLBACK_DRIFT: $SIG_SMS" <<< "$e" && [ "$(q "$FN")" = "$fnd" ] && ok "a hand-changed zella_prepare_sms stops texting sender's rollback (ROLLBACK_DRIFT), nothing changed" || bad "texting sender rollback drift: [$e]"
 q "do \$\$ begin execute (select d from public._mso_keep); end \$\$; drop table public._mso_keep" > /dev/null
 [ "$(q "$FN")" = "$fn3" ] || bad "drift restore before texting sender rollback"
 q "update public.zella_function_archive set definition = replace(definition, 'declare', 'declare /* changed */'), definition_md5 = md5(replace(definition, 'declare', 'declare /* changed */'))
    where migration = 'zella_texting_sender' and signature = '$SIG_SMS'" > /dev/null
 e=$(err "$TSRB")
-echo "$e" | grep -q 'ROLLBACK_DRIFT' && [ "$(q "$FN")" = "$fn3" ] && ok "an archived zella_prepare_sms that isn't contact window's version stops texting sender's rollback, nothing changed" || bad "archive drift: [$e]"
+grep -q 'ROLLBACK_DRIFT' <<< "$e" && [ "$(q "$FN")" = "$fn3" ] && ok "an archived zella_prepare_sms that isn't contact window's version stops texting sender's rollback, nothing changed" || bad "archive drift: [$e]"
 q "update public.zella_function_archive set definition = replace(definition, 'declare /* changed */', 'declare'), definition_md5 = md5(replace(definition, 'declare /* changed */', 'declare'))
    where migration = 'zella_texting_sender' and signature = '$SIG_SMS'" > /dev/null
 

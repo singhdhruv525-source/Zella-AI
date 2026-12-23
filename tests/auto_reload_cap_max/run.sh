@@ -8,15 +8,18 @@
 # schema change locks; the file applies again after the rollback.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_auto_reload_cap_max   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZPG_DB:-zpr_reloadcap_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 NOV11=${DB}_nov11
 # the clean up is set before either build, so a failed second build never leaves the first database behind
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" -qc "drop database if exists $NOV11" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_auto_reload_cap_max
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null
+if ! zown_now; then
 "$REPO/tests/lib/build_live.sh" "$NOV11" --until zella_auto_reload_cap_max
 "${P[@]}" -f "$REPO/sql/zella_admin_plans_page.sql" > /dev/null 2>&1; "${P[@]}" -f "$REPO/sql/zella_pricing_v11.sql" > /dev/null 2>&1
+fi
 F="$REPO/sql/zella_auto_reload_cap_max.sql"; RB="$REPO/sql/rollback/zella_auto_reload_cap_max_rollback.sql"
 T="$HERE/behavior.sql"
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
@@ -26,6 +29,7 @@ TRG="'public.zella_auto_reload_save(uuid,text,boolean,integer,text,bigint)'::reg
 drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef($TRG), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }
 saved() { "${P[@]}" -c "select pg_get_functiondef($TRG)"; }
 
+if ! zown_now; then
 if "${P[@]}" -f "$T" > /dev/null 2>&1; then echo "FAIL the behavior checks passed without the migration"; exit 1; fi
 echo "PASS the behavior checks fail without the migration (any business may save up to \$100,000)"
 Q=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$NOV11" -qtAX -v ON_ERROR_STOP=1)
@@ -66,6 +70,9 @@ if out=$(rollback 2>&1); then echo "FAIL the rollback ran while a raised limit w
 [[ "$out" == *OVERRIDES_SET* ]] && [ "$(fns)" = "$after_fns" ] || { echo "FAIL expected OVERRIDES_SET and no change, got: $out"; exit 1; }
 "${P[@]}" -c "delete from public.auto_reload_cap_overrides; delete from public.businesses where id = 'ad000000-0000-0000-0000-0000000000e1'" > /dev/null
 echo "PASS the rollback refuses while a Zella Voice owner's raised limit is saved (OVERRIDES_SET), so no value is lost"
+fi
+if zown_now; then OUTF=$(mktemp); "${P[@]}" -v now=1 -f "$T" > "$OUTF" 2>&1 && rc=0 || rc=1
+  grep -o 'PASS .*' "$OUTF" || true; [ $rc = 0 ] || echo "FAIL behavior.sql: $(grep -m1 ERROR "$OUTF")"; rm -f "$OUTF"; [ $rc = 0 ]; fi
 # races (CodeAnt, PR #289); the other session locks the business as zella_admin_set_auto_reload_cap_max does. A Zella
 # Voice owner lowering one business's highest while its owner saves: the save waits
 # for that change and is checked against the new value. A raised limit saved while the rollback checks the table:
@@ -82,6 +89,7 @@ out=$("${P[@]}" -c "begin; select set_config('request.jwt.claims', '{\"sub\":\"a
 [[ "$out" == *CAP_ABOVE_PLAN* ]] && [ -z "$("${P[@]}" -c "select 1 from public.auto_reload_settings where business_id = 'ad000000-0000-0000-0000-0000000000e2'")" ] \
   || { echo "FAIL a save racing a lowered highest was not checked against the new value: $out"; exit 1; }
 echo "PASS a save while a Zella Voice owner lowers the highest waits for it and is refused above the new value"
+if ! zown_now; then
 "${P[@]}" -c "delete from public.auto_reload_cap_overrides" > /dev/null
 ( PGAPPNAME=zc5raise "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = 'ad000000-0000-0000-0000-0000000000e2' for update" -c "insert into public.auto_reload_cap_overrides (business_id, max_cap_cents, reason, set_by) values ('ad000000-0000-0000-0000-0000000000e2', 50000, 'test', gen_random_uuid())" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) &
 for i in $(seq 100); do [ "$("${P[@]}" -c "select count(*) from pg_stat_activity where application_name = 'zc5raise' and query like 'select pg_sleep%'")" = 1 ] && break; sleep 0.1; done
@@ -91,7 +99,9 @@ out=$(rollback 2>&1) && code=0 || code=$?; wait
 echo "PASS a raised limit saved while the rollback checks the table: the rollback waits, then refuses (OVERRIDES_SET)"
 "${P[@]}" -c "delete from public.auto_reload_cap_overrides; delete from public.business_members where business_id = 'ad000000-0000-0000-0000-0000000000e2';
   delete from public.businesses where id = 'ad000000-0000-0000-0000-0000000000e2'; delete from auth.users where id = 'ad000000-0000-0000-0000-0000000000e3'" > /dev/null
+fi
 rm -rf "$TMPD"
+if ! zown_now; then
 LOCK="hashtextextended('zella_schema_change', 0)"
 for f in "$F" "$RB"; do
   grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }
@@ -100,3 +110,4 @@ done
 if out=$(PGOPTIONS='-c default_transaction_isolation=serializable' rollback 2>&1); then echo "FAIL the rollback ran outside read committed"; exit 1; fi
 [[ "$out" == *ISOLATION_REQUIRED* ]] || { echo "FAIL expected ISOLATION_REQUIRED from the rollback, got: $out"; exit 1; }
 echo "PASS the migration and the rollback take the billing chain and schema change locks and refuse outside read committed"
+fi

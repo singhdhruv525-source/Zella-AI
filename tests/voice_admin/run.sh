@@ -10,21 +10,22 @@
 # (twice) restores both functions exactly and removes the counter; applies again; a changed function stops the files.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_voiceadmin}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_voiceadmin_$$}
+. "$REPO/tests/lib/own_state.sh" zella_voice_admin   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "set client_min_messages = warning" -c "$1"; }
-for f in zella_writing_cleanup zella_cancellations_scheduled zella_admin_permissions zella_admin_mfa zella_support_notes zella_status_honest zella_job_intent; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f"; exit 1; }
-done
 OWNER=e5000000-0000-0000-0000-000000000001; SUP=e5000000-0000-0000-0000-000000000002; MEMBER=e5000000-0000-0000-0000-000000000003
 B5=e5100000-0000-0000-0000-000000000005; B4=e5100000-0000-0000-0000-000000000004; B24=e5100000-0000-0000-0000-000000000024
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@voice.test', now()), ('$SUP', 'support@voice.test', now()), ('$MEMBER', 'member@voice.test', now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
    insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner'), ('$SUP', 'support_admin');
    insert into public.platform_role_permissions (role, permission) values ('support_admin', 'support.manage') on conflict do nothing;
-   insert into public.businesses (id, name, industry_id) select x, n, (select id from public.industries limit 1) from (values ('$B5'::uuid, 'Five Calls'), ('$B4'::uuid, 'Four Calls'), ('$B24'::uuid, 'Under A Quarter')) v(x, n);
+   insert into public.businesses (id, name, industry_id) select x, n, (select id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1) from (values ('$B5'::uuid, 'Five Calls'), ('$B4'::uuid, 'Four Calls'), ('$B24'::uuid, 'Under A Quarter')) v(x, n);
    insert into public.business_members (business_id, user_id, role, status) values ('$B5', '$MEMBER', 'owner', 'active');
    delete from public.platform_alerts; delete from cron.job where jobname like 'zella%';
    insert into cron.job (jobname, schedule, command, active) values ('zella_jobs_every5', '*/5 * * * *', 'select 1', true), ('zella_jobs_hourly', '0 * * * *', 'select 1', false);
@@ -42,10 +43,12 @@ before=$(fp); keys_before=$(keys)
 q "insert into public.platform_alerts (kind, title, severity) values ('repeated_transfer_failures', 'Transfers failing', 'warning'), ('agent_sync_failed', 'Agent sync failed', 'warning'), ('payment_failed', 'Not a voice alert', 'warning')" > /dev/null
 kinds() { as $OWNER "select coalesce(string_agg(x ->> 'kind', ',' order by x ->> 'kind'), '') from jsonb_array_elements(public.zella_admin_voice_alerts()) x"; }
 v=$(kinds); w=$(as $OWNER "select $OV ? 'switches'")
+if ! zown_now; then
 [[ "$v" != *repeated_transfer_failures* && "$v" != *missed_call_rate* && "$w" = "f" && "$(q "select to_regclass('public.vapi_refusals') is null")" = "t" ]] && ok "before: raised voice alerts don't show, no missed call alert, no switches, refusals not counted (the gaps)" || bad "before: $v $w"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_voice_admin.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_voice_admin.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_voice_admin.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 rec() { "${P[@]}" -d $DB -c "set role service_role" -c "select public.zella_vapi_refusal_record($1)" > /dev/null 2>&1; }
 for i in $(seq 1 200); do rec "'status-update', array['x-signature', 'x-timestamp'], 'bad_signature'"; done
@@ -91,6 +94,7 @@ done
 [[ "$(as "" "select public.zella_admin_voice_alerts()")" == *"permission denied"* ]] && ok "the wrong role, a business member and anonymous are refused" || bad "anon reads"
 
 KEPT=$(q "select md5(coalesce(string_agg(t::text, ',' order by t::text), '')) || '|' || count(*) from public.vapi_refusals t")   # before the rollback
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_voice_admin_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_voice_admin_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "rollback restores both functions and their grants exactly" || bad "after rollback: $(fp)"
 [ "$(q "select to_regprocedure('public.zella_vapi_refusal_record(text,text[],text)') is null")" = "t" ] && ok "rollback removes the record function" || bad "leftovers"
@@ -102,5 +106,6 @@ out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_voice_admin_rollback.sql" 2>
 [[ "$out" == *"ROLLBACK_DRIFT"* ]] && ok "the rollback refuses a changed function" || bad "rollback drift: $out"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_voice_admin.sql" 2>&1)
 [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "a version that isn't production's stops the file" || bad "drift: $out"
+fi
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
