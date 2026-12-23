@@ -118,6 +118,16 @@ test("extra numbers bought after sign-up and one of our own records are differen
   assert.deepEqual(addonCodes(c, first), ["extra_phone_number"]);
 });
 
+test("the same extra billed at two prices, and one from sign-up: every row has its own key", () => {
+  const raw = structuredClone(RENEW_SCENARIOS.renew);
+  raw.other_items = [["signup", 1500], ["extra", 1500], ["extra", 1200]].map(([source, amount]) => ({ code: "extra_phone_number", source, name: "Extra phone number", quantity: 1, amount_minor: amount }));
+  const c = readCheckout(raw), lines = summaryOf(c, firstChoice(c)).lines;
+  assert.equal(c.otherItems.length, 3);
+  assert.equal(new Set(c.otherItems.map((i) => i.key)).size, 3, "the card's rows");
+  assert.equal(new Set(lines.map((l) => l.code)).size, lines.length, "the summary's lines");
+  assert.match(PAGE, /c\.otherItems\.map\(\(a\) => \(\s*<div key=\{a\.key\}>/);
+});
+
 test("one divider between the rows of the add-ons card, from the card itself", () => {
   const card = PAGE.slice(PAGE.indexOf('aria-labelledby="renew-addons"'), PAGE.indexOf('aria-labelledby="renew-packs"'));
   assert.match(card, /<Card className="[^"]*tw:divide-y/);

@@ -36,7 +36,7 @@ fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 err() { sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1; }
 # production just before #678: before zella_message_caller_match once sql/MANIFEST lists it (#729); main's manifest has
 # no 7 Dec file yet, so there it is the state before the 8 Dec 2026 deploy (its first file, zella_rollback_approvals)
-BEFORE678=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qx zella_message_caller_match && echo zella_message_caller_match || echo zella_rollback_approvals)
+BEFORE678=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -x zella_message_caller_match > /dev/null && echo zella_message_caller_match || echo zella_rollback_approvals)
 # production's state before #678: the same with main's sql/MANIFEST and with #729's (which lists #678, #725 and #727),
 # so main's earlier files apply in their own order below; after_callback_customer.sh covers #725's versions
 build() { dropmade || exit 1

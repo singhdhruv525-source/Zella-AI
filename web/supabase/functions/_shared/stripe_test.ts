@@ -76,6 +76,7 @@ Deno.test("Stripe-Should-Retry and Idempotent-Replayed decide: a saved 500 is ne
   assertEquals(await at(500, { "Stripe-Should-Retry": "false" }), [false, false, false]);
   assertEquals(await at(500, { "Idempotent-Replayed": "true" }), [false, null, true]);
   assertEquals(await at(500, { "Idempotent-Replayed": "true", "Stripe-Should-Retry": "false" }), [false, false, true]);
+  assertEquals(await at(500, { "Idempotent-Replayed": "true", "Stripe-Should-Retry": "true" }), [false, true, true]);
   assertEquals(await at(500, {}), [true, null, false]);
   assertEquals(await at(503, { "Stripe-Should-Retry": "true" }), [true, true, false]);
   assertEquals(await at(409, { "Stripe-Should-Retry": "true" }, { type: "invalid_request_error", code: "lock_timeout" }), [true, true, false]);

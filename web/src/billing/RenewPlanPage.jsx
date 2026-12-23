@@ -637,7 +637,7 @@ export default function RenewPlanPage({ workspace, onGo, api: given = null }) {
               </div>
               <Card className="tw:gap-0 tw:divide-y tw:divide-border tw:overflow-hidden tw:py-0">
                 {c.otherItems.map((a) => (
-                  <div key={`billed:${a.code}`}>
+                  <div key={a.key}>
                     <BilledRow item={a} interval={interval} />
                   </div>
                 ))}

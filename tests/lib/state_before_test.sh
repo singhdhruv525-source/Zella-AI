@@ -14,6 +14,10 @@ for name in zella_no_such_file "zella_business_clock;x" ".*"; do
   out=$("$HERE/state_before.sh" zstate_test_$$ "$name" 2>&1) && bad "'$name' was accepted" \
     || { echo "$out" | grep -q "does not exist" && ok "'$name' (no such file) is refused" || bad "'$name': $(echo "$out" | head -1)"; }
 done
+# the lookup in sql/MANIFEST gives the same answer every time: "sed | grep -q" under pipefail did not (grep stops reading
+# early, sed is cut off, and a file that IS applied read as "not pending" about one time in four, 22 Dec 2026)
+wrong=$(grep -nE 'MANIFEST" *\| *grep -[a-zA-Z]*q' "$REPO"/tests/lib/*.sh "$REPO"/tests/*/*.sh | grep -v 'state_before_test.sh')
+[ -z "$wrong" ] && ok "no helper or suite reads sql/MANIFEST into grep -q" || bad "reads sql/MANIFEST into grep -q: $wrong"
 # an applied file: production as it stood just before it (the last file in sql/MANIFEST, so its own change is absent)
 last=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$' | tail -1)
 DB=zstate_before_$$

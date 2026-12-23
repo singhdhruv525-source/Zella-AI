@@ -1,0 +1,4 @@
+# Tenant isolation audit F-07 (22 Dec 2026). Needs the quarantine writer. It revokes the server key on zella_handle_inbound_sms_keyword without touching its definition,
+# so sql/zella_sms_stop_words.sql (another pull request) may go before or after it.
+sql: sql/zella_inbound_text_binding.sql
+after: zella_quarantined_events
