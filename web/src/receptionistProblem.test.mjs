@@ -68,6 +68,25 @@ test("business pages never ask for or show the technical reason (UX-3: the serve
   }
 });
 
+// CodeAnt on #291: the status and the list pass through receptionistProblem.js too, so it is held to the same rule. Even if
+// the server sent the reason again, whatever shape it came in, only the two fixed lines (or nothing) come out.
+test("receptionistProblem.js answers only the two fixed lines, whatever reason it is handed", () => {
+  const src = readFileSync(new URL("./receptionistProblem.js", import.meta.url), "utf8").replace(/\/\/.*$/gm, "");
+  assert.doesNotMatch(src, /sync_error|\.problems\b|last_error|\.message\b|JSON\.stringify/);
+  const at = "2026-12-05T10:00:00Z", allowed = new Set([RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, null]);
+  const seen = new Set();
+  for (const sync_status of ["failed", "live", "pending", TECHNICAL]) for (const reason of [TECHNICAL, [TECHNICAL], { message: TECHNICAL }])
+    for (const last_served_at of [null, at, "2026-12-05T10:05:00Z", TECHNICAL]) for (const flags of [{}, { statusFailed: true }, { versionsFailed: true }, { statusFailed: true, versionsFailed: true }]) {
+      const row = { status: "published", sync_status, sync_error: reason, problems: reason };
+      const status = { version: row, last_problem: { at, problems: reason }, last_served_at, problems: reason };
+      for (const said of [receptionistProblem([row], status), receptionistProblem([row]), editorProblem({ status, versions: [row], ...flags })]) {
+        assert.ok(allowed.has(said), String(said));
+        seen.add(said);
+      }
+    }
+  assert.equal(seen.size, 3, "both lines and nothing were reached");
+});
+
 // CodeAnt (PR #291): the versions list holds only the 20 newest, and a call can fail (not_ready) with no version
 // published, so the database's member-safe status (zella_assistant_delivery_status: the flag and when, never the
 // reason) decides when it loads; the versions list is only the fallback.
