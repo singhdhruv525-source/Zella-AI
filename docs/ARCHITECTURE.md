@@ -5866,7 +5866,7 @@ flowchart LR
 | Webhooks | signatures over raw bytes, timestamp windows, replay tables; **a missing secret refuses the event, always, never opens the door** (checked for every inbound webhook, 22 Dec 2026: `docs/memory.d/2026-12-22-webhook-captcha-fixes.md`); a missing Resend signing secret also raises one platform alert (`webhook_secret_missing`; `sql/zella_webhook_secret_missing.sql`, applied 22 Dec 2026) |
 | Caller identity | REQ-ID-01 |
 | Contact policy | REQ-MSG-01 before every contact |
-| Link tokens | 256-bit random, hashed at rest, single purpose, expiry, revoked when the underlying item changes, never logged |
+| Link tokens | 256-bit random, hashed at rest, single purpose, expiry, revoked when the underlying item changes, never logged. **One exception, the email unsubscribe link** (audit R6-1, 23 Dec 2026): 128-bit random, stored readable, no expiry, one per customer of a business. The same link goes in every email, a retried email must be word for word the same, and an old email's link must keep working. All it can do is show the business's name and stop marketing emails; only the server reads the table, both functions are rate limited, and exports leave it out |
 | AI | prompt-injection treated as hostile input; tools re-check permissions; no secrets or other customers' data in prompts; eval cases include injection attempts; the AI model name, always read from settings (`AI-19`), is shown only to Zella Voice platform admins, never to a business, a caller or a customer, exports included (D-96; the business export does not meet this yet, see §18.5b) |
 | Sensitive industries | transcripts never to staff; private fields separate; previews never reveal the relationship; drafts for follow-ups |
 | Recordings and transcripts | **Call recording is off** until recording-consent rules, caller disclosures and business settings have been reviewed [D-27]. Access logged; tenant-isolated; deletion requests supported. |
@@ -6819,7 +6819,7 @@ item still unacknowledged escalates on the timing in the table below.
 
 | Event | Who is told | Channels | Urgency / escalation |
 |---|---|---|---|
-| Emergency reported by a caller | on-call person, then owner | App pop-up, Email (always); never a text (owner decision D-81, 4 Dec 2026); Push later (D-40) | immediate; escalate after 2 min unacknowledged |
+| Emergency reported by a caller | on-call person, then owner | App pop-up, Email (always); never a text (owner decision D-81, 4 Dec 2026); Push later (D-40) | immediate; escalate after 15 min unacknowledged, at most 4 times (AP9, §18.5b) |
 | Transfer failed (caller wanted a person) | intended recipient, then owner | App, Push, SMS | urgent; escalate after 10 min |
 | Call needs a person | assignee or team | App, Push | high; overdue alert after 30 min |
 | Voicemail left | assignee or team | App, Push, Email | normal |
