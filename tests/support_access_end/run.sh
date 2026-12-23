@@ -9,6 +9,8 @@
 # rollback (DB-3). Isolated server only (QA-1); fake people (SEC-4).
 #   tests/support_access_end/run.sh       (DB and ZPG_TEMPLATE: run-unique names by default)
 set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_support_access_admin_end   # applied: production just before this file, then production now
 ZSFX="$$_$RANDOM"; DB=${DB:-${ZT_DB:-zsae_run_$ZSFX}}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zsae_tpl_$ZSFX}
 . "$(dirname "$0")/../locations/lib.sh"
@@ -22,9 +24,10 @@ M=zella_support_access_admin_end
 zclaim_on_exit() { rm -rf "$ZLOG"; }   # tests/locations/lib.sh's own EXIT trap is replaced by the library's
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 # loc_build, with the OIDs recorded at the build, whether or not it passed
-zclaim_build || { echo "FAIL build"; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+# (a state from before an applied file is built without any template, so then there is none to record)
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zo=$(zclaim_oid "$ZPG_TEMPLATE") && [ -z "$zo" ]; } || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 # files production has already (sql/MANIFEST) are in the build; the rest are applied here
 live() { grep -qE "^$1([[:space:]]|\$)" "$REPO/sql/MANIFEST"; }
@@ -45,6 +48,7 @@ TB=$(q "insert into public.support_tickets (business_id, subject) values ('$BB',
 grant() { as "${U}08" "select public.zella_support_access_open('$1', '$2', array['transcripts'], 'The owner asked us to check a booking call') ->> 'id'" aal2; }
 close() { as "$1" "select public.zella_support_access_close('$2', ${3:-null}) ->> 'changed'" "${4:-aal1}"; }
 
+if ! zown_now; then   # production now has the file: nothing is applied there
 # ---- the gap, before the file: an admin of the business can't end support access
 G0=$(grant "$BA" "$TA")
 [ "$(close "${U}02" "$G0")" = NOT_ALLOWED ] && ok "before: an admin of the business can't end support access (the gap D-93 closes)" || bad "before admin"
@@ -53,6 +57,7 @@ G0=$(grant "$BA" "$TA")
 e=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$REPO/sql/$M.sql" 2>&1 | grep -m1 -o 'ISOLATION_REQUIRED')
 [ "$e" = ISOLATION_REQUIRED ] && ok "refuses to run at repeatable read" || bad "isolation: $e"
 apply_cycle $M
+fi
 
 # ---- who may end it (D-93, §27)
 G1=$(grant "$BA" "$TA"); G2=$(grant "$BA" "$TA"); G3=$(grant "$BA" "$TA"); GB=$(grant "$BB" "$TB")
@@ -102,6 +107,7 @@ L=$(as "${U}02" "select count(*) filter (where e ->> 'state' = 'open') || '/' ||
 [ "${L%/*}" = 51 ] && [ "${L#*/}" -le 101 ] && ok "with 72 open grants the list has 51 open ones and at most 101 rows (capped)" || bad "list cap: $L"
 q "delete from public.support_access_grants where business_id = '$BA' and reason like 'Open test grant number %'" > /dev/null
 
+if ! zown_now; then
 # ---- a different close function stops the file and changes nothing (DB-3)
 rollback $M
 q "create or replace function public.zella_support_access_close(p_grant uuid, p_reason text default null) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
@@ -116,4 +122,5 @@ q "create or replace function public.zella_support_access_list(p_business uuid) 
 S1=$(snapshot); apply $M
 grep -q "VERSION_MISMATCH: public.zella_support_access_list" "$ZLOG/apply_$M" && [ "$(snapshot)" = "$S1" ] && ok "a list function it wasn't written for: VERSION_MISMATCH, nothing changes" || bad "list guard: $(apply_err $M)"
 rollback $M; grep -q ROLLBACK_DRIFT "$ZLOG/rollback_$M" && [ "$(snapshot)" = "$S1" ] && ok "the rollback refuses a list function it didn't make, and changes nothing" || bad "list rollback drift: $(rollback_err $M)"
+fi
 loc_done; ZCLAIM_STATUS=$([ "$fails" = 0 ] && echo 0 || echo 1); exit "$ZCLAIM_STATUS"

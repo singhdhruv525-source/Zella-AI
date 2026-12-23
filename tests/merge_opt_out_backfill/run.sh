@@ -32,13 +32,16 @@
 #   databases this run made are dropped, by OID (tests/lib/name_claim.sh); a database name that already exists is
 #   refused up front.
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 # Two runs, one after the other (23 Dec 2026): on the state #728 was written for (before sql/zella_message_caller_match.sql,
-# with the messaging safety order applied here), and on production now, where that order is already applied. A check
+# with the messaging safety order applied here), and on production just before #728's files, where that order is already applied. A check
 # about a file production already has belongs to the first run only (ZBASE=past). ZBASE=past or now runs one of them.
 if [ -z "${ZBASE:-}" ]; then
-  rc=0; for z in past now; do echo "---- base: $z"; ZBASE=$z "$0" "$@" || rc=1; done; exit $rc
+  rc=0; for z in past now; do echo "---- base: $z"; ZBASE=$z "$0" "$@" || rc=1; done
+  echo "NOT RUN on production now: it repairs merges made by the function #728 replaced, and production has no such merge to repair"; exit $rc
 fi
-UNTIL=(); [ "$ZBASE" = past ] && UNTIL=(--until zella_message_caller_match)
+# "now" is production just before #728's own files (applied 23 Dec 2026), the first of which is the tie file
+UNTIL=(--until zella_consent_tie_opt_out); [ "$ZBASE" = past ] && UNTIL=(--until zella_message_caller_match)
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/merge_opt_out_backfill"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 RID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)   # run-unique default names

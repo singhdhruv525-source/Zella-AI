@@ -24,9 +24,14 @@ q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }; f() { "${PF[@
 code() { sed -nE 's/^(psql:[^:]*:[0-9]+: )?ERROR: +([A-Z_]+).*/\2/p' | head -1; }
 F="$REPO/sql/zella_business_purge_complete.sql"; RB="$REPO/sql/rollback/zella_business_purge_complete_rollback.sql"
 if [ "${BEFORE:-0}" = 1 ]; then NOOP=$(mktemp); printf 'begin;\ncommit;\n' > "$NOOP"; F=$NOOP; fi
-for x in $(cd "$REPO" && node scripts/deploy_order.mjs 2>/dev/null | grep -v ' skip:' | sed -n '/^zella_business_purge_complete$/q;p'); do
+# applied (sql/MANIFEST): the state just before it has every file it was applied after, and needs production's three backup tables,
+# which only a build of production now makes; while it is pending, the pending files before it are applied here
+if grep -qxF zella_business_purge_complete <<< "$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST")"; then
+  "${P[@]}" -f "$REPO/sql/live/production_backups.sql" > /dev/null 2>&1 || { echo "FAIL production's backup tables"; exit 1; }
+else for x in $(cd "$REPO" && node scripts/deploy_order.mjs 2>/dev/null | grep -v ' skip:' | sed -n '/^zella_business_purge_complete$/q;p'); do
   "${P[@]}" -f "$REPO/sql/$x.sql" > /dev/null 2>&1 || { echo "FAIL prerequisite $x: $("${P[@]}" -f "$REPO/sql/$x.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
 done
+fi
 SNAP="select md5(string_agg(x, E'\n' order by x)) from (
  select 'f ' || p.oid::regprocedure || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '') x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')
  union all select 't ' || c.relname || coalesce(c.relacl::text, '') from pg_class c where c.relnamespace = 'public'::regnamespace

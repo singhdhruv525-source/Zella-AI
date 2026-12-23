@@ -9,12 +9,13 @@
 #   4. a full refund, or the end of the subscription, leaves none
 #   5. the renewal page counts it once, and not once it is taken off
 #   BEFORE=1 runs the same checks without the file (they must fail).
-HERE="$(cd "$(dirname "$0")" && pwd)"; export OPC_TEMPLATE=${OPC_TEMPLATE:-zssp_live}; . "$HERE/../owner_plan_change/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_signup_addons_recorded   # applied (sql/MANIFEST): just before the file, then production now
+export OPC_TEMPLATE=${OPC_TEMPLATE:-zssp_live}; . "$HERE/../owner_plan_change/lib.sh"
 SDB=${SSA_DB:-zssp_addons}; M=zella_signup_addons_recorded
-need=(); for f in zella_stripe_schedule_phases zella_stripe_cancel_with_schedule zella_stripe_retry_hold; do
-  grep -qxF -- "$f" <<< "$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZF_REPO/sql/MANIFEST")" || need+=("$f"); done
-opc_build "$SDB" ${need[@]+"${need[@]}"}
+opc_build "$SDB"
 if [ "${BEFORE:-0}" = 1 ]; then echo "BEFORE: $M is not applied"
+elif zown_now; then echo "production now: $M is applied, nothing to apply"
 else zf_cycle $M ${M}_rollback 'public.zella_renewal_stripe_items(uuid)'
   out=$("${P[@]}" -d "$DB" -c "begin isolation level repeatable read" -f "$ZF_REPO/sql/$M.sql" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refuses to run outside read committed" || bad "isolation"
   eq() { [ "$1" = "$2" ] && ok "$3" || bad "$3: $1"; }
@@ -217,7 +218,7 @@ sent "$x1" addon_end sub_X1 "{\"items\":$(sitems X1)}" > /dev/null; eq "$(rows "
 live X2 ai_texting; x2=$BZ; seto "$x2" ai_texting 0 > /dev/null
 eq "$(zf_apply evt_x2 customer.subscription.deleted '{"id":"sub_X2","object":"subscription","status":"canceled","livemode":false}' | tail -1)|$(rows "$x2")|$(count "$x2" addon_end "status = 'cancelled'")" "applied|ai_texting:stopped:1|1" "the subscription ends: none is left, and what was waiting isn't sent"
 
-if [ "${BEFORE:-0}" != 1 ]; then
+if [ "${BEFORE:-0}" != 1 ] && ! zown_now; then   # (a rollback is never run on production now: later files changed the same functions)
   out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/${M}_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_IN_USE* ]] && ok "the rollback refuses while one is recorded" || bad "rollback in use: $out"
 fi
 echo "$fails failed"; [ "$fails" = 0 ]
