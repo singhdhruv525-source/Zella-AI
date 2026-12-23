@@ -19,16 +19,17 @@ set local client_min_messages = warning;
 do $$
 declare f record; arch record; v_n int := 0;
   owned constant jsonb := '{
-    "public.zella_business_purge_rules()": "04c783b7dec73592405f826b18539504",
+    "public.zella_business_purge_email_codes()": "f0851aa6073a6b945c6e69a2e324be42",
+    "public.zella_business_purge_rules()": "f05566f7060c2c8b3267a71f4ada3a6b",
     "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
-    "public.zella_business_purge_stops(uuid)": "247bd93c3042bf945e83515efdfbe74b",
+    "public.zella_business_purge_stops(uuid)": "ca6e8817fe4954cf8f538b649220e81c",
     "public.zella_business_purge_stop(uuid)": "ec3e67ddc98fa6cd64170b67b9545c30",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "4d070996f42ff9f123eee3debc3cedb3"
+    "public.zella_business_purge_rows(uuid)": "a19a87847648321eff813994ce675662"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
-    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "e269a0c014dbc1b6c7efef488eb7faa9"],
+    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "ce0b5c27d155967f81d69f8e89d9cb47"],
     "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "115b05eb7105a5f3525e3ae1b894cf00"]
   }';
 begin
@@ -56,5 +57,5 @@ begin
   delete from public.zella_function_archive where migration = 'zella_business_purge_complete';
 end $$;
 drop function if exists public.zella_business_purge_rows(uuid), public.zella_business_purge_files(uuid), public.zella_business_purge_stop(uuid), public.zella_business_purge_stops(uuid),
-  public.zella_business_purge_unlisted(), public.zella_business_purge_rules();
+  public.zella_business_purge_unlisted(), public.zella_business_purge_rules(), public.zella_business_purge_email_codes();
 commit;

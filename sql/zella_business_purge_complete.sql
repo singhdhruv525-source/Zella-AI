@@ -18,7 +18,10 @@
 --      linked to its business (on delete cascade) or listed, else the test fails and a purge refuses
 --      (PURGE_LIST_INCOMPLETE).
 --   3. zella_business_purge_stop(business): why it can't be purged now (LEGAL_HOLD, BILLING_RECORDS_KEPT,
---      OFFER_HISTORY_KEPT, NUMBERS_STILL_ASSIGNED, ASSISTANT_ACTIVE, PURGE_LIST_INCOMPLETE), or null; _stops: every reason.
+--      OFFER_HISTORY_KEPT, NUMBERS_STILL_ASSIGNED, ASSISTANT_ACTIVE, PURGE_LIST_INCOMPLETE,
+--      EMAIL_CODE_UNCLASSIFIED, EMAIL_BEING_SENT), or null; _stops: every reason.
+--      billing_email_intents holds every account email, not only billing: zella_business_purge_email_codes() says which stop a
+--      purge (money) and which are deleted (the rest); one in neither list stops it (proposed, awaiting the owner).
 --   4. zella_business_purge_files(business): its files in storage.
 --   5. zella_business_purge_rows(business): removes everything that doesn't go with the row: provider copies queued, Vault
 --      secrets, listed rows, open exports ended. Under the legal hold lock; refuses with (3).
@@ -48,16 +51,17 @@ set local client_min_messages = warning;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_business_purge_rules()": "04c783b7dec73592405f826b18539504",
+    "public.zella_business_purge_email_codes()": "f0851aa6073a6b945c6e69a2e324be42",
+    "public.zella_business_purge_rules()": "f05566f7060c2c8b3267a71f4ada3a6b",
     "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
-    "public.zella_business_purge_stops(uuid)": "247bd93c3042bf945e83515efdfbe74b",
+    "public.zella_business_purge_stops(uuid)": "ca6e8817fe4954cf8f538b649220e81c",
     "public.zella_business_purge_stop(uuid)": "ec3e67ddc98fa6cd64170b67b9545c30",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "4d070996f42ff9f123eee3debc3cedb3"
+    "public.zella_business_purge_rows(uuid)": "a19a87847648321eff813994ce675662"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
-    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "e269a0c014dbc1b6c7efef488eb7faa9"],
+    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "ce0b5c27d155967f81d69f8e89d9cb47"],
     "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "115b05eb7105a5f3525e3ae1b894cf00"]
   }';
 begin
@@ -88,6 +92,25 @@ begin
   end loop;
 end $$;
 
+-- 1a. the emails a business gets through billing_email_intents (sql/zella_email_intents_one_queue.sql), which holds far more than
+-- billing: which are a record of money (billing: the purge stops, as for every billing table) and which are not (account: they
+-- go with the business). PROPOSED, 23 Dec 2026, awaiting the owner; whether a billing notice should stop a purge at all is the
+-- owner's open question, unchanged. A code in neither list stops the purge (EMAIL_CODE_UNCLASSIFIED), and
+-- tests/business_purge_complete fails when the catalogue (_shared/businessEmails.js) or the database has one
+create or replace function public.zella_business_purge_email_codes() returns table (code text, kind text)
+language sql immutable set search_path = '' as $$
+  select c, 'billing' from unnest(string_to_array(
+    'A1 A2 A3 A4 A5 A6 B1 B2 B3 B4 B5 C1 C2 C3 C4 C5 C6 C7 D1 D2 D3 D4 D5 D6 D7 D8 D9 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 E11 E12 E13 E14 E15 '
+    || 'F1 F2 F3 F4 F5 F6 F7 F8 F9 G1 G2 G3 G4 G5 G6 G7 G8 H1 H2 H3 H4 H5 H6 I1 I2 '   -- the billing families
+    || 'P2 '            -- an extra location was asked for: holds its monthly price
+    || 'M1 '            -- read only for an unpaid bill (retired): holds the amount due and the invoice
+    || 'U1 U2 U3 U4', ' ')) c   -- texts and emails used of the plan's paid period: written only with a billing period, which stops a purge too
+  union all
+  select c, 'account' from unnest(string_to_array(
+    'P1 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 S7 '   -- locations and phone numbers
+    || 'M2 M3 M4 M5 M6 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M21 M22 M23 M24 M25 M27', ' ')) c;   -- service, access, privacy and safety
+$$;
+
 -- 1. what the purge does with every table that holds a business's data and isn't removed with the business itself
 create or replace function public.zella_business_purge_rules() returns table (tbl text, rule text, code text, match text, reason text)
 language sql immutable set search_path = '' as $$
@@ -116,6 +139,8 @@ language sql immutable set search_path = '' as $$
     ('zella_call_attempts_cap_backup', 'delete', null, 'business_id = $1', 'Earlier settings of the business''s callbacks and automations (PRV-5, every copy)'),
     ('backup_20261104_records',        'delete', null, 'business_id = $1', 'A manual copy of the business''s records (PRV-5, every copy)'),
     ('backup_20261104_types',          'delete', null, 'business_id = $1', 'A manual copy of the business''s record types (PRV-5, every copy)'),
+    ('billing_email_intents',          'delete', null, 'business_id = $1 and code in (select e.code from public.zella_business_purge_email_codes() e where e.kind = ''account'')',
+                                       'The same queue''s emails that are not about money: names, numbers and locations (PRV-4; proposed 23 Dec 2026, awaiting the owner)'),
     ('legal_holds',                    'delete', null, 'business_id = $1 and released_at is not null', 'Released holds; an active one stops the purge (PRV-4)'),
     ('audit_logs',                     'keep', null, null, 'Audit history is never deleted with a business: business_id becomes null (ACC-10, PRV-4: 7 years)'),
     ('audit_logs_pre_partition',       'keep', null, null, 'Audit history (ACC-10, PRV-4: 7 years)'),
@@ -139,7 +164,10 @@ language sql immutable set search_path = '' as $$
     ('billing_checkouts',              'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1', 'Billing: not decided'),
     ('billing_checkout_addons',        'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1', 'Billing: not decided'),
     ('billing_disputes',               'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1', 'Billing: not decided'),
-    ('billing_email_intents',          'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1', 'Billing: not decided'),
+    ('billing_email_intents',          'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1 and code in (select e.code from public.zella_business_purge_email_codes() e where e.kind = ''billing'')',
+                                       'Billing notices, kept like the other billing records: not decided (zella_business_purge_email_codes)'),
+    ('billing_email_intents',          'blocks', 'EMAIL_CODE_UNCLASSIFIED', 'business_id = $1 and code not in (select e.code from public.zella_business_purge_email_codes() e)',
+                                       'An email of a kind nobody has placed yet: it may be a billing notice, so nothing is deleted until it is placed'),
     ('billing_extra_lines',            'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1', 'Billing: not decided'),
     ('billing_invoices',               'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1', 'Billing: not decided'),
     ('billing_outbox',                 'blocks', 'BILLING_RECORDS_KEPT', 'business_id = $1', 'Billing: not decided'),
@@ -208,7 +236,7 @@ begin
   select string_agg(u, ', ') into v_left from public.zella_business_purge_unlisted() u;
   if v_left is not null then v_out := array_append(v_out, 'PURGE_LIST_INCOMPLETE: ' || v_left); end if;
   for r in select x.tbl, x.code, x.match from public.zella_business_purge_rules() x where x.rule = 'blocks'
-            order by array_position(array['BILLING_RECORDS_KEPT', 'OFFER_HISTORY_KEPT', 'NUMBERS_STILL_ASSIGNED'], x.code), x.tbl loop
+            order by array_position(array['BILLING_RECORDS_KEPT', 'OFFER_HISTORY_KEPT', 'NUMBERS_STILL_ASSIGNED', 'EMAIL_CODE_UNCLASSIFIED'], x.code), x.tbl loop
     if r.code = any (v_out) or to_regclass('public.' || quote_ident(r.tbl)) is null then continue; end if;
     execute format('select exists (select 1 from public.%I where %s)', r.tbl, r.match) into v_has using p_business;
     if v_has then v_out := array_append(v_out, r.code); end if;
@@ -217,6 +245,11 @@ begin
   if exists (select 1 from public.business_assistants a where a.business_id = p_business
               and (a.lifecycle = 'active' or (a.lifecycle = 'wanted' and a.vapi_assistant_id is not null))) then
     v_out := array_append(v_out, 'ASSISTANT_ACTIVE');
+  end if;
+  -- an email of the business is with the provider now (claimed, its 10 minutes not over): deleting its row would lose what
+  -- happened to it. It passes by itself, so the next run purges; an older claim has no answer coming
+  if exists (select 1 from public.platform_emails e where e.business_id = p_business and e.status = 'sending' and e.next_attempt_at > now()) then
+    v_out := array_append(v_out, 'EMAIL_BEING_SENT');
   end if;
   return v_out;
 end $$;
@@ -243,6 +276,13 @@ begin
   if p_business is null or not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
   -- the same lock as zella_legal_hold_place: a hold never lands in the middle of a purge
   perform pg_advisory_xact_lock(hashtextextended('zella_legal_holds', 0));
+  -- the business's emails are locked, so none is claimed for sending from here on (zella_claim_platform_emails skips a locked
+  -- row) and none can be added (the callers hold the business's row); one being claimed at this moment stops the purge, never
+  -- waited for. A worker still turning a queue row into an email finds no business and sends nothing
+  begin
+    perform 1 from public.platform_emails where business_id = p_business for update nowait;
+  exception when lock_not_available then raise exception 'EMAIL_BEING_SENT';
+  end;
   v_why := public.zella_business_purge_stop(p_business);
   if v_why is not null then raise exception '%', v_why; end if;
   -- the copies at the voice provider: queued with the business still there, sent only while vapi_deletion_live is on
@@ -378,7 +418,7 @@ begin
     v_n := v_n + 1;
     exception when others then
       update public.business_deletion_requests set status = 'blocked', last_error = left(sqlerrm, 300) where id = r.id;
-      perform public.zella_platform_alert('business_deletion_blocked', 'An account deletion is waiting', r.business_name || ': ' || left(sqlerrm, 300), 'urgent', r.business_id, r.id::text);
+      perform public.zella_platform_alert('business_deletion_blocked', 'An account deletion is waiting', r.business_name || ': ' || left(sqlerrm, 300), case when sqlerrm = 'EMAIL_BEING_SENT' then 'warning' else 'urgent' end, r.business_id, r.id::text);
     end;
   end loop;
   return jsonb_build_object('purged', v_n);
@@ -474,9 +514,9 @@ begin
 end
 $function$;
 
-revoke all on function public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid),
+revoke all on function public.zella_business_purge_email_codes(), public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid),
   public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid) from public, anon, authenticated;
-grant execute on function public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid) to service_role;
+grant execute on function public.zella_business_purge_email_codes(), public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid) to service_role;
 revoke all on function public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid) from service_role;   -- only the three functions above
 
 do $$ declare v_left text; begin

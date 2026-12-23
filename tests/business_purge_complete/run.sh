@@ -154,10 +154,75 @@ f "delete from public.legal_holds where reason = 'race hold'" > /dev/null; rm -r
 # 5. what stops a purge, each table alone: its word, never a database error
 n=0; miss=""; f "delete from zpf.over where tbl = 'legal_holds'" > /dev/null
 for t in ${BLOCKS//[\',]/ }; do case $t in offer_redemptions) w=OFFER_HISTORY_KEPT;; business_phone_numbers) w=NUMBERS_STILL_ASSIGNED;; *) w=BILLING_RECORDS_KEPT;; esac
-  r=$(try "reset role; select zpf.fill_one('$t', '$A'); set local role service_role; $DUE"); [ "$(line REQUEST "$r")" = "blocked $w" ] && [ "$(line BIZ "$r")" = "1 1" ] && n=$((n + 1)) || miss+=" $t:$(line REQUEST "$r")"; done
+  r=$(try "reset role; select zpf.fill_one('$t', '$A'); $( [ $t = billing_email_intents ] && echo "update public.$t set code = 'C1' where business_id = '$A';") set local role service_role; $DUE"); [ "$(line REQUEST "$r")" = "blocked $w" ] && [ "$(line BIZ "$r")" = "1 1" ] && n=$((n + 1)) || miss+=" $t:$(line REQUEST "$r")"; done
 [ -z "$miss" ] && ok "each of the $n tables that stop a purge does, with its word" || bad "stops:$miss"
-[ "$(f "select string_agg(quote_literal(tbl), ',' order by tbl) from public.zella_business_purge_rules() where rule = 'blocks'" | tail -1)" = "$(tr ',' '\n' <<< "$BLOCKS" | sort | paste -sd, -)" ] && ok "this list is the rules' own" || bad "the test's list of blocking tables differs from the rules"
+[ "$(f "select string_agg(distinct quote_literal(tbl), ',' order by quote_literal(tbl)) from public.zella_business_purge_rules() where rule = 'blocks'" | tail -1)" = "$(tr ',' '\n' <<< "$BLOCKS" | sort | paste -sd, -)" ] && ok "this list is the rules' own" || bad "the test's list of blocking tables differs from the rules"
 r=$(try "reset role; update public.business_assistants set lifecycle = 'active' where business_id = '$A'; set local role service_role; $DUE"); [ "$(line REQUEST "$r")" = "blocked ASSISTANT_ACTIVE" ] && ok "a business whose assistant still answers waits" || bad "assistant: $(line REQUEST "$r")"
+
+# 5b. account emails waiting in billing_email_intents: those about money stop a purge, the others go with the business (proposed,
+# 23 Dec 2026, awaiting the owner). INT <codes> <business>: one row per code and status; CODES <kind>: the list
+INT() { echo "insert into public.billing_email_intents (business_id, code, dedupe_key, data, status) select '$2', c, 'email:' || c || ':zt:' || s || ':$2', '{\"person\": \"Test Person\"}', s from unnest(array[$1]::text[]) c, unnest(array['pending', 'claimed', 'queued', 'held']) s"; }
+CODES() { f "select string_agg(quote_literal(code), ',') from public.zella_business_purge_email_codes() where kind = '$1'" | tail -1; }
+ACC=$(CODES account); BIL=$(CODES billing); LEFTI="select 'INTENTS ' || count(*) filter (where business_id = '$A') || ' ' || count(*) filter (where business_id = '$B' and dedupe_key like '%:zt:%') from public.billing_email_intents"
+NAC=$(($(tr ',' '\n' <<< "$ACC" | wc -l) * 4)); [ "$NAC" -gt 40 ] || bad "account codes: $ACC"
+r=$(try "$(INT "$ACC" "$A"); $(INT "$ACC" "$B"); $DUE" "$LEFTI"); [ "$(line REQUEST "$r")" = purged ] && [ "$(line INTENTS "$r")" = "0 $NAC" ] && ok "the owner's request: every kind of account email goes with the business, waiting, being prepared, queued or held; the other's $NAC stay" || bad "account emails: $(line REQUEST "$r") $(line INTENTS "$r") $(grep -m1 ERROR <<< "$r")"
+r=$(try "$(INT "$ACC" "$A"); $(INT "$ACC" "$B"); $EXEC" "$LEFTI"); [ "$(line BIZ "$r")" = "0 1" ] && [ "$(line INTENTS "$r")" = "0 $NAC" ] && ok "the approved purge: the same" || bad "account emails, approved: $(line INTENTS "$r") $(grep -m1 ERROR <<< "$r")"
+r=$(try "$(printf '%s; %s' "reset role; set local session_replication_role = replica; $DRAFT; $(INT "$ACC" "$A"); $(INT "$ACC" "$B"); set local session_replication_role = origin" "$DELD")" "$LEFTI"); [ "$(line BIZ "$r")" = "0 1" ] && [ "$(line INTENTS "$r")" = "0 $NAC" ] && ok "deleting a draft: the same" || bad "account emails, draft: $(line INTENTS "$r") $(grep -m1 ERROR <<< "$r")"
+r=$(f "begin; create function pg_temp.each() returns text language plpgsql as \$x\$ declare c text; o text := ''; w text[]; begin foreach c in array array[$BIL] loop
+    insert into public.billing_email_intents (business_id, code, dedupe_key) values ('$A', c, 'email:' || c || ':zt'); w := public.zella_business_purge_stops('$A');
+    if w <> array['BILLING_RECORDS_KEPT'] then o := o || ' ' || c || ':' || array_to_string(w, '+'); end if; delete from public.billing_email_intents where business_id = '$A'; end loop; return 'EACH' || o; end \$x\$; select pg_temp.each(); rollback" | grep EACH)
+[ "$r" = EACH ] && ok "each of the $(tr ',' '\n' <<< "$BIL" | wc -l) emails about money alone still stops it, as before" || bad "billing notices: $r"
+r=$(try "$(INT "$ACC" "$A"); $(INT "'C1'" "$A"); $DUE" "$LEFTI"); [ "$(line REQUEST "$r")" = "blocked BILLING_RECORDS_KEPT" ] && [ "$(line INTENTS "$r")" = "$((NAC + 4)) 0" ] && ok "a billing notice among account emails: stopped, and none of them is removed" || bad "mixed: $(line REQUEST "$r") $(line INTENTS "$r")"
+r=$(try "$(INT "$ACC,'M99'" "$A"); $DUE" "$LEFTI"); [ "$(line REQUEST "$r")" = "blocked EMAIL_CODE_UNCLASSIFIED" ] && [ "$(line INTENTS "$r")" = "$((NAC + 4)) 0" ] && ok "a kind of email nobody has placed stops the purge, nothing removed" || bad "unplaced: $(line REQUEST "$r") $(line INTENTS "$r")"
+[ "$(DWHY "$(INT "'M99','C1'" "$A")")" = "NOT_A_DRAFT: billing,email_code_unclassified" ] && ok "and deleting a draft says both" || bad "draft emails: $(DWHY "$(INT "'M99','C1'" "$A")")"
+
+# 5c. an email never goes out after its business is gone, and none is deleted while the provider has it
+MID=5b500000-0000-4000-8000-0000000000e1
+MAIL() { echo "delete from public.platform_emails where business_id = '$A'; insert into public.platform_emails (id, business_id, code, dedupe_key, to_email, subject, html, text_body, mandatory, status, next_attempt_at, claimed_at) values ('$MID', '$A', 'M15', 'email:M15:zt', 'x@purge.test', 'S', 'h', 't', true, '$1', $2, now())"; }
+LEFTM="select 'MAILS ' || count(*) from public.platform_emails where business_id = '$A'"
+r=$(try "reset role; $(MAIL queued "now()"); set local role service_role; $DUE" "$LEFTM"); [ "$(line REQUEST "$r")" = purged ] && [ "$(line MAILS "$r")" = 0 ] && ok "an email still queued goes with the business, so it is never sent" || bad "queued mail: $(line REQUEST "$r") $(line MAILS "$r") $(grep -m1 ERROR <<< "$r")"
+r=$(try "reset role; $(MAIL sending "now() + interval '9 minutes'"); set local role service_role; $DUE" "$LEFTM"); [ "$(line REQUEST "$r")" = "blocked EMAIL_BEING_SENT" ] && [ "$(line MAILS "$r")" = 1 ] && [ "$(line BIZ "$r")" = "1 1" ] && ok "one the provider has now: the purge waits, nothing removed" || bad "sending mail: $(line REQUEST "$r") $(line MAILS "$r")"
+r=$(try "reset role; $(MAIL sending "now() - interval '1 minute'"); set local role service_role; $DUE" "$LEFTM"); [ "$(line REQUEST "$r")" = purged ] && ok "one whose send never answered doesn't hold it for good" || bad "old send: $(line REQUEST "$r")"
+[ "$(DWHY "$(MAIL sending "now() + interval '9 minutes'")")" = "NOT_A_DRAFT: email_being_sent" ] && ok "deleting a draft says so too" || bad "draft, sending: $(DWHY "$(MAIL sending "now() + interval '9 minutes'")")"
+r=$(try "$(INT "'M15'" "$A"); $DUE; do \$x\$ begin perform public.zella_queue_platform_email('$A', 'M15', 'email:M15:late', 'x@purge.test', 'S', 'h', 't', true); raise exception 'QUEUED'; exception when foreign_key_violation then null; end \$x\$" \
+  "select 'MAILS ' || count(*) from public.platform_emails where dedupe_key = 'email:M15:late'")
+[ "$(line MAILS "$r")" = 0 ] && [ "$(line BIZ "$r")" = "0 1" ] && ok "a worker still preparing an email when its business goes finds no business: nothing is queued or sent" || bad "late worker: $(line MAILS "$r") $(grep -m1 ERROR <<< "$r")"
+# the two at the same moment, each seen on its locks: a claim not yet committed stops the purge at once; a purge under way hides the emails from a claim
+LIVE="set local session_replication_role = replica; insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = 'true'; delete from public.platform_settings where key = 'email_live_on_at'; set local session_replication_role = origin"
+CLAIM="select 'CLAIMED ' || coalesce(string_agg(e.id::text, ',') filter (where e.business_id = '$A'), 'none') from public.zella_claim_platform_emails(100) e"
+f "set session_replication_role = replica; $(MAIL queued "now() - interval '1 minute'")" > /dev/null
+TM=$(mktemp)
+holding() { local n; "${PF[@]}" -c "set application_name = 'zbp_hold_$$'" -c begin -c "$1" -c "select pg_sleep(4)" -c rollback > "$TM" 2>&1 & HP=$!
+  for n in $(seq 100); do [ "$(f "select count(*) from pg_stat_activity where application_name = 'zbp_hold_$$' and wait_event = 'PgSleep'" | tail -1)" = 1 ] && return; sleep 0.05; done; bad "the holding session never held: $(tail -2 "$TM")"; }
+holding "$LIVE; $CLAIM"
+r=$(try "set local lock_timeout = '2s'; $DUE" "$LEFTM"); wait $HP
+[ "$(line CLAIMED "$(cat "$TM")")" = $MID ] && [ "$(line REQUEST "$r")" = "blocked EMAIL_BEING_SENT" ] && [ "$(line BIZ "$r")" = "1 1" ] && ok "an email being claimed at the same moment: the purge stops at once and waits for the next run" || bad "race, claim first: $(line CLAIMED "$(cat "$TM")") / $(line REQUEST "$r") $(grep -m1 ERROR <<< "$r") $(grep -m1 ERROR "$TM")"
+holding "$DUE"
+r=$("${PF[@]}" -c begin -c "$LIVE" -c "set local statement_timeout = '2s'" -c "$CLAIM" -c rollback 2>&1); wait $HP
+[ "$(line CLAIMED "$r")" = none ] && grep -q '"purged": 1' "$TM" && ok "a purge under way: its emails are not claimed, and the sender doesn't wait" || bad "race, purge first: $(line CLAIMED "$r") $(grep -m1 ERROR <<< "$r") $(cat "$TM" | tail -2)"
+rm -f "$TM"; f "set session_replication_role = replica; delete from public.platform_emails where id = '$MID'" > /dev/null
+
+# 5d. every kind of email is placed: the catalogue's, and any the database's own functions write to this queue
+PLACED=$(f "select string_agg(code || ':' || kind, ' ' order by code) from public.zella_business_purge_email_codes()" | tail -1)
+WRITES="select string_agg(distinct m[1], ' ') from pg_proc p, regexp_matches(p.prosrc, '''([A-Z][0-9]{1,2})''', 'g') m where p.pronamespace = 'public'::regnamespace and p.proname !~ '^zella_business_purge' and p.prosrc ~ '(billing_email_intents|zella_(billing|business|location)_email\()'"
+unplaced() { (cd "$REPO" && node --input-type=module - "$PLACED" "$1" <<'JS'
+import { pathToFileURL } from "node:url";
+const { EMAILS } = await import(pathToFileURL("web/supabase/functions/_shared/businessEmails.js"));
+const codes = process.argv[2].split(" ").map((x) => x.split(":")), kind = new Map(codes), out = [];
+const all = [...EMAILS.map((e) => [e.code, e.group]), ...(process.argv[3] ?? "").split(" ").filter(Boolean).map((c) => [c, ""])];
+if (kind.size !== codes.length) out.push("a code is placed twice");
+for (const [c, group] of all) {
+  if (!/^([A-I][0-9]{1,2}|P[0-9]{1,2}|S7|M[0-9]{1,2}|U[1-4])$/.test(c)) continue;   // the codes the queue takes (checked below)
+  if (!kind.has(c)) out.push(`${c} is not placed`); else if (group.startsWith("billing") && kind.get(c) !== "billing") out.push(`${c} is a billing notice`);
+}
+for (const c of kind.keys()) if (!all.some(([x]) => x === c)) out.push(`${c} is not in the catalogue`);
+console.log(out.join("; ") || "ok");
+JS
+) 2>&1; }
+r=$(unplaced "$(f "$WRITES" | tail -1)"); [ "$r" = ok ] && ok "every email of the catalogue, and every code a database function writes to this queue, is placed as money or not" || bad "place it in zella_business_purge_email_codes(): $r"
+r=$(unplaced "$(f "begin; create function public.zt_mail() returns void language sql as 'select public.zella_business_email(null, ''M98'', null, null)'; $WRITES; rollback" | tail -1)"); [ "$r" = "M98 is not placed" ] && ok "a function that writes a new code is caught" || bad "a new code is not caught: $r"
+r=$(q "select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.billing_email_intents'::regclass and conname = 'billing_email_intents_code_check'" | tail -1)
+[[ "$r" == *"'^([A-I][0-9]{1,2}|P[0-9]{1,2}|S7|M[0-9]{1,2}|U[1-4])\$'"* ]] && ok "the queue takes no other family of codes" || bad "the queue takes other codes now: place them, then change this check: $r"
 
 # 6. one that can't be deleted doesn't stop the others
 OTHERREQ="insert into public.businesses (id, name) values ('$X', 'Cedar Test Salon'); insert into public.business_deletion_requests (business_id, business_name, status, reason, requested_by, confirmed_by, confirmed_at, purge_after) values ('$X', 'Cedar Test Salon', 'confirmed', 'test', '$ADM', '$ADM', now(), now() - interval '9 days');
