@@ -37,12 +37,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f')) k where k.value = v)) then
+  if not (jsonb_build_object('21e77c47176b2020938e375f9801005b', '6d530a85b61c04c850f4d0ce534a69f6') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('21e77c47176b2020938e375f9801005b', '6d530a85b61c04c850f4d0ce534a69f6')) k where k.value = v)) then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f') ? v then
+  if jsonb_build_object('21e77c47176b2020938e375f9801005b', '6d530a85b61c04c850f4d0ce534a69f6') ? v then
     if (length(d) - length(replace(d, $o$
   -- other customers' rows that point to this customer or their records (D-139 follow up 4): the link ends; the other
   -- customer's own data stays. related_customer_id is NOT NULL, so a relationship naming this customer is revoked (it then
@@ -63,7 +63,8 @@ begin
   update public.recurring_plans set record_id = null
    where business_id = p_business_id and record_id = any (v_records) and customer_id is distinct from p_customer_id;
   update public.customer_relationships set note = null, revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, auth.uid()),
-         revoke_reason = 'The related person was erased.'
+         -- one ended before keeps who and when; its words, which can be about this customer, go (PRV-5)
+         revoke_reason = case when revoked_at is null then 'The related person was erased.' when revoke_reason is not null then '[removed]' end
    where business_id = p_business_id and related_customer_id = p_customer_id and customer_id is distinct from p_customer_id;
   -- the customer's own recurring plans end (is_active false, a plan's only end state), so zella_recurring_generate
   -- never plans a visit for them again (D-232); their past visits and appointments are handled above
@@ -97,7 +98,8 @@ $function$$o$, ''))) / length($o$
   update public.recurring_plans set record_id = null
    where business_id = p_business_id and record_id = any (v_records) and customer_id is distinct from p_customer_id;
   update public.customer_relationships set note = null, revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, auth.uid()),
-         revoke_reason = 'The related person was erased.'
+         -- one ended before keeps who and when; its words, which can be about this customer, go (PRV-5)
+         revoke_reason = case when revoked_at is null then 'The related person was erased.' when revoke_reason is not null then '[removed]' end
    where business_id = p_business_id and related_customer_id = p_customer_id and customer_id is distinct from p_customer_id;
   -- the customer's own recurring plans end (is_active false, a plan's only end state), so zella_recurring_generate
   -- never plans a visit for them again (D-232); their past visits and appointments are handled above
@@ -132,7 +134,8 @@ $function$$o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_cus
   update public.recurring_plans set record_id = null
    where business_id = p_business_id and record_id = any (v_records) and customer_id is distinct from p_customer_id;
   update public.customer_relationships set note = null, revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, auth.uid()),
-         revoke_reason = 'The related person was erased.'
+         -- one ended before keeps who and when; its words, which can be about this customer, go (PRV-5)
+         revoke_reason = case when revoked_at is null then 'The related person was erased.' when revoke_reason is not null then '[removed]' end
    where business_id = p_business_id and related_customer_id = p_customer_id and customer_id is distinct from p_customer_id;
   -- the customer's own recurring plans end (is_active false, a plan's only end state), so zella_recurring_generate
   -- never plans a visit for them again (D-232); their past visits and appointments are handled above
@@ -149,9 +152,9 @@ end
 $function$$o$, $n$
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('21e77c47176b2020938e375f9801005b', '6d530a85b61c04c850f4d0ce534a69f6') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('9078024c1b40f9ba26c4cf63d10b618c', '20a118e65431ef3fc750ccf5ffe7052f') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('21e77c47176b2020938e375f9801005b', '6d530a85b61c04c850f4d0ce534a69f6') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 
@@ -214,23 +217,27 @@ end $zdo$;
 do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone)');
-  known constant jsonb := jsonb_build_object('1f3a81840854be44ced785a500a4289f', '25a3ec16cea10f49733350d3e104ae51', 'c573452586a4037e8cede04d1aeebdcb', '8cc289094b62717d1934743ddb43f81e');
+  known constant jsonb := jsonb_build_object('ce8668113ed81edd06d7a0ed8f460e68', '25a3ec16cea10f49733350d3e104ae51', 'ec3bdba957628561669d70a175211bd5', '8cc289094b62717d1934743ddb43f81e');
   d text; v text;
 begin
   if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone) is missing'; end if;
   d := pg_get_functiondef(f); v := md5(d);
   if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already done
   if not known ? v then raise exception 'ROLLBACK_DRIFT: public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone) is not a version this file was written for'; end if;
-  if (length(d) - length(replace(d, $o$  if p_related_customer_id = p_customer_id then raise exception 'SAME_PERSON'; end if;
-  perform public.zella_refuse_erased_customer(p_business_id, array[p_customer_id, p_related_customer_id], array[p_record_id]);   -- D-232: after any wait
-$o$, ''))) / length($o$  if p_related_customer_id = p_customer_id then raise exception 'SAME_PERSON'; end if;
-  perform public.zella_refuse_erased_customer(p_business_id, array[p_customer_id, p_related_customer_id], array[p_record_id]);   -- D-232: after any wait
+  if (length(d) - length(replace(d, $o$  perform public.zella_refuse_erased_customer(p_business_id, array[p_customer_id, p_related_customer_id], array[p_record_id]);   -- D-232: after its own checks and any wait
+  if p_id is null then
+    insert into public.customer_relationships (business_id, customer_id, record_id, related_customer_id, kind, permissions, valid_until, note, created_by)
+$o$, ''))) / length($o$  perform public.zella_refuse_erased_customer(p_business_id, array[p_customer_id, p_related_customer_id], array[p_record_id]);   -- D-232: after its own checks and any wait
+  if p_id is null then
+    insert into public.customer_relationships (business_id, customer_id, record_id, related_customer_id, kind, permissions, valid_until, note, created_by)
 $o$) <> 1 then
     raise exception 'ROLLBACK_DRIFT: public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone): the text to change was not found exactly once';
   end if;
-  d := replace(d, $o$  if p_related_customer_id = p_customer_id then raise exception 'SAME_PERSON'; end if;
-  perform public.zella_refuse_erased_customer(p_business_id, array[p_customer_id, p_related_customer_id], array[p_record_id]);   -- D-232: after any wait
-$o$, $n$  if p_related_customer_id = p_customer_id then raise exception 'SAME_PERSON'; end if;
+  d := replace(d, $o$  perform public.zella_refuse_erased_customer(p_business_id, array[p_customer_id, p_related_customer_id], array[p_record_id]);   -- D-232: after its own checks and any wait
+  if p_id is null then
+    insert into public.customer_relationships (business_id, customer_id, record_id, related_customer_id, kind, permissions, valid_until, note, created_by)
+$o$, $n$  if p_id is null then
+    insert into public.customer_relationships (business_id, customer_id, record_id, related_customer_id, kind, permissions, valid_until, note, created_by)
 $n$);
   if md5(d) <> known ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_relationship_save(uuid,uuid,uuid,uuid,uuid,text,text[],date,text,timestamp with time zone) definition'; end if;
   execute d;

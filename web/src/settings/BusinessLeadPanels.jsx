@@ -67,10 +67,10 @@ document.getElementById("zella-lead").addEventListener("submit", async (e) => {
 
 export function WebsiteForms({ w }) {
   const state = useAsync(() => rpc("zella_website_forms", { p_business_id: w.id }), [w.id]);
-  const edit = can(w, LEAD);
+  const edit = can(w, MANAGE);
   return (
     <>
-      {!edit && <Banner tone="warn">Only owners, admins and managers can change website forms. You can see them.</Banner>}
+      {!edit && <Banner tone="warn">Only an owner or admin can change website forms.</Banner>}
       <LoadState state={state}>{(forms) => (
         <>
           {!forms.length && <Card title="No website forms yet" sub="A form lets visitors send their details straight into your leads." />}

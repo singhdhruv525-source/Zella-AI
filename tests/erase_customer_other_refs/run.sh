@@ -38,11 +38,12 @@ texts() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p
   || zclaim_fail "the other writers' md5s could not be read"; }
 TEXTS_AFTER="a1e4c0fe2fab9aba848d431f29ed16c1 d1e1c02449837cbdcead7196ae2ea95f ff1010768746848ee35b67219975c1df a7330a701e5cec7d0b1e6aa96b3bbbf3"
 LATE_TEXT="$REPO/tests/erase_customer_other_refs/late_text.sql"
-WRITERS_AFTER="0ed39fc2dd516700e2ca24dd97ccf8d8 fd5428a3a409e6fc776f605428c58e13 351e8a982c1608b9e24e2acdfb45a682 870e5bcf42307ad620c5657ede7d1f36 a676d2e574633fd259d8eb937e307187 c573452586a4037e8cede04d1aeebdcb"
+WRITERS_AFTER="0ed39fc2dd516700e2ca24dd97ccf8d8 fd5428a3a409e6fc776f605428c58e13 351e8a982c1608b9e24e2acdfb45a682 870e5bcf42307ad620c5657ede7d1f36 a676d2e574633fd259d8eb937e307187 ec3bdba957628561669d70a175211bd5"
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||0bb61f0be7e5e1dd13023d36e9647336 9078024c1b40f9ba26c4cf63d10b618c"
+  "production||a278daabcdd89449c3eacaff4f68accf 21e77c47176b2020938e375f9801005b"
+  "after zella_staff_own_work|sql/zella_staff_own_work.sql|a278daabcdd89449c3eacaff4f68accf 21e77c47176b2020938e375f9801005b"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)

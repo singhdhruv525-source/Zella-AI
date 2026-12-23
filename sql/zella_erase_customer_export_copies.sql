@@ -7,10 +7,10 @@
 -- WHAT (zella_erase_customer_records only, for exports of the erasing business that can hold the customer, that is made
 -- after the customer existed):
 --   1. A ready export ends now: status expired, expires_at now, so no new download link is issued and it leaves the
---      admin page (which offers a new export). A link issued before is a signed storage URL: it can't be revoked and
---      works until its own expiry (at most 24 hours after it was made, owner decision D-264, 8 Dec 2026), unless the
---      export's files are deleted first (sql/zella_export_file_purge.sql, PR #700, which deletes them first, on the
---      export file purge worker's next timed run, behind export_file_purge_live, off; D-264). Audited as export.ended_for_erasure.
+--      admin page (which offers a new export). A link issued before is a signed storage URL:
+--      ending the export doesn't revoke it. It stays valid until sql/zella_export_file_purge.sql (PR #700) has deleted the
+--      files (its worker's next timed run, behind export_file_purge_live, off) or until it expires: today up to the rest
+--      of the export's 7 days. How long an emailed link lasts waits for the owner (D-264). Audited as export.ended_for_erasure.
 --   2. An export being made (approved or running with copies taken) is left to finish (owner decision D-230, 6 Dec
 --      2026: the task already under way goes first; the erasure never stops or restarts it). It is marked (audit export.erasure_pending),
 --      and the new trigger zella_export_erasure_end (before update of status on business_export_jobs) ends it the moment
@@ -30,12 +30,12 @@
 --   The audit records hold no personal data.
 --   Not done here: deleting the files stored in the business-exports bucket; sql/zella_export_file_purge.sql (PR #700)
 --   deletes the files of every ended export once its switch is on.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 1's version 0184108cd86c06e9a09b049ebafd76c9
--- (-> a212e45aabb4b3e7b50ed4c1dae9a4f1) or this file's, and zella_export_erasure_end absent or this file's
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 1's version c889313ac05197300e66e30705a5d2d5
+-- (-> 7b92ddf1dc7b981f1dca26a1c505794f) or this file's, and zella_export_erasure_end absent or this file's
 -- (d2cd6678175e81c9123c373d541ac1ed), and zella_export_finish production's (323275293be575c3c43bb3a0982eff14 ->
 -- 77cae5be7336f6b4593b6e57b8c73be3) or this file's, and zella_export_rows production's (4adac74824a52691f0c50d87b4109dbb
 -- -> 2c71d4046478bb08a031a91c4257d9c7) or #283's (sql/zella_export_no_model.sql, c35c7bc3e6fccea14805b970a03dd3b1 ->
--- b70d20cf0b4e69e054c6c666cede5abe; production's now) or sql/zella_export_list.sql's (D-185, F-18, built, not applied,
+-- b70d20cf0b4e69e054c6c666cede5abe; production's now) or sql/zella_export_list.sql's (D-185, F-18, applied 23 Dec 2026,
 -- 6f9bd54e71466fb35f0187bbaa44f068 -> 312e5f24eccdeed2ddf58b03dfff7133) or this file's. sql/zella_export_list.sql accepts only
 -- production's, so it goes BEFORE this one; otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_call_metadata.sql. Runs at read committed only, after the schema change
@@ -63,12 +63,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1')) k where k.value = v)) then
+  if not (jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ? v then
+  if jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f') ? v then
     if (length(d) - length(replace(d, $o$
 end
 $function$$o$, ''))) / length($o$
@@ -107,9 +107,9 @@ $function$$o$, $n$
      and exists (select 1 from public.business_export_tables t where t.job_id = j.id);
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('0184108cd86c06e9a09b049ebafd76c9', 'a212e45aabb4b3e7b50ed4c1dae9a4f1') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('c889313ac05197300e66e30705a5d2d5', '7b92ddf1dc7b981f1dca26a1c505794f') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 

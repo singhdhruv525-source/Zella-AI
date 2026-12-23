@@ -61,9 +61,9 @@ do $$ declare key text := (select v from k); r jsonb; base jsonb; begin
   r := public.zella_capture_google_lead(base || '{"lead_id": "L3", "user_column_data": [{"column_id": "FULL_NAME", "string_value": "No Contact"}]}');
   assert r ->> 'ignored' = 'no_contact' and not exists (select 1 from public.customers where first_name = 'No'), 'no contact ignored';
 end $$;
--- the team sees it; a revoked key stops working
+-- the owner sees it (lead sources are an owner's or Admin's, section 27); a revoked key stops working
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"ec000000-0000-0000-0000-00000000000b","role":"authenticated","aal":"aal1"}', true);
+select set_config('request.jwt.claims', '{"sub":"ec000000-0000-0000-0000-00000000000a","role":"authenticated","aal":"aal1"}', true);
 do $$ declare s jsonb := public.zella_google_lead_status('ec000000-0000-0000-0000-0000000000a1'); begin
   assert (s ->> 'has_key')::boolean and (s ->> 'leads_30d')::int = 2 and s ->> 'last_lead_at' is not null, s::text;
   assert not (s ? 'key'), 'the key is never shown again';

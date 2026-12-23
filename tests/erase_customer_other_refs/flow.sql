@@ -9,7 +9,7 @@ do $$
 declare
   owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   biz uuid; other_biz uuid; target uuid; child uuid; neighbour uuid; elsewhere uuid; elsewhere_child uuid;
-  t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; n_rel uuid; n_rel_before jsonb; cons uuid; appr uuid; rel_appr uuid; appt uuid; appt_sugg uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
+  t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; ended_rel uuid; n_rel uuid; n_rel_before jsonb; cons uuid; appr uuid; rel_appr uuid; appt uuid; appt_sugg uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
   child_before jsonb; other_rows jsonb; cons_before jsonb;
   who uuid; conv uuid; sms uuid; ai_target uuid; ai_done uuid; ai_child uuid; ai_child_before jsonb;
 begin
@@ -30,6 +30,10 @@ begin
   -- the child's rows that point to the target
   insert into public.customer_relationships (business_id, customer_id, related_customer_id, kind, permissions, note)
     values (biz, child, target, 'parent', '{pickup}', 'Parent, call first') returning id into rel;
+  -- one ended by staff long before the erasure, with words about the target: it keeps who ended it and when, loses the
+  -- words, and never says the erasure ended it (CodeAnt nitpick on #698)
+  insert into public.customer_relationships (business_id, customer_id, related_customer_id, kind, permissions, note, revoked_at, revoked_by, revoke_reason)
+    values (biz, child, target, 'parent', '{pickup}', 'Old note', '2026-01-02 03:04:05+00', staff_id, 'TARGETSECRET moved away') returning id into ended_rel;
   -- an unrelated relationship in the same business: the child and the neighbour, not naming the target. It stays as it
   -- is, so a revoke of every relationship in the business fails this flow (CodeAnt nitpick on #698, flow.sql:23)
   insert into public.customer_relationships (business_id, customer_id, related_customer_id, kind, permissions, note)
@@ -138,6 +142,23 @@ begin
                    and revoke_reason = 'The related person was erased.' and customer_id = child and kind = 'parent') then
     raise exception 'TEST_FAIL: the relationship naming the erased customer is still active';
   end if;
+  if not exists (select 1 from public.customer_relationships where id = ended_rel and revoked_at = '2026-01-02 03:04:05+00' and revoked_by = staff_id
+                   and revoke_reason = '[removed]' and note is null) then
+    raise exception 'TEST_FAIL: a relationship ended before the erasure: %', (select to_jsonb(x) from public.customer_relationships x where id = ended_rel);
+  end if;
+  -- a save naming the erased customer says first what is wrong with it: the note, the date, then the erasure
+  begin
+    perform public.zella_relationship_save(biz, null, child, null, target, 'parent', '{pickup}', null, repeat('x', 501));
+    raise exception 'TEST_FAIL: a relationship to an erased customer was saved';
+  exception when others then if sqlerrm <> 'NOTE_TOO_LONG' then raise exception 'TEST_FAIL: a note that is too long answers %', sqlerrm; end if; end;
+  begin
+    perform public.zella_relationship_save(biz, null, child, null, target, 'parent', '{pickup}', current_date - 5, null);
+    raise exception 'TEST_FAIL: a relationship to an erased customer was saved';
+  exception when others then if sqlerrm <> 'BAD_DATE' then raise exception 'TEST_FAIL: a past date answers %', sqlerrm; end if; end;
+  begin
+    perform public.zella_relationship_save(biz, null, child, null, target, 'parent', '{pickup}', null, null);
+    raise exception 'TEST_FAIL: a relationship to an erased customer was saved';
+  exception when others then if sqlerrm <> 'CUSTOMER_ERASED' then raise exception 'TEST_FAIL: a valid save naming an erased customer answers %', sqlerrm; end if; end;
   if (select to_jsonb(x) from public.customer_relationships x where id = n_rel) is distinct from n_rel_before then
     raise exception 'TEST_FAIL: a relationship that does not name the erased customer changed';
   end if;

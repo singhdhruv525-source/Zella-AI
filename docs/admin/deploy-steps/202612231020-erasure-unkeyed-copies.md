@@ -10,7 +10,8 @@ follow-up 2 (`zella_erase_customer_export_copies.sql`). Database only.
   going is ended, so its late finish writes nothing back.
 - Left, never guessed at: rows that carry only a number, an email or words (an event with only the caller's number), Meta lead events (no
   sender id), public reviews, and the platform's own alerts and emails.
-- Check: the md5 of `pg_get_functiondef` is `20a118e65431ef3fc750ccf5ffe7052f` for `zella_erase_customer_records` and
-  `5bf727ffb572621d3dcbab4b80dea26f` for `zella_erase_redact_json`.
+- Check: the md5 of `pg_get_functiondef` is `6d530a85b61c04c850f4d0ce534a69f6` for `zella_erase_customer_records` and
+  `9130de92c69a64e0c851e566f93c1162` for `zella_erase_redact_json(jsonb)`, and `ab9fa091c063309aad52690b02795caa` for
+  `zella_erase_redact_json(jsonb, boolean, boolean)`.
 
 Rollback: `sql/rollback/zella_erase_customer_unkeyed_copies_rollback.sql` (exact), before follow-up 2's.

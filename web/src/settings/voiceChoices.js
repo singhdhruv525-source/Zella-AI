@@ -8,7 +8,7 @@ const PROVIDER_NAME = Object.fromEntries(PROVIDERS);
 const LANGUAGE_NAME = { en: "English", es: "Spanish" };
 
 const CODES = {
-  NOT_ALLOWED: "You can't change the voice here. In the business app, owners, admins and managers can; Zella Voice admins need permission to set up AI.",
+  NOT_ALLOWED: "You can't change the voice here. In the business app an owner or admin can; Zella Voice admins need permission to set up AI.",
   UNKNOWN_VOICE: "Pick a voice from the list.",
   NOT_FOUND: "This business no longer exists.",
   // sql/zella_admin_languages.sql: only voices that speak the business's languages are accepted
