@@ -24,7 +24,12 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 if [ "${1:-}" = --drop-states ]; then   # only databases with this prefix, a number and a fingerprint, that nobody is using
   [[ "${2:-}" =~ ^z[a-z0-9]{3,20}$ ]] || { echo "usage: build_live.sh --drop-states <prefix> (z, then 3 to 20 lower case letters and digits)" >&2; exit 1; }
   . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$2" || exit 1
-  rc=0; for n in $("${P[@]}" -d postgres -c "select datname from pg_database where datname ~ '^$2_[0-9]+_[0-9a-f]{12}(_b)?\$'"); do "${P[@]}" -d postgres -c "drop database \"$n\"" > /dev/null || rc=1; done; exit $rc
+  LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
+  # a state another run is making or copying holds its lock (state() below): it is left alone and named, never waited for. One
+  # somebody is connected to is refused by the server itself (no force here)
+  rc=0; for n in $("${P[@]}" -d postgres -c "select datname from pg_database where datname ~ '^$2_[0-9]+_[0-9a-f]{12}(_b)?\$'"); do
+    ( flock -n 9 || { echo "build_live: $n is in use, left alone"; exit 1; }; "${P[@]}" -d postgres -c "drop database \"$n\"" > /dev/null ) 9> "$LOCKS/${n%_b}.lock" || rc=1
+  done; exit $rc
 fi
 DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
