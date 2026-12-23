@@ -30,7 +30,9 @@ q "insert into ai_agents (id, business_id, name, agent_type) values ('a1000000-0
    insert into integrations (id, business_id, provider, integration_type) values ('e1000000-0000-4000-8000-000000000001', '$A', 'test', 'test');
    insert into integration_secrets (integration_id) values ('e1000000-0000-4000-8000-000000000001');
    insert into automations (id, business_id, name, trigger_type) values ('f1000000-0000-4000-8000-000000000001', '$A', 'T', 'test');
-   insert into industry_automation_runs (automation_id, record_id, step) values ('f1000000-0000-4000-8000-000000000001', gen_random_uuid(), 'first');" > /dev/null \
+   insert into crm_record_types (business_id, key, singular, plural, statuses) values ('$A', 'test', 'test', 'tests', '[{\"key\":\"open\",\"label\":\"Open\"}]');
+   insert into crm_records (id, business_id, type_key, title, status) values ('f2000000-0000-4000-8000-000000000001', '$A', 'test', 'T', 'open');   -- a run's record is of its own business (sql/zella_tenant_server_links.sql)
+   insert into industry_automation_runs (automation_id, record_id, step) values ('f1000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000001', 'first');" > /dev/null \
   || { bad "could not seed the test rows"; exit 1; }
 q "insert into staff_members (id, business_id, name) values ('b1000000-0000-4000-8000-000000000001', '$A', 'Test staff')" > /dev/null
 SHIFT=$(q "insert into on_call_shifts (business_id, staff_id, kind, starts_at, ends_at) values ('$A', 'b1000000-0000-4000-8000-000000000001', 'cover', now(), now() + interval '1 day') returning id") \
