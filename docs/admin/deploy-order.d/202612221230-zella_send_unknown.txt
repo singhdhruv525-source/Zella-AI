@@ -1,5 +1,0 @@
-# A call or a social reply whose provider gave no answer is looked up or held, never made or sent twice (audit N1,
-# 22 Dec 2026; ARC-4). Before the Outbound Calls and Meta Sender workflows that call it.
-sql: sql/zella_send_unknown.sql
-after: zella_text_unknown
-after: zella_email_same_key
