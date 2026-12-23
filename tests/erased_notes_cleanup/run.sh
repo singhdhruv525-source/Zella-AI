@@ -13,11 +13,13 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" zella_erased_notes_cleanup zella_erase_customer_resolution_note   # before PR #215
 DB=zerased_notes_$$   # one database per run, so overlapping runs never share one
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 [ -n "${KEEP:-}" ] || trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT   # KEEP=1 keeps it to inspect a failure
-bash "$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL could not build the isolated database"; exit 1; }
+bash "$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || { echo "FAIL could not build the isolated database"; exit 1; }
+. "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries
 F="$REPO/sql/zella_erased_notes_cleanup.sql"; RB="$REPO/sql/rollback/zella_erased_notes_cleanup_rollback.sql"
 F215="$REPO/sql/zella_erase_customer_resolution_note.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -42,6 +44,7 @@ U=c7e00000-0000-0000-0000-00000000000
 ZO=${U}1; SA=${U}2; OA=${U}3; OB=${U}4; OC=${U}5
 q "insert into auth.users (id, email, email_confirmed_at, invited_at) values ('$ZO', 'zvowner@example.com', now(), now()), ('$SA', 'superadmin@example.com', now(), now()),
    ('$OA', 'owner-a@example.com', now(), null), ('$OB', 'owner-b@example.com', now(), null), ('$OC', 'owner-c@example.com', now(), null);
+   insert into auth.identities (user_id, provider, email, identity_data) select id, 'email', email, jsonb_build_object('sub', id, 'email', email, 'email_verified', true) from auth.users where id in ('$ZO', '$SA');
    insert into public.platform_admins (user_id, role) values ('$ZO', 'zella_owner'), ('$SA', 'super_admin')" > /dev/null || { bad "people"; finish; }
 biz() { q "insert into public.businesses (name, industry_id, is_active) select '$1', id, true from public.industries order by id limit 1 returning id" | head -1; }
 BA=$(biz "Notes test A"); BB=$(biz "Notes test B"); BC=$(biz "Notes test C")
@@ -58,11 +61,23 @@ R_B_E=$(req $BB $B_E "'Note for B'"); R_B_K=$(req $BB $B_K "'Keep this B note'")
 for e in "$OA $BA $A_E1" "$OA $BA $A_E2" "$OB $BB $B_E" "$OC $BC $C_E"; do
   set -- $e; r=$(as_user $1 "raise notice 'R=%', public.zella_erase_customer('$2', '$3');"); [ "$r" = erased ] || bad "seed erasure $3: $r"
 done
+if zown_now; then   # an erasure clears the notes today; put back what one made before PR #215 left, which this clean up is for
+  [ "$(q "select count(*) from public.customer_requests where id in ('$R_A_E1', '$R_A_E2', '$R_B_E', '$R_C_E') and resolution_note = '[removed]'")" = 4 ] \
+    && ok "an erasure today clears the resolution notes itself" || bad "today's erasure left a resolution note"
+  for v in "$R_A_E1:Note one for A" "$R_A_E2:Note two for A" "$R_B_E:Note for B" "$R_C_E:Held note for C"; do
+    q "set session_replication_role = replica; update public.customer_requests set resolution_note = '${v#*:}' where id = '${v%%:*}'" > /dev/null; done
+  q "set session_replication_role = replica; update public.customer_requests set resolution_note = null where id = '$R_A_E1_NULL'" > /dev/null
+fi
 [ "$(q "select count(*) from public.customer_requests where id in ('$R_A_E1', '$R_A_E2', '$R_B_E', '$R_C_E') and summary = '[removed]'
      and (resolution_note like 'Note%' or resolution_note = 'Held note for C')")" = 4 ] \
-  && ok "before: production's erasure leaves the resolution notes behind (the gap)" || bad "seed: notes"
+  && ok "$(zown_now && echo "the notes an older erasure left are there" || echo "before: production's erasure leaves the resolution notes behind (the gap)")" || bad "seed: notes"
 # a request made for an erased customer after the erasure is new information, not left over: kept
-R_A_E1_LATER=$(q "insert into public.customer_requests (business_id, customer_id, kind, summary, due_at, resolution_note, created_at)
+# (today a request that links an erased customer is refused, CUSTOMER_ERASED: this one is written past that rule)
+if zown_now; then
+  r=$(q "insert into public.customer_requests (business_id, customer_id, kind, summary, due_at) values ('$BA', '$A_E1', 'complaint', 'Later complaint', now())" 2>&1)
+  [[ "$r" == *CUSTOMER_ERASED* ]] && ok "today a new request can't link an erased customer (CUSTOMER_ERASED)" || bad "link to an erased customer: $r"
+fi
+R_A_E1_LATER=$(q "set session_replication_role = replica; insert into public.customer_requests (business_id, customer_id, kind, summary, due_at, resolution_note, created_at)
   values ('$BA', '$A_E1', 'complaint', 'Later complaint', now(), 'Written after the erasure', now() + interval '1 minute') returning id" | head -1)
 # a marker that names business B but a customer of business A must not clear A's note (TEN-1, TEN-5)
 q "insert into public.audit_logs (business_id, action, entity_type, entity_id) values ('$BB', 'customer_erased', 'customer', '$A_K')" > /dev/null
@@ -74,6 +89,7 @@ notes() { q "select string_agg(coalesce(resolution_note, '<null>'), '|' order by
   from public.customer_requests where id in $ROWS"; }
 NOTES_BEFORE=$(notes); OTHERS_BEFORE=$(others)
 
+if ! zown_now; then
 # DB-3: refused while PR #215 is not applied; nothing is created
 before=$(fp)
 out=$(apply "$F"); [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(ours)" = 0 ] && [ "$(fp)" = "$before" ] \
@@ -83,6 +99,7 @@ before=$(fp)
 out=$(apply "$F") && [ "$(ours)" = 4 ] && ok "applies after PR #215" || { bad "apply: $out"; finish; }
 out=$(apply "$F") && [ "$(ours)" = 4 ] && ok "applies again (DB-2)" || bad "second apply: $out"
 [ "$(notes)" = "$NOTES_BEFORE" ] && [ "$(others)" = "$OTHERS_BEFORE" ] && ok "applying it changes no data" || bad "apply changed data"
+fi
 
 # grants (SEC-6, SEC-7): helpers callable by nobody; the two admin functions by signed in people only
 [ "$(q "select string_agg(p.proname || '=' || has_function_privilege('anon', p.oid, 'execute') || has_function_privilege('authenticated', p.oid, 'execute')
@@ -191,10 +208,12 @@ r=$(as_user $ZO "raise notice 'R=%', public.zella_admin_erased_notes_clear('$CON
 [ "$(js "d['cleared']" "$r")" = 1 ] && [ "$(q "select resolution_note from public.customer_requests where id = '$R_C_E'")" = "[removed]" ] \
   && ok "after the hold is released, business C's note is cleared with a fresh confirmation" || bad "after release: $r"
 
+if ! zown_now; then
 # rollback (DB-4): drops only the new functions; data stays as it is (the clear can't be undone)
 NOTES_AFTER=$(notes)
 out=$(apply "$RB") && [ "$(ours)" = 0 ] && [ "$(fp)" = "$before" ] && ok "rollback leaves every public function exactly as before the file" || bad "rollback: $out"
 out=$(apply "$RB") && [ "$(fp)" = "$before" ] && ok "rollback runs twice" || bad "second rollback: $out"
 [ "$(notes)" = "$NOTES_AFTER" ] && ok "rollback changes no data" || bad "rollback changed data"
 out=$(apply "$F") && [ "$(ours)" = 4 ] && ok "applies again after the rollback" || bad "re-apply: $out"
+fi
 finish

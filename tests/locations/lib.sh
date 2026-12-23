@@ -5,7 +5,11 @@
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zloc_live}
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+. "$REPO/tests/lib/isolated_guard.sh"
+# a name given from outside is checked before any clean up is set: a refused name is never dropped (tests/lib/template_guard_test.sh)
+for ZLOC_N in "${DB:-}" "${ZT_DB:-}"; do [ -z "$ZLOC_N" ] || zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$ZLOC_N" || exit 1; done
 loc_build() { # db
+  zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || { unset DB; exit 1; }
   DB=$1
   # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026).
   # LOC_BASE=now (deploy queue repair, 15 Dec 2026): production now instead, for a suite whose file is still pending;

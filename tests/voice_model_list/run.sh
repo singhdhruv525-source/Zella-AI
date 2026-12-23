@@ -37,18 +37,18 @@ pre() { "${P[@]}" -d "$DB" -c "begin transaction read only" -f "$HERE/pre_apply_
 [ "$(pre)" = "f|f|f|t|t" ] && ok "pre-apply check (read only): the list setting is missing" || bad "pre-apply check without the list: $(pre)"
 
 out=$(apply "$MIG") && bad "applied without voice_llm_vapi_models" || {
-  echo "$out" | grep -q 'SETTING_MISSING' && [ "$(cfg)" = $LIVE ] && ok "without the list setting the file refuses (SETTING_MISSING) and changes nothing" || bad "refusal: $(echo "$out" | grep -m1 ERROR) $(cfg)"; }
+  grep -q 'SETTING_MISSING' <<< "$out" && [ "$(cfg)" = $LIVE ] && ok "without the list setting the file refuses (SETTING_MISSING) and changes nothing" || bad "refusal: $(echo "$out" | grep -m1 ERROR) $(cfg)"; }
 for v in '[]' '"not-a-list"' 'null' '["  "]' '["bad id!"]'; do
   set_setting voice_llm_vapi_models "$v"
   out=$(apply "$MIG") && bad "applied with list $v" || {
-    echo "$out" | grep -q 'SETTING_MISSING' && [ "$(cfg)" = $LIVE ] && ok "a list setting of $v is refused and nothing changes" || bad "list $v: $(echo "$out" | grep -m1 ERROR)"; }
+    grep -q 'SETTING_MISSING' <<< "$out" && [ "$(cfg)" = $LIVE ] && ok "a list setting of $v is refused and nothing changes" || bad "list $v: $(echo "$out" | grep -m1 ERROR)"; }
 done
 set_setting voice_llm_vapi_models '[42]'
 [ "$(pre)" = "t|f|f|t|t" ] && ok "pre-apply check: a list with a number instead of a model id is not valid" || bad "pre-apply check, number in list: $(pre)"
 set_setting voice_llm_vapi_models '["test-llm-model"]'
 [ "$(pre)" = "t|t|f|t|t" ] && ok "pre-apply check: the model in use is not on the list" || bad "pre-apply check, model not listed: $(pre)"
 out=$(apply "$MIG") && bad "applied with the model in use missing from the list" || {
-  echo "$out" | grep -q 'SETTING_MISMATCH' && [ "$(cfg)" = $LIVE ] && ok "the model in use must be on the list (SETTING_MISMATCH), nothing changes" || bad "mismatch: $(echo "$out" | grep -m1 ERROR)"; }
+  grep -q 'SETTING_MISMATCH' <<< "$out" && [ "$(cfg)" = $LIVE ] && ok "the model in use must be on the list (SETTING_MISMATCH), nothing changes" || bad "mismatch: $(echo "$out" | grep -m1 ERROR)"; }
 q "update platform_settings set value = jsonb_build_array('$OK_MODEL', 'test-llm-model') where key = 'voice_llm_vapi_models'" > /dev/null
 [ "$(pre)" = "t|t|t|t|t" ] && ok "pre-apply check: all true once the list holds the model in use" || bad "pre-apply check ready: $(pre)"
 # the model in use must be set: missing, JSON null or blank refuses too (the assistant would not be ready)
@@ -57,11 +57,11 @@ q "delete from platform_settings where key = 'voice_llm_model'" > /dev/null
 for v in MISSING 'null' '""' '"   "'; do
   [ "$v" = MISSING ] || set_setting voice_llm_model "$v"
   out=$(apply "$MIG") && bad "applied with voice_llm_model $v" || {
-    echo "$out" | grep -q 'SETTING_MISSING: .*voice_llm_model' && [ "$(cfg)" = $LIVE ] && ok "voice_llm_model $v: the file refuses (SETTING_MISSING) and changes nothing" || bad "model $v: $(echo "$out" | grep -m1 ERROR) $(cfg)"; }
+    grep -q 'SETTING_MISSING: .*voice_llm_model' <<< "$out" && [ "$(cfg)" = $LIVE ] && ok "voice_llm_model $v: the file refuses (SETTING_MISSING) and changes nothing" || bad "model $v: $(echo "$out" | grep -m1 ERROR) $(cfg)"; }
 done
 set_setting voice_llm_model "\"$OK_MODEL\""
 out=$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$MIG" 2>&1) && bad "applied at repeatable read" || {
-  echo "$out" | grep -q ISOLATION_REQUIRED && [ "$(cfg)" = $LIVE ] && ok "refuses outside read committed" || bad "isolation: $(echo "$out" | grep -m1 ERROR)"; }
+  grep -q ISOLATION_REQUIRED <<< "$out" && [ "$(cfg)" = $LIVE ] && ok "refuses outside read committed" || bad "isolation: $(echo "$out" | grep -m1 ERROR)"; }
 
 for i in 1 2; do out=$(apply "$MIG") || { bad "apply (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; break; }; done
 [ "$(cfg)" = $MINE ] && ok "applies twice; zella_assistant_config is this file's version" || bad "after apply: $(cfg)"
@@ -96,9 +96,9 @@ out=$(apply "$MIG") && [ "$(cfg)" = $MINE ] && ok "applies again after the rollb
 q "create or replace function public.zella_assistant_config(p_business_id uuid) returns jsonb language sql stable security definer set search_path = public as \$\$ select '{}'::jsonb \$\$" > /dev/null
 CHANGED=$(cfg)
 out=$(apply "$RB") && bad "the rollback overwrote a function changed after the migration" || {
-  echo "$out" | grep -q VERSION_MISMATCH && [ "$(cfg)" = "$CHANGED" ] && ok "the rollback refuses a function changed after the migration, and changes nothing" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"; }
+  grep -q VERSION_MISMATCH <<< "$out" && [ "$(cfg)" = "$CHANGED" ] && ok "the rollback refuses a function changed after the migration, and changes nothing" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"; }
 out=$(apply "$MIG") && bad "the file overwrote a function changed after it" || {
-  echo "$out" | grep -q VERSION_MISMATCH && [ "$(cfg)" = "$CHANGED" ] && ok "the file refuses a version it was not written against" || bad "apply on changed: $(echo "$out" | grep -m1 ERROR)"; }
+  grep -q VERSION_MISMATCH <<< "$out" && [ "$(cfg)" = "$CHANGED" ] && ok "the file refuses a version it was not written against" || bad "apply on changed: $(echo "$out" | grep -m1 ERROR)"; }
 
 "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null
 [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

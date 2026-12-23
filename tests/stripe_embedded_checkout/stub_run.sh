@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A function level check of sql/zella_stripe_embedded_checkout.sql that runs on any isolated test server, even without
-# the production schema template (zprod3) that run.sh needs. It builds a throwaway database with minimal stand ins for
+# the production schema that run.sh needs. It builds a throwaway database with minimal stand ins for
 # the tables the function reads (only the columns it uses), installs zella_billing_checkout_continue exactly as
 # sql/zella_stripe_checkout.sql makes it (its md5 is checked), then: apply, apply again, the Checkout Session body,
 # rollback refused while a checkout is open, rollback, rollback again, drift refused both ways.

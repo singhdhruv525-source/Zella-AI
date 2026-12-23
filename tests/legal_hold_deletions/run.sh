@@ -4,6 +4,7 @@
 # exactly; the file applies again. Never production.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_legal_hold_deletions   # applied (sql/MANIFEST): the state just before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zpr_legal_hold_del_$$
 # a run-unique template name: build_live.sh checks the template name even with --until (which builds none), so the
 # shared default zlive, claimed by another run, would refuse this one (CodeAnt on #769)
@@ -21,16 +22,19 @@ cleanup() {
 }
 # set before the database is created (CodeAnt on #232), so a build that stops halfway is cleaned up too
 trap cleanup EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_legal_hold_deletions
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"}
 F="$REPO/sql/zella_legal_hold_deletions.sql"; RB="$REPO/sql/rollback/zella_legal_hold_deletions_rollback.sql"
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
+if ! zown_now; then
 if "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
 echo "PASS the test fails without the migration"
+fi
 # a business already on hold when the file is applied (review on #232): its queued and failed deletions are cancelled by
 # the file itself, and a deletion the old worker had claimed is stamped and counts as may have been sent (the old
 # worker sent right away)
 H=f1000000-0000-0000-0000-000000000001; HB=f2000000-0000-0000-0000-00000000000a; OB=f2000000-0000-0000-0000-00000000000b
 HO=f1000000-0000-0000-0000-000000000002; RLB=f2000000-0000-0000-0000-00000000000c
+if ! zown_now; then
 "${P[@]}" > /dev/null <<SQL
 insert into auth.users (id, email, invited_at) values ('$H', 'pre-sec@example.com', now());
 insert into auth.users (id, email, invited_at) values ('$HO', 'pre-owner@example.com', now());
@@ -105,7 +109,18 @@ t=$("${P[@]}" -c "select public.zella_provider_deletion_retry('$HO', '$DID', 'Ch
 [ "$d" = t ] && [ "$a" = 1 ] && [ "$t" = queued ] || { echo "FAIL a tenth failure before the file: error $d, alerts $a, retry $t"; exit 1; }
 "${P[@]}" -c "delete from public.provider_deletions where id = '$DID'" > /dev/null
 echo "PASS a tenth failure left as failed before the file becomes a dead letter with its alert on apply, and an owner puts it back"
-"${P[@]}" -f "$HERE/test.sql"
+else   # production now: the people, and one row whose counter an earlier worker ran past 10 (checked below)
+"${P[@]}" > /dev/null <<SQL
+insert into auth.users (id, email, invited_at) values ('$H', 'pre-sec@example.com', now()), ('$HO', 'pre-owner@example.com', now());
+insert into public.platform_admins (user_id, role) values ('$H', 'security_admin'), ('$HO', 'zella_owner');
+insert into public.platform_role_permissions (role, permission) values ('security_admin', 'security.manage') on conflict do nothing;
+insert into public.businesses (id, name) values ('$OB', 'No hold before');
+insert into public.provider_deletions (provider, object_kind, external_id, business_id, reason, status, attempts, dispatched_at, dispatched_attempt) values
+  ('vapi', 'call', 'zp-w', '$OB', 'retention', 'sending', 12, now() - interval '1 hour', 12);
+SQL
+fi
+out=$("${P[@]}" -f "$HERE/test.sql" 2>&1) || { echo "FAIL $(grep -m2 -E 'ERROR|CONTEXT' <<< "$out" | tr '\n' ' ')"; exit 1; }
+echo "$out"
 # the worker's claim hands out rows only while vapi_deletion_live is on: switched on here, in this run's own throwaway
 # database (created above by build_live.sh, dropped on exit; .coderabbit.yaml exception); race.sh only checks it
 "${P[@]}" -c "insert into public.platform_settings (key, value) values ('vapi_deletion_live', 'true'::jsonb)
@@ -143,6 +158,7 @@ a=$("${P[@]}" -c "select count(*) from public.platform_alerts where kind = 'prov
   && echo "PASS a row the worker can't send uses an attempt per recorded failure and ends as a dead letter with its alert, never let go" \
   || { echo "FAIL unsupported row: $u, alerts $a"; exit 1; }
 "${P[@]}" -c "delete from public.provider_deletions where id = '$UID_'" > /dev/null
+if ! zown_now; then
 # a cancelled deletion blocks the rollback, and nothing changes
 "${P[@]}" -c "insert into public.provider_deletions (provider, object_kind, external_id, reason, status) values ('vapi', 'call', 'zt-kept', 'retention', 'cancelled')"
 applied=$(fp)
@@ -173,7 +189,7 @@ echo "PASS the rollback refuses a changed trigger (ROLLBACK_DRIFT), changing not
   alter table public.provider_deletions add constraint provider_deletions_status_check
   check (status = any (array['queued', 'sending', 'done', 'failed', 'not_found', 'cancelled', 'dead_letter', 'paused']))"
 out=$("${P[@]}" -f "$RB" 2>&1) && { echo "FAIL the rollback ran over a changed status check"; exit 1; }
-[[ "$out" == *ROLLBACK_DRIFT* ]] && "${P[@]}" -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'provider_deletions_status_check'" | grep -q paused \
+[[ "$out" == *ROLLBACK_DRIFT* ]] && grep -q paused <<< "$("${P[@]}" -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'provider_deletions_status_check'")" \
   || { echo "FAIL status check drift: $out"; exit 1; }
 "${P[@]}" -c "alter table public.provider_deletions drop constraint provider_deletions_status_check;
   alter table public.provider_deletions add constraint provider_deletions_status_check
@@ -195,3 +211,4 @@ drifted=$(fp)
 out=$("${P[@]}" -f "$F" 2>&1) && { echo "FAIL the file ran over a changed dispatch function"; exit 1; }
 [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(fp)" = "$drifted" ] || { echo "FAIL forward drift: $out"; exit 1; }
 echo "PASS a changed function stops the file (VERSION_MISMATCH), changing nothing"
+fi

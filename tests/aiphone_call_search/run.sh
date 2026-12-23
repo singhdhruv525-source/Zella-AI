@@ -4,6 +4,7 @@
 # something to search for; at most 31 days; matches by business name or the caller's last 4 digits across businesses;
 # never a transcript, summary, name or full number; paginated; every search audited without the full number; grants.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_callsearch}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # zella_call_search is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_call_search}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
@@ -29,9 +30,9 @@ cs() { srv "select public.zella_aiphone_call_search('$1', $2, $3, ${4:-null}, ${
 [ "$(cs "${U}4" null "'7788'" "now() - interval '40 days'" "now()")" = "INVALID_WINDOW" ] && ok "at most 31 days at a time" || bad "window"
 v=$(cs "${U}4" null "'7788'" null null "" 50 0 "::text")
 [ "$(echo "$v" | grep -o '"total": [0-9]*')" = '"total": 2' ] && ok "support finds the caller's two calls in the last 24 hours, across two businesses" || bad "search: $v"
-echo "$v" | grep -q 'number_paused' && ok "with the failure reason" || bad "reason field"
+grep -q 'number_paused' <<< "$v" && ok "with the failure reason" || bad "reason field"
 [ "$(echo "$v" | grep -cE 'Pat|Private|prices|5125557788|transcript|summary')" = "0" ] && ok "never a transcript, summary, name or full number" || bad "masked"
-echo "$v" | grep -q '"caller": "…7788"' && ok "the caller as the last 4 digits" || bad "caller last4"
+grep -q '"caller": "…7788"' <<< "$v" && ok "the caller as the last 4 digits" || bad "caller last4"
 [ "$(cs "${U}6" null "'7788'" "now() - interval '4 days'" "now()" "" 50 0 "->> 'total'")" = "3" ] && ok "a content admin searches a wider window" || bad "content wide"
 [ "$(cs "${U}4" "'birch'" null null null "" 1 1 "->> 'calls'" | grep -o '"call_id"' | wc -l)" = "1" ] && [ "$(cs "${U}4" "'birch'" null null null "" 1 0 "->> 'total'")" = "2" ] \
   && ok "by business name, paginated" || bad "name search"

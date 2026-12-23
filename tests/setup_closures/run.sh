@@ -12,14 +12,14 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zclos_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_setup_closures   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zclos_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # the state this file meets when it is deployed: production plus the pending files before it in the deploy order
 # (sql/zella_business_clock.sql among them, which changes zella_add_business_closure first; tests/lib/pending_until.sh)
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_setup_closures || { echo "FAIL the pending files before sql/zella_setup_closures.sql"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_setup_closures.sql"; RB="$REPO/sql/rollback/zella_setup_closures_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
@@ -48,6 +48,7 @@ q "insert into public.business_members (business_id, user_id, role, status) valu
 OTHER=$(q "insert into public.business_closures (business_id, starts_on, ends_on, label) values ('$B', current_date + 10, current_date + 10, 'Other business day') returning id" | head -1)
 D1="(current_date + 30)"; D2="(current_date + 31)"
 
+if ! zown_now; then
 before=$(defs)
 echo "-- before the file (each of these must FAIL)"
 out=$(chk "before: an admin adds a closed day" "$(srv "public.zella_setup_closure_add('$ADMIN', '$A', $D1, $D1, 'Christmas Day', null, null)::text ~ '^[0-9a-f-]{36}\$'")" "true")
@@ -56,6 +57,7 @@ case "$out" in PASS*) bad "the admin could add before the file";; *) ok "an admi
 
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || bad "applies"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies twice" || bad "applies twice"
+fi
 after=$(defs)
 echo "-- after the file"
 C=$(srv "public.zella_setup_closure_add('$ADMIN', '$A', $D1, $D1, 'Christmas Day', null, null)::text")
@@ -81,6 +83,7 @@ chk "signed in users can't call the admin add" "$(as "$OWNER" "public.zella_setu
 chk "signed in users can't call the shared rules" "$(as "$OWNER" "public.zella_closure_insert('$A', '$OWNER', $D1, $D1, 'x', null, null)::text" | sed 's/ for function.*//')" "ERR:permission denied"
 chk "the server can't call the shared rules directly either" "$(srv "public.zella_closure_insert('$A', '$ADMIN', $D1, $D1, 'x', null, null)::text" | sed 's/ for function.*//')" "ERR:permission denied"
 
+if ! zown_now; then
 out=$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)
 case "$out" in *ISOLATION_REQUIRED*) ok "rollback refuses repeatable read";; *) bad "rollback refuses repeatable read (got: ${out:0:160})";; esac
 chk "nothing undone at repeatable read" "$(defs)" "$after"
@@ -89,5 +92,6 @@ chk "nothing undone at repeatable read" "$(defs)" "$after"
 chk "rollback restores every definition exactly" "$(defs)" "$before"
 
 echo "setup_closures: $fails failed"
+fi
 [ "$fails" = 0 ] || ZCLAIM_STATUS=1
 exit $ZCLAIM_STATUS

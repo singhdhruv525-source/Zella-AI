@@ -9,10 +9,12 @@
 # call either; the rollback (twice) removes the job and both functions; applies again; drift stops the file and rollback.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_provisioning_retry}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlb_provisioning_retry_$$}
+. "$REPO/tests/lib/own_state.sh" zella_provisioning_retry   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 MIG="$REPO/sql/zella_provisioning_retry.sql"; RB="$REPO/sql/rollback/zella_provisioning_retry_rollback.sql"
@@ -22,9 +24,11 @@ IND=$(q "select i.id from public.industries i where i.is_active and (select coun
 mk() { q "select public.zella_create_business_draft('{\"name\": \"$1\", \"industry_id\": \"$IND\"}'::jsonb) ->> 'business_id'"; }
 fail() { q "select public.zella_track_provisioning('$1', '$2', 'failed', 'test failure')" > /dev/null; }
 B=$(mk "Retry Test Studio"); fail "$B" modules
+if ! zown_now; then
 [ -z "$(q "select to_regprocedure('public.zella_retry_provisioning(uuid,text,uuid)')")" ] && ok "before: a failed step can't be retried (the gap)" || bad "before"
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$MIG" 2>&1 | grep -v NOTICE | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$MIG" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 [ "$(q "select count(*) || ',' || bool_or(active)::text from cron.job where jobname = 'zella_provisioning_retry'")" = "1,false" ] && ok "the timed job exists once and is OFF" || bad "job"
 total=$(q "select count(*) from public.business_modules where business_id = '$B'")
 OFF=$(q "select module_id from public.business_modules where business_id = '$B' limit 1")
@@ -91,6 +95,7 @@ for i in 1 2 3 4; do fail "$A" automations; q "update public.provisioning_steps 
 [ "$(q "select count(*) from public.audit_logs where action = 'provisioning.step_retried' and business_id = '$A'")" = "3" ] && ok "at most 3 timed attempts per step" || bad "attempts: $(q "select count(*) from public.audit_logs where action = 'provisioning.step_retried' and business_id = '$A'")"
 g=$(q "select has_function_privilege('authenticated', 'public.zella_retry_provisioning(uuid,text,uuid)', 'execute')::text || has_function_privilege('anon', 'public.zella_retry_provisioning_due()', 'execute')::text")
 [ "$g" = "falsefalse" ] && ok "only the server may call either" || bad "grants: $g"
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$RB" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(q "select count(*) from pg_proc where proname in ('zella_provisioning_begin', 'zella_provisioning_end')")$(q "select count(*) from information_schema.columns where table_name = 'provisioning_steps' and column_name = 'attempt_id'")" = "00" ] && ok "rollback drops the attempt functions and column" || bad "attempt leftovers"
 [ "$(q "select count(*) from cron.job where jobname = 'zella_provisioning_retry'")$(q "select count(*) from pg_proc where proname in ('zella_retry_provisioning', 'zella_retry_provisioning_due')")" = "00" ] && ok "rollback removes the job and both functions" || bad "after rollback"
@@ -98,5 +103,6 @@ g=$(q "select has_function_privilege('authenticated', 'public.zella_retry_provis
 q "create or replace function public.zella_retry_provisioning_due() returns integer language sql as \$f\$ select 0 \$f\$" > /dev/null
 out=$("${P[@]}" -d $DB -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed function stops the file" || bad "drift: $out"
 out=$("${P[@]}" -d $DB -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "and stops the rollback" || bad "rollback drift: $out"
+fi
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
