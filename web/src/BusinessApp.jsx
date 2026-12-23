@@ -830,7 +830,7 @@ function BusinessHome() {
 
     const { data: answer, error: loadError } = await supabase.rpc("zella_my_workspaces");
     if (!stillLatest()) return;
-    const data = workspaceList(answer);
+    const data = workspaceList(answer)?.map((w) => ({ ...w, user_id: forUser }));   // whose work is whose (D-231)
     if (loadError || !data) {
       // the technical detail stays in the console; the screen says what happened and offers Try again
       console.error("Loading workspaces failed:", loadError ?? "no list in the answer");
@@ -845,7 +845,7 @@ function BusinessHome() {
       setIsAdmin(admin === true);
     }
     setError("");
-    setWorkspaces((data ?? null)?.map((w) => ({ ...w, user_id: userRef.current })) ?? data);   // whose work is whose (D-231)
+    setWorkspaces(data);
     const linked = openedFor.current;
     openedFor.current = null;
     if (linked && linkBusiness() === linked) forgetLinkBusiness();   // leave another tab's newer hint alone
