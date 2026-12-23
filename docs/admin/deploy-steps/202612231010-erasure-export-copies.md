@@ -9,9 +9,11 @@ production's `zella_export_rows`. Then redeploy `business-export`, so it reports
   personal data. One that has copied nothing yet finishes as usual: it copies the customer already erased.
 - The file list never offers a record file whose row is removed or missing.
 - The stored files of an ended export stay until `sql/zella_export_file_purge.sql` (#700) is applied and its switch is on.
-- **Links already sent keep working.** Ending an export stops new links; it doesn't revoke a file link sent before. Such a link stays
-  valid until #700's purge has deleted the files (`export_file_purge_live` on; it is off) or until it expires: today up to the rest of
-  the export's 7 days (the admin's download, removed by #258). How long the emailed link lasts waits for the owner (D-264).
+- **Links to an ended export.** The link emailed to the owner (#269, not applied yet) is checked on our server at each use, works for 24
+  hours, and stops at once when this ends its export (D-368); file addresses handed out just before last up to 5 minutes. A storage address the
+  old admin download signed (removed by #258) can't be ended: it would work until #700's purge deletes the files or the export's 7 days
+  end. None exist: production had no exports on 23 Dec 2026. Check again before applying:
+  `select count(*) from public.business_export_jobs where status = 'ready';`
 - Check: the md5 of `pg_get_functiondef` is `f5575f4fa9f8b20cbc0442d0d0318687` for `zella_erase_customer_records`, and for
   `zella_export_rows` `b70d20cf0b4e69e054c6c666cede5abe`, or `312e5f24eccdeed2ddf58b03dfff7133` after `zella_export_list.sql`.
 

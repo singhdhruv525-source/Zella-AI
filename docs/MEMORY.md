@@ -1424,7 +1424,7 @@ most often needed:
   D-231, §23.1f, §27 permission matrix).
 - **D-92, export download link (owner, 4 Dec 2026):** the export email gives the business owner a one-click download
   link with no extra sign-in. The link opens a Zella Voice page with one "Download your export" button, so mail
-  scanners can't download it. It is valid 7 days, for one business and one export, and stored only as a hash. The
+  scanners can't download it. It is valid 24 hours (7 days until D-368, 23 Dec 2026), for one business and one export, and stored only as a hash. The
   stored copy of the email has the link removed, so Zella Voice staff can never use it. Each download is audited.
   Refines D-88. Recorded in `docs/ARCHITECTURE.md` (D-92, §23.1f).
 - **D-93, email-promised business actions (owner, 4 Dec 2026):** the business owner and admins may use three
