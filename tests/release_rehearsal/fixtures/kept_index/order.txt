@@ -1,0 +1,3 @@
+# Fixture: an index its rollback leaves on purpose, declared: the rollback is exact and the second apply runs
+zrrfx_ki_base
+zrrfx_ki_file     keeps: index zrrki_k_idx; its rollback leaves the index for a separate DROP INDEX CONCURRENTLY step

@@ -1,6 +1,7 @@
 # The two step sign in policy: tables that lacked it (1 Dec 2026)
 
-**Status:** fix built, not applied (`sql/zella_mfa_policy_gap.sql`, needs the owner's approval, NN-4). Found on an
+**Status:** the first fix is applied (`sql/zella_mfa_policy_gap.sql`, 12 Dec 2026); the second is built, not applied
+(`sql/zella_mfa_policy_gap_2.sql`, needs the owner's approval, NN-4). Found on an
 isolated build of production's structure (`tests/lib/build_live.sh`: the baseline plus every file in `sql/MANIFEST`),
 never on production.
 
@@ -30,6 +31,42 @@ It refuses only (a) a person who set up an authenticator but signed in without t
 Zella Voice platform admin at `aal1`, set up or not. For those sessions a table with the policy reads 0 rows and
 every write fails the row security check. Adding it to more tables can't lock out anyone it doesn't already lock out
 everywhere else: the same sessions are already refused by layer 1 on every API call and by the policy on 155 tables.
+
+## Update, 22 Dec 2026: 31 more tables, and why the guard missed them
+
+`sql/zella_mfa_policy_gap.sql` is applied. Files applied after it made 31 tables without the policy (audit Q1, found by
+`tests/security/mfa_test.sql`; the same list in production, read only, 22 Dec 2026). `sql/zella_mfa_policy_gap_2.sql`
+(built, not applied) adds it to them.
+
+| | Tables | Without the code, before the fix |
+|---|---|---|
+| Signed in people have a read grant | `support_chats`, `support_chat_messages`, `signup_applications` | readable: an admin saw every chat, the team's internal notes and every signup; an owner their own |
+| The same | `renewal_checkouts` | already shielded indirectly (its rule reads `business_members`, which has the policy) |
+| Server only, no grant | the other 27 | not reachable |
+
+Normal API calls were refused all along by layer 1 (`zella_pre_request` is set in production). The exposure is on paths
+that skip it: `support_chats` and `support_chat_messages` are in production's Realtime publication. That Realtime would
+hand these rows to such a session is inferred from its row security, tested here as SQL, not against a Realtime server.
+Production had no support chat, signup or renewal checkout rows that day.
+
+- **Partitions are left out on purpose.** The monthly partitions of `audit_logs`, `automation_runs` and `notifications`
+  (80 in production) have no policy of their own. Their parents do, a read goes through the parent, and no partition has
+  a grant, so none can be reached. Adding it would lock busy tables and be forgotten each new month.
+- **Why it was missed:** the guard in `tests/mfa_policy_gap/run.sh` checks the state around its own file. Now
+  `tests/mfa_policy_gap/guard.sh` checks the final state, production's copy plus every pending file. It fails on a table
+  people can reach without the exact policy, on any table with a policy (or row security) but not this one, and on a
+  partition given a grant of its own. A server only table can be excused in `tests/mfa_policy_gap/allow.txt`, with a
+  reason per table and the owner's approval; it is empty. Run it before a release and whenever a file makes a table.
+- **When you make a table:** add the policy in the same file, whether or not anyone gets a grant.
+
+## Update, 12 Dec 2026: 130 tables, not 60
+
+This audit was written on 1 Dec, when 60 tables lacked the policy. Tables made since (by the files applied on 7 to
+9 Dec) raised that to **130** on production's copy after the 9 Dec deploy: **18** of them open to signed in people,
+**112** server only. `sql/zella_mfa_policy_gap.sql` now lists all 130 (rebuilt from production's copy; PR #776), with
+the same policy, guards and rollback rule. Two files of the same deploy set, `zella_texting_range_guard` and
+`zella_stripe_owner_pay`, add the policy to the 5 tables they create themselves. The sections below are the 1 Dec
+audit as it was; its numbers (60, 9 and 51) are that day's.
 
 ## What was found
 

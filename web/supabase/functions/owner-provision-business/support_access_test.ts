@@ -73,7 +73,7 @@ Deno.test("reveal: a reason of 10 to 300 characters is required", async () => {
   await assertRejects(() => reveal(fake(ROWS), "x".repeat(301)), InputError, "under 300");
 });
 
-Deno.test("reveal: one audit row with the reason and field names, no values; then the values", async () => {
+Deno.test("reveal: one audit row with the reason and field names, no values; then the values, never a caller's number", async () => {
   const f = fake(ROWS);
   const out = await reveal(f, "Owner asked us to check the invite address");
   assertEquals(f.inserts.length, 1);
@@ -82,7 +82,10 @@ Deno.test("reveal: one audit row with the reason and field names, no values; the
   assertEquals((row.new_data as Record<string, unknown>).reason, "Owner asked us to check the invite address");
   assertFalse(/@|\d{7,}/.test(JSON.stringify(row.new_data)), JSON.stringify(row.new_data));
   assertEquals((out.invitations[0] as Record<string, unknown>).email, "owner@people.example");
-  assertEquals((out.calls[0] as Record<string, unknown>).from_number, "+15550100123");
+  // callers' numbers are never revealed (D-292): no calls in the answer, none named in the audit row
+  assertFalse("calls" in out, JSON.stringify(Object.keys(out)));
+  assertFalse(JSON.stringify(out).includes("15550100123"));
+  assertEquals((row.new_data as Record<string, unknown>).fields, ["member_emails", "invitation_emails", "connection_accounts"]);
   assertEquals(detailHandlers(f.client, {}, kit).audited.business_contacts_reveal({}), null);
 });
 

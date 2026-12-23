@@ -38,14 +38,20 @@ export async function route(req: Request): Promise<Response> {
   const input = readUpload(body);
   if (!input.ok) return fail("INVALID_INPUT", input.words);
   const u = input.value;
+  // a self sign-up applicant (paid, before approval) uploads their ID photo through the same path, checked by the
+  // sign-up functions instead of the owner's (sql/zella_signup_checklist.sql): the business is their own application's
+  const signup = body.signup === true;
+  if (signup && u.kind !== "owner_identity") return fail("INVALID_INPUT");
+  const checkFn = signup ? "zella_signup_identity_upload_check" : "zella_owner_identity_upload_check";
+  const addFn = signup ? "zella_signup_identity_document_add" : "zella_owner_identity_document_add";
 
   const asServer = { apikey: server, Authorization: `Bearer ${server}` };
   const call = (path: string, headers: Record<string, string>, payload: unknown) =>
     fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(payload), signal: AbortSignal.timeout(TIMEOUT_MS) });
   const answer = async (res: Response) => { try { return await res.json(); } catch { return null; } };
 
-  // 1. as the owner: may this person upload this kind for this business now? (the database decides)
-  const check = await call("/rest/v1/rpc/zella_owner_identity_upload_check", { apikey: anon, Authorization: userAuth }, { p_business_id: u.businessId, p_kind: u.kind });
+  // 1. as the owner (or the applicant): may this person upload this kind for this business now? (the database decides)
+  const check = await call(`/rest/v1/rpc/${checkFn}`, { apikey: anon, Authorization: userAuth }, { p_business_id: u.businessId, p_kind: u.kind });
   const checked = await answer(check);
   if (!check.ok) return fail(dbCode(check.status, checked) ?? "SERVER_ERROR");
   const userId = checked?.user_id;
@@ -77,7 +83,7 @@ export async function route(req: Request): Promise<Response> {
   const bytes = new Uint8Array(await head.arrayBuffer()).slice(0, SIGNATURE_BYTES);
   if (!matchesType(bytes, u.mimeType)) return fail("INVALID_INPUT", "That file isn't a PDF or a photo. Upload your document as a PDF, JPG, PNG, WEBP or HEIC file.");
 
-  const add = await call("/rest/v1/rpc/zella_owner_identity_document_add", asServer, {
+  const add = await call(`/rest/v1/rpc/${addFn}`, asServer, {
     p_business_id: u.businessId, p_user: userId, p_kind: u.kind, p_path: body.path, p_file_name: u.fileName, p_mime: u.mimeType, p_size: u.size,
   });
   const added = await answer(add);

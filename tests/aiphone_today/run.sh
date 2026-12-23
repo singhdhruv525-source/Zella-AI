@@ -5,6 +5,8 @@
 # what waits, who may decide (never the asker), wrong facts only for the owner and the partner; what needs attention;
 # the switch strip; no caller number or transcript; admins only; grants.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_today}
+# zella_aiphone_today is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_aiphone_today}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_setup_test_calls zella_number_order_approvers zella_number_moves zella_emergency_ack zella_call_samples \
   zella_call_search zella_knowledge_gap_counts zella_ai_rollouts zella_provider_rates
 F="$REPO/sql/zella_aiphone_today.sql"; RB="$REPO/sql/rollback/zella_aiphone_today_rollback.sql"

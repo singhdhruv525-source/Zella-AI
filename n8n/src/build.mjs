@@ -407,12 +407,18 @@ const callResults = secureVapi(wf('Zella Voice - Call Results', [
   rpcNode('Record inbound call', [960, 320], 'zella_record_inbound_call', '={{ JSON.stringify($json.inbound) }}', { full: true }),
   ifBool('Is a status update', [960, 520], '={{ !!$json.status }}'),
   rpcNode('Record call status', [1200, 520], 'zella_record_call_status', '={{ JSON.stringify($json.status) }}', { full: true }),
+  // the call's cost (CST-1), after the record: zella_record_call_cost answers unknown_call before the call row exists
+  ifBool('Has a cost', [1200, 200], "={{ !!$('Plan').item.json.cost }}"),
+  rpcNode('Record call cost', [1440, 200], 'zella_record_call_cost', "={{ JSON.stringify($('Plan').item.json.cost) }}", { full: true }),
 ], {
   'Vapi report': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Is a call result')]] },
   'Is a call result': { main: [[link('Record call result')], [link('Is an inbound call')]] },
   'Is an inbound call': { main: [[link('Record inbound call')], [link('Is a status update')]] },
   'Is a status update': { main: [[link('Record call status')], []] },
+  'Record call result': { main: [[link('Has a cost')]] },
+  'Record inbound call': { main: [[link('Has a cost')]] },
+  'Has a cost': { main: [[link('Record call cost')], []] },
 }), 'Vapi report', false);
 
 // Knowledge: (1) publish knowledge an owner added or changed, (2) draft answers for questions the assistant could not
@@ -763,10 +769,12 @@ return { json: { url: $('Plan pull').item.json.url, access_token: $json.body.acc
 
 // ------------------------------------------------------------------ Connection Tests
 // Every few hours (when provider_checks_live is true) the dispatcher wakes this workflow. It makes one cheap read-only call to
-// each provider (Telnyx, Vapi, Resend) and records only whether it worked. The three boxes ship with NO credential, for
+// each provider (Telnyx, Vapi, Resend, Anthropic) and records only whether it worked. The four boxes ship with NO credential, for
 // the same reason as the sender boxes: add each provider's key by hand when going live.
-const checkBox = (name, position, url) => node(name, 'n8n-nodes-base.httpRequest', 4.2, position, {
+// headers: plain, non secret headers the call needs beside the key (Anthropic's API version).
+const checkBox = (name, position, url, headers) => node(name, 'n8n-nodes-base.httpRequest', 4.2, position, {
   method: 'GET', url, authentication: 'none',
+  ...(headers ? { sendHeaders: true, headerParameters: { parameters: headers } } : {}),
   options: { timeout: 10000, response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
 });
 const connectionTests = wf('Zella Voice - Connection Tests', [
@@ -779,19 +787,24 @@ const connectionTests = wf('Zella Voice - Connection Tests', [
   checkBox('Check Vapi', [1200, 200], 'https://api.vapi.ai/assistant?limit=1'),
   ifBool('Is Resend', [1200, 420], "={{ $json.provider === 'resend' }}"),
   checkBox('Check Resend', [1440, 340], 'https://api.resend.com/domains'),
-  code('Read result', [1680, 200], 'provider-check-after.js'),
-  ifBool('Has result', [1920, 200], '={{ !!$json.record }}'),
-  rpcNode('Record check', [2160, 200], 'zella_record_provider_check', '={{ JSON.stringify($json.record) }}', { full: true }),
+  ifBool('Is Anthropic', [1440, 540], "={{ $json.provider === 'anthropic' }}"),
+  // the n8n credential "Anthropic" (x-api-key) is added by hand when going live, like the others
+  checkBox('Check Anthropic', [1680, 460], 'https://api.anthropic.com/v1/models?limit=1', [{ name: 'anthropic-version', value: '2023-06-01' }]),
+  code('Read result', [1920, 200], 'provider-check-after.js'),
+  ifBool('Has result', [2160, 200], '={{ !!$json.record }}'),
+  rpcNode('Record check', [2400, 200], 'zella_record_provider_check', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim checks')]] },
   'Claim checks': { main: [[link('Plan')]] },
   'Plan': { main: [[link('Is Telnyx')]] },
   'Is Telnyx': { main: [[link('Check Telnyx')], [link('Is Vapi')]] },
   'Is Vapi': { main: [[link('Check Vapi')], [link('Is Resend')]] },
-  'Is Resend': { main: [[link('Check Resend')], []] },
+  'Is Resend': { main: [[link('Check Resend')], [link('Is Anthropic')]] },
+  'Is Anthropic': { main: [[link('Check Anthropic')], []] },
   'Check Telnyx': { main: [[link('Read result')]] },
   'Check Vapi': { main: [[link('Read result')]] },
   'Check Resend': { main: [[link('Read result')]] },
+  'Check Anthropic': { main: [[link('Read result')]] },
   'Read result': { main: [[link('Has result')]] },
   'Has result': { main: [[link('Record check')], []] },
 });
@@ -1182,6 +1195,51 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   'Read result': { main: [[link('Save result')]] },
 });
 writeFileSync(join(out, 'zella-review-replies.json'), JSON.stringify(reviewReplies, null, 2) + '\n');
+
+// ------------------------------------------------------------------ AI Text Replies (two way AI texting, D-313, D-314)
+// Woken by the database the moment a customer's text is queued (zella_kick_ai_text_replies, sql/zella_ai_texting.sql),
+// with a once a minute safety net; its own queue, apart from reminders. It claims up to 10 texts, asks the AI once,
+// calls at most one booking tool through the database (bound to the text's business and number), asks once more with
+// the result, and reports. The database decides everything and sends the text through the same path as a typed reply;
+// while ai_texting_live or sms_live is off the claim records a dry run and nothing is texted. The two AI boxes ship
+// with no credential (add the Anthropic key by hand, header x-api-key), as the review replies.
+const askAI = (name, pos) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
+  method: 'POST', url: 'https://api.anthropic.com/v1/messages', authentication: 'none',
+  sendHeaders: true, headerParameters: { parameters: [{ name: 'anthropic-version', value: '2023-06-01' }] },
+  sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.request) }}',
+  options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+});
+const aiTextReplies = wf('Zella Voice - AI Text Replies', [
+  runTrigger('ai-text-replies'),
+  // one text per run: its 4 minute lease covers the AI (60 s), a tool (30 s) and the AI again (60 s); the database
+  // starts one run per waiting text (zella_dispatch_ai_text_replies, CodeAnt on #851)
+  rpcNode('Claim texts', [240, 200], 'zella_ai_text_claim', '={{ JSON.stringify({ p_limit: 1 }) }}'),
+  codeAll('Split texts', [480, 200], 'ai-text-split.js'),
+  code('Plan reply', [720, 200], 'ai-text-plan.js'),
+  ifBool('Has request', [960, 200], '={{ !!$json.request }}'),
+  askAI('Ask AI', [1200, 100]),
+  code('Read answer', [1440, 100], 'ai-text-read.js'),
+  ifBool('Needs tool', [1680, 100], '={{ !!$json.toolCall }}'),
+  rpcNode('Use tool', [1920, 0], 'zella_ai_text_tool', '={{ JSON.stringify($json.toolCall) }}', { full: true }),
+  code('Plan final', [2160, 0], 'ai-text-followup.js'),
+  askAI('Ask AI again', [2400, 0]),
+  code('Read final', [2640, 0], 'ai-text-read.js', { FINAL: 'true' }),
+  rpcNode('Report', [2880, 200], 'zella_ai_text_report', '={{ JSON.stringify($json.report) }}', { full: true }),
+], {
+  'Run now': { main: [[link('Claim texts')]] },
+  'Claim texts': { main: [[link('Split texts')]] },
+  'Split texts': { main: [[link('Plan reply')]] },
+  'Plan reply': { main: [[link('Has request')]] },
+  'Has request': { main: [[link('Ask AI')], [link('Report')]] },
+  'Ask AI': { main: [[link('Read answer')]] },
+  'Read answer': { main: [[link('Needs tool')]] },
+  'Needs tool': { main: [[link('Use tool')], [link('Report')]] },
+  'Use tool': { main: [[link('Plan final')]] },
+  'Plan final': { main: [[link('Ask AI again')]] },
+  'Ask AI again': { main: [[link('Read final')]] },
+  'Read final': { main: [[link('Report')]] },
+}, NO_SAVED_RUNS);
+writeFileSync(join(out, 'zella-ai-text-replies.json'), JSON.stringify(aiTextReplies, null, 2) + '\n');
 
 writeFileSync(join(out, 'zella-sms-sender.json'), JSON.stringify(smsSender, null, 2) + '\n');
 writeFileSync(join(out, 'zella-email-sender.json'), JSON.stringify(emailSender, null, 2) + '\n');

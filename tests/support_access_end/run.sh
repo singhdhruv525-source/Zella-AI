@@ -26,8 +26,10 @@ zclaim_build || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
 [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+# files production has already (sql/MANIFEST) are in the build; the rest are applied here
+live() { grep -qE "^$1([[:space:]]|\$)" "$REPO/sql/MANIFEST"; }
 for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
+  live $f || "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f.sql (needed first)"; exit 1; }
 done
 loc_people
 q "insert into public.platform_role_permissions (role, permission) values ('support_admin', 'support.manage')" > /dev/null
@@ -36,7 +38,7 @@ member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null
 member "$BA" "${U}04" staff > /dev/null; member "$BA" "${U}05" viewer > /dev/null
 member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
 for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes zella_email_must zella_support_access; do
-  apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }
+  live $f || apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }
 done
 TA=$(q "insert into public.support_tickets (business_id, subject) values ('$BA', 'Booking question') returning id" | head -1)
 TB=$(q "insert into public.support_tickets (business_id, subject) values ('$BB', 'Other question') returning id" | head -1)

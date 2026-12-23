@@ -31,7 +31,7 @@ const shot = (p, name) => p.screenshot({ path: path.join(OUT, `${name}.png`) });
   { // 1. wizard: unsaved changes dialog
     const { ctx, p } = await session(b, "admin@zella.test");
     await p.goto(APP + `/businesses/${B1}/setup`); await p.waitForTimeout(2500);
-    await p.locator(".wiz-stepper button", { hasText: "Hours & services" }).click(); await p.waitForTimeout(1200);
+    await p.locator(".wiz-stepper button", { hasText: "Hours and services" }).click(); await p.waitForTimeout(1200);
     await p.locator("textarea").first().fill("Family salon since 2009. Walk-ins welcome.");
     await p.locator(".wiz-stepper button", { hasText: "Team" }).click(); await p.waitForTimeout(500);
     await shot(p, "1-wizard-unsaved-dialog"); await ctx.close();

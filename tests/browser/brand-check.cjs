@@ -1,6 +1,7 @@
-// Sidebar logo and default theme, in a real browser against the local stand-in (see README.md). Test data only.
+// Sidebar logo and the one look, in a real browser against the local stand-in (see README.md). Test data only.
 // Checks, for the admin dashboard and the CRM:
-//  - the Zella Voice theme is the default without a saved look; a saved look (Classic, Glass) is kept;
+//  - the Zella Voice look (the one look, D-283) shows with or without a saved look; an old saved Classic or Glass
+//    look opens in the Zella Voice look with the colour logo;
 //  - expanded: the full official logo, not stretched, inside the sidebar, the bar symbol exactly on the logo's bars;
 //  - collapsed (dock, tablet rail): only the bars, centred, same size;
 //  - the transition: frames during expand and collapse never stretch the bars, never cut the visible wordmark off,
@@ -89,7 +90,7 @@ function collapsedOk(m, tag, markH) {
     look(a.email, null);
     const { ctx, p } = await open(browser, a.email, a.route);
     let m = await measure(p, a.side);
-    check(`${a.name}: no saved look -> Zella Voice theme`, m.theme === "zella", m.theme);
+    check(`${a.name}: no saved look -> the Zella Voice look, no look attribute`, m.theme === undefined, m.theme);
     check(`${a.name}: colour logo on the light sidebar`, m.fullSrc.endsWith("zella-voice-logo-sidebar.png"));
     expandedOk(m, `${a.name} expanded`);
     const markH = m.mark.h;
@@ -173,15 +174,14 @@ function collapsedOk(m, tag, markH) {
       check(`${a.name}: reduced motion turns the movement off`, parseFloat(r.duration) < 0.001, r.duration);
       await ctx.close();
     }
-    // a saved look is kept, and Glass uses the white logo
-    for (const [theme, file] of [["classic", "zella-voice-logo-sidebar.png"], ["glass", "zella-voice-logo-sidebar-white.png"]]) {
+    // an old saved Classic or Glass look opens in the Zella Voice look, with the colour logo
+    for (const theme of ["classic", "glass"]) {
       look(a.email, { admin: { theme }, crm: { theme } });
       const { ctx, p } = await open(browser, a.email, a.route);
       const g = await measure(p, a.side);
-      check(`${a.name}: saved ${theme} look is kept`, g.theme === theme, g.theme);
-      check(`${a.name}: ${theme} uses ${file}`, g.fullSrc.endsWith(file));
-      if (theme === "glass") { await p.waitForTimeout(800); await p.screenshot({ path: path.join(OUT, `brand-${a.name}-glass-collapsed.png`), clip: { x: 0, y: 0, width: 420, height: 320 } }); }
-      else expandedOk(g, `${a.name} classic`);
+      check(`${a.name}: saved ${theme} look -> the Zella Voice look`, g.theme === undefined && g.sidebar === "full", `${g.theme} ${g.sidebar}`);
+      check(`${a.name}: saved ${theme} look uses the colour logo`, g.fullSrc.endsWith("zella-voice-logo-sidebar.png"));
+      expandedOk(g, `${a.name} saved ${theme}`);
       await ctx.close();
     }
     look(a.email, null);

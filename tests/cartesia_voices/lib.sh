@@ -12,11 +12,12 @@ FIXTURES="sql/zella_writing_cleanup.sql tests/industry_data/production_zella_sen
 . "$REPO/tests/lib/isolated_guard.sh"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-built_not_applied() { grep "built, not applied" "$REPO/docs/SCHEMA_STATUS.md" | sed -n 's/^| `\([^`]*\)\.sql`.*/\1/p'; }
+# pending rows: docs/schema-status.d/ (one file per pending migration, in deploy order), and any left in SCHEMA_STATUS.md
+built_not_applied() { cat "$REPO/docs/SCHEMA_STATUS.md" "$REPO"/docs/schema-status.d/*.md | grep "built, not applied" | sed -n 's/^| `\([^`]*\)\.sql`.*/\1/p'; }
 ensure_template() {
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
   # rebuilt whenever its inputs change (the base and the content of every file it applies), kept as the database comment
-  local want m f; want=$(cd "$REPO" && { echo "$BASE"; cat $FIXTURES docs/SCHEMA_STATUS.md;
+  local want m f; want=$(cd "$REPO" && { echo "$BASE"; cat $FIXTURES docs/SCHEMA_STATUS.md docs/schema-status.d/*.md;
     for m in $(built_not_applied); do case " $SKIP " in *" $m "*) ;; *) cat "sql/$m.sql";; esac; done; } | md5sum | cut -c1-32)
   if [ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TEMPLATE'")" = "$want" ]; then return 0; fi
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $TEMPLATE" > /dev/null || exit 1
