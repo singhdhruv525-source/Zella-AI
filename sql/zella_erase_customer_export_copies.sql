@@ -7,10 +7,10 @@
 -- WHAT (zella_erase_customer_records only, for exports of the erasing business that can hold the customer, that is made
 -- after the customer existed):
 --   1. A ready export ends now: status expired, expires_at now, so no new download link is issued and it leaves the
---      admin page (which offers a new export). A link issued before is a signed storage URL:
---      ending the export doesn't revoke it. It stays valid until sql/zella_export_file_purge.sql (PR #700) has deleted the
---      files (its worker's next timed run, behind export_file_purge_live, off) or until it expires: today up to the rest
---      of the export's 7 days. How long an emailed link lasts waits for the owner (D-264). Audited as export.ended_for_erasure.
+--      admin page (which offers a new export). The link emailed to the owner
+--      (#269) is checked on our server at each use, so it stops at once too (D-368). A storage address signed before can't
+--      be ended: one the owner's page handed out lasts 5 minutes; the old admin download's (removed by #258) lasts until
+--      sql/zella_export_file_purge.sql (PR #700, behind export_file_purge_live, off) has deleted the files or it expires. Audited as export.ended_for_erasure.
 --   2. An export being made (approved or running with copies taken) is left to finish (owner decision D-230, 6 Dec
 --      2026: the task already under way goes first; the erasure never stops or restarts it). It is marked (audit export.erasure_pending),
 --      and the new trigger zella_export_erasure_end (before update of status on business_export_jobs) ends it the moment
