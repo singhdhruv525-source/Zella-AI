@@ -1,14 +1,15 @@
-// Bundles the public help library (docs/help/*.md, ARCHITECTURE §10.22.7, D-343, D-346):
-//   - into the support-assistant edge function (library.ts), used only when the database has no published article;
-//   - into the seed of the database's help_articles (sql/seed/zella_help_articles_seed.sql), the first published
-//     version the admin dashboard then edits.
+// Bundles the public help library (docs/help/*.md, ARCHITECTURE §10.22.7, D-343, D-346)
+// into the support-assistant edge function (library.ts), used only when the database has no published article. The first
+// published version in the database came from the same files (sql/seed/zella_help_articles_seed.sql, applied 21 Dec 2026 and
+// frozen since); the admin dashboard edits the articles from there. "{receptionist}" is the receptionist's starting name.
 // Each file starts with one comment line: <!-- slug: ...; topic: ...; audience: everyone|signup|business; source: ... -->
 // The source note is for the team; it is never part of the words the assistant reads.
-//   node web/scripts/build-help-library.mjs          writes both
-//   node web/scripts/build-help-library.mjs --check  exits 1 when either is out of date
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+//   node web/scripts/build-help-library.mjs          writes it
+//   node web/scripts/build-help-library.mjs --check  exits 1 when it is out of date
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const HELP_DIR = join(here, "../../docs/help");
@@ -33,7 +34,7 @@ export function parseArticle(text, file = "") {
   }
   return a;
 }
-export const articles = () => helpFiles().map((f) => parseArticle(readFileSync(join(HELP_DIR, f), "utf8"), f));
+export const articles = () => helpFiles().map((f) => parseArticle(readFileSync(join(HELP_DIR, f), "utf8").replaceAll("{receptionist}", RECEPTIONIST), f));
 
 export function buildLibrary() {
   const list = articles().map(({ slug, topic, audience, title, body }) => ({ slug, topic, audience, title, body }));
@@ -42,27 +43,8 @@ export function buildLibrary() {
     + `export const HELP_ARTICLES: { slug: string; topic: string; audience: string; title: string; body: string }[] = ${JSON.stringify(list, null, 1)};\n`;
 }
 
-// a dollar quoted SQL string whose tag never appears inside it
-function dollar(s) {
-  let tag = "h";
-  while (s.includes(`$${tag}$`)) tag += "h";
-  return `$${tag}$${s}$${tag}$`;
-}
-export function buildSeed() {
-  const rows = articles().map((a) => `select public.zella_help_seed_article(${dollar(a.slug)}, ${dollar(a.topic)}, ${dollar(a.audience)}, ${dollar(a.title)}, ${dollar(a.body)}, ${dollar(a.source)});`);
-  return [
-    "-- Zella Voice: the first published version of the help library (D-343, D-346), generated from docs/help by",
-    "-- web/scripts/build-help-library.mjs. Run after sql/zella_support_chat.sql, with the owner's approval of the words.",
-    "-- An article that already exists is left as it is (the admin dashboard's edits are never overwritten). Safe to run twice.",
-    "begin;",
-    ...rows,
-    "commit;",
-    "",
-  ].join("\n");
-}
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const outs = [[OUT, buildLibrary()], [SEED, buildSeed()]];
+  const outs = [[OUT, buildLibrary()]];
   if (process.argv.includes("--check")) {
     for (const [file, next] of outs) {
       let now = "";
@@ -71,8 +53,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     if (!process.exitCode) console.log("help library up to date");
   } else {
-    mkdirSync(dirname(SEED), { recursive: true });
     for (const [file, next] of outs) writeFileSync(file, next);
-    console.log(`wrote the library and the seed (${helpFiles().length} articles)`);
+    console.log(`wrote the library (${helpFiles().length} articles)`);
   }
 }

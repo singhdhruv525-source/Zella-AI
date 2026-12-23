@@ -26,6 +26,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { useMatchMedia } from "./navigation/usePhoneLayout";
 import { addDays, comparison, dayBounds, messagesWaiting, openRecords, trend } from "./home/homeReads";
 import { ActivityCard, AvaCard, CallsCard, CountStat, DateRangePicker, FactRow, HomeCard, NeedsAttentionCard, StatCard, StatRow } from "./home/HomeCards";
+import { receptionistName } from "./receptionistName";
 
 // Home (the renamed Today, D-352; its layout approved 22 Dec 2026): the figures, what needs attention, the receptionist,
 // calls and activity (home/HomeCards.jsx, each reading for itself), then the day's bookings and the cards Today always
@@ -227,7 +228,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const [picked, setRange] = useState(null);   // null: today, also after midnight
   const range = picked ?? { from: today, to: today };
   const day = range.to;
-  const name = workspace.receptionist?.name ?? "Ava";
+  const name = receptionistName(workspace);
   const usage = useUsage(workspace, refresh);
   const wide = useMatchMedia("(min-width: 1024px)");
   const phoneRows = !useMatchMedia("(min-width: 768px)");   // under this the bookings are simple rows, not a table

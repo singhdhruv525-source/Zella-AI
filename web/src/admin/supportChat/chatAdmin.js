@@ -1,12 +1,13 @@
 // Support, Live chat (D-341, D-342; ARCHITECTURE §10.22.8): the team's calls to the server and the pure words and rules
 // the screens follow (tested in tests/supportChatAdmin.test.mjs). The calls are in chatAdminApi.js.
 import { formatInstant, viewerZone } from "../../lib/time.js";
+import { RECEPTIONIST } from "../../receptionistName.js";
 
 export const EMPTY = "\u2013";
 export const FILTERS = [["waiting", "Waiting for a person"], ["assistant", "With the assistant"], ["team", "With our team"], ["closed", "Closed"], ["all", "All"]];
 export const POLL_MS = 10000, TOAST_POLL_MS = 20000, TOAST_POLL_MAX_MS = 300000;
 
-const STEP = { account: [1, "Account"], consent: [2, "Your calls"], business: [3, "Business"], teach: [4, "Teach Ava"], voice: [5, "Receptionist"],
+const STEP = { account: [1, "Account"], consent: [2, "Your calls"], business: [3, "Business"], teach: [4, `Teach ${RECEPTIONIST}`], voice: [5, "Receptionist"],
   plan: [6, "Plan"], review: [7, "Review"], pay: [8, "Payment"], setup: [9, "Setup"] };
 export const stepWords = (step) => (STEP[step] ? `Step ${STEP[step][0]} of 9, ${STEP[step][1]}` : step === "waiting" ? "Waiting for review" : null);
 
@@ -59,7 +60,7 @@ const STATE = { signing_up: ["info", "Signing up"], review: ["warning", "Waiting
 export const stateChip = (s) => (STATE[s] ? { tone: STATE[s][0], text: STATE[s][1] } : { tone: "neutral", text: "Not live" });
 const ID = { pending_review: "Uploaded, to check", verified: "Checked", rejected: "Not accepted" };
 export const idWords = (s) => (s ? ID[s] ?? "Uploaded" : "Not uploaded");
-const SIGNUP = { started: "Started", consented: "Started", business_saved: "Business saved", teach_saved: "Teach Ava saved", receptionist_saved: "Voice picked",
+const SIGNUP = { started: "Started", consented: "Started", business_saved: "Business saved", teach_saved: `Teach ${RECEPTIONIST} saved`, receptionist_saved: "Voice picked",
   plan_chosen: "Plan picked", reviewed: "Reviewed", paid: "Paid", held: "Card held", hold_released: "Hold released", checklist_done: "Checklist done",
   submitted: "Waiting for review", changes_requested: "Changes asked", approved: "Approved", live: "Live", declined: "Declined", refunded: "Refunded", abandoned: "Removed" };
 export const signupWords = (s) => SIGNUP[s] ?? EMPTY;
