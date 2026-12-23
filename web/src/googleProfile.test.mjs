@@ -220,8 +220,8 @@ test("the Reviews page wires the approve words, the link state, the place check 
   assert.equal((page.match(/className="ba-form-actions rv-confirm"/g) ?? []).length, 2);
 });
 
-// CodeAnt round on #271 (0a01fbac): coordinator's words
-const LOST = "We didn't get an answer, so we can't tell if this went through. Google's status on this page has been refreshed. Check it before you try again.";
+// CodeAnt round on #271 (0a01fbac): coordinator's words, without "has been refreshed", since the refresh can fail too
+const LOST = "We didn't get an answer, so we can't tell if this went through. Check Google's status on this page before you try again.";
 test("an answer that never arrived never says nothing changed (finish, link or disconnect)", async () => {
   const { finishResult, lostAnswer } = await import("./googleProfile.js");
   assert.deepEqual(lostAnswer(), { ok: false, error: "no_answer" });
@@ -278,7 +278,7 @@ test("the Reviews page: lost answers, the cut list, the phone buttons and the an
   assert.match(page, /return \(await error\.context\?\.json\?\.\(\)\) \?\? lostAnswer\(\); \} catch \{ return lostAnswer\(\); \}/);
   assert.match(page, /listNote\(rows, complete\)/);
   assert.match(page, /if \(f\.choices\) \{ setChoices\(f\.choices\); setComplete\(f\.complete\); \}/);
-  assert.match(page, /<p className="rv-google-text" role="alert">\{status\.error\}/);
+  assert.match(page, /<p className="rv-google-text" role="alert">\{statusFailed\(after\)\}/);
   assert.match(page, /description=\{disconnectQuestion\(live\)\}/);
   assert.match(page, /onNotice\(approvedAfter\(data, await fresh\(\), review\)\)/);
   assert.match(page, /listFailed=\{!!error\}/);
@@ -316,4 +316,32 @@ test("the chooser moves focus into its question and back, and a review waits for
   assert.match(choose, /<div ref=\{place\("ask"\)\} tabIndex=\{-1\} role="group" aria-label=\{ask\.elsewhere\.title\}/);
   const decide = page.slice(page.indexOf("async function decide(action)"), page.indexOf("const editable ="));
   assert.equal(decide.match(/onChanged\(\)/g).length, decide.match(/await onChanged\(\)/g).length);
+});
+
+// CodeAnt on #271: the status couldn't be read again after something was saved, and the page said "Nothing changed."
+test("a status that can't be read says what is known about the last action, never that nothing changed after one", async () => {
+  const { afterFinish, statusFailed } = await import("./googleProfile.js");
+  assert.equal(statusFailed(null), "Google's status didn't load. Nothing changed.");
+  assert.equal(statusFailed("saved"), "That was saved, but this page couldn't refresh Google's status.");
+  assert.equal(statusFailed("unknown"), "Google's status didn't load, so we can't tell if that went through.");
+  assert.equal(afterFinish({ ok: true, business_id: "b1", candidates: [] }, "b1"), "saved");
+  assert.equal(afterFinish({ ok: false, error: "google_list_unavailable", saved: true }, "b1"), "saved");
+  assert.equal(afterFinish({ ok: false, error: "no_answer" }, "b1"), "unknown");
+  assert.equal(afterFinish({ ok: false, error: "scope_missing" }, "b1"), null);
+  assert.equal(afterFinish({ ok: true, business_id: "b2", candidates: [] }, "b1"), null, "saved for another business, not here");
+  assert.doesNotMatch(googleReason("no_answer"), /refreshed/, "the refresh itself may have failed");
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("./ReviewsPage.jsx", import.meta.url), "utf8");
+  const card = page.slice(page.indexOf("function GoogleCard("), page.indexOf("function ReviewCard("));
+  assert.equal(card.match(/status\.reload\(\)/g).length, 1, "every read after an action goes through again(), which says what it follows");
+  assert.match(card, /onRefresh=\{\(\) => \{ again\("unknown"\)/);
+  assert.match(card, /onLinked=\{\(m\) => \{ setChoices\(null\); onNotice\(m\); again\("saved"\)/);
+  assert.match(card, /setConfirm\(false\); onNotice\(m\); again\("saved"\)/);
+});
+
+// CodeAnt nitpick on #271: 44px is for touch screens (docs/DESIGN_SYSTEM.md); one rule for every CRM button does it
+test("the Google card's buttons have the usual desktop size", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./BusinessApp.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /\.rv-google-actions \.ba-btn \{ min-height/);
 });

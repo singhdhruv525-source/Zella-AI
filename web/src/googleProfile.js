@@ -125,7 +125,7 @@ const REASONS = {
   sign_in_required: "You've been signed out. Sign in again and try once more.",
   not_configured: "Google reviews aren't available yet. Contact Zella Voice support.",
   // the answer never arrived: the server may have saved it, so never "nothing was changed" (CodeAnt on #271)
-  no_answer: "We didn't get an answer, so we can't tell if this went through. Google's status on this page has been refreshed. Check it before you try again.",
+  no_answer: "We didn't get an answer, so we can't tell if this went through. Check Google's status on this page before you try again.",
 };
 // google-profile's answer when none arrived, or it couldn't be read
 export function lostAnswer() { return { ok: false, error: "no_answer" }; }
@@ -144,6 +144,20 @@ export function finishResult(r, businessId) {
     return { banner: { tone: "warning", text: "That Google sign in was for another business on your account. Open that business to choose its profile. Nothing was linked here." } };
   }
   return r.complete === false ? { choices: r.candidates ?? [], complete: false } : { choices: r.candidates ?? [] };
+}
+
+// what a finish left behind for this business: "saved", "unknown" (no answer came), or null (nothing here)
+export function afterFinish(r, businessId) {
+  if (r?.ok) return r.business_id === businessId ? "saved" : null;
+  if (r?.error === "no_answer") return "unknown";
+  return r?.saved === true ? "saved" : null;
+}
+
+// Google's status couldn't be read: after an action it never says nothing changed (CodeAnt on #271)
+export function statusFailed(after) {
+  if (after === "saved") return "That was saved, but this page couldn't refresh Google's status.";
+  if (after === "unknown") return "Google's status didn't load, so we can't tell if that went through.";
+  return "Google's status didn't load. Nothing changed.";
 }
 
 // back from Google's page with ?google=cancelled|error&reason=...

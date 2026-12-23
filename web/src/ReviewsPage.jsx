@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { Empty, PageHead, Segment, friendly, useLoad } from "./BusinessShared";
 import { formatDay, timeAgo } from "./businessTime";
-import { approveLabel, approvedAfter, candidateRows, disconnectQuestion, disconnectWords, finishResult, googleCard, googleReason, googleReturn, linkWords, listNote, lostAnswer, postNote, withoutGoogleReturn } from "./googleProfile";
+import { afterFinish, approveLabel, approvedAfter, candidateRows, disconnectQuestion, disconnectWords, finishResult, googleCard, googleReason, googleReturn, linkWords, listNote, lostAnswer, postNote, statusFailed, withoutGoogleReturn } from "./googleProfile";
 
 // Reviews: every review gets a reply draft at once (a short standard reply, or an AI rewrite when switched on).
 // Nothing is posted until an owner, admin or manager approves the exact words. Google reviews come in and approved
@@ -195,6 +195,9 @@ function GoogleCard({ workspace, source, listFailed, onNotice, onLinked }) {
     if (error) { if (missing(error)) return { missing: true }; throw new Error("Google's status didn't load."); }
     return data;
   }, [workspace.id]);
+  // what the last read of the status follows: "saved", "unknown" or nothing, for the words when that read fails
+  const [after, setAfter] = useState(null);
+  const again = (what) => { setAfter(what); status.reload(); };
   const [busy, setBusy] = useState("");
   const [banner, setBanner] = useState(() => googleReturn(typeof window === "undefined" ? "" : window.location.search));
   const [choices, setChoices] = useState(null);
@@ -228,7 +231,7 @@ function GoogleCard({ workspace, source, listFailed, onNotice, onLinked }) {
       const f = finishResult(r, workspace.id);   // only the business that started the sign in shows its profiles
       if (f.choices) { setChoices(f.choices); setComplete(f.complete); }
       else setBanner(f.banner);
-      status.reload();
+      again(afterFinish(r, workspace.id));
     });
     return () => { live = false; };
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -257,7 +260,7 @@ function GoogleCard({ workspace, source, listFailed, onNotice, onLinked }) {
   if (busy === "finish") body = <p className="rv-google-text" role="status">Finishing the Google sign in…</p>;
   else if (status.loading && !s) body = <p className="rv-google-text" role="status">Loading Google's status…</p>;
   else if (status.error) {
-    body = <p className="rv-google-text" role="alert">{status.error} Nothing changed. <button type="button" className="ba-link" onClick={status.reload}>Try again</button></p>;
+    body = <p className="rv-google-text" role="alert">{statusFailed(after)} <button type="button" className="ba-link" onClick={status.reload}>Try again</button></p>;
   } else if (s?.missing) {
     body = <p className="rv-google-text">Connecting Google needs the latest Zella Voice update. Until then, add reviews by hand.</p>;
   } else {
@@ -283,11 +286,11 @@ function GoogleCard({ workspace, source, listFailed, onNotice, onLinked }) {
       {banner && <div className={`ba-banner ${banner.tone}`} role="alert">{banner.text}</div>}
       {body}
       {choices && <ChooseProfile list={choices} complete={complete} onClose={() => setChoices(null)}
-        onRefresh={() => { status.reload(); onLinked(); }}
-        onLinked={(m) => { setChoices(null); onNotice(m); status.reload(); onLinked(); }} />}
+        onRefresh={() => { again("unknown"); onLinked(); }}
+        onLinked={(m) => { setChoices(null); onNotice(m); again("saved"); onLinked(); }} />}
       {confirm && <ConfirmDisconnect live={s?.live === true} onClose={() => setConfirm(false)}
-        onDone={{ businessId: workspace.id, refresh: () => { status.reload(); onLinked(); },
-          done: (m) => { setConfirm(false); onNotice(m); status.reload(); onLinked(); } }} />}
+        onDone={{ businessId: workspace.id, refresh: () => { again("unknown"); onLinked(); },
+          done: (m) => { setConfirm(false); onNotice(m); again("saved"); onLinked(); } }} />}
     </section>
   );
 }
