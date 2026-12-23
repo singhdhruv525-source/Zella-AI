@@ -6374,6 +6374,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Google profile sign-in details (D-90) | Only the business owner connects Google. The person signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google. One Google profile per business for now, one per location when Locations ships. On disconnect, approved but unposted replies wait and post only if the owner reconnects the same profile. The broader Google permission ("manage your Business Profile") is accepted, but the code only reads the profile and reviews and posts approved replies. Adds to D-87; this pull request changes no code | Google review profile (§23.1f), D-87, `AI-18`, `PRV-8`, `TEN-14` |
 | Who assigns work (D-91) | Staff can never assign or claim any record or job, ordinary or private. Only managers, admins and owners assign work. Staff can still work on, update and close what is assigned to them. Added to the §27 permission matrix (`TEN-9`); this pull request changes no code | §27, `TEN-9` |
 | Staff work only on their own items (6 Dec, D-231) | Staff work on, update and close only the records and jobs assigned to them personally, not their team's; §27's `A` means that | `TEN-9`, §27, D-91 |
+| Work nobody is assigned to (23 Dec, D-361) | Staff may finish a task, edit or close a record and close a lead that nobody is assigned to; doing so doesn't make it theirs. A callback nobody has still waits for a manager to assign it. Dispatch jobs aren't limited yet: a staff entry has no link to a sign-in | §27, `TEN-9`, D-231 |
 | Export download link (D-92) | The export email gives the business owner a one-click download link with no extra sign-in. The link opens a Zella Voice page with one "Download your export" button, so mail scanners can't download it. It is valid 7 days, for one business and one export, and stored only as a hash. The stored copy of the email has the link removed, so Zella Voice staff can never use it. Each download is audited. Refines D-88; this pull request changes no code | D-88, SET-DL-EXPORT, `SEC-16`, `SEC-20` |
 | Email actions (D-93) | Owners and admins end Zella Voice support access, stop a move of their own number (any time until it is completed; a new move needs new consent, given after the stop, D-234) and ask for their texting registration to be sent again (the Zella Voice team resubmits by hand). Impersonation is not built now. | §27, `docs/archive/plans/2026-12-04-email-actions.md` |
 | Costs hidden from businesses (D-94) | Business owners never see Zella Voice's costs or profit. Plan-save records holding them are hidden from every member of the business, owners included. Owners see their own plan and price in Billing. Extends D-72 and D-85; this pull request changes no code | D-72, D-85, §17.1a |
@@ -6761,7 +6762,7 @@ can never succeed, and a live location shows 9 of 10 checks done. The screens sh
 
 ## 27. Role and permission matrix (business roles)
 
-✓ = allowed · R = read only · A = only items assigned to them personally, not their team's (owner, 6 Dec 2026, D-231) · — = not allowed.
+✓ = allowed · R = read only · A = only items assigned to them personally, not their team's (owner, 6 Dec 2026, D-231); staff may also finish what nobody is assigned to (D-361, below) · — = not allowed.
 The database enforces every cell; the UI only reflects it.
 
 | Area / action | Owner | Admin | Manager | Staff | Viewer |
@@ -6772,15 +6773,19 @@ The database enforces every cell; the UI only reflects it.
 | Customers: export | ✓ | ✓ | — | — | — |
 | Customers: delete | ✓ | — | — | — | — |
 | Private record fields (access codes, member IDs) | ✓ | ✓ | ✓ | A | — |
+| Industry records: assign, claim, reassign or unassign, any record (owner decision D-91, 4 Dec 2026; built, not applied: `sql/zella_private_record_access.sql`) | ✓ | ✓ | ✓ | — (work on, update and close what is assigned to them) | — |
+| Assigned work that links to other records: add a link, change its date, or reopen it (same file; any linked record, since a private file can be added to it later) | ✓ | ✓ | ✓ | — (close, unlink, give a date only) | — |
 | Appointments: book, move, cancel | ✓ | ✓ | ✓ | ✓ | — |
 | Check-in and attendance | ✓ | ✓ | ✓ | ✓ | — |
 | Waitlist: manage | ✓ | ✓ | ✓ | ✓ | — |
 | Calls: view list and summaries | ✓ | ✓ | ✓ | ✓ | R (no summaries in regulated industries) |
 | Transcripts, voicemails, recordings | ✓ | ✓ | ✓ | only if the owner allows; never in regulated industries | — |
-| Callbacks: work, close | ✓ | ✓ | ✓ | A | — |
-| Callbacks and leads: assign to others | ✓ | ✓ | ✓ | — | — |
+| Callbacks: work, move, close (one nobody has is not theirs either; built, not applied: `sql/zella_staff_own_work.sql`) | ✓ | ✓ | ✓ | A | — |
+| Callbacks, leads and tasks: assign, claim or reassign (same file) | ✓ | ✓ | ✓ | — (a new task for themselves only) | — |
+| Leads: mark won or lost; tasks: finish (same file) | ✓ | ✓ | ✓ | theirs, or one nobody has | — |
 | Records and jobs, ordinary or private: assign or claim (D-91) | ✓ | ✓ | ✓ | — | — |
 | Records and jobs assigned to them: work on, update, close (D-91) | ✓ | ✓ | ✓ | A (D-91, D-231) | — |
+| Tasks and records nobody is assigned to: finish or edit; leads nobody is assigned to: close (D-361). Callbacks stay A | ✓ | ✓ | ✓ | ✓ | — |
 | Lead-call sequences: start, pause, stop | ✓ | ✓ | ✓ | A (pause/stop) | — |
 | Inbox: reply, take over from the AI, hand back | ✓ | ✓ | ✓ | ✓ | — |
 | Suggested messages: approve and send | ✓ | ✓ | ✓ | ✓ | — |

@@ -14,6 +14,7 @@ import { changed, friendly, noShowNotice, setCheckIn, callResult, isAnswered } f
 import { RescheduleModal } from "./BusinessForms";
 import { CONNECT, todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
+import { mayWorkOn } from "./crm/assignee";
 import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
 import { EmptyState } from "./ui/EmptyState";
@@ -350,7 +351,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
           .order("created_at", { ascending: false }).limit(8),
         supabase.from("conversations").select("id, subject, channel, status, last_message_at, customer_id, ai_handled").eq("business_id", id)
           .order("last_message_at", { ascending: false, nullsFirst: false }).limit(8),
-        supabase.from("crm_tasks").select("id, title, body, priority, due_at, customer_id").eq("business_id", id).eq("status", "open")
+        supabase.from("crm_tasks").select("id, title, body, priority, due_at, customer_id, assigned_to").eq("business_id", id).eq("status", "open")
           .order("due_at", { ascending: true, nullsFirst: false }).limit(6),
         supabase.from("appointments").select("customer_id, status").eq("business_id", id).eq("status", "completed").gte("start_time", since90).not("customer_id", "is", null).limit(3000),
         supabase.from("appointments").select("id, title, start_time, customer_id, status, party_size").eq("business_id", id).neq("status", "cancelled")
@@ -689,7 +690,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 const overdue = t.due_at && new Date(t.due_at).getTime() < now;
                 return (
                   <li key={t.id}>
-                    <input type="checkbox" disabled={!canEdit || working === `task-${t.id}`} aria-label={`Mark "${t.title}" done`} onChange={() => completeTask(t)} />
+                    <input type="checkbox" disabled={!canEdit || !mayWorkOn(workspace, t.assigned_to, { nobody: true }) || working === `task-${t.id}`} aria-label={`Mark "${t.title}" done`} onChange={() => completeTask(t)} />
                     <div><strong>{t.title}</strong><small>{personName(t.customer) ?? t.body ?? ""}</small></div>
                     <div className="td-right">
                       {t.priority && t.priority !== "normal" && <Pill tone={PRIORITY_TONE[t.priority]}>{t.priority === "urgent" ? "Urgent" : "High"}</Pill>}
