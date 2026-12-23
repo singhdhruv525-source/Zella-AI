@@ -122,7 +122,7 @@ Deno.test("renewal_checkout_start: no consent, a bad tier or key: refused before
 });
 
 Deno.test("renewal_checkout_start: the database's refusals come back in plain words, nothing sent", async () => {
-  for (const code of ["CHECKOUT_CLOSED", "PAY_INVOICE", "ADDON_NOT_OFFERED", "ADDON_INCLUDED", "ADDON_ACTIVE", "NOT_OFFERED", "CHECKOUT_WAITING", "NOT_ALLOWED", "PAYMENTS_NOT_LIVE"]) {
+  for (const code of ["CHECKOUT_CLOSED", "PAY_INVOICE", "ADDON_NOT_OFFERED", "ADDON_INCLUDED", "ADDON_ACTIVE", "EXTRAS_KEEP_INTERVAL", "PLAN_CHANGE_OPEN", "NOT_OFFERED", "CHECKOUT_WAITING", "NOT_ALLOWED", "PAYMENTS_NOT_LIVE"]) {
     w = fresh({ start: new Error(code) });
     const r = await post({ action: "renewal_checkout_start", business_id: BIZ, tier: "nova", interval: "monthly", idempotency_key: "renew-key-0004", consent: true, consent_hash: await hashFor(49900) });
     const out = await r.json();
