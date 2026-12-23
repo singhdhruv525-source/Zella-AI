@@ -1596,6 +1596,24 @@ flowchart TB
 | Our webhook handler times out | Stripe retries with exponential back-off for **up to 3 days** in live mode (a few hours in a sandbox), and doesn't guarantee order. The handler only inserts, so it answers in milliseconds; events missed for longer are fetched by the reconciler from the Events API (events can be resent for up to 30 days). |
 | Two calls cross the threshold at once | The auto-reload row lock and the unique pending index allow one reload. |
 
+**What an error answer means** (audit S2, 22 Dec 2026; `web/supabase/functions/_shared/stripe.ts` and
+`sql/zella_stripe_retry_hold.sql`, built, not applied). Stripe saves its answer to a POST with a key, a 500 included, and gives
+the same one to every resend for at least 24 hours, marked `Idempotent-Replayed: true`. `Stripe-Should-Retry` says whether
+sending again can help ([Stripe: advanced error handling](https://docs.stripe.com/error-low-level)).
+
+| Stripe's answer | What we do |
+|---|---|
+| none (network, timeout), 429, `idempotency_key_in_use` | wait and send the same body with the same key, up to 8 sends, then held |
+| a new 5xx, or another new answer with `Stripe-Should-Retry: true` (a 409 `lock_timeout`, for example) | the same |
+| the same answers with `Idempotent-Replayed: true` (even with `Stripe-Should-Retry: true`), or a 5xx with `Stripe-Should-Retry: false` | **held** at once with one alert: a resend gives the same answer, and a new key could do it twice |
+| a definite refusal (another 4xx) | held; the operation's own "it was refused" step runs |
+
+A held command without a definite refusal has an **unknown outcome**. For a command that may have moved money (upgrade, extras,
+refund, the sign-up's charge and its subscription) nothing is marked failed or told to the customer; the alert says "A Stripe
+command had no clear answer: check it in Stripe before anything is sent again". Nothing makes a new key by itself: a held
+cancelling or automatic payment change waits for a person or for the owner's next choice. There is no admin button yet to
+settle a held command; a person checks Stripe and has the row corrected.
+
 **Per-operation rules:**
 
 | Operation | Idempotency | Recovery when the reply is lost |
@@ -1608,7 +1626,7 @@ flowchart TB
 | Upgrade (update subscription) | one pending update per subscription; Idempotency-Key `upgrade:<change id>` | fetch the subscription's `pending_update` and latest invoice |
 | Create Checkout Session or subscription | Idempotency-Key `checkout:<outbox id>`; `metadata.outbox_id` | §8 table above |
 | Refund | Idempotency-Key `refund:<refund id>` | resend with the same key, or list the PaymentIntent's refunds |
-| Cancel at period end / continue | the owner's **latest** choice wins: each click stores `desired_cancel_at_period_end` with an increasing version on the subscription row; one outbox row per subscription (unique), and the worker locks that row, sends the current desired value (not the value of the click that queued it), then fetches the subscription and resends if Stripe's `cancel_at_period_end` differs from the latest desired value. **Each send has its own Idempotency-Key** `cancel:<subscription id>:<desired version>:<attempt>`; the same key is reused only to retry that same uncertain send (same body), and a resend after reconciliation takes a new attempt number | fetch the subscription and compare with the latest desired value |
+| Cancel at period end / continue | the owner's **latest** choice wins: each click stores `desired_cancel_at_period_end` with an increasing version on the subscription row; one outbox row per subscription (unique), and the worker locks that row, sends the current desired value (not the value of the click that queued it), then fetches the subscription and resends if Stripe's `cancel_at_period_end` differs from the latest desired value. **Each send has its own Idempotency-Key** `cancel:<subscription id>:<desired version>:<attempt>`; the same key is reused only to retry that same uncertain send (same body), and a resend after reconciliation takes a new attempt number, unless a send of the same choice is held (then a person decides) | fetch the subscription and compare with the latest desired value |
 
 Each flow is enabled only after its provider behaviour is proven in a Stripe sandbox (§16.8).
 
@@ -1620,14 +1638,14 @@ stateDiagram-v2
   [*] --> pending: written in the same transaction as the business change (body + key stored)
   pending --> sending: worker claims (SKIP LOCKED) · lease set
   sending --> sent: Stripe answered · object id stored
-  sending --> retry_wait: 429, 5xx or timeout
+  sending --> retry_wait: 429, a new 5xx, a new answer Stripe marks Should-Retry true, key in use or timeout
   retry_wait --> sending: back-off ends · SAME body and key
   sending --> reconcile: lease expired · reply lost
   reconcile --> sent: object found (same key within 24 h, or metadata search)
   reconcile --> pending_new_attempt: nothing exists and the operation is safe to repeat
   pending_new_attempt --> sending: new attempt key
   reconcile --> held: outcome still unknown (charges, refunds)
-  sending --> held: idempotency_error or another 4xx
+  sending --> held: idempotency_error or another 4xx, a saved 5xx or "do not retry"
   held --> [*]: a person decides · audited
   sent --> [*]
 ```
@@ -1857,7 +1875,7 @@ p95 < 20 ms; outbox queue age < 60 s; zero unreconciled payments older than 24 h
 | Our database down | Nothing can be granted | Stripe retries webhooks for up to 3 days; inbox applies them when back. |
 | Duplicate charge by the provider | Customer charged twice | Daily reconciliation finds it; a full **refund request** is raised at once and sent after the Zella Voice owner's approval (`REQ-BIL-45`), within the 5–10 business days of `REQ-BIL-43`. |
 | Worker crash mid-send | Unknown outcome | Lease expiry → reconcile with the per-operation lookup (§8.1: same key within 24 hours, otherwise the `metadata` search), never blind retry; held and alerted if still unclear. |
-| Stripe API error | Call not done or unknown | `429`, `5xx` and timeouts: retry the **stored request with the same key** with exponential back-off and jitter (§8.1); `409` / `idempotency_error` and other `4xx`: no retry, the row is held and alerted. |
+| Stripe API error | Call not done or unknown | `429`, a new `5xx`, a key in use, any new answer with `Stripe-Should-Retry: true` and timeouts: retry the **stored request with the same key** with exponential back-off and jitter (§8.1); a replayed answer, `idempotency_error` and other `4xx`: no retry, the row is held and alerted. |
 | Clock skew | Wrong period boundaries | All periods computed in the database clock, stored in UTC. |
 | Secret leaked | Forged webhooks possible | Incident: revoke the old secret immediately (no overlap), set a new one, quarantine events from the exposure window and apply only those confirmed by fetching the object from Stripe; rotate the API key too if it may be exposed; review grants made in the window. |
 
