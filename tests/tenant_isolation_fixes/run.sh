@@ -7,19 +7,23 @@
 #   the export's two lists name every table with a business_id;
 #   rollbacks, last file first: refuse on drift; each brings the schema, the grants and the row security back exactly (the
 #     whole schema dump compared); again changes nothing; a quarantine that holds events is not dropped.
-#   BEFORE=1   runs behavior.sql on production as it is: it must fail (the gaps).
+#   Two parts (tests/lib/own_state.sh): the files on production just before the first of them, then production now, where the
+#     same checks run with nothing applied.
+#   BEFORE=1   runs behavior.sql just before the files: it must fail (the gaps).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_tenant_server_links zella_quarantined_events
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zti_fixes_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "$1" 2>&1; }
 ap() { "${P[@]}" -f "$REPO/sql/$1.sql" 2>&1; }
 rb() { "$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/$1_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }
-dump() { pg_dump -s -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres "$DB" | grep -vE '^\\(un)?restrict' | sort | md5sum; }
+. "$REPO/tests/lib/pg_dump.sh"
+dump() { local o; o=$(zella_pg_dump -s "$DB") || { echo "no dump $RANDOM$RANDOM"; return 1; }; grep -vE '^\\(un)?restrict' <<< "$o" | sort | md5sum; }
 behavior() { "${P[@]}" -f "$HERE/behavior.sql" 2>&1; }
 FILES=(zella_quarantined_events zella_inbound_text_binding zella_tenant_writer_links zella_tenant_link_arrays
        zella_invitation_keeps_role zella_store_lookup_log_business zella_export_list zella_admin_reads_audited zella_tenant_server_links)
@@ -38,7 +42,7 @@ drift() { [ "$1" != index ] || { q "create index if not exists table_events_tabl
 }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"; psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
 declare -A BEFORE_MD
-for f in "${FILES[@]}"; do
+zown_now || for f in "${FILES[@]}"; do
   BEFORE_MD[$f]=$(dump); fn=${FN[$f]}
   if [ "$f" != zella_tenant_link_arrays ]; then   # (that one is new)
     drift "$fn"; out=$(ap $f); now=$(q "select count(*) from public.zella_function_archive where migration = '$f'")
@@ -69,6 +73,7 @@ r=$(q "select coalesce(string_agg(t, ','), 'none') from unnest(public.zella_expo
 [ ! -x "$REPO/tests/mfa_policy_gap/guard.sh" ] || { out=$("$REPO/tests/mfa_policy_gap/guard.sh" --db "$DB" 2>&1) && ok "the two step sign in guard passes" || bad "two step guard: $(echo "$out" | grep -m3 -E 'BAD|FAIL')"; }
 [ "$(q "select schedule || ' ' || command from cron.job where jobname = 'zella_quarantine_sweep'")" = "29 4 * * * select public.zella_quarantine_sweep()" ] && ok "the daily deletion of old kept events is scheduled" || bad "no sweep job"
 
+if zown_now; then echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }; exit 0; fi
 # rollbacks, last first
 q "insert into public.quarantined_events (provider, event_type, raw_ref, reason) values ('telnyx', 'message.received', 'zti', 'unknown_number')" > /dev/null
 for ((i = ${#FILES[@]} - 1; i >= 0; i--)); do

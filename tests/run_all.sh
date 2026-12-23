@@ -49,7 +49,7 @@ one() {   # one suite: its log and one line of results.tsv (suite, result, secon
   done
   note=$(grep -E '^---- zella_[a-z0-9_]+: before the file' "$log" | tail -1 | sed 's/^---- //')
   if [ "$rc" = 124 ]; then note="stopped after $LIMIT seconds"; fi
-  if [ "$rc" != 0 ]; then note="$note${note:+; }$(grep -m1 -aE '^ *FAIL|ERROR|REFUSED' "$log" | tr '\t' ' ' | cut -c1-200)"; fi
+  if [ "$rc" != 0 ]; then note="$note${note:+; }$(grep -m1 -aE '^ *FAIL|ERROR|REFUSED|^build_live: .*(failed|could not)' "$log" | tr '\t' ' ' | cut -c1-200)"; fi
   printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$([ "$rc" = 0 ] && echo green || echo red)" $((SECONDS - start)) "$try" "$note" >> "$OUT/results.tsv"
   printf '%-7s %4ss  %s%s\n' "$([ "$rc" = 0 ] && echo green || echo RED)" $((SECONDS - start)) "$s" "$([ "$try" -gt 1 ] && echo " ($try runs: clashed with another suite)")"
 }

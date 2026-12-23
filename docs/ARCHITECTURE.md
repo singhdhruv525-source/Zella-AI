@@ -404,7 +404,7 @@ The table below lists each requirement and how it is checked. Composite keys are
 |---|---|---|
 | **Tenant-owned** | `business_id NOT NULL`, references `businesses` | customers, appointments, calls, conversations, conversation messages, SMS, email, AI agents and configs, knowledge, automations and runs, integrations, notifications, support tickets, usage records |
 | **Platform-owned** | no `business_id`; readable by members only where needed; writable only by platform functions | industries, presets, plans, platform settings |
-| **Mixed** (platform default + business override) | explicit `scope` column (`platform`, `industry`, `business`) with a check constraint: `scope = 'business'` ⇔ `business_id IS NOT NULL` | message templates, spam rules, automation presets |
+| **Mixed** (platform default + business override) | explicit `scope` column (`platform`, `industry`, `business`) with a check constraint: `scope = 'business'` ⇔ `business_id IS NOT NULL`. `message_templates` has no `scope` column: `business_id` alone is a business's row, `industry_id` alone an industry's, neither the platform's, and the check `message_templates_one_scope` refuses both together (audit R4-2, built, not applied: `sql/zella_template_scope.sql`) | message templates, spam rules, automation presets |
 
 **Database security requirements:**
 
@@ -413,7 +413,7 @@ The table below lists each requirement and how it is checked. Composite keys are
 | REQ-DB-ISO-01 | Row security enabled **and verified** on every table | CI test: fail if any table lacks RLS or a tenant table lacks a membership policy |
 | REQ-DB-ISO-02 | Server-side tenant authorization in every function | the first statement authorizes the caller against the **row's** business: membership and role for signed-in users; for actors who are not members, the narrow check of their context in §6.3 (verified number, signed token, verified signature, verified envelope) |
 | REQ-DB-ISO-03 | **Composite foreign keys** for tenant relationships | e.g. `appointments (business_id, customer_id) → customers (business_id, id)`; every tenant table has `unique (business_id, id)` so children can reference it. First one built: `callbacks (business_id, call_id) → calls (business_id, id)`, on delete clearing only `call_id`, with `calls_business_id_id_key` and the `zz_tenant_call_link` trigger refusing another business's call with `TENANT_MISMATCH` (`sql/zella_callback_call_tenant_fk.sql`, built, not applied; finding F-01; its version check also takes #725's `zella_create_callback`, which production has, owner decision D-258) |
-| REQ-DB-ISO-04 | **Tenant-scoped unique constraints** | e.g. `unique (business_id, phone_e164)` for customers; `unique (business_id, vin)`; never global uniqueness on business data |
+| REQ-DB-ISO-04 | **Tenant-scoped unique constraints** | e.g. `unique (business_id, phone_e164)` for customers; `unique (business_id, vin)`; never global uniqueness on business data. One documented exception (audit R4-3, 23 Dec 2026): `calls.external_call_id` is unique across all businesses. It is the voice provider's own id for one call, made by the provider and the same for one provider account, not business data; webhooks, call results, costs, transfers and the assistant's tools find the one call, and so its business, by it (`TEN-12`), and three functions write with `on conflict (external_call_id)`. Making it unique per business would let one provider id name two businesses' calls |
 | REQ-DB-ISO-05 | Child tables carry their own `business_id` | conversation messages, agent configs, report runs, reminder logs: denormalised, kept consistent by composite FKs |
 | REQ-DB-ISO-06 | Tenant-aware **storage** policies | object paths start with the business **UUID**; policies check membership against that UUID; files are served through short-lived server-signed URLs |
 | REQ-DB-ISO-07 | Tenant-aware **Realtime** | if Realtime is used, only through RLS-filtered `postgres_changes`, or private channels named per business with membership-checked authorization; never public broadcast of tenant data |
@@ -698,7 +698,7 @@ sequenceDiagram
     Note over N,DB: no provider is contacted, the result is a dry run
   else the live switch is on
     N->>DB: last database step before the provider: zella_log_outbound_sms or zella_log_outbound_email
-    Note over DB: the dispatch boundary: the destination must be the one the database returned (F-05 guard, built, not applied), and the consent row lock (REQ-AUT-06) is not built yet
+    Note over DB: the dispatch boundary: the destination must be the one the database returned (F-05 guard, built, not applied), and consent, suppression and cancellation are checked again under a lock every opt-out also takes (REQ-AUT-06, built, not applied)
     DB-->>N: logged, or refused (nothing sent)
     N->>P: send to the destination the database returned
     P-->>N: result
@@ -788,8 +788,8 @@ sequenceDiagram
 - **REQ-AUT-ISO-02** Workers never choose destinations; the database `prepare` step returns them from the verified
   records. At the dispatch boundary the database refuses any other destination the worker passes to
   `zella_log_outbound_sms` or `zella_log_outbound_email` (F-05, built, not applied: `sql/zella_dispatch_destination.sql`,
-  a table guard that holds under every version of those functions). Not done there yet: the consent row lock of
-  REQ-AUT-06, and a structured mismatch record. The refusal is recorded as a failed item: a reminder is tried again in
+  a table guard that holds under every version of those functions). The consent lock of REQ-AUT-06 is built, not
+  applied (`sql/zella_opt_out_at_send.sql`). Not done there yet: a structured mismatch record. The refusal is recorded as a failed item: a reminder is tried again in
   10 minutes, then failed with a notice to the business; a follow-up task is retried up to its attempts, then failed.
 - **REQ-AUT-ISO-03** Retries re-use the same envelope and are re-verified; a retry can never run another business's
   work.
@@ -826,8 +826,9 @@ sequenceDiagram
   The worker sends only what the database returned (REQ-AUT-ISO-02).
 
   Status (6 Dec 2026): only the destination check for texts and emails is built, not applied
-  (`sql/zella_dispatch_destination.sql`, F-05). The business-active check at the boundary (for the action types that need it), the consent row
-  lock, and the calendar, assistant and payment checks are new work under REQ-AUT-06.
+  (`sql/zella_dispatch_destination.sql`, F-05). The business-active check at the boundary (for the action types that need it)
+  and the calendar, assistant and payment checks are new work under REQ-AUT-06. The consent and cancellation check, for texts,
+  emails, calls and social replies, is built, not applied (23 Dec 2026, `sql/zella_opt_out_at_send.sql`).
 - **REQ-AUT-ISO-09** **Reject, record, alert, end safely.** A mismatched or unverifiable business is refused with a
   stable reason code (for example `business_mismatch` or `unknown_business`, `DB-12`), the reason is recorded on the
   work item, event or audit row, a grouped platform alert is raised without personal data (`OBS-2`, `PRV-7`), and the
@@ -1110,7 +1111,7 @@ erDiagram
   businesses |o--o{ audit_logs : "audited in (null for platform actions and deleted businesses)"
 ```
 
-Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied. Every existing single-column link between two business-owned tables gets a composite same-business key next to it, NO ACTION, validated (`sql/zella_same_business_links.sql`, backend check 13 Dec 2026, applied 13 Dec 2026; 130 links, 0 crossing rows on production; links added by files applied after it need it run again); a new link needs its own composite key, and `tests/same_business_links` checks that every link has one.
+Every link stays inside one business: each child row carries `business_id` and links through composite keys (`TEN-5`). This is the target model; `resource_reservations` is built, not applied. Every existing single-column link between two business-owned tables gets a composite same-business key next to it, NO ACTION, validated (`sql/zella_same_business_links.sql`, backend check 13 Dec 2026, applied 13 Dec 2026; 130 links, 0 crossing rows on production; links added by files applied after it need it run again); a new link needs its own composite key, and `tests/same_business_links` checks that every link has one. Two keys on one link must agree on deletes: the composite key takes the first key's rule (`ON DELETE CASCADE`, or `ON DELETE SET NULL (column)`), because Postgres fires them in the order of internal numbers that change with a restore (`sql/zella_fk_delete_order.sql`, built, not applied; check: `tests/fk_delete_order/depends.sql`).
 
 | Entity | Key fields | Notes |
 |---|---|---|
@@ -1174,6 +1175,17 @@ Every link stays inside one business: each child row carries `business_id` and l
   dispatch boundary. An opt-out or cancellation committed before it stops the send. One that arrives
   after it cannot recall a send already handed to the provider: that send's result is recorded (or reconciled as
   `unknown`, REQ-AUT-05) and shown on the timeline, and the opt-out applies to everything not yet dispatched.
+  Built, not applied (audit R4-1, 23 Dec 2026, `sql/zella_opt_out_at_send.sql`), for consent, suppression and cancellation. Until
+  then they were checked only when a message was prepared. The one check is `zella_send_refused`; it runs in the last database step
+  before each provider: `zella_log_outbound_sms` (Telnyx), `zella_email_send_begin` (Resend, after `zella_log_outbound_email`),
+  `zella_business_email_mailbox_credentials` (the business's mailbox), `zella_call_attempt_begin` (Vapi) and
+  `zella_meta_send_token` (Meta). The lock is on the person's phone, email and customer at that business: a send holds it alone for
+  that one step, and opt-outs share it, so they never wait for each other. It is taken by triggers on `contact_consents` and on the
+  do not contact boxes of `customers`, so every way of opting out is covered, an import, a merge and an erasure included. An
+  opt-out waits at most for that one step, never for a provider. A refused item ends as `opted_out`: not retried, not failed,
+  not billed. The six customer senders in n8n take one item at a time, so the check runs right before that item's send; for a
+  mailbox, exchanging its sign in for a token still lies between the two. Business status and contact hours are still checked at
+  claim and prepare time only.
 - **REQ-AUT-07 Cancellation.** Work items are cancelled by the events that make them irrelevant: a booking moved or
   cancelled, a reply received, an opt-out, a rule disabled, the business paused. Cancellation also reaches **claimed**
   items not yet past the dispatch boundary (REQ-AUT-06) and voids their claim token, so the worker's final check
@@ -1381,6 +1393,11 @@ Opt-outs cancel, at once, the pending and claimed work items and open sequences 
 same customer or address, same channel, and the same purpose (an email unsubscribe cancels marketing email only;
 service messages such as booking confirmations continue; "do not contact" covers everything). The only send an
 opt-out cannot stop is one already past the dispatch boundary when it arrived (REQ-AUT-06); its result is recorded.
+Built, not applied (`zella_opt_out_cancel`, `sql/zella_opt_out_at_send.sql`): reminders and follow-ups, waiting or claimed, callbacks
+(calls), and typed and social replies still queued. A waiting service message whose person can still be reached the other way goes
+that way (a text by email, for example), as the claims already did; a reply to a text, an offer by text and marketing end. An
+item handed to a provider, or held as unknown, is left alone. Opting in again never brings a cancelled item back. If ending the
+waiting work fails, the opt-out still stands, the last check still refuses each item, and one alert is raised.
 
 ### 9.4 Templates and scripts
 
@@ -4168,8 +4185,9 @@ boundary) with M11 (`sql/zella_email_texting_pause.sql`); ownership transfer (`s
 `ownership_transfers`, a code emailed to the owner, the new owner's acceptance, a 48 hour wait, then the old owner is an
 admin; the job `zella_ownership_transfer_complete_due` every 15 minutes) with M12 at every step; ticket-scoped support
 access (`sql/zella_support_access.sql`: `support_access_grants`, `support.manage`, read only, 2 hours, every view audited,
-the owner emailed with M13 and able to close it); and the outbox claim withdraws an M6 whose call was acknowledged
-meanwhile (AA34). M14 (impersonation) is not built (C5). M24 also follows the voice: a business's own voice
+the owner emailed with M13; owners and admins end it from Settings > Security and privacy > Audit history, D-93,
+`sql/zella_support_access_admin_end.sql`); and the outbox claim withdraws an M6 whose call was acknowledged
+meanwhile (AA34). M14 (impersonation) is not built (C5, D-93); its "End it now" button ends support access grants. M24 also follows the voice: a business's own voice
 (`business_voice`, by anyone) or a new platform default voice it inherits (`voice_tts_voice_id`), named by display
 names from `voice_tts_choices`, never an id (AI-19). M18 (owner decision AA29, `sql/zella_email_purge_notice.sql`): the
 purge queues one notice per owner in its own transaction, before the business is deleted, into
@@ -6625,7 +6643,9 @@ Zella Voice is built in phases. Each phase follows the same safety pattern:
   baseline plus `sql/MANIFEST` (every applied file, in production's order), and `tests/lib/live_check.sh` compares it
   with production's read-only fingerprint (`sql/live/production.fingerprint`); `--until <file>` gives the state just
   before one migration, for its apply and rollback rehearsal;
-- before a release, every pending migration together (QA-5): `tests/release_rehearsal/run.sh` reads the deploy order
+- before a release, every pending migration together (QA-5), **on PostgreSQL 17.6, the version production runs** (the second isolated
+  server, `tests/lib/pg17/setup.sh`; how to use each server: `tests/README.md`; the result names the server's version):
+  `tests/release_rehearsal/run.sh` reads the deploy order
   from `docs/admin/deploy-order.d/` (one file per pending migration, assembled by `scripts/deploy_order.mjs`; every pending file exactly once; applied files are in `sql/MANIFEST`, files from
   before the baseline in `docs/admin/before-baseline.txt`), builds production on its own isolated databases, applies
   each file in a read committed transaction and again (DB-2) (a file must be one transaction itself, begin first and
@@ -6742,6 +6762,7 @@ record is REQ-LOC-09, proposed in PR #178):
 | `sql/zella_texting_registration_send_again.sql` | D-93: owners and admins see what the carriers said on Messaging setup and ask Zella Voice to send the registration again (M10); the team resubmits by hand, no provider integration. Every member reads `zella_texting_customer_state` (active number and `sms_live`, yes or no) for the card's "Texts to customers" line |
 | `sql/zella_ownership_transfer.sql` | AA31: `ownership_transfers` (tenant owned; code hash, tries, the 48 hour wait), request, new code, confirm, accept, cancel, `zella_ownership_transfer_complete_due` (pg_cron, 15 minutes); M12 at every step; audited |
 | `sql/zella_support_access.sql` | AA32: `support_access_grants` (tenant owned, composite key to the business's ticket), open (`support.manage`), read (audited per view), close (owner or opener), list (owners and admins); M13 at once |
+| `sql/zella_support_access_admin_end.sql` | D-93: `zella_support_access_close` also accepts an active admin of the business that owns the grant; audit names the role; `zella_support_access_list` lists up to 51 grants still open (open first; the page shows 50 and says there are more, and each one ended brings the next in) with the 50 newest, so an open grant can always be ended (`SUP-2`) and the answer stays small. Ending applies to every support read that starts after it; a read already past its check finishes its one page (owner decision D-133, 5 Dec 2026). Business app: Support access card on Audit history with End it now (M14) |
 | `sql/zella_business_number_moves.sql` | D-93: the business sees and stops a move of its own number (owners and admins, until completed); a new move needs consent after the stop; M8's "Stop the move" |
 | `sql/zella_email_purge_notice.sql` | the data deletion notice (M18, AA29): `business_purge_notices` (the address only until the notice is finished, no business key), a trigger on `retention_purge_runs` (running, just before the purge's delete), `zella_purge_notice_claim` (dry run and erased while `email_live` is off) and `zella_purge_notice_finish` (sent or given up erases the address), both server only |
 | `sql/zella_email_switch_on_cutoff.sql` | emails queued before email was switched on are never sent (owner decision, 4 Dec 2026, "Don't send old ones"): a trigger on the `email_live` setting records the moment it is turned on (`email_live_on_at`, in the same change as the audited switch); `zella_claim_platform_emails` (replaced, archived first) finishes a row still queued and created before that moment as `dry_run`, "Queued before email was switched on"; rows created after are sent as before |

@@ -708,6 +708,7 @@
     "onboarding_change_requested": "Owner asked for a change during setup",
     "onboarding_identity_review": "Identity check needs a manual review",
     "onboarding_unpaid_before_live": "Finished setup before payments were on",
+    "opt_out_cancel_failed": "An opt out was saved, but its waiting messages weren't ended",
     "payment_disputed": "Payment disputed",
     "payment_failed": "Payment failed",
     "payment_overdue": "Payment overdue",

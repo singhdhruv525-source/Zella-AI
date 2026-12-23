@@ -144,7 +144,7 @@ async function seeds(isAdmin, email) {
     }
     const data = execFileSync("psql", ["-h", pgHost, "-p", pgPort, "-U", "postgres", "-d", "postgres", "-qtAX", "-c",
       "select case when inet_server_addr() is null then current_setting('data_directory') end"], { encoding: "utf8", env }).trim();
-    if (data !== "/var/lib/postgresql/zella-sec/data") throw new Error("Refusing to read the database: isolated cluster verification failed");
+    if (!["/var/lib/postgresql/zella-sec/data", "/var/lib/postgresql/zella-sec17/data"].includes(data)) throw new Error("Refusing to read the database: isolated cluster verification failed");
   }
   const q = (sql, vars = {}) => {
     const args = ["-h", pgHost, "-p", pgPort, "-U", "postgres", "-d", db, "-qtAX", "-v", "ON_ERROR_STOP=1"];
