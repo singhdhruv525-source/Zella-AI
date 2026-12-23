@@ -77,3 +77,20 @@ test("a manager can check again how emergencies are handled; the Google card has
   assert.match(card, /if \(!canManage \|\| status\.data\?\.missing\) return null;/);
   assert.doesNotMatch(card, /An owner or admin can set this up/);
 });
+
+// CodeAnt on #992: Settings opens by address for every role, so what it holds must fit the role
+test("Settings by role: staff and viewers open only their profile, notifications and help; the rest is refused in words", async () => {
+  const { hasBusinessSettings, refusedFor, settingsFor } = await import("../src/settings/settingsAccess.js");
+  const real = [...src("BusinessSettings.jsx").matchAll(/\{ key: "([a-z]+)", label: "[^"]+", icon: "[a-z_]+", items: \[\n([\s\S]*?)\n    \] \}/g)]
+    .map(([, key, body]) => ({ key, items: [...body.matchAll(/^      page\("([a-z-]+)"/gm)].map(([, k]) => ({ key: k })) }));
+  assert.ok(real.length >= 14 && real.every((c) => c.items.length), "every category of the real page is read");
+  const open = (role) => settingsFor(role, real).flatMap((c) => c.items.map((i) => `${c.key}/${i.key}`));
+  const every = real.flatMap((c) => c.items.map((i) => `${c.key}/${i.key}`));
+  for (const role of ["owner", "admin", "manager"]) { assert.deepEqual(open(role), every, role); assert.equal(hasBusinessSettings(role), true); }
+  for (const role of ["staff", "viewer", undefined, "someone"]) {
+    assert.deepEqual(open(role), ["me/profile", "me/security", "me/appearance", "me/logout", "notifications/history", "help/center", "help/tickets", "help/status", "help/feedback"], String(role));
+    for (const [c, i] of [["billing", "plan"], ["billing", null], ["profile", "info"], ["receptionist", "calls"], ["notifications", "team"]]) assert.equal(refusedFor(role, real, c, i), true, `${role} ${c}/${i}`);
+    assert.equal(refusedFor(role, real, "me", "profile"), false); assert.equal(refusedFor(role, real, "nothing", null), false, "an address that isn't one");
+  }
+  assert.match(src("BusinessSettings.jsx"), /registry=\{settingsFor\(workspace\.role, all\)\}/);
+});
