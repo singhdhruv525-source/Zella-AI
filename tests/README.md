@@ -37,6 +37,15 @@ JOBS=2 tests/run_all.sh                          # every suite, two at a time
 - **Disk:** a full run leaves about 340 databases behind (12 GB) and needs about 10 GB more while it runs. On the 17 server, when nobody uses it,
   drop them all: `tests/lib/pg17/setup.sh --stop`, delete its `data` folder, run the script again.
 
+## Never pipe into `grep -q`
+
+With `set -o pipefail`, `echo "$out" | grep -q x` can say no although `x` is there: grep stops at its first match, the writer is cut off, and the
+pipeline fails. It depends on timing, so it shows now and then on a busy machine, and a check like `... | grep -q bad && fail || pass` then passes
+wrongly. Read the output into a variable and write `grep -q x <<< "$out"`. The same goes for `head`, `grep -m1` and `sed q` where the result is used.
+
+`tests/early_exit/find.mjs` finds both in every script and runs with the lint (`tests/early_exit/test.mjs`). A harmless one goes in
+`tests/early_exit/exceptions.txt` with its reason.
+
 ## Deletes that depend on object numbers (found 23 Dec 2026, a fault of the schema, not fixed yet)
 
 112 pairs of foreign keys link one table to the same parent twice: one clears or removes the row, the other (`..._same_biz`) only checks.

@@ -27,7 +27,7 @@ dump() { local o; o=$(zella_pg_dump -s "$DB") || { echo "no dump $RANDOM$RANDOM"
 behavior() { "${P[@]}" -f "$HERE/behavior.sql" 2>&1; }
 FILES=(zella_quarantined_events zella_inbound_text_binding zella_tenant_writer_links zella_tenant_link_arrays
        zella_invitation_keeps_role zella_store_lookup_log_business zella_export_list zella_admin_reads_audited zella_tenant_server_links)
-if [ "${BEFORE:-}" = 1 ]; then out=$(behavior); echo "$out" | grep -E '^(PASS|FAIL)|ERROR'; echo "$out" | grep -qE '^FAIL|ERROR' && exit 1 || exit 0; fi
+if [ "${BEFORE:-}" = 1 ]; then out=$(behavior); echo "$out" | grep -E '^(PASS|FAIL)|ERROR'; grep -qE '^FAIL|ERROR' <<< "$out" && exit 1 || exit 0; fi
 
 # a function each file replaces, for the drift checks
 declare -A FN=([zella_quarantined_events]='zella_receive_inbound_sms(text,text,text,text)' [zella_inbound_text_binding]='zella_ingest_event(uuid,text,text,text,jsonb,text,uuid,uuid)'
@@ -57,7 +57,7 @@ zown_now || for f in "${FILES[@]}"; do
 done
 
 out=$(behavior); echo "$out" | grep -E '^(PASS|FAIL)'
-echo "$out" | grep -q ERROR && bad "behavior.sql stopped: $(echo "$out" | grep -m1 ERROR)"
+grep -q ERROR <<< "$out" && bad "behavior.sql stopped: $(echo "$out" | grep -m1 ERROR)"
 fails=$((fails + $(echo "$out" | grep -c '^FAIL')))
 
 # every table with a business_id is in exactly one of the export's two lists (partitions and old copies aside)

@@ -203,7 +203,7 @@ q "drop trigger zz_side on public.contact_consents; drop function public.zz_side
 # zella_erase_customer itself fails on production's schema today (it sets customers.qualification to null, which is
 # not null; reported separately), so this proves only that the guard lets its writes through: the error, if any, is
 # never PAYMENT_REQUIRED
-R=$("${P[@]}" -c "$(claims "$MA")" -c "select public.zella_erase_customer('$A', '$CU')" 2>&1 | grep -m1 '^ERROR' || echo none)
+R=$("${P[@]}" -c "$(claims "$MA")" -c "select public.zella_erase_customer('$A', '$CU')" 2>&1); R=$(grep -m1 '^ERROR' <<< "$R" || echo none)
 [[ "$R" != *PAYMENT_REQUIRED* ]] && ok "the erasure function for a data request is not refused by the guard (PRV-5); its own answer: $R" || bad "erase refused"
 [ "$(mem "$MA" "update public.business_members set accepts_work = false where user_id = '$MA'")" = "" ] && ok "a person's own availability is allowed (own profile)" || bad "own"
 q "insert into auth.users (id, email, invited_at) values ('${U}a', 'c@aiphone.test', now()); insert into public.business_members (business_id, user_id, role, status) values ('$A', '${U}a', 'staff', 'active')" > /dev/null
