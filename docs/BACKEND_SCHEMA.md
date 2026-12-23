@@ -15,12 +15,12 @@ It reads the catalog only, never rows.
 
 | What | Count |
 |---|---|
-| Tables (schema `public`) | 414 |
-| Tables with row security on | 414 of 414 |
-| Row security policies | 567 |
-| Columns | 4721 |
+| Tables (schema `public`) | 415 |
+| Tables with row security on | 415 of 415 |
+| Row security policies | 568 |
+| Columns | 4733 |
 | Views | 3 |
-| Functions | 2257 (2016 security definer, 17 callable by `anon`) |
+| Functions | 2266 (2025 security definer, 17 callable by `anon`) |
 
 Rules every table follows:
 
@@ -67,7 +67,7 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Business setup and industry configuration](#business-setup-and-industry-configuration): `industries`, `industry_configurations`, `industry_modules`, `business_modules`, `business_capabilities`, `industry_crm_presets`, `industry_automation_presets`, `industry_automation_defaults`, `industry_automation_runs`, `industry_message_policy`, `business_hours`, `business_closures`, `business_languages`, `business_voice`, `business_phone_numbers`, `business_verification_documents`, `provisioning_steps`, `business_export_jobs`, `business_export_tables`, `business_export_rows`, `business_document_cleanup`, `activation_tests`, `owner_onboarding`, `owner_onboarding_steps`, `owner_onboarding_sections`, `identity_verification_events`, `config_migration_snapshots`, `zella_milestones`, `platform_settings`, `business_usage_preferences`
 - [Customers and CRM](#customers-and-crm): `zella_customer_merges`, `customers`, `customer_pending_changes`, `customer_relationships`, `customer_requests`, `customer_consents`, `contact_consents`, `duplicate_reviews`, `crm_tasks`, `crm_record_types`, `crm_records`, `crm_record_events`, `crm_record_files`, `crm_record_secrets`, `record_workflow_presets`, `record_approvals`, `record_milestones`, `record_inspections`, `record_exceptions`, `record_credits`, `quotes`, `customer_charges`, `customer_charge_payments`, `data_rights_requests`
 - [Leads](#leads): `lead_rules`, `lead_questions`, `lead_submissions`, `website_forms`, `website_sources`, `website_pages`, `google_lead_keys`, `google_lead_events`, `assignment_rules`
-- [Calls and the AI receptionist](#calls-and-the-ai-receptionist): `released_phone_numbers`, `released_phone_ids`, `ai_call_verification_failures`, `concurrent_call_limit_reasons`, `calls`, `call_costs`, `call_messages`, `call_insights`, `callbacks`, `callback_attempts`, `ai_agents`, `ai_agent_configs`, `agent_config_versions`, `assistant_deliveries`, `ai_tool_calls`, `ai_answer_reports`, `ai_response_samples`, `ai_eval_cases`, `ai_eval_runs`, `vapi_request_receipts`, `vapi_refusals`, `on_call_settings`, `on_call_shifts`, `on_call_reminders_sent`, `store_lookup_guards`, `business_message_only`, `ai_model_choices`, `ai_model_eval_runs`, `business_ai_models`, `ai_model_change_requests`, `ai_change_rollouts`, `call_samples`, `emergency_ack_alerts`, `setup_test_calls`
+- [Calls and the AI receptionist](#calls-and-the-ai-receptionist): `released_phone_numbers`, `released_phone_ids`, `ai_call_verification_failures`, `concurrent_call_limit_reasons`, `calls`, `call_costs`, `call_messages`, `call_insights`, `callbacks`, `callback_attempts`, `outbound_call_attempts`, `ai_agents`, `ai_agent_configs`, `agent_config_versions`, `assistant_deliveries`, `ai_tool_calls`, `ai_answer_reports`, `ai_response_samples`, `ai_eval_cases`, `ai_eval_runs`, `vapi_request_receipts`, `vapi_refusals`, `on_call_settings`, `on_call_shifts`, `on_call_reminders_sent`, `store_lookup_guards`, `business_message_only`, `ai_model_choices`, `ai_model_eval_runs`, `business_ai_models`, `ai_model_change_requests`, `ai_change_rollouts`, `call_samples`, `emergency_ack_alerts`, `setup_test_calls`
 - [Knowledge](#knowledge): `knowledge_items`, `knowledge_versions`, `knowledge_gaps`
 - [Scheduling](#scheduling): `appointments`, `appointment_confirmation_codes`, `appointment_reminders`, `appointment_reschedule_links`, `blocked_times`, `resources`, `resource_needs`, `recurring_plans`, `recurring_visits`, `job_dispatch`, `waitlist_entries`, `waitlist_offer_links`, `calendar_connections`, `business_email_senders`, `business_email_mailbox_links`, `business_email_domain_removals`, `calendar_sync_queue`, `restaurant_tables`, `table_combinations`, `table_states`, `table_blocks`, `table_events`
 - [Messages and conversations](#messages-and-conversations): `texting_registrations`, `business_ai_texting`, `ai_text_replies`, `texting_registration_details`, `irs_ein_prefixes`, `business_messaging_profiles`, `sms_range_counters`, `sms_range_holds`, `business_texting_pauses`, `business_document_links`, `business_documents`, `business_purge_notices`, `conversations`, `conversation_messages`, `conversation_notes`, `message_templates`, `message_drafts`, `inbound_sms_routes`, `sms_messages`, `zella_sms_stop_line_days`, `email_messages`, `platform_emails`, `email_events`, `email_unsubscribe_tokens`, `followup_tasks`, `automation_channel_reviews`, `meta_connections`, `meta_contacts`, `meta_events`, `meta_outbox`, `meta_templates`, `social_flows`, `live_notices`
@@ -2659,6 +2659,29 @@ Each attempt to make a callback.
 - `callback_id, business_id` → `public.callbacks` (on delete no action).
 - Row security: on; policies: callback_attempts_select (select), zella_mfa_required (all).
 - Triggers: `zella_payment_stop_guard`.
+
+### `outbound_call_attempts`
+
+Each call asked of the voice provider, written before the request and carrying our own id, so one with no answer is looked up and never dialled twice. Server only.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `source` | text | yes |  |
+| `source_id` | uuid | yes |  |
+| `assistant_id` | text |  |  |
+| `phone_number_id` | text |  |  |
+| `status` | text | yes | 'placing' |
+| `provider_call_id` | text |  |  |
+| `checks` | integer | yes | 0 |
+| `started_at` | timestamp with time zone | yes | now() |
+| `next_check_at` | timestamp with time zone | yes | (now() + '00:10:00'::interval) |
+| `finished_at` | timestamp with time zone |  |  |
+
+- Primary key: `id`.
+- `business_id` → `public.businesses` (on delete cascade).
+- Row security: on; policies: zella_mfa_required (all).
 
 ### `ai_agents`
 
@@ -10903,7 +10926,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_calendar_mark_error(p_connection_id uuid, p_error text, p_fatal boolean)` | boolean | yes | server only |
 | `zella_calendar_timezone_refresh_trg()` | trigger | yes | server only |
 
-### `zella_call_*` (35)
+### `zella_call_*` (40)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -10911,7 +10934,12 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_call_allowance(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_call_answered(p_direction text, p_status text, p_ended_at timestamp with time zone, p_duration_seconds integer, p_transfer_status text, p_ai_handled boolean, p_ended_reason text, p_caller_spoke boolean, p_min_seconds integer)` | boolean |  | signed in |
 | `zella_call_answered_min_seconds()` | integer | yes | signed in |
+| `zella_call_attempt_begin(p_source text, p_id uuid, p_assistant_id text, p_phone_number_id text)` | jsonb | yes | server only |
+| `zella_call_attempt_checked(p_attempt uuid, p_status_code integer, p_found boolean, p_complete boolean, p_provider_call_id text, p_outcome text, p_notes text)` | text | yes | server only |
+| `zella_call_attempt_result(p_attempt uuid, p_outcome text, p_provider_call_id text, p_error text)` | text | yes | server only |
 | `zella_call_attempts_ceiling()` | integer |  | signed in |
+| `zella_call_attempts_to_check(p_limit integer)` | jsonb | yes | server only |
+| `zella_call_checks_due()` | bigint | yes | server only |
 | `zella_call_config()` | jsonb | yes | server only |
 | `zella_call_config(p_business_id uuid, p_preferred_number text)` | jsonb | yes | server only |
 | `zella_call_cost_reconcile(p_provider_call_id text, p_call jsonb)` | text | yes | server only |
@@ -11636,7 +11664,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_messaging_profile_numbers(p_actor uuid, p_business uuid)` | jsonb | yes | server only |
 | `zella_messaging_status(p_business_id uuid)` | jsonb | yes | signed in |
 
-### `zella_meta_*` (19)
+### `zella_meta_*` (20)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -11651,6 +11679,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_meta_record_send(p_id uuid, p_ok boolean, p_external_id text, p_error text, p_auth_failed boolean, p_retry boolean)` | void | yes | server only |
 | `zella_meta_record_templates(p_page_id text, p_templates jsonb)` | integer | yes | server only |
 | `zella_meta_send_token(p_id uuid)` | text | yes | server only |
+| `zella_meta_send_unknown(p_id uuid, p_reason text)` | text | yes | server only |
 | `zella_meta_set_flow(p_business_id uuid, p_page_id text, p_enabled boolean)` | void | yes | signed in |
 | `zella_meta_settings(p_business_id uuid, p_page_id text, p_call_consent boolean, p_auto_ack boolean, p_keywords text[])` | void | yes | signed in |
 | `zella_meta_staff_reply(p_conversation_id uuid, p_text text)` | uuid | yes | signed in |
@@ -11710,6 +11739,15 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_number_orders_remind()` | integer | yes | server only |
 | `zella_number_orders_reserved_trg()` | trigger | yes | server only |
 | `zella_number_release_order_lock_trg()` | trigger | yes | server only |
+
+### `zella_oauth_*` (4)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_oauth_sign_in_refused(p_kind text, p_id uuid, p_sent text)` | text | yes | server only |
+| `zella_oauth_state_consume(p_nonce_hash text, p_user_id uuid, p_business_id uuid, p_provider text)` | boolean | yes | server only |
+| `zella_oauth_state_issue(p_nonce_hash text, p_user_id uuid, p_business_id uuid, p_provider text, p_seconds integer)` | boolean | yes | server only |
+| `zella_oauth_token_rotated(p_kind text, p_id uuid, p_sent text, p_new text)` | text | yes | server only |
 
 ### `zella_offer_*` (46)
 
@@ -13000,7 +13038,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (244)
+### Smaller groups and older helpers (243)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -13130,8 +13168,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_normalize_e164(p_number text)` | text |  | server only |
 | `zella_notify_message_failures()` | integer | yes | server only |
 | `zella_notify_owners(p_business_id uuid, p_kind text, p_title text, p_body text, p_severity text, p_page_key text)` | void | yes | server only |
-| `zella_oauth_state_consume(p_nonce_hash text, p_user_id uuid, p_business_id uuid, p_provider text)` | boolean | yes | server only |
-| `zella_oauth_state_issue(p_nonce_hash text, p_user_id uuid, p_business_id uuid, p_provider text, p_seconds integer)` | boolean | yes | server only |
 | `zella_offboard_member(p_business_id uuid, p_user_id uuid, p_reassign_to uuid)` | jsonb | yes | signed in |
 | `zella_offset_instant(p text)`<br>Reads an ISO time only when it carries Z or an offset; otherwise null (booking starts). | timestamp with time zone |  | server only |
 | `zella_one_active_owner_check()` | trigger | yes | server only |
@@ -13209,6 +13245,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_silence_timeout_seconds()` | integer | yes | server only |
 | `zella_slot_say(p_start timestamp with time zone, p_tz text, p_window integer)` | text |  | anon, signed in |
 | `zella_social_flow(p_conversation_id uuid, p_text text, p_intent text)` | text | yes | server only |
+| `zella_social_mark_sent(p_business_id uuid, p_id uuid)` | text | yes | signed in |
 | `zella_sort_cursor(p_after jsonb, OUT n boolean, OUT t timestamp with time zone, OUT x text, OUT id uuid)` | record |  | signed in |
 | `zella_start_execution(p_workflow_key text, p_business_id uuid, p_event_id uuid, p_workflow_version text, p_correlation_id uuid)` | uuid | yes | server only |
 | `zella_stop_callbacks_for(p_business_id uuid, p_customer_id uuid, p_phone text, p_reason text)` | integer | yes | server only |
