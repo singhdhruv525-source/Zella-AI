@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_inbound_text_binding.sql` | **Built, not applied.** An incoming text belongs to the business that owns the number it was sent to (audit F-07; TEN-4, TEN-11, NN-8): `zella_ingest_event` checks a text through the new `zella_inbound_text_check`; one the request names another business for is kept, recorded as a mismatch, and its STOP counts for the number's owner; an unplaceable STOP raises an urgent alert. The server's key can no longer call `zella_handle_inbound_sms_keyword`. Version guarded, exact rollback, originals in `zella_function_archive` where a function changes. Tests `tests/tenant_isolation_fixes/run.sh` (isolated only). | No |
