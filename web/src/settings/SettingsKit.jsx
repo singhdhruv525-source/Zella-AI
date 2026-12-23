@@ -117,16 +117,18 @@ export function LoadState({ state, children, empty }) {
 
 // A form with Save and Cancel. Unsaved changes are protected: leaving the page,
 // Back/Forward or closing the tab asks first.
-export function useForm(initial) {
+// start (optional): { values, error }, what the form opens with when an earlier visit left something unfinished.
+export function useForm(initial, start = null) {
   const [saved, setSaved] = useState(initial);
-  const [values, setValues] = useState(initial);
-  const [status, setStatus] = useState({ text: "", error: "" });
+  const [values, setValues] = useState(start?.values ?? initial);
+  const [status, setStatus] = useState({ text: "", error: start?.error ?? "" });
   const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(values) !== JSON.stringify(saved);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
   const set = (key) => (v) => setValues((f) => ({ ...f, [key]: v?.target ? (v.target.type === "checkbox" ? v.target.checked : v.target.value) : v }));
+  // message: the words once saved, or a function that gives them (when they depend on how the save went)
   async function save(fn, message = "Saved.") {
     setBusy(true);
     setStatus({ text: "", error: "" });
@@ -141,7 +143,7 @@ export function useForm(initial) {
         }
         return merged;
       });
-      setStatus({ text: message, error: "" });
+      setStatus({ text: typeof message === "function" ? message() : message, error: "" });
     } catch (err) {
       // A save made of several requests can fail partway: what the server already stored counts as saved.
       if (err?.acknowledged && typeof err.acknowledged === "object") setSaved((s) => ({ ...s, ...err.acknowledged }));
@@ -156,7 +158,8 @@ export function useForm(initial) {
   return { values, setValues, set, dirty, busy, status, save, cancel, rebase, saved };
 }
 
-export function SaveBar({ form, onSave, disabled, label = "Save changes" }) {
+// locked: what was typed can't be thrown away now (a request that may already have been sent), so Cancel waits too.
+export function SaveBar({ form, onSave, disabled, label = "Save changes", locked = false }) {
   return (
     <div className="zs-savebar">
       <span className="zs-savebar-state">
@@ -164,7 +167,7 @@ export function SaveBar({ form, onSave, disabled, label = "Save changes" }) {
           : form.status.text && !form.dirty ? <span role="status">{form.status.text}</span>
             : form.dirty ? "Unsaved changes" : ""}
       </span>
-      <button type="button" className="zs-btn" onClick={form.cancel} disabled={!form.dirty || form.busy}>Cancel</button>
+      <button type="button" className="zs-btn" onClick={form.cancel} disabled={!form.dirty || form.busy || locked}>Cancel</button>
       <button type="button" className="zs-btn primary" onClick={onSave} disabled={!form.dirty || form.busy || disabled}>{form.busy ? "Saving…" : label}</button>
     </div>
   );
@@ -259,11 +262,13 @@ function AdminConfirm({ title, children, confirmLabel = "Confirm", danger, word,
   );
 }
 
-function CrmConfirm({ title, children, confirmLabel = "Confirm", danger, word, reason, onConfirm, onClose, keepOpenOnFalse = false }) {
+// reasonText: the reason it opens with; reasonLocked: it can't be changed now (it may already have been sent), only read.
+// errorText: why the last try failed, said again when the dialog is opened again.
+function CrmConfirm({ title, children, confirmLabel = "Confirm", danger, word, reason, reasonText = "", reasonLocked = false, errorText = "", onConfirm, onClose, keepOpenOnFalse = false }) {
   const [typed, setTyped] = useState("");
-  const [why, setWhy] = useState("");
+  const [why, setWhy] = useState(reasonText);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(errorText);
   const ready = (!word || typed.trim() === word) && (!reason || why.trim().length >= 3);
   const dialogRef = useDialogFocus(onClose, busy);
   async function go() {
@@ -288,7 +293,7 @@ function CrmConfirm({ title, children, confirmLabel = "Confirm", danger, word, r
           <h3 id="zs-dialog-title">{title}</h3>
         </div>
         <div className="zs-dialog-body">{children}</div>
-        {reason && <Field label="Reason" hint="Kept in the audit log."><textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} autoFocus /></Field>}
+        {reason && <Field label="Reason" hint="Kept in the audit log."><textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} readOnly={busy || reasonLocked} autoFocus /></Field>}
         {word && <Field label={`Type ${word} to confirm`}><input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus={!reason} /></Field>}
         {error && <Banner tone="error">{error}</Banner>}
         <div className="zs-dialog-foot">
