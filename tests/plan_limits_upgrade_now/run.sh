@@ -53,7 +53,7 @@ q "select public.zella_plan_change_cancel_preparing('$c2', '$u2', 'owner', null)
 # downgrade scheduled: unchanged until the period end
 read -r b3 v3 <<< "$(opc_biz "Limits Down" LD)"; u3=$(owner_of "$b3"); n3=$(lim "$b3")
 c3=$(q "select public.zella_plan_change_begin('$b3', 'core', 'owner', 'Owner chose it in Settings', '$u3') ->> 'change_id'")
-zf_sent "$b3" price_LDC "{\"unit_amount\":$(opc_price core)}" > /dev/null; zf_sent "$b3" sub_sched_LD > /dev/null; zf_sent "$b3" sub_sched_LD > /dev/null
+zf_sent "$b3" price_LDC "{\"unit_amount\":$(opc_price core)}" > /dev/null; zf_sent "$b3" sub_sched_LD "$(opc_sched price_LD)" > /dev/null; zf_sent "$b3" sub_sched_LD > /dev/null
 [ "$(q "select status from public.billing_plan_changes where id = '$c3'")" = "scheduled" ] && [ "$(lim "$b3")" = "$n3" ] \
   && ok "a scheduled downgrade: unchanged now; it keeps its period-end timing" || bad "downgrade: $(lim "$b3") $(q "select status from public.billing_plan_changes where id = '$c3'")"
 # another business: unaffected by this one's upgrade

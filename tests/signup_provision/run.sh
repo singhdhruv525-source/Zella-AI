@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self sign-up step 6, the setting up after approval (sql/zella_signup_provision.sql; ARCHITECTURE §10.21.6, D-351), on
-# an ISOLATED copy of production's schema (tests/lib/build_live.sh plus every pending file before this one, in deploy
-# order), never production (QA-1). Made up people and businesses only (SEC-4); no provider is reached: every switch stays
+# an ISOLATED copy of production's schema (tests/lib/build_live.sh), never production (QA-1): just before the file, then
+# production now, where everything but the file's own steps runs again with nothing applied (tests/lib/own_state.sh). Made up people and businesses only (SEC-4); no provider is reached: every switch stays
 # off unless a check turns one on, and no worker runs.
 # Checks:
 #   * the same result: one business made through Create Business's saves and one through sign-up, approval and this
@@ -30,10 +30,11 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+. "$REPO/tests/lib/own_state.sh" zella_signup_provision
 DB=${DB:-zsprov_run_$$}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zsprov_live_tpl}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
@@ -42,9 +43,6 @@ claims() { echo "json_build_object('sub', '$1', 'role', 'authenticated', 'aal', 
 as() { "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "select set_config('request.jwt.claims', $(claims "$1" "${3:-aal1}"), true)" \
   -c "set local role authenticated" -c "$2" -c "commit" 2>&1 | pick; }
 srv() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1 | pick; }
-for f in $(cd "$REPO" && node scripts/deploy_order.mjs 2>/dev/null | grep -v ' skip:' | sed -n '/^zella_signup_provision$/q;p'); do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL prerequisite $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
-done
 F="$REPO/sql/zella_signup_provision.sql"; RB="$REPO/sql/rollback/zella_signup_provision_rollback.sql"
 SNAP="select md5(string_agg(x, E'\n' order by x)) from (
  select 'f ' || p.oid::regprocedure || ' ' || md5(pg_get_functiondef(p.oid)) x from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind in ('f', 'p')
@@ -54,7 +52,7 @@ SNAP="select md5(string_agg(x, E'\n' order by x)) from (
  union all select 'j ' || jobname || ' ' || schedule from cron.job
  union all select 'a ' || migration || ' ' || signature from public.zella_function_archive) t"
 
-if [ -z "${BEFORE:-}" ]; then
+if [ -z "${BEFORE:-}" ] && ! zown_now; then
   BEFORE_SNAP=$(q "$SNAP")
   "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "passed $passes, failed $fails"; exit 1; }
   "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies again" || bad "second apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
