@@ -1,4 +1,4 @@
-// CodeAnt on #919, round 2: the voice-sample refusals each have their own words; the Teach Ava saves of one section run
+// CodeAnt on #919, round 2: the voice-sample refusals each have their own words; the Teach step saves of one section run
 // one after the other, so an older save never lands after a newer one; nothing typed while leaving is lost.
 import { test } from "node:test";
 import assert from "node:assert/strict";

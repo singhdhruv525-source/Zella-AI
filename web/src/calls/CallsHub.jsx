@@ -17,6 +17,7 @@ import { DateRangePicker } from "../home/HomeCards";
 import { countOf } from "../home/useCard";
 import { useMatchMedia } from "../navigation/usePhoneLayout.js";
 import { useStopped } from "../paymentStopContext";
+import { receptionistName } from "../receptionistName";
 import { navigate, usePlace } from "../router";
 import { supabase } from "../supabase";
 import { CallList } from "./CallList";
@@ -25,7 +26,6 @@ import { CallView } from "./CallView";
 import { SpamList, TO_CHECK, spamCalls } from "./SpamList";
 import { TODO_SHOW, TodoList } from "./TodoList";
 import { filtersOn, itemHref, listHref, missingFunction, openIn, viewHref, viewIn, viewsFor } from "./callsHub";
-import { receptionistOf } from "./callWords";
 
 // remembered for the visit, so a missing function isn't asked for again each time
 let searchMissing = false, markKnown = null;
@@ -66,7 +66,7 @@ export function CallsSection({ page, workspace, base, can, todo, refreshKey, onN
   const [canMark, setCanMark] = useState(markKnown === true);
   const onBasic = useCallback(() => { searchMissing = true; setBasic(true); }, []);
   const wide = useMatchMedia("(min-width: 1024px)"), stopped = useStopped();
-  const roster = useRoster(workspace), receptionist = receptionistOf(workspace);
+  const roster = useRoster(workspace), receptionist = receptionistName(workspace);
   const refresh = refreshKey + bump;
   const changed = () => { setBump((n) => n + 1); onChanged?.(); };
   const withTranscripts = can("transcripts") && (transcripts ?? page === "transcripts");

@@ -2,7 +2,7 @@
 // signup/SignupParts.jsx) and the owner's shadcn UI Kit (onboarding-flow and checkout1, read only): the top bar with
 // the Zella Voice logo, the step tracker and Help; one card per step with "Step N of 9", a progress bar that moves
 // forward, "About N minutes left", the title (it takes focus when the step opens), a quiet "Saved just now" (only after a save in this visit), the content,
-// and Back and Continue. Wide steps (Teach Ava, Plan, Review) use the checkout layout with a summary on the right. Steps
+// and Back and Continue. Wide steps (Teach the receptionist, Plan, Review) use the checkout layout with a summary on the right. Steps
 // slide and fade in (200 ms) and nothing moves with reduced motion (owner, 21 Dec 2026: smooth onboarding).
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";

@@ -8,6 +8,7 @@ import { useRoster } from "./BusinessLeads";
 import { AUTOMATION_OPTIONS, REMINDER_LIMIT_HINT, reminderChip, toggleReminderTime } from "./automationOptions";
 import { OwnRuleButton } from "./BusinessOwnRule";
 import { CATALOG, NOTIFY_OPTIONS, isPreferred, orderTypes } from "./automationCatalog";
+import { receptionistName } from "./receptionistName";
 
 const MANAGERS = ["owner", "admin", "manager"];
 export const canControl = (workspace) => MANAGERS.includes(workspace.role);   // tries a failed run again
@@ -231,7 +232,7 @@ export function AutomationsPage({ workspace, refreshKey, onNotice }) {
 
   return (
     <>
-      <PageHead crumb="Ava and growth / Automations" title="Automations"
+      <PageHead crumb={`${receptionistName(workspace)} and growth / Automations`} title="Automations"
         sub={canEdit ? "See what's running, what happened, and fix what failed. Changes apply straight away." : canManage ? "See what's running, what happened, and fix what failed." : "Follow ups, reminders and check ins that run for you."}>
         <OwnRuleButton workspace={workspace} onNotice={onNotice} onSaved={reload} />
       </PageHead>

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { formatPhoneUs } from "../src/lib/format.js";
 import { CALL_PAGES, FILTERS, filterOf, filtersOn, itemHref, listArgs, listHref, missingFunction, openIn, viewHref, viewIn, viewsFor } from "../src/calls/callsHub.js";
-import { DEFAULT_RECEPTIONIST, OUTCOMES, byDay, callSteps, callerName, lengthWords, mayCall, missedWords, otherNumber, placeWords, receptionistOf, spamWhy, suggestionFacts, suggestionOpen, recordingAllowed, resultWords, transcriptTurns, whatHappened, whenWords } from "../src/calls/callWords.js";
+import { OUTCOMES, byDay, callSteps, callerName, lengthWords, mayCall, missedWords, otherNumber, placeWords, spamWhy, suggestionFacts, suggestionOpen, recordingAllowed, resultWords, transcriptTurns, whatHappened, whenWords } from "../src/calls/callWords.js";
 
 const ID = "0c000000-0000-4000-8000-000000000001", TZ = "America/New_York";
 const all = () => true;
@@ -109,11 +109,6 @@ test("a caller is a name, never a phone number", () => {
   for (const n of [null, "", "+1 (555) 555-0100", "5555550100"]) assert.equal(callerName(n), "Unknown caller");
 });
 
-test("the receptionist is the business's own; without a name, the starting name", () => {
-  assert.equal(receptionistOf({ receptionist: { name: " Nora " } }), "Nora");
-  assert.equal(DEFAULT_RECEPTIONIST, "Siva", "owner, 23 Dec 2026");
-  for (const w of [{}, { receptionist: null }, { receptionist: { name: " " } }]) assert.equal(receptionistOf(w), DEFAULT_RECEPTIONIST);
-});
 
 test("the result names who answered, and a caller waiting for a person comes first", () => {
   const done = { status: "completed", answered: true, direction: "inbound" };

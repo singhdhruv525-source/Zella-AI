@@ -4,6 +4,7 @@ import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, Segment, changed, friendly, orThrow, plural, useLoad } from "./BusinessShared";
 import { gapActions, itemActions, knowledgeAccess } from "./knowledgeRoles.js";
+import { receptionistName } from "./receptionistName.js";
 
 // What the AI receptionist is allowed to say. An answer is only used once it
 // says "Ready": every change is checked and sent to your assistant first.
@@ -164,7 +165,7 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
   return (
     <>
       <PageHead
-        crumb="Ava and growth / Knowledge base"
+        crumb={`${receptionistName(workspace)} and growth / Knowledge base`}
         title="Knowledge base"
         sub="What your AI receptionist is allowed to say. It only uses an answer once it shows Ready."
       >

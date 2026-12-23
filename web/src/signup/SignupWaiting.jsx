@@ -1,7 +1,7 @@
 // After Submit (ARCHITECTURE §10.21.13; the approved mock-ups SuWaiting, SuChanges and SuDeclined): "We're looking
 // over your business", the four step track and "This usually takes about 10 minutes". It reads the server again every
 // 15 seconds while the page is in view (zella_signup_checklist_status) and opens what comes next: changes asked (back
-// to the checklist), approved ("Ava is getting ready") or declined (the reason, and the hold released or the refund's
+// to the checklist), approved ("the receptionist is getting ready") or declined (the reason, and the hold released or the refund's
 // state, sql/zella_signup_approval.sql), or a hold released before a decision (D-340: pay again).
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { viewerZone } from "../lib/time";
 import { checklistStatus, submitSignup } from "./signupApi";
 import { REFUND_PROMISE, REVIEW_MINUTES, changesList, holdWords, refundStatusWords, signupError, usTime, waitingState } from "./signupModel";
 import { TalkLink, TAP, TopBar } from "./SignupFrame";
+import { RECEPTIONIST } from "../receptionistName";
 
 export const POLL_MS = 15_000;
 
@@ -157,7 +158,7 @@ export function SignupWaiting({ refresh, go }) {
   if (state === "approved") {
     return (
       <Outcome burst icon="celebration" tone="tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" badge={<StatusBadge tone="success">Approved</StatusBadge>}
-        title="Ava is getting ready" lead={<p>Zella Voice approved your business{data.decided?.automatic ? " right away" : ""}. We're charging the amount we held, then connecting your number and Ava. You can close this page.</p>}>
+        title={`${RECEPTIONIST} is getting ready`} lead={<p>Zella Voice approved your business{data.decided?.automatic ? " right away" : ""}. We're charging the amount we held, then connecting your number and {RECEPTIONIST}. You can close this page.</p>}>
         <div className="tw:flex tw:justify-center">{help}</div>
       </Outcome>
     );
@@ -182,7 +183,7 @@ export function SignupWaiting({ refresh, go }) {
   const submitted = usTime(data.application?.submitted_at, viewerZone());
   const hold = data.application?.hold;
   const rows = [hold ? ["Card held", "Charged only when we approve your business", "done"] : ["Paid", "Your payment went through", "done"], ["Submitted", submitted ?? "Sent for review", "done"],
-    ["Zella Voice review", `Usually about ${REVIEW_MINUTES} minutes`, "now"], ["Live", "We get your number and turn Ava on", "next"]];
+    ["Zella Voice review", `Usually about ${REVIEW_MINUTES} minutes`, "now"], ["Live", `We get your number and turn ${RECEPTIONIST} on`, "next"]];
   return (
     <Outcome icon="hourglass_top" tone="tw:bg-[var(--zella-primary-soft)]" title="We're looking over your business"
       lead={<p>This usually takes about {REVIEW_MINUTES} minutes. This page shows the answer the moment it's ready, and you can come back to it any time.</p>}>
