@@ -52,6 +52,14 @@ const ifBool = (name, position, expr) =>
     options: {},
   });
 const link = (to, index = 0) => ({ node: to, type: 'main', index });
+// One claimed item at a time, all the way to its finish (audit R4-1; NN-8, REQ-AUT-06). n8n runs each step for every item it
+// holds before the next step, so with 20 texts the database's last check on opt-outs ran for all 20 before the first was
+// sent. Through this loop it runs right before each one. Every way an item can end must lead back here, or the rest wait for
+// the next run. resetFrom: with two claims in one workflow, each claim starts the loop afresh (n8n's Reset option).
+const LOOP = 'One at a time';
+const oneAtATime = (position, resetFrom = null) => node(LOOP, 'n8n-nodes-base.splitInBatches', 3, position,
+  { batchSize: 1, options: resetFrom ? { reset: `={{ ${JSON.stringify(resetFrom)}.includes($prevNode.name) }}` } : {} });
+const loopTo = (first) => ({ [LOOP]: { main: [[], [link(first)]] } });
 // AUT-9 / AUT-10: every workflow reports unhandled failures to Zella Voice - Failure Alert (which raises a platform alert) and
 // keeps no data from successful runs, since nearly every workflow handles customer details. Failure Alert itself has
 // no error workflow (see below).
@@ -286,6 +294,7 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
   return wf(name, [
     runTrigger(runName),
     claim(C, [240, 200]),
+    oneAtATime([360, 200]),
     code('Plan', [480, 200], files.plan),
     ifBool(k.is, [720, 200], '={{ !$json.finish }}'),
     rpcNode(k.prep, [960, 100], k.prepFn, '={{ JSON.stringify($json.prepare) }}', { full: true }),
@@ -312,7 +321,8 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     ...(email ? mailboxNodes(envelope ? { SKIP_RPC: 'zella_skip_reminder', SKIP_ID: 'p_reminder_id' } : { SKIP_RPC: 'zella_skip_followup_task', SKIP_ID: 'p_task_id' }) : []),
   ], {
     'Run now': { main: [[link(C)]] },
-    [C]: { main: [[link('Plan')]] },
+    [C]: { main: [[link(LOOP)]] },
+    ...loopTo('Plan'),
     'Plan': { main: [[link(k.is)]] },
     [k.is]: { main: [[link(k.prep)], [link(finishName)]] },
     [k.prep]: { main: [[link('Decide')]] },
@@ -328,7 +338,8 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     }),
     'Update message': { main: [[link('Restore result')]] },
     'Restore result': { main: [[link(finishName)]] },
-    ...(envelope ? { [finishName]: { main: [[link('Check finish')]] }, 'Check finish': { main: [[link('Finish refused')]] }, 'Finish refused': { main: [[link('Raise refusal alert')], []] } } : {}),
+    [finishName]: { main: [[...(envelope ? [link('Check finish')] : []), link(LOOP)]] },   // the finish is read first, then the next item
+    ...(envelope ? { 'Check finish': { main: [[link('Finish refused')]] }, 'Finish refused': { main: [[link('Raise refusal alert')], []] } } : {}),
     ...(email ? mailboxConnections({ k: k.send, finishName }) : {}),
   }, email || envelope ? NO_SAVED_RUNS : {});
 }
@@ -416,6 +427,7 @@ const outboundCalls = wf('Zella Voice - Outbound Calls', [
   runTrigger('outbound-calls'),
   rpcNode('Claim callback calls', [240, 100], 'zella_claim_callback_calls', '={{ JSON.stringify({ p_limit: 10 }) }}'),
   rpcNode('Claim follow-up calls', [240, 300], 'zella_claim_followup_calls', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+  oneAtATime([360, 200], ['Claim callback calls', 'Claim follow-up calls']),
   code('Plan', [480, 200], 'call-plan.js'),
   ifBool('Place call', [720, 200], '={{ !!$json.call }}'),
   rpcNode('Register attempt', [960, 0], 'zella_call_attempt_begin', '={{ JSON.stringify({ p_source: $json.source, p_id: $json.id, p_assistant_id: $json.call.assistantId, p_phone_number_id: $json.call.phoneNumberId }) }}', { full: true }),
@@ -441,15 +453,18 @@ const outboundCalls = wf('Zella Voice - Outbound Calls', [
   rpcNode('Record check', [1440, 600], 'zella_call_attempt_checked', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim callback calls'), link('Claim follow-up calls'), link('Claim call checks')]] },
-  'Claim callback calls': { main: [[link('Plan')]] },
-  'Claim follow-up calls': { main: [[link('Plan')]] },
+  'Claim callback calls': { main: [[link(LOOP)]] },
+  'Claim follow-up calls': { main: [[link(LOOP)]] },
+  ...loopTo('Plan'),
   'Plan': { main: [[link('Place call')]] },
   'Place call': { main: [[link('Register attempt')], [link('Record call')]] },
   'Register attempt': { main: [[link('Add attempt')]] },
   'Add attempt': { main: [[link('Attempt written')]] },
-  'Attempt written': { main: [[link('Start Vapi call')], []] },
+  'Attempt written': { main: [[link('Start Vapi call')], [link(LOOP)]] },
   'Start Vapi call': { main: [[link('After call')], [link('After call')]] },
   'After call': { main: [[link('Record attempt')]] },
+  'Record attempt': { main: [[link(LOOP)]] },
+  'Record call': { main: [[link(LOOP)]] },
   'Claim call checks': { main: [[link('Plan check')]] },
   'Plan check': { main: [[link('Can look up')]] },
   'Can look up': { main: [[link('Look up call')], []] },
@@ -949,11 +964,12 @@ const metaLeads = wf('Zella Voice - Meta Leads', [
 const metaSender = wf('Zella Voice - Meta Sender', [
   runTrigger('meta-sender'),
   rpcNode('Claim replies', [240, 200], 'zella_meta_claim_outbox', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+  oneAtATime([360, 200]),
   code('Plan', [480, 200], 'meta-send-plan.js'),
   ifBool('Is a reply', [720, 200], '={{ !$json.skip }}'),
   node('Get token', 'n8n-nodes-base.httpRequest', 4.2, [960, 100], {
-    // the token for this claimed reply only while it is still being sent and its customer was not erased (D-232,
-    // sql/zella_erase_customer_everything.sql): an erased customer's reply gets no token, so it is never sent
+    // the token for this claimed reply only while it is still being sent, its customer was not erased (D-232,
+    // sql/zella_erase_customer_everything.sql) and did not opt out (sql/zella_opt_out_at_send.sql, which cancels it)
     method: 'POST', url: `${SUPABASE}/rest/v1/rpc/zella_meta_send_token`, authentication: 'genericCredentialType', genericAuthType: 'httpCustomAuth',
     sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify({ p_id: $json.id }) }}',
     options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
@@ -973,15 +989,18 @@ const metaSender = wf('Zella Voice - Meta Sender', [
   rpcNode('Record send', [2160, 200], 'zella_meta_record_send', '={{ JSON.stringify($json.record) }}', { full: true }),
 ], {
   'Run now': { main: [[link('Claim replies')]] },
-  'Claim replies': { main: [[link('Plan')]] },
+  'Claim replies': { main: [[link(LOOP)]] },
+  ...loopTo('Plan'),
   'Plan': { main: [[link('Is a reply')]] },
-  'Is a reply': { main: [[link('Get token')], []] },
+  'Is a reply': { main: [[link('Get token')], [link(LOOP)]] },
   'Get token': { main: [[link('Build request')]] },
   'Build request': { main: [[link('Can send')]] },
   'Can send': { main: [[link('Send reply')], [link('Read result')]] },
   'Send reply': { main: [[link('Read result')], [link('Read result')]] },
   'Read result': { main: [[link('Provider answered')]] },
   'Provider answered': { main: [[link('Record send')], [link('Hold reply')]] },
+  'Record send': { main: [[link(LOOP)]] },
+  'Hold reply': { main: [[link(LOOP)]] },
 }, { saveDataSuccessExecution: 'none', saveDataErrorExecution: 'none' });
 
 const metaHealth = wf('Zella Voice - Meta Health', [
