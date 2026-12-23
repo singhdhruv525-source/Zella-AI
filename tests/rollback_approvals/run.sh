@@ -10,7 +10,7 @@
 #   - the approvals file's own rollback refuses while a guarded file is still installed.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-HOST=/var/lib/postgresql/zella-sec; PORT=55433; DB=${ZTEST_DB:-zpr_rollback_appr_$$}
+HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec}; PORT=${ZPG_PORT:-55433}; export ZPG_HOST=$HOST ZPG_PORT=$PORT; DB=${ZTEST_DB:-zpr_rollback_appr_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$HOST" "$PORT" "$DB"
 P=(psql -X -h "$HOST" -p "$PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 "${P[@]}" -d postgres -c "do \$\$ begin

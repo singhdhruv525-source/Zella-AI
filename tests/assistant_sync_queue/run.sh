@@ -47,6 +47,14 @@ due() { q "update public.business_assistants set next_attempt_at = now() - inter
 backdate_events() { q "alter table public.business_assistant_events disable trigger user; update public.business_assistant_events set created_at = created_at - interval '1 hour' where $1; alter table public.business_assistant_events enable trigger user" > /dev/null; }
 pilot() { q "update public.platform_settings set value = '{\"mode\":\"pilot\",\"business_ids\":[$1]}' where key = 'dedicated_receptionist_scope'" > /dev/null; }
 switch() { q "update public.platform_settings set value = '$1' where key = 'dedicated_receptionist_live'" > /dev/null; }
+# the clock the receptionist's prompt reads ("It is Wednesday ... at 11:24 AM"). Until sql/zella_dedicated_receptionist_calls.sql the whole prompt was
+# hashed, so in part 1 a minute that turned between a claim and its dispatch answered "stale", rightly, and failed a check at random. The copy's
+# clock stands still there, and is turned on purpose below. In part 2 it runs, except for that one check
+CLOCK_DEF=$(q "select pg_get_functiondef(oid) from pg_proc where proname = 'zella_business_local_now' and pronamespace = 'public'::regnamespace")
+[[ "$CLOCK_DEF" == *"DEFAULT now()"* ]] || { echo "FAIL the clock (zella_business_local_now) no longer takes now() by default: hold it another way"; ZCLAIM_STATUS=1; exit 1; }
+clock_at() { "${P[@]}" -d "$DB" -c "${CLOCK_DEF/DEFAULT now()/DEFAULT timestamptz \'$1\'}" 2>&1; }
+clock_runs() { "${P[@]}" -d "$DB" -c "$CLOCK_DEF" > /dev/null; }
+T0=$(q "select now()")
 FNS="'zella_assistant_stopped', 'zella_assistant_desired', 'zella_assistant_event', 'zella_assistant_backoff', 'zella_assistant_mark_wanted', 'zella_assistant_mark_dirty', 'zella_assistant_queue_deletion', 'zella_assistant_retire', 'zella_assistant_sync_claim', 'zella_assistant_sync_dispatch', 'zella_assistant_sync_result', 'zella_assistant_sync_sweep', 'zella_admin_business_assistant_requeue', 'zella_assistant_on_publish', 'zella_assistant_on_knowledge', 'zella_assistant_on_business', 'zella_assistant_on_business_delete', 'zella_assistant_on_deletion_request', 'zella_assistant_on_provider_deletion'"
 fp() { q "select concat_ws('|', (select count(*) from pg_proc p where p.proname in ($FNS)), (select string_agg(tgname, ',' order by tgname) from pg_trigger where tgname like 'zella_assistant_on_%'))"; }
 TRG="zella_assistant_on_business_delete_trg,zella_assistant_on_business_trg,zella_assistant_on_deletion_request_trg,zella_assistant_on_knowledge_trg,zella_assistant_on_provider_deletion_trg,zella_assistant_on_publish_trg"
@@ -61,6 +69,8 @@ grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$FI
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(fp)" = "19|$TRG" ] && ok "applies again: 19 functions, 6 triggers, nothing existing replaced" || bad "second apply $(fp)"
 fi
+
+zown_now || { v=$(clock_at "$T0"); [ -z "$v" ] || { bad "the clock could not be held: $v"; }; }
 
 # server only (TEN-3, SEC-5)
 for who in "$(u a1)" "$(u a2)" "$(u b1)" "$(u f1)" anon; do
@@ -89,17 +99,17 @@ true" ] && [ "$(st $A)" = "wanted|pending|0|0|0|-" ] && [ "$(ev $A)" = wanted ] 
 q "insert into public.ai_agents (id, business_id, name, agent_type) values ('7e000000-0000-4000-8000-0000000a9e0b', '$B', 'B receptionist', 'receptionist')" > /dev/null
 v=$(q "insert into public.agent_config_versions (business_id, agent_id, version, config, status, published_at) values ('$B', '7e000000-0000-4000-8000-0000000a9e0b', 1, '{}', 'published', now())")
 [ -z "$v" ] && [ "$(st $B)" = "wanted|pending|0|0|0|-" ] && [ "$(st $A)" = "wanted|pending|0|0|0|-" ] && ok "B publishes: B's row is made; A's generation is unchanged" || bad "publish $v $(st $B) $(st $A)"
-v=$(q "select next_attempt_at > now() + interval '5 seconds' and next_attempt_at <= now() + interval '11 seconds' from public.business_assistants where business_id = '$B'")
 q "update public.business_assistants set sync = 'in_sync' where business_id = '$B'" > /dev/null
 q "update public.agent_config_versions set status = 'superseded' where business_id = '$B'; update public.agent_config_versions set status = 'published' where business_id = '$B'" > /dev/null
-v2=$(q "select sync || '|' || (next_attempt_at between now() + interval '5 seconds' and now() + interval '11 seconds') from public.business_assistants where business_id = '$B'")
-[ "$v2" = "pending|true" ] && ok "a publish marks the row dirty with a 10 second debounce" || bad "publish dirty $v $v2"
+v2=$(q "select sync || '|' || (next_attempt_at - updated_at = interval '10 seconds') from public.business_assistants where business_id = '$B'")
+[ "$v2" = "pending|true" ] && ok "a publish marks the row dirty with a 10 second debounce" || bad "publish dirty $v2"
 q "update public.business_assistants set sync = 'in_sync' where business_id = '$B'" > /dev/null
 q "insert into public.knowledge_items (business_id, kind, title, answer, status) values ('$B', 'faq', 'Parking', 'Free parking behind the building.', 'ready')" > /dev/null
-v=$(q "select sync || '|' || (next_attempt_at between now() + interval '50 seconds' and now() + interval '61 seconds') from public.business_assistants where business_id = '$B'")
+v=$(q "select sync || '|' || (next_attempt_at - updated_at = interval '60 seconds') from public.business_assistants where business_id = '$B'")
 [ "$v" = "pending|true" ] && [ "$(st $A)" = "wanted|pending|0|0|0|-" ] && ok "B approves a knowledge answer: only B is marked (60 second debounce)" || bad "knowledge $v"
-srv "select public.zella_assistant_mark_dirty('$B', 'settings')" > /dev/null
-v=$(q "select next_attempt_at between now() + interval '50 seconds' and now() + interval '61 seconds' from public.business_assistants where business_id = '$B'"); [ "$v" = t ] && ok "a second mark keeps the earlier time (ten quick saves, one update)" || bad "debounce $v"
+AT="select next_attempt_at from public.business_assistants where business_id = '$B'"; v0=$(q "$AT")
+srv "select public.zella_assistant_mark_dirty('$B', 'settings')" > /dev/null; v=$(q "$AT")
+[ -n "$v0" ] && [ "$v" = "$v0" ] && ok "a second mark keeps the earlier time (ten quick saves, one update)" || bad "debounce $v"
 
 # switch off: dry run (§7.2)
 due $A; due $B
@@ -137,8 +147,10 @@ v=$(result "$rb" "$tb" "'ok', 'vapi-a-1', now(), 'e9'"); [ "$(st $B | cut -d'|' 
 
 # two workers at once: one send in flight per business (§8.2)
 q "update public.business_assistants set sync = 'pending', attempts = 0, last_error_code = null where business_id = '$B'" > /dev/null; due $B
-"${P[@]}" -d "$DB" -c "begin; set local role service_role; select jsonb_array_length(public.zella_assistant_sync_claim(20)); select pg_sleep(2); commit;" > ../zdrq_w1_$ZSFX.out 2>&1 &
-W1=$!; sleep 0.7; w2=$(claim); wait "$W1"; w1=$(head -1 ../zdrq_w1_$ZSFX.out); rm -f ../zdrq_w1_$ZSFX.out
+# the second claims once the first has answered, and the first commits only after that
+coproc W1 { "${P[@]}" -d "$DB" 2>&1; }; W1PID=$W1_PID
+echo "begin; set local role service_role; select jsonb_array_length(public.zella_assistant_sync_claim(20));" >&"${W1[1]}"; w1=""; read -r -t 120 w1 <&"${W1[0]}"
+w2=$(claim); echo "commit; \\q" >&"${W1[1]}"; wait "$W1PID"
 [ "$w1" = 1 ] && [ "$w2" = "[]" ] && [ "$(st $B | cut -d'|' -f2)" = claimed ] && ok "two workers at once: the first claims B, the second gets nothing (SKIP LOCKED, then the claim)" || bad "two workers $w1 $w2"
 eb=$(env_of "[$(q "select jsonb_build_object('row_id', id, 'business_id', business_id, 'claim_token', claim_token) from public.business_assistants where business_id = '$B'")]" $B)
 result "$(fld "$eb" row_id)" "$(fld "$eb" claim_token)" "'network'" > /dev/null; q "update public.business_assistants set sync = 'failed', last_error_code = 'vapi_id_conflict', attempts = 1 where business_id = '$B'" > /dev/null
@@ -177,15 +189,24 @@ due $A; ea=$(cl1 $A); told=$ta; ta=$(fld "$ea" claim_token)
 v=$(result "$ra" "$told" "'ok', null, now(), 'e3'"); [[ "$v" == *not_current_claim* ]] && ok "a late answer for the older claim is refused" || bad "late $v"
 dispatch "$ra" "$ta" > /dev/null; result "$ra" "$ta" "'ok', null, now(), 'e4'" > /dev/null; [ "$(st $A)" = "active|in_sync|4|4|0|-" ] && ok "generation 4 sent and in sync" || bad "gen 4 $(st $A)"
 
+# the time of day is not a setting: a day and a minute pass between the claim and the dispatch
+q "update public.businesses set name = 'Business A four b' where id = '$A'" > /dev/null; srv "select public.zella_assistant_mark_dirty('$A', 'x')" > /dev/null; due $A
+ea=$(cl1 $A); ta=$(fld "$ea" claim_token); clock_at "$(q "select timestamptz '$T0' + interval '1 day 1 minute'")" > /dev/null; v=$(dispatch "$ra" "$ta")
+if zown_now; then [ "$v" = go ] && ok "a day and a minute pass after the claim: still go, the date and time are no part of the hash" || bad "clock $v $(st $A)"
+else [ "$v" = stale ] && ok "a day and a minute pass after the claim: stale (this file alone hashes the clock too; sql/zella_dedicated_receptionist_calls.sql ended that)" || bad "clock $v $(st $A)"
+  due $A; ea=$(cl1 $A); ta=$(fld "$ea" claim_token); [ "$(dispatch "$ra" "$ta")" = go ] || bad "clock: the next claim $(st $A)"; fi
+result "$ra" "$ta" "'ok', null, now(), 'e4b'" > /dev/null; [ "$(st $A | cut -d'|' -f2,5)" = "in_sync|0" ] && ok "  and it is sent" || bad "clock sent $(st $A)"
+! zown_now || clock_runs || bad "the clock could not be put back"
+
 # failures (§3.6)
 q "update public.businesses set name = 'Business A five' where id = '$A'" > /dev/null; srv "select public.zella_assistant_mark_dirty('$A', 'x')" > /dev/null; due $A
 ea=$(cl1 $A); ta=$(fld "$ea" claim_token); v=$(result "$ra" "$ta" "'network'")
 [ "$(st $A | cut -d'|' -f2,5)" = "pending|0" ] && ok "network error before go: pending, no attempt used" || bad "before go $v $(st $A)"
 due $A; ea=$(cl1 $A); ta=$(fld "$ea" claim_token); dispatch "$ra" "$ta" > /dev/null; result "$ra" "$ta" "'http_error', null, null, null, 422" > /dev/null
 [ "$(st $A | cut -d'|' -f2,5,6)" = "failed|1|vapi_422" ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'assistant_sync_refused' and business_id = '$A' and severity = 'urgent'")" = 1 ] \
-  && [ "$(q "select next_attempt_at between now() + interval '50 seconds' and now() + interval '61 seconds' from public.business_assistants where business_id = '$A'")" = t ] && ok "422: failed, the code only, an urgent alert, back-off 1 minute" || bad "422 $(st $A)"
+  && [ "$(q "select next_attempt_at - updated_at = interval '60 seconds' from public.business_assistants where business_id = '$A'")" = t ] && ok "422: failed, the code only, an urgent alert, back-off 1 minute" || bad "422 $(st $A)"
 due $A; ea=$(cl1 $A); ta=$(fld "$ea" claim_token); dispatch "$ra" "$ta" > /dev/null; result "$ra" "$ta" "'http_error', null, null, null, 429, 120" > /dev/null
-[ "$(st $A | cut -d'|' -f2,5)" = "pending|1" ] && [ "$(q "select next_attempt_at between now() + interval '115 seconds' and now() + interval '121 seconds' from public.business_assistants where business_id = '$A'")" = t ] && ok "429: no attempt used, Retry-After honoured" || bad "429 $(st $A)"
+[ "$(st $A | cut -d'|' -f2,5)" = "pending|1" ] && [ "$(q "select next_attempt_at - updated_at = interval '120 seconds' from public.business_assistants where business_id = '$A'")" = t ] && ok "429: no attempt used, Retry-After honoured" || bad "429 $(st $A)"
 q "update public.platform_settings set value = '2' where key = 'assistant_sync_per_minute'; update public.business_assistants set sent_at = now() - interval '2 minutes'" > /dev/null
 srv "select public.zella_assistant_mark_dirty('$B', 'x')" > /dev/null; due $A; due $B
 v=$(claim); [ "$(echo "$v" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 1 ] && ok "after a 429 the platform rate halves for 10 minutes (2 a minute -> 1)" || bad "halve $v"
@@ -209,7 +230,7 @@ dispatch "$ra" "$ta" > /dev/null; result "$ra" "$ta" "'network'" > /dev/null; [ 
 due $A; ea=$(cl1 $A); ta=$(fld "$ea" claim_token)
 [ "$(fld "$ea" reconcile)" = create ] && [ "$(fld "$ea" create_key)" = "$key1" ] && [ -n "$(fld "$ea" created_after)" ] && ok "reconcile a create: by the stored create key, created after the send" || bad "reconcile create $ea"
 dispatch "$ra" "$ta" > /dev/null; result "$ra" "$ta" "'absent'" > /dev/null
-[ "$(st $A | cut -d'|' -f2)" = unknown ] && [ "$(q "select next_attempt_at between now() + interval '295 seconds' and now() + interval '301 seconds' from public.business_assistants where business_id = '$A'")" = t ] && ok "not found once: still unknown, read again in 5 minutes" || bad "absent 1 $(st $A)"
+[ "$(st $A | cut -d'|' -f2)" = unknown ] && [ "$(q "select next_attempt_at - updated_at = interval '5 minutes' from public.business_assistants where business_id = '$A'")" = t ] && ok "not found once: still unknown, read again in 5 minutes" || bad "absent 1 $(st $A)"
 due $A; ea=$(cl1 $A); ta=$(fld "$ea" claim_token); dispatch "$ra" "$ta" > /dev/null; result "$ra" "$ta" "'found', 'vapi-a-2', now(), 'e6'" > /dev/null
 [ "$(st $A | cut -d'|' -f1,2)" = "active|in_sync" ] && [ "$(q "select vapi_assistant_id from public.business_assistants where business_id = '$A'")" = vapi-a-2 ] && ok "found on the second read: adopted, no duplicate created" || bad "adopt $(st $A)"
 # B: lost create never found on two reads -> created again with the same key
