@@ -22,15 +22,16 @@ declare f record; arch record; v_n int := 0;
     "public.zella_business_purge_email_codes()": "f0851aa6073a6b945c6e69a2e324be42",
     "public.zella_business_purge_rules()": "46677cda97297e483988ec6fc3979cca",
     "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
-    "public.zella_business_purge_sending()": "efad2cf9a9787b706ece949dc8381fb6",
-    "public.zella_business_purge_stops(uuid)": "079a7212fbbbd04527ba1840b0fa9fc0",
+    "public.zella_business_purge_sending()": "9eca4ded833ab65ea0e546f0a2df57f8",
+    "public.zella_number_order_deletion_guard()": "48467f5d1ef958855ef4625a17a04a76",
+    "public.zella_business_purge_stops(uuid)": "5534af7f929ff97a96494325185fa1e2",
     "public.zella_business_purge_stop(uuid)": "ec3e67ddc98fa6cd64170b67b9545c30",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "bc74acbf89b7a71cd7b30feb14b57856"
+    "public.zella_business_purge_rows(uuid)": "f0118509d2064ceb056d6fdbf92606c2"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
-    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "13ba6a16a86fd3dff7e9bef5dd2f8c27"],
+    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "24ea93376c5257363951dd24ffe27c2d"],
     "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "115b05eb7105a5f3525e3ae1b894cf00"]
   }';
 begin
@@ -57,6 +58,8 @@ begin
   end loop;
   delete from public.zella_function_archive where migration = 'zella_business_purge_complete';
 end $$;
-drop function if exists public.zella_business_purge_rows(uuid), public.zella_business_purge_files(uuid), public.zella_business_purge_stop(uuid), public.zella_business_purge_stops(uuid),
+drop trigger if exists zella_number_order_deletion_guard on public.number_orders;
+drop trigger if exists zella_number_order_deletion_guard on public.number_order_attempts;
+drop function if exists public.zella_number_order_deletion_guard(), public.zella_business_purge_rows(uuid), public.zella_business_purge_files(uuid), public.zella_business_purge_stop(uuid), public.zella_business_purge_stops(uuid),
   public.zella_business_purge_sending(), public.zella_business_purge_unlisted(), public.zella_business_purge_rules(), public.zella_business_purge_email_codes();
 commit;

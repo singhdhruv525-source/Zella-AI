@@ -30,6 +30,7 @@ done
 SNAP="select md5(string_agg(x, E'\n' order by x)) from (
  select 'f ' || p.oid::regprocedure || md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '') x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')
  union all select 't ' || c.relname || coalesce(c.relacl::text, '') from pg_class c where c.relnamespace = 'public'::regnamespace
+ union all select 'g ' || pg_get_triggerdef(oid) || tgenabled::text from pg_trigger where not tgisinternal
  union all select 'a ' || migration || signature || definition_md5 from public.zella_function_archive) t"
 S0=$(q "$SNAP")
 
@@ -244,7 +245,7 @@ BUSY calendar_sync_queue "an appointment being written to its calendar" $W "stat
 BUSY business_assistants "a receptionist being saved at the voice provider" $W "sync = 'sending', claim_token = gen_random_uuid(), claimed_at = now(), sent_at = now()" "sync = 'sending', claim_token = gen_random_uuid(), claimed_at = now() - interval '11 minutes', sent_at = now() - interval '11 minutes'"
 BUSY business_assistants "one just claimed, last saved long ago" $W "sync = 'claimed', claim_token = gen_random_uuid(), claimed_at = now(), sent_at = now() - interval '9 days'" "sync = 'in_sync', claim_token = null, claimed_at = null"
 BUSY business_messaging_profiles "a texting profile being made" $W "status = 'creating', claim_token = gen_random_uuid(), claimed_at = now()" "status = 'creating', claim_token = gen_random_uuid(), claimed_at = now() - interval '6 minutes'"
-BUSY business_email_domain_removals "an email domain being removed" $W "status = 'sending', next_attempt_at = now() + interval '9 minutes'" "status = 'sending', next_attempt_at = now() - interval '1 minute'"
+BUSY business_email_domain_removals "an email domain being removed" EMAIL_DOMAIN_BEING_REMOVED "status = 'sending', next_attempt_at = now() + interval '9 minutes', created_at = now()" "status = 'done'"
 BUSY number_orders "a phone number being bought" NUMBER_BEING_BOUGHT "kind = 'purchase', status = 'placing', updated_at = now() - interval '2 hours'" "kind = 'purchase', status = 'needs_check'"
 r=$(try "reset role; set local session_replication_role = replica; update public.sms_messages set direction = 'outbound', status = 'queued', metadata = '{\"rate_limited\": \"true\"}', created_at = now(), updated_at = now() where business_id = '$A'; set local session_replication_role = origin; set local role service_role; $DUE")
 [ "$(line REQUEST "$r")" = purged ] && ok "a text waiting for a later try is not with the provider: it goes with the business" || bad "rate limited text: $(line REQUEST "$r") $(grep -m1 ERROR <<< "$r")"
@@ -276,7 +277,7 @@ for t in $(f "select string_agg(tbl, ' ') from public.zella_business_purge_sendi
   holding "select 1 from public.$t where business_id = '$A' for update"
   w=2s; [ "$t" = business_assistants ] && w=10s   # noting on the request that it waits touches the receptionist's row (zella_assistant_on_deletion_request), after the purge let go of everything of the business
   r=$(try "set local lock_timeout = '$w'; $DUE" "select 'ALERT ' || severity from public.platform_alerts where kind = 'business_deletion_blocked' and business_id = '$A' and status = 'open'"); f "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'zbp_hold_$$'" > /dev/null; wait $HP 2>/dev/null
-  case "$(line REQUEST "$r")" in "blocked EMAIL_BEING_SENT"|"blocked NUMBER_BEING_BOUGHT"|"blocked $W") [ "$(line ALERT "$r")" = warning ] || r2="$r2 $t:$(line ALERT "$r")";; *) r2="$r2 $t:$(line REQUEST "$r")";; esac; done; rm -f "$TM"
+  case "$(line REQUEST "$r")" in "blocked EMAIL_BEING_SENT"|"blocked NUMBER_BEING_BOUGHT"|"blocked EMAIL_DOMAIN_BEING_REMOVED"|"blocked $W") [ "$(line ALERT "$r")" = warning ] || r2="$r2 $t:$(line ALERT "$r")";; *) r2="$r2 $t:$(line REQUEST "$r")";; esac; done; rm -f "$TM"
 [ -z "$r2" ] && ok "each queue being claimed at the same moment: the purge stops, never a deadlock, and waits for the next run, with a warning" || bad "claims at the same moment:$r2"
 
 # 5g. no queue is forgotten: every table with a claim, or a status that says a worker has it, is in the list or in claimed_tables.txt with its reason
@@ -288,6 +289,58 @@ LISTED=$(q "select string_agg(tbl, ' ') from public.zella_business_purge_sending
 r=$(missing "$FOUND"); [ "$(wc -w <<< "$FOUND")" -gt 30 ] && [ -z "$r" ] && ok "every queue a worker takes work from ($(wc -w <<< "$FOUND") tables) is placed" || bad "place it in zella_business_purge_sending() or claimed_tables.txt:$r"
 r=$(missing "$(q "begin; create table public.zt_queue (id uuid, business_id uuid references public.businesses (id) on delete cascade, claimed_at timestamptz); $QUEUES; rollback" | grep zt_queue)"); [ "$r" = " zt_queue" ] && ok "a new queue is caught" || bad "a new queue is not caught:$r"
 r=$(q "select string_agg(t || c, ' ') from (select x.tbl t, '' c from public.zella_business_purge_sending() x where not exists (select 1 from pg_constraint k where k.conrelid = to_regclass('public.' || x.tbl) and k.contype = 'f' and k.confrelid = 'public.businesses'::regclass) union all select x.tbl, ':both' from public.zella_business_purge_sending() x where x.tbl = any (string_to_array('$(grep -vE '^#' "$HERE/claimed_tables.txt" | cut -d' ' -f1 | tr '\n' ' ')', ' '))) y"); [ -z "$r" ] && ok "each listed queue exists, names its business, and is placed once" || bad "listed queues: $r"
+
+# 5h. a number order approved before the deletion: never placed while the business is being deleted or is closed, and ended with it
+OID=5b500000-0000-4000-8000-0000000000f1
+ORDER() { echo "delete from public.number_order_attempts where order_id in (select id from public.number_orders where business_id = '$A'); delete from public.number_orders where business_id = '$A'; insert into public.number_orders (id, kind, provider, e164, business_id, status, idempotency_key, requested_by, request_reason, decided_by, decided_at, purpose, replacement) values ('$OID', '${2:-purchase}', 'telnyx', '+15555550142', '$A', '$1', gen_random_uuid(), '$ADM2', 'main number', '$ADM', now(), $([ "${2:-purchase}" = purchase ] && echo "'main'" || echo null), false)"; }
+quiet() { echo "set local session_replication_role = replica; $1; set local session_replication_role = origin"; }
+SAY="create function pg_temp.say(p text) returns text language plpgsql as \$x\$ declare v text; begin execute p into v; return coalesce(v, 'done'); exception when others then return split_part(sqlerrm, ':', 1); end \$x\$"
+PLACE="$SAY; select 'PLACE ' || pg_temp.say(\$q\$select public.zella_number_order_claim('$ADM', '$OID') ->> 'status'\$q\$)"
+OSTATE="select 'ORDER ' || status || ' ' || coalesce(business_id::text, 'none') || ' ' || coalesce(error, '') from public.number_orders where id = '$OID'"
+OPEN="update public.businesses set cancelled_at = null, suspended_at = null, is_active = true where id = '$A'"
+order() { try "reset role; $(quiet "$(ORDER "$1" "${4:-purchase}"); $OPEN; update public.business_deletion_requests set status = '$2' where business_id = '$A'; ${5:-select 1}"); $3" "$OSTATE"; }
+r2=""; for s in requested confirmed blocked; do r=$(order approved $s "$PLACE"); [ "$(line PLACE "$r")" = BUSINESS_BEING_DELETED ] && [[ "$(line ORDER "$r")" == "approved "* ]] || r2="$r2 $s:$(line PLACE "$r")/$(line ORDER "$r")"; done
+[ -z "$r2" ] && ok "an approved order is refused while its business is being deleted (asked, confirmed or waiting), and stays as it was" || bad "placed while being deleted:$r2 $(grep -m1 ERROR <<< "$r")"
+r=$(order approved cancelled "$PLACE"); [ "$(line PLACE "$r")" = placing ] && ok "and is placed as before once the owner keeps the account" || bad "kept account: $(line PLACE "$r") $(grep -m1 ERROR <<< "$r")"
+r=$(order approved cancelled "$PLACE" purchase "update public.businesses set cancelled_at = now() where id = '$A'"); [ "$(line PLACE "$r")" = BUSINESS_CLOSED ] && ok "nor for a closed business" || bad "closed: $(line PLACE "$r")"
+r=$(order approved confirmed "$PLACE" release); [ "$(line PLACE "$r")" = placing ] && ok "giving a number back still works while its business is being deleted" || bad "release: $(line PLACE "$r")"
+r=$(order requested confirmed "$SAY; select 'PLACE ' || pg_temp.say(\$q\$select public.zella_number_order_decide('$ADM', '$OID', true, 'yes please') ->> 'status'\$q\$); select 'NEW ' || pg_temp.say(\$q\$insert into public.number_orders (kind, provider, e164, business_id, status, idempotency_key, requested_by, request_reason, purpose, replacement) values ('purchase', 'telnyx', '+15555550143', '$A', 'requested', gen_random_uuid(), '$ADM', 'another', 'extra', false) returning status\$q\$)")
+[ "$(line PLACE "$r")" = BUSINESS_BEING_DELETED ] && [ "$(line NEW "$r")" = BUSINESS_BEING_DELETED ] && ok "nor is one approved or asked for" || bad "approve or ask: $(line PLACE "$r") $(line NEW "$r")"
+r=$(order placing confirmed "insert into public.number_order_attempts (order_id, reference, e164, next_check_at) select '$OID', 'zella-voice-$OID', '+15555550142', now() where false; $SAY; $(quiet "insert into public.number_order_attempts (order_id, reference, e164, next_check_at) values ('$OID', 'zella-voice-$OID', '+15555550142', now())"); select 'AGAIN ' || pg_temp.say(\$q\$update public.number_order_attempts set sends = 2 where order_id = '$OID' returning sends::text\$q\$); select 'CHECK ' || pg_temp.say(\$q\$update public.number_order_attempts set checks = 3 where order_id = '$OID' returning checks::text\$q\$)")
+[ "$(line AGAIN "$r")" = BUSINESS_BEING_DELETED ] && [ "$(line CHECK "$r")" = 3 ] && ok "one already sent is never sent a second time, and is still looked up" || bad "second send: $(line AGAIN "$r") $(line CHECK "$r") $(grep -m1 ERROR <<< "$r")"
+r2=""; for s in requested approved; do for w in "$DUE" "$EXEC" DRAFT; do
+  if [ "$w" = DRAFT ]; then r=$(try "reset role; $(quiet "$DRAFT; $(ORDER $s)"); $DELD" "$OSTATE"); else r=$(try "reset role; $(quiet "$(ORDER $s)"); set local role service_role; $w" "$OSTATE"); fi
+  [ "$(line BIZ "$r")" = "0 1" ] && [ "$(line ORDER "$r")" = "cancelled none The business was deleted before this number was bought." ] || r2="$r2 $s/${w:0:12}:$(line BIZ "$r")/$(line ORDER "$r")/$(grep -m1 ERROR <<< "$r")"; done; done
+[ -z "$r2" ] && ok "each way a business is deleted ends its waiting order: cancelled, kept as a record, with the reason" || bad "waiting orders:$r2"
+r=$(try "reset role; $(quiet "$(ORDER approved)"); set local role service_role; $DUE; reset role; $PLACE" "select 'AUDIT ' || count(*) from public.audit_logs where action = 'telephony.number_order_cancelled' and entity_id::text = '$OID' and business_id is null")
+[ "$(line PLACE "$r")" = NOT_APPROVED ] && [ "$(line AUDIT "$r")" = 1 ] && ok "after it nobody can place that order, and the audit says why" || bad "after: $(line PLACE "$r") $(line AUDIT "$r") $(grep -m1 ERROR <<< "$r")"
+
+# 5i. an email domain still to be removed: the purge waits for it, but not for good, and a failed one is handed to a person
+RID=5b500000-0000-4000-8000-0000000000f2
+REMOVAL() { echo "delete from public.business_email_domain_removals where business_id = '$A'; insert into public.business_email_domain_removals (id, business_id, domain, resend_domain_id, reason, status, attempts, next_attempt_at, created_at) values ('$RID', '$A', 'maple-secret.test', 're_dom_1', 'admin', '$1', 1, now() + interval '2 hours', now() - interval '$2')"; }
+HANDED="select 'HANDED ' || count(*) || ' ' || coalesce(string_agg(coalesce(business_id::text, 'none') || ' ' || severity || ' ' || (detail like '%re_dom_1%') || ' ' || ((title || detail || meta::text) ~* '(maple|$A)'), ','), '') from public.platform_alerts where kind = 'business_email_domain_removal_failed' and status = 'open'"
+removal() { try "reset role; $(quiet "delete from public.platform_alerts where kind = 'business_email_domain_removal_failed'; $1"); set local role service_role; $DUE" "$HANDED"; }
+r=$(removal "$(REMOVAL pending '1 hour')"); [ "$(line REQUEST "$r")" = "blocked EMAIL_DOMAIN_BEING_REMOVED" ] && [ "$(line BIZ "$r")" = "1 1" ] && ok "a domain removal waiting its turn: the purge waits" || bad "waiting removal: $(line REQUEST "$r") $(grep -m1 ERROR <<< "$r")"
+r2=""; for c in "failed:1 hour" "pending:8 days" "sending:8 days"; do r=$(removal "$(REMOVAL "${c%%:*}" "${c#*:}")"); [ "$(line REQUEST "$r")" = purged ] && [ "$(line HANDED "$r")" = "1 none warning true false" ] || r2="$r2 $c=$(line REQUEST "$r")/$(line HANDED "$r")"; done
+[ -z "$r2" ] && ok "one that failed, or that nothing moved for a week, doesn't stop it: an alert that outlives the business names the id at the provider, never the business or its domain" || bad "handed over:$r2"
+r=$(removal "$(REMOVAL done '1 hour')"); [ "$(line REQUEST "$r")" = purged ] && [ "$(line HANDED "$r")" = "0" ] && ok "one that is done raises nothing" || bad "done removal: $(line HANDED "$r")"
+r=$(removal "$(REMOVAL failed '1 hour'); insert into public.platform_alerts (kind, title, business_id, dedupe_key, status, meta) values ('business_email_domain_removal_failed', 'x', '$A', 'x', 'resolved', '{\"removal_id\": \"$RID\"}')"); [ "$(line HANDED "$r")" = "0" ] && ok "nor does one a person already settled" || bad "settled removal: $(line HANDED "$r")"
+
+# 5j. a receptionist whose saving never got an answer: nothing is asked of the provider; a person is told what to look for
+KEY=5b500000-0000-4000-8000-0000000000f3; HAVE business_assistants
+LOST() { echo "delete from public.platform_alerts where kind = 'assistant_copy_unconfirmed'; delete from public.business_assistant_events where business_id = '$A'; update public.business_assistants set lifecycle = 'wanted', vapi_assistant_id = null, create_key = '$KEY', claim_token = null, claimed_at = null, sent_at = now() - interval '2 days', in_flight_operation = 'create', in_flight_payload = '{\"name\": \"Maple Test Salon\"}' where business_id = '$A'; update public.business_assistants set $1 where business_id = '$A'"; }
+EV() { echo "insert into public.business_assistant_events (business_id, assistant_row, kind, detail) select '$A', id, '$1', '$2' from public.business_assistants where business_id = '$A'"; }
+COPY="select 'COPY ' || count(*) || ' ' || coalesce(string_agg(coalesce(business_id::text, 'none') || ' ' || (detail like '%$KEY%') || ' ' || ((title || detail || meta::text) ~* '(maple|$A)'), ','), '') || ' q' || (select count(*) from public.provider_deletions where object_kind = 'assistant') from public.platform_alerts where kind = 'assistant_copy_unconfirmed'"
+copy() { try "reset role; $(quiet "delete from public.provider_deletions where object_kind = 'assistant'; $1"); set local role service_role; $DUE" "$COPY"; }
+r2=""; chk() { local r; r=$(copy "$2"); [ "$(line REQUEST "$r")" = purged ] && [ "$(line COPY "$r")" = "$3" ] || r2="$r2 [$1: $(line REQUEST "$r") $(line COPY "$r") $(grep -m1 ERROR <<< "$r")]"; }
+Y="1 none true false q0"; N="0  q0"
+chk "no answer" "$(LOST "sync = 'unknown'")" "$Y"; chk "sent, then nothing" "$(LOST "sync = 'sending', claim_token = gen_random_uuid(), claimed_at = now() - interval '2 days'")" "$Y"
+chk "given up on" "$(LOST "sync = 'dead_letter'"); $(EV lost '{"operation": "create"}')" "$Y"; chk "put back in the queue" "$(LOST "sync = 'pending'"); $(EV lost '{"operation": "create"}'); $(EV requeued '{}')" "$Y"
+chk "looked for once only" "$(LOST "sync = 'pending'"); $(EV lost '{"operation": "create"}'); $(EV reconciled '{"found": false, "reads": 1}')" "$Y"
+[ -z "$r2" ] && ok "a receptionist that may be at the voice provider without our knowing its id: an alert that outlives the business names our reference, never the business or its settings; nothing is queued or asked there" || bad "unanswered save:$r2"
+r2=""; chk "never sent" "$(LOST "sync = 'pending', in_flight_operation = null, sent_at = null")" "$N"; chk "refused" "$(LOST "sync = 'failed'"); $(EV refused '{"code": "vapi_400"}')" "$N"
+chk "looked for twice, not there" "$(LOST "sync = 'pending'"); $(EV lost '{"operation": "create"}'); $(EV reconciled '{"found": false, "reads": 1}'); $(EV reconciled '{"found": false, "reads": 2}')" "$N"
+[ -z "$r2" ] && ok "one never sent, refused, or looked for and not there raises nothing" || bad "needless alert:$r2"
 
 # 6. one that can't be deleted doesn't stop the others
 OTHERREQ="insert into public.businesses (id, name) values ('$X', 'Cedar Test Salon'); insert into public.business_deletion_requests (business_id, business_name, status, reason, requested_by, confirmed_by, confirmed_at, purge_after) values ('$X', 'Cedar Test Salon', 'confirmed', 'test', '$ADM', '$ADM', now(), now() - interval '9 days');

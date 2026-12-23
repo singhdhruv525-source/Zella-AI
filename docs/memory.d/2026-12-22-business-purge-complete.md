@@ -24,6 +24,11 @@
   while a worker had it at the provider, and still go out. The purge now waits for them (`WORK_IN_PROGRESS`, `NUMBER_BEING_BOUGHT`;
   `zella_business_purge_sending()`). What is deleted is the same. A staff alert's email and text, a reminder and an AI reply only
   claimed need no wait: the worker's next step needs the business. A new queue must be placed, or the test fails.
+- **Three more gaps closed (23 Dec 2026):** an order for a phone number approved earlier could still be placed after its business was deleted:
+  refused now while the business is being deleted or closed, and cancelled (kept as a record) with it. An email domain still to be removed
+  was lost with the business: the purge waits, at most a week, then an alert hands it to a person. A receptionist whose saving at the voice
+  provider never got an answer could stay there unnoticed: an alert with our reference tells a person what to look for. Both alerts name no
+  business, so they outlive it; nothing is deleted at a provider by itself.
 - **Owner decisions open:** how long billing records are kept after a deletion (until then a business with any can't be
   deleted: every paying one); phone number orders, with each try to buy, and offer history (kept without the business
   for now); proof of consent and

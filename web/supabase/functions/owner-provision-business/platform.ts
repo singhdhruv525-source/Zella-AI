@@ -209,6 +209,7 @@ export const ADDON_ERRORS: Record<string, [string, number]> = {
   TELEPHONY_MANAGE_REQUIRED: ["Asking for phone numbers needs telephony.manage too. Nothing was changed.", 403],
   INVALID_NUMBER: ["One of the phone numbers isn't a valid number. Nothing was changed.", 400],
   ALREADY_OURS: ["One of the phone numbers is already a Zella Voice number. Choose another. Nothing was changed.", 409],
+  BUSINESS_BEING_DELETED: ["This business is being deleted, so no phone number can be ordered for it. Nothing was changed.", 409],
   ORDER_OPEN: ["One of the phone numbers already has an open order. Choose another. Nothing was changed.", 409],
   KEY_REUSED: ["Reload the page and try again. Nothing was changed.", 409],
 };

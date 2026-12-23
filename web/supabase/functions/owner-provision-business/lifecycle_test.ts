@@ -124,6 +124,7 @@ Deno.test("business_delete_draft explains why a business is not a draft, and kee
     ["NOT_A_DRAFT: email_code_unclassified,email_being_sent", 409, "it has an email of a kind Zella Voice hasn't placed yet (tell the Zella Voice developer), an email to it is being sent right now (try again in 10 minutes)"],
     ["EMAIL_BEING_SENT", 409, "being sent right now, so nothing was deleted"],
     ["NOT_A_DRAFT: number_being_bought,work_in_progress", 409, "a phone number is being bought for it (try again once the order is finished), Zella Voice is sending or saving something for it right now (try again in 45 minutes)"],
+    ["NOT_A_DRAFT: email_domain_being_removed", 409, "its email domain is still being removed at the email provider (try again tomorrow)"], ["EMAIL_DOMAIN_BEING_REMOVED", 409, "still being removed at the email provider, so nothing was deleted"],
     ["NUMBER_BEING_BOUGHT", 409, "is being bought for this business, so nothing was deleted"], ["WORK_IN_PROGRESS", 409, "right now, so nothing was deleted"],
     ["NOT_A_DRAFT: calls,legal_hold,purge_list_incomplete,assistant_active", 409, "it has calls, it is on a legal hold, Zella Voice stores a new kind of data that deleting a business doesn't cover yet (tell the Zella Voice developer), its receptionist still answers calls"],
     ["PURGE_LIST_INCOMPLETE: new_table", 409, "nothing was deleted"],

@@ -19,7 +19,8 @@
 --      (PURGE_LIST_INCOMPLETE).
 --   3. zella_business_purge_stop(business): why it can't be purged now (LEGAL_HOLD, BILLING_RECORDS_KEPT,
 --      OFFER_HISTORY_KEPT, NUMBERS_STILL_ASSIGNED, ASSISTANT_ACTIVE, PURGE_LIST_INCOMPLETE,
---      EMAIL_CODE_UNCLASSIFIED, EMAIL_BEING_SENT, NUMBER_BEING_BOUGHT, WORK_IN_PROGRESS), or null; _stops: every reason.
+--      EMAIL_CODE_UNCLASSIFIED, EMAIL_BEING_SENT, NUMBER_BEING_BOUGHT,
+--      EMAIL_DOMAIN_BEING_REMOVED, WORK_IN_PROGRESS), or null; _stops: every reason.
 --      zella_business_purge_sending() lists the queues a worker may have something of the business from at a provider now:
 --      texts, emails, calls, social and review replies, calendar entries, a number being bought. The purge waits, as short as
 --      the claim lasts, and what it deletes is the same.
@@ -28,6 +29,10 @@
 --   4. zella_business_purge_files(business): its files in storage.
 --   5. zella_business_purge_rows(business): removes everything that doesn't go with the row: provider copies queued, Vault
 --      secrets, listed rows, open exports ended. Under the legal hold lock; refuses with (3).
+--      It ends a number order never placed (cancelled, kept), and raises an alert of Zella Voice's own, ids only, for an email
+--      domain Resend never confirmed removing and for a receptionist whose saving at Vapi never got an answer.
+--   5b. zella_number_order_deletion_guard: no number is asked for, approved, placed or sent again for a business that is being
+--      deleted (BUSINESS_BEING_DELETED) or is closed (BUSINESS_CLOSED): triggers on number_orders and number_order_attempts.
 --   6 to 8. The three places that delete a business use them: the approved purge, the daily purge of accounts their owner
 --      asked to delete (one that fails waits with an alert and no longer stops the others; files left to remove raise an
 --      alert), and deleting a never finished draft (also refused for these, every reason in NOT_A_DRAFT).
@@ -57,15 +62,16 @@ declare f record;
     "public.zella_business_purge_email_codes()": "f0851aa6073a6b945c6e69a2e324be42",
     "public.zella_business_purge_rules()": "46677cda97297e483988ec6fc3979cca",
     "public.zella_business_purge_unlisted()": "4902a2f8690c31bb78e0e6236444b2ed",
-    "public.zella_business_purge_sending()": "efad2cf9a9787b706ece949dc8381fb6",
-    "public.zella_business_purge_stops(uuid)": "079a7212fbbbd04527ba1840b0fa9fc0",
+    "public.zella_business_purge_sending()": "9eca4ded833ab65ea0e546f0a2df57f8",
+    "public.zella_number_order_deletion_guard()": "48467f5d1ef958855ef4625a17a04a76",
+    "public.zella_business_purge_stops(uuid)": "5534af7f929ff97a96494325185fa1e2",
     "public.zella_business_purge_stop(uuid)": "ec3e67ddc98fa6cd64170b67b9545c30",
     "public.zella_business_purge_files(uuid)": "b40d088c6cbf1bf3d40b580612fe1a35",
-    "public.zella_business_purge_rows(uuid)": "bc74acbf89b7a71cd7b30feb14b57856"
+    "public.zella_business_purge_rows(uuid)": "f0118509d2064ceb056d6fdbf92606c2"
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
-    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "13ba6a16a86fd3dff7e9bef5dd2f8c27"],
+    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "24ea93376c5257363951dd24ffe27c2d"],
     "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "115b05eb7105a5f3525e3ae1b894cf00"]
   }';
 begin
@@ -247,7 +253,7 @@ language sql immutable set search_path = '' as $$
     ('calendar_sync_queue',            'status = ''in_progress'' and claimed_at > now() - interval ''30 minutes''', 'WORK_IN_PROGRESS', 'An appointment being written to the business''s own calendar'),
     ('business_assistants',            'sync in (''claimed'', ''sending'') and greatest(sent_at, claimed_at) > now() - interval ''10 minutes''', 'WORK_IN_PROGRESS', 'A receptionist being saved at the voice provider: its id would be lost and the copy would stay there'),
     ('business_messaging_profiles',    'status = ''creating'' and claimed_at > now() - interval ''5 minutes''', 'WORK_IN_PROGRESS', 'A texting profile being made at the texting provider'),
-    ('business_email_domain_removals', 'status = ''sending'' and next_attempt_at > now()', 'WORK_IN_PROGRESS', 'An email domain being removed at the email provider'),
+    ('business_email_domain_removals', 'status in (''pending'', ''sending'') and created_at > now() - interval ''7 days''', 'EMAIL_DOMAIN_BEING_REMOVED', 'An email domain still to be removed at the email provider: its queue would be lost. It gives up after 5 tries (about 5 hours); one that failed, or that nothing moved for a week, is handed to a person instead'),
     ('staff_notifications',            null, 'WORK_IN_PROGRESS', 'Its email is sent from platform_emails and its text from sms_messages, which both need the business'),
     ('appointment_reminders',          null, 'WORK_IN_PROGRESS', 'Its text or email is sent from sms_messages or email_messages, which both need the business')
   ) s(tbl, busy, code, reason);
@@ -276,7 +282,7 @@ begin
   -- something of the business is being sent, or done at a provider, now: removing its row would lose what happened to it, and
   -- it could still arrive after the business is gone
   for r in select x.tbl, x.code, x.busy from public.zella_business_purge_sending() x where x.busy is not null
-            order by array_position(array['EMAIL_BEING_SENT', 'NUMBER_BEING_BOUGHT', 'WORK_IN_PROGRESS'], x.code), x.tbl loop
+            order by array_position(array['EMAIL_BEING_SENT', 'NUMBER_BEING_BOUGHT', 'EMAIL_DOMAIN_BEING_REMOVED', 'WORK_IN_PROGRESS'], x.code), x.tbl loop
     if r.code = any (v_out) or to_regclass('public.' || quote_ident(r.tbl)) is null then continue; end if;
     execute format('select exists (select 1 from public.%I where business_id = $1 and %s)', r.tbl, r.busy) into v_has using p_business;
     if v_has then v_out := array_append(v_out, r.code); end if;
@@ -338,6 +344,35 @@ begin
   delete from vault.secrets s where s.name = any (v_secrets);
   get diagnostics v_n = row_count;
   if v_n > 0 then v_out := v_out || jsonb_build_object('vault_secrets', v_n); end if;
+  -- a number asked for or approved but never placed: its order ends here and stays as a record, so nobody can buy it later
+  for r in update public.number_orders set status = 'cancelled', error = 'The business was deleted before this number was bought.', updated_at = now()
+            where business_id = p_business and kind = 'purchase' and status in ('requested', 'approved') returning id loop
+    insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+    values (p_business, 'telephony.number_order_cancelled', 'number_order', r.id, jsonb_build_object('status', 'cancelled', 'reason', 'business_deleted'));
+  end loop;
+  -- what may stay at a provider and only a person can settle: an alert of Zella Voice's own (no business on it, so it stays when
+  -- the business's alerts go), ids only, never its name, domain or settings. Nothing is asked of the provider here
+  for r in select d.id, d.resend_domain_id from public.business_email_domain_removals d
+            where d.business_id = p_business and d.status not in ('done', 'skipped')
+              and not exists (select 1 from public.platform_alerts a where a.kind = 'business_email_domain_removal_failed'
+                                and a.meta ->> 'removal_id' = d.id::text and a.status = 'resolved') loop
+    perform public.zella_platform_alert('business_email_domain_removal_failed', 'A deleted business''s email domain may still be in Resend',
+      'Resend never confirmed removing the domain with id ' || r.resend_domain_id || '. Look it up in Resend and remove it by hand.',
+      'warning', null, 'business_email_domain_removal:' || r.id, jsonb_build_object('removal_id', r.id, 'resend_domain_id', r.resend_domain_id));
+  end loop;
+  for r in select a.id, a.create_key, a.sent_at from public.business_assistants a
+            where a.business_id = p_business and a.vapi_assistant_id is null
+              and (a.sync in ('sending', 'unknown') or (a.sync = 'claimed' and a.in_flight_operation = 'reconcile')
+                   -- given up on, or put back in the queue, with the answer still missing
+                   or exists (select 1 from public.business_assistant_events l where l.assistant_row = a.id and l.kind = 'lost'
+                                and not exists (select 1 from public.business_assistant_events s where s.assistant_row = a.id and s.id > l.id
+                                                  and (s.kind = 'created' or (s.kind = 'reconciled' and (s.detail ->> 'found' = 'true' or (s.detail ->> 'reads')::int >= 2))))))
+  loop
+    perform public.zella_platform_alert('assistant_copy_unconfirmed', 'A deleted business''s receptionist may still be at Vapi',
+      'Saving it at Vapi never got an answer, so Zella Voice has no id for it. In Vapi, look for the assistant whose metadata has zella_create_key '
+        || r.create_key || coalesce(', made about ' || to_char(r.sent_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC', '') || ', and remove it by hand if it is there.',
+      'warning', null, 'assistant_copy_unconfirmed:' || r.id, jsonb_build_object('assistant_row_id', r.id, 'create_key', r.create_key, 'sent_at', r.sent_at));
+  end loop;
   for r in select x.tbl, x.match from public.zella_business_purge_rules() x where x.rule = 'delete' order by x.tbl loop
     if to_regclass('public.' || quote_ident(r.tbl)) is null then continue; end if;
     execute format('delete from public.%I where %s', r.tbl, r.match) using p_business;
@@ -351,6 +386,33 @@ begin
   perform set_config('zella.signup_notes_purge', 'on', true);
   return v_out;
 end $$;
+
+-- 5b. a phone number is never asked for, approved, placed or bought for a business that is being deleted or is closed: said by
+-- the database, for the Numbers page and the workers alike (before, an order approved earlier could still be placed). An
+-- order still waiting when the business goes is ended by the purge below. Releases are not touched: nothing is bought
+create or replace function public.zella_number_order_deletion_guard() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare v_biz uuid;
+begin
+  if tg_table_name = 'number_orders' then
+    if new.kind <> 'purchase' or new.status not in ('requested', 'approved', 'placing') then return new; end if;
+    v_biz := new.business_id;
+  else   -- number_order_attempts: the first time it is sent, and the one time it is sent again
+    if tg_op = 'UPDATE' and new.sends <= old.sends then return new; end if;
+    select o.business_id into v_biz from public.number_orders o where o.id = new.order_id and o.kind = 'purchase';
+  end if;
+  if exists (select 1 from public.business_deletion_requests d where d.business_id = v_biz and d.status in ('requested', 'confirmed', 'blocked')) then
+    raise exception 'BUSINESS_BEING_DELETED: no phone number is bought for a business that is being deleted';
+  end if;
+  if exists (select 1 from public.businesses b where b.id = v_biz and b.cancelled_at is not null) then
+    raise exception 'BUSINESS_CLOSED: no phone number is bought for a closed business';
+  end if;
+  return new;
+end $$;
+create or replace trigger zella_number_order_deletion_guard before insert or update of status on public.number_orders
+  for each row execute function public.zella_number_order_deletion_guard();
+create or replace trigger zella_number_order_deletion_guard before insert or update of sends on public.number_order_attempts
+  for each row execute function public.zella_number_order_deletion_guard();
 
 -- 6. the approved purge of a cancelled business
 CREATE OR REPLACE FUNCTION public.zella_business_purge_execute(p_actor uuid, p_run uuid, p_confirm_name text)
@@ -451,7 +513,7 @@ begin
     v_n := v_n + 1;
     exception when others then
       update public.business_deletion_requests set status = 'blocked', last_error = left(sqlerrm, 300) where id = r.id;
-      perform public.zella_platform_alert('business_deletion_blocked', 'An account deletion is waiting', r.business_name || ': ' || left(sqlerrm, 300), case when sqlerrm in ('EMAIL_BEING_SENT', 'NUMBER_BEING_BOUGHT', 'WORK_IN_PROGRESS') then 'warning' else 'urgent' end, r.business_id, r.id::text);
+      perform public.zella_platform_alert('business_deletion_blocked', 'An account deletion is waiting', r.business_name || ': ' || left(sqlerrm, 300), case when sqlerrm in ('EMAIL_BEING_SENT', 'NUMBER_BEING_BOUGHT', 'EMAIL_DOMAIN_BEING_REMOVED', 'WORK_IN_PROGRESS') then 'warning' else 'urgent' end, r.business_id, r.id::text);
     end;
   end loop;
   return jsonb_build_object('purged', v_n);
@@ -548,9 +610,9 @@ end
 $function$;
 
 revoke all on function public.zella_business_purge_email_codes(), public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_sending(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid),
-  public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid) from public, anon, authenticated;
+  public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid), public.zella_number_order_deletion_guard() from public, anon, authenticated;
 grant execute on function public.zella_business_purge_email_codes(), public.zella_business_purge_rules(), public.zella_business_purge_unlisted(), public.zella_business_purge_sending(), public.zella_business_purge_stops(uuid), public.zella_business_purge_stop(uuid) to service_role;
-revoke all on function public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid) from service_role;   -- only the three functions above
+revoke all on function public.zella_business_purge_files(uuid), public.zella_business_purge_rows(uuid), public.zella_number_order_deletion_guard() from service_role;   -- only the three functions above
 
 do $$ declare v_left text; begin
   select string_agg(u, ', ') into v_left from public.zella_business_purge_unlisted() u;
