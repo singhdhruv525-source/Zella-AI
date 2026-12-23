@@ -454,3 +454,6 @@ zella_form_lead_merged_into              # 23 Dec 2026, migration log 2026122317
 zella_admin_staff_invite_manage          # 23 Dec 2026, migration log 20261223175712 (owner approved, #705)
 zella_staff_joined_owners                # 23 Dec 2026, migration log 20261223175735 (owner approved, #705)
 zella_checkins_one_per_visit             # 23 Dec 2026, migration log 20261223175859 (owner approved, #285)
+zella_stripe_cancel_with_schedule        # 23 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #954)
+zella_stripe_retry_hold                  # 23 Dec 2026, migration log 20261223192156 (owner approved, #955)
+zella_signup_addons_recorded             # 23 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #956)

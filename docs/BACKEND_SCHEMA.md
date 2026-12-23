@@ -18,9 +18,9 @@ It reads the catalog only, never rows.
 | Tables (schema `public`) | 416 |
 | Tables with row security on | 416 of 416 |
 | Row security policies | 569 |
-| Columns | 4742 |
+| Columns | 4747 |
 | Views | 3 |
-| Functions | 2292 (2046 security definer, 17 callable by `anon`) |
+| Functions | 2322 (2074 security definer, 17 callable by `anon`) |
 
 Rules every table follows:
 
@@ -6561,11 +6561,17 @@ A business's add-ons: catalog version and code, quantity, chosen, active or stop
 | `created_at` | timestamp with time zone | yes | now() |
 | `updated_by` | uuid |  |  |
 | `updated_at` | timestamp with time zone | yes | now() |
+| `checkout_addon_id` | uuid |  |  |
+| `stripe_on` | boolean |  |  |
+| `stripe_want` | boolean |  |  |
+| `stripe_item` | text |  |  |
+| `stripe_version` | integer | yes | 0 |
 
 - Primary key: `id`.
 - Unique: `(business_id, id)`.
 - `business_id` → `public.businesses` (on delete cascade).
 - `catalog_version, addon_code` → `public.pricing_addons` (on delete no action).
+- `checkout_addon_id` → `public.billing_checkout_plan_addons` (on delete no action).
 - Row security: on; policies: business_addons_owner_read (select), zella_mfa_required (all).
 
 ### `business_addon_requests`
@@ -6810,7 +6816,7 @@ A business's subscription and its state.
 - `business_id` → `public.businesses` (on delete cascade).
 - `plan_id` → `public.plans` (on delete restrict).
 - Row security: on; policies: business members can view subscriptions (select), zella_mfa_required (all).
-- Triggers: `zella_billing_email_subscription`, `zella_billing_mode_new_subscription`, `zella_billing_subscription_linked`, `zella_offer_subscription_trg`, `zella_subscription_after_trg`, `zella_subscription_before_trg`.
+- Triggers: `zella_billing_email_subscription`, `zella_billing_mode_new_subscription`, `zella_billing_subscription_linked`, `zella_offer_subscription_trg`, `zella_signup_addons_ended`, `zella_subscription_after_trg`, `zella_subscription_before_trg`.
 
 ### `payments`
 
@@ -6839,7 +6845,7 @@ Payments reported by the payment provider (no card data).
 - `subscription_id` → `public.subscriptions` (on delete set null).
 - `business_id, subscription_id` → `public.subscriptions` (on delete no action).
 - Row security: on; policies: zella_mfa_required (all).
-- Triggers: `zella_offer_payment_trg`.
+- Triggers: `zella_offer_payment_trg`, `zella_signup_addons_refunded`.
 
 ### `billing_events`
 
@@ -10311,6 +10317,23 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_add_lead_note(p_customer_id uuid, p_note text)` | boolean | yes | signed in |
 | `zella_add_record_note(p_id uuid, p_note text)` | boolean | yes | signed in |
 
+### `zella_addon_*` (12)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_addon_billed_change(a business_addons, p_quantity integer)` | jsonb | yes | server only |
+| `zella_addon_gone_already(r billing_outbox)` | boolean |  | server only |
+| `zella_addon_items_seen(p_business_id uuid, o jsonb)` | void | yes | server only |
+| `zella_addon_leaving(p_checkout_addon uuid)` | boolean | yes | server only |
+| `zella_addon_paid_ahead(p_business_id uuid, p_price text)` | boolean | yes | server only |
+| `zella_addon_paid_until(p_business_id uuid)` | timestamp with time zone | yes | server only |
+| `zella_addon_stripe_audit(a business_addons, p_action text, p_more jsonb)` | void | yes | server only |
+| `zella_addon_stripe_back(p_id uuid, p_item text)` | void | yes | server only |
+| `zella_addon_stripe_next(p_business_id uuid)` | void | yes | server only |
+| `zella_addon_stripe_off(p_id uuid, o jsonb)` | void | yes | server only |
+| `zella_addon_stripe_price(p_checkout_addon uuid)` | text | yes | server only |
+| `zella_addon_stripe_want(p_id uuid, p_want boolean, p_reason text)` | void | yes | server only |
+
 ### `zella_addons_*` (11)
 
 | Function | Returns | SD | Who may call |
@@ -12493,7 +12516,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_save_terminology(p_business_id uuid, p_words jsonb)` | jsonb | yes | signed in |
 | `zella_save_usage_preferences(p_business_id uuid, p_thresholds integer[], p_mode text, p_spend_limit_cents bigint, p_fallback text)` | jsonb | yes | signed in |
 
-### `zella_schedule_*` (8)
+### `zella_schedule_*` (10)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -12503,6 +12526,8 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_schedule_can_work(p_business_id uuid)` | boolean | yes | signed in |
 | `zella_schedule_discounts(p jsonb)` | jsonb |  | server only |
 | `zella_schedule_phases(p_business_id uuid, ph jsonb, p_from text, p_to text, p_from_interval text, p_to_interval text, p_anchor boolean)` | jsonb | yes | server only |
+| `zella_schedule_release_state(p_keys text[])` | text | yes | server only |
+| `zella_schedule_released_already(b billing_outbox)` | boolean |  | server only |
 | `zella_schedule_reminders(p_appointment_id uuid, p_config jsonb, p_reason text)` | integer | yes | server only |
 | `zella_schedule_tax_rates(p jsonb)` | jsonb |  | server only |
 
@@ -12586,10 +12611,13 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setup_transfer_patch(p_transfer_type text, p_transfer_phone text, p_integrations_number text, p_owner_phone text, p_current_number text, p_current_source text)` | jsonb |  | server only |
 | `zella_setup_voice_apply(p_business_id uuid, p_voice_id text, p_actor uuid)` | jsonb | yes | server only |
 
-### `zella_signup_*` (88)
+### `zella_signup_*` (91)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
+| `zella_signup_addons_ended_trg()` | trigger | yes | server only |
+| `zella_signup_addons_record(p_checkout_id uuid)` | integer | yes | server only |
+| `zella_signup_addons_refund_trg()` | trigger | yes | server only |
 | `zella_signup_area_code(a signup_applications)` | text |  | server only |
 | `zella_signup_audit(a signup_applications, p_action text, p_data jsonb)` | void | yes | server only |
 | `zella_signup_auto_decide(p_app uuid)` | jsonb | yes | server only |
@@ -12782,11 +12810,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_store_lookup_log(p_business_id uuid, p_provider_call_id text, p_integration_id uuid, p_result text, p_verified boolean)` | void | yes | server only |
 | `zella_store_lookup_log(p_business_id uuid, p_provider_call_id text, p_integration_id uuid, p_result text, p_verified boolean, p_order_ref text)` | void | yes | server only |
 
-### `zella_stripe_*` (110)
+### `zella_stripe_*` (123)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
+| `zella_stripe_after_addon_end(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_addon_price(r billing_outbox)` | void | yes | server only |
+| `zella_stripe_after_addon_resume(r billing_outbox)` | void | yes | server only |
+| `zella_stripe_after_addon_schedule(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_autopay(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_cancel(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_change_price(r billing_outbox)` | void | yes | server only |
@@ -12807,9 +12838,11 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_stripe_after_renewal_payment(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_renewal_phases(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_renewal_price(r billing_outbox)` | void | yes | server only |
+| `zella_stripe_after_renewal_release(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_renewal_schedule(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_renewal_switch(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_schedule(r billing_outbox)` | void | yes | server only |
+| `zella_stripe_after_schedule_done(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_schedule_release(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_after_signup_subscription(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_apply_event(p_event_id uuid, p_object jsonb, p_key_livemode boolean)` | text | yes | server only |
@@ -12819,7 +12852,9 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_stripe_bind_invoice(p_inv jsonb, p_require_paid boolean)` | jsonb | yes | server only |
 | `zella_stripe_bind_lines(o jsonb, p_business_id uuid)` | jsonb | yes | server only |
 | `zella_stripe_cancel_check(e billing_events, o jsonb)` | text | yes | server only |
+| `zella_stripe_cancel_hold(p_subscription uuid)` | jsonb | yes | server only |
 | `zella_stripe_cancel_next_attempt(s subscriptions)` | integer | yes | server only |
+| `zella_stripe_cancel_resume(p_business_id uuid)` | void | yes | server only |
 | `zella_stripe_cancel_sync(p_business_id uuid, p_attempt integer)` | uuid | yes | server only |
 | `zella_stripe_cancel_trg()` | trigger | yes | server only |
 | `zella_stripe_claim_events(p_limit integer)` | TABLE(id uuid, type text, object_type text, object_id text, livemode boolean, payload jsonb) | yes | server only |
@@ -12828,7 +12863,10 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_stripe_event_retry(p_event_id uuid, p_error text)` | text | yes | server only |
 | `zella_stripe_event_store(p_event jsonb, p_key_livemode boolean)` | text | yes | server only |
 | `zella_stripe_event_types()` | text[] |  | anon, signed in |
+| `zella_stripe_failed_addon_end(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_addon_price(r billing_outbox)` | void | yes | server only |
+| `zella_stripe_failed_addon_resume(r billing_outbox)` | void | yes | server only |
+| `zella_stripe_failed_addon_schedule(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_checkout_session(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_customer(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_extra_pay(r billing_outbox)` | void | yes | server only |
@@ -12845,9 +12883,11 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_stripe_failed_renewal_payment(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_renewal_phases(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_renewal_price(r billing_outbox)` | void | yes | server only |
+| `zella_stripe_failed_renewal_release(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_renewal_schedule(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_renewal_switch(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_schedule(r billing_outbox)` | void | yes | server only |
+| `zella_stripe_failed_schedule_done(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_schedule_release(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_signup_capture(r billing_outbox)` | void | yes | server only |
 | `zella_stripe_failed_signup_release(r billing_outbox)` | void | yes | server only |
@@ -12896,6 +12936,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_stripe_pending_expired_plan_change(e billing_events, o jsonb)` | text | yes | server only |
 | `zella_stripe_quarantine(p_event_id uuid, p_business_id uuid, p_reason text, p_detail jsonb)` | uuid | yes | server only |
 | `zella_stripe_refused(r billing_outbox)` | boolean |  | server only |
+| `zella_stripe_schedule_clear(p_business_id uuid, p_subscription uuid, p_release boolean)` | text | yes | server only |
 
 ### `zella_subscription_*` (3)
 
