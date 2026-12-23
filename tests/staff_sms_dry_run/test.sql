@@ -13,6 +13,8 @@ insert into public.businesses (id, name) values ('e6000000-0000-0000-0000-000000
 insert into public.business_members (business_id, user_id, role, status, sms_alerts) values
   ('e6000000-0000-0000-0000-00000000000a', 'e5000000-0000-0000-0000-00000000000a', 'owner', 'active', true),
   ('e6000000-0000-0000-0000-00000000000b', 'e5000000-0000-0000-0000-00000000000b', 'owner', 'active', true);
+-- the sender number as an owner's save writes it: today nothing else may change it (zella_sender_setting_guard, tests/sender_setting_rules)
+set local zella.sender_setting = 'on';
 insert into public.platform_settings (key, value) values ('sms_live', 'false'), ('sms_from_number', '"+15555550100"')
   on conflict (key) do update set value = excluded.value;
 

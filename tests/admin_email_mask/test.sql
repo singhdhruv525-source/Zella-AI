@@ -3,7 +3,7 @@
 \set ON_ERROR_STOP on
 begin;
 insert into public.businesses (id, name, industry_id, onboarding_status, timezone) values
-  ('aaaaaaaa-0000-4000-8000-0000000e3a11', 'Mask Test', (select id from public.industries order by slug limit 1), 'active', 'UTC');
+  ('aaaaaaaa-0000-4000-8000-0000000e3a11', 'Mask Test', (select id from public.industries i order by coalesce(to_jsonb(i) ->> 'launch_state', 'launched') = 'launched' desc, i.name limit 1), 'active', 'UTC');
 insert into auth.users (id, email, invited_at) values ('c4000000-0000-0000-0000-0000000e3a11', 'owner@mask.test', now());
 insert into public.platform_admins (user_id, role) values ('c4000000-0000-0000-0000-0000000e3a11', 'zella_owner');
 insert into public.email_messages (id, business_id, direction, status, to_email, from_email, subject, created_at) values

@@ -10,8 +10,11 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zella_pobe}
-"$REPO/tests/lib/build_live.sh" $DB || exit 1
+DB=${ZT_DB:-zpobe_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
+. "$REPO/tests/lib/own_state.sh" zella_offer_payment_confirm   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" $DB ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -33,15 +36,19 @@ st() { q "select status || ':' || coalesce(discount_cents::text, '-') || ':' || 
 
 # ---- without the fix: a pack payment confirms every pending claim (the defect this file removes; proves the test bites)
 R0=$(claim "$BA"); pay "$BA" '{"kind": "pack", "purchase_id": "00000000-0000-0000-0000-000000000001"}' > /dev/null
+if ! zown_now; then
 [ "$(st "$R0" | cut -d: -f1)" = confirmed ] && ok "before the fix a minute-pack payment confirms a pending claim (the defect)" || bad "the defect is not reproduced: $(st "$R0")"
+fi
 
 ORIG=$(fp)
+if ! zown_now; then
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$ORIG" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 NEW=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$NEW" ] && ok "applies again with no change (DB-2)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$ORIG" ] && ok "rollback restores the function exactly and clears its archive (DB-4)" || bad "rollback: $(fp)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$ORIG" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$NEW" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+fi
 
 # ---- after the fix
 R1=$(claim "$BA"); R2=$(claim "$BA"); RB1=$(claim "$BB")
@@ -70,14 +77,18 @@ REP=$(q "update public.payments set metadata = metadata || '{\"note\": \"x\"}', 
   && ok "a repeat of the same payment is accepted and changes nothing (AUT-3)" || bad "repeat: $REP"
 q "update public.payments set status = 'refunded' where id = '$PAY'" > /dev/null
 [ "$(st "$R1" | cut -d: -f1)" = reversed ] && ok "refunding that payment still reverses the claim it confirmed" || bad "refund: $(st "$R1")"
+if ! zown_now; then
 [ "$(st "$R0" | cut -d: -f1)" = confirmed ] && ok "a claim confirmed before the fix is left as it was (no data rewritten, DB-5)" || bad "old claim changed"
+fi
 
 # ---- version guard (DB-3): a function that isn't production's or this file's is refused, nothing changes
+if ! zown_now; then
 "${P[@]}" -f "$RB" > /dev/null 2>&1
 q "create or replace function public.zella_offer_on_payment() returns trigger language plpgsql security definer set search_path = public as \$\$ begin return new; end \$\$" > /dev/null
 DRIFT=$(fp)
-out=$("${P[@]}" -f "$F" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && [ "$(fp)" = "$DRIFT" ] && ok "refuses a version it wasn't written for and changes nothing" || bad "guard: $out"
+out=$("${P[@]}" -f "$F" 2>&1); grep -q VERSION_MISMATCH <<< "$out" && [ "$(fp)" = "$DRIFT" ] && ok "refuses a version it wasn't written for and changes nothing" || bad "guard: $out"
 out=$("${P[@]}" -f "$RB" 2>&1); [ "$(fp)" = "$DRIFT" ] && ok "the rollback leaves a version it didn't make alone" || bad "rollback on drift: $out"
+fi
 
 echo "$passes passed, $fails failed"
 [ "$fails" = 0 ]

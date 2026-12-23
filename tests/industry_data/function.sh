@@ -9,17 +9,23 @@
 #   tests/industry_data/function.sh        (env: BPORT=54333 FPORT=54432)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_industry_data_fn}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_industry_data_fn_$$}
+. "$REPO/tests/lib/own_state.sh" zella_industry_data   # applied (sql/MANIFEST): the state before it, then production now
 BPORT=${BPORT:-54333}; FPORT=${FPORT:-54432}; B=http://localhost:$BPORT
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
-for f in zella_writing_cleanup zella_admin_permissions zella_admin_mfa; do "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f"; exit 1; }; done
-"${P[@]}" -d $DB -f "$HERE/production_zella_sensitive_industry.sql" > /dev/null && "${P[@]}" -d $DB -f "$HERE/fixtures.sql" > /dev/null && "${P[@]}" -d $DB -f "$REPO/tests/industry_modules/seed.sql" > /dev/null || { echo "FAIL fixtures"; exit 1; }
-"${P[@]}" -d $DB -c "insert into auth.users (id, email, email_confirmed_at) values ('a0000000-0000-0000-0000-0000000000c5', 'super@zella.test', now());
-  insert into public.platform_admins (user_id, role) values ('a0000000-0000-0000-0000-0000000000c5', 'super_admin');
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
+"${P[@]}" -d $DB -c "delete from public.industries" > /dev/null && "$REPO/tests/fixtures/load_reference.sh" $DB > /dev/null || { echo "FAIL reference industries"; exit 1; }
+. "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries   # the fixtures use a regulated industry
+{ zown_now || "${P[@]}" -d $DB -f "$HERE/production_zella_sensitive_industry.sql" > /dev/null; } && "${P[@]}" -d $DB -f "$HERE/fixtures.sql" > /dev/null && "${P[@]}" -d $DB -f "$REPO/tests/industry_modules/seed.sql" > /dev/null || { echo "FAIL fixtures"; exit 1; }
+"${P[@]}" -d $DB -c "insert into auth.users (id, email, email_confirmed_at) values ('a0000000-0000-0000-0000-0000000000c5', 'super@zella.test', now());" > /dev/null; zella_confirm_emails
+"${P[@]}" -d $DB -c "insert into public.platform_admins (user_id, role) values ('a0000000-0000-0000-0000-0000000000c5', 'super_admin');
   insert into auth.mfa_factors (id, user_id, factor_type, status) values (gen_random_uuid(), 'a0000000-0000-0000-0000-0000000000c5', 'totp', 'verified');
   insert into public.platform_role_permissions (role, permission) values ('read_only_admin', 'businesses.view') on conflict do nothing" > /dev/null
+# (the file seeded each industry's booking model, default automations and safety lines once; the reference industries
+# loaded above get theirs the same way)
+zown_now && { sed -n -e '/^  update public.industries i set booking_model/,/;$/p' -e '/^  update public.industry_configurations ic set /,/;$/p' "$REPO/sql/zella_industry_data.sql" | "${P[@]}" -d $DB -f - > /dev/null || { echo "FAIL default automations"; exit 1; }; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
 for port in $BPORT $FPORT; do curl -s -o /dev/null --max-time 2 "http://localhost:$port/" && { echo "FAIL port $port is already in use"; exit 1; }; done
@@ -34,7 +40,7 @@ backend
 SUPABASE_URL=$B SUPABASE_ANON_KEY=sb_publishable_local_test_only ZELLA_SERVER_SECRET_KEY=sb_secret_local_test_only ZELLA_APP_URL=http://localhost:5160 \
   deno run -A --no-lock --config "$REPO/web/supabase/functions/owner-provision-business/deno.json" "$REPO/tests/browser/run-function.ts" owner-provision-business $FPORT > "$LOG/fn.log" 2>&1 &
 FPID=$!
-trap 'kill $BPID $FPID 2>/dev/null; rm -rf "$LOG"' EXIT
+trap 'kill $BPID $FPID 2>/dev/null; rm -rf "$LOG"; "${P[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
 for _ in $(seq 60); do grep -q "on $FPORT" "$LOG/fn.log" 2>/dev/null && break; sleep 0.5; done
 token() { curl -s "$B/auth/v1/token?grant_type=password" -H 'content-type: application/json' -d "{\"email\":\"$1\",\"password\":\"Test-pass-1\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))'; }
 call() { curl -s -o "$LOG/out" -w '%{http_code}' "$B/functions/v1/owner-provision-business" -H "authorization: Bearer $1" -H "apikey: sb_publishable_local_test_only" -H 'content-type: application/json' -d "$2"; }
@@ -43,17 +49,23 @@ tokens() { ADMIN=$(token admin@zella.test); SUPER=$(token super@zella.test); RO=
 tokens; ANON=sb_publishable_local_test_only
 DENTAL=$(q "select id from public.industries where slug = 'dental'")
 
+if ! zown_now; then
 # --- before the migration ---------------------------------------------------------------------------------------------
-s=$(call "$ADMIN" '{"action":"industries_list"}'); [ "$s" = 200 ] && [ "$(js "d['industryData'], d['industries'][0]['sensitive']")" = "False None" ] && ok "before the migration the list says industry data is off (not 'not sensitive')" || bad "before list $s"
+# (today's list also reads the launch state, a column of a later file, so on this older state it can't answer: the page
+# says so in plain words and shows no guess. That it once read "industry data is off" needs the function of that day)
+s=$(call "$ADMIN" '{"action":"industries_list"}'); [ "$s" = 500 ] && [[ "$(cat "$LOG/out")" == *"That didn't work"* && "$(cat "$LOG/out")" != *industryData* ]] && ok "before the migration today's list refuses in plain words, with no guess" || bad "before list $s $(cut -c1-300 "$LOG/out")"
 s=$(call "$ADMIN" "{\"action\":\"industry_save\",\"industryId\":\"$DENTAL\",\"terminology\":{},\"modules\":[]}"); [ "$s" = 200 ] && ok "and an older page's save still works" || bad "before save $s $(cat $LOG/out)"
 s=$(call "$ADMIN" "{\"action\":\"industry_automation_defaults\",\"industryId\":\"$DENTAL\"}"); [ "$(js "d['available'], d['defaults']")" = "False None" ] && ok "the wizard's defaults read 'not available', so it keeps its own" || bad "before defaults $(cat $LOG/out)"
 
 "${P[@]}" -d $DB -f "$REPO/sql/zella_industry_data.sql" > /dev/null 2>&1 || { bad "apply"; exit 1; }
 kill $BPID; wait $BPID 2>/dev/null; backend; tokens
+fi
 
+if zown_now; then
 s=$(call "$ADMIN" '{"action":"industries_list"}')
 v=$(js "[(i['sensitive'], i['bookingModel'], i['automationDefaults']['appointment_reminder']['enabled']) for i in d['industries'] if i['slug']=='dental'][0], d['industryData']")
 [ "$v" = "(True, 'staff_appointment', True) True" ] && ok "after: the list carries sensitive, booking model and default automations" || bad "after list $v"
+fi
 sens() { call "$1" "{\"action\":\"industry_set_sensitive\",\"industryId\":\"$DENTAL\",\"sensitive\":$2,\"reason\":\"$3\"$4}"; }
 s=$(sens "$SUPER" false "testing" ',"confirm":true'); [ "$s" = 403 ] && ok "a super admin can't change sensitive (Zella Voice owner only)" || bad "super $s"
 s=$(sens "$RO" false "testing" ',"confirm":true'); [ "$s" = 403 ] && ok "a read only admin can't" || bad "ro $s"

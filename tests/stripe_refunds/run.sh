@@ -7,7 +7,9 @@
 # billing admin); requests can never reserve more than was captured, even at the same moment; approval re-checks and
 # queues one refund keyed refund:<id>; the fetched refund is processed and posted once; a refund made outside Zella
 # Voice is recorded, audited and alerted; the rollback refuses while refunds exist.
-HERE="$(cd "$(dirname "$0")" && pwd)"; . "$HERE/../stripe_pipeline/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_refunds   # applied (sql/MANIFEST): the state before it, then production now
+ZF_OWN=1; . "$HERE/../stripe_pipeline/lib.sh"
 zf_build zlf_t_refunds zella_stripe_pipeline zella_owner_onboarding zella_stripe_checkout zella_stripe_renewals zella_stripe_packs
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 b=$(zf_business "Refund One"); u=$(owner_of "$b"); plan=$(zf_plan "$b" 29900 59900); zf_active "$b" "$plan" 29900 F1
@@ -18,7 +20,9 @@ owner=f1000000-0000-0000-0000-000000000001; badmin=f1000000-0000-0000-0000-00000
 zf_person "$owner" owner@refund.test; zf_person "$badmin" billing@refund.test
 q "insert into public.platform_admins (user_id, role) values ('$owner', 'zella_owner'), ('$badmin', 'billing_admin');
    insert into public.platform_role_permissions (role, permission) values ('billing_admin', 'billing.manage'), ('billing_admin', 'billing.view') on conflict do nothing" > /dev/null
+if ! zown_now; then
 [ -n "$(as_user "$u" aal2 "select public.zella_owner_refund_options('$b')" 2>&1 | grep 'does not exist')" ] && ok "before: no refund request exists" || bad "before"
+fi
 zf_cycle zella_stripe_refunds zella_stripe_refunds_rollback 'public.zella_refund_options(uuid)' '^zella_(refund_|owner_refund|admin_refund|stripe_(after_refund|failed_refund|on_refund))'
 opt() { as_user "$u" aal2 "select x ->> '$2' from jsonb_array_elements(public.zella_owner_refund_options('$b') -> 'options') x where x ->> 'kind' = '$1'"; }
 [ "$(opt guarantee amount_minor),$(opt guarantee eligible),$(opt setup_fee amount_minor),$(opt setup_fee eligible)" = "29900,true,59900,true" ] && ok "within 48 hours: the plan fee (guarantee) and the setup fee, decided by the server" || bad "options: $(as_user "$u" aal2 "select public.zella_owner_refund_options('$b')")"
@@ -89,5 +93,7 @@ po2=$(q "select id from public.billing_outbox where local_id = '$prid2'"); q "se
 q "select public.zella_billing_outbox_result('$po2', false, null, '{\"type\":\"invalid_request_error\"}', 'already refunded', false, false, 1)" > /dev/null
 [ "$(q "select granted::int || ',' || used::int from public.allowance_buckets where pack_purchase_id = '$pk'")" = "100,100" ] \
   && ok "a failed pack refund never frees a pack another refund already settled" || bad "restore after settle: $(q "select granted || ',' || used from public.allowance_buckets where pack_purchase_id = '$pk'")"
+if ! zown_now; then   # (a rollback is never run on production now: later files changed the same functions)
 out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/zella_stripe_refunds_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_HAS_DATA* ]] && ok "the rollback refuses while refunds exist" || bad "rollback data"
+fi
 echo "$fails failed"; [ "$fails" = 0 ]

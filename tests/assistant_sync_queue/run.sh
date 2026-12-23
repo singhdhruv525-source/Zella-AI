@@ -7,14 +7,15 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zdrq_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_assistant_sync_queue   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdrq_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 # production has files applied that the records still list as pending: the suite runs on what production really is
 "$REPO/tests/lib/applied_unrecorded.sh" "$DB" > /dev/null || { echo "FAIL build: production's applied, unrecorded files"; ZCLAIM_STATUS=1; exit 1; }
-for f in sql/zella_provider_deletions_assistant.sql sql/zella_dedicated_receptionist.sql tests/tenant_isolation/suite/fixture.sql \
+for f in tests/tenant_isolation/suite/fixture.sql \
          tests/dedicated_receptionist/fixtures.sql tests/assistant_sync_queue/fixtures.sql; do
   "${P[@]}" -d "$DB" -f "$REPO/$f" > /dev/null 2>&1 || { echo "FAIL setup $f"; ZCLAIM_STATUS=1; exit 1; }
 done
@@ -50,6 +51,7 @@ FNS="'zella_assistant_stopped', 'zella_assistant_desired', 'zella_assistant_even
 fp() { q "select concat_ws('|', (select count(*) from pg_proc p where p.proname in ($FNS)), (select string_agg(tgname, ',' order by tgname) from pg_trigger where tgname like 'zella_assistant_on_%'))"; }
 TRG="zella_assistant_on_business_delete_trg,zella_assistant_on_business_trg,zella_assistant_on_deletion_request_trg,zella_assistant_on_knowledge_trg,zella_assistant_on_provider_deletion_trg,zella_assistant_on_publish_trg"
 
+if ! zown_now; then
 [ "$(fp)" = "0" ] && ok "before: no queue functions or triggers" || bad "before $(fp)"
 for f in "$FILE" "$RB"; do
   v=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -d "$DB" -f "$f" 2>&1); [[ "$v" == *ISOLATION_REQUIRED* ]] || bad "isolation $f: $v"
@@ -58,6 +60,7 @@ grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$FI
   && grep -q "lock_timeout" "$FILE" && grep -q "lock_timeout" "$RB" && [ "$(cat "$FILE" "$RB" | grep -c "__MD5_")" = 0 ] && ok "schema change lock, lock wait limit, every md5 pin filled" || bad "locks or pins"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && ok "applies" || { bad "applies: $("${P[@]}" -d "$DB" -f "$FILE" 2>&1 | grep -m2 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(fp)" = "19|$TRG" ] && ok "applies again: 19 functions, 6 triggers, nothing existing replaced" || bad "second apply $(fp)"
+fi
 
 # server only (TEN-3, SEC-5)
 for who in "$(u a1)" "$(u a2)" "$(u b1)" "$(u f1)" anon; do
@@ -103,9 +106,11 @@ due $A; due $B
 c=$(claim); ea=$(env_of "$c" $A); eb=$(env_of "$c" $B)
 [ "$(fld "$ea" operation)" = create ] && [ "$(fld "$ea" generation)" = 1 ] && [ -n "$(fld "$eb" claim_token)" ] && ok "claim: A and B each get a create envelope (generation 1)" || bad "claim $c"
 pl=$(fld "$ea" payload)
-echo "$pl" | grep -q "\"zella_business_id\": \"$A\"" && echo "$pl" | grep -q "\"zella_create_key\": \"$(q "select create_key from public.business_assistants where business_id = '$A'")\"" \
-  && ! echo "$pl" | grep -q "$B" && ! echo "$pl" | grep -qiE 'sk_live|eyJ[a-zA-Z0-9]{10,}|test-secret|Customer A|\+15555550101' && ok "A's payload: built in the database, A's metadata and create key, nothing of B's, no secret, no customer" || bad "payload"
-[ "$(q "select desired_hash = md5((public.zella_assistant_config('$A') -> 'assistant')::text) from public.business_assistants where business_id = '$A'")" = t ] && ok "desired hash = md5 of the assistant (the eval runner's hash)" || bad "hash"
+grep -q "\"zella_business_id\": \"$A\"" <<< "$pl" && grep -q "\"zella_create_key\": \"$(q "select create_key from public.business_assistants where business_id = '$A'")\"" <<< "$pl" \
+  && ! grep -q "$B" <<< "$pl" && ! grep -qiE 'sk_live|eyJ[a-zA-Z0-9]{10,}|test-secret|Customer A|\+15555550101' <<< "$pl" && ok "A's payload: built in the database, A's metadata and create key, nothing of B's, no secret, no customer" || bad "payload"
+# today the hash covers only what doesn't change with the date (sql/zella_dedicated_receptionist_calls.sql)
+SENT="public.zella_assistant_config('$A') -> 'assistant'"; zown_now && SENT="public.zella_assistant_parts('$A') -> 'stable'"
+[ "$(q "select desired_hash = md5(($SENT)::text) from public.business_assistants where business_id = '$A'")" = t ] && ok "desired hash = md5 of the assistant (the eval runner's hash)" || bad "hash"
 v=$(claim); [ "$v" = "[]" ] && ok "a second claim gets nothing while both are claimed (one in flight per business)" || bad "double claim $v"
 ta=$(fld "$ea" claim_token); tb=$(fld "$eb" claim_token)
 [ "$(dispatch "$(fld "$ea" row_id)" "$tb")" = not_claimed ] && ok "dispatch with B's token for A's row: not_claimed" || bad "cross token"
@@ -270,6 +275,7 @@ v=$(srv "select public.zella_assistant_sync_sweep(100) ->> 'verify_due'"); [ "$v
 # rollback (exact; rows kept: they belong to sql/zella_dedicated_receptionist.sql)
 n=$(q "select count(*) from public.business_assistants")
 q "create or replace function public.zella_assistant_backoff(p_attempts integer) returns interval language sql immutable as \$\$ select interval '1 second' \$\$" > /dev/null
+if ! zown_now; then
 v=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); [[ "$v" == *VERSION_MISMATCH* ]] && [ "$(fp)" = "19|$TRG" ] && ok "rollback refuses a function changed since (drift), nothing changed" || bad "rb drift $v"
 q "drop function public.zella_assistant_backoff(integer)" > /dev/null; "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 || bad "reapply"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && "${P[@]}" -d "$DB" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "0" ] && [ "$(q "select count(*) from public.business_assistants")" = "$n" ] \
@@ -277,6 +283,7 @@ q "drop function public.zella_assistant_backoff(integer)" > /dev/null; "${P[@]}"
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_dedicated_receptionist_rollback.sql" 2>&1); [[ "$v" == *ROWS_EXIST* ]] && ok "the part 1 rollback still refuses while rows exist" || bad "part1 rb $v"
 "${P[@]}" -d "$DB" -f "$FILE" > /dev/null 2>&1 && [ "$(fp)" = "19|$TRG" ] && ok "applies again after the rollback" || bad "final apply"
 v=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_dedicated_receptionist_rollback.sql" 2>&1); [[ "$v" == *VERSION_MISMATCH* && "$v" == *zella_assistant_sync_queue* ]] && ok "part 1's rollback refuses while the queue is applied" || bad "order $v"
+fi
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"
 ZCLAIM_STATUS=$fails; exit $fails

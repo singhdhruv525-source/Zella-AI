@@ -6,6 +6,7 @@
 # stale and duplicate moves refused; cancel; the list masks numbers; no direct writes; grants; rollback refuses while a
 # move is open and keeps every row.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_nummoves}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # zella_number_moves is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_number_moves}
 . "$REPO/tests/lib/aiphone_fixtures.sh"

@@ -13,11 +13,13 @@
 #   - two-person rules refuse the same person twice, and nobody approves their own request (OWN_REQUEST on purges).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_partner_equal_owner zella_message_caller_match   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zpeo_equal_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
 # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 cleanup() { [ -n "${KEEP_DB:-}" ] || psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1; }
 trap cleanup EXIT
@@ -29,7 +31,7 @@ srv() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1 | sed -E '
 # a call as a signed in person (auth.uid() functions)
 as() { "${P[@]}" -c "set client_min_messages = warning" -c "begin; select '' from (select set_config('request.jwt.claims', json_build_object('sub', '${U}$1', 'role', 'authenticated', 'aal', 'aal2')::text, true)) x(s); $2; commit;" 2>&1 \
   | grep -v '^$' | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\)' | head -1; }
-for f in zella_admin_access_safety zella_live_switches zella_platform_approvers; do
+zown_now || for f in zella_admin_access_safety zella_live_switches zella_platform_approvers; do
   "${P[@]}" -f "${PREREQ_DIR:-$REPO/sql}/$f.sql" > /dev/null 2>&1 || { bad "needs $f"; exit 1; }
 done
 
@@ -47,6 +49,7 @@ q "insert into auth.users (id, email, invited_at) values ('${U}1','owner@peo.tes
    insert into public.businesses (id, name) values ('$A', 'Partner Test Salon'), ('$B', 'Other Partner Salon')" > /dev/null || exit 1
 [ "$(srv "select public.zella_platform_partner_set('${U}1', '${U}2', 'Named for the test') ->> 'partner'")" = "${U}2" ] && ok "setup: the owner names the partner" || bad "setup partner"
 
+if ! zown_now; then
 # ---- before the file: the partner is refused where the owner is let in (the gap this file closes)
 [ "$(srv "select public.zella_retention_switch_set('${U}2', false, 'Before the file')")" = "OWNER_REQUIRED" ] && ok "before: the partner can't change data retention (the gap)" || bad "before: retention"
 [ "$(as 2 "select public.zella_is_zella_owner()")" = "f" ] && ok "before: the partner is not a Zella Voice owner to the offer checks (the gap)" || bad "before: is_zella_owner"
@@ -93,7 +96,7 @@ v=$("${P[@]}" -f "$F" 2>&1 | grep -m1 -o 'VERSION_MISMATCH')
   && ok "a function it wasn't written for: VERSION_MISMATCH, nothing changes" || bad "version guard: $v"
 q "$DEF_EXPORT" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)/$(shape)" = "$NEW" ] && ok "applies once the original is back" || { bad "final apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
-
+fi
 # ---- one rule: either owner
 [ "$(as 2 "select public.zella_is_zella_owner()")" = "t" ] && [ "$(as 1 "select public.zella_is_zella_owner()")" = "t" ] && [ "$(as 3 "select public.zella_is_zella_owner()")" = "f" ] \
   && ok "zella_is_zella_owner: the owner and the partner, never a super admin" || bad "is_zella_owner"
@@ -150,11 +153,15 @@ R5=$(run "${U}2" audit_logs); q "update public.retention_purge_runs set owner_ap
 [ "$(appr "${U}3" "$R5")" = "OWNER_REQUIRED" ] && [ "$(st "$R5")" = "requested/${U}3/-" ] && ok "a recorded yes from someone who isn't an owner now counts for nothing; the run stays waiting" || bad "half approved by a non-owner: $(appr "${U}3" "$R5") $(st "$R5")"
 [ "$(appr "${U}1" "$R5" " ->> 'status'")" = "approved" ] && [ "$(st "$R5")" = "approved/${U}3/${U}1" ] && ok "and an owner who didn't ask approves it" || bad "owner after a non-owner's yes: $(st "$R5")"
 # review 6194759454: the rollback refuses while a run approved by one owner waits to run (the earlier executor runs any approved run)
+if ! zown_now; then
 v=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 -o 'ROLLBACK_ONE_APPROVAL_RUN')
 [ "$v" = ROLLBACK_ONE_APPROVAL_RUN ] && [ "$(fp)/$(shape)" = "$NEW" ] && ok "rollback refuses while a run approved by one owner waits to run, changing nothing" || bad "rollback one approval: $v"
+fi
 q "update public.retention_purge_runs set status = 'cancelled' where id = '$R4'" > /dev/null
+if ! zown_now; then
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)/$(shape)" = "$ORIG" ] && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)/$(shape)" = "$NEW" ] \
   && ok "once those runs are cancelled (a run approved by both, the earlier way, doesn't block), it rolls back, and applies again" || bad "rollback after cancel: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+fi
 # review 6194759454 (follow up): under the earlier rule an admin who wasn't an owner filled the second place of the
 # owner's run, then became the partner. Their old yes doesn't count by itself; as an owner now, they may approve afresh.
 R6=$(run "${U}1" message_bodies); q "update public.retention_purge_runs set second_approved_by = '${U}2', second_approved_at = now() - interval '1 day' where id = '$R6'" > /dev/null
@@ -187,18 +194,20 @@ v=$(srv "select public.zella_delete_draft_business('$A', '${U}2', 'Wrong name', 
 [ "$v" = "NAME_MISMATCH" ] && [ "$(q "select count(*) from public.businesses where id in ('$A','$B')")" = "2" ] && ok "the partner passes the draft delete check and reaches the typed name check (NAME_MISMATCH); both businesses remain" || bad "partner draft: $v"
 
 # ---- the setup wizard's voice
-q "insert into public.business_voice (business_id, voice_id, provider, updated_by) values ('$A', 'fake-voice-a', 'cartesia', '${U}1'), ('$B', 'fake-voice-b', 'cartesia', '${U}1')
+VA=fake-voice-a; VB=fake-voice-b   # today only voices on Zella Voice's own list can be stored (D-335)
+if zown_now; then VA=$(q "select value -> 0 ->> 'id' from public.platform_settings where key = 'voice_tts_choices'"); VB=$(q "select value -> 1 ->> 'id' from public.platform_settings where key = 'voice_tts_choices'"); fi
+q "insert into public.business_voice (business_id, voice_id, provider, updated_by) values ('$A', '$VA', 'cartesia', '${U}1'), ('$B', '$VB', 'cartesia', '${U}1')
    on conflict (business_id) do update set voice_id = excluded.voice_id" > /dev/null
 [ "$(srv "select public.zella_setup_voice_apply('$A', null, '${U}6') ->> 'reason'")" = "NOT_ALLOWED" ] && ok "a read only admin can't set a business's voice" || bad "readonly voice"
-[ "$(srv "select public.zella_setup_voice_apply('$A', null, '${U}2') ->> 'changed'")" = "true" ] && [ "$(q "select voice_id from public.business_voice where business_id = '$B'")" = "fake-voice-b" ] \
+[ "$(srv "select public.zella_setup_voice_apply('$A', null, '${U}2') ->> 'changed'")" = "true" ] && [ "$(q "select voice_id from public.business_voice where business_id = '$B'")" = "$VB" ] \
   && ok "the partner sets business A's voice; business B's is unchanged" || bad "partner voice: $(srv "select public.zella_setup_voice_apply('$A', null, '${U}2')")"
 
 # ---- platform alert emails: a group only the owner held (admins.manage) now reaches the partner too
-q "insert into public.platform_settings (key, value) values ('email_live', 'true'), ('email_from_address', '\"alerts@peo.test\"') on conflict (key) do update set value = excluded.value;
+q "$(zown_now && echo "set zella.sender_setting = 'on';") insert into public.platform_settings (key, value) values ('email_live', 'true'), ('email_from_address', '\"alerts@peo.test\"') on conflict (key) do update set value = excluded.value;
    insert into public.platform_alert_rules (kind, destination, email_permission, severity) values ('peo_test_kind', 'bell_and_email', 'admins.manage', 'urgent') on conflict (kind) do update set email_permission = excluded.email_permission;
    insert into public.platform_alerts (kind, severity, title) values ('peo_test_kind', 'urgent', 'Fake alert')" > /dev/null
 to=$(q "select public.zella_claim_admin_alert_email(5) -> 'to'")
-echo "$to" | grep -q 'partner@peo.test' && echo "$to" | grep -q 'owner@peo.test' && ! echo "$to" | grep -q 'billing@peo.test' && ! echo "$to" | grep -q 'super@peo.test' \
+grep -q 'partner@peo.test' <<< "$to" && grep -q 'owner@peo.test' <<< "$to" && ! grep -q 'billing@peo.test' <<< "$to" && ! grep -q 'super@peo.test' <<< "$to" \
   && ok "an admins.manage alert email goes to both owners, not to a billing or super admin" || bad "alert email: $to"
 q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
 
@@ -256,11 +265,13 @@ RQ=$(areq "${U}2" "${U}1" super_admin "The owner steps back")
 [ "$(adec "${U}2" "$RQ")" = "OWN_REQUEST" ] && ok "the partner, who asked, can't confirm the owner's demotion" || bad "partner own"
 [ "$(adec "${U}1" "$RQ" true null " ->> 'status'")" = "applied" ] && [ "$(q "select role from public.platform_admins where user_id = '${U}1'")" = "super_admin" ] \
   && ok "the owner confirms; the owner role becomes super admin" || bad "demote: $(adec "${U}1" "$RQ")"
+if ! zown_now; then
 # review 6194759454: the partner is now the only owner; the earlier functions let in only the owner role, so the rollback
 # refuses until an active admin holds it again
 B4="$(fp)/$(shape)"; v=$("${P[@]}" -f "$RB" 2>&1 | grep -m1 -o 'ROLLBACK_NO_OWNER_ROLE')
 [ "$v" = ROLLBACK_NO_OWNER_ROLE ] && [ "$(fp)/$(shape)" = "$B4" ] && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_owner_change_guard'")" = 1 ] \
   && [ "$(srv "select public.zella_platform_approver_kind('${U}2')")" = "partner" ] && ok "rollback refuses while no active admin holds the owner role (ROLLBACK_NO_OWNER_ROLE), changing nothing" || bad "rollback with no owner role: $v"
+fi
 # LAST_OWNER: the partner is now the only owner
 RQ=$(areq "${U}2" "${U}2" deactivate "Leaving")
 [[ "$RQ" =~ ^[0-9a-f-]{36}$ ]] && ok "an owner may ask about themselves" || bad "self ask: $RQ"

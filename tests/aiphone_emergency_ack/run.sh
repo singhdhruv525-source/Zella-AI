@@ -5,6 +5,7 @@
 # minutes or not an emergency doesn't (a resolved one isn't late either); acknowledging closes the platform alert; alerts never carry caller details; the
 # Quality list (businesses.view) with minutes; grants; the job starts off; rollback keeps every row.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_emergency}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # zella_emergency_ack is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
 export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_emergency_ack}
 . "$REPO/tests/lib/aiphone_fixtures.sh"

@@ -13,12 +13,15 @@
 # request waits or an ask is open, refuses drift, then restores the six functions exactly.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_platform_approvers zella_message_caller_match   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zaip_approvers}
+DB=${DB:-zaip_approvers_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # never the shared template: build_live.sh would hand it back as it is, and this suite would change it
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
 # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026)
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || exit 1
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB with (force)" > /dev/null 2>&1; [ -z "${TMPD:-}" ] || rm -rf "$TMPD"' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_platform_approvers.sql"; RB="$REPO/sql/rollback/zella_platform_approvers_rollback.sql"
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -26,7 +29,7 @@ q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
 srv() { "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1; }
 # zella_rollback_approvals: the rollback of this file undoes a security rule, so it needs a Zella Voice owner's approval
 # (owner decision D-119; replaces CodeRabbit PR #242)
-for f in zella_admin_access_safety zella_live_switches zella_rollback_approvals; do
+zown_now || for f in zella_admin_access_safety zella_live_switches zella_rollback_approvals; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "needs $f"; exit 1; }
 done
 U=c9000000-0000-0000-0000-00000000000
@@ -53,10 +56,28 @@ req() { srv "select public.zella_live_switch_request_on('$1', '$2', ${3:-null}, 
 dec() { srv "select public.zella_live_switch_decide('$1', '$2', $3, ${4:-null}, ${5:-null})${6:-}"; }
 ask() { srv "select public.zella_live_switch_ask_stop('$1', '$2', ${3:-null}, ${4:-null})${5:-}"; }
 pset() { srv "select public.zella_platform_partner_set('$1', ${2:-null}, ${3:-null})${4:-}"; }
+# D-80, two equal owners (sql/zella_partner_equal_owner.sql): on production now the partner is an owner too, so clearing or
+# replacing them needs an owner_change request that another owner confirms; the direct way must be refused
+pask() { srv "select public.zella_access_request('${U}1', 'owner_change', '$1', '$2', null, 'Owner change in the test')"; }
+pyes() { srv "select public.zella_access_decide('${U}6', '$1', true, 'Confirmed') ->> 'status'"; }
+# pswap <new partner|''> <reason>: the partner changes, by the way the rules of that day allow; prints true when it did
+pswap() {
+  local to=null cur v; [ -n "$1" ] && to="'$1'"
+  if zown_now; then
+    cur=$(q "select user_id from public.platform_partner")
+    if [ -n "$cur" ]; then
+      v=$(pset "${U}1" "$to" "'$2'"); [ "$v" = OWNER_CHANGE_NEEDS_REQUEST ] || { echo "direct: $v"; return; }
+      v=$(pyes "$(pask "$cur" clear_partner)"); [ "$v" = applied ] || { echo "request: $v"; return; }
+    fi
+    [ -n "$1" ] || { q "select (count(*) = 0)::text from public.platform_partner"; return; }
+  fi
+  pset "${U}1" "$to" "'$2'" "->> 'changed'"
+}
 val() { q "select value from public.platform_settings where key = '$1'"; }
 # an owner approves this rollback (D-119): one approval, used by the next rollback that has something to undo
 approve() { q "select public.zella_rollback_approve('${U}1', 'zella_platform_approvers', 'Test rollback')" > /dev/null; }
 
+if ! zown_now; then
 # the gap
 [ "$(srv "select public.zella_actor_is_approver('${U}7')")" = "t" ] && ok "before: an admin marked can_approve is an approver (R1, the gap)" || bad "before: legacy approver"
 R0=$(req "${U}3" email_live null "'Gap check'")
@@ -95,6 +116,7 @@ approve
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true/0" ] && [ "$(fp)" = "$orig" ] && ok "rollback restores the six functions exactly and keeps the tables" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$orig" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "8/true/6" ] && ok "applies again after the rollback" || bad "re-apply"
+fi
 [ "$(q "select count(*) from public.platform_partner")" = "0" ] && ok "no partner is seeded: nobody is the partner until the owner names one" || bad "seeded partner"
 
 # the one rule
@@ -119,7 +141,17 @@ v=$(srv "select public.zella_admin_access_set('${U}1', '${U}5', 'read_only_admin
 [ "$(srv "select public.zella_platform_approver_kind('${U}2') || '/' || public.zella_platform_approver_kind('${U}1') || '/' || public.zella_platform_is_approver('${U}2')")" = "partner/owner/true" ] \
   && ok "the partner is an approver, kind partner" || bad "partner kind"
 [ "$(pset "${U}1" "'${U}2'" "'Again'" "->> 'changed'")" = "false" ] && ok "naming the same partner again changes nothing" || bad "partner twice"
+if zown_now; then
+  [ "$(pset "${U}2" "'${U}8'" "'Swap'")" = "OWNER_CHANGE_NEEDS_REQUEST" ] && ok "the partner can't replace themselves directly (needs both owners)" || bad "partner by partner"
+  [ "$(pset "${U}1" "'${U}8'" "'Swap'")" = "OWNER_CHANGE_NEEDS_REQUEST" ] && [ "$(pset "${U}1" null "'Clear'")" = "OWNER_CHANGE_NEEDS_REQUEST" ] \
+    && ok "nor can the owner alone replace or clear the partner" || bad "partner by owner alone"
+  PR=$(pask "${U}2" clear_partner)
+  [ "$(srv "select public.zella_access_decide('${U}1', '$PR', true, 'Myself')")" = OWN_REQUEST ] && [ "$(q "select user_id from public.platform_partner")" = "${U}2" ] \
+    && ok "the owner who asked can't confirm it alone; the partner stays" || bad "owner change alone"
+  srv "select public.zella_access_cancel('${U}1', '$PR')" > /dev/null
+else
 [ "$(pset "${U}2" "'${U}8'" "'Swap'")" = "OWNER_REQUIRED" ] && ok "the partner can't change the partner" || bad "partner by partner"
+fi
 [ "$(srv "insert into public.platform_partner (user_id, reason, set_by) values ('${U}3', 'sneak', '${U}3')" | grep -c 'permission denied')" = "1" ] && ok "the server key can't write the partner directly" || bad "partner direct"
 v=$(srv "select (j ->> 'me') || '/' || (j -> 'partner' ->> 'email') || '/' || jsonb_array_length(j -> 'owners') from public.zella_platform_approvers('${U}1') j")
 [ "$v" = "owner/partner@approvers.test/2" ] && ok "the approvers read names the owners and the partner" || bad "approvers read: $v"
@@ -192,18 +224,19 @@ R4=$(req "${U}3" calls_live null "'Again'")
 # a former partner's yes no longer counts
 R5=$(req "${U}3" calls_live null "'Calls ready again'")
 [ "$(dec "${U}2" "$R5" true "'ON'" null "->> 'waiting_for'")" = "owner" ] && ok "the partner says yes first; waiting for the owner" || bad "partner first"
-pset "${U}1" "'${U}8'" "'Partner changed'" > /dev/null
+v=$(pswap "${U}8" "Partner changed"); [ "$v" = true ] || bad "partner to 8: $v"
 [ "$(dec "${U}1" "$R5" true "'ON'" null "->> 'waiting_for'")" = "partner" ] && [ "$(val calls_live)" = "false" ] && ok "after the partner changes, the former partner's yes doesn't count" || bad "former partner"
 [ "$(dec "${U}8" "$R5" true "'ON'" null "->> 'status'")" = "applied" ] && ok "the new partner's yes completes it" || bad "new partner"
 # nothing without a partner
 off "${U}1" calls_live null "'OFF'" "'Again'" > /dev/null
-[ "$(pset "${U}1" null "'No partner for now'" "->> 'changed'")" = "true" ] && [ "$(q "select count(*) from public.audit_logs where action = 'admin.partner_cleared'")" = "1" ] \
+[ "$(pswap "" "No partner for now")" = "true" ] && [ "$(if zown_now; then q "select count(*) from public.audit_logs where action = 'admin.owner_changed' and new_data ->> 'change' = 'clear_partner' and entity_id::text = '${U}8'"
+    else q "select count(*) from public.audit_logs where action = 'admin.partner_cleared'"; fi)" = "1" ] \
   && ok "the owner clears the partner (audited)" || bad "clear"
 R6=$(req "${U}1" calls_live null "'No partner'")
 [ "$(dec "${U}6" "$R6" true "'ON'")" = "PARTNER_NOT_SET" ] && [ "$(val calls_live)" = "false" ] && ok "without a partner nothing can be switched on" || bad "no partner"
 [ "$(off "${U}8" email_live null "'OFF'" "'Former partner'")" = "APPROVER_REQUIRED" ] && ok "a former partner can't switch off" || bad "former off"
 srv "select public.zella_live_switch_cancel('${U}1', '$R6')" > /dev/null
-pset "${U}1" "'${U}2'" "'Partner back'" > /dev/null
+v=$(pswap "${U}2" "Partner back"); [ "$v" = true ] || bad "partner to 2: $v"
 
 # a business's full service, the same way
 [ "$(off "${U}4" full_service "'$A'" "'OFF'" "'Wrong bookings'")" = "APPROVER_REQUIRED" ] && ok "on call can't put a business in message only" || bad "mo on call"
@@ -219,24 +252,24 @@ R7=$(req "${U}3" full_service "'$A'" "'Bookings fixed'")
 # a yes counts only for the role its giver held when giving it and still holds (AA2, AA13)
 cancel() { srv "select public.zella_live_switch_cancel('${U}1', '$1')" > /dev/null; }
 R9=$(req "${U}3" calls_live null "'Ops asks first'")
-pset "${U}1" "'${U}3'" "'Ops lead is the partner now'" > /dev/null
+v=$(pswap "${U}3" "Ops lead is the partner now"); [ "$v" = true ] || bad "partner to 3: $v"
 v=$(dec "${U}1" "$R9" true "'ON'" null "->> 'waiting_for'")
 [ "$v" = "partner" ] && [ "$(val calls_live)" = "false" ] && ok "a request made before its asker became the partner is not the partner's yes" || bad "requester kind at request: $v"
 [ "$(dec "${U}3" "$R9" true "'ON'")" = "OWN_REQUEST" ] && ok "and the asker still can't approve it (cancel and ask again)" || bad "requester partner own"
-cancel "$R9"; pset "${U}1" "'${U}2'" "'Partner back'" > /dev/null
+cancel "$R9"; v=$(pswap "${U}2" "Partner back"); [ "$v" = true ] || bad "partner to 2: $v"
 R10=$(req "${U}3" calls_live null "'Calls ready'")
 [ "$(dec "${U}2" "$R10" true "'ON'" null "->> 'waiting_for'")" = "owner" ] || bad "partner yes first"
 # an overlap made before zella_platform_partner_guard existed (or with triggers off): the vote rule still holds
 q "set session_replication_role = replica; update public.platform_admins set role = 'zella_owner' where user_id = '${U}2'" > /dev/null
-pset "${U}1" "'${U}8'" "'New partner after a promotion'" > /dev/null
+v=$(pswap "${U}8" "New partner after a promotion"); [ "$v" = true ] || bad "partner to 8: $v"
 v=$(dec "${U}8" "$R10" true "'ON'" null "->> 'waiting_for'")
 [ "$v" = "owner" ] && [ "$(val calls_live)" = "false" ] && ok "a former partner's yes is not reused as an owner's yes after a promotion" || bad "partner vote as owner: $v"
 [ "$(dec "${U}2" "$R10" true "'ON'" null "->> 'status'")" = "applied" ] && [ "$(val calls_live)" = "true" ] && ok "the newly made owner may say yes again, as the owner: on" || bad "re-vote as owner"
 off "${U}1" calls_live null "'OFF'" "'Again'" > /dev/null
-q "update public.platform_admins set role = 'security_admin' where user_id = '${U}2'" > /dev/null; pset "${U}1" "'${U}2'" "'Partner back'" > /dev/null
+q "update public.platform_admins set role = 'security_admin' where user_id = '${U}2'" > /dev/null; v=$(pswap "${U}2" "Partner back"); [ "$v" = true ] || bad "partner to 2: $v"
 R11=$(req "${U}3" calls_live null "'Calls ready'")
 dec "${U}2" "$R11" true "'ON'" > /dev/null
-pset "${U}1" "'${U}8'" "'Swap'" > /dev/null; pset "${U}1" "'${U}2'" "'Swap back'" > /dev/null
+v=$(pswap "${U}8" "Swap"); [ "$v" = true ] || bad "partner to 8: $v"; v=$(pswap "${U}2" "Swap back"); [ "$v" = true ] || bad "partner to 2: $v"
 v=$(dec "${U}1" "$R11" true "'ON'" null "->> 'waiting_for'")
 [ "$v" = "partner" ] && [ "$(val calls_live)" = "false" ] && ok "a yes from an earlier appointment as partner doesn't count after being named again" || bad "reappointed partner: $v"
 v=$(srv "select (r ->> 'waiting_for') || '/' || (r ->> 'can_decide') from jsonb_array_elements(public.zella_live_switches('${U}2') -> 'requests') r where r ->> 'id' = '$R11'")
@@ -252,10 +285,12 @@ q "update public.platform_admins set role = 'security_admin' where user_id = '${
 # a decision waits for a partner change in progress, and then sees it
 R13=$(req "${U}3" calls_live null "'Calls ready'")
 dec "${U}1" "$R13" true "'ON'" > /dev/null
-"${P[@]}" -c "set role service_role; begin; select public.zella_platform_partner_set('${U}1', null, 'Clearing the partner'); select pg_sleep(2); commit;" > /dev/null 2>&1 &
+CLR="public.zella_platform_partner_set('${U}1', null, 'Clearing the partner')"
+zown_now && CLR="public.zella_access_decide('${U}6', '$(pask "${U}2" clear_partner)', true, 'Confirmed')"
+"${P[@]}" -c "set role service_role; begin; select $CLR; select pg_sleep(2); commit;" > /dev/null 2>&1 &
 sleep 0.5; v=$(dec "${U}2" "$R13" true "'ON'"); wait
 [ "$v" = "APPROVER_REQUIRED" ] && [ "$(val calls_live)" = "false" ] && ok "a yes given while the partner is being removed waits and then doesn't count" || bad "partner lock: $v"
-pset "${U}1" "'${U}2'" "'Partner back'" > /dev/null; cancel "$R13"
+v=$(pswap "${U}2" "Partner back"); [ "$v" = true ] || bad "partner to 2: $v"; cancel "$R13"
 # an ask to stop waits for a switch off in progress, so it never stays open for a switch that is off
 "${P[@]}" -c "set role service_role; begin; select public.zella_live_switch_off('${U}1', 'sms_live', null, 'OFF', 'Switching off now'); select pg_sleep(2); commit;" > /dev/null 2>&1 &
 sleep 0.5; v=$(ask "${U}4" sms_live null "'Wrong texts'"); wait
@@ -326,8 +361,14 @@ v=$(dec "${U}1" "$RE" true "'ON'" "'Owner agrees'" "->> 'status'"); wait; rm -rf
 RD=$(req "${U}3" calls_live null "'Calls ready a third time'")
 dec "${U}1" "$RD" true "'ON'" "'Owner agrees'" > /dev/null
 TMPD=$(mktemp -d)
+DEACT="public.zella_admin_access_set('${U}1', '${U}2', 'security_admin', false, null, null, 'security_admin', true) -> 'after' ->> 'is_active'"
+if zown_now; then
+  [ "$(srv "select $DEACT")" = OWNER_CHANGE_NEEDS_REQUEST ] && [ "$(q "select is_active from public.platform_admins where user_id = '${U}2'")" = t ] \
+    && ok "one owner alone can't deactivate the partner" || bad "partner deactivated by one owner"
+  DEACT="(public.zella_access_decide('${U}6', '$(pask "${U}2" deactivate)', true, 'Confirmed') ->> 'status' <> 'applied')::text"
+fi
 ( PGAPPNAME=zdeact "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "set local role service_role" \
-    -c "select public.zella_admin_access_set('${U}1', '${U}2', 'security_admin', false, null, null, 'security_admin', true) -> 'after' ->> 'is_active'" \
+    -c "select $DEACT" \
     -c "reset role" -c "select pg_sleep(3)" -c "commit" > "$TMPD/deact" 2>&1 ) &
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zdeact' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
 ( PGAPPNAME=zpdec "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" \
@@ -365,6 +406,7 @@ for t in platform_partner live_switch_approvals live_switch_stop_asks; do
   [ "$v" = "truefalsefalse" ] && ok "$t: row security on, nobody signed in reads it, the server key can't write it" || bad "table $t: $v"
 done
 
+if ! zown_now; then
 # rollback guards
 R8=$(req "${U}3" email_live null "'Waiting'")
 [ "$R8" = "ALREADY_ON" ] && off "${U}1" email_live null "'OFF'" "'For rollback test'" > /dev/null && R8=$(req "${U}3" email_live null "'Waiting'")
@@ -447,4 +489,5 @@ out=$("${P[@]}" -f "$REPO/sql/rollback/zella_rollback_approvals_rollback.sql" 2>
   && ok "the approvals file's rollback refuses while a replaced function is still this file's version (ROLLBACK_BLOCKED), keeping the approval check" \
   || bad "replaced functions only: state=$(state) $(echo "$out" | grep -m1 ERROR)"
 
+fi
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
