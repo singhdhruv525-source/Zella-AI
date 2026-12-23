@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/Icon";
 import { initials } from "../BusinessUI";
 import { plural } from "../BusinessShared";
+import { placeWords } from "./callWords";
 
 export const FIELD = "tw:flex tw:flex-col tw:gap-2 tw:[&>[data-slot=native-select-wrapper]]:w-full";
 export const CARD = "tw:gap-4 tw:py-5";
@@ -59,7 +60,7 @@ export function RecordingPlayer({ src, length }) {
       <div className="tw:flex tw:items-center tw:gap-3">
         <Button size="icon" aria-label={playing ? "Pause the recording" : "Play the recording"} onClick={() => (playing ? audio.current.pause() : play())}><Icon name={playing ? "pause" : "play_arrow"} size="sm" /></Button>
         <input type="range" min="0" max={Math.max(1, Math.floor(total))} step="1" value={Math.min(Math.floor(at), Math.max(1, Math.floor(total)))} disabled={!total} aria-label="Place in the recording"
-          aria-valuetext={`${clock(at)} of ${clock(total)}`} onChange={(e) => { const t = Number(e.target.value); audio.current.currentTime = t; setAt(t); }}
+          aria-valuetext={`${placeWords(at)} of ${placeWords(total)}`} onChange={(e) => { const t = Number(e.target.value); audio.current.currentTime = t; setAt(t); }}
           className="tw:h-[var(--zella-tap-min)] tw:min-w-0 tw:flex-1 tw:cursor-pointer tw:accent-primary tw:outline-none tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring" />
         <span className="tw:text-sm tw:tabular-nums tw:text-muted-foreground">{clock(at)} / {clock(total)}</span>
       </div>

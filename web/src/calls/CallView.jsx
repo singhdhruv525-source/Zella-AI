@@ -20,7 +20,7 @@ import { NARROW_PHONE_QUERY, escalationWords } from "../callCard.js";
 import { assigneeChoices } from "../crm/assignee";
 import { alertEmailWords } from "../emergencyEmailState";
 import { countOf, rowsOf } from "../home/useCard";
-import { formatPhone } from "../lib/format";
+import { formatPhoneUs } from "../lib/format";
 import { useMatchMedia } from "../navigation/usePhoneLayout.js";
 import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { useStopped } from "../paymentStopContext";
@@ -164,7 +164,7 @@ function CallerCard({ call, person, about, workspace, canWrite, busy, run, onNot
         {about.error ? <Failed onRetry={about.reload}>The caller's details didn't load.</Failed> : about.loading && !about.data ? <p className={MUTED} role="status">Loading…</p> : (
           <>
             <p className="tw:m-0 tw:font-medium">{callerName(personName(person))}</p>
-            <p className={MUTED}>{phone ? formatPhone(phone) : "Number hidden"}</p>
+            <p className={MUTED}>{phone ? formatPhoneUs(phone) : "Number hidden"}</p>
             {person ? <p className={MUTED}>{term("customer")} since {new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: tz }).format(new Date(person.created_at))}{about.data.visits > 0 && `, ${plural(about.data.visits, "visit")}`}</p>
               : <p className={MUTED}>Not in your list yet</p>}
             {person && (person.do_not_call || person.do_not_contact) && <p className="tw:m-0 tw:font-medium tw:text-destructive">They asked not to be {person.do_not_contact ? "contacted" : "called"}.</p>}
@@ -176,7 +176,7 @@ function CallerCard({ call, person, about, workspace, canWrite, busy, run, onNot
           <form className={FORM} onSubmit={createLead}>
             <div className={FIELD}><Label htmlFor="call-lead-first">First name</Label><Input id="call-lead-first" value={lead.first} onChange={(e) => setLead({ ...lead, first: e.target.value })} autoFocus /></div>
             <div className={FIELD}><Label htmlFor="call-lead-last">Last name</Label><Input id="call-lead-last" value={lead.last} onChange={(e) => setLead({ ...lead, last: e.target.value })} /></div>
-            <p className={MUTED}>Uses {formatPhone(call.from_number)}. If they're already in your list, the call links to them instead.</p>
+            <p className={MUTED}>Uses {formatPhoneUs(call.from_number)}. If they're already in your list, the call links to them instead.</p>
             <div className="tw:flex tw:flex-wrap tw:gap-2"><Button type="submit" disabled={Boolean(busy)}>{busy === "lead" ? "Saving…" : "Create lead"}</Button><Button variant="outline" onClick={() => setLead(null)}>Cancel</Button></div>
           </form>
         )}

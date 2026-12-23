@@ -2,8 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { formatPhoneUs } from "../src/lib/format.js";
 import { CALL_PAGES, callHref, callIn, filterOf, listArgs, missingFunction, tabHref, tabIn, tabsFor } from "../src/calls/callsHub.js";
-import { DEFAULT_RECEPTIONIST, OUTCOMES, callerName, lengthWords, mayCall, receptionistOf, recordingAllowed, resultWords, transcriptTurns, whatHappened, whenWords } from "../src/calls/callWords.js";
+import { DEFAULT_RECEPTIONIST, OUTCOMES, callerName, lengthWords, mayCall, placeWords, receptionistOf, suggestionFacts, suggestionOpen, recordingAllowed, resultWords, transcriptTurns, whatHappened, whenWords } from "../src/calls/callWords.js";
 
 const ID = "0c000000-0000-4000-8000-000000000001", TZ = "America/New_York";
 const all = () => true;
@@ -73,7 +74,9 @@ test("when and how long, in words, on the business's clock", () => {
   assert.equal(whenWords("2026-12-22T03:00:00Z", TZ, now), "Yesterday, 10:00 PM", "already the 22nd in London");
   assert.match(whenWords("2026-12-01T15:42:00Z", TZ, now), /Dec 1, 10:42 AM$/);
   assert.equal(whenWords(null, TZ, now), "–");
-  assert.deepEqual([134, 48, 62, 3725, 0, null].map(lengthWords), ["2 min 14 s", "0 min 48 s", "1 min 02 s", "1 h 02 min", "–", "–"]);
+  assert.deepEqual([60, 3600, 59.6].map(lengthWords), ["1 min", "1 h", "1 min"], "no empty part, and never 60 s");
+  assert.deepEqual([0, 0.4, 47, 134].map(placeWords), ["0 s", "0 s", "47 s", "2 min 14 s"], "the player, for a screen reader");
+  assert.deepEqual([134, 48, 62, 3725, 0, null].map(lengthWords), ["2 min 14 s", "48 s", "1 min 2 s", "1 h 2 min", "–", "–"]);
 });
 
 test("what happened is the summary, or an honest line without one", () => {
@@ -120,4 +123,38 @@ test("nothing is written for a viewer or during the payment stop, and no name fo
   assert.match(view, /const canWrite = workspace\.role !== "viewer" && !stopped;/);
   assert.match(src("calls/AttentionList.jsx"), /show === "open" && canWrite && <Button/);
   for (const f of ["CallsHub", "CallList", "CallView", "AttentionList", "CallSuggestions"]) assert.doesNotMatch(src(`calls/${f}.jsx`), /\b(Lez|Ava)\b/, f);
+});
+
+test("a suggestion says what was found in words, for every key the database can save", () => {
+  const sql = readFileSync(new URL("../../sql/zella_call_intelligence.sql", import.meta.url), "utf8");
+  const keys = [...sql.match(/foreach k in array array\[([^\]]+)\]/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.deepEqual(keys, ["name", "email", "phone", "service", "preferred_time"]);
+  const facts = suggestionFacts({ name: "Nia Example", email: "nia@example.com", phone: "+15555550100", service: "Bridal package", preferred_time: "Friday morning", other_key: "x" });
+  assert.deepEqual(facts, ["Name: Nia Example", "Email: nia@example.com", "Phone: given on the call", "Service: Bridal package", "Preferred time: Friday morning"], "never the number in a list, never an unknown key");
+  assert.equal(facts.length, keys.length);
+  assert.deepEqual(suggestionFacts(null), []);
+});
+
+test("what is still open is the text the database saves, or its kind in words", () => {
+  const sql = readFileSync(new URL("../../sql/zella_call_intelligence.sql", import.meta.url), "utf8");
+  const kinds = [...sql.match(/x ->> 'kind' in \(([^)]+)\)/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.deepEqual(suggestionOpen([{ kind: "quote", text: "Wants a price for four people" }]), ["Wants a price for four people"]);
+  assert.deepEqual(suggestionOpen(kinds.map((kind) => ({ kind }))), ["A call back", "A question", "A quote", "A complaint", "Something else"]);
+  assert.deepEqual(suggestionOpen([{ kind: "new_code" }]), ["Something else"]);
+  assert.deepEqual(suggestionOpen(null), []);
+});
+
+test("a number reads the US way with a hyphen, from one formatter; other countries and extensions keep their own form", () => {
+  for (const n of ["+15555550100", "15555550100", "5555550100", "(555) 555 0100", "555-555-0100"]) assert.equal(formatPhoneUs(n), "(555) 555-0100", n);
+  assert.equal(formatPhoneUs("+442079460958"), "+44 207 946 0958");
+  assert.equal(formatPhoneUs("+1 555 555 0100 ext 45"), "+1 555 555 0100 ext 45");
+  assert.equal(formatPhoneUs(null), "");
+  for (const f of ["calls/CallView.jsx", "BusinessCallbacks.jsx"]) { assert.match(src(f), /formatPhoneUs\(/, f); assert.doesNotMatch(src(f), /formatPhone\(|>\{cb\.contact_number\}/, f); }
+  assert.doesNotMatch(src("BusinessCallbacks.jsx"), /\?\? cb\.contact_number/, "a pop up's title and a new task's name never carry a raw number");
+});
+
+test("the phone's bottom strip has its room, and the keyboard's focus stops above it", () => {
+  const css = src("styles/phone-nav.css");
+  assert.match(css, /pn-has-strip \{ --pn-strip-h: 56px; \}/, "the strip is 46 high with 8 under it");
+  assert.match(css, /html\.pn-phone \{[^}]*scroll-padding-bottom: calc\(var\(--pn-bar-h\) \+ var\(--pn-safe\) \+ var\(--pn-strip-h\) \+ var\(--pn-action-h\)/);
 });

@@ -6,6 +6,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { explain, plural, useLoad } from "../BusinessShared";
 import { useStopped } from "../paymentStopContext";
 import { supabase } from "../supabase";
+import { suggestionFacts, suggestionOpen } from "./callWords";
 import { CARD } from "./parts";
 
 const INTENT_LABEL = { book_appointment: "Wants to book", reschedule: "Wants to reschedule", cancel: "Wants to cancel", question: "Had a question", quote_request: "Asked for a quote", complaint: "Complaint", callback_request: "Wants a call back", message: "Left a message", emergency: "Emergency", sales_lead: "New inquiry", other: "Other" };
@@ -36,9 +37,7 @@ export function CallSuggestions({ workspace, refreshKey, onNotice }) {
       <CardContent>
         <ul className="tw:m-0 tw:list-none tw:divide-y tw:divide-border tw:p-0">
           {data.map((i) => {
-            const d = i.details ?? {};
-            const found = ["name", "email", "service", "preferred_time"].filter((k) => d[k]).map((k) => `${k.replace("_", " ")}: ${d[k]}`);
-            const open = (i.unresolved ?? []).map((u) => u.summary ?? u.kind).join("; ");
+            const found = suggestionFacts(i.details), open = suggestionOpen(i.unresolved).join("; ");
             return (
               <li key={i.id} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:py-3">
                 <div className="tw:min-w-0 tw:flex-1 tw:basis-60">

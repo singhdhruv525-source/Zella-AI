@@ -38,12 +38,15 @@ export function whenWords(value, tz, now = new Date()) {
   return `${day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : formatDay(value, tz)}, ${formatTime(value, tz)}`;
 }
 
-const two = (n) => String(n).padStart(2, "0");
+// "48 s", "2 min 14 s", "1 h 2 min": only the parts there are, no leading zeros
 export function lengthWords(seconds) {
   const s = Math.round(Number(seconds) || 0);
   if (s <= 0) return "–";
-  return s >= 3600 ? `${Math.floor(s / 3600)} h ${two(Math.floor((s % 3600) / 60))} min` : `${Math.floor(s / 60)} min ${two(s % 60)} s`;
+  const parts = s >= 3600 ? [[Math.floor(s / 3600), "h"], [Math.floor((s % 3600) / 60), "min"]] : [[Math.floor(s / 60), "min"], [s % 60, "s"]];
+  return parts.filter(([n]) => n > 0).map(([n, unit]) => `${n} ${unit}`).join(" ");
 }
+// a place in a recording, read out: the start is a place too
+export const placeWords = (seconds) => (Math.round(Number(seconds) || 0) > 0 ? lengthWords(seconds) : "0 s");
 
 export const whatHappened = (call) => call.summary?.trim() || (call.status === "missed" ? "No message left" : "No summary");
 
@@ -60,3 +63,10 @@ export function transcriptTurns(lines) {
     return { side, text: said && side ? said[2] : text };
   });
 }
+
+// What the receptionist noticed on a call (zella_save_call_insight saves only these keys and kinds). A key without a word
+// here is never shown, and a list never shows a number.
+const FACT = [["name", "Name"], ["email", "Email"], ["phone", "Phone"], ["service", "Service"], ["preferred_time", "Preferred time"]];
+export const suggestionFacts = (details) => FACT.filter(([key]) => details?.[key]).map(([key, label]) => `${label}: ${key === "phone" ? "given on the call" : details[key]}`);
+const OPEN_KIND = { callback: "A call back", question: "A question", quote: "A quote", complaint: "A complaint" };
+export const suggestionOpen = (unresolved) => (unresolved ?? []).map((u) => u.text?.trim() || OPEN_KIND[u.kind] || "Something else");

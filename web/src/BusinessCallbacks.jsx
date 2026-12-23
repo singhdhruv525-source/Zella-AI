@@ -10,7 +10,9 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { PAGE_SIZE, explain, loadPeople, orThrow, useLoad } from "./BusinessShared";
 import { callerName, whenWords } from "./calls/callWords";
 import { Choices, PageRow, PersonAvatar } from "./calls/parts";
+import { nameOr } from "./home/homeReads";
 import { allRows } from "./home/useCard";
+import { formatPhoneUs } from "./lib/format";
 import { ATTEMPT_LABEL, CB_CLOSED, CB_REASON, CB_STATUS, NewCallbackModal, PRIORITY_TONE, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
@@ -106,7 +108,7 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
       const dueDay = new Date(Date.now() + days * 86400000).toLocaleDateString("en-CA", { timeZone: tz });
       const t = await supabase.rpc("zella_staff_create_task", {
         p_business_id: workspace.id, p_customer_id: cb.customer_id,
-        p_title: `Follow up with ${personName(person) ?? cb.contact_number ?? "caller"}`, p_due_at: zonedDateTime(dueDay, "09:00", tz).toISOString(),
+        p_title: `Follow up with ${nameOr(personName(person), "the caller")}`, p_due_at: zonedDateTime(dueDay, "09:00", tz).toISOString(),
         p_assigned_to: cb.assigned_to ?? null, p_priority: cb.priority ?? "normal",
       });
       if (t.error) { setBusy(false); onChanged(); return setError(`Callback closed, but the follow up task failed: ${explain(t.error)}`); }
@@ -124,7 +126,7 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
   // paused for payment: it goes to a person, so never "will call" or "retries" beside it (CodeAnt on #887)
   const paused = pausedForPayment(cb, stop);
   return (
-    <Modal wide title={personName(person) ?? cb.contact_number ?? "Callback"} onClose={onClose} busy={busy}
+    <Modal wide title={callerName(personName(person))} onClose={onClose} busy={busy}
       description={`${CB_REASON[cb.reason] ?? "Call back"}, ${closed ? `closed ${timeAgo(cb.completed_at ?? cb.updated_at)}` : `due ${when(cb.due_at, tz)}`}`}>
       <div className="ba-modal-body">
         {(error || loadError) && <p className="ba-error" role="alert">{error || loadError}</p>}
@@ -135,7 +137,7 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
           <Pill>{cb.attempts} of {cb.max_attempts} tries</Pill>
           {!paused && cb.status === "retry_scheduled" && <Pill tone="info">Zella Voice retries {when(cb.due_at, tz)}</Pill>}
           {!paused && cb.auto_call && !closed && <Pill tone="info">Your AI receptionist will call</Pill>}
-          {cb.contact_number && !blocked && <a className="ba-btn sm" href={`tel:${cb.contact_number}`}><Icon name="call" size="sm" />{cb.contact_number}</a>}
+          {cb.contact_number && !blocked && <a className="ba-btn sm" href={`tel:${cb.contact_number}`}><Icon name="call" size="sm" />{formatPhoneUs(cb.contact_number)}</a>}
           {person && <button type="button" className="ba-btn sm" onClick={() => { onClose(); onOpenPerson(person.id); }}>Open profile</button>}
         </div>
         {cb.summary && <p className="ba-item-text">{cb.summary}</p>}

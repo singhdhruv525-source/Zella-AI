@@ -91,7 +91,7 @@ export function CallList({ workspace, tab, range, basic, onBasic, refreshKey, re
                       const name = callerName(personName(people.data?.[c.customer_id]));
                       const result = resultWords(c, receptionist), more = details(c, tab, roster.nameOf), when = whenWords(c.created_at, tz);
                       return (
-                        // the whole row opens the call: the link in the first cell covers it
+                        // the whole row opens the call: the link in the first cell covers it; the space under it brings the whole row into view
                         <TableRow key={c.id} className="tw:relative tw:[&>td]:py-2 tw:[&>td]:whitespace-normal">
                           <TableCell className="tw:ps-4">
                             <div className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3">
@@ -99,7 +99,7 @@ export function CallList({ workspace, tab, range, basic, onBasic, refreshKey, re
                               <span className="tw:min-w-0">
                                 <a href={hrefOf(c.id)} data-call={c.id} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0) return; e.preventDefault(); onOpen(c.id); }}
                                   aria-label={`${name}, ${when}. Open the call`}
-                                  className="tw:block tw:font-medium tw:text-foreground tw:no-underline tw:outline-none tw:after:absolute tw:after:inset-0 tw:focus-visible:after:ring-[3px] tw:focus-visible:after:ring-ring tw:focus-visible:after:ring-inset">{name}</a>
+                                  className="tw:block tw:scroll-mb-40 tw:font-medium tw:text-foreground tw:no-underline tw:outline-none tw:after:absolute tw:after:inset-0 tw:focus-visible:after:ring-[3px] tw:focus-visible:after:ring-ring tw:focus-visible:after:ring-inset">{name}</a>
                                 <span className="tw:line-clamp-2 tw:text-sm tw:text-muted-foreground tw:md:hidden">{whatHappened(c)}</span>
                                 <span className="tw:block tw:text-xs tw:text-muted-foreground tw:lg:hidden">{when}</span>
                                 {more.short && <span className="tw:block tw:text-xs tw:text-muted-foreground tw:md:hidden">{more.short}</span>}
