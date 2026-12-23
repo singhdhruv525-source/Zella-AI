@@ -64,7 +64,7 @@ s() { echo "$REPO/sql/$1.sql"; }
 chain() { for f in "$@"; do e=$(err "$(s "$f")"); [ -z "$e" ] || { echo "$f:$e"; return; }; done; }
 # production just before #678: before zella_message_caller_match once sql/MANIFEST lists it (#729); main's manifest has
 # no 7 Dec file yet, so there it is the state before the 8 Dec 2026 deploy (its first file, zella_rollback_approvals)
-BEFORE678=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -qx zella_message_caller_match && echo zella_message_caller_match || echo zella_rollback_approvals)
+BEFORE678=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -x zella_message_caller_match > /dev/null && echo zella_message_caller_match || echo zella_rollback_approvals)
 fresh() { claim "$1"; DB=$1
   "$REPO/tests/lib/build_live.sh" "$DB" --until "$BEFORE678" > /dev/null; local rc=$?; mark "$DB"; [ $rc = 0 ] || { bad "build $1"; finish; }; }
 CC="select left(md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure)), 8)"

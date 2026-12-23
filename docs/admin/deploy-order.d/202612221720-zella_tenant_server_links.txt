@@ -1,0 +1,3 @@
+# Tenant isolation audit F-10 (22 Dec 2026). Last: it adds keys to the tables the link files before it guard.
+sql: sql/zella_tenant_server_links.sql
+after: zella_tenant_link_arrays

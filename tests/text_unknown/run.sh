@@ -136,6 +136,14 @@ has "rollback refuses while one waits" "$(rb)" UNKNOWN_TEXTS; is "and changes no
 q "update public.platform_settings set value = 'false' where key = 'sms_live'; update public.staff_notifications set sms_claimed_at = now() - interval '16 minutes' where id = '$N4'" > /dev/null
 is "texting switched off: the waiting one is settled as not sent" "$(claim) $(sms "$K4" | cut -d: -f1,2) $(q "select sms_status from public.staff_notifications where id = '$N4'")" "[] failed:2 dry_run"
 
+# however long the claims were stopped, a waiting text is settled by the next one, and the rollback is free again
+N5=f8300000-0000-4000-8000-0000000000f5; q "delete from public.sms_messages where metadata ->> 'staff_alert' = 'true'; update public.platform_settings set value = 'true' where key = 'sms_live'" > /dev/null; alert "$N5" > /dev/null; claim > /dev/null; K5=$(mid "$N5"); limited "$K5" > /dev/null
+q "update public.sms_messages set created_at = now() - interval '3 days' where id = '$K5'; update public.staff_notifications set created_at = now() - interval '3 days', sms_claimed_at = now() - interval '3 days' where id = '$N5'" > /dev/null
+is "no claim ran for 3 days: the next one settles the waiting text as not sent" "$(claim) $(sms "$K5" | cut -d: -f1,2)" "[] failed:2"
+is "and nothing waits that the rollback would refuse" "$(q "select count(*) from public.sms_messages where status = 'queued' and metadata ->> 'rate_limited' = 'true'")" 0
+is "the search for waiting texts has its own index" "$(q "set enable_seqscan = off; explain (costs off) select 1 from public.sms_messages where status = 'queued' and metadata ->> 'rate_limited' = 'true'" | grep -c sms_messages_rate_limited_idx)" 1
+q "update public.platform_settings set value = 'false' where key = 'sms_live'" > /dev/null
+
 # ---- two sessions: nothing becomes unknown between the rollback's check and its end ----
 q "insert into public.sms_messages (id, business_id, direction, status, to_number, message_body, metadata) values ('$M', '$A', 'outbound', 'queued', '+15556670009', 'x', '{\"staff_alert\": \"true\"}')" > /dev/null
 out=$(mktemp); ( "${P[@]}" -c "begin; select public.zella_hold_staff_text('$M', 'No answer'); select pg_sleep(2); commit" > /dev/null 2>&1 ) & sleep 0.7

@@ -6,8 +6,9 @@ sent, and no provider was called.
 - **T1, the stop rule on a business's Telnyx profile (NN-8).** It had only STOP. Our rule replaces Telnyx's built in one
   for the US, so the other ten opt out words would have done nothing at Telnyx. The list now lives once, in
   `web/supabase/functions/_shared/stopWords.ts`. Rules already on a profile are compared and replaced in place, never
-  deleted first. Production had no messaging profiles on 22 Dec 2026 (read only check), so nothing needs correcting; one
-  made before owner-provision-business is deployed is corrected the next time a number is put on it. **Lesson:** a
+  deleted first. Production had no messaging profiles on 22 Dec 2026 (read only check), so nothing needs correcting.
+  One made before owner-provision-business is deployed is corrected only when another number is put on it; a profile with
+  all its numbers already on it has no button for that, so the deploy steps have a person compare and correct it first. **Lesson:** a
   provider's custom rule can switch off its built in one, so read what a setting replaces before adding it.
 - **T2, our own list and a text Telnyx blocked.** Three functions each had a copy of the stop words, all without REVOKE and
   OPT OUT. Now one function has the list and the tests compare it with the one given to Telnyx. Telnyx's 40300 (the person

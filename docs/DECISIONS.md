@@ -340,10 +340,12 @@ Not found (no record anywhere).
 | [D-348](#d-348) | 21 Dec 2026 | Decided (built, not applied; the defaults below can change; layout amended the same day) | Every business that starts signing up shows under Businesses, Signups (a sub item of Businesses; one list with status tabs; a signup opens with the business page's look; a signup is in All businesses only once approved, with Came from); owners and support staff may continue any draft through the business's own step functions; the business confirms each step the team filled in before Submit; unpaid drafts get reminders after 1 and 3 days and are removed 30 days after the last change, which any change restarts; deleting needs a reason and releases a hold first | ARCHITECTURE §10.21.16; `sql/zella_signup_drafts.sql` |
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
+| [D-351](#d-351) | 22 Dec 2026 | Decided (built, not applied) | Setting up after approval runs Create Business's own saves with the signup's answers; the owner's answers: the day by day hours picker, the signup's approval buys the first number, the applicant is the owner at once, automations on from the start | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql` |
 | [D-352](#d-352) | 22 Dec 2026 | Decided (docs only, not built) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
 | [D-353](#d-353) | 22 Dec 2026 | Decided (docs only, not built) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
+| [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
 
 ## Each decision
 
@@ -2185,6 +2187,8 @@ live until it is approved; the business sees its welcome screen only after appro
 business's first number is bought at once after payment and the ID check, with no separate approval" (4 Dec 2026,
 REQ-LC-03 and REQ-LC-10). _(20 Dec 2026; Decided; mock-up only, not built)_
 
+> **Amended by D-351 (22 Dec 2026): the approval of a sign-up also approves buying its first number, once number buying is on; no second person is needed for that one order.**
+
 ### D-321
 
 **The photo ID check comes right after payment (owner, 20 Dec 2026).** The owner uploads a photo ID on the setup
@@ -2663,6 +2667,33 @@ or 5% away: not offered, an urgent alert). The seconds between the quote and the
 up to $1 or 1% of the plan Zella Voice absorbs them (an open remainder marked paid outside Stripe, or a balance left owing
 credited back), so the owner pays exactly what was shown; more is an urgent alert. Changes D-330's credit.
 
+### D-351
+
+**Setting up a signup after approval (build step 6; the owner said "continue", 22 Dec 2026).** The runner
+(`sql/zella_signup_provision.sql`, ARCHITECTURE §10.21.6) turns the approved answers into the business through Create
+Business's own database saves (`zella_setup_save_business`, `_owner`, `_integrations`, `_receptionist`, `_operations`,
+`_automations`), with the inputs owner-provision-business builds for the setup wizard (REQ-LC-03): a test makes one
+business through Create Business and one through signup with the same answers and finds the same rows in every business
+table (ids, times, where it came from and the per-business email token aside).
+
+The owner's answers (22 Dec 2026), each built the same day:
+1. **Hours: "Use the day picker".** The signup's hours card is Create Business's day by day picker, so the business
+   starts with real opening times; the card is confirmed only with real times (HOURS_INVALID).
+2. **Phone number: "Approval buys it".** With number buying on (NN-3), the signup's approval (or the automatic approval)
+   is the number's approval: `zella_signup_number_order` asks for the number and approves it as the person who approved
+   the signup, once per job, audited. For a signup's first number this replaces the second person of AP4 (D-320
+   amended); every other number order stays two people.
+3. **The owner's seat: "yes, activate directly".** The applicant's own account becomes the active owner at approval, with
+   no invitation email: only the person who sent the signup, with a verified email, once.
+4. **Automations: "yes, on from the start".** The industry's default automations are saved as Create Business saves them
+   (the plan decides which may be on); sending still waits for their own switches; Finish setting up lets the business
+   review them.
+
+Still a default, changeable by the owner: **who the saves act for.** The person who approved; for an automatic approval,
+the Zella Voice owner who switched `signup_auto_approve_live` on (**changed by D-356:** the audit records an automatic
+approval as "Zella Voice automatic approval", with that owner's id as `enabled_by`) (the saves refuse to run with nobody named,
+`zella_setup_save_authorize`). Texting registration stays a "Finish setting up" card.
+
 ### D-352
 
 **The CRM menu has six groups for every business (owner, 22 Dec 2026).** Asked whether every business should get the
@@ -2691,6 +2722,43 @@ and estimates are **not in the kit and not planned now**; they can be raised lat
 **No show deposits are optional (owner, 22 Dec 2026).** Asked whether salons, spas and clinics can take a deposit when
 booking, the owner chose "Yes, optional". Off by default; each business can switch it on and set the amount; payment
 goes through the existing Stripe path. Design only for now; nothing is built. Architecture §18.4a.5.
+
+### D-356
+
+**An automatic approval is Zella Voice's, and the first number is found by a worker (owner, 22 Dec 2026).** Asked to
+close the two open points of D-351, the owner answered "do this as well". So:
+
+- **Who an automatic approval acts as.** While `signup_auto_approve_live` approves a clean signup, everything its setting
+  up writes to the audit says **"Zella Voice automatic approval"** did it, and who is accountable: `user_id` is never
+  changed or emptied (it stays the owner who had switched the rule on, `zella_signup_provision_actor`, whom the
+  permission checks run as), and the row's detail gets `actor` = `zella_voice_automatic_approval`, `actor_name` and
+  `enabled_by`, that owner's id. The approval's own row (`signup.auto_approved`) gets them too. Admin screens and the
+  audit export say "Approved automatically (Zella Voice automatic approval)", never that owner's name.
+- **Nobody can give themselves the label.** A trigger on `audit_logs` adds it only when the row is written in the very
+  transaction the job's own row records (`signup_provision_jobs.system_xact`), which only the server's own functions can
+  write; the session setting `zella.system_job` only names the job and proves nothing by itself. A person who sets the
+  setting, or writes the label into a detail, gets no label and keeps their `user_id` (tested).
+- **The number search.** Only while `number_orders_enabled` is on (NN-3), the worker `signup-number-worker` (woken each
+  minute by `zella_dispatch_signup_number`, like the other workers; secret `zella_signup_number_secret` in the Vault)
+  asks Telnyx for an available US local number with voice and texts, exact matches only: first in the signup's area code
+  (for "Keep my number", the kept number's area code), then the business's city and state, then its state. The database
+  refuses a number outside the area code or state the rule names (REGION_MISMATCH). It orders it through the existing
+  number order path (`zella_signup_number_order`, approved with the signup, D-351), at most 5 searches a run, retries
+  after 1 and 5 minutes. No number found: the step waits, both owners get one urgent alert (`signup_number_not_found`),
+  and the signup page offers **Pick a number** and **Search again**. A number someone else took in between is replaced by
+  another search by itself.
+- **One purchase, never two.** Telnyx has **no idempotency key** on `POST /number_orders`, and its retries guide says a
+  purchase that got no answer is reconciled first, never repeated (developers.telnyx.com, read 22 Dec 2026). So every
+  purchase, from the Numbers page or the worker (`_shared/telnyxNumbers.ts`), is recorded before it is sent
+  (`number_order_attempts`, with our reference `zella-voice-<order id>`, sent as `customer_reference`), and only one
+  caller may send it. A timeout, a lost connection, a 5xx, 408, 409 or 429, an unreadable answer, "pending" or a crash
+  leaves the order being placed: nothing else can be bought for that business, and the worker looks it up at Telnyx (the
+  orders with our reference, then the number on the account). Found: adopted. Not found is believed only after 30
+  minutes and 4 clean checks in a row; then the same number is sent once more, never a third time. Three failed lookups
+  in a row, an unclear answer or 2 hours still processing: it stops, the owners get one urgent alert
+  (`number_order_unresolved`) and a person decides. A failed lookup is tried again twice on purpose (confirmed
+  22 Dec 2026): a lookup only reads, so trying it again can never buy anything, and a short outage at Telnyx doesn't
+  call a person. The waits are ours; Telnyx documents none.
 
 ## Needs a number or conflicts
 

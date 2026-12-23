@@ -24,7 +24,7 @@
 --   6. zella_staff_text_rate_limited(message, reason): server only. A staff text refused for the provider's rate limit goes
 --      out again after 30 minutes, at most twice in all (as reminders and follow-ups do), then it is failed.
 --      zella_claim_staff_sms hands the same message out again; one whose alert is no longer due is recorded as not sent
---      (zella_staff_texts_settle).
+--      (zella_staff_texts_settle, with the index sms_messages_rate_limited_idx).
 --   7. zella_admin_messaging_overview: its "waiting" counts gain followups_unknown and staff_texts_unknown (OBS-4).
 -- VERSION GUARD (DB-3): the constraint, the index and each function replaced must be production's or this file's; each
 --   function made must be absent or this file's. Otherwise VERSION_MISMATCH and nothing changes. Replaced functions are
@@ -44,6 +44,7 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
+set local client_min_messages = warning;   -- a second run says nothing about the index being there
 
 do $$
 declare f record; v_con text; v_idx text;
@@ -66,11 +67,15 @@ begin
        $i$CREATE UNIQUE INDEX followup_tasks_one_per_appointment_idx ON public.followup_tasks USING btree (appointment_id, kind) WHERE ((appointment_id IS NOT NULL) AND (status = ANY (ARRAY['pending'::text, 'in_progress'::text, 'unknown'::text])))$i$) then
     raise exception 'VERSION_MISMATCH: followup_tasks_one_per_appointment_idx is not production''s or this file''s';
   end if;
+  if to_regclass('public.sms_messages_rate_limited_idx') is not null and pg_get_indexdef(to_regclass('public.sms_messages_rate_limited_idx')) <>
+       $i$CREATE INDEX sms_messages_rate_limited_idx ON public.sms_messages USING btree (created_at) WHERE ((status = 'queued'::text) AND ((metadata ->> 'rate_limited'::text) = 'true'::text))$i$ then
+    raise exception 'VERSION_MISMATCH: sms_messages_rate_limited_idx is not this file''s';
+  end if;
   for f in select * from (values
       ('public.zella_hold_followup_task(uuid,uuid,text,text)', '25fcc3c15a3d38c0a02bd566b04eea9c'), ('public.zella_hold_followup_task(uuid,text)', '73aef819ded0956a8aac89b998ae6ba6'),
       ('public.zella_followup_reconcile(uuid,boolean,text)', '83db0d3b723e73aeacc2d401ecf5a28e'), ('public.zella_hold_staff_text(uuid,text)', 'a98a387670f3288aeb4f398eb8473605'),
       ('public.zella_staff_text_reconcile(uuid,boolean,text)', '6a40b639d3c0649b2d8207ca2de8a5f1'),
-      ('public.zella_staff_text_rate_limited(uuid,text)', '5e3432442af7832462094764af6be9b7'), ('public.zella_staff_texts_settle()', '04a9d206b3b2d0019bf8c5e8274ba33f')) v(sig, want) loop
+      ('public.zella_staff_text_rate_limited(uuid,text)', '5e3432442af7832462094764af6be9b7'), ('public.zella_staff_texts_settle()', 'd56558a87ff3b64c4189e933d6d62170')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: a different % already exists', f.sig;
     end if;
@@ -212,12 +217,15 @@ begin
 end $function$;
 
 -- a waiting text whose alert no longer goes out (texting switched off, the business stopped, the person's number or choice
--- changed, 6 hours gone) is recorded as not sent, never left waiting. Called at the end of every claim.
+-- changed, 6 hours gone) is recorded as not sent, never left waiting, however long the claims were stopped. Called at the
+-- end of every claim, so the few waiting texts have an index of their own.
+create index if not exists sms_messages_rate_limited_idx on public.sms_messages (created_at)
+  where status = 'queued' and metadata ->> 'rate_limited' = 'true';
 create or replace function public.zella_staff_texts_settle() returns void
 language sql security definer set search_path = public as $function$
   update public.sms_messages m set status = 'failed', updated_at = now(),
          metadata = (m.metadata - 'rate_limited') || jsonb_build_object('error', 'Not sent: the provider was limiting texts, then the alert was no longer due.')
-   where m.created_at > now() - interval '1 day' and m.status = 'queued' and m.metadata ->> 'rate_limited' = 'true'
+   where m.status = 'queued' and m.metadata ->> 'rate_limited' = 'true'
      and not exists (select 1 from public.staff_notifications s where s.business_id = m.business_id and s.id::text = split_part(m.metadata ->> 'dedupe_key', ':', 2)
                        and s.sms_status = 'sending' and s.created_at > now() - interval '6 hours')
 $function$;
@@ -307,7 +315,7 @@ begin
     ('public.zella_followup_reconcile(uuid,boolean,text)', '83db0d3b723e73aeacc2d401ecf5a28e'), ('public.zella_hold_staff_text(uuid,text)', 'a98a387670f3288aeb4f398eb8473605'),
     ('public.zella_staff_text_reconcile(uuid,boolean,text)', '6a40b639d3c0649b2d8207ca2de8a5f1'),
     ('public.zella_admin_messaging_overview(timestamptz,timestamptz)', '1c95136a826b726c103d4b3941507608'), ('public.zella_message_policy_trg()', '2674d2f58c42e96a38b9cae86f45e92a'),
-    ('public.zella_staff_text_rate_limited(uuid,text)', '5e3432442af7832462094764af6be9b7'), ('public.zella_staff_texts_settle()', '04a9d206b3b2d0019bf8c5e8274ba33f'), ('public.zella_claim_staff_sms(integer)', 'd296c122b27a94cc2d11580f02186c7a')) v(sig, want) loop
+    ('public.zella_staff_text_rate_limited(uuid,text)', '5e3432442af7832462094764af6be9b7'), ('public.zella_staff_texts_settle()', 'd56558a87ff3b64c4189e933d6d62170'), ('public.zella_claim_staff_sms(integer)', 'd296c122b27a94cc2d11580f02186c7a')) v(sig, want) loop
     if md5(pg_get_functiondef(e.sig::regprocedure)) <> e.want then
       raise exception 'PATCH_FAILED: % is not this file''s version (md5 %)', e.sig, md5(pg_get_functiondef(e.sig::regprocedure));
     end if;
