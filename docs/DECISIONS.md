@@ -1129,7 +1129,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-193
 
-**Export file purge stays off until go-live.** The purge of ended business exports' stored files (`export_file_purge_live`) stays switched off because the product isn't live yet, and is turned on at go-live; it is on the go-live switch list in `docs/GO_LIVE.md`. Until then, an owner's export link made before a customer erasure keeps working up to its 7-day expiry. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, PRV-4, PRV-5; [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open))_ Owner's words: "its switched off bcz we are in production right now" (5 Dec 2026, meaning not yet live).
+**Export file purge stays off until go-live.** The purge of ended business exports' stored files (`export_file_purge_live`) stays switched off because the product isn't live yet, and is turned on at go-live; it is on the go-live switch list in `docs/GO_LIVE.md`. Until then, an owner's export link made before a customer erasure keeps working up to its 7-day expiry (no longer: the emailed link stops at once, D-368; only the stored files wait for the purge). _(5 Dec 2026; Decided; rules: ARC-8, NN-3, PRV-4, PRV-5; [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open))_ Owner's words: "its switched off bcz we are in production right now" (5 Dec 2026, meaning not yet live).
 
 ### D-194
 
