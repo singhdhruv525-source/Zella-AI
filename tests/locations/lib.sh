@@ -7,7 +7,26 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 loc_build() { # db
   DB=$1
-  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  # #729: the base is production just before #678 (--until), the state this suite was written for, now that sql/MANIFEST lists #678, #725 and #727 as applied (7 Dec 2026).
+  # LOC_BASE=now (deploy queue repair, 15 Dec 2026): production now instead, for a suite whose file is still pending;
+  # the files below are in production then, and the suite applies the pending ones before its own (pending_until)
+  # LOC_BASE=before:<name> (16 Dec 2026): the state sql/<name>.sql meets, whether pending or applied
+  # (tests/lib/state_before.sh), for a suite whose own file has since been applied
+  if [ "${LOC_BASE:-}" = now ] || [[ "${LOC_BASE:-}" == before:* ]]; then
+    if [ "${LOC_BASE}" = now ]; then "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+    else
+      [[ "${LOC_BASE#before:}" =~ ^[A-Za-z0-9_]+$ ]] || { echo "FAIL LOC_BASE=$LOC_BASE is not a file name"; exit 1; }
+      if ! sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -xF -- "${LOC_BASE#before:}" > /dev/null; then
+        "$REPO/tests/lib/build_live.sh" "$DB" || exit 1; fi
+      "$REPO/tests/lib/state_before.sh" "$DB" "${LOC_BASE#before:}" || exit 1
+    fi
+    declare -F zella_after_build > /dev/null && zella_after_build
+    P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+    return 0
+  fi
+  "$REPO/tests/lib/build_live.sh" "$DB" --until zella_message_caller_match || exit 1
+  # a suite that drops only what it made records its databases here, right after they are made, before anything else can fail
+  declare -F zella_after_build > /dev/null && zella_after_build
   P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
   local f
   for f in zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers; do
@@ -59,6 +78,8 @@ loc_people() {
 }
 mkbiz() { q "insert into public.businesses (name, onboarding_status, timezone) values ('$1', 'active', '${2:-America/New_York}') returning id" | head -1; }
 member() { q "insert into public.business_members (business_id, user_id, role, status) values ('$1','$2','$3','active') returning id" | head -1; }
+# in_production f: sql/f.sql is in sql/MANIFEST (production has it); with LOC_BASE=now a suite doesn't apply it again
+in_production() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -x -- "$1" > /dev/null; }
 loc_done() { echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; }
 # as the server (service_role), for the live switch functions that take a verified actor
 srv() { "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Z][A-Z_]+).*/\2/' | head -1; }
@@ -91,4 +112,28 @@ apply_cycle() {
   rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly" || bad "rollback: $(rollback_err $M)"
   rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
   apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+}
+# shared by tests/location_reservations and tests/owner_scenarios (DB-9 "even concurrently"); needs q, P and TMPD.
+# Sets RACE_OVERLAP (yes when the two transactions really overlapped) and RACE_SEEN (what the database saw).
+race() { # a b wait|nowait: two sessions write; the first holds its transaction open until the second is seen at the database
+  # wait: the second must be seen waiting on a lock while the first is still open (the two transactions overlap)
+  # nowait: the second must finish while the first is still open (nothing made it wait)
+  local a=$1 b=$2 want=${3:-wait} i p2
+  RACE_OVERLAP=no
+  ( PGAPPNAME=zrace1 "${P[@]}" -c "begin" -c "$a" -c "select pg_sleep(8)" -c "commit" > "$TMPD/r1" 2>&1 ) &
+  local up=no
+  for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && { up=yes; break; }; sleep 0.1; done
+  # a barrier: session 2 starts only once session 1 has written and holds its transaction; otherwise the race isn't run (and fails)
+  if [ "$up" != yes ]; then RACE_SEEN="session 1 never reached its open transaction"; echo "RACE_NOT_RUN" > "$TMPD/r2"; wait; return; fi
+  ( PGAPPNAME=zrace2 "${P[@]}" -c "begin" -c "$b" -c "commit" > "$TMPD/r2" 2>&1 ) & p2=$!
+  for i in $(seq 70); do
+    if [ "$want" = wait ]; then
+      [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace2' and wait_event_type = 'Lock'")" = 1 ] && { RACE_OVERLAP=yes; break; }
+    elif ! kill -0 "$p2" 2> /dev/null; then
+      [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrace1' and query like 'select pg_sleep%'")" = 1 ] && RACE_OVERLAP=yes; break
+    fi
+    sleep 0.1
+  done
+  RACE_SEEN=$(q "select coalesce(string_agg(application_name || ':' || coalesce(wait_event_type, '-') || ':' || left(query, 40), '; '), 'none') from pg_stat_activity where datname = current_database() and application_name like 'zrace%'")
+  wait
 }

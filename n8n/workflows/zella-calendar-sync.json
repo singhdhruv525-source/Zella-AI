@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Calendar Sync: turn one queued booking change into a request to the business's calendar provider\n// (Google Calendar, or Outlook / Microsoft 365 through Microsoft Graph). Nothing is sent from here.\n// The refresh token passes through execution data; this workflow does not save execution data.\nconst it = $json;\nconst provider = it && it.provider === 'outlook' ? 'outlook' : 'google';\n// Zella Voice's marker on events it created (so busy-time reading leaves them out and edits find them)\nconst MS_PROP = 'String {6f1d2c9a-3b7e-4a51-9c0d-8e2f4b6a1c35} Name zella_appointment_id';\nconst none = { json: { queue_id: it && it.queue_id ? it.queue_id : null, provider, needs_google: false, token_form: null, google: null, skip_ok: false } };\nif (!it || !it.queue_id || !it.refresh_token || !it.calendar_id) return none;\nconst tokenForm = { refresh_token: String(it.refresh_token) };\nconst ask = (google) => ({ json: { queue_id: it.queue_id, provider, needs_google: true, token_form: tokenForm, skip_ok: false, google, lookup_url: !it.event_id && it.action === 'upsert' ? (provider === 'outlook' ? base + '?$filter=' + encodeURIComponent(\"singleValueExtendedProperties/Any(ep: ep/id eq '\" + MS_PROP + \"' and ep/value eq '\" + String(it.appointment_id) + \"')\") : base + '?privateExtendedProperty=' + encodeURIComponent('zella_appointment_id=' + String(it.appointment_id))) : null } });\nlet base;\nif (provider === 'outlook') {\n  base = String(it.calendar_id) === 'primary' ? 'https://graph.microsoft.com/v1.0/me/events'\n    : 'https://graph.microsoft.com/v1.0/me/calendars/' + encodeURIComponent(String(it.calendar_id)) + '/events';\n} else {\n  base = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(String(it.calendar_id)) + '/events';\n}\n// Graph addresses an event by id alone, whichever calendar holds it\nconst eventUrl = (id) => provider === 'outlook' ? 'https://graph.microsoft.com/v1.0/me/events/' + encodeURIComponent(String(id)) : base + '/' + encodeURIComponent(String(id));\nif (it.action === 'delete') {\n  if (!it.event_id) return { json: { queue_id: it.queue_id, provider, needs_google: false, token_form: null, google: null, skip_ok: true } };\n  return ask({ action: 'delete', method: 'DELETE', url: eventUrl(it.event_id), body: null });\n}\nif (it.action !== 'upsert' || !it.event || !it.event.start || !it.event.end) return none;\nconst e = it.event;\nconst update = !!it.event_id;\nlet body;\nif (provider === 'outlook') {\n  const utc = (s) => { const d = new Date(s); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 19) : null; };\n  const start = utc(e.start); const end = utc(e.end);\n  if (!start || !end) return none; // Graph: a local date-time plus its time zone\n  body = {\n    transactionId: String(it.queue_id),\n    subject: String(e.summary || 'Appointment').slice(0, 200),\n    body: { contentType: 'text', content: String(e.description || '').slice(0, 1000) },\n    start: { dateTime: start, timeZone: 'UTC' },\n    end: { dateTime: end, timeZone: 'UTC' },\n    singleValueExtendedProperties: [{ id: MS_PROP, value: String(it.appointment_id || '') }],\n  };\n} else {\n  body = {\n    ...(!update ? { id: String(it.appointment_id).replace(/-/g, '').toLowerCase() } : {}),\n    summary: String(e.summary || 'Appointment').slice(0, 200),\n    description: String(e.description || '').slice(0, 1000),\n    start: { dateTime: e.start, timeZone: e.timezone || 'America/New_York' },\n    end: { dateTime: e.end, timeZone: e.timezone || 'America/New_York' },\n    extendedProperties: { private: { zella_appointment_id: String(it.appointment_id || '') } },\n  };\n}\nreturn ask({ action: 'upsert', method: update ? 'PATCH' : 'POST', url: update ? eventUrl(it.event_id) : base, body });\n"
+        "jsCode": "// Zella Voice - Calendar Sync: turn one queued booking change into a request to the business's calendar provider\n// (Google Calendar, or Outlook / Microsoft 365 through Microsoft Graph). Nothing is sent from here.\n// The refresh token passes through execution data; this workflow does not save execution data.\nconst it = $json;\nconst provider = it && it.provider === 'outlook' ? 'outlook' : 'google';\n// Zella Voice's marker on events it created (so busy-time reading leaves them out and edits find them)\nconst MS_PROP = 'String {6f1d2c9a-3b7e-4a51-9c0d-8e2f4b6a1c35} Name zella_appointment_id';\nconst none = { json: { queue_id: it && it.queue_id ? it.queue_id : null, provider, needs_google: false, token_form: null, google: null, skip_ok: false, verify_url: null } };\nif (!it || !it.queue_id || !it.refresh_token || !it.calendar_id) return none;\nconst tokenForm = { refresh_token: String(it.refresh_token) };\nconst ask = (google) => ({ json: { queue_id: it.queue_id, provider, needs_google: true, token_form: tokenForm, skip_ok: false, google, appointment_id: String(it.appointment_id || ''), event_base: eventBase, verify_url: it.event_id ? verifyUrl(it.event_id) : null, lookup_url: !it.event_id && it.action === 'upsert' ? (provider === 'outlook' ? base + '?$filter=' + encodeURIComponent(\"singleValueExtendedProperties/Any(ep: ep/id eq '\" + MS_PROP + \"' and ep/value eq '\" + String(it.appointment_id) + \"')\") : base + '?privateExtendedProperty=' + encodeURIComponent('zella_appointment_id=' + String(it.appointment_id))) : null } });\nlet base;\nif (provider === 'outlook') {\n  base = String(it.calendar_id) === 'primary' ? 'https://graph.microsoft.com/v1.0/me/events'\n    : 'https://graph.microsoft.com/v1.0/me/calendars/' + encodeURIComponent(String(it.calendar_id)) + '/events';\n} else {\n  base = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(String(it.calendar_id)) + '/events';\n}\n// A stored event is always addressed inside the connected calendar (Graph's /me/events/{id} would reach any calendar\n// in the mailbox), so a change or delete can only touch an event in the calendar this business connected (D-120).\nconst eventBase = provider === 'outlook' && String(it.calendar_id) === 'primary' ? 'https://graph.microsoft.com/v1.0/me/calendar/events' : base;\nconst eventUrl = (id) => eventBase + '/' + encodeURIComponent(String(id));\n// D-120: before an existing event is changed or deleted, it is read back from that same calendar and checked\n// (calendar-sync-verify.js): same id, Zella Voice's marker for this appointment. Outlook returns the marker only when asked.\nconst verifyUrl = (id) => provider === 'outlook'\n  ? eventUrl(id) + '?$select=id&$expand=' + encodeURIComponent(\"singleValueExtendedProperties($filter=id eq '\" + MS_PROP + \"')\")\n  : eventUrl(id);\nif (it.action === 'delete') {\n  if (!it.event_id) return { json: { queue_id: it.queue_id, provider, needs_google: false, token_form: null, google: null, skip_ok: true, verify_url: null } };\n  return ask({ action: 'delete', method: 'DELETE', url: eventUrl(it.event_id), body: null });\n}\nif (it.action !== 'upsert' || !it.event || !it.event.start || !it.event.end) return none;\nconst e = it.event;\nconst update = !!it.event_id;\nlet body;\nif (provider === 'outlook') {\n  const utc = (s) => { const d = new Date(s); return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 19) : null; };\n  const start = utc(e.start); const end = utc(e.end);\n  if (!start || !end) return none; // Graph: a local date-time plus its time zone\n  body = {\n    transactionId: String(it.queue_id),\n    subject: String(e.summary || 'Appointment').slice(0, 200),\n    body: { contentType: 'text', content: String(e.description || '').slice(0, 1000) },\n    start: { dateTime: start, timeZone: 'UTC' },\n    end: { dateTime: end, timeZone: 'UTC' },\n    singleValueExtendedProperties: [{ id: MS_PROP, value: String(it.appointment_id || '') }],\n  };\n} else {\n  body = {\n    ...(!update ? { id: String(it.appointment_id).replace(/-/g, '').toLowerCase() } : {}),\n    summary: String(e.summary || 'Appointment').slice(0, 200),\n    description: String(e.description || '').slice(0, 1000),\n    start: { dateTime: e.start, timeZone: e.timezone || 'America/New_York' },\n    end: { dateTime: e.end, timeZone: e.timezone || 'America/New_York' },\n    extendedProperties: { private: { zella_appointment_id: String(it.appointment_id || '') } },\n  };\n}\nreturn ask({ action: 'upsert', method: update ? 'PATCH' : 'POST', url: update ? eventUrl(it.event_id) : base, body });\n"
       },
       "id": "5c2780ea-75f8-4ada-8343-1c82543a0f17",
       "name": "Plan sync",
@@ -290,6 +290,121 @@
           },
           "conditions": [
             {
+              "id": "3725dbf4-fe75-42db-8587-facfcc9fe0ac",
+              "leftValue": "={{ !!$('Plan sync').item.json.verify_url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "801ed6e1-e844-4bf5-8857-53d875a605a7",
+      "name": "Needs verify",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Plan sync').item.json.verify_url }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Token ok').item.json.body.access_token }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "4f96b3ca-1699-421a-8802-cd8f2787ec78",
+      "name": "Get stored event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1380,
+        -200
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Calendar Sync: before a stored event is changed or deleted, check the provider's copy (D-120). The event\n// was read from the business's own connected calendar with its own token; it must be the same event and carry\n// Zella Voice's marker for this appointment. Anything else (another event, no marker, another booking, an error, no\n// answer) is refused: nothing is changed and the item fails with a visible code. Only the outcome word and the event's\n// version (etag) are passed on.\nconst plan = $('Plan sync').item.json;\nconst MS_PROP = 'String {6f1d2c9a-3b7e-4a51-9c0d-8e2f4b6a1c35} Name zella_appointment_id';\nconst status = Number($json && $json.statusCode);\nconst b = $json && $json.body && typeof $json.body === 'object' && !Array.isArray($json.body) ? $json.body : null;\nconst wantId = String((plan.google && plan.google.url ? decodeURIComponent(plan.google.url.split('/').pop()) : '') || '');\nconst isDelete = !!(plan.google && plan.google.action === 'delete');\nconst out = (verify, etag) => ({ json: etag ? { verify, etag } : { verify } });\nif (isDelete && (status === 404 || status === 410)) return out('gone');\nif (status !== 200 || !b || typeof b.id !== 'string' || !b.id || b.id !== wantId) return out('refused');\nconst appt = String(plan.appointment_id || '');\nlet marker = null;\nif (plan.provider === 'outlook') {\n  const props = Array.isArray(b.singleValueExtendedProperties) ? b.singleValueExtendedProperties : [];\n  const p = props.find((x) => x && typeof x.id === 'string' && x.id.toLowerCase() === MS_PROP.toLowerCase());\n  marker = p && typeof p.value === 'string' ? p.value : null;\n} else {\n  const priv = b.extendedProperties && b.extendedProperties.private;\n  marker = priv && typeof priv.zella_appointment_id === 'string' ? priv.zella_appointment_id : null;\n}\nif (!appt || marker !== appt) return out('refused');\nif (plan.provider !== 'outlook' && b.status === 'cancelled') return out(isDelete ? 'gone' : 'refused');\n// the version that was verified: the change or delete is sent with If-Match, so an event changed after this check is\n// refused by the provider (412) and retried, never overwritten (CodeAnt on #605). No version: it can't be done safely.\nconst etag = plan.provider === 'outlook' ? b['@odata.etag'] : b.etag;\nif (typeof etag !== 'string' || !etag || etag.length > 200) return out('refused');\nreturn out('ok', etag);\n"
+      },
+      "id": "b7305676-4ed2-4bcb-8715-0c3ab90fb9da",
+      "name": "Verify event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "5dca4c86-657a-4660-8abf-834d8bf4a71c",
+              "leftValue": "={{ $json.verify === 'ok' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "aed3b8c6-a7c0-4bbd-8ffa-59a082415b13",
+      "name": "Verified",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1430,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
               "id": "fb6173ef-c8bf-4024-8447-3e104482791d",
               "leftValue": "={{ $('Plan sync').item.json.google.method === 'DELETE' }}",
               "rightValue": "",
@@ -384,7 +499,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Only a complete, successful lookup permits creating an event.\nconst plan = $('Plan sync').item.json;\nconst failed = () => ({ json: { record: { p_queue_id: plan.queue_id, p_ok: false, p_event_id: null, p_error: 'calendar_reconciliation_failed' } } });\nconst b = $json.body || {};\nconst events = plan.provider === 'outlook' ? b.value : b.items;\nif ($json.statusCode !== 200 || !Array.isArray(events) || b.nextPageToken || b['@odata.nextLink'] || events.length > 1) {\n  return failed();\n}\nconst google = { ...plan.google };\nif (events.length) {\n  if (typeof events[0].id !== 'string' || !events[0].id) return failed();\n  google.method = 'PATCH';\n  google.url = plan.provider === 'outlook' ? 'https://graph.microsoft.com/v1.0/me/events/' + encodeURIComponent(events[0].id) : google.url + '/' + encodeURIComponent(events[0].id);\n  google.body = { ...google.body };\n  delete google.body.id;\n  delete google.body.transactionId;\n}\nreturn { json: { google } };\n"
+        "jsCode": "// Only a complete, successful lookup permits creating an event.\nconst plan = $('Plan sync').item.json;\nconst failed = () => ({ json: { record: { p_queue_id: plan.queue_id, p_ok: false, p_event_id: null, p_error: 'calendar_reconciliation_failed' } } });\nconst b = $json.body || {};\nconst events = plan.provider === 'outlook' ? b.value : b.items;\nif ($json.statusCode !== 200 || !Array.isArray(events) || b.nextPageToken || b['@odata.nextLink'] || events.length > 1) {\n  return failed();\n}\nconst google = { ...plan.google };\nif (events.length) {\n  if (typeof events[0].id !== 'string' || !events[0].id) return failed();\n  // the version the lookup read: the PATCH is sent with If-Match, so a change made after the lookup is refused (412)\n  // and retried, never overwritten (CodeAnt on #605); no version, no change\n  const etag = plan.provider === 'outlook' ? events[0]['@odata.etag'] : events[0].etag;\n  if (typeof etag !== 'string' || !etag || etag.length > 200) return failed();\n  google.etag = etag;\n  google.method = 'PATCH';\n  // inside the connected calendar, like every other change (D-120): never Graph's mailbox-wide /me/events/{id}\n  if (typeof plan.event_base !== 'string' || !plan.event_base) return failed();\n  google.url = plan.event_base + '/' + encodeURIComponent(events[0].id);\n  google.body = { ...google.body };\n  delete google.body.id;\n  delete google.body.transactionId;\n}\nreturn { json: { google } };\n"
       },
       "id": "6a39b642-5928-4ef6-8957-921d87ec0768",
       "name": "Resolve event",
@@ -426,6 +541,80 @@
       "position": [
         1740,
         -400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "2970c7ba-d7be-4783-8e50-0d6b2310d755",
+              "leftValue": "={{ $json.google.method === 'PATCH' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4f6adcfd-ab3e-486f-8b0c-1d90a79d000d",
+      "name": "Reconciled is update",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1770,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $json.google.url }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Token ok').item.json.body.access_token }}"
+            },
+            {
+              "name": "If-Match",
+              "value": "={{ $json.google.etag }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.google.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "94577963-9668-4294-8999-f559d2cd2a43",
+      "name": "Reconciled update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        -420
       ]
     },
     {
@@ -475,7 +664,11 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "=Bearer {{ $json.body.access_token }}"
+              "value": "=Bearer {{ $('Token ok').item.json.body.access_token }}"
+            },
+            {
+              "name": "If-Match",
+              "value": "={{ $('Verify event').item.json.etag }}"
             }
           ]
         },
@@ -512,7 +705,11 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "=Bearer {{ $json.body.access_token }}"
+              "value": "=Bearer {{ $('Token ok').item.json.body.access_token }}"
+            },
+            {
+              "name": "If-Match",
+              "value": "={{ $('Verify event').item.json.etag }}"
             }
           ]
         },
@@ -539,7 +736,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Calendar Sync: read the calendar provider's answer and report it back to the database (which retries or\n// raises an alert). Only a short error name is kept; the provider's response text is never stored.\nconst plan = $('Plan sync').item.json;\nconst name = plan.provider === 'outlook' ? 'microsoft' : 'google';\nconst rec = (ok, eventId, error) => ({ json: { record: { p_queue_id: plan.queue_id, p_ok: ok, p_event_id: eventId || null, p_error: ok ? null : String(error).slice(0, 80) } } });\nif (!plan.queue_id) return { json: { record: null } };\nif ($json.record?.p_error === 'calendar_reconciliation_failed') return rec(false, null, 'calendar_reconciliation_failed');\nif (!plan.needs_google) return plan.skip_ok ? rec(true, null) : rec(false, null, 'bad_queue_item');\nlet tok = null;\ntry { tok = $(plan.provider === 'outlook' ? 'Get Microsoft token' : 'Get Google token').item.json; } catch (e) { tok = null; }\nconst tb = tok && tok.body && typeof tok.body === 'object' ? tok.body : {};\nif (!tb.access_token) return rec(false, null, name + '_token_' + (typeof tb.error === 'string' ? tb.error.replace(/[^a-z_]/gi, '').slice(0, 30) : 'failed'));\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nif (plan.google.action === 'delete') return (status >= 200 && status < 300) || status === 404 || status === 410 ? rec(true, null) : rec(false, null, name + '_' + (status || 'no_answer'));\nif (status >= 200 && status < 300 && typeof b.id === 'string') return rec(true, b.id);\nreturn rec(false, null, name + '_' + (status || 'no_answer'));\n"
+        "jsCode": "// Zella Voice - Calendar Sync: read the calendar provider's answer and report it back to the database (which retries or\n// raises an alert). Only a short error name is kept; the provider's response text is never stored.\nconst plan = $('Plan sync').item.json;\nconst name = plan.provider === 'outlook' ? 'microsoft' : 'google';\nconst rec = (ok, eventId, error) => ({ json: { record: { p_queue_id: plan.queue_id, p_ok: ok, p_event_id: eventId || null, p_error: ok ? null : String(error).slice(0, 80) } } });\nif (!plan.queue_id) return { json: { record: null } };\nif ($json.record?.p_error === 'calendar_reconciliation_failed') return rec(false, null, 'calendar_reconciliation_failed');\n// D-120: the stored event could not be verified in the connected calendar: nothing was changed, the item fails visibly.\n// Only a delete whose event is already gone there is finished as done.\nif ($json.verify === 'refused' || ($json.verify === 'gone' && plan.google?.action !== 'delete')) return rec(false, null, 'calendar_event_not_verified');\nif ($json.verify === 'gone') return rec(true, null);\nif (!plan.needs_google) return plan.skip_ok ? rec(true, null) : rec(false, null, 'bad_queue_item');\nlet tok = null;\ntry { tok = $(plan.provider === 'outlook' ? 'Get Microsoft token' : 'Get Google token').item.json; } catch (e) { tok = null; }\nconst tb = tok && tok.body && typeof tok.body === 'object' ? tok.body : {};\nif (!tb.access_token) return rec(false, null, name + '_token_' + (typeof tb.error === 'string' ? tb.error.replace(/[^a-z_]/gi, '').slice(0, 30) : 'failed'));\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nif (plan.google.action === 'delete') return (status >= 200 && status < 300) || status === 404 || status === 410 ? rec(true, null) : rec(false, null, name + '_' + (status || 'no_answer'));\nif (status >= 200 && status < 300 && typeof b.id === 'string') return rec(true, b.id);\nreturn rec(false, null, name + '_' + (status || 'no_answer'));\n"
       },
       "id": "4c6d268d-614a-4f2c-88a7-3ba8dafbadc2",
       "name": "Read result",
@@ -1177,6 +1374,64 @@
       "main": [
         [
           {
+            "node": "Needs verify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs verify": {
+      "main": [
+        [
+          {
+            "node": "Get stored event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is delete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get stored event": {
+      "main": [
+        [
+          {
+            "node": "Verify event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify event": {
+      "main": [
+        [
+          {
+            "node": "Verified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified": {
+      "main": [
+        [
+          {
             "node": "Is delete",
             "type": "main",
             "index": 0
@@ -1253,11 +1508,40 @@
       "main": [
         [
           {
-            "node": "Reconciled call",
+            "node": "Reconciled is update",
             "type": "main",
             "index": 0
           }
         ],
+        [
+          {
+            "node": "Read result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconciled is update": {
+      "main": [
+        [
+          {
+            "node": "Reconciled update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reconciled call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconciled update": {
+      "main": [
         [
           {
             "node": "Read result",

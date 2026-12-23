@@ -11,7 +11,10 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zella_fixc}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+# sql/zella_ai_model_gate.sql is applied on production (sql/MANIFEST), and later files changed functions it guards, so a
+# build of production now refuses it (VERSION_MISMATCH). Every check below is about this file, so the copy is
+# production as it was just before the file (build_live --until), the state the file was written for and applied to.
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_ai_model_gate || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_ai_model_gate.sql"; RB="$REPO/sql/rollback/zella_ai_model_gate_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }

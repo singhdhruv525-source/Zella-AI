@@ -29,7 +29,8 @@
 -- LOCK_BUSY and changes nothing; run it again. Every later step needs no other lock on them. Reads are never blocked.
 -- Call and callback writes wait while the unique index is built (longer with more calls): apply outside busy hours.
 -- VERSION GUARD (DB-3): zella_create_callback must be a version main's files produce (production's, or after
--- sql/zella_contact_window.sql, or after sql/zella_tool_policy_shared.sql): all insert the callback with business_id =
+-- sql/zella_contact_window.sql, or after sql/zella_tool_policy_shared.sql, each also with #725's
+-- sql/zella_callback_customer.sql, which production has since 7 Dec 2026; owner decision D-258): all insert the callback with business_id =
 -- p_business_id and call_id = p_call_id. The objects this file adds must be absent or exactly this file's (the trigger
 -- also enabled for every session: a trigger switched off is drift).
 -- SAFE TO RUN TWICE (DB-2). WHO CAN DO WHAT AFTER: unchanged; the guard function is callable by nobody directly.
@@ -59,11 +60,19 @@ begin
     raise exception 'VERSION_MISMATCH: callbacks or calls is missing';
   end if;
   h := md5(pg_get_functiondef(to_regprocedure(s)));
-  -- production's; sql/zella_contact_window.sql's; sql/zella_tool_policy_shared.sql's on each of those
+  -- production's before #725; sql/zella_contact_window.sql's; sql/zella_tool_policy_shared.sql's on each of those; and
+  -- (owner decision D-258, the #729 backend review, 7 Dec 2026) #725's sql/zella_callback_customer.sql on each of the
+  -- four: production's now (da0bf254), contact window's (3a3e563f, #731), tool policy's (9285ad0b, #733) and both
+  -- (8786da22). Exact pairs: this file never changes the function, so each version found is its result (checked at the
+  -- end). Every one stores the callback with business_id = p_business_id and call_id = p_call_id
   if h is null or h not in ('f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8',
-                            '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403') then
+                            '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403',
+                            'da0bf254779526bd621399be81e823ed', '3a3e563f928e427288c628068d48d32d',
+                            '9285ad0b3f7c8b23739b5e597fdc54fc', '8786da222d317e0da57ee11fd81ede69') then
     raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, h;
   end if;
+  create temp table zella_callback_call_tenant_fk_found (md5 text not null) on commit drop;
+  insert into zella_callback_call_tenant_fk_found values (h);
   if exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'calls_business_id_id_key'
                and indexdef <> 'CREATE UNIQUE INDEX calls_business_id_id_key ON public.calls USING btree (business_id, id)')
      or exists (select 1 from pg_constraint where conname = 'callbacks_business_call_fkey' and conrelid = 'public.callbacks'::regclass
@@ -141,5 +150,11 @@ do $$ begin
 end $$;
 create index if not exists callbacks_business_call_idx on public.callbacks (business_id, call_id) where call_id is not null;
 alter table public.callbacks validate constraint callbacks_business_call_fkey;
+do $$ begin   -- the writer function is exactly the version found (this file never changes it)
+  if md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure))
+     <> (select md5 from zella_callback_call_tenant_fk_found) then
+    raise exception 'VERSION_MISMATCH: zella_create_callback changed while this file ran; nothing changed';
+  end if;
+end $$;
 
 commit;

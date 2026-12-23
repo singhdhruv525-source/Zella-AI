@@ -1,7 +1,10 @@
 -- Exact rollback of sql/zella_business_number_moves.sql: drops the business's list and stop functions and the note
 -- helper, puts zella_number_move_prepare back to the version of sql/zella_number_moves.sql, and removes stopped_at,
 -- stopped_by and their check, and puts M8's trigger function (zella_email_number_move_trg) back as archived. Refuses (ROLLBACK_BLOCKED) once any move was stopped by its business: those columns are
--- the business's record; roll forward instead. Refuses (ROLLBACK_DRIFT) a function neither file made. Safe to run twice.
+-- the business's record; roll forward instead. Refuses (ROLLBACK_DRIFT) a function neither file made, and an archived
+-- M8 function that is not the paired original, whole (its stored md5 and the md5 of its definition both b44d9626);
+-- ROLLBACK_ARCHIVE_MISSING when M8's function is this file's but its archived original is gone. A dropped function is
+-- never made again. Safe to run twice.
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
 -- project's schema change lock, before the version check, so the check reads what any earlier change committed
@@ -22,7 +25,7 @@ begin
   end if;
   if stopped then raise exception 'ROLLBACK_BLOCKED: a business has stopped a number move; roll forward instead'; end if;
   v := md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));
-  if v not in ('de7d699899131b925a2e059fb3d79085', '9f0f4947233cd6f0a726b47f093e3455') then
+  if v not in ('de7d699899131b925a2e059fb3d79085', '4d7f021fdbd1f47066300e8941098dfb') then
     raise exception 'ROLLBACK_DRIFT: public.zella_number_move_prepare is not a version this rollback knows (%)', v;
   end if;
   for f in select * from (values
@@ -38,19 +41,26 @@ end $$;
 -- M8's trigger function back to the version this file archived (sql/zella_email_number_moves.sql's), before the helper
 -- it calls is dropped; a version neither file made is refused (CodeAnt on #275)
 do $do$
-declare sig constant text := 'public.zella_email_number_move_trg()'; a record; cur text;
+declare sig constant text := 'public.zella_email_number_move_trg()'; def text; def_md5 text; cur text;
+  orig constant text := 'b44d9626b5121b205e43232d6f5b4a0a'; mine constant text := '15bad7b4802312397485e53d1ae23b36';
 begin
-  if to_regprocedure(sig) is null or to_regclass('public.zella_function_archive') is null then return; end if;
-  select definition, definition_md5 into a from public.zella_function_archive where migration = 'zella_business_number_moves' and signature = sig;
+  -- a dropped function is never made again (it would come back executable by PUBLIC)
+  if to_regprocedure(sig) is null then return; end if;
   cur := md5(pg_get_functiondef(sig::regprocedure));
-  if a.definition is null then
-    if cur = '15bad7b4802312397485e53d1ae23b36' then raise exception 'ROLLBACK_DRIFT: % has no archived version to put back', sig; end if;
-    return;
+  if to_regclass('public.zella_function_archive') is not null then
+    select definition, definition_md5 into def, def_md5 from public.zella_function_archive where migration = 'zella_business_number_moves' and signature = sig;
   end if;
-  if cur not in ('15bad7b4802312397485e53d1ae23b36', a.definition_md5) then
-    raise exception 'ROLLBACK_DRIFT: % is not the version zella_business_number_moves.sql made', sig;
+  if def is null then
+    if cur = orig then return; end if;   -- this file never changed it (M8's file was not applied first)
+    if cur = mine then raise exception 'ROLLBACK_ARCHIVE_MISSING: % has no archived version to put back', sig; end if;
+    raise exception 'ROLLBACK_DRIFT: % is not a version zella_business_number_moves.sql made or kept (%)', sig, cur;
   end if;
-  execute a.definition;
+  -- only the paired original, whole, is executed: its stored md5 and the md5 of its definition both b44d9626, and the
+  -- function now this file's version (or that original already)
+  if def_md5 is distinct from orig or md5(def) <> orig or cur not in (mine, orig) then
+    raise exception 'ROLLBACK_DRIFT: % or its archived version is not the pair zella_business_number_moves.sql made', sig;
+  end if;
+  execute def;
   delete from public.zella_function_archive where migration = 'zella_business_number_moves' and signature = sig;
 end $do$;
 

@@ -37,7 +37,7 @@ capacity. Until then the receptionist can't honour them.
 | --- | --- | --- |
 | No silent substitution of channels | built: AI-call reminders, confirmations and waitlist offers are held for the owner (applied). **W2** (staff-unavailable "email" saved as text) is fixed in the wizard and server | [det] tests/channel; code review |
 | Consent, quiet hours, opt-out, duplicate prevention, settings re-planned on change | existing (applied 5 Nov) | [det] tests/messaging; docs/MESSAGING_POLICY_2026-11-05.md |
-| Retries, and eligibility re-checked before sending | existing for texts and reminders | docs/MESSAGING_EXECUTION_AUDIT_2026-11-05.md |
+| Retries, and eligibility re-checked before sending | existing for texts and reminders | docs/archive/MESSAGING_EXECUTION_AUDIT_2026-11-05.md |
 | Actually sending | **off**: all n8n workflows inactive, no SMS or email provider test | [config] |
 
 ## 3. Business rules, CRM editing and automatic sync
@@ -60,7 +60,7 @@ The assistant settings themselves are sendable for all 4 businesses [config].
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
-| Languages limited by plan, on the server (CRM and API saves, setup, call time after a downgrade) | **built** (P2), using `plans.limits.languages` | [det] [mock] tests/plans (4), with test-only plan rows |
+| Languages limited by plan, on the server (CRM and API saves, setup, call time after a downgrade) | **built** (P2), using `plans.limits.languages`; to be replaced under owner decision D-251 (7 Dec 2026; retirement is D-253, not built): language is to follow the customer, with no plan limit or business setting | [det] [mock] tests/plans (4), with test-only plan rows |
 | Other features by plan | **blocked**: production has **0 plans and 0 subscriptions**, and no plan definitions exist in the repository. I created no plans, prices or tiers | [config] |
 | No subscription means no limit | existing behaviour, kept (matches `zella_entitlement_allows`) | **decision for you** |
 

@@ -1,0 +1,3 @@
+# Fixture: files that change only a sequence's is_called or its not yet called value on every run (not safe to run twice)
+zrrfx_seq_toggle
+zrrfx_seq_pending

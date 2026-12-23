@@ -27,11 +27,11 @@ if "${P[@]}" -f "$HERE/cases.sql" > /dev/null 2>&1; then fail "the test missed a
 "${P[@]}" -c "drop policy zella_test_leak on storage.objects" > /dev/null
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "the copy was not put back"
 ok "the test fails when a read path is opened on purpose (copied rows, then the export bucket), and passes again once closed"
-# docs/admin/DEPLOY_ORDER.md (#258, step 2), run exactly as written: it counts the exports that could still have a
+# its deploy steps (#258, step 2), run exactly as written: it counts the exports that could still have a
 # link the old export_download signed (ready and not expired), and says when the last ends. A fixture, rolled back.
-SEC=$(awk '/^## /{s = ($0 ~ /^## Business exports: Zella Voice staff/)} s' "${DOC:-$REPO/docs/admin/DEPLOY_ORDER.md}" | tr '\n' ' ' | sed 's/  */ /g')
+SEC=$(cat "${DOC:-$REPO/docs/admin/deploy-steps/202612231100-exports-staff-cannot-download.md}" | tr '\n' ' ' | sed 's/  */ /g')
 CQ=$(grep -o '`select count(\*), max(expires_at) from public.business_export_jobs [^`]*`' <<< "$SEC" | sed -e 's/^`//' -e 's/`$//' -e 's/;$//') || true
-[ -n "$CQ" ] || fail "no read-only count of exports with live links in docs/admin/DEPLOY_ORDER.md"
+[ -n "$CQ" ] || fail "no read-only count of exports with live links in its deploy steps"
 # CodeAnt P2 (#258, 6 Dec): only exports already ready at step 1 can hold an old link, so the count is bounded by the
 # step 1 cutoff (psql variable :'cutoff', recorded at step 1); an export that became ready after it is not counted
 [[ "$CQ" == *":'cutoff'"* ]] || fail "the count is not bounded by the step 1 cutoff"

@@ -1,0 +1,4 @@
+# Fixture: a table that existed before the file, declared kept by its rollback, which also changes its row security:
+# keeping a table never hides a change to it
+zrrfx_base
+zrrfx_note      keeps: zrrfx_notes; a rollback never deletes data (DB-4)

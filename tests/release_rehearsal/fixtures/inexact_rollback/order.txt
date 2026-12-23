@@ -1,0 +1,2 @@
+# Fixture: deploy order. The keep names another table, so it must not hide zrrfx_notes.
+zrrfx_notes   keeps: zrrfx_other; declared for a different table

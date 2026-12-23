@@ -156,5 +156,7 @@ saved plan has no plan-based limit. Read what is enforced with `rpc("zella_plan_
   "languages": { "limit": 2, "allowed": ["en", "es"] } }
 ```
 
+The `languages` fields in this page's shapes are to retire (D-253): language follows the customer, not the plan (D-251).
+
 With `no_plan`, `team_seats.limit` and `phone_numbers.limit` are `null`: show "No plan saved, so no limit is enforced",
 never a number. Refusal: `NOT_ALLOWED`.

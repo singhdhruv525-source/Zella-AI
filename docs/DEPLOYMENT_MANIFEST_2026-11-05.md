@@ -13,7 +13,7 @@ in `docs/DEPLOYMENT_REVIEW_2026-11-05.md`: those 17 migrations and today's 3 fix
   ignored.
 - **Edge functions:** unchanged since before today (voice-rules v4, owner-provision-business v13, ...).
 - **Web:** unchanged. The build is not published.
-- **n8n:** all 30 Zella workflows inactive. No pg_cron jobs.
+- **n8n:** all 30 Zella Voice workflows inactive. No pg_cron jobs.
 - **Data:** 4 businesses, 5 appointments, 4 calls, 0 transfers, 0 knowledge items, 0 stores, 0 published receptionist
   versions.
 

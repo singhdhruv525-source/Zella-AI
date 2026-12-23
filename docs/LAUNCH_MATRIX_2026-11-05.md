@@ -1,6 +1,6 @@
 # 28-industry launch matrix (5 Nov 2026)
 
-Scope: all 28 industries, as you set it. For each one: what Zella promises at launch, the workflows that promise needs,
+Scope: all 28 industries, as you set it. For each one: what Zella Voice promises at launch, the workflows that promise needs,
 the integrations it depends on, what has been tested, and what still blocks launch. Nothing here is deployed.
 The 15 migrations and the new functions are waiting for your approval (see `docs/DEPLOYMENT_REVIEW_2026-11-05.md`).
 
@@ -53,7 +53,7 @@ the database then refused the booking mid-call. Fixed in `sql/zella_ai_caller_fi
 | Meta lead ads | wizard lead sources | built | Meta app review |
 | Google lead forms | wizard lead sources | built 5 Nov; not deployed | approval |
 | Website form | wizard lead sources | built | none |
-| Card payments | deposits, invoices | **not built by design**: Zella records payments; it never takes card details | separate approval and provider choice (e.g. Stripe) |
+| Card payments | deposits, invoices | **not built by design**: Zella Voice records payments; it never takes card details | separate approval and provider choice (e.g. Stripe) |
 
 ## Per industry
 
@@ -107,4 +107,4 @@ the launch promise. ⚙ = needs an external account or credentials. ⚖ = needs 
    - practice management / EHR;
    - GDS / supplier systems;
    - workshop / DMS.
-6. **Payments:** if Zella should take deposits or invoices by card, choose a provider. That needs separate approval, and Zella never handles card details itself.
+6. **Payments:** if Zella Voice should take deposits or invoices by card, choose a provider. That needs separate approval, and Zella Voice never handles card details itself.

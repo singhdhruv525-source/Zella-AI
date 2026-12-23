@@ -1,0 +1,3 @@
+# Fixture: deploy order
+zrrfx_stamp
+zrrfx_touch

@@ -1,0 +1,3 @@
+# Fixture: a kept table whose rollback drops its policy, an index and a grant (the tenant specialist on #284): kept
+# lines missing after the rollback are reported, as well as changed ones
+zrrfx_kd      keeps: zrrkd_t; a rollback never deletes data (DB-4)

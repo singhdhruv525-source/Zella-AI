@@ -5,7 +5,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { startFakeStripe } from "../../../../tests/stripe_fake/fake_stripe.ts";
 import { stripeClient } from "../_shared/stripe.ts";
-import { consentHash, consentText } from "../_shared/paymentConsent.js";
+import { autopayConsentText, consentHash, consentText } from "../_shared/paymentConsent.js";
 import { fetchEventObject } from "../_shared/billingWorker.ts";
 
 const BACKEND = "http://supabase.test.local";
@@ -19,12 +19,14 @@ const { handle, resetApplyThrottle } = await import("./index.ts");
 
 // the database stand in: what the owner functions and the server functions answer
 type Answer = Record<string, unknown> | Error | null;
-type Db = { checkout: Record<string, unknown> | null; payment: Record<string, unknown>; start?: Record<string, unknown> | Error;
+type Db = { checkout: Record<string, unknown> | null; payment: Record<string, unknown>; start?: Record<string, unknown> | Error; notOwner?: boolean; holdFails?: boolean; bindFails?: boolean; bindNone?: boolean;
   invoice?: Answer; invoiceStart?: Answer; refs?: Answer; packAct?: Answer; pack?: Answer; prefill?: unknown; autopay?: AutoPay;
   limited?: boolean; noMigration?: boolean; reopened?: Record<string, unknown>[]; checkoutAutopay?: unknown[]; hosted?: string[]; expired?: string[];
   startSeq?: Record<string, unknown>[]; packBuys?: Record<string, unknown>[]; cardChecks?: Record<string, unknown>[];
   // the attempts clear (review round 3): how many agreements the database cleared, and what Pay now's start answers after
   cleared?: number; afterClear?: Answer; submitError?: Error;
+  // D-121: the preparation call fails (the request stops before Stripe)
+  continueFails?: boolean;
   // stored outbox commands for a checkout (its expiry), claimed and resulted as the database would
   commands?: { id: string; idempotency_key: string; method: "POST"; path: string; body: Record<string, unknown>; attempts: number; status: string; checkout_id: string }[] };
 // what the database's start answers by default: the amount it computed and the figures of the agreement's words
@@ -59,19 +61,22 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   if (fn === "zella_owner_invoice_pay_status") return answer(db.invoice);
   if (fn === "zella_owner_invoice_pay_start") return args.p_submit && db.submitError ? answer(db.submitError) : answer(db.invoiceStart);
   if (fn === "zella_billing_stripe_refs") return answer(db.refs);
+  // Stripe sandbox, 21 Dec 2026, check 11: the billing email set on the customer before automatic payment goes off
+  if (fn === "zella_billing_customer_email") return json("owner@test.invalid");
   if (fn === "zella_rate_limit") return json(!db.limited);
   if (fn === "zella_billing_pack_reopen") { (db.reopened ??= []).push(args); return json({ purchase_id: args.p_purchase_id }); }
   if (fn === "zella_billing_pack_reopen_expire") { (db.expired ??= []).push(args.p_purchase_id); return json("expired"); }
   if (fn === "zella_billing_checkout_autopay") { (db.checkoutAutopay ??= []).push(args); return json(null); }
   if (fn === "zella_billing_checkout_use_hosted") { (db.hosted ??= []).push(args.p_checkout_id); return json(true); }
   if (fn === "zella_billing_address_prefill") return json(db.prefill ?? null);
+  if (fn === "zella_owner_billing_access" && (db.notOwner || db.autopay?.owner === false)) return json({ message: "NOT_ALLOWED" }, 400);
   if (fn === "zella_owner_billing_access") return json({ business_id: BIZ, payments_live: true, app_base_url: "https://app.example.test" });
   if (fn === "zella_owner_pack_act_start") return answer(db.packAct);
   if (fn === "zella_owner_pack_status") return answer(db.pack);
   if (fn === "zella_owner_onboarding_payment_status") return json(db.payment);
   const ap = db.autopay;
   if (ap && fn === "zella_owner_autopay_status") return ap.owner ? json({ on: ap.on, desired: ap.desired ?? ap.on, pending: ap.desired !== null && ap.desired !== ap.on }) : json({ message: "NOT_ALLOWED" }, 400);
-  if (ap && fn === "zella_owner_autopay_set") {
+  if (ap && (fn === "zella_owner_autopay_set" || fn === "zella_owner_autopay_set_consent")) {
     if (!ap.owner) return json({ message: "NOT_ALLOWED" }, 400);
     if (ap.keys.has(args.p_idempotency_key) || (ap.desired ?? ap.on) === args.p_on) return json({});
     if (args.p_on && !ap.card) return json({ message: "NO_SAVED_CARD" }, 400);
@@ -91,9 +96,12 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   }
   if (ap && fn === "zella_stripe_apply_event") { ap.applied.add(args.p_event_id); ap.on = args.p_object.collection_method !== "send_invoice"; return json("applied"); }
   if (fn === "zella_billing_invoice_attempts_clear") { const n = db.cleared ?? 1; if (n > 0 && db.afterClear !== undefined) { db.invoiceStart = db.afterClear; db.submitError = undefined; } return json(n); }
+  if (fn === "zella_billing_checkout_continue" && db.continueFails) return json({ message: "upstream failed" }, 500);
   if (db.commands && fn === "zella_billing_checkout_next_command") return json(db.commands.find((c) => c.checkout_id === args.p_checkout_id && c.status === "pending")?.id ?? null);
   if (db.commands && fn === "zella_billing_outbox_claim") { const c = db.commands.find((x) => x.id === args.p_id && x.status === "pending"); if (c) c.status = "sending"; return json(c ? [c] : []); }
   if (db.commands && fn === "zella_billing_outbox_result") { const c = db.commands.find((x) => x.id === args.p_id)!; c.status = args.p_ok ? "sent" : "retry_wait"; return json(c.status); }
+  if (fn === "zella_billing_checkout_hold") return db.holdFails ? json({ message: "upstream failed" }, 500) : json("hold-token-test");
+  if (fn === "zella_billing_checkout_hold_bind") return db.bindFails ? json({ message: "upstream failed" }, 500) : json(!db.bindNone);
   if (fn === "zella_billing_events_claim" || fn.startsWith("zella_billing_")) return json(null);
   if (fn === "zella_platform_alert") return json(null);
   return json(null);
@@ -378,29 +386,33 @@ async function subscribed() {
   const sub = fake.objects.get(fake.objects.get(s0.id)!.subscription)!;
   return sub;
 }
+// D-329: the consent pop up's words for a direction, agreed
+const apc = async (on: boolean) => ({ consent: true, consent_hash: await consentHash(autopayConsentText(on)) });
 const autopayDb = (sub: Record<string, any>, extra: Partial<AutoPay> = {}): Db => ({ checkout: null, payment: {}, refs: { customer: sub.customer, subscription: sub.id },
   autopay: { owner: true, card: true, sub: sub.id, on: true, desired: null, version: 0, keys: new Set(), outbox: [], applied: new Set(fake.events.map((e) => e.id)), ...extra } });
 
 Deno.test("Auto pay off: the database records the choice, Stripe's subscription is updated with the stored body, and our record follows Stripe's event", async () => {
   const sub = await subscribed();
   db = autopayDb(sub);
-  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0001" });
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0001", ...(await apc(false)) });
   assertEquals(r.status, 200, JSON.stringify(r.body));
   const req = fake.requests.findLast((x) => x.path === `/v1/subscriptions/${sub.id}` && x.method === "POST")!;
   assertEquals([req.key, req.body.collection_method, req.body.days_until_due], [`autopay:${sub.id}:1:1`, "send_invoice", "3"]);
   assertEquals([fake.objects.get(sub.id)!.collection_method, fake.objects.get(sub.id)!.days_until_due], ["send_invoice", 3]);
   assertEquals(db.autopay!.on, false, "off only once customer.subscription.updated was applied");
   assertEquals(r.body.autopay, { on: false, desired: false, pending: false });
+  // Stripe refuses send_invoice for a customer with no email (sandbox, 21 Dec 2026, check 11): the billing email was set first
+  assertEquals(fake.objects.get(sub.customer)!.email, "owner@test.invalid");
   // a double submit: the same key changes nothing at Stripe
   const posts = fake.requests.filter((x) => x.method === "POST").length;
-  const again = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0001" });
+  const again = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0001", ...(await apc(false)) });
   assertEquals([again.status, fake.requests.filter((x) => x.method === "POST").length], [200, posts]);
 });
 
 Deno.test("Auto pay: our record never changes from the browser or our own command; until Stripe's event is applied it stays as it was", async () => {
   const sub = await subscribed();
   db = autopayDb(sub, { hold: true });
-  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0002" });
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0002", ...(await apc(false)) });
   assertEquals(r.status, 200, JSON.stringify(r.body));
   assertEquals(fake.objects.get(sub.id)!.collection_method, "send_invoice", "Stripe has it");
   assertEquals(r.body.autopay, { on: true, desired: false, pending: true }, "still on in our record, the change pending");
@@ -410,7 +422,7 @@ Deno.test("Auto pay: another business's owner is refused, nothing reaches Stripe
   const sub = await subscribed();
   db = autopayDb(sub, { owner: false });
   const posts = fake.requests.filter((x) => x.method === "POST").length;
-  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0003" });
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0003", ...(await apc(false)) });
   assertEquals([r.status, r.body.code], [400, "NOT_ALLOWED"]);
   assertEquals(fake.requests.filter((x) => x.method === "POST").length, posts);
 });
@@ -419,11 +431,11 @@ Deno.test("Auto pay on: refused with no usable saved card (checked with Stripe),
   const sub = await subscribed();
   db = autopayDb(sub, { on: false });
   fake.objects.get(sub.id)!.default_payment_method = null;
-  const r = await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "autopay-key-0004" });
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "autopay-key-0004", ...(await apc(true)) });
   assertEquals([r.status, r.body.code], [409, "NO_SAVED_CARD"]);
   assertEquals(db.autopay!.outbox.length, 0, "nothing queued");
   assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: "yes", idempotency_key: "autopay-key-0005" })).body.code, "INVALID_INPUT");
-  assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "bad key" })).body.code, "INVALID_INPUT");
+  assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "bad key", ...(await apc(true)) })).body.code, "INVALID_INPUT");
 });
 
 Deno.test("Auto pay: an expired card isn't a usable card", async () => {
@@ -595,9 +607,9 @@ Deno.test("review: Pay now turning Auto pay on runs the same usable card check f
   db = { checkout: null, payment: {}, invoiceStart: invRow(inv, { autopay: true }), refs: { customer, subscription: sub },
     autopay: { owner: true, card: true, sub, on: false, desired: null, version: 0, keys: new Set(), outbox: [], applied: new Set() } };
   calls.length = 0;
-  const r = await act({ action: "invoice_pay_start", invoice_id: INVOICE, autopay: true, autopay_key: "autopay-pay-key-1" });
+  const r = await act({ action: "invoice_pay_start", invoice_id: INVOICE, autopay: true, autopay_key: "autopay-pay-key-1", autopay_consent_hash: (await apc(true)).consent_hash });
   assertEquals([r.status, r.body.status, r.body.autopay_error], [200, "open", "NO_SAVED_CARD"]);
-  assert(!calls.some((c) => c.fn === "zella_owner_autopay_set"), "the Auto pay change isn't attempted without a usable card");
+  assert(!calls.some((c) => c.fn.startsWith("zella_owner_autopay_set")), "the Auto pay change isn't attempted without a usable card");
 });
 
 Deno.test("review: turning Auto pay on records the card billing-api checked with Stripe (the database needs it)", async () => {
@@ -606,7 +618,7 @@ Deno.test("review: turning Auto pay on records the card billing-api checked with
   const sub = fake.objects.get(fake.objects.get(s.id)!.subscription)!;
   db = { checkout: null, payment: {}, refs: { customer: sub.customer, subscription: sub.id },
     autopay: { owner: true, card: true, sub: sub.id, on: false, desired: null, version: 0, keys: new Set(), outbox: [], applied: new Set(), hold: true } };
-  await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "autopay-card-0001" });
+  await act({ action: "autopay_set", business_id: BIZ, on: true, idempotency_key: "autopay-card-0001", ...(await apc(true)) });
   const pm = typeof sub.default_payment_method === "string" ? sub.default_payment_method : sub.default_payment_method?.id;
   assertEquals(db.cardChecks?.map((c) => [c.p_business_id, c.p_payment_method]), [[BIZ, pm]]);
 });
@@ -723,6 +735,123 @@ Deno.test("review: customer.updated is fetched from Stripe (a card set on Stripe
   const cus = await stripe.post("/v1/customers", { metadata: { business_id: BIZ } }, `customer:${crypto.randomUUID()}`) as Record<string, any>;
   const got = await fetchEventObject(stripe, { id: "e1", type: "customer.updated", object_type: "customer", object_id: cus.id, livemode: false, payload: null } as never) as Record<string, any>;
   assertEquals([got.id, got.object], [cus.id, "customer"]);
+});
+
+// D-121 (owner, 5 Dec 2026): a checkout billing-api refuses before Stripe never keeps holding the business's plan
+Deno.test("a checkout refused before Stripe is released: consent mismatch and a stopped preparation, by the server, with the reason", async () => {
+  const sess = await newSession();
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
+  calls.length = 0;
+  const wrong = await hashOf({ kind: "plan", todayMinor: 12300, autopay: true, renewalMinor: 12300 });
+  const r = await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-001", consent: true, consent_hash: wrong });
+  assertEquals([r.status, r.body.code], [409, "CONSENT_MISMATCH"]);
+  const rel = calls.filter((c) => c.fn === "zella_billing_checkout_release");
+  assertEquals(rel.map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "consent_mismatch", p_hold: "hold-token-test" }, "server"]]);
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_continue"), "nothing is prepared at Stripe");
+  // CodeAnt P2 on #604: the request holds its business before the start, as the server, so a release by another request
+  // of the business keeps a checkout this one may be continuing; its own release passes its hold
+  const order = calls.map((c) => c.fn).filter((f) => f === "zella_billing_checkout_hold" || f === "zella_owner_billing_checkout_start");
+  assertEquals(order, ["zella_billing_checkout_hold", "zella_owner_billing_checkout_start"]);
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_hold").map((c) => [c.args, c.as]), [[{ p_business_id: BIZ }, "server"]]);
+  // once the start answers, the hold is bound to that checkout, so it keeps only the checkout this request uses
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_hold_bind").map((c) => [c.args, c.as]), [[{ p_hold: "hold-token-test", p_checkout_id: CHECKOUT }, "server"]]);
+  // the owner check comes first (tenant review on #604): someone who is not the business's owner never takes a hold on it
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES }, notOwner: true };
+  calls.length = 0;
+  const stranger = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-007" }));
+  assertEquals(stranger.body.code, "NOT_ALLOWED");
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_hold" || c.fn === "zella_owner_billing_checkout_start"), "no hold and no start for a non-owner");
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
+  calls.length = 0;
+  await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-008", consent: true, consent_hash: wrong });
+  assertEquals(calls.map((c) => c.fn).filter((f) => ["zella_owner_billing_access", "zella_billing_checkout_hold"].includes(f)), ["zella_owner_billing_access", "zella_billing_checkout_hold"]);
+  // a hold or a bind that fails never lets the request go on unprotected (senior review on #604): the owner is asked to
+  // try again, nothing is prepared at Stripe, and the hold (if taken) is dropped
+  for (const fail of ["holdFails", "bindFails", "bindNone"] as const) {
+    db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES }, [fail]: true };
+    calls.length = 0;
+    const r2 = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-" + fail }));
+    assertEquals([r2.status, r2.body.code], [502, "CHECKOUT_NOT_READY"], fail);
+    assert(!calls.some((c) => c.fn === "zella_billing_checkout_continue"), fail + ": nothing is prepared at Stripe");
+    // CodeAnt P2 on #604 (17:58): a bind that fails stops this request before Stripe, so the preparing checkout it started
+    // is released as interrupted with its hold (the database still keeps it while another request's live hold names it),
+    // before the hold is dropped; a hold that failed started nothing, so there is nothing to release
+    const released = calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]);
+    assertEquals(released, fail === "holdFails" ? [] : [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted", p_hold: "hold-token-test" }, "server"]], fail);
+    if (fail !== "holdFails") {
+      assert(calls.findIndex((c) => c.fn === "zella_billing_checkout_release") < calls.findIndex((c) => c.fn === "zella_billing_checkout_unhold"), fail + ": released before the hold is dropped");
+      // an open checkout (a session already at Stripe) is never released by a failed bind
+      db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "open", ...START_FIGURES }, [fail]: true };
+      calls.length = 0;
+      const r3 = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-open-" + fail }));
+      assertEquals([r3.status, r3.body.code], [502, "CHECKOUT_NOT_READY"], fail + " open");
+      assert(!calls.some((c) => c.fn === "zella_billing_checkout_release"), fail + ": an open checkout is left as it is");
+    }
+  }
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
+  calls.length = 0;
+  await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-009", consent: true, consent_hash: wrong });
+  // and whatever the end (here a refusal), the request drops its hold last
+  assertEquals(calls.at(-1)?.fn, "zella_billing_checkout_unhold");
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_unhold").map((c) => [c.args, c.as]), [[{ p_hold: "hold-token-test" }, "server"]]);
+  // an open checkout (a session at Stripe) is never released by a refusal
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "open", ...START_FIGURES } };
+  calls.length = 0;
+  await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-002", consent: true, consent_hash: wrong });
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_release"), "an open checkout is left as it is");
+  // the preparation stops (the database call fails): released as interrupted, and the owner sees the plain error
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES }, continueFails: true };
+  calls.length = 0;
+  const stopped = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-003" }));
+  assertEquals(stopped.status, 500);
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted", p_hold: "hold-token-test" }, "server"]]);
+  // CodeAnt on #604: the browser key missing or in the other mode stops the start before Stripe: released too
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
+  Deno.env.set("STRIPE_PUBLISHABLE_KEY", "pk_live_handle0001");
+  calls.length = 0;
+  const closed = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-004" }));
+  Deno.env.set("STRIPE_PUBLISHABLE_KEY", env.STRIPE_PUBLISHABLE_KEY);
+  assertEquals([closed.status, closed.body.code], [503, "PAYMENTS_MISCONFIGURED"]);
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted", p_hold: "hold-token-test" }, "server"]]);
+  // CodeAnt on #604 (12:01): when the start itself refuses the agreement, this request reserved nothing (its start rolled
+  // back); the preparing checkout it found belongs to another request that agreed and may be continuing it, so it is
+  // never released here. A retry with the current figures reuses or replaces it, and the sweep frees one left behind.
+  db = { checkout: { ...openRow(sess.id), status: "preparing", stripe_session_id: null }, payment: {}, start: new Error("CONSENT_MISMATCH") };
+  calls.length = 0;
+  const refusedStart = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-005" }));
+  assertEquals(refusedStart.body.code, "CONSENT_MISMATCH");   // the start's own refusal, as before (its status unchanged)
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_release"), "another request's preparing checkout is never released");
+  db = { checkout: openRow(sess.id), payment: {}, start: new Error("CONSENT_MISMATCH") };
+  calls.length = 0;
+  await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-006" }));
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_release"), "an open checkout is left as it is");
+});
+
+
+Deno.test("D-329: Auto pay changes only with the pop up's words agreed; other words or none reach neither the database nor Stripe", async () => {
+  const sub = await subscribed();
+  db = autopayDb(sub);
+  calls.length = 0;
+  const posts = fake.requests.filter((x) => x.method === "POST").length;
+  assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0101" })).body.code, "CONSENT_REQUIRED");
+  assertEquals((await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0102", ...(await apc(true)) })).body.code, "CONSENT_MISMATCH");
+  assert(!calls.some((c) => c.fn.startsWith("zella_owner_autopay_set")), "the database's switch isn't called");
+  assertEquals(fake.requests.filter((x) => x.method === "POST").length, posts, "nothing at Stripe");
+  const r = await act({ action: "autopay_set", business_id: BIZ, on: false, idempotency_key: "autopay-key-0103", ...(await apc(false)) });
+  assertEquals(r.status, 200, JSON.stringify(r.body));
+  const call = calls.find((c) => c.fn === "zella_owner_autopay_set_consent")!;
+  assertEquals([call.args.p_on, call.args.p_consent_hash], [false, (await apc(false)).consent_hash], "the consent version, with the words' sha256");
+  assert(!calls.some((c) => c.fn === "zella_owner_autopay_set"), "never the old switch without words");
+});
+
+Deno.test("D-329: Pay now with an Auto pay change but without its pop up's words: the payment opens, Auto pay stays as it was", async () => {
+  const { customer, sub, inv } = await pastDue();
+  db = { checkout: null, payment: {}, invoiceStart: invRow(inv, { autopay: false }), refs: { customer, subscription: sub },
+    autopay: { owner: true, card: true, sub, on: true, desired: null, version: 0, keys: new Set(), outbox: [], applied: new Set() } };
+  calls.length = 0;
+  const r = await act({ action: "invoice_pay_start", invoice_id: INVOICE, autopay: false, autopay_key: "autopay-pay-key-2" });
+  assertEquals([r.status, r.body.status, r.body.autopay_error], [200, "open", "CONSENT_REQUIRED"]);
+  assert(!calls.some((c) => c.fn.startsWith("zella_owner_autopay_set")), "no Auto pay change without the words");
 });
 
 Deno.test({ name: "cleanup", sanitizeResources: false, sanitizeOps: false, fn: async () => { globalThis.fetch = realFetch; await fake.stop(); } });

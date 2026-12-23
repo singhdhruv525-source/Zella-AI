@@ -1,0 +1,3 @@
+# Fixture: a rollback that leaves a partition attached
+zrrfx_part_base
+zrrfx_part_attach

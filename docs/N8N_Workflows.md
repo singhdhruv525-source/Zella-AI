@@ -1,4 +1,4 @@
-# Zella — n8n workflow catalog
+# Zella Voice — n8n workflow catalog
 
 Every automation runs the same way: **n8n calls a database function with the service-role key → does the real-world action (Telnyx / Vapi / email) → reports the result back through a function.** The database owns the rules (calling hours, retry limits, consent, idempotency); n8n only moves messages. Functions below are callable only by `service_role`, never by a browser.
 
@@ -10,12 +10,12 @@ Use one Supabase credential in n8n (service role, stored in n8n credentials, nev
 |---|------|-------|-----|-------------|
 | 1 | Callbacks | `zella_claim_callbacks(p_limit)` | Start Vapi outbound call (or SMS fallback) | `zella_record_callback_attempt` |
 | 2 | Reminders and confirmations | `zella_claim_reminders_enveloped(p_limit, p_channel)` | Send SMS / email | `zella_complete_reminder(id, business, claim token, ok, error)`, `zella_skip_reminder(id, business, claim token, reason)` |
-| 3 | Follow-up tasks (no-show, quote, reactivation, waitlist offer, post-visit) | `zella_claim_followup_tasks` | Send SMS / email / call | `zella_complete_followup_task` |
+| 3 | Follow-up tasks (no-show, quote, reactivation, waitlist offer, post-visit) | texts: `zella_claim_followup_texts_enveloped`; emails and calls: `zella_claim_followup_emails`, `zella_claim_followup_calls` | Send SMS / email / call | texts: `zella_complete_followup_task(id, business, claim token, outcome, ...)`, `zella_skip_followup_task(id, business, claim token, reason)`; emails and calls: `zella_complete_followup_task(id, outcome, ...)` |
 | 4 | Staff notifications | `zella_claim_notifications(p_limit)` | Send email / SMS to staff | `zella_fail_notification(id, error)` on failure |
 | 5 | Knowledge updates | `zella_claim_knowledge_updates` | Push approved answers to the Vapi assistant | `zella_complete_knowledge_update` |
 | 6 | Knowledge drafts | `zella_claim_gaps_for_suggestion` | Ask the model to draft an answer | store the draft for the person to check and submit |
 | 7 | Agent config sync | `zella_claim_agent_syncs` | Update the business's Vapi assistant | `zella_complete_agent_sync(version, ok, error)` |
-| 8 | Platform alerts | `zella_claim_platform_alerts` | Email the Zella owner | `zella_set_alert_status` |
+| 8 | Platform alerts (Admin Alerts) | `zella_claim_admin_alert_email(p_limit)` (hands out alerts only while `email_live` is on and a sender is set) | Email one digest to the Zella Voice admins | `zella_finish_admin_alert_email(ids, ok, error)`, so a failed send is recorded |
 
 Rules for every worker: claim first (rows are locked with SKIP LOCKED and the attempt counter goes up), never retry on your own, and always report success or failure — an unreported claim is retried by the database after its timeout.
 

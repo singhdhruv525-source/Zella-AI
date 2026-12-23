@@ -2,6 +2,7 @@
 -- Each block prints PASS <name> or stops with an error. Test data only.
 \set ON_ERROR_STOP 1
 set client_min_messages = notice;
+\ir lib/fixtures.sql
 
 -- act as a signed-in user (or service role when p_user is null); amr = how this session signed in
 create or replace function pg_temp.act(p_user uuid, p_amr text default 'password') returns void language plpgsql as $$
@@ -10,8 +11,8 @@ begin
     perform set_config('request.jwt.claims', '{"role":"service_role"}', false);
     reset role;
   else
-    perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1',
-      'amr', json_build_array(json_build_object('method', p_amr, 'timestamp', extract(epoch from now())::bigint)))::text, false);
+    reset role;   -- the session is stored by the auth service, not by the person
+    perform set_config('request.jwt.claims', pg_temp.session_claims(p_user, p_amr)::text, false);
     set role authenticated;
   end if;
 end $$;
@@ -23,6 +24,8 @@ insert into auth.users (id, email, email_confirmed_at, last_sign_in_at) values
   ('a0000000-0000-0000-0000-000000000003', 'new.person@biz.test', now(), null),
   ('a0000000-0000-0000-0000-000000000004', 'taken@biz.test', now(), now()),     -- e.g. registered by a stranger (confirmation off)
   ('a0000000-0000-0000-0000-000000000005', 'other@biz.test', now(), now());
+-- every one of them holds a verified address, so how the session signed in is the only thing that differs below
+select pg_temp.verified_email(id) from auth.users where email like '%@biz.test';
 insert into public.businesses (id, name) values ('b0000000-0000-0000-0000-000000000001', 'Test Salon'), ('b0000000-0000-0000-0000-000000000002', 'Closed Co');
 update public.businesses set cancelled_at = now() where id = 'b0000000-0000-0000-0000-000000000002';
 insert into public.business_members (business_id, user_id, role, status) values
@@ -174,6 +177,7 @@ end $$;
 -- Owner seats: zella_accept_my_invitations
 reset role;
 insert into auth.users (id, email, email_confirmed_at) values ('f0000000-0000-0000-0000-000000000001', 'newowner@biz.test', null);
+select pg_temp.verified_email('f0000000-0000-0000-0000-000000000001');
 insert into public.businesses (id, name) values ('b3000000-0000-0000-0000-000000000001', 'Owner Co'), ('b3000000-0000-0000-0000-000000000002', 'Owner Co 2');
 insert into public.business_members (business_id, user_id, role, status) values
   ('b3000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000001', 'owner', 'invited'),
@@ -182,16 +186,14 @@ insert into public.business_invitations (business_id, email, owner_name, invited
   ('b3000000-0000-0000-0000-000000000001', 'newowner@biz.test', 'New Owner', 'f0000000-0000-0000-0000-000000000001', 'owner', 'sent', 'f0000000-0000-0000-0000-000000000001', now() + interval '7 days'),
   ('b3000000-0000-0000-0000-000000000002', 'newowner@biz.test', 'New Owner', 'f0000000-0000-0000-0000-000000000001', 'owner', 'sent', 'f0000000-0000-0000-0000-000000000001', now() - interval '1 day');
 do $$ declare n int; r jsonb; begin
-  perform set_config('request.jwt.claims', '{"sub":"f0000000-0000-0000-0000-000000000001","role":"authenticated","amr":[{"method":"password"}]}', false);
-  set role authenticated;
+  perform pg_temp.act('f0000000-0000-0000-0000-000000000001', 'password');
   n := public.zella_accept_my_invitations();
   r := public.zella_accept_staff_invitations_v2();
   reset role;
   assert n = 0, 'password session activated an owner seat';
   assert (r ->> 'needs_email_link')::int = 2, 'owner seats waiting not reported: ' || r;
   assert (select count(*) from public.business_members where user_id = 'f0000000-0000-0000-0000-000000000001' and status = 'active') = 0;
-  perform set_config('request.jwt.claims', '{"sub":"f0000000-0000-0000-0000-000000000001","role":"authenticated","amr":[{"method":"invite"}]}', false);
-  set role authenticated;
+  perform pg_temp.act('f0000000-0000-0000-0000-000000000001', 'invite');
   n := public.zella_accept_my_invitations();
   reset role;
   assert n = 1, 'invite-link session should activate exactly the unexpired seat, got ' || n;
@@ -206,10 +208,12 @@ insert into auth.users (id, email, email_confirmed_at, last_sign_in_at) values
   ('f1000000-0000-0000-0000-000000000001', 'squatter@x.test', null, now()),
   ('f1000000-0000-0000-0000-000000000002', 'fresh@x.test', null, null),
   ('f1000000-0000-0000-0000-000000000003', 'real@x.test', now(), now());
+update auth.users set invited_at = now() where id in ('f1000000-0000-0000-0000-000000000001', 'f1000000-0000-0000-0000-000000000002');   -- both were invited; only the first has signed in
+select pg_temp.verified_email('f1000000-0000-0000-0000-000000000003');
 do $$ begin
   begin insert into public.platform_admins (user_id, role, is_active) values ('f1000000-0000-0000-0000-000000000001', 'super_admin', true);
     assert false, 'unconfirmed signed-in account was made admin';
-  exception when insufficient_privilege then null; end;
+  exception when insufficient_privilege then if sqlerrm <> 'ADMIN_EMAIL_NOT_CONFIRMED' then raise; end if; end;
   insert into public.platform_admins (user_id, role, is_active) values ('f1000000-0000-0000-0000-000000000002', 'super_admin', true);
   insert into public.platform_admins (user_id, role, is_active) values ('f1000000-0000-0000-0000-000000000003', 'super_admin', false);
   update public.platform_admins set is_active = true where user_id = 'f1000000-0000-0000-0000-000000000003';

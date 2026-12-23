@@ -88,6 +88,6 @@ Subject: `Your Zella Voice verification code`
 <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1f2430">
   <h2 style="margin:0 0 16px;font-size:20px">Your verification code</h2>
   <p style="font-size:28px;letter-spacing:6px;font-weight:bold;margin:16px 0">{{ .Token }}</p>
-  <p style="line-height:1.5;color:#5b6170;font-size:13px">Enter this code in Zella Voice to confirm it's you. Never share it with anyone, including Zella staff.</p>
+  <p style="line-height:1.5;color:#5b6170;font-size:13px">Enter this code in Zella Voice to confirm it's you. Never share it with anyone, including Zella Voice staff.</p>
 </div>
 ```

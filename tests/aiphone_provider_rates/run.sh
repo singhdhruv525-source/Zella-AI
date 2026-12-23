@@ -4,6 +4,8 @@
 # (billing admins don't, AP10); input checks; audited; usage for any admin, cost only for the owner and the partner;
 # grants.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zaip_rates}
+# zella_provider_rates is applied (sql/MANIFEST): the copy is built just before it, its own file then applied here
+export AIPHONE_UNTIL=${AIPHONE_UNTIL:-zella_provider_rates}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_provider_rates.sql"; RB="$REPO/sql/rollback/zella_provider_rates_rollback.sql"
 state() { q "select count(*) from pg_proc where proname in ('zella_provider_rates','zella_provider_rate_add','zella_voice_usage')"; }

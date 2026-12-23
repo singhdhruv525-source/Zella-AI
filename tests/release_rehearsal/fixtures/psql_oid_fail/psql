@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Fixture (release rehearsal): stands in for psql on PATH. It counts the lookups of a database's OID and fails each one
+# from number ZRR_OID_FAIL_FROM on, as a server that stops answering would; everything else goes to the real psql
+# only short command lines are looked at (a build passes whole SQL files as arguments; matching those is slow)
+args="$*"
+if [ ${#args} -lt 2000 ] && [[ "$args" == *"select oid from pg_database where datname"* ]]; then
+  n=$(( $(cat "$ZRR_OID_COUNT" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$ZRR_OID_COUNT"
+  if [ "$n" -ge "${ZRR_OID_FAIL_FROM:-999999}" ]; then echo "psql: error: fixture: the server did not answer" >&2; exit 2; fi
+fi
+exec "$ZRR_REAL_PSQL" "$@"

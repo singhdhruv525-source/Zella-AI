@@ -5,6 +5,8 @@ import { formatInstant, viewerZone } from "./lib/time.js";
 import { formatRelative } from "./lib/format.js";
 
 export { formatCount, formatRelative, formatPhone, formatTimeZone, formatDateTime as formatFullDateTime } from "./lib/format.js";
+// a missing time or length is the small dash, alone in its cell (owner decision D-317, 20 Dec 2026)
+import { EMPTY } from "./lib/format.js";
 
 export const ACTION_LABELS = {
   "business.draft_created": "Created business draft",
@@ -75,24 +77,24 @@ export function stageTone(status) {
 // The platform admin has no business clock: its times are the viewer's (their profile's zone, else the device's),
 // labelled (owner decision AA23; F14). "Nov 16, 2026"
 export function formatDate(value) {
-  if (!value) return "None";
+  if (!value) return EMPTY;
   return formatInstant(value, viewerZone(), { style: "date" });
 }
 
 // "Nov 16, 2026 at 2:49 PM PT"
 export function formatDateTime(value) {
-  if (!value) return "None";
+  if (!value) return EMPTY;
   return formatInstant(value, viewerZone(), { label: true });
 }
 
 // "5 days ago", "Yesterday" (lib/format.js). Put formatDateTime in a title for the exact time.
 export function timeAgo(value) {
-  if (!value) return "None";
+  if (!value) return EMPTY;
   return formatRelative(value) || "Not recorded";
 }
 
 export function formatDuration(seconds) {
-  if (seconds == null) return "None";
+  if (seconds == null) return EMPTY;
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, "0")}`;

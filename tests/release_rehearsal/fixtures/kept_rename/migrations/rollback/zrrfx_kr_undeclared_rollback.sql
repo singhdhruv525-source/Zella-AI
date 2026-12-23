@@ -1,0 +1,14 @@
+-- Fixture (release rehearsal): keeps its tables; a rename the order file does not declare.
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED';
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $a$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'zrrkrc_child' and column_name = 'owner_id') then
+    alter table public.zrrkrc_child rename column owner_id to archived_owner_id;
+  end if;
+end $a$;
+commit;

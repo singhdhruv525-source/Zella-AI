@@ -1,4 +1,4 @@
-// Admin dashboard: the business lifecycle (Lane B, docs/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
+// Admin dashboard: the business lifecycle (Lane B, docs/archive/ADMIN_AUDIT_2026-11-16.md BIZ-14 and the items after it).
 //
 // Every action runs after index.ts has checked the caller's sign in, platform role and the permission listed in
 // LIFECYCLE_PERMISSIONS. Actions that change something return what changed, and `audited` turns that into the audit
@@ -181,6 +181,7 @@ export const SETUP_STEPS: Record<string, string> = {
   setup_save_business: "business", setup_save_owner: "owner", setup_save_operations: "operations", setup_save_team: "team",
   setup_save_terminology: "terminology", setup_save_modules: "modules", setup_save_receptionist: "receptionist",
   setup_save_integrations: "integrations", setup_save_spam: "spam", setup_save_automations: "automations",
+  setup_save_texting: "texting",   // step 3's texting registration (D-303; CodeAnt nitpick on #837)
   setup_finish: "finish",
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -436,7 +437,7 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     // the footer's legal line names the postal address once it is set (AA30), as every other email does
     const { data: la } = await admin.from("platform_settings").select("value").eq("key", "legal_postal_address").maybeSingle();
     const legalAddress = typeof (la as { value?: unknown } | null)?.value === "string" ? String((la as { value: string }).value).trim() : "";
-    const m = to ? renderEmail("S4", { business: String(b.name), role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
+    const m = to ? renderEmail("S4", { business: String(b.name), businessId, role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
       ...(legalAddress ? { legalAddress } : {}) } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
     // sql/zella_document_requests.sql: the wait check, the email and the audit row as one database step, one request at
     // a time per business. Before it is applied (PGRST202), the steps below run one by one.

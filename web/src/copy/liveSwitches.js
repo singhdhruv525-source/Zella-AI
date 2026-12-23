@@ -21,6 +21,8 @@ export const LIVE_SWITCHES = {
   voice_samples_live: { thing: "Voice samples", on: "Voice samples are on", off: "Voice samples are off" },
   vapi_deletion_live: { thing: "Voice assistant clean up", on: "Voice assistant clean up is on", off: "Voice assistant clean up is off" },
   number_orders_enabled: { thing: "Number buying", on: "Number buying is on", off: "Number buying is off" },
+  // sql/zella_payment_stop.sql (D-125): while off, a failed payment only records what it would have stopped
+  payment_stop_live: { thing: "Stop for failed payments", on: "Stop for failed payments is on", off: "Stop for failed payments is off" },
   // sql/zella_invite_email_gate.sql (D-113): while off, team and owner invitations are saved and no email is sent
   auth_invite_emails_live: { thing: "Invitation emails", on: "Invitation emails are on", off: "Invitation emails are off" },
 };

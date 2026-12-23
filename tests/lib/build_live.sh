@@ -7,6 +7,8 @@
 #                                                   applies and rolls back that one migration. For a built file that
 #                                                   is not in sql/MANIFEST yet (not applied), that state is production
 #                                                   now: the full manifest, as without --until
+#   Production's configuration rows that no migration made (sql/live/production_settings.sql) are set just before the
+#   file that changed them in production (sql/zella_cartesia_only_voices.sql), or at the end while it isn't applied.
 #   ZPG_TEMPLATE=<name> (default zlive) keeps the template under another test name, so parallel work on different
 #   branches never rebuilds or drops another branch's template.
 set -uo pipefail
@@ -16,7 +18,11 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
-TPL=${ZPG_TEMPLATE:-zlive}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
+#   ZPG_COLLATION=icu:<locale> (sql/baseline/restore.sh; default C) builds with that default collation, as production
+#   sorts text; its default template is then zlive_icu_<locale>, and the collation is part of the template's fingerprint.
+ZCOLL=${ZPG_COLLATION:-C}; ZTPL_DEFAULT=zlive
+[ "$ZCOLL" = C ] || ZTPL_DEFAULT="zlive_$(printf '%s' "$ZCOLL" | tr -c 'A-Za-z0-9' '_' | tr 'A-Z' 'a-z')"
+TPL=${ZPG_TEMPLATE:-$ZTPL_DEFAULT}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
 # one run at a time per database: a lock file per name (held until this script ends) around every check, drop and
 # build, so a template still being rebuilt (stamped only at the end) is waited for, never dropped as a plain target.
 # Taken in name order, so two runs never wait on each other.
@@ -24,6 +30,37 @@ LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
 for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
   exec {fd}> "$LOCKS/$n.lock" && flock "$fd" || { echo "build_live: could not lock $n" >&2; exit 1; }
 done
+# a name a running test has claimed (a session advisory lock on 'zella_test_db:<name>', tests/lib/name_claim.sh) is
+# never dropped or built here, unless this build is that test's own: it passes the names it holds in ZELLA_NAME_CLAIMED
+# (space separated), its claim session's server process in ZELLA_NAME_CLAIM_PID and that session's run-unique
+# application_name in ZELLA_NAME_CLAIM_APP, and that live session, matched by both, must really hold each such name
+# (the variables alone prove nothing: a claim session that has died has let the name go, another run may own it now,
+# and its process ID may be reused; CodeAnt and the backend review on #740). A claimed name, the template included, is
+# refused at once here; before #740 a build naming another build's template waited on its lock file instead. Checked after the file locks above; a name nobody claimed is built as
+# before. A check that can't run refuses.
+. "$REPO/tests/lib/name_claim.sh"
+for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
+  case " ${ZELLA_NAME_CLAIMED:-} " in *" $n "*)
+    [[ "${ZELLA_NAME_CLAIM_PID:-}" =~ ^[0-9]+$ && "${ZELLA_NAME_CLAIM_APP:-}" =~ ^zclaim_[0-9_]+$ ]] || { echo "build_live: $n is listed in ZELLA_NAME_CLAIMED without a claim session (ZELLA_NAME_CLAIM_PID and ZELLA_NAME_CLAIM_APP); use tests/lib/name_claim.sh" >&2; exit 1; }
+    held=$("${P[@]}" -d postgres -c "select count(*) from ($(zclaim_held_sql "$ZELLA_NAME_CLAIM_PID" "$ZELLA_NAME_CLAIM_APP" "'$n'")) h") \
+      || { echo "build_live: could not check this run's claim on $n" >&2; exit 1; }
+    [ "$held" = 1 ] || { echo "build_live: this run's claim on $n is not held by a live session (process $ZELLA_NAME_CLAIM_PID); nothing is built" >&2; exit 1; }
+    continue;; esac
+  free=$("${P[@]}" -d postgres -c "select case when pg_try_advisory_lock(k) then pg_advisory_unlock(k) else false end from (select hashtextextended('zella_test_db:' || '$n', 0) as k) x") \
+    || { echo "build_live: could not check whether a running test claimed $n" >&2; exit 1; }
+  [ "$free" = t ] || { echo "build_live: $n is claimed by a running test; choose another name" >&2; exit 1; }
+done
+# zrec <db>: a claimed database this build has just made goes to the claiming run's OID record at once
+# (ZELLA_NAME_CLAIM_OIDS, tests/lib/name_claim.sh), so the run drops it even if this build, or the run, stops right
+# after (CodeAnt on #740). Only names in ZELLA_NAME_CLAIMED; nothing to do for a build that isn't a claiming run's
+zrec() {
+  [ -n "${ZELLA_NAME_CLAIM_OIDS:-}" ] || return 0
+  case " ${ZELLA_NAME_CLAIMED:-} " in *" $1 "*) ;; *) return 0;; esac
+  local o; o=$("${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'") \
+    || { echo "build_live: could not read the OID of $1, just made; drop it by this exact name if it is there" >&2; return 1; }
+  [ -z "$o" ] || echo "$1 $o" >> "$ZELLA_NAME_CLAIM_OIDS" \
+    || { echo "build_live: could not record the OID of $1 ($o), just made; drop it by this exact name" >&2; return 1; }
+}
 # a target is dropped before it is built: never one that is another test's template (marked with its inputs below)
 if [ "$DB" != "$TPL" ] && [[ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ ]]; then
   echo "build_live: $DB is a template of other tests; choose another target database" >&2; exit 1
@@ -39,33 +76,68 @@ if [ -n "$UNTIL" ]; then
 fi
 for f in "${FILES[@]}"; do [ -f "$REPO/sql/$f.sql" ] || { echo "build_live: sql/$f.sql is listed in sql/MANIFEST but missing" >&2; exit 1; }; done
 
+# the functions sql/live/production_text.sql swaps to production's text: only a file that names one can put it back to
+# the repository's version, so only after such a file is that script run again (CodeAnt on #844: once per file was a
+# new session and the whole script about 300 times a build)
+mapfile -t PT_NAMES < <(grep -oE "to_regprocedure\('public\.[a-z_0-9]+" "$REPO/sql/live/production_text.sql" | sed 's/.*public\.//' | sort -u)
+[ "${#PT_NAMES[@]}" -gt 0 ] || { echo "build_live: no function names found in sql/live/production_text.sql" >&2; exit 1; }
+
+# production's configuration rows that no migration made (set in the admin; sql/live/production_settings.sql):
+# set just before the file that changed them in production, so it meets production's values as it did there; while
+# that file isn't in sql/MANIFEST yet, at the end of the replay (production now). A key a migration already changed
+# is left as it is (printed as kept); a build --until an earlier file doesn't get them.
+SETTINGS_BEFORE=zella_cartesia_only_voices
+apply_settings() { # db
+  local out
+  out=$("${P[@]}" -d "$1" -f "$REPO/sql/live/production_settings.sql" 2>&1) \
+    || { echo "build_live: production_settings failed: $(echo "$out" | grep -m1 -E 'ERROR|ZRR_SETTINGS')" >&2; return 1; }
+  echo "build_live: production's configuration rows: $(echo "$out" | grep -oE 'ZRR_SETTINGS (set [0-9]+|has|none|kept [a-z_]+)' | sed 's/ZRR_SETTINGS //' | tr '\n' ' ')"
+}
 apply_files() { # db, then files in order until $UNTIL
-  local db=$1 f out
+  local db=$1 f out seeded=""
   for f in "${FILES[@]}"; do
+    if [ "$f" = "$SETTINGS_BEFORE" ]; then apply_settings "$db" || return 1; seeded=1; fi
     [ "$f" = "$UNTIL" ] && return 0
     out=$("${P[@]}" -d "$db" -f "$REPO/sql/$f.sql" 2>&1) || { echo "build_live: $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
+    # production's exact text after each file that names one of its functions (each block acts only on the
+    # repository's exact version, once), so a later file's md5 version guard sees what production had when it was
+    # applied (zella_business_clock, 15 Dec 2026)
+    grep -qwF "${PT_NAMES[@]/#/-e}" "$REPO/sql/$f.sql" || continue
+    out=$("${P[@]}" -d "$db" -f "$REPO/sql/live/production_text.sql" 2>&1) || { echo "build_live: production_text after $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
   done
+  [ -n "$seeded" ] || apply_settings "$db"
 }
 drop() { "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null; "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
 
 if [ -n "$UNTIL" ]; then   # a past state is built fresh each time
   drop "$DB"
-  "$REPO/sql/baseline/restore.sh" "$DB" > /dev/null 2>&1 || { echo "build_live: restore failed" >&2; exit 1; }
+  "$REPO/sql/baseline/restore.sh" "$DB" > /dev/null 2>&1 || { zrec "$DB"; echo "build_live: restore failed" >&2; exit 1; }
+  zrec "$DB" || exit 1
   apply_files "$DB" || exit 1
   exit 0
 fi
 
-INPUT_FILES=("$REPO"/sql/baseline/*.sql "$REPO/sql/MANIFEST")
-for f in "${FILES[@]}"; do INPUT_FILES+=("$REPO/sql/$f.sql"); done
-inputs=$(cat "${INPUT_FILES[@]}" | md5sum | cut -c1-12) || { echo "build_live: cannot hash the inputs" >&2; exit 1; }
-have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL'")
+# the md5 of the baseline, sql/MANIFEST and every file it lists (tests/lib/name_claim.sh's zclaim_inputs, one rule)
+inputs=$(zclaim_inputs) || { echo "build_live: cannot hash the inputs" >&2; exit 1; }
+have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL'") \
+  || { echo "build_live: could not read the fingerprint of $TPL" >&2; exit 1; }
 if [ "$have" != "$inputs" ]; then
+  # a template the claiming run was given and must keep (it existed before the run) is never rebuilt (CodeAnt on #740)
+  if [ "${ZELLA_NAME_KEEP_TEMPLATE:-}" = "$TPL" ]; then
+    echo "build_live: the template $TPL is stale (fingerprint '$have', the inputs are $inputs); it was passed in to be kept, so it is never rebuilt here: choose a new template name" >&2; exit 1
+  fi
   drop $TPL
-  "$REPO/sql/baseline/restore.sh" $TPL > /dev/null 2>&1 || { echo "build_live: restore failed" >&2; exit 1; }
+  "$REPO/sql/baseline/restore.sh" $TPL > /dev/null 2>&1 || { zrec $TPL; echo "build_live: restore failed" >&2; exit 1; }
+  zrec $TPL || exit 1
   apply_files $TPL || { drop $TPL; exit 1; }
+  # production's three backup tables (owner decision S1), protected as production's were (a full build only: suites
+  # that need other backup fixtures build a past state)
+  out=$("${P[@]}" -d $TPL -f "$REPO/sql/live/production_backups.sql" 2>&1) \
+    || { echo "build_live: production_backups failed: $(echo "$out" | grep -m1 ERROR)" >&2; drop $TPL; exit 1; }
   "${P[@]}" -d postgres -c "comment on database \"$TPL\" is '$inputs'" > /dev/null
 fi
 [ "$DB" = $TPL ] && exit 0
 "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
 drop "$DB"
 "${P[@]}" -d postgres -c "create database \"$DB\" template $TPL" > /dev/null || { echo "build_live: copy failed" >&2; exit 1; }
+zrec "$DB" || exit 1

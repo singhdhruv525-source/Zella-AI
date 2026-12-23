@@ -12,18 +12,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_ai_eval_admin}; TEMPLATE=${TEMPLATE:-zprod3}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
-for f in zella_writing_cleanup zella_admin_permissions zella_admin_mfa; do "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f"; exit 1; }; done
-"${P[@]}" -d $DB -f "$HERE/fixtures.sql" > /dev/null || { echo "FAIL fixtures"; exit 1; }
+. "$REPO/tests/lib/admin_copy.sh"; zella_admin_copy "$HERE/fixtures.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "$1"; }
-as() { local c
-  case "$1" in
-    service) c="set local request.jwt.claims = '{\"role\":\"service_role\"}'; set local role service_role;";;
-    anon) c="set local request.jwt.claims = '{\"role\":\"anon\"}'; set local role anon;";;
-    *) c="set local request.jwt.claims = '{\"role\":\"authenticated\",\"sub\":\"$1\",\"aal\":\"aal2\"}'; set local role authenticated;";;
-  esac
-  "${P[@]}" -d $DB -c "begin; $c $2; commit;" 2>&1; }
 OWNER=a0000000-0000-0000-0000-0000000000c1; RO=a0000000-0000-0000-0000-0000000000c2; SUPPORT=a0000000-0000-0000-0000-0000000000c3; MEMBER=a0000000-0000-0000-0000-0000000000c4
 E() { echo "e0000000-0000-0000-0000-00000000000$1"; }
 fp() { q "select concat_ws(',', (select string_agg(p.oid::regprocedure::text, ',' order by 1) from pg_proc p where p.proname in ('zella_admin_eval_run', 'zella_admin_eval_overview')), to_regclass('public.ai_eval_runs'))"; }

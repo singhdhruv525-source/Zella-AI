@@ -1,0 +1,3 @@
+# Fixture: a rollback that leaves a sequence's increment changed
+zrrfx_seq
+zrrfx_seqinc

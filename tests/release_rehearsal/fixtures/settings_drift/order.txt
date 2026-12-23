@@ -1,0 +1,3 @@
+# Fixture: a rollback that leaves a view security_invoker, a table replica identity full and a column collation "C"
+zrrfx_set
+zrrfx_setchg

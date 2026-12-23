@@ -68,7 +68,7 @@ function CallDetail({ call, person, followUps, roster, workspace, onClose, onCha
   // under 640 wide Call back is the one primary button, pinned to the bottom of the sheet within thumb reach (D-82)
   const narrow = useMatchMedia(NARROW_PHONE_QUERY);
   const pinCallBack = Boolean(narrow && number);
-  const facts = callFacts(call, { result: callResult(call.status), length: clock(call.duration_seconds),
+  const facts = callFacts(call, { result: callResult(call), length: clock(call.duration_seconds),
     outcome: call.outcome ? { label: OUTCOMES[call.outcome], tone: OUTCOME_TONE[call.outcome] } : null });
 
   async function run(key, work, message, after) {
@@ -309,7 +309,7 @@ export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, trans
                       <tr key={c.id} onClick={() => setOpenId(c.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpenId(c.id)}>
                         <td><div className="ba-person"><div className="ba-avatar sm">{initials(name)}</div><div><strong>{name}</strong><small>{person ? formatPhone(c.from_number) : "Not in your list yet"}</small></div></div></td>
                         <td><span title={`${formatDay(c.created_at, tz)} ${formatTime(c.created_at, tz)}`}>{timeAgoLabel(c.created_at)}</span></td>
-                        <td><Pill tone={callResult(c.status).tone}>{missed && c.metadata?.followed_up_at ? "Missed, followed up" : callResult(c.status).label}</Pill></td>
+                        <td><Pill tone={callResult(c).tone}>{missed && c.metadata?.followed_up_at ? "Missed, followed up" : callResult(c).label}</Pill></td>
                         <td>{c.ai_handled ? "AI receptionist" : "Team"}</td>
                         <td>{clock(c.duration_seconds)}</td>
                         <td>{c.outcome ? <Pill tone={OUTCOME_TONE[c.outcome]}>{OUTCOMES[c.outcome]}</Pill> : <span className="ba-muted">None</span>}</td>

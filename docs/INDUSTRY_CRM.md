@@ -1,4 +1,4 @@
-# Zella industry CRM
+# Zella Voice industry CRM
 
 One shared record system. Each business gets its industry's starting record types the first time its CRM opens (`zella_ensure_crm_types`). After that the business owns its settings: owners and managers can rename records, change statuses, add fields, hide types or add new ones under **Customise records**. Presets never overwrite a business's own changes. Records are isolated per business by Row Level Security; every write goes through a checked function.
 

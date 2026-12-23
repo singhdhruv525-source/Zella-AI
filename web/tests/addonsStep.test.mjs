@@ -180,13 +180,13 @@ test("a discount waiting for approval shows the amount before it, and the lower 
 test("nothing can be edited while an add ons save is on its way", () => {
   const step = src("wizard/AddonsStep.jsx");
   assert.match(step, /export function Stepper\(\{[^}]*disabled/);
-  assert.match(step, /<Stepper[^\n]*disabled=\{busy\}/);
-  assert.match(step, /className="po-add"[^\n]*disabled=\{busy \|\|/);
+  assert.match(step, /aria-pressed=\{q > 0\} disabled=\{busy \|\|/);
+  assert.match(step, /<Quantity [^\n]*disabled=\{busy\}/);
   assert.match(step, /<NumberPicker[^\n]*disabled=\{busy\}/);
   const card = src("admin/BusinessAddons.jsx");
-  assert.match(card, /<Stepper[^\n]*disabled=\{busy\}/);
+  assert.match(card, /<Stepper[^\n]*disabled=\{busy(?: \|\| retrying)?\}/);
   assert.match(card, /<NumberPicker[^\n]*disabled=\{busy\}/);
-  assert.match(card, /<input value=\{reason\}[^\n]*disabled=\{busy\}/);
+  assert.match(card, /<input value=\{reason\}[^\n]*disabled=\{busy(?: \|\| retrying)?\}/);
   const pick = src("wizard/NumberPicker.jsx");
   assert.match(pick, /export default function NumberPicker\(\{[^}]*disabled/);
 });
@@ -304,4 +304,42 @@ test("a discount waiting with nothing taken off yet says it isn't in the total; 
   assert.equal(v.waiting, "A 15% discount waits for approval. It isn't in this total until it's approved.");
   assert.equal(v.waitingInTotal, false);
   assert.match(src("admin/BusinessAddons.jsx"), /v\.pending && v\.waitingInTotal/);
+});
+
+test("Replacement number: a changed number or reason gets a new request key; an unchanged retry keeps it (CodeAnt on #816)", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /onChange=\{\(picked\) => setReplace\(\(r\) => \(\{ \.\.\.r, picked, key: newKey\(\) \}\)\)\}/);
+  assert.match(c, /onChange=\{\(e\) => setReplace\(\(r\) => \(\{ \.\.\.r, reason: e\.target\.value, key: newKey\(\) \}\)\)\}/);
+});
+
+test("Add ons: Try again is off while a read runs, and only the newest read lands (CodeAnt on #816, UX-4)", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /const mine = \+\+asked\.current;\s*setRetrying\(true\);/);
+  assert.match(c, /if \(mine !== asked\.current\) return;/);
+  assert.match(c, /onRetry=\{load\} retrying=\{retrying\}/);
+});
+
+test("Add ons: no save while the quote is being read again, so a save never uses a quantity that is being replaced (CodeAnt on #816)", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /onClick=\{askReplacement\} disabled=\{busy \|\| retrying \|\| replace\.picked\.length !== 1/);
+  assert.match(c, /onClick=\{save\} disabled=\{busy \|\| retrying \|\| reason\.trim\(\)\.length < 5/);
+  assert.match(c, /async function save\(\) \{\n    if \(retrying\) return;/);
+  assert.match(c, /async function askReplacement\(\) \{\n    if \(retrying \|\| /);
+});
+
+test("Add ons: a fresh quote clears a draft made from the old one, and a save drops any older read (CodeAnt on #816)", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  // a quote read that lands replaces the numbers a draft was made from, so the draft goes with them
+  assert.match(c, /setQuote\(q\);\n(?:\s+\/\/[^\n]*\n)?\s+setWant\(\{\}\); setKeep\(\[\]\); setReason\(""\); setNumbers\(\[\]\); key\.current = null;/);
+  // a confirmed save is newer than any read still on its way: that read is dropped
+  assert.match(c, /if \(!got\) \{ setSaid\(\{ lines: \[\], bad: SAVE_UNCONFIRMED \}\); return; \}\n\s+asked\.current\+\+; setRetrying\(false\);/);
+  assert.equal((c.match(/asked\.current\+\+; setRetrying\(false\);/g) ?? []).length, 2);
+});
+
+test("Add ons: quantities, scheduled change, numbers and reason are read only while the quote is read again, so no edit is lost (CodeAnt on #816)", () => {
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /onChange=\{\(n\) => setOne\(l\.code, n\)\} disabled=\{busy \|\| retrying\} \/>/);
+  assert.match(c, /onClick=\{\(\) => keepNow\(l\.code\)\} disabled=\{busy \|\| retrying\}/);
+  assert.match(c, /<NumberPicker need=\{need\} chosen=\{numbers\.slice\(0, need\)\} onChange=\{setNumbers\} disabled=\{busy \|\| retrying\} \/>/);
+  assert.match(c, /onChange=\{\(e\) => setReason\(e\.target\.value\)\} disabled=\{busy \|\| retrying\} \/>/);
 });
