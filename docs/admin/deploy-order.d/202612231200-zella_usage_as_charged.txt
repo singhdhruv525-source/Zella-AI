@@ -1,0 +1,3 @@
+# Call minutes shown as charged (REQ-BIL-14). It keeps the audit entry zella_admin_reads_audited adds to zella_admin_call_usage.
+sql: sql/zella_usage_as_charged.sql
+after: zella_admin_reads_audited

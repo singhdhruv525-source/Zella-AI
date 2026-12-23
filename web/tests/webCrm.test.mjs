@@ -21,8 +21,22 @@ test("an answer it can't read never opens the web CRM", () => {
     assert.equal(webCrmAccess({ data, error: null }), "error", JSON.stringify(data));
   }
   assert.equal(webCrmAccess(null), "error");
-  assert.equal(webCrmAccess({ data: yes, error: { code: "P0001", message: "NOT_ALLOWED" } }), "error");
+  assert.equal(webCrmAccess({ data: yes, error: { code: "P0001", message: "NOT_ALLOWED" } }), "refused");
   assert.equal(webCrmAccess({ data: null, error: { message: "Failed to fetch" } }), "error");
+});
+
+// CodeAnt on #960: only an answer that couldn't be had may keep a workspace open; a clear no never does
+test("a refusal is told apart from an answer that couldn't be had", async () => {
+  for (const [error, status] of [[{ code: "P0001", message: "NOT_ALLOWED" }, 400], [{ code: "42501", message: "MFA_REQUIRED" }, 403], [{ code: "PGRST303", message: "JWT expired" }, 401], [{ message: "x" }, 403]]) {
+    assert.equal(webCrmAccess({ data: null, error, status }), "refused", JSON.stringify([error, status]));
+    assert.equal(await readWebCrm({ rpc: async () => ({ data: null, error, status }) }, "b1"), "refused");
+  }
+  for (const [error, status] of [[{ code: "", message: "TypeError: Failed to fetch" }, 0], [{ message: "x" }, 503], [{ code: "57014", message: "x" }, 500], [{ message: "x" }, 429], [{ message: "x" }, 408]]) {
+    assert.equal(webCrmAccess({ data: null, error, status }), "error", JSON.stringify([error, status]));
+  }
+  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
+  assert.match(app, /access === "error" && held\.id === workspace\.id/, "only the unknown one keeps what is open");
+  assert.match(app, /access === "refused" \? "This sign in can.t open the business/);
 });
 
 test("before the server function is applied, nothing is decided and the web CRM opens as before", () => {
