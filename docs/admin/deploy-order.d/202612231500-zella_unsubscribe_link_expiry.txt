@@ -1,0 +1,4 @@
+# Unsubscribe links work a year from each email (D-362, audit R6-1). #728's consent tie and merge files accept only production's
+# zella_unsubscribe_email, so when they are pending they go first (their keys, 202612230110 to 0112, are earlier); this file accepts both.
+sql: sql/zella_unsubscribe_link_expiry.sql
+after: zella_contact_key

@@ -441,3 +441,5 @@ zella_usage_as_charged                   # 23 Dec 2026, migration log 2026122311
 zella_checkin_ends_reminders             # 23 Dec 2026, migration log 20261223113504 (owner approved, #972)
 zella_ledgers_append_only                # 23 Dec 2026, migration log 20261223113551 (owner approved, #972)
 zella_followup_cancel_roles              # 23 Dec 2026, migration log 20261223113607 (owner approved, #972)
+zella_send_unknown                       # 23 Dec 2026, migration log 20261223142800 (owner approved, #951)
+zella_oauth_token_rotation               # 23 Dec 2026, migration log 20261223144033 (owner approved, #951)

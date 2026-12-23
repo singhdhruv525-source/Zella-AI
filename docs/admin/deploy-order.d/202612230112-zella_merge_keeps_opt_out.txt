@@ -1,0 +1,7 @@
+# #728 (D-247): a merge never undoes an opt-out. It takes zella_quarantined_events' versions of the inbound email and erase functions,
+# and that file refuses once this one is applied. sql/zella_sms_stop_words.sql (#950) must also go before it for the same reason.
+sql: sql/zella_merge_keeps_opt_out.sql
+after: zella_consent_tie_opt_out
+after: zella_consent_tie_callbacks
+after: zella_quarantined_events
+after: zella_sms_stop_words
