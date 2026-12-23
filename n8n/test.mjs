@@ -755,8 +755,8 @@ test('mailbox: any other failure is a normal retry (never a silent drop)', () =>
   const t = mTaskAfter(400, {}, 'outlook'); assert.equal(t.finish.rpc, 'zella_complete_followup_task'); assert.equal(t.finish.body.p_outcome, 'failed');
 });
 // audit N1 (ARC-4): a mailbox has no retry key, and we only hold permission to send, so its Sent mail can't be read either
-test('mailbox: no answer, a server error or Gmail accepting without an id is held for a person, never sent again', () => {
-  for (const [st, body, tr] of [[undefined, undefined, 'gmail'], [undefined, undefined, 'outlook'], [500, { error: { errors: [{ reason: 'backendError' }] } }, 'gmail'], [503, {}, 'outlook'], [504, '<html>', 'outlook'], [200, {}, 'gmail']]) {
+test('mailbox: no answer, a server error, a 408, a redirect or Gmail accepting without an id is held for a person, never sent again', () => {
+  for (const [st, body, tr] of [[undefined, undefined, 'gmail'], [undefined, undefined, 'outlook'], [500, { error: { errors: [{ reason: 'backendError' }] } }, 'gmail'], [503, {}, 'outlook'], [504, '<html>', 'outlook'], [200, {}, 'gmail'], [408, {}, 'gmail'], [302, '', 'gmail'], [307, {}, 'outlook'], [102, {}, 'outlook']]) {
     for (const [f, item, ids] of [['email-after-send.js', 'reminder', { reminder_id: R.reminder_id }], ['email-task-after-send.js', 'task', { task_id: 't' }]]) {
       const a = runCode(f, { json: { statusCode: st, body }, nodes: { 'After log': { ...ids, message_id: 'm1', transport: tr } } }).json; assert.equal(a.update, undefined, st + tr); assert.equal(a.hold, true);
       assert.equal(a.finish.rpc, 'zella_email_unsure'); assert.equal(a.finish.body.p_item, item); assert.equal(a.finish.body.p_hold, true); assert.match(a.finish.body.p_reason, /Sent mail/);
@@ -1563,7 +1563,7 @@ test('meta sender: the destination depends on the channel, the 24 hour rules are
   const a = after({ statusCode: 400, body: { error: { code: 190, message: 'secret' } } }, p); assert.equal(a.p_auth_failed, true); assert.equal(a.p_retry, false); assert.ok(!JSON.stringify(a).includes('secret'));
   assert.equal(after({ statusCode: 429, body: {} }, p).p_retry, true); assert.equal(after({ statusCode: 400, body: { error: { code: 551 } } }, p).p_retry, false);
   // audit N1 (ARC-4): no answer or a server error may have been sent: held, never sent again by itself
-  for (const [res, why] of [[{ error: { message: 'timeout' } }, 'timeout'], [{ statusCode: 0 }, 'timeout'], [{ statusCode: 500, body: { error: { code: 1 } } }, '500'], [{ statusCode: 503 }, '503']]) {
+  for (const [res, why] of [[{ error: { message: 'timeout' } }, 'timeout'], [{ statusCode: 0 }, 'timeout'], [{ statusCode: 500, body: { error: { code: 1 } } }, '500'], [{ statusCode: 503 }, '503'], [{ statusCode: 408 }, '408'], [{ statusCode: 302 }, '302'], [{ statusCode: 102 }, '102']]) {
     assert.deepEqual(runCode('meta-send-after.js', { json: res, nodes: { 'Build request': p } }).json, { hold: { p_id: 'o1', p_reason: 'no_clear_answer_' + why } });
   }
   const w2 = wfJson('zella-meta-sender.json'); assert.deepEqual(w2.connections['Provider answered'].main.map((o) => o.map((l) => l.node)), [['Record send'], ['Hold reply']]);

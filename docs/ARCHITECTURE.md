@@ -4006,9 +4006,9 @@ flowchart TD
   minutes and then 5, 15, 30, 60 and 120. Vapi documents no time by which a new call is listed, so "not found" is never
   read as "not made": after the last look a callback goes to Needs review on the Callbacks page and a follow up is held as
   unknown, with one alert, and nothing dials it again by itself. The try stays counted, and a later one goes through the
-  claim with its hours and limits (COM-3, COM-4). A Facebook, Instagram or WhatsApp reply: no answer or a 5xx is held; the
+  claim with its hours and limits (COM-3, COM-4). A Facebook, Instagram or WhatsApp reply: anything but a 2xx or a clear refusal (a 4xx, not 408) is held; the
   business's owner, admin or manager looks in its own inbox and answers on Sending failed ("It was sent" or "Send again").
-  An email from the business's own mailbox: no answer or a 5xx is held like a text (our permission is to send only, so
+  An email from the business's own mailbox: the same is held like a text (our permission is to send only, so
   its Sent mail can't be read). A reply to a Google review writes over itself, so it is simply tried again.
 - **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender, Follow up Texts and, since `sql/zella_text_unknown.sql`
   (built, not applied), Staff Texts, at most twice in all like a reminder; D-129): a 429 is recorded as a rate limit and waits 30

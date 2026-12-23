@@ -117,6 +117,14 @@ is "one alert, one notice" "$(q "select count(*) from public.platform_alerts whe
 O2=${O%1}2; reply "$O2" '20 minutes' > /dev/null
 is "one a stopped run left is held too, never sent again" "$(q "select public.zella_meta_claim_outbox(10)") $(q "select status from public.meta_outbox where id = '$O2'")" "[] unknown"
 has "the business sees both on Sending failed" "$(q "$(as "$OWN") select 'n=' || jsonb_array_length(public.zella_failed_work('$A') -> 'social') || (public.zella_failed_work('$A') -> 'social' -> 0 ->> 'unknown')")" "n=2true"
+# each state has its own room on the list, so newer failures never hide a reply that needs a person (CodeAnt on PR 951)
+q "insert into public.meta_outbox (business_id, page_id, channel, kind, recipient, text_body, status, attempts, last_error, created_at)
+  select '$A', '$P1', 'messenger', 'message', '999222', 'Hello', 'failed', 1, 'HTTP 400', now() + make_interval(secs => g) from generate_series(1, 60) g" > /dev/null
+soc() { q "$(as "$OWN") select $1 from jsonb_array_elements(public.zella_failed_work('$A') -> 'social') with ordinality x(e, n)" | tail -1; }
+is "60 newer failures: both unanswered replies are still listed, first; the 50 newest failures after them" "$(soc "count(*) filter (where (e ->> 'unknown')::boolean) || ' ' || max(n) filter (where (e ->> 'unknown')::boolean) || ' ' || count(*) filter (where not (e ->> 'unknown')::boolean)")" "2 2 50"
+q "update public.meta_outbox set status = 'unknown' where recipient = '999222'; update public.meta_outbox set status = 'failed' where id = '$O2'" > /dev/null
+is "more unanswered than fit: the oldest first, and a failure still has its own place" "$(soc "count(*) filter (where (e ->> 'unknown')::boolean) || ' ' || bool_or(e ->> 'id' = '$O')  || ' ' || count(*) filter (where not (e ->> 'unknown')::boolean)")" "50 true 1"
+q "delete from public.meta_outbox where recipient = '999222'; update public.meta_outbox set status = 'unknown' where id = '$O2'" > /dev/null
 has "another business can't settle it" "$(q "$(as "$OUT") select public.zella_social_mark_sent('$A', '$O')")" NOT_ALLOWED
 has "nor through its own" "$(q "$(as "$OUT") select public.zella_social_mark_sent('$B', '$O')")" NOT_UNKNOWN
 has "it was sent" "$(q "$(as "$OWN") select public.zella_social_mark_sent('$A', '$O')")" sent

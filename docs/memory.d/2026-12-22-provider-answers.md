@@ -26,3 +26,7 @@ Audit fixes, built and tested locally only: nothing was applied, deployed, publi
   `('outbound_call_attempts', 'source_id', 'names a callback or a task, told by source')`. Not before: the proof fails on a
   column that doesn't exist.
 - `outbound_call_attempts` carries `zella_mfa_required`, as every table must (`tests/mfa_policy_gap/guard.sh`).
+- **CodeAnt on PR 951 (23 Dec 2026).** Sending failed listed the newest 50 replies, failed and unanswered together, so 50
+  newer failures hid one that needed a person. Each state now has its own 50: unanswered first (the oldest 50, so settling
+  them brings the next), then the newest failures. A mailbox or Meta redirect is held too, like every answer that isn't a
+  clear refusal. **Lesson:** a list with one limit over two states hides the rarer one.
