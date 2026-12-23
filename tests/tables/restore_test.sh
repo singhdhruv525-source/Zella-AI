@@ -32,7 +32,7 @@ COUNTS="select (select count(*) from restaurant_tables) || ' tables, ' || (selec
 hash() { [[ "$1" =~ ^[0-9a-f]{32}$ ]]; }
 before=$($P -d $DB -c "$SNAP" 2>&1); counts=$($P -d $DB -c "$COUNTS")
 hash "$before" || { echo "FAIL snapshot before the rollback is not a hash: $before"; exit 1; }
-echo "$counts" | grep -qE '^[1-9][0-9]* tables, [1-9][0-9]* combinations, [1-9][0-9]* blocks, [1-9][0-9]* events, [1-9][0-9]* states, [1-9][0-9]* assignments, [1-9][0-9]* waitlist' \
+grep -qE '^[1-9][0-9]* tables, [1-9][0-9]* combinations, [1-9][0-9]* blocks, [1-9][0-9]* events, [1-9][0-9]* states, [1-9][0-9]* assignments, [1-9][0-9]* waitlist' <<< "$counts" \
   && ok "fixture covers every kind of seating data ($counts)" || bad "fixture is missing a kind of seating data ($counts)"
 out=$($P -d $DB -f "$REPO/sql/rollback/zella_tables_rollback.sql" 2>&1) && ok "rollback" || bad "rollback: $(echo "$out" | grep -m1 ERROR)"
 # A retry must preserve the generation and all archived data before reapplication.
@@ -47,7 +47,7 @@ archive_before=$(archive_snapshot)
 seating_archive_before=$($P -d $DB -c "select md5(string_agg(to_jsonb(t)::text, '|' order by id)) from restaurant_tables_rolled_back t")
 out=$($P -d $DB -f "$REPO/sql/rollback/zella_tables_rollback.sql" 2>&1) \
   && bad "rollback allowed while restore pending" \
-  || { echo "$out" | grep -q TABLES_RESTORE_PENDING && ok "rollback refuses to replace a pending generation" || bad "unexpected pending rollback error: $out"; }
+  || { grep -q TABLES_RESTORE_PENDING <<< "$out" && ok "rollback refuses to replace a pending generation" || bad "unexpected pending rollback error: $out"; }
 [ "$(archive_snapshot)" = "$archive_before" ] && ok "pending rollback preserves generation and detail archives" || bad "pending rollback changed detail archives"
 [ "$($P -d $DB -c "select md5(string_agg(to_jsonb(t)::text, '|' order by id)) from restaurant_tables_rolled_back t")" = "$seating_archive_before" ] \
   && ok "pending rollback preserves populated seating archive" || bad "pending rollback rotated seating archive"
@@ -240,5 +240,5 @@ for i in 1 2; do
    && ok "deleted business restore $i handles archived state and completes generation" || bad "deleted business state remains pending"
 done
 out=$($P -d $DB -c "drop table public.restaurant_tables cascade" 2>&1); out=$($P -d $DB -f "$REPO/sql/rollback/zella_tables_restore.sql" 2>&1) \
-  && bad "restore ran without the re-apply" || { echo "$out" | grep -q TABLES_NOT_APPLIED && ok "restore refuses to run before sql/zella_tables.sql is re-applied" || bad "restore without re-apply: $(echo "$out" | grep -m1 ERROR)"; }
+  && bad "restore ran without the re-apply" || { grep -q TABLES_NOT_APPLIED <<< "$out" && ok "restore refuses to run before sql/zella_tables.sql is re-applied" || bad "restore without re-apply: $(echo "$out" | grep -m1 ERROR)"; }
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

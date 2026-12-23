@@ -36,11 +36,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zrecp_$ZSFX}
+. "$REPO/tests/lib/own_state.sh" zella_recording_per_plan   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zrecp_tpl_$ZSFX}
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-zclaim_build > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; ZCLAIM_STATUS=1; exit 1; }
 FILE="$REPO/sql/zella_recording_per_plan.sql"; RB="$REPO/sql/rollback/zella_recording_per_plan_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1" 2>&1; }
@@ -139,12 +140,16 @@ ES_NOREC="Gracias por llamar a Salon Rosa. Le atiende Rosa, recepcionista de int
 before=0
 [ "$(eff "$NOVA")" = t ] || before=$((before + 1))
 [ "$(greet "$NOVA")" = "$EN_REC" ] || before=$((before + 1))
+if ! zown_now; then
 [ "$before" = 2 ] && ok "before the file: Nova doesn't record and the approved opening isn't used (the gap)" || bad "before ($before of 2 failed)"
+fi
 base=$(defs)
 
 # ---- apply twice
+if ! zown_now; then
 out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && ok "the file applies" || { bad "apply: $(echo "$out" | grep -m1 ERROR)"; ZCLAIM_STATUS=1; exit 1; }
 d1=$(defs); out=$("${P[@]}" -d "$DB" -f "$FILE" 2>&1) && [ "$(defs)" = "$d1" ] && ok "the file applies again, changing nothing" || bad "second apply: $(echo "$out" | grep -m1 ERROR)"
+fi
 chk "the Spanish wording setting is added empty" "$(es_now)" ""
 # the Spanish wording counsel approved, saved beside the English one (owner, 14 Dec 2026, "Yes spanish as well")
 chk "the Spanish wording is saved through zella_recording_legal_set" "$(approve_es "$ES_SAY")" "$ES_SAY"
@@ -515,6 +520,7 @@ v=$("${P[@]}" -d "$DB" -c "set role anon" -c "select public.zella_business_recor
 
 # ---- the rollback refuses what it can't do exactly (CodeAnt on #828 and #830, as zella_photo_id_only's rollback)
 pre=$(defs)
+if ! zown_now; then
 out=$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)
 case "$out" in *ISOLATION_REQUIRED*) ok "the rollback refuses repeatable read";; *) bad "the rollback refuses repeatable read (got: ${out:0:160})";; esac
 chk "nothing undone at repeatable read" "$(defs)" "$pre"
@@ -564,6 +570,7 @@ inflight=$!; sleep 1
 "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 || bad "rollback with a request in flight"
 wait "$inflight"
 chk "a request committed while the rollback waits is kept" "$(q "select count(*) from public.call_recording_optouts where provider_call_id = 'in-flight-1'")" 1
+fi
 q "drop table if exists public.call_recording_optouts" > /dev/null
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || echo "$fails FAILED"

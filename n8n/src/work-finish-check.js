@@ -7,6 +7,7 @@
 const items = $input.all();
 const counts = {};
 const refused = [];
+let lost = 0;   // no answer at all: it may have been recorded. If not, the item stays claimed and the sweep takes it up again
 for (const item of items) {
   const status = Number(item.json.statusCode);
   const b = item.json.body;
@@ -17,17 +18,19 @@ for (const item of items) {
     counts[k] = (counts[k] || 0) + 1;
     continue;
   }
+  if (!(status >= 100)) { lost++; continue; }
   const m = b && typeof b === 'object' && typeof b.message === 'string' ? b.message.match(/^([A-Z][A-Z_]{2,40})(:|$)/) : null;
-  refused.push(m ? m[1] : 'database error ' + (status || 'no answer'));
+  refused.push(m ? m[1] : 'database error ' + status);
 }
 const codes = [...new Set(refused)];
 const wf = '__WORKFLOW__';
-const alert = refused.length ? {
+const alert = refused.length || lost ? {
   p_kind: 'workflow_failed',
-  p_title: 'Automation finish refused: ' + wf,
+  p_title: (refused.length ? 'Automation finish refused: ' : 'Automation finish not confirmed: ') + wf,
   p_severity: 'urgent',
-  p_detail: 'The database refused ' + refused.length + ' of ' + items.length + ' finishes (' + codes.join(', ') + '). Nothing changed for those items. Check the work envelope.',
-  p_dedupe_key: wf + '|finish refused',
+  p_detail: [refused.length ? 'The database refused ' + refused.length + ' of ' + items.length + ' finishes (' + codes.join(', ') + '). Nothing changed for those items. Check the work envelope.' : '',
+    lost ? lost + ' of ' + items.length + ' finishes got no answer, so they may or may not be recorded. An item left open is picked up again by itself, and what may have been sent is held, not sent twice.' : ''].filter(Boolean).join(' '),
+  p_dedupe_key: wf + (refused.length ? '|finish refused' : '|finish not confirmed'),
   p_meta: { workflow: wf, refused: codes },
 } : null;
-return [{ json: { outcome: refused.length ? 'refused' : 'ok', finished: items.length, counts, refused: codes, alert } }];
+return [{ json: { outcome: refused.length ? 'refused' : lost ? 'unanswered' : 'ok', finished: items.length, counts, refused: codes, alert } }];

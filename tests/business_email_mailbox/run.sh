@@ -25,14 +25,14 @@ fi
 "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template zbase" > /dev/null || exit 1
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -f "$1" 2>&1; }
-out=$(apply "$MIG"); echo "$out" | grep -q "apply sql/zella_oauth_states.sql first" && ok "refused before sql/zella_oauth_states.sql" || bad "applied without oauth states: $out"
+out=$(apply "$MIG"); grep -q "apply sql/zella_oauth_states.sql first" <<< "$out" && ok "refused before sql/zella_oauth_states.sql" || bad "applied without oauth states: $out"
 apply "$REPO/sql/zella_oauth_states.sql" > /dev/null || { bad "prerequisite oauth states"; exit 1; }
-out=$(apply "$MIG"); echo "$out" | grep -q "apply sql/zella_business_email.sql" && [ "$(q "select md5(pg_get_functiondef('$ISSUE'::regprocedure))")" = 26d8f9711f20f6cef0b889c5848cac16 ] \
+out=$(apply "$MIG"); grep -q "apply sql/zella_business_email.sql" <<< "$out" && [ "$(q "select md5(pg_get_functiondef('$ISSUE'::regprocedure))")" = 26d8f9711f20f6cef0b889c5848cac16 ] \
   && ok "refused before sql/zella_business_email.sql; nothing changed" || bad "applied without the data model: $out"
 for f in tests/business_email/prod_prepare_email.sql sql/zella_business_email.sql sql/zella_business_email_send.sql; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
 # a version of zella_oauth_state_issue it wasn't written for
 q "select public.zella_patch_function('$ISSUE', '/* other */', 'keep the table small', 'keep the table small /* other */')" > /dev/null
-out=$(apply "$MIG"); echo "$out" | grep -q VERSION_MISMATCH && [ "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" = "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text])))" ] \
+out=$(apply "$MIG"); grep -q VERSION_MISMATCH <<< "$out" && [ "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'oauth_states_provider_check'")" = "CHECK ((provider = ANY (ARRAY['google'::text, 'outlook'::text])))" ] \
   && ok "a zella_oauth_state_issue it wasn't written for is refused; the constraint is left as it was" || bad "foreign version not refused: $out"
 q "select public.zella_patch_function('$ISSUE', 'zzz_never', 'keep the table small /* other */', 'keep the table small')" > /dev/null
 [ "$(q "select md5(pg_get_functiondef('$ISSUE'::regprocedure))")" = 26d8f9711f20f6cef0b889c5848cac16 ] || { bad "could not restore the issue function for the test"; exit 1; }
@@ -58,7 +58,7 @@ H1=$(printf '1%.0s' {1..64}); H2=$(printf '2%.0s' {1..64}); H3=$(printf '3%.0s' 
 issue() { q "select public.zella_oauth_state_issue('$1', '$OWN', '$A', '$2', 300)" 2>&1; }
 consume() { q "select public.zella_oauth_state_consume('$1', '$OWN', '$A', '$2')"; }
 [ "$(issue $H1 gmail)$(issue $H2 outlook_mail)$(issue $H3 google)" = ttt ] && ok "mailbox sign ins (gmail, outlook_mail) are stored; calendar ones still are" || bad "issue"
-out=$(issue "$(printf '4%.0s' {1..64})" yahoo); echo "$out" | grep -q BAD_REQUEST && ok "any other provider is refused" || bad "other provider stored"
+out=$(issue "$(printf '4%.0s' {1..64})" yahoo); grep -q BAD_REQUEST <<< "$out" && ok "any other provider is refused" || bad "other provider stored"
 [ "$(consume $H2 outlook)$(consume $H3 gmail)" = ff ] && ok "a mailbox sign in can't finish as a calendar one, nor the other way round" || bad "cross use"
 [ "$(consume $H1 gmail)$(consume $H1 gmail)$(consume $H2 outlook_mail)" = tft ] && ok "a mailbox sign in is used up once" || bad "consume"
 [ "$(q "select has_function_privilege('authenticated', '$ISSUE', 'execute') or has_function_privilege('anon', '$ISSUE', 'execute')")" = f ] && ok "still server only" || bad "issue callable from the browser"

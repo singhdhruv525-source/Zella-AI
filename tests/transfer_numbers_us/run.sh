@@ -9,7 +9,10 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_transfer_numbers_us}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
+. "$REPO/tests/lib/own_state.sh" zella_transfer_numbers_us   # applied (sql/MANIFEST): the state before it, then production now
+trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Za-z_]+).*/\1/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|NOTICE\)' | head -1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -20,22 +23,26 @@ PROD="md5(pg_get_functiondef('public.zella_config_migration_preview(uuid)'::regp
 # applied or not; the US only rule is zella_us_e164, for transfer and fallback numbers only
 state() { echo "$(q "select count(*) from pg_proc where proname in ('zella_us_destination_problem','zella_agent_routing_guard','zella_us_e164')")/$(q "select count(*) from pg_trigger where tgname = 'zella_agent_routing_guard_trg'")/$(q "select $PROD")/$(q "select md5(pg_get_functiondef('public.zella_normalize_e164(text)'::regprocedure)) = '2eeb6a25cf52c4e5472789792ced71e0'")"; }
 
-# a business with a receptionist, and one whose saved numbers predate the rule (a Jamaica number, a premium number)
+# a business with a receptionist, and one whose saved numbers predate the rule (a Jamaica number, a premium number):
+# written past the rule's trigger, as production could have held them
 B1=$(q "insert into public.businesses (name, onboarding_status) values ('Route Co', 'active') returning id")
 A1=$(q "insert into public.ai_agents (business_id, name, agent_type, status, channels, is_default) values ('$B1', 'AI Receptionist', 'receptionist', 'disabled', '{}', true) returning id")
 C1=$(q "insert into public.ai_agent_configs (agent_id, escalation_rules) values ('$A1', '{}'::jsonb) returning id")
 B2=$(q "insert into public.businesses (name, onboarding_status) values ('Old Route Co', 'active') returning id")
 A2=$(q "insert into public.ai_agents (business_id, name, agent_type, status, channels, is_default) values ('$B2', 'AI Receptionist', 'receptionist', 'disabled', '{}', true) returning id")
-C2=$(q "insert into public.ai_agent_configs (agent_id, escalation_rules) values ('$A2', '{\"transfer_number\":\"+18765550123\",\"fallback_number\":\"+19005550123\"}'::jsonb) returning id")
+C2=$(q "insert into public.ai_agent_configs (agent_id, escalation_rules) values ('$A2', '{}'::jsonb) returning id")
+q "set session_replication_role = replica; update public.ai_agent_configs set escalation_rules = '{\"transfer_number\":\"+18765550123\",\"fallback_number\":\"+19005550123\"}'::jsonb where id = '$C2'" > /dev/null
 # and one that holds its transfer number in the older transfer_to.phone key (a Jamaica number)
 B3=$(q "insert into public.businesses (name, onboarding_status) values ('Legacy Route Co', 'active') returning id")
 A3=$(q "insert into public.ai_agents (business_id, name, agent_type, status, channels, is_default) values ('$B3', 'AI Receptionist', 'receptionist', 'disabled', '{}', true) returning id")
-C3=$(q "insert into public.ai_agent_configs (agent_id, escalation_rules) values ('$A3', '{\"transfer_to\":{\"phone\":\"+18765550177\"}}'::jsonb) returning id")
+C3=$(q "insert into public.ai_agent_configs (agent_id, escalation_rules) values ('$A3', '{}'::jsonb) returning id")
+q "set session_replication_role = replica; update public.ai_agent_configs set escalation_rules = '{\"transfer_to\":{\"phone\":\"+18765550177\"}}'::jsonb where id = '$C3'" > /dev/null
 
+if ! zown_now; then
 if [ -z "${BEFORE:-}" ]; then
   [ "$(state)" = 0/0/t/t ] || bad "a clean database to start with: $(state)"
   OUT=$("${P[@]}" -f "$F" 2>&1) && [ "$(state)" = 3/1/f/t ] && ok "applies (check function, US normalizer, guard, trigger; zella_normalize_e164 untouched)" || { bad "apply: $(echo "$OUT" | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
-  echo "$OUT" | grep -q "receptionists whose saved transfer or fallback number this rule would refuse: 2" && ok "applying reports how many saved numbers the rule would refuse (2: Old Route Co and Legacy Route Co), without the numbers" || bad "notice: $OUT"
+  grep -q "receptionists whose saved transfer or fallback number this rule would refuse: 2" <<< "$OUT" && ok "applying reports how many saved numbers the rule would refuse (2: Old Route Co and Legacy Route Co), without the numbers" || bad "notice: $OUT"
   "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = 3/1/f/t ] && ok "applies twice" || bad "second apply"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/t/t ] && ok "rollback removes all of it and restores the replaced functions exactly" || bad "rollback: $(state)"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(state)" = 0/0/t/t ] && ok "rollback runs twice" || bad "second rollback"
@@ -45,6 +52,7 @@ if [ -z "${BEFORE:-}" ]; then
   [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && ok "refuses when a different zella_us_destination_problem exists" || bad "version guard"
   q "drop function public.zella_us_destination_problem(text)" > /dev/null
   "${P[@]}" -f "$F" > /dev/null 2>&1 || { bad "re-apply"; exit 1; }
+fi
 fi
 
 # ---- the rule itself
@@ -136,8 +144,8 @@ RN=$(q "select public.zella_register_phone_number('$B1', '+14165550133', null, n
 q "insert into public.business_closures (business_id, starts_on, ends_on, label) values ('$B4', (now() at time zone 'America/New_York')::date, (now() at time zone 'America/New_York')::date, 'Test holiday')" > /dev/null
 A4=$(q "insert into public.ai_agents (business_id, name, agent_type, status, channels, is_default) values ('$B4', 'AI Receptionist', 'receptionist', 'disabled', '{}', true) returning id")
 q "insert into public.ai_agent_configs (agent_id, escalation_rules) values ('$A4', '{\"transfer_number\":\"+12125550101\"}'::jsonb)" > /dev/null
-S4=$(q "insert into public.staff_members (business_id, name, phone, is_active) values ('$B4', 'Sam', '(555) 020-0001', true) returning id")
-S5=$(q "insert into public.staff_members (business_id, name, phone, is_active) values ('$B4', 'Robin', '+14165550144', true) returning id")
+S4=$(q "set session_replication_role = replica; insert into public.staff_members (business_id, name, phone, is_active) values ('$B4', 'Sam', '(555) 020-0001', true) returning id")
+S5=$(q "set session_replication_role = replica; insert into public.staff_members (business_id, name, phone, is_active) values ('$B4', 'Robin', '+14165550144', true) returning id")
 q "insert into auth.users (id, email, invited_at) values ('${U}4','owner@inbound.test',now())" > /dev/null
 q "insert into public.business_members (business_id, user_id, role, status) values ('$B4', '${U}4', 'owner', 'active')" > /dev/null
 q "insert into public.on_call_settings (business_id, enabled, scope) values ('$B4', true, 'after_hours')" > /dev/null

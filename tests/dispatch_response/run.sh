@@ -10,19 +10,19 @@
 # function exactly and drops the columns; it refuses a changed function; applies again; another version stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_dispatchresp}; TEMPLATE=${TEMPLATE:-zprod3}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_dispatchresp_$$}
+. "$REPO/tests/lib/own_state.sh" zella_dispatch_response   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d $DB -c "set client_min_messages = warning" -c "$1"; }
-# production's functions: the writing cleanup, then the merged migrations not applied yet (docs/SCHEMA_STATUS.md)
-for f in zella_writing_cleanup zella_cancellations_scheduled zella_admin_permissions zella_admin_mfa zella_support_notes zella_status_honest; do
-  "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "$f"; exit 1; }
-done
 OWNER=e2000000-0000-0000-0000-000000000001; MEMBER=e2000000-0000-0000-0000-000000000002
-BIZ=$(q "select id from public.businesses order by id limit 1")
+BIZ=$(q "insert into public.businesses (name) values ('Dispatch Test') returning id" | head -1)
 q "insert into auth.users (id, email, email_confirmed_at) values ('$OWNER', 'owner@dispatch.test', now()), ('$MEMBER', 'member@dispatch.test', now());
+   -- an admin's email address must be verified (zella_platform_admin_email_check)
+   insert into auth.identities (user_id, provider, email, identity_data) select u.id, 'email', u.email, jsonb_build_object('sub', u.id, 'email', u.email, 'email_verified', true) from auth.users u where not exists (select 1 from auth.identities i where i.user_id = u.id);
    insert into public.platform_admins (user_id, role) values ('$OWNER', 'zella_owner');
    insert into public.platform_settings (key, value) values ('n8n_base_url', '\"https://n8n.example.test\"'), ('n8n_dispatch_enabled', 'true')
      on conflict (key) do update set value = excluded.value;
@@ -45,12 +45,16 @@ before=$(fp)
 
 r1=$(dispatch); s1=$(sent); c1=$(counters)
 v=$(q "select count(*) from information_schema.columns where table_name = 'n8n_dispatch_state' and column_name like 'last_status%'")
+if ! zown_now; then
 [[ "$r1" == *'"event-router": 1'* && "$v" = "0" ]] && ok "before: work is handed over but n8n's answer is never kept (the gap)" || bad "before: $r1 $v"
+fi
 off_before=$(q "update public.platform_settings set value = 'false' where key = 'n8n_dispatch_enabled'; select public.zella_dispatch_n8n()")
 q "update public.platform_settings set value = 'true' where key = 'n8n_dispatch_enabled'" > /dev/null
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/zella_dispatch_response.sql" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d $DB -f "$REPO/sql/zella_dispatch_response.sql" 2>&1 | tail -3; exit 1; }
 "${P[@]}" -d $DB -f "$REPO/sql/zella_dispatch_response.sql" > /dev/null 2>&1 && ok "applies again (idempotent)" || bad "second apply"
+fi
 
 # the same state as before the first run, so the second run can be compared with it
 q "delete from net.http_requests; delete from public.n8n_dispatch_state" > /dev/null
@@ -121,6 +125,7 @@ q "insert into net._http_response (id, status_code, content) values ($r4, 500, '
 [ "$(q "select count(*) from public.platform_alerts where dedupe_key = 'n8n_secret' and status <> 'resolved'")" = 1 ] \
   && ok "a 500 after a 401 doesn't resolve the secret alert, even with an earlier 200 elsewhere" || bad "resolved without a later success"
 
+if ! zown_now; then
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_dispatch_response_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_dispatch_response_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "rollback restores the function and its grants exactly" || bad "after rollback: $(fp)"
 v=$(q "select count(*) from information_schema.columns where table_name = 'n8n_dispatch_state' and column_name in ('last_request_id', 'response_request_id', 'last_status_code', 'last_response_at', 'last_error')")
@@ -137,5 +142,6 @@ awk '/FUNCTION public.zella_dispatch_n8n\(\)/{f=1} f{print} f&&/^end \$function\
 v=$(q "select md5(pg_get_functiondef('public.zella_dispatch_n8n()'::regprocedure)) <> '4333da07a5c57d91aa8f018e75368345'")
 out=$("${P[@]}" -d $DB -f "$REPO/sql/zella_dispatch_response.sql" 2>&1)
 [ "$v" = "t" ] && [[ "$out" == *"VERSION_MISMATCH"* ]] && ok "the sql/baseline copy (4 Nov) is not production's version and is refused" || bad "baseline: $v $out"
+fi
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

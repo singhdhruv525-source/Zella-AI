@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { latestOnly } from "./crm/workspaceScreen.js";
 import { supabase } from "./supabase";
-import { gateState } from "./mfaGate.js";
+import { gateNext, gateState } from "./mfaGate.js";
+import { refused, retryDelay } from "./lib/recheck.js";
 import { pendingFactorAction } from "./mfaPending.js";
 import { authErrorIs } from "./authCodes.js";
 
@@ -9,7 +10,8 @@ import { authErrorIs } from "./authCodes.js";
 // After the password, people who set it up must enter a 6-digit code before
 // the app opens. The admin server function also refuses requests without it.
 
-// "ok" | "needs_code" | "checking" | "error"
+// "ok" | "needs_code" | "checking" | "error", and for someone whose gate was already open: "rechecking" | "unconfirmed"
+// (mfaGate.js). `fails`: how many checks in a row couldn't be made.
 export function useMfaGate(session) {
   // the answer belongs to one person: when another account signs in, it reads "checking" until that person's check ends
   const uid = session?.user?.id ?? null;
@@ -18,29 +20,43 @@ export function useMfaGate(session) {
   const check = useCallback(() => activeCheck.current?.(), []);
   useEffect(() => {
     const runs = latestOnly();
+    // where this person's gate stands now; someone else's answer is never carried over
+    let state = answer.uid === uid ? answer.state : "checking";
+    let fails = answer.uid === uid ? answer.fails ?? 0 : 0;
+    let timer = null;
     const run = async () => {
       const request = runs.start();
-      const setState = (state) => {
-        if (runs.isCurrent(request)) setAnswer({ uid, state });
+      clearTimeout(timer);
+      const next = (event) => {
+        if (!runs.isCurrent(request)) return;
+        state = gateNext(state, event);
+        if (event !== "start") fails = event === "fail" ? fails + 1 : 0;
+        setAnswer({ uid, state, fails });
+        if (state === "unconfirmed" && event === "fail") timer = setTimeout(run, retryDelay(fails));
       };
-      if (!session) { setState("ok"); return; }
-      setState("checking");
+      if (!session) { next("pass"); return; }
+      next("start");
       try {
         const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-        if (error || !data || !["aal1", "aal2"].includes(data.currentLevel) || !["aal1", "aal2"].includes(data.nextLevel)) { setState("error"); return; }
-        setState(data.nextLevel === "aal2" && data.currentLevel !== "aal2" ? "needs_code" : "ok");
+        if (!error && data && data.currentLevel === null && data.nextLevel === null) { next("gone"); return; }   // no session any more
+        if (refused(error, error?.status)) { next("gone"); return; }   // a clear no, not a check that couldn't be made
+        if (error || !data || !["aal1", "aal2"].includes(data.currentLevel) || !["aal1", "aal2"].includes(data.nextLevel)) { next("fail"); return; }
+        next(data.nextLevel === "aal2" && data.currentLevel !== "aal2" ? "code" : "pass");
       } catch {
-        setState("error");
+        next("fail");
       }
     };
     activeCheck.current = run;
     run();
     return () => {
       runs.invalidate();
+      clearTimeout(timer);
       activeCheck.current = null;
     };
+    // the answer is read once, as it stood when this session arrived
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, uid]);
-  return { state: gateState(answer, uid, Boolean(session)), recheck: check };
+  return { state: gateState(answer, uid, Boolean(session)), fails: answer.uid === uid ? answer.fails ?? 0 : 0, recheck: check };
 }
 
 

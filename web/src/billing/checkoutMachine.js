@@ -119,11 +119,16 @@ export function failureKind(err) {
   if (code === "NOT_FOUND") return "not_found";
   if (code === "NOT_PAYABLE") return "not_payable";
   if (code === "NO_SAVED_CARD" || code === "NO_CUSTOMER") return "no_card";
-  if (["NO_ACTIVE_PLAN", "UNKNOWN_PACK", "PAYMENTS_NOT_LIVE", "MFA_REQUIRED", "NOT_ALLOWED", "BUSINESS_NOT_AVAILABLE", "PACK_PENDING", "TOO_MANY"].includes(code)) return "refused";
+  if (["NO_ACTIVE_PLAN", "UNKNOWN_PACK", "PAYMENTS_NOT_LIVE", "MFA_REQUIRED", "NOT_ALLOWED", "BUSINESS_NOT_AVAILABLE", "PACK_PENDING", "TOO_MANY",
+    // the renewal checkout's own answers (billing-api's words say what to do; nothing was charged)
+    "PLAN_CHANGE_OPEN", "EXTRAS_KEEP_INTERVAL", "CHECKOUT_CLOSED", "PAY_INVOICE", "NOT_OFFERED", "ADDON_NOT_OFFERED", "ADDON_INCLUDED", "ADDON_ACTIVE"].includes(code)) return "refused";
   const text = String(err?.message ?? "");
   if ((typeof navigator !== "undefined" && navigator.onLine === false) || /failed to fetch|network|load failed|fetch failed/i.test(text)) return "network";
   return "server";
 }
+
+// A refusal in the server's words; "You weren't charged." is said once, whether or not the words already say it
+export const refusedBody = (words) => (/You weren't charged/.test(words) ? words : `${words} You weren't charged.`);
 
 // What each state says (no dashes or hyphens, US spelling, "Zella Voice" in full).
 export const WORDS = {

@@ -13,10 +13,11 @@
 # table, a foreign zella_kick_dispatch function or trigger are refused with VERSION_MISMATCH and change nothing; the
 # rollback (twice, through sql/rollback/run.sh) restores the previous state exactly; it refuses a changed function;
 # the file applies again after it; section 5's own text never kicks for a table without due_at (why it is nested).
-#   tests/event_dispatch/run.sh      (env ZPG_HOST ZPG_PORT DB TEMPLATE; TEMPLATE defaults to zprod3, else zbase)
+#   tests/event_dispatch/run.sh      (env ZPG_HOST ZPG_PORT DB)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
-export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_eventdispatch}
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zld_eventdispatch_$$}
+. "$REPO/tests/lib/own_state.sh" zella_event_dispatch   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "${DB}_x" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
@@ -25,15 +26,9 @@ PROD_MD5=48ebbf41429852c7f5a04a35bd09ff4f; KICK_MD5=a1ac376f047ba05dee027c34d05f
 TABLES=(automation_events followup_tasks staff_notifications appointment_reminders meta_events meta_outbox website_pages website_sources)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
-# the template: zprod3 (the isolated copy of production) when there is one, else the schema baseline (sql/baseline)
-TEMPLATE=${TEMPLATE:-zprod3}
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = '$TEMPLATE'")" != 1 ]; then
-  TEMPLATE=zbase
-  [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" = 1 ] \
-    || "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
-mkdb() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" -c "create database $1 template $TEMPLATE" > /dev/null || exit 1
+trap 'for d in "$DB" "${DB}_x"; do "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $d with (force)" > /dev/null 2>&1; done' EXIT
+mkdb() { "$REPO/tests/lib/build_live.sh" "$1" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build $1"; exit 1; }
+  if zown_now; then return 0; fi
   # production's dispatcher: sql/zella_dispatch_response.sql (its columns and its zella_dispatch_n8n)
   local db=$1 h; h=$("${P[@]}" -d "$db" -c "select md5(pg_get_functiondef('public.zella_dispatch_n8n()'::regprocedure))")
   if [ "$h" = 4333da07a5c57d91aa8f018e75368345 ]; then "${P[@]}" -d "$db" -f "$REPO/sql/zella_dispatch_response.sql" > /dev/null 2>&1
@@ -90,6 +85,7 @@ state() { # everything the migration could touch: functions, triggers, grants, d
      (select string_agg(name || secret, ',' order by name) from vault.secrets),
      (select string_agg(jobname || schedule || command || active, ',' order by jobname) from cron.job)))"; }
 
+if ! zown_now; then
 # before: the gap
 v=$(q "select to_regprocedure('public.zella_kick_dispatch()') is null and not exists (select 1 from pg_trigger where tgname = 'zella_kick_dispatch')")
 ins automation_events
@@ -100,13 +96,16 @@ before=$(state); [ -n "$before" ] || { bad "state snapshot"; exit 1; }; jobs_bef
 # apply, twice
 out=$(apply "$MIG") && ok "applies to a database whose dispatcher is production's" || { bad "apply: $out"; exit 1; }
 out=$(apply "$MIG") && ok "applies again (idempotent)" || bad "second apply: $out"
+fi
 [ "$(q "select md5(pg_get_functiondef('public.zella_kick_dispatch()'::regprocedure))")" = "$KICK_MD5" ] && ok "zella_kick_dispatch is the file's version ($KICK_MD5)" || bad "kick md5"
 want=$(printf '%s:D,' $(printf '%s\n' "${TABLES[@]}" | sort)); want=${want%,}
-[ "$(triggers)" = "$want" ] && ok "8 triggers created, all switched off" || bad "triggers: $(triggers)"
+if ! zown_now; then [ "$(triggers)" = "$want" ] && ok "8 triggers created, all switched off" || bad "triggers: $(triggers)"
+else [ "$(triggers | sed 's/:[DO]/:/g')" = "${want//:D/:}" ] && ok "the 8 triggers are there" || bad "triggers: $(triggers)"; fi
 v=$(q "select count(*) from pg_trigger where tgname = 'zella_kick_dispatch' and tgtype = 5 and tgfoid = 'public.zella_kick_dispatch()'::regprocedure")
 [ "$v" = 8 ] && ok "each is AFTER INSERT FOR EACH ROW and calls zella_kick_dispatch()" || bad "trigger shape: $v"
 [ "$(q "select string_agg(r || has_function_privilege(r, 'public.zella_kick_dispatch()', 'EXECUTE')::text, ',') from unnest(array['anon', 'authenticated']) r")" = "anonfalse,authenticatedfalse" ] \
   && ok "anon and authenticated can't execute it" || bad "grants"
+if ! zown_now; then
 [ "$(q "select count(*) || ':' || count(*) filter (where active) from cron.job")" = "$jobs_before" ] && [ "$(q "select md5(pg_get_functiondef('public.zella_dispatch_n8n()'::regprocedure))")" = "$PROD_MD5" ] \
   && [ "$(q "select count(*) from public.platform_settings where key = 'n8n_dispatch_enabled' and value = 'true'")" = 1 ] \
   && ok "no cron job scheduled or switched on, the dispatcher and the settings unchanged" || bad "side effects"
@@ -114,10 +113,11 @@ v=$(q "select count(*) from pg_trigger where tgname = 'zella_kick_dispatch' and 
 # switched off (as created): a save calls nothing
 fresh; ins automation_events
 [ "$(reqs)" = 0 ] && [ "$(kick_at)" = "" ] && ok "triggers off: a save calls nothing" || bad "off: $(reqs) $(kick_at)"
+fi
 
 # the owner's switch on; a second apply leaves it on
-switch_on; out=$(apply "$MIG") || bad "apply with triggers on: $out"
-[ "$(triggers)" = "${want//:D/:O}" ] && ok "a second apply leaves switched on triggers on" || bad "after reapply: $(triggers)"
+switch_on; zown_now || { out=$(apply "$MIG") || bad "apply with triggers on: $out"; }
+[ "$(triggers)" = "${want//:D/:O}" ] && ok "all 8 can be switched on, and a second apply leaves them on" || bad "after reapply: $(triggers)"
 
 # each table: the save succeeds and kicks the dispatcher (a due event is waiting, so event-router is called)
 for t in "${TABLES[@]}"; do
@@ -190,6 +190,7 @@ v=$(q "select has_function_privilege('service_role', 'public.zella_kick_dispatch
 out=$("${P[@]}" -d "$DB" -c "set role authenticated" -c "select public.zella_kick_dispatch()" 2>&1)
 [[ "$out" == *"permission denied"* ]] && ok "authenticated can't call it directly" || bad "direct call: $out"
 
+if ! zown_now; then
 # rollback, twice, through the repo's rollback runner: the state before the migration, exactly
 rb() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "${1:-$DB}" -q 2>&1; }
 out=$(rb) && out2=$(rb) && ok "rollback runs twice" || bad "rollback: $out $out2"
@@ -234,6 +235,7 @@ xq "insert into public.followup_tasks (business_id, kind, channel, due_at) value
 b=$(xq "select count(*) from net.http_requests")
 [ "$a" = 0 ] && [ "$b" -ge 1 ] && ok "section 5 as written: an automation event never kicks (42703 swallowed), a follow up does; this file kicks both" || bad "section 5: $a $b"
 "${P[@]}" -d postgres -c "drop database if exists $X" > /dev/null
+fi
 
 echo
 [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

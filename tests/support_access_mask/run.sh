@@ -7,9 +7,10 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zt_access_mask_$$_$RANDOM}; ZPG_TEMPLATE=${ZPG_TEMPLATE:-zt_access_mask_tpl_$$_$RANDOM}
+. "$REPO/tests/lib/own_state.sh" zella_support_access_mask   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/name_claim.sh"
 zclaim_init "$DB" "$ZPG_TEMPLATE"; export ZPG_TEMPLATE
-zclaim_build || exit 1
+zclaim_build ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
@@ -17,7 +18,11 @@ F="$REPO/sql/zella_support_access_mask.sql"; RB="$REPO/sql/rollback/zella_suppor
 SIG="public.zella_support_access_read(uuid,text,integer,integer)"
 md() { q "select md5(pg_get_functiondef('$SIG'::regprocedure))"; }
 ORIG=5cbb085c944643888cf14931070fd6c0; NEW=779b9cf0be6dae75f560882d8bbfe276
+if zown_now; then BEFORE=skip   # production now: the behavior checks only, nothing applied or rolled back
+  [ "$(md)" = $NEW ] && ok "production has this file's version" || bad "production has another version: $(md)"
+else
 [ "$(md)" = $ORIG ] && ok "starts from production's version" || { bad "not production's version: $(md)"; echo "$fails failed"; exit 1; }
+fi
 
 # people: 1 a Zella Voice owner (support.manage), 2 another one; a business, a ticket, an open grant opened by 1
 U=c8a00000-0000-0000-0000-00000000000; B=0cc0a5c0-0000-0000-0000-0000000000b1; T=0cc0a5c0-0000-0000-0000-0000000000c1; G=0cc0a5c0-0000-0000-0000-0000000000d1

@@ -26,12 +26,12 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 STA=public.zella_business_email_status\(uuid\)
 
 for f in "${STACK[@]}"; do apply "$REPO/$f" > /dev/null || { bad "prerequisite $f"; exit 1; }; done
-out=$(apply "$MIG"); echo "$out" | grep -q "sql/zella_business_email_caps.sql first" && [ "$(q "select to_regclass('public.business_email_mailbox_links') is null")" = t ] \
+out=$(apply "$MIG"); grep -q "sql/zella_business_email_caps.sql first" <<< "$out" && [ "$(q "select to_regclass('public.business_email_mailbox_links') is null")" = t ] \
   && ok "refused before sql/zella_business_email_caps.sql; nothing created" || bad "applied without the caps file: $out"
 apply "$REPO/sql/zella_business_email_caps.sql" > /dev/null || { bad "prerequisite caps"; exit 1; }
 B_STA=$(md5of "$STA")
 q "select public.zella_patch_function('$STA', '/* other */', '-- the route set up', '/* other */ -- the route set up')" > /dev/null
-out=$(apply "$MIG"); echo "$out" | grep -q VERSION_MISMATCH && [ "$(q "select to_regclass('public.business_email_mailbox_links') is null")" = t ] \
+out=$(apply "$MIG"); grep -q VERSION_MISMATCH <<< "$out" && [ "$(q "select to_regclass('public.business_email_mailbox_links') is null")" = t ] \
   && ok "a status read it wasn't written for is refused; nothing created" || bad "foreign status not refused: $out"
 q "select public.zella_patch_function('$STA', 'zzz_never', '/* other */ -- the route set up', '-- the route set up')" > /dev/null
 for i in 1 2; do out=$(apply "$MIG") || { bad "apply (run $i): $(echo "$out" | grep -m2 ERROR)"; exit 1; }; done
@@ -128,7 +128,7 @@ q "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
 
 # the rollback
 q "select public.zella_patch_function('$STA', '/* drift */', '-- the route set up', '/* drift */ -- the route set up')" > /dev/null
-out=$(rollback); echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(q "select to_regclass('public.business_email_mailbox_links') is not null")" = t ] && ok "rollback: refused on drift; nothing changes" || bad "drift: $out"
+out=$(rollback); grep -q ROLLBACK_DRIFT <<< "$out" && [ "$(q "select to_regclass('public.business_email_mailbox_links') is not null")" = t ] && ok "rollback: refused on drift; nothing changes" || bad "drift: $out"
 q "select public.zella_patch_function('$STA', 'zzz_never', '/* drift */ -- the route set up', '-- the route set up')" > /dev/null
 for i in 1 2; do out=$(rollback) || bad "rollback (run $i): $out"; done
 [ "$(md5of "$STA")" = "$B_STA" ] && [ "$(q "select to_regclass('public.business_email_mailbox_links') is null and to_regprocedure('public.zella_business_email_mailbox_link_issue(uuid,uuid,text)') is null")" = t ] \
