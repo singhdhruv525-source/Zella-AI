@@ -8,15 +8,17 @@ import { RECEPTIONIST } from "../src/receptionistName.js";
 
 // The old menu's gates, written down from navConfig.js as it was before the change (22 Dec 2026), with the role rules of
 // #969 that main has since 23 Dec 2026 (integrations and lead sources for an owner or Admin, reports for a manager up):
+// Since the role follow up of 23 Dec 2026 transcripts, the receptionist, call handling rules, automations, team and settings
+// have the approved roles too (ARCHITECTURE section 27, D-352).
 // page: [modules, capability, capability required, roles]
 const AI = "ai-receptionist", LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = ["owner", "admin", "manager", "staff"];
 const BEFORE = {
   today: [], calendar: [[], "scheduling"], tables: [[], "tables"], dispatch: [[], "dispatch", true], resources: [[], "scheduling"], recurring: [[], "scheduling"],
   checkins: [[], "checkins"], waitlist: [["calendar"], "waitlist"], tasks: [], follow: [], leads: [], customers: [], money: [[], "money", true, WORK],
   attention: [], inbox: [], messages: [], calls: [["calls"]], callbacks: [], drafts: [[], null, false, WORK], failed: [[], null, false, LEAD], spam: [[], null, false, LEAD],
-  receptionist: [[AI]], transcripts: [[AI, "calls"]], "settings/receptionist/calls": [[AI]], knowledge: [[AI]], automations: [["automations"]],
-  "lead-sources": [[], null, false, MANAGE], reviews: [[], null, false, LEAD], reports: [[], null, false, LEAD], team: [], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
-  security: [[], null, false, MANAGE], integrations: [[], null, false, MANAGE], "settings/notifications/history": [], settings: [],
+  receptionist: [[AI], null, false, LEAD], transcripts: [[AI, "calls"], null, false, WORK], "settings/receptionist/calls": [[AI], null, false, LEAD], knowledge: [[AI]], automations: [["automations"], null, false, LEAD],
+  "lead-sources": [[], null, false, MANAGE], reviews: [[], null, false, LEAD], reports: [[], null, false, LEAD], team: [[], null, false, MANAGE], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
+  security: [[], null, false, MANAGE], integrations: [[], null, false, MANAGE], "settings/notifications/history": [], settings: [[], null, false, MANAGE],
 };
 const ROLES = ["owner", "admin", "manager", "staff", "viewer"];
 const CAPS = ["scheduling", "tables", "dispatch", "checkins", "waitlist", "money"];

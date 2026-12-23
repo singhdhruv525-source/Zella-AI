@@ -53,7 +53,7 @@ export const NAV_ITEMS = [
     { id: "calls", label: "All calls", icon: "call", page: "calls", module: "calls" },
     { id: "attention", label: "Needs attention", icon: "support_agent", page: "attention", badge: "attention" },
     { id: "callbacks", label: "Callbacks", icon: "phone_callback", page: "callbacks" },
-    { id: "transcripts", label: "Transcripts", icon: "insights", page: "transcripts", module: [AI, "calls"] },
+    { id: "transcripts", label: "Transcripts", icon: "insights", page: "transcripts", module: [AI, "calls"], roles: WORK_ROLES },
   ] },
   { id: "messages", group: "customers", label: "Messages", icon: "chat", badge: "messages", pages: [
     { id: "inbox", label: "Inbox", icon: "inbox", page: "inbox" },
@@ -89,12 +89,12 @@ export const NAV_ITEMS = [
   ] },
 
   { id: "ava", group: "ai", label: (term, receptionist) => receptionist, icon: "record_voice_over", pages: [
-    { id: "receptionist", label: "Voice and setup", icon: "settings_voice", page: "receptionist", module: AI },
+    { id: "receptionist", label: "Voice and setup", icon: "settings_voice", page: "receptionist", module: AI, roles: LEAD_ROLES },
     { id: "knowledge", label: "Knowledge base", icon: "menu_book", page: "knowledge", module: AI },
-    { id: "call-rules", label: "Call handling rules", icon: "alt_route", settings: "receptionist/calls", module: AI },
+    { id: "call-rules", label: "Call handling rules", icon: "alt_route", settings: "receptionist/calls", module: AI, roles: LEAD_ROLES },
   ] },
   { id: "automations", group: "ai", label: "Automations", icon: "bolt", pages: [
-    { id: "automations", label: "Automations", icon: "bolt", page: "automations", module: "automations" },
+    { id: "automations", label: "Automations", icon: "bolt", page: "automations", module: "automations", roles: LEAD_ROLES },
   ] },
   { id: "reports", group: "ai", label: "Reports", icon: "monitoring", pages: [
     { id: "reports", label: "Reports and analytics", icon: "monitoring", page: "reports", roles: LEAD_ROLES },
@@ -106,13 +106,14 @@ export const NAV_ITEMS = [
     { id: "money", label: "Money", icon: "payments", page: "money", capability: "money", capabilityRequired: true, roles: WORK_ROLES },
   ] },
   { id: "team", group: "business", label: "Team", icon: "badge", pages: [
-    { id: "team", label: (term) => term("staff_plural"), icon: "groups", page: "team" },
+    { id: "team", label: (term) => term("staff_plural"), icon: "groups", page: "team", roles: MANAGE_ROLES },
     { id: "scorecards", label: "Scorecards", icon: "leaderboard", page: "scorecards" },
     { id: "access", label: "Team access", icon: "admin_panel_settings", page: "access", roles: MANAGE_ROLES },
     { id: "approvals", label: "Approvals", icon: "verified_user", page: "approvals", roles: MANAGE_ROLES },
   ] },
   { id: "settings", group: "business", label: "Settings", icon: "settings", pages: [
-    { id: "settings", label: "Settings", icon: "settings", page: "settings" },
+    // below Admin it isn't in the menu, but the address works: everyone's own profile and sign in are there (BusinessApp)
+    { id: "settings", label: "Settings", icon: "settings", page: "settings", roles: MANAGE_ROLES },
     { id: "integrations", label: "Integrations", icon: "extension", page: "integrations", roles: MANAGE_ROLES },
     { id: "notifications", label: "Notifications", icon: "notifications", settings: "notifications/history" },
     { id: "spam", label: "Spam protection", icon: "gpp_maybe", page: "spam", roles: LEAD_ROLES },

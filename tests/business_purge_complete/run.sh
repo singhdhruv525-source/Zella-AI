@@ -275,7 +275,7 @@ r=$(try "$LATE" "select 'NEW ' || (select count(*) from public.sms_messages wher
 
 # at the same moment, on the locks: any of these queues held by a claim stops the purge, with a warning, never a deadlock
 TM=$(mktemp); r2=""
-for t in $(f "select string_agg(tbl, ' ') from public.zella_business_purge_sending()" | grep -E '^[a-z_ ]+$'); do HAVE "$t"; f "select count(*) from public.$t where business_id = '$A'" | tail -1 | grep -qx 0 && { r2="$r2 $t:norow"; continue; }
+for t in $(f "select string_agg(tbl, ' ') from public.zella_business_purge_sending()" | grep -E '^[a-z_ ]+$'); do HAVE "$t"; [ "$(f "select count(*) from public.$t where business_id = '$A'" | tail -1)" = 0 ] && { r2="$r2 $t:norow"; continue; }
   holding "select 1 from public.$t where business_id = '$A' for update"
   w=2s; [ "$t" = business_assistants ] && w=10s   # noting on the request that it waits touches the receptionist's row (zella_assistant_on_deletion_request), after the purge let go of everything of the business
   r=$(try "set local lock_timeout = '$w'; $DUE" "select 'ALERT ' || severity from public.platform_alerts where kind = 'business_deletion_blocked' and business_id = '$A' and status = 'open'"); f "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'zbp_hold_$$'" > /dev/null; wait $HP 2>/dev/null
