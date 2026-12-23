@@ -27,7 +27,7 @@ declare f record; arch record; v_n int := 0;
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
-    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "e2caea3c6c1d40d75d10f51ca7adaa14"],
+    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "e269a0c014dbc1b6c7efef488eb7faa9"],
     "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "d1a422af58210cff01493e1075563ebf"]
   }';
 begin

@@ -156,6 +156,13 @@ OTHERREQ="insert into public.businesses (id, name) values ('$X', 'Cedar Test Sal
 r=$(try "reset role; set local session_replication_role = replica; $OTHERREQ; set local session_replication_role = origin; set local role service_role; $DUE" "select 'STUCK ' || status || ' ' || last_error from public.business_deletion_requests where business_id = '$X'")
 [ "$(line STUCK "$r")" = "blocked SOMETHING_NEW" ] && [ "$(line REQUEST "$r")" = purged ] && ok "a business that can't be deleted waits with its reason; the next one is still deleted" || bad "one fails: $(line STUCK "$r") / $(line REQUEST "$r") $(grep -m1 ERROR <<< "$r")"
 
+# the same when the check that decides whether it may go is what fails, whichever of the two is due first (CodeAnt on #958)
+BROKEN="alter function public.zella_business_purge_stop(uuid) rename to zt_stop; create function public.zella_business_purge_stop(p_business_id uuid) returns text language plpgsql security definer set search_path = public as \$x\$ begin if p_business_id = '$X' then raise exception 'CHECK_BROKE'; end if; return public.zt_stop(p_business_id); end \$x\$"
+for when in "9 days" "1 minute"; do
+  r=$(try "reset role; $BROKEN; set local session_replication_role = replica; ${OTHERREQ/9 days/$when}; set local session_replication_role = origin; set local role service_role; $DUE" "select 'STUCK ' || status || ' ' || last_error from public.business_deletion_requests where business_id = '$X'; select 'ALERT ' || count(*) from public.platform_alerts where kind = 'business_deletion_blocked' and detail like '%CHECK_BROKE%'")
+  [ "$(line STUCK "$r")" = "blocked CHECK_BROKE" ] && [ "$(line REQUEST "$r")" = purged ] && [ "$(line ALERT "$r")" = 1 ] && ok "a check that fails for one business (due $when ago) holds only that one, with an alert; the other is still deleted" || bad "check fails, $when: $(line STUCK "$r") / $(line REQUEST "$r") / $(line ALERT "$r") $(grep -m1 ERROR <<< "$r")"
+done
+
 # 7. the guard: nothing can be forgotten
 [ -z "$(f "select string_agg(u, ' ') from public.zella_business_purge_unlisted() u" | tail -1)" ] && ok "every table that holds a business's data goes with it or is in the rules" || bad "unlisted: $(f "select string_agg(u, ' ') from public.zella_business_purge_unlisted() u" | tail -1)"
 found() { f "begin; $1; select 'U ' || coalesce(string_agg(u, ' '), '') from public.zella_business_purge_unlisted() u; select 'S ' || coalesce(public.zella_business_purge_stop('$A'), 'none'); rollback" | tr '\n' ' ' | sed 's/  */ /g; s/ *$//'; }

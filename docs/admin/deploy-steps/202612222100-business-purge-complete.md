@@ -5,7 +5,7 @@ Needs the owner's approval (NN-4). It deletes nothing by itself, and the purge s
 1. Apply `sql/zella_business_purge_complete.sql` at read committed (it refuses otherwise, and refuses a database with a
    business table nobody listed: PURGE_LIST_INCOMPLETE, with its name).
 2. Check: `select * from public.zella_business_purge_unlisted();` answers no rows, and the md5 of
-   `zella_business_purge_execute` is `f3271b6986d71af939e0ae0c532e0e07`, `zella_business_deletion_purge_due` `e2caea3c6c1d40d75d10f51ca7adaa14`,
+   `zella_business_purge_execute` is `f3271b6986d71af939e0ae0c532e0e07`, `zella_business_deletion_purge_due` `e269a0c014dbc1b6c7efef488eb7faa9`,
    `zella_delete_draft_business` `d1a422af58210cff01493e1075563ebf`.
 3. Then deploy `owner-provision-business` (a deleted draft's logo, and the words for the new refusals). Either order works;
    until it is deployed a deleted draft's logo stays in storage, as today.

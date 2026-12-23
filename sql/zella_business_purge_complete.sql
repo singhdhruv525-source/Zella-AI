@@ -56,7 +56,7 @@ declare f record;
   }';
   replaced constant jsonb := '{
     "public.zella_business_purge_execute(uuid,uuid,text)": ["e224a1fefa197dc7c3b2e7290cc7fb95", "f3271b6986d71af939e0ae0c532e0e07"],
-    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "e2caea3c6c1d40d75d10f51ca7adaa14"],
+    "public.zella_business_deletion_purge_due()": ["e35b7e44e4d303e48f4662674fa94515", "e269a0c014dbc1b6c7efef488eb7faa9"],
     "public.zella_delete_draft_business(uuid,uuid,text,text)": ["adf46ff14e17b8c53afd18f9985c4969", "d1a422af58210cff01493e1075563ebf"]
   }';
 begin
@@ -326,6 +326,7 @@ begin
   -- the same lock as lane G's purges and zella_legal_hold_place: a hold never lands in the middle of a purge
   perform pg_advisory_xact_lock(hashtextextended('zella_legal_holds', 0));
   for r in select * from public.business_deletion_requests where status in ('confirmed', 'blocked') and purge_after <= now() order by purge_after for update skip locked loop
+    begin   -- one business that can't be checked or removed never stops the others: it waits, with an alert
     select * into b from public.businesses where id = r.business_id for update;
     v_why := case
       when b.id is null then 'BUSINESS_NOT_FOUND'
@@ -340,7 +341,6 @@ begin
       perform public.zella_platform_alert('business_deletion_blocked', 'An account deletion is waiting', r.business_name || ': ' || v_why, 'warning', r.business_id, r.id::text);
       continue;
     end if;
-    begin   -- one business that can't be removed never stops the others: it waits, with an alert
     insert into public.retention_purge_runs (data_class, business_id, status, requested_by, request_reason, cutoff, items, item_count, owner_approved_by, owner_approved_at, executed_by, executed_at)
     values ('cancelled_business', b.id, 'running', r.requested_by, 'The owner asked to delete the account', now(), jsonb_build_array(jsonb_build_object('source', 'businesses', 'id', b.id)), 1,
             r.confirmed_by, r.confirmed_at, r.confirmed_by, now()) returning * into v_run;

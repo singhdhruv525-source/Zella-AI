@@ -5,7 +5,7 @@
   self sign-up's or billing rows made the whole daily job fail. Production had deleted nothing: the switch is off.
 - **Fix:** `sql/zella_business_purge_complete.sql`, built, **not applied**; `owner-provision-business` (draft logo, words), not
   deployed. What goes, stays or stops a purge is one list, `zella_business_purge_rules()`, with a reason each.
-- **Guard:** `tests/business_purge_complete/run.sh` writes a row in every table from the catalog and looks for what is left. A
+- **Guard:** `tests/business_purge_complete/run.sh` writes a row in every table the catalog shows can hold a business's data and looks for what is left. A
   new business table must be linked (on delete cascade) or listed; any other new table goes in `platform_tables.txt`.
 - **Pending branches (checked together, 22 Dec 2026):** `number_order_attempts` is listed and follows its number order;
   `quarantined_events` is kept (masked, swept after 90 days by its own file); `outbound_call_attempts` goes with the business

@@ -1,6 +1,7 @@
 # Copies outside our database after a business is deleted (22 Dec 2026)
 
-`sql/zella_business_purge_complete.sql` empties our database. These four providers keep their own copies, and nothing here
+`sql/zella_business_purge_complete.sql` removes the business and its data from our database, except the rows its list keeps with a reason
+(audit and security records) or leaves to the owner's decision. These four providers keep their own copies, and nothing here
 is built to delete them. Periods are the provider's documentation as of 22 Dec 2026, not something we tested. The voice
 provider isn't in this list: its copies are queued in `provider_deletions`.
 
