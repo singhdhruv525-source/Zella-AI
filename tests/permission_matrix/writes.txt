@@ -1,6 +1,6 @@
 # Every way a signed-in person can write to the database, and the row of ARCHITECTURE section 27 it belongs to. tests/permission_matrix/run.sh
 # compares this list with the database: a new function or policy fails until it is placed here.
-#   name | who | row
+#   name | who | row [| after <file>]   the 4th part: made by sql/<file>.sql, which isn't applied yet; it counts once it is
 # who: settings = owner and Admin only (the suite checks that no such function lets a manager through)
 #      managers = managers may (some of them staff too, as the row says; staff and items nobody has: D-231, D-361)
 #      question = managers may today, but no row of section 27 clearly says so: the owner decides, then the row is added
