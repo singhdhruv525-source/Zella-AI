@@ -351,7 +351,7 @@ read -r XA XT <<< "$(q "select ad.addon_code || ' ' || pp.tier from public.prici
      and not exists (select 1 from public.pricing_addon_plans ap where ap.catalog_version = ad.catalog_version and ap.addon_code = ad.addon_code and ap.plan_code = pp.plan_code and ap.availability in ('price', 'included'))
    order by ad.addon_code, pp.tier limit 1")"
 if [ -n "$XA" ]; then
-  [ "$(q "select public.zella_renewal_addon_on_plan(row(gen_random_uuid(), '$V2', public.zella_renewal_catalog(), '$XA', 1, 'active', now(), null, null, null, null, null, now(), null, now())::public.business_addons, '$XT')::text")" = '{"reason": "not_offered", "status": "ending"}' ] \
+  [ "$(q "select public.zella_renewal_addon_on_plan(jsonb_populate_record(null::public.business_addons, jsonb_build_object('id', gen_random_uuid(), 'business_id', '$V2', 'catalog_version', public.zella_renewal_catalog(), 'addon_code', '$XA', 'quantity', 1, 'status', 'active', 'starts_at', now())), '$XT')::text")" = '{"reason": "not_offered", "status": "ending"}' ] \
     && ok "D-331: on a plan that doesn't sell it, a running add-on is ending (not_offered)" || bad "ending: $XA on $XT"
 else ok "D-331: every monthly add-on is sold on every plan in this price list (no ending case to check)"; fi
 [ "$(q "select count(*) from public.business_addons where business_id = '$V2' and stop_reason is null and status = 'active'")" = 2 ] && ok "D-331: an unpaid checkout changes no add-on" || bad "V2 changed before payment"

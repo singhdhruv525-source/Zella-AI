@@ -15,7 +15,6 @@
 - **Cancelling with a schedule attached** was refused by Stripe, so the owner went on being charged: fixed in its own file,
   `sql/zella_stripe_cancel_with_schedule.sql` (built, not applied). The sandbox also showed that a schedule made on a
   cancelling plan takes the cancelling off, so a switch is refused then.
-- **Still open:** Sign-up add-ons are billed by Stripe but never written to `business_addons`, and nothing lets
-  the owner remove one.
+- **Sign-up add-ons** were billed by Stripe but never written to `business_addons`: see `2026-12-22-signup-addons-recorded.md`.
 - **Lesson:** Stripe replaces a schedule's phases with what is sent. Build them from its answer, never from our rows, and
   prove the body in the sandbox through our own functions, not a copy of the body.
