@@ -1394,6 +1394,7 @@ It checks, in order:
    |---|---|---|
    | Calls (callbacks, lead calls) | the business's opening hours; businesses open 24/7 use 08:00–21:00 unless they set a narrower permitted window | wait for the next opening |
    | Replies, and messages caused by the customer's own action (answers to their texts, missed-call text, booking confirmation) | immediately, any time, no night check (AA25) | — |
+   | A new text a person writes (the customer hasn't written in the last 24 hours and nothing of theirs is unanswered; D-373) | 09:00–19:00, night check on top | scheduled for the next opening of the window (`send_after` on the text) |
    | Follow-up text or email after a call attempt | the same window as calls | sent at the next opening |
    | Appointment reminders | 07:00–21:00 | when planned, moved only **earlier** to an allowed time after now and before the visit (for example to 20:00 the evening before); when prepared late (the worker ran after its due time), it waits for the next allowed time before the visit (owner, 3 Dec 2026); when no such time remains before the visit, skipped with the reason `no_time_before_visit` (AA22) |
    | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers for a slot within 24 h: immediately when it is 07:00 to 21:00 in the customer's time zone, or the business's when the customer's isn't known, otherwise at 07:00 there (owner, 3 Dec 2026); for a later slot 09:00–19:00) | next window |
@@ -5590,7 +5591,7 @@ open conversation on the right (over the list on a phone). `ownTabs` in `navConf
 | Previews, people, connected channels, live or not | `zella_inbox_previews`, `customers`, `integrations`, `zella_messaging_status`; each fails on its own |
 | One conversation | `conversations`, `conversation_messages` (the newest 100, then earlier ones), `conversation_notes`, `contact_consents` |
 | What became of a message | its row in `sms_message_log` or `email_message_log`, written in the same transaction (same `created_at`), or `metadata.sms_id` |
-| Send, reply or write first | `zella_message_send(business, request id, ...)`, which goes through `zella_inbox_reply` |
+| Send, reply or write first | `zella_message_send(business, request id, ...)`, which goes through `zella_inbox_reply`. An answer goes at once; a new text outside 09:00–19:00 is scheduled (D-373). **Not built yet: the worker that sends typed texts, typed emails and the AI's own texts.** They stay `queued`; it must exist, and never hand one out before its `send_after`, before texting is switched on |
 | Suggested; failed | `zella_list_drafts`, `zella_decide_draft`; `zella_messages_failed` (before the file: `zella_failed_work`), `zella_retry_failed`, `zella_social_mark_sent` |
 
 *Sending once (`ARC-4`, `NN-11`).* The browser makes a request id when Send is pressed. No answer: it asks again with the same id, and

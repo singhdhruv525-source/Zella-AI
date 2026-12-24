@@ -361,6 +361,7 @@ Not found (no record anywhere).
 | [D-370](#d-370) | 24 Dec 2026 | Decided (built, not deployed) | Tasks is a day board (next up, the day, columns by day), one page for every industry, and does not reuse the Calls and Messages layout | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 | [D-371](#d-371) | 24 Dec 2026 | Decided (built, not deployed) | Clients and Leads are one page with their own look (groups, people as cards, leads along steps), and one person is a full page instead of a pop up | ARCHITECTURE §18.4b; `sql/zella_clients.sql` |
 | [D-372](#d-372) | 24 Dec 2026 | Decided | The CRM uses short, professional, standard words everywhere: no chatty labels, small talk or praise | `docs/WRITING.md` |
+| [D-373](#d-373) | 24 Dec 2026 | Decided (built, not deployed) | A new text written at night waits until 9 AM; answers go at once | ARCHITECTURE §9.6 and §18.4b; `sql/zella_crm_messages.sql` |
 
 ## Each decision
 
@@ -2902,6 +2903,14 @@ _(24 Dec 2026; Decided; rules: UX-3, ARC-11, PRV-3, REQ-CRM-05, REQ-CRM-07; buil
 **Professional words in the CRM (owner, 24 Dec 2026).** "look at the words youre using"; "that should be professional sentence and words". The list
 of words is in `docs/WRITING.md`. It replaces the wording of the approved Tasks and Clients mock-ups; their layout stays.
 _(24 Dec 2026; Decided; rules: UX-3; built on Tasks, Clients, Calls, Messages and Home; the other pages as each is rebuilt)_
+
+### D-373
+
+**A new text waits for the morning (owner, 24 Dec 2026).** Asked whether a new text written at night should wait until 9 AM or go at once, with
+answers always at once, the owner said "yes" to waiting. Our reading, for the owner to know: it follows the hours the other service messages
+already keep (D-03), 9 AM to 7 PM on the business's clock and never at night on the customer's; a text is an answer when the customer wrote in the
+last 24 hours or nobody has answered them yet; emails go at once.
+_(24 Dec 2026; Decided; rules: COM-3, REQ-MSG-07, NN-8; built, not deployed)_
 
 ## Needs a number or conflicts
 

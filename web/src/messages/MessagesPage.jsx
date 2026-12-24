@@ -23,7 +23,7 @@ import { useStopped } from "../paymentStopContext";
 import { navigate, usePlace } from "../router";
 import { supabase } from "../supabase";
 import { ConversationPane } from "./ConversationPane";
-import { CHANNELS, LIST_TABS, channelOf, draftKey, isUnread, listName, listTime, openRow, pageTab, readDraft, rowBadge, saveDraft, tabsFor } from "./messageModel";
+import { CHANNELS, LIST_TABS, channelOf, draftKey, isUnread, listName, listTime, openRow, pageTab, readDraft, rowBadge, saveDraft, sentWords, tabsFor } from "./messageModel";
 import { receptionistName } from "../receptionistName";
 import { NewMessage } from "./NewMessage";
 import { notThereYet, readOldList } from "./oldList";
@@ -297,7 +297,7 @@ export function MessagesPage({ workspace, userId, page, list: chosen, onTab, ref
 
       <AskAgain failed={failed} />
       {canWrite && !old && <NewMessage open={writing} onOpenChange={setWriting} workspace={workspace} userId={userId} integrations={integrations} onRetryIntegrations={() => { if (connections.error) connections.reload(); }} client={client} clients={clients}
-        onSent={(id) => { setWriting(false); onNotice("Message queued to send."); reload(); onChanged?.(); if (id) { if (tab !== "all") choose("all"); setSelected({ key: id, id, row: null }); } }} />}
+        onSent={(answer) => { const id = answer?.conversation_id; setWriting(false); onNotice(sentWords(answer, { what: "Message", tz: workspace.timezone, live: status.data?.texts })); reload(); onChanged?.(); if (id) { if (tab !== "all") choose("all"); setSelected({ key: id, id, row: null }); } }} />}
     </div>
   );
 }
