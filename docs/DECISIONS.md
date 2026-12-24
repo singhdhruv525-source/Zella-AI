@@ -3195,4 +3195,6 @@ _(24 Dec 2026; Decided; rules: UX-1, UX-3, UX-11; mock-ups `/dev/mockups/setting
 **The page is white (owner, 25 Dec 2026).** Seeing the built Billing page: "Make the dashbord also white its cream rn". The page behind the cards (`--zella-bg`) goes from
 cream `#FAFAF7` to white `#FFFFFF`. It is one token, so the CRM, the admin dashboard and the sign in and sign up pages all change; the dark look is not touched. A card is still
 set apart by its line and its shadow.
+Asked where, the owner: "Everywhere". So the colour a phone's browser shows around the app (`theme-color` in `web/index.html`) is white too. Not changed: the emails a business's
+customers get, which have their own colours, and the dark look.
 _(25 Dec 2026; Decided; rules: UX-16 to UX-19; `web/tests/kitLook.test.mjs`; built, not deployed)_
