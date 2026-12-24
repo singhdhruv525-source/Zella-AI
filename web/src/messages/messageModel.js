@@ -84,19 +84,19 @@ export function rowBadge(c, { receptionist, assignee }) {
   if (c.spam) return ["Spam", "neutral"];
   if (c.status === "closed") return ["Done", "neutral"];
   if (c.priority === "urgent") return ["Urgent", "danger"];
-  if (needsPerson(c)) return assignee ? [`${assignee.split(" ")[0]} has it`, "info"] : ["Needs a person", "danger"];
+  if (needsPerson(c)) return assignee ? [`Assigned to ${assignee.split(" ")[0]}`, "info"] : ["Needs a person", "danger"];
   if (c.waiting) return ["Needs a reply", "warning"];
-  if (c.ai_handled) return [`${receptionist} is answering`, "success"];
+  if (c.ai_handled) return [`Handled by ${receptionist}`, "success"];
   return ["Answered", "neutral"];
 }
 
 // Who answers the open conversation, and what the receptionist does in it (D-369). It answers texts only.
 //   { who: "siva" | "person" | "team" | "done", label, more, tone }
 export function answering(c, { receptionist, assignee }) {
-  const only = ["sms", "email"].includes(c.channel) ? `${receptionist} only suggests replies here.` : "";
+  const only = ["sms", "email"].includes(c.channel) ? `${receptionist} suggests replies only.` : "";
   if (c.status === "closed") return { who: "done", label: "Done", more: "", tone: "neutral" };
-  if (c.ai_handled) return { who: "siva", label: `${receptionist} is answering`, more: "Sending your own message takes over.", tone: "success" };
-  if (c.assigned_to) return { who: "person", label: `${assignee ?? "A team member"} is answering`, more: only, tone: "info" };
+  if (c.ai_handled) return { who: "siva", label: `Handled by ${receptionist}`, more: "Sending a message takes over the conversation.", tone: "success" };
+  if (c.assigned_to) return { who: "person", label: `Assigned to ${assignee ?? "a team member"}`, more: only, tone: "info" };
   return c.handover_at && c.waiting ? { who: "person", label: "Waiting for a person", more: only, tone: "warning" } : { who: "team", label: "Handled by your team", more: only, tone: "neutral" };
 }
 
