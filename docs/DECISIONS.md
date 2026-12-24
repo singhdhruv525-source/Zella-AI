@@ -3153,4 +3153,6 @@ Our reading, for the owner to know: the page opens for managers (hours and time 
 menu showed Team to owners and admins only, because time off had nobody who could ask for it; a team member sees when a colleague is booked, never with whom;
 why somebody is off is read by those who decide and the person only (every member could read it, and it was sent to the whole team); Scorecards is under
 Reports and Approvals under Settings in the menu; time a member blocks in the Calendar still needs no approval.
+The owner then asked "why youre making box around everything?", so sections on this page have no frame, fill or shadow: a heading, the content and space, rows with a
+line between them. Only what is pressed or typed in has an outline. New pages start this way.
 _(24 Dec 2026; Decided; rules: UX-3, TEN-9; mock-ups `/dev/mockups/staff-page`, `-person`, `-schedule`, `-week`, `-menu`, `-add`, `-timeoff`, `-oncall`; built, not deployed)_

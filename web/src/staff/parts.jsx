@@ -1,7 +1,13 @@
 // Small parts of the Staff page: a person's face in their own color, the bar of how booked they are, and a day as a timeline.
 import { cn } from "@/lib/utils";
+import { Card as KitCard, CardContent as KitContent, CardHeader as KitHeader } from "@/components/ui/card";
 import { colorOf, initialsOf } from "./staffModel";
 
+// a section of this page has no frame, no fill and no shadow (owner, 24 Dec 2026: "why youre making box around everything?"): a heading, its content and space. Only what
+// is pressed or typed in has an outline
+export const Card = ({ className, ...p }) => <KitCard className={cn("tw:gap-3 tw:rounded-none tw:border-0 tw:bg-transparent tw:py-0 tw:shadow-none", className)} {...p} />;
+export const CardHeader = ({ className, ...p }) => <KitHeader className={cn("tw:px-0", className)} {...p} />;
+export const CardContent = ({ className, ...p }) => <KitContent className={cn("tw:px-0", className)} {...p} />;
 export const H = "tw:min-h-[var(--zella-tap-min)]", MUTED = "tw:text-muted-foreground", NOTE = "tw:text-xs tw:text-muted-foreground";
 export const STRIPES = { backgroundImage: "repeating-linear-gradient(135deg, transparent 0 6px, var(--zella-border) 6px 7px)" };
 // a person's color, soft enough for text in both themes, and its edge

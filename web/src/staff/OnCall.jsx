@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CardAction, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +16,7 @@ import { todayInput, zonedDateTime } from "../businessTime";
 import { Field } from "../calendar/NewBooking";
 import { call } from "../siva/useDraft";
 import { Panel } from "../tasks/TaskPanel";
-import { Face, H, MUTED, NOTE, Who, soft } from "./parts";
+import { Card, CardContent, CardHeader, Face, H, MUTED, NOTE, Who } from "./parts";
 import { DAYS, addDays, byWeekday, datesWords, refused, shiftWords } from "./staffModel";
 
 const WIDE = "tw:h-11 tw:w-full", FULL = "tw:[&_[data-slot=native-select-wrapper]]:w-full", ORDER = [1, 2, 3, 4, 5, 6, 0], dayName = (n) => DAYS[(n + 6) % 7][1];
@@ -69,12 +69,12 @@ export function OnCall({ workspace, page, tz, now, refreshKey, onNotice, stopped
   const done = (m) => { setOpen(null); onNotice(m); setBump((n) => n + 1); }, warn = (s) => (!s.staff_active ? "Inactive" : !s.has_phone ? "No phone number" : null);
   async function settings(next) { setBusy(true); setProblem(""); try { await call("zella_on_call_settings_save", { p_business_id: workspace.id, p_enabled: next.enabled, p_scope: next.scope }); onNotice("Saved."); setBump((n) => n + 1); } catch (e) { setProblem(refused(e, explain)); } finally { setBusy(false); } }
   return (
-    <div className="tw:grid tw:items-start tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_360px]">
+    <div className="tw:grid tw:items-start tw:gap-10 tw:lg:grid-cols-[minmax(0,1fr)_320px] tw:lg:gap-14">
       <Card className="tw:gap-4"><CardHeader><CardTitle className="tw:text-base"><h2 className="tw:m-0 tw:text-base tw:font-semibold">Weekly schedule</h2></CardTitle>{can && <CardAction className="tw:-mt-2.5 tw:-me-3"><Button type="button" variant="ghost" className={H} disabled={!data.staff.length} onClick={() => setOpen({})}>Add shift</Button></CardAction>}</CardHeader>
-        <CardContent>{!any ? <StateView state="empty" title="No on call schedule yet" detail="Add who covers evenings and weekends." /> : <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0">{week.map((d) => { const on = d.name === today; return <li key={d.n} className="tw:flex tw:items-start tw:gap-4 tw:text-sm"><span className={cn("tw:w-20 tw:shrink-0 tw:pt-4", on && "tw:font-semibold")}>{on ? "Today" : d.name}</span>
-          <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-2">{!d.shifts.length ? <span className={cn("tw:flex tw:min-h-14 tw:items-center tw:rounded-xl tw:border tw:border-dashed tw:border-border tw:px-4", MUTED)}>No one on call</span> : d.shifts.map((s) => <span key={s.id} className={cn("tw:flex tw:min-w-0 tw:items-center tw:gap-3 tw:rounded-xl tw:py-2 tw:ps-3 tw:pe-1", on && "tw:bg-primary tw:text-primary-foreground")} style={on ? undefined : soft(colors[s.staff_id])}>
-            <Face name={s.staff_name} color={colors[s.staff_id]} plain={!on} className="tw:size-9 tw:text-xs" /><span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:truncate tw:font-semibold">{s.staff_name}</span><span className="tw:block tw:pt-0.5 tw:text-xs">{[shiftWords(s), warn(s), s.note].filter(Boolean).join(", ")}</span></span>{can && <Button type="button" variant="ghost" size="icon" className="tw:size-11" aria-label={`Edit ${d.name}, ${s.staff_name}, ${shiftWords(s)}`} onClick={() => setOpen({ shift: s })}><Icon name="edit" size="sm" /></Button>}</span>)}</div></li>; })}</ul>}</CardContent></Card>
-      <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-6">
+        <CardContent>{!any ? <StateView state="empty" title="No on call schedule yet" detail="Add who covers evenings and weekends." /> : <ul className="tw:m-0 tw:list-none tw:divide-y tw:divide-border tw:p-0">{week.map((d) => { const on = d.name === today; return <li key={d.n} className="tw:flex tw:items-start tw:gap-4 tw:py-2 tw:text-sm"><span className={cn("tw:w-24 tw:shrink-0 tw:pt-3", on && "tw:font-semibold")}>{on ? "Today" : d.name}</span>
+          <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-1">{!d.shifts.length ? <span className={cn("tw:flex tw:min-h-11 tw:items-center", MUTED)}>No one on call</span> : d.shifts.map((s) => <span key={s.id} className="tw:flex tw:min-w-0 tw:items-center tw:gap-3">
+            <Face name={s.staff_name} color={colors[s.staff_id]} className="tw:size-9 tw:text-xs" /><span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:truncate tw:font-semibold">{s.staff_name}</span><span className={cn("tw:block tw:pt-0.5", NOTE)}>{[shiftWords(s), warn(s), s.note].filter(Boolean).join(", ")}</span></span>{can && <Button type="button" variant="ghost" size="icon" className="tw:size-11" aria-label={`Edit ${d.name}, ${s.staff_name}, ${shiftWords(s)}`} onClick={() => setOpen({ shift: s })}><Icon name="edit" size="sm" /></Button>}</span>)}</div></li>; })}</ul>}</CardContent></Card>
+      <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-10">
         <Card className="tw:gap-3"><CardHeader><CardTitle className="tw:text-base"><h2 className="tw:m-0 tw:text-base tw:font-semibold">After hours transfers</h2></CardTitle></CardHeader><CardContent className={cn("tw:flex tw:flex-col tw:gap-4", FULL)}>
           <Label htmlFor={`${id}t`} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:justify-between tw:gap-4 tw:font-normal">Transfer calls to the person on call<Switch id={`${id}t`} checked={data.settings.enabled} disabled={!can || busy} onCheckedChange={(v) => settings({ ...data.settings, enabled: v })} /></Label>
           <Field id={`${id}c`} label="Calls to transfer"><NativeSelect id={`${id}c`} className={WIDE} value={data.settings.scope} disabled={!can || busy || !data.settings.enabled} onChange={(e) => settings({ ...data.settings, scope: e.target.value })}><NativeSelectOption value="emergencies_only">Emergencies only</NativeSelectOption><NativeSelectOption value="after_hours">All callers who ask for a person</NativeSelectOption></NativeSelect></Field>
@@ -96,7 +96,7 @@ export function OnCallNow({ workspace, page, now, tz, refreshKey, onAll }) {
   const colors = Object.fromEntries(page.people.map((p) => [p.id, p.color])), week = byWeekday(data.shifts), first = week.findIndex((d) => d.name === new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long" }).format(now)), ahead = [...week.slice(first), ...week.slice(0, first)], tonight = ahead[0].shifts.at(-1);
   return (
     <Card className="tw:gap-3"><CardHeader><CardTitle className="tw:text-base"><h2 className="tw:m-0 tw:text-base tw:font-semibold">{data.now ? "On call now" : "On call today"}</h2></CardTitle><CardAction className="tw:-mt-2.5 tw:-me-3"><Button type="button" variant="ghost" className={H} aria-label="View the on call schedule" onClick={onAll}>View</Button></CardAction></CardHeader><CardContent className="tw:flex tw:flex-col tw:gap-4">
-      <div className="tw:rounded-xl tw:bg-primary tw:p-4 tw:text-sm tw:text-primary-foreground">{data.now ? <Who name={data.now.name} color={colors[data.now.staff_id]} note={data.now.via === "cover" ? "Temporary cover" : "Weekly schedule"} /> : tonight ? <Who name={tonight.staff_name} color={colors[tonight.staff_id]} note={shiftWords(tonight)} /> : "No one on call today"}</div>
-      <ul className="tw:m-0 tw:flex tw:list-none tw:justify-between tw:p-0 tw:text-center tw:text-xs">{ahead.slice(1).map((d) => { const s = d.shifts.at(-1); return <li key={d.n}>{s ? <Face name={s.staff_name} color={colors[s.staff_id]} className="tw:size-9 tw:text-xs" /> : <span aria-hidden="true" className="tw:block tw:size-9 tw:rounded-full tw:border tw:border-dashed tw:border-border" />}<span className="tw:sr-only">{s ? s.staff_name : "No one"}, </span><span className={cn("tw:block tw:pt-1.5", MUTED)}>{d.name.slice(0, 3)}</span></li>; })}</ul></CardContent></Card>
+      <div className="tw:text-sm">{data.now ? <Who name={data.now.name} color={colors[data.now.staff_id]} note={data.now.via === "cover" ? "Temporary cover" : "Weekly schedule"} /> : tonight ? <Who name={tonight.staff_name} color={colors[tonight.staff_id]} note={shiftWords(tonight)} /> : "No one on call today"}</div>
+      <ul className="tw:m-0 tw:flex tw:list-none tw:justify-between tw:p-0 tw:text-center tw:text-xs">{ahead.slice(1).map((d) => { const s = d.shifts.at(-1); return <li key={d.n}>{s ? <Face name={s.staff_name} color={colors[s.staff_id]} className="tw:size-9 tw:text-xs" /> : <span aria-hidden="true" className={cn("tw:flex tw:size-9 tw:items-center tw:justify-center", MUTED)}>–</span>}<span className="tw:sr-only">{s ? s.staff_name : "No one"}, </span><span className={cn("tw:block tw:pt-1.5", MUTED)}>{d.name.slice(0, 3)}</span></li>; })}</ul></CardContent></Card>
   );
 }

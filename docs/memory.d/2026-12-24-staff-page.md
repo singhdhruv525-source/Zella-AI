@@ -8,3 +8,5 @@
 - **Found on the way:** `docs/PRODUCT.md` said skills and time off were built; skills never were, and time off had no screen.
 - **Open:** a member can still block time for anyone in the Calendar without approval (`blocked_times` policies); invitation emails are off, so an invitation made here is saved, not
   emailed. No real invitation was sent.
+- **Lesson, boxes:** the owner had said it for the tabs and for the Clients page, and it was still built with a frame around every section. No frame around anything that isn't
+  pressed or typed in: heading, content, space (`web/src/staff/parts.jsx`, Card).

@@ -102,3 +102,11 @@ test("the page uses professional words and never shows a stranger what a role ca
   assert.match(src("BusinessApp.jsx"), /\{STAFF_PAGES\.includes\(key\) && <StaffSection /);
   for (const f of ["BusinessSettings.jsx"]) assert.doesNotMatch(src(f), /AccessPage|TeamPage/, "one place for it");
 });
+
+test("no box around a section: only what is pressed or typed in has an outline (owner, 24 Dec 2026)", () => {
+  assert.match(src("staff/parts.jsx"), /tw:border-0 tw:bg-transparent tw:py-0 tw:shadow-none/);
+  for (const f of ["People", "Schedule", "TimeOff", "OnCall", "Person", "Panels", "StaffHub"]) {
+    assert.doesNotMatch(src(`staff/${f}.jsx`), /import \{[^}]*\bCard\b[^}]*\} from "@\/components\/ui\/card"/, `${f} uses this page's own Card`);
+    assert.doesNotMatch(src(`staff/${f}.jsx`), /border-dashed|tw:rounded-xl/, f);
+  }
+});
