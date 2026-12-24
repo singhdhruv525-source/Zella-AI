@@ -1,14 +1,12 @@
-// Release 3: approvals, milestones and renewals, inspections, exceptions and package credits on a record, the
-// follow-through page, and each record type's workflow setting. The server (sql/zella_record_workflows.sql) checks
+// Release 3: approvals, milestones and renewals, inspections, exceptions and package credits on a record, and
+// each record type's workflow setting. The server (sql/zella_record_workflows.sql) checks
 // every rule; these screens only collect and explain.
 import { useEffect, useState } from "react";
-import { ChipSelect } from "./ui/ChipSelect.jsx";
 import { ZellaLoader } from "./ui/ZellaLoader.jsx";
 import { supabase } from "./supabase";
-import { Field, Icon, Modal, Pill } from "./BusinessUI";
+import { Field, Modal, Pill } from "./BusinessUI";
 import { formatDay, timeAgo } from "./businessTime";
-import { humanize } from "./copy/labels";
-import { Empty, Notice, PageHead, useLoad } from "./BusinessShared";
+import { Notice, useLoad } from "./BusinessShared";
 import { showMoney, toMinor } from "./BusinessMoney";
 import {
   APPROVAL_KINDS, APPROVAL_LABEL, APPROVAL_METHODS, APPROVAL_STATUS, EXCEPTION_LABEL, INSPECTION_RESULTS, MANUAL_EXCEPTION_KINDS, METHOD_LABEL,
@@ -382,69 +380,6 @@ function CreditModal({ record, kind, unit, balance, onClose, act }) {
         <Field label="Note (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></Field>
       </div>
     </ActionModal>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* The follow-through page                                             */
-/* ------------------------------------------------------------------ */
-
-export function FollowThroughPage({ workspace, types, refreshKey }) {
-  const tz = workspace.timezone;
-  const today = todayIn(tz);
-  const [days, setDays] = useState(14);
-  const due = useLoad(async () => {
-    const r = await supabase.rpc("zella_workflow_due", { p_business_id: workspace.id, p_days: days });
-    if (r.error) throw r.error;
-    return { days, rows: r.data };
-  }, [workspace.id, days, refreshKey]);
-  const typeName = (key) => types?.find((t) => t.key === key)?.singular ?? "Record";
-  // results name their own range: while a new range loads, the loader shows instead of the last range's rows
-  const d = due.data?.days === days ? due.data.rows : null;
-  return (
-    <div className="ba-page" data-follow="ready">
-      <PageHead crumb="Customers / Follow through" title="Follow through" sub="Approvals you're waiting on, dates coming up, and problems holding work up, across every kind of record." />
-      <ChipSelect label="Dates in the next" value={String(days)} onChange={(v) => setDays(Number(v))} lead={<Icon name="date_range" size="sm" />}
-        options={[7, 14, 30, 60, 90].map((n) => [String(n), `${n} days`])} />
-      {due.error ? (
-        <Notice error={due.error} onRetry={due.reload} />
-      ) : !d ? <ZellaLoader /> : (
-        <div className="ba-follow-grid">
-          {d.approvals !== null && (
-            <section className="ba-panel" aria-label="Waiting for approval">
-              <h2 className="ba-h3">Waiting for approval ({d.approvals.length})</h2>
-              {d.approvals.length === 0 ? <Empty icon="task_alt" title="Nothing waiting" /> : (
-                <ul className="ba-history">{d.approvals.map((a) => (
-                  <li key={a.id}><strong>{a.title}</strong>, {typeName(a.type_key)}: {a.record}{a.amount_minor ? `, ${showMoney(a.amount_minor, a.currency)}` : ""}
-                    {a.expired ? <> <Pill tone="danger">Expired</Pill></> : a.expires_on ? <> <Pill tone="warning">Answer by {day(a.expires_on)}</Pill></> : null}
-                    <small>{APPROVAL_LABEL[a.kind] ?? humanize(a.kind)}, asked {timeAgo(a.requested_at)}</small></li>))}
-                </ul>
-              )}
-            </section>
-          )}
-          <section className="ba-panel" aria-label="Dates coming up">
-            <h2 className="ba-h3">Dates coming up ({d.milestones.length})</h2>
-            {d.milestones.length === 0 ? <Empty icon="event_available" title={`Nothing due in the next ${d.days} days`} /> : (
-              <ul className="ba-history">{d.milestones.map((m) => (
-                <li key={m.id}><strong>{m.title}</strong>, {typeName(m.type_key)}: {m.record} <Pill tone={m.overdue ? "danger" : m.due_on === today ? "warning" : ""}>{dueText(m.due_on, today)}</Pill>
-                  <small>{MILESTONE_LABEL[m.kind] ?? m.kind}{m.staff ? `, ${m.staff}` : ""}</small></li>))}
-              </ul>
-            )}
-          </section>
-          <section className="ba-panel" aria-label="Problems holding work up">
-            <h2 className="ba-h3">Problems holding work up ({d.exceptions.length})</h2>
-            {d.exceptions.length === 0 ? <Empty icon="check_circle" title="Nothing flagged" /> : (
-              <ul className="ba-history">{d.exceptions.map((e) => (
-                <li key={e.id}><strong>{EXCEPTION_LABEL[e.kind] ?? e.kind}</strong>, {typeName(e.type_key)}: {e.record}{e.detail ? `, ${e.detail}` : ""}
-                  {e.expected_by && <> <Pill tone={e.late ? "danger" : "warning"}>{e.late ? "late" : `expected ${day(e.expected_by)}`}</Pill></>}
-                  <small>Opened {timeAgo(e.opened_at)}</small></li>))}
-              </ul>
-            )}
-          </section>
-          {!d.can_work && <p className="ba-muted">You can see this list but not change it: open a record to see the details.</p>}
-        </div>
-      )}
-    </div>
   );
 }
 

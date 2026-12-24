@@ -14,6 +14,7 @@ import { RescheduleModal } from "./BusinessForms";
 import { CONNECT, todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { mayWorkOn } from "./crm/assignee";
+import { hideNumbers, taskTitle } from "./crm/taskTitle";
 import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
 import { EmptyState } from "./ui/EmptyState";
@@ -569,7 +570,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
             <Empty icon={!loading && !data ? "error" : "event"} title={loading && !data ? LOADING : !data ? `Couldn't load ${bookingWord.toLowerCase()}` : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}
               action={!loading && data && tab === "all" && canEdit
                 ? <Button variant="outline" onClick={() => onBook({ date: day })}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</Button> : null}>
-              {!loading && data && tab === "all" && canEdit && "Bookings your AI receptionist or your team make show up here."}
+              {!loading && data && tab === "all" && canEdit && "Bookings your AI receptionist or your team make appear here."}
             </Empty>
           )}
         </Card>
@@ -622,8 +623,8 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 const overdue = t.due_at && new Date(t.due_at).getTime() < now;
                 return (
                   <li key={t.id}>
-                    <label className="tw:-m-3.5 tw:grid tw:size-[var(--zella-tap-min)] tw:shrink-0 tw:cursor-pointer tw:place-items-center"><input type="checkbox" disabled={!canEdit || !mayWorkOn(workspace, t.assigned_to, { nobody: true }) || working === `task-${t.id}`} aria-label={`Mark "${t.title}" done`} onChange={() => completeTask(t)} /></label>
-                    <div><strong>{t.title}</strong><small>{personName(t.customer) ?? t.body ?? ""}</small></div>
+                    <label className="tw:-m-3.5 tw:grid tw:size-[var(--zella-tap-min)] tw:shrink-0 tw:cursor-pointer tw:place-items-center"><input type="checkbox" disabled={!canEdit || !mayWorkOn(workspace, t.assigned_to, { nobody: true }) || working === `task-${t.id}`} aria-label={`Mark "${taskTitle(t.title)}" done`} onChange={() => completeTask(t)} /></label>
+                    <div><strong>{taskTitle(t.title)}</strong><small>{personName(t.customer) ?? hideNumbers(t.body)}</small></div>
                     <div className="td-right">
                       {t.priority && t.priority !== "normal" && <Pill tone={PRIORITY_TONE[t.priority]}>{t.priority === "urgent" ? "Urgent" : "High"}</Pill>}
                       {t.due_at && <small className={overdue ? "td-overdue" : ""}>{overdue ? "Overdue" : `Due ${formatTime(t.due_at, tz)}`}</small>}

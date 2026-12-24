@@ -50,7 +50,7 @@ export const NAV_ITEMS = [
     { id: "today", label: "Home", icon: "home", page: "today" },
   ] },
 
-  { id: "calls", group: "customers", label: "Calls", icon: "call", badge: "calls", pages: [
+  { id: "calls", group: "customers", label: "Calls", icon: "call", badge: "calls", ownTabs: true, pages: [
     { id: "calls", label: "All calls", icon: "call", page: "calls", module: "calls" },
     { id: "attention", label: "Needs attention", icon: "support_agent", page: "attention", badge: "attention" },
     { id: "callbacks", label: "Callbacks", icon: "phone_callback", page: "callbacks" },
@@ -66,7 +66,7 @@ export const NAV_ITEMS = [
     { id: "customers", label: (term) => term("customers"), icon: "group", page: "customers" },
     { id: "leads", label: "Leads", icon: "filter_alt", page: "leads" },
   ] },
-  { id: "tasks", group: "customers", label: "Tasks", icon: "task_alt", pages: [
+  { id: "tasks", group: "customers", label: "Tasks", icon: "task_alt", ownTabs: true, pages: [
     { id: "tasks", label: "Tasks and follow ups", icon: "task_alt", page: "tasks" },
     // Release 3 (sql/zella_record_workflows.sql): approvals waiting, dates coming up and problems holding work up, on any record
     { id: "follow", label: "Follow through", icon: "fact_check", page: "follow" },

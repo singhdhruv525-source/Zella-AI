@@ -1394,6 +1394,7 @@ It checks, in order:
    |---|---|---|
    | Calls (callbacks, lead calls) | the business's opening hours; businesses open 24/7 use 08:00–21:00 unless they set a narrower permitted window | wait for the next opening |
    | Replies, and messages caused by the customer's own action (answers to their texts, missed-call text, booking confirmation) | immediately, any time, no night check (AA25) | — |
+   | A new text a person writes (the customer hasn't written in the last 24 hours and nothing of theirs is unanswered; D-373) | 09:00–19:00, night check on top | scheduled for the next opening of the window (`send_after` on the text) |
    | Follow-up text or email after a call attempt | the same window as calls | sent at the next opening |
    | Appointment reminders | 07:00–21:00 | when planned, moved only **earlier** to an allowed time after now and before the visit (for example to 20:00 the evening before); when prepared late (the worker ran after its due time), it waits for the next allowed time before the visit (owner, 3 Dec 2026); when no such time remains before the visit, skipped with the reason `no_time_before_visit` (AA22) |
    | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers for a slot within 24 h: immediately when it is 07:00 to 21:00 in the customer's time zone, or the business's when the customer's isn't known, otherwise at 07:00 there (owner, 3 Dec 2026); for a later slot 09:00–19:00) | next window |
@@ -3836,7 +3837,9 @@ number, REQ-MSG-43, with the same checks as on calls, D-18: the name on the book
 confirmation code to move or cancel it, three wrong tries a day), and the database sends the reply through the same path as a typed inbox reply
 (`zella_ai_text_report`). The AI replies day and night, saying when the business is closed (D-314); it answers every text,
 and a keyword rule's own reply (CONFIRM, a new time, after hours) is left to it while it really answers, with the rule's
-action as information (D-314). Not built: REQ-MSG-46 (moving the next call attempt to a time the customer gives).
+action as information (D-314). When the customer asks for something small only the team can do, it may note one short task for the team
+(`team_task`, `sql/zella_task_board.sql`, built, not applied): once per conversation and title, no phone number or link in it, due when the
+business closes, and the customer is told only "I'll pass that on". Not built: REQ-MSG-46 (moving the next call attempt to a time the customer gives).
 
 **Every text in its conversation, and suggested replies (D-369; `sql/zella_message_suggestions.sql`, `n8n/workflows/zella-text-suggestions.json`;
 built, not applied or deployed, behind `text_suggestions_live`).** Every inbound text except STOP, START and HELP goes into the customer's text
@@ -5225,7 +5228,7 @@ items (D-353):
 | # | Group | Items | Comes from today |
 |---|---|---|---|
 | 1 | **Home** | Home (the family template's dashboard), with **Needs attention** as a combined view of calls and messages waiting | Today (renamed); Needs attention |
-| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (to do, all, suggested, failed and spam; D-369); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
+| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (to do, all, suggested, failed and spam; D-369); the customer list in the industry's word, with Leads as a tab; Tasks (a day board, D-370) | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
 | 3 | **Schedule** | Calendar, or the family's main view (§18.4a.4) | Calendar; Resources, Recurring visits, Check ins, Waitlist become its tabs |
 | 4 | **[Industry work]**, named by the industry ("Jobs", "Listings", "Stays") | The industry's record types, on the family template's pages | Business operations (renamed per industry) and Customize records |
 | 5 | **Siva and growth** (the receptionist's own name; Siva until the business chooses one, D-365) | Siva (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
@@ -5431,7 +5434,7 @@ The frame every industry shares, and Home. The other pages keep their older look
 **Menu (REQ-CRM-IND-01, REQ-CRM-IND-02).** `buildNavigation` (`navigation/navConfig.js`) returns the six groups. Each item
 lists its pages; each page keeps the gate it had (module, capability, role), proved for every role, plan and kind of work
 by `web/tests/crmNav.test.mjs`. An item opens the first of its pages the person has; if that isn't its own page it takes
-that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`); Calls and Messages have their own tabs (below). Addresses
+that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`); Calls, Messages and Tasks have their own tabs (below). Addresses
 are unchanged (`/app` is Home). By role (D-352, §27; 23 Dec 2026): transcripts are for staff and up, the receptionist's
 settings and Automations for a manager and up, Team and Settings for an owner or Admin; `/app/settings` still opens for
 everyone from the account menu; staff and viewers find only their own profile and sign in, their notifications and help there
@@ -5526,7 +5529,46 @@ sidebar. Under 1024 px the list comes first and a call opens over it. What is op
 Voicemail has no choice and no section: nothing records one yet (REQ-VOX-11). A transcript is saved as plain text without times, so
 its lines show no time and aren't marked while the recording plays; the page already does both for a transcript saved with times.
 
-Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
+**Tasks (REQ-CRM-13; D-370, a day board; approved and built 24 Dec 2026, not deployed; `web/src/tasks/`).** One page for every industry; it
+does not use the Calls and Messages layout (owner). Addresses: `/app/tasks` the board, `?view=list` and `?view=done` its lists, `/app/follow` the
+approvals and dates of the records; the older `?show=` addresses still open.
+
+- **Next up:** the one task to do now, for the person looking: late before today, theirs before nobody's, never someone else's. With what the call
+  or text said, the newest team note, and the button that does it (Call, Message), Complete, Postpone and Skip.
+- **The day:** what is done and left today, how many the receptionist added, who has how much, and what needs approval. Only a refund is answered
+  there (the business's own decision, `zella_approval_decide`, method `internal`); any other approval is a customer's answer and is written down in
+  its record.
+- **Columns by day,** on the business's own clock: Overdue, Today, Upcoming (also tasks without a due date) and Completed today. Urgent first. A card dragged to
+  another column changes its day (Upcoming asks which), or finishes it. The open task does the same for the keyboard and on a phone.
+- **A card's own next step** (`nextStep` in `tasksModel.js`): the conversation it came from, else what its title says, else its kind; never to
+  someone who asked not to be reached that way. Message opens Messages: `/app/inbox?open=<conversation>` or `?to=<person>` (a new message, never
+  sent by itself).
+- **An open task** slides in from the side: change the due date, assign it, the activity (`zella_task_story`: the message or call, who made,
+  changed and finished it, the notes) and a note for the team.
+- **Changes:** done, dismissed and an approval's answer wait 5 seconds with Undo; a new day or person is saved at once and can be put back. Before
+  `sql/zella_task_board.sql` is applied, those that need it say so and change nothing; reading, Done and Add task work without it.
+- **Who may:** staff change their own tasks and nobody's (D-231, D-361), viewers read, the payment stop is read only (R12b).
+- **Titles never show a phone number:** `web/src/crm/taskTitle.js` wherever a title is shown, and `sql/zella_task_title_number.sql` (pending) as a
+  task is written, because titles are copied into overdue emails, texts and push. The number stays in the details.
+- **It reads** every open `crm_tasks` row and what was finished today (the finished list by page), `duplicate_reviews` (decided with
+  `zella_resolve_duplicate`) and `zella_workflow_due` (at most 200 of each; not the approvals for a viewer).
+
+**The Tasks board's data (approved 24 Dec 2026; `sql/zella_task_board.sql`, built, not applied).** A task knows the call or conversation it
+came from, who finished it and the team's notes; every write goes through a function, never the table.
+
+| What | How | Who |
+|---|---|---|
+| Its time or priority | `zella_task_change`: only what is sent changes, so two people changing different things both keep theirs; a new time gives a new overdue notice | manager and up; staff their own and nobody's |
+| Who has it | `zella_task_change` | manager and up; staff never give, take or let go of one (D-91) |
+| A note | `zella_task_note`, at most 50 | as its time |
+| Finish, dismiss, open again | `zella_complete_task`, `zella_task_reopen` | as its time |
+| A new one, with where it came from | `zella_task_add` | staff and up; staff for themselves or nobody |
+| The story so far | `zella_task_story`: the call (only when `calls_view` shows it), the customer's last message before the task, notes, the newest 20 changes by name | any member |
+
+Our own people show as "Zella Voice" in notes and changes (D-363). The audit row of a change holds ids, times and levels, never words.
+Erasing a customer empties the title, details, notes and both links, and nothing can be written on the task after it.
+
+Left out of the base because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
 
 **Messages (REQ-CRM-06, REQ-CRM-14, REQ-CRM-15; D-353, D-367, D-369; approved and built 23 Dec 2026, not deployed).** One page
@@ -5555,7 +5597,7 @@ open conversation on the right (over the list on a phone). `ownTabs` in `navConf
 | Previews, people, connected channels, live or not | `zella_inbox_previews`, `customers`, `integrations`, `zella_messaging_status`; each fails on its own |
 | One conversation | `conversations`, `conversation_messages` (the newest 100, then earlier ones), `conversation_notes`, `contact_consents` |
 | What became of a message | its row in `sms_message_log` or `email_message_log`, written in the same transaction (same `created_at`), or `metadata.sms_id` |
-| Send, reply or write first | `zella_message_send(business, request id, ...)`, which goes through `zella_inbox_reply` |
+| Send, reply or write first | `zella_message_send(business, request id, ...)`, which goes through `zella_inbox_reply`. An answer goes at once; a new text outside 09:00–19:00 is scheduled (D-373). **Not built yet: the worker that sends typed texts, typed emails and the AI's own texts.** They stay `queued`; it must exist, and never hand one out before its `send_after`, before texting is switched on |
 | Suggested; failed | `zella_list_drafts`, `zella_decide_draft`; `zella_messages_failed` (before the file: `zella_failed_work`), `zella_retry_failed`, `zella_social_mark_sent` |
 
 *Sending once (`ARC-4`, `NN-11`).* The browser makes a request id when Send is pressed. No answer: it asks again with the same id, and

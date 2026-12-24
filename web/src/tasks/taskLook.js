@@ -1,0 +1,3 @@
+// The tints and dots the board, the list and the open task share (docs/DESIGN_SYSTEM.md: tokens only).
+export const TINT = { danger: "tw:bg-[var(--zella-danger-bg)] tw:text-[var(--zella-danger)]", warning: "tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]", info: "tw:bg-[var(--zella-info-bg)] tw:text-[var(--zella-info)]", success: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]", brand: "tw:bg-[var(--zella-primary-soft)] tw:text-foreground" };
+export const DOT = { danger: "tw:bg-[var(--zella-danger)]", brand: "tw:bg-[var(--zella-live)]", info: "tw:bg-[var(--zella-info)]", success: "tw:bg-[var(--zella-success)]" };

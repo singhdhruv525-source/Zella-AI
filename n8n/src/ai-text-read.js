@@ -11,7 +11,7 @@ const base = { p_item_id: plan.itemId, p_claim_token: plan.claimToken };
 const report = (outcome) => ({ json: { toolCall: null, report: { ...base, p_outcome: outcome } } });
 if (!(status >= 200 && status < 300) || !Array.isArray(b.content)) return report({ kind: 'failed', why: 'ai_unavailable' });
 const TOOLS = { check_availability: ['booking', 'availability'], book_appointment: ['booking', 'book'], find_my_appointments: ['manage_booking', 'find'],
-  reschedule_appointment: ['manage_booking', 'reschedule'], cancel_appointment: ['manage_booking', 'cancel'] };
+  reschedule_appointment: ['manage_booking', 'reschedule'], cancel_appointment: ['manage_booking', 'cancel'], team_task: ['team_task', 'add'] };
 const use = b.content.find((c) => c && c.type === 'tool_use');
 if (use) {
   if (final) return report({ kind: 'handover', reason: 'complex', note: 'The AI needed more than one step for this text.' });

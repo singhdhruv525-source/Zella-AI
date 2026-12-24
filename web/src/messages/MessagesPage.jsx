@@ -10,7 +10,7 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { personName } from "../BusinessUI";
-import { loadPeople, plural, useLoad } from "../BusinessShared";
+import { explain, loadPeople, plural, useLoad } from "../BusinessShared";
 import { useRoster } from "../BusinessLeads";
 import { makeTerm } from "../businessWorkspace";
 import { todayInput } from "../businessTime";
@@ -20,9 +20,10 @@ import { DateRangePicker } from "../home/HomeCards";
 import { rangeBounds } from "../home/homeReads";
 import { useMatchMedia } from "../navigation/usePhoneLayout.js";
 import { useStopped } from "../paymentStopContext";
+import { navigate, usePlace } from "../router";
 import { supabase } from "../supabase";
 import { ConversationPane } from "./ConversationPane";
-import { CHANNELS, LIST_TABS, channelOf, draftKey, isUnread, listName, listTime, openRow, pageTab, rowBadge, saveDraft, tabsFor } from "./messageModel";
+import { CHANNELS, LIST_TABS, channelOf, draftKey, isUnread, listName, listTime, openRow, pageTab, readDraft, rowBadge, saveDraft, sentWords, tabsFor } from "./messageModel";
 import { receptionistName } from "../receptionistName";
 import { NewMessage } from "./NewMessage";
 import { notThereYet, readOldList } from "./oldList";
@@ -34,6 +35,7 @@ import { SuggestionCard } from "./Suggested";
 // open it (/app/inbox, /messages, /drafts, /failed); page, list and onTab come from the shell, so a choice has its address. embedded:
 // inside Settings, which has its own title. Callers give it the business as its key, so nothing of one business is left on another's page.
 const PAGE = 50;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TAB = "tw:min-h-[var(--zella-tap-min)] tw:flex-none tw:rounded-[var(--zella-radius-sm)] tw:border-0 tw:-mx-2 tw:px-2 tw:outline-none! tw:data-[state=active]:bg-transparent! tw:after:inset-x-2! tw:after:bottom-0! tw:after:bg-[var(--zella-live)]";
 const MENU_ITEM = "tw:min-h-[var(--zella-tap-min)]";
 
@@ -155,6 +157,23 @@ export function MessagesPage({ workspace, userId, page, list: chosen, onTab, ref
     setTimeout(() => listBox.current?.querySelector(`[data-item="${key}"]`)?.focus(), 0);
   };
   const [writing, setWriting] = useState(false);
+  // opened from elsewhere, a task for one: ?open= a conversation, ?to= a new message to someone. The address then goes back to the page's own.
+  const place = usePlace();
+  useEffect(() => {
+    if (embedded || !/\/(inbox|messages)$/.test(place.path)) return;
+    const q = new URLSearchParams(place.search), id = q.get("open"), to = q.get("to");
+    if (!UUID.test(id ?? to ?? "")) return;
+    navigate(place.path, { replace: true, force: true });
+    if (id) { setSelected({ key: id, id, row: null }); return; }
+    loadPeople([to]).then((found) => {
+      if (!found[to]) return onNotice("This customer record no longer exists.");
+      const key = draftKey(userId, workspace.id, "new"), before = readDraft(key);
+      // a message still being sent, or half written to someone else, is never turned to another person
+      if (before.state || (before.customer && before.customer !== to && before.body?.trim())) onNotice("You have an unfinished message. Send it or change the recipient first.");
+      else saveDraft(key, { customer: to, name: listName(personName(found[to])), channel: null, error: "" });
+      setWriting(true);
+    }).catch((err) => onNotice(explain(err)));
+  }, [place.path, place.search]);   // eslint-disable-line react-hooks/exhaustive-deps
   const notLive = status.data ? [status.data.texts === false && "texts", status.data.emails === false && "emails"].filter(Boolean).join(" and ") : "";
   const newButton = canWrite && !old && <Button aria-label="New message" onClick={() => setWriting(true)}><Icon name="edit" size="sm" /><span aria-hidden="true" className="tw:max-sm:hidden">New message</span></Button>;
   // a text that failed, by email instead: the new message opens with the person chosen, and the server checks they agreed to emails
@@ -173,22 +192,22 @@ export function MessagesPage({ workspace, userId, page, list: chosen, onTab, ref
   const source = tab === "suggested" ? { status: drafts.data ? (drafts.error ? "stale" : "ok") : drafts.error ? "failed" : "loading", reload: drafts.reload }
     : tab === "failed" ? { status: failed.loaded ? (failed.error ? "stale" : "ok") : failed.error ? "failed" : "loading", reload: failed.reload } : list;
   const EMPTY = {
-    todo: ["Nobody is waiting", `When one of your ${clients} writes and needs your team, they show here.`], all: ["No messages yet", `Texts and emails with your ${clients} show here.`],
-    spam: ["No spam", "Texts and emails that look like spam wait here for you to check."], suggested: ["Nothing to check", `Replies ${receptionist} suggests wait here until someone sends them.`],
-    failed: ["Nothing failed", "Every message of the last 7 days went out."],
+    todo: ["No open items", `When one of your ${clients} needs a reply, the conversation appears here.`], all: ["No messages yet", `Texts and emails with your ${clients} appear here.`],
+    spam: ["No spam", "Suspected spam messages appear here for review."], suggested: ["No suggestions", `Replies ${receptionist} suggests appear here until they are sent.`],
+    failed: ["No failed messages", "All messages in the last 7 days were sent."],
   };
   const named = (id) => listName(personName(people.data?.[id]), { failed: Boolean(people.error), linked: Boolean(id) });
-  const drawn = items.map((item) => ({ ...item, ...(item.draft ? { group: "Waiting for you", name: listName(item.draft.customer), what: item.draft.body, at: item.draft.created_at, icon: "auto_awesome", word: item.draft.reason || "Suggested reply", badge: ["Not sent yet", "info"] }
-    : item.failed ? { group: "Last 7 days", name: named(item.failed.customer_id), what: `${item.failed.label}: ${failed.why(item.failed)}`, at: item.failed.at || item.failed.due_at, icon: channelOf(item.failed.channel)[0], word: channelOf(item.failed.channel)[1], badge: item.failed.unknown ? ["Not sure", "warning"] : ["Not sent", "danger"] }
+  const drawn = items.map((item) => ({ ...item, ...(item.draft ? { group: "Pending", name: listName(item.draft.customer), what: item.draft.body, at: item.draft.created_at, icon: "auto_awesome", word: item.draft.reason || "Suggested reply", badge: ["Not sent yet", "info"] }
+    : item.failed ? { group: "Last 7 days", name: named(item.failed.customer_id), what: `${item.failed.label}: ${failed.why(item.failed)}`, at: item.failed.at || item.failed.due_at, icon: channelOf(item.failed.channel)[0], word: channelOf(item.failed.channel)[1], badge: item.failed.unknown ? ["Delivery unknown", "warning"] : ["Not sent", "danger"] }
     : (() => { const c = item.row, [icon, word] = channelOf(c.channel); return {
-      group: tab === "todo" ? (c.handover_at ? "Needs a person" : "Waiting for a reply") : tab === "spam" ? (c.spam === "review" ? "Please check" : "Spam") : "", name: named(c.customer_id), at: tab === "todo" ? c.last_inbound_at ?? c.at : c.at, icon, word,
-      what: previews.data?.[c.id] || (previews.error ? "Preview unavailable" : c.subject || `${word} conversation`), unread: isUnread(c), badge: rowBadge(c, { receptionist, assignee: roster.nameOf[c.assigned_to] }) }; })()) }));
+      group: tab === "todo" ? (c.handover_at ? "Needs a person" : "Waiting for a reply") : tab === "spam" ? (c.spam === "review" ? "Needs review" : "Spam") : "", name: named(c.customer_id), at: tab === "todo" ? c.last_inbound_at ?? c.at : c.at, icon, word,
+      what: previews.data?.[c.id] || (previews.error ? "No preview available" : c.subject || `${word} conversation`), unread: isUnread(c), badge: rowBadge(c, { receptionist, assignee: roster.nameOf[c.assigned_to] }) }; })()) }));
   const groups = [...new Set(drawn.map((d) => d.group))].map((title) => [title, drawn.filter((d) => d.group === title)]);
   const isOpen = (item) => (selected?.key ?? selected?.id) === item.key;
   const failedNow = selected?.failed && failed.rows.find((r) => r.key === selected.failed.key);
   const failedBox = failedNow && (
     <section aria-label="Not sent" className="tw:flex tw:shrink-0 tw:flex-col tw:gap-2 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:p-3 tw:text-sm">
-      <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-semibold">{failedNow.label}<StatusBadge tone={failedNow.unknown ? "warning" : "danger"}>{failedNow.unknown ? "Not sure" : "Not sent"}</StatusBadge></p>
+      <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-semibold">{failedNow.label}<StatusBadge tone={failedNow.unknown ? "warning" : "danger"}>{failedNow.unknown ? "Delivery unknown" : "Not sent"}</StatusBadge></p>
       <p className="tw:m-0">{failed.why(failedNow)}. {listTime(failedNow.at || failedNow.due_at, tz)}</p>
       <FailedActions r={failedNow} failed={failed} extra={canEmail(failedNow) && <Button onClick={() => emailInstead(failedNow)}>Send an email instead</Button>} />
     </section>
@@ -258,12 +277,12 @@ export function MessagesPage({ workspace, userId, page, list: chosen, onTab, ref
           </TabsContent>
 
           <div className={`tw:min-h-0 tw:min-w-0 tw:flex-1 tw:flex-col tw:lg:flex ${over ? "tw:flex" : "tw:hidden"}`}>
-            {!selected ? <div className="tw:m-auto"><StateView state="empty" title="Nothing open" detail="Choose a conversation from the list to see it here." /></div>
+            {!selected ? <div className="tw:m-auto"><StateView state="empty" title="No conversation selected" detail="Select a conversation from the list." /></div>
               : !selected.id ? (   // a suggestion or a failed message whose person has no conversation yet
                 <div className="tw:flex tw:flex-col tw:gap-3 tw:p-4">
                   <Button variant="ghost" className="tw:self-start tw:lg:hidden" onClick={back}><Icon name="arrow_back" size="sm" />Back to the list</Button>
                   {selected.draft && <SuggestionCard key={selected.draft.id} draft={selected.draft} receptionist={receptionist} userId={userId} workspace={workspace} canWrite={canWrite} onDone={() => { setSelected(null); drafts.reload(); }} onNotice={onNotice} />}
-                  {selected.failed && <><h2 className="tw:m-0 tw:text-base tw:font-semibold">{named(selected.failed.customer_id)}</h2>{failedBox ?? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">This one isn't on the list any more.</p>}</>}
+                  {selected.failed && <><h2 className="tw:m-0 tw:text-base tw:font-semibold">{named(selected.failed.customer_id)}</h2>{failedBox ?? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">This item is no longer available.</p>}</>}
                 </div>
               )
               : !current ? <div className="tw:p-4"><Button variant="ghost" className="tw:lg:hidden" onClick={back}><Icon name="arrow_back" size="sm" />Back to the list</Button><StateView state={conversation.error ? "error" : "loading"} title="This conversation didn't load" onRetry={conversation.reload} /></div>
@@ -278,7 +297,7 @@ export function MessagesPage({ workspace, userId, page, list: chosen, onTab, ref
 
       <AskAgain failed={failed} />
       {canWrite && !old && <NewMessage open={writing} onOpenChange={setWriting} workspace={workspace} userId={userId} integrations={integrations} onRetryIntegrations={() => { if (connections.error) connections.reload(); }} client={client} clients={clients}
-        onSent={(id) => { setWriting(false); onNotice("Message queued to send."); reload(); onChanged?.(); if (id) { if (tab !== "all") choose("all"); setSelected({ key: id, id, row: null }); } }} />}
+        onSent={(answer) => { const id = answer?.conversation_id; setWriting(false); onNotice(sentWords(answer, { what: "Message", tz: workspace.timezone, live: status.data?.texts })); reload(); onChanged?.(); if (id) { if (tab !== "all") choose("all"); setSelected({ key: id, id, row: null }); } }} />}
     </div>
   );
 }

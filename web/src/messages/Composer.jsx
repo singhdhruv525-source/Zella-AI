@@ -26,7 +26,7 @@ export function Composer({ id, channel, label, subjectHint, hint, send, onSent, 
       {d.error && <Notice role="alert" tone="warning" icon="error">{d.error}</Notice>}
       {unsure && <Notice tone="warning" icon="help" action={<Button type="submit" variant="outline" size="sm">Check again</Button>}>We didn't get an answer, so this may or may not have been queued. Check again before writing another: it can't go twice.</Notice>}
       {channel === "email" && <Input value={d.subject ?? ""} disabled={locked} onChange={(e) => saveDraft(id, { subject: e.target.value })} placeholder={subjectHint || "Subject"} aria-label="Subject" className="tw:min-h-[var(--zella-tap-min)]" />}
-      <Textarea rows={1} value={d.body ?? ""} readOnly={locked} aria-busy={sending} onChange={(e) => saveDraft(id, { body: e.target.value, error: "" })} placeholder={channel === "email" ? "Write an email" : "Write a text"} aria-label={label} className="tw:max-h-48 tw:min-h-[var(--zella-tap-min)]" />
+      <Textarea rows={1} value={d.body ?? ""} readOnly={locked} aria-busy={sending} onChange={(e) => saveDraft(id, { body: e.target.value, error: "" })} placeholder={channel === "email" ? "Type an email" : "Type a message"} aria-label={label} className="tw:max-h-48 tw:min-h-[var(--zella-tap-min)]" />
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-x-1 tw:gap-y-2">
         {tools?.(add, locked)}
         <span className="tw:ms-auto tw:pe-1 tw:text-xs tw:text-muted-foreground" aria-live="polite">{length}</span>

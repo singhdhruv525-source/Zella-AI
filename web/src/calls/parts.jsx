@@ -115,7 +115,7 @@ export function Heard({ src, length, turns, names, note, noRecording, empty }) {
 const STEP = { danger: "tw:bg-[var(--zella-danger-bg)] tw:text-[var(--zella-danger)]", success: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]" };
 export function Steps({ steps }) {
   return (
-    <ol aria-label="What happened" className="tw:m-0 tw:grid tw:list-none tw:gap-x-4 tw:gap-y-3 tw:p-0 tw:sm:grid-cols-2">
+    <ol aria-label="Timeline" className="tw:m-0 tw:grid tw:list-none tw:gap-x-4 tw:gap-y-3 tw:p-0 tw:sm:grid-cols-2">
       {steps.map((s, i) => (
         <li key={i} className="tw:flex tw:items-start tw:gap-3">
           <span aria-hidden="true" className={`tw:grid tw:size-9 tw:shrink-0 tw:place-items-center tw:rounded-full ${STEP[s.tone] ?? "tw:bg-secondary"}`}><Icon name={s.icon} size="sm" /></span>

@@ -80,24 +80,24 @@ export function tabsFor({ role, todo, suggested, failed, spam, basic = false }) 
 
 // One row's words in a list: what it came to, never more than one badge.
 export function rowBadge(c, { receptionist, assignee }) {
-  if (c.spam === "review") return ["Please check", "warning"];
+  if (c.spam === "review") return ["Needs review", "warning"];
   if (c.spam) return ["Spam", "neutral"];
   if (c.status === "closed") return ["Done", "neutral"];
   if (c.priority === "urgent") return ["Urgent", "danger"];
-  if (needsPerson(c)) return assignee ? [`${assignee.split(" ")[0]} has it`, "info"] : ["Needs a person", "danger"];
+  if (needsPerson(c)) return assignee ? [`Assigned to ${assignee.split(" ")[0]}`, "info"] : ["Needs a person", "danger"];
   if (c.waiting) return ["Needs a reply", "warning"];
-  if (c.ai_handled) return [`${receptionist} is answering`, "success"];
+  if (c.ai_handled) return [`Handled by ${receptionist}`, "success"];
   return ["Answered", "neutral"];
 }
 
 // Who answers the open conversation, and what the receptionist does in it (D-369). It answers texts only.
 //   { who: "siva" | "person" | "team" | "done", label, more, tone }
 export function answering(c, { receptionist, assignee }) {
-  const only = ["sms", "email"].includes(c.channel) ? `${receptionist} only suggests replies here.` : "";
+  const only = ["sms", "email"].includes(c.channel) ? `${receptionist} suggests replies only.` : "";
   if (c.status === "closed") return { who: "done", label: "Done", more: "", tone: "neutral" };
-  if (c.ai_handled) return { who: "siva", label: `${receptionist} is answering`, more: "Sending your own message takes over.", tone: "success" };
-  if (c.assigned_to) return { who: "person", label: `${assignee ?? "A team member"} is answering`, more: only, tone: "info" };
-  return c.handover_at && c.waiting ? { who: "person", label: "Waiting for a person", more: only, tone: "warning" } : { who: "team", label: "Your team is answering", more: only, tone: "neutral" };
+  if (c.ai_handled) return { who: "siva", label: `Handled by ${receptionist}`, more: "Sending a message takes over the conversation.", tone: "success" };
+  if (c.assigned_to) return { who: "person", label: `Assigned to ${assignee ?? "a team member"}`, more: only, tone: "info" };
+  return c.handover_at && c.waiting ? { who: "person", label: "Waiting for a person", more: only, tone: "warning" } : { who: "team", label: "Handled by your team", more: only, tone: "neutral" };
 }
 
 // How many texts the phone companies count a message as: 160 letters, or 70 once it has an emoji or a letter outside their basic
@@ -111,16 +111,30 @@ export function textParts(text) {
 export const lengthHint = (text) => { const n = textParts(text); return text.length < 100 && n === 1 ? "" : `${text.length.toLocaleString("en-US")} characters${n > 1 ? `, counts as at least ${n} texts` : ""}`; };
 
 // ---------- What became of a message we sent ----------
+// A new text written outside contact hours waits (D-373): "Scheduled for 9:00 AM tomorrow", on the business's clock. Null once
+// that time is here, or when nothing holds it.
+export function goesAt(after, tz, now = new Date()) {
+  const at = after ? new Date(after) : null;
+  if (!at || Number.isNaN(at.getTime()) || at <= now || !tz) return null;
+  const day = todayInput(tz, at), today = todayInput(tz, now);
+  return `Scheduled for ${formatTime(at, tz)}${day === today ? " today" : day === addDays(today, 1) ? " tomorrow" : `, ${formatDay(at, tz)}`}`;
+}
+// What the person is told right after pressing Send. Nothing is scheduled while that channel isn't live.
+export const sentWords = (answer, { what, tz, live, now }) => {
+  const at = live === false ? null : goesAt(answer?.send_after, tz, now);
+  return at ? `${what} s${at.slice(1)}.` : `${what} queued to send.`;
+};
 // A message and the text or email it became are written in one transaction, so they carry the same moment; the AI's also
 // names its text. live: is that channel sending at all (zella_messaging_status)? null while unknown. log: that channel's
 // records, newest first, or null when they couldn't be read; since: older ones than this weren't read. Not known: null.
-export function deliveryOf(m, { log = [], since = null, live = null } = {}) {
+export function deliveryOf(m, { log = [], since = null, live = null, tz, now = new Date() } = {}) {
   if (m.sender_type === "customer" || m.sender_type === "system" || !log || (since && new Date(m.created_at) < new Date(since))) return null;
   const row = log.find((r) => r.direction !== "inbound" && (m.metadata?.sms_id ? r.id === m.metadata.sms_id : r.created_at === m.created_at));
-  if (!row) return m.metadata?.delivery === "queued" ? { text: live === false ? "Not sent: not live yet" : "Waiting to be sent", tone: "" } : null;
+  const waiting = () => ({ text: live === false ? "Not sent: not live yet" : goesAt(row?.metadata?.send_after ?? m.metadata?.send_after, tz, now) ?? "Waiting to be sent", tone: "" });
+  if (!row) return m.metadata?.delivery === "queued" ? waiting() : null;
   if (row.status === "delivered") return { text: "Delivered", tone: "" };
   if (row.status === "sent") return { text: "Sent", tone: "" };
-  if (row.status === "queued") return { text: live === false ? "Not sent: not live yet" : "Waiting to be sent", tone: "" };
+  if (row.status === "queued") return waiting();
   if (row.status === "dry_run") return { text: "Not sent: not live yet", tone: "warning" };
   if (row.status === "blocked") return { text: "Not sent: this person can't be contacted this way", tone: "danger" };
   if (row.status === "failed") return { text: `Not sent. ${sendReason(row.metadata?.error ?? row.metadata?.reason)}`, tone: "danger" };
@@ -135,13 +149,14 @@ const SEND_WORDS = {
   OPTED_OUT: "This person asked not to be contacted this way. Nothing was sent.",
   NO_RECIPIENT: "There's no phone number or email address to send this to. Nothing was sent.",
   MESSAGE_TOO_LONG: "This text is too long. Shorten it to 1,600 characters or fewer.",
+  NO_ALLOWED_TIME: "The business's contact hours never fall in this person's daytime, so this text can't be scheduled. Call or email them instead.",
   CHANNEL_NOT_SUPPORTED: "Replies aren't available for this kind of conversation.",
 };
 export const sendWords = (error, explain) => SEND_WORDS[Object.keys(SEND_WORDS).find((k) => String(error?.message ?? "").includes(k))] ?? explain(error);
 
 // After a try that got no answer, only these say for certain that the earlier one didn't go either: the server looks for it
 // first (a lost role or session, checked before that, says nothing about it).
-export const provesNotSent = (error) => ["OPTED_OUT", "MESSAGE_TOO_LONG", "NOT_RECORDED"].some((k) => String(error?.message ?? "").includes(k));
+export const provesNotSent = (error) => ["OPTED_OUT", "MESSAGE_TOO_LONG", "NOT_RECORDED", "NO_ALLOWED_TIME"].some((k) => String(error?.message ?? "").includes(k));
 
 // Half typed messages, kept while the CRM is open: leaving a conversation, a tab or the page never loses one, nor one that
 // is still being sent. In this browser tab's memory only, by person and business, so nobody else is ever shown them.

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CALL_PAGES } from "../src/calls/callsHub.js";
+import { TASK_PAGES } from "../src/tasks/tasksModel.js";
 import { NAV_ITEMS, buildNavigation, flatten, itemOf } from "../src/navigation/navConfig.js";
 import { RECEPTIONIST } from "../src/receptionistName.js";
 
@@ -99,6 +100,7 @@ test("old addresses still work: every page key the app knew is still known and d
     assert.ok(known.has(page), `${page} is a known address`);
     // the four pages of Calls are one page (tests/callsHub.test.mjs)
     if (CALL_PAGES.includes(page)) assert.match(app, /\{CALL_PAGES\.includes\(key\) && \(\s*<CallsSection page=\{key\}/, `${page} is drawn`);
+    else if (TASK_PAGES.includes(page)) assert.match(app, /\{TASK_PAGES\.includes\(key\) && \(\s*<TasksSection page=\{key\}/, `${page} is drawn`);   // tests/tasksHub.test.mjs
     else assert.ok(app.includes(`key === "${page}"`) || JSON.parse(messages).includes(page), `${page} is drawn`);
   }
   assert.match(app, /if \(!rest\.length\) return \{ key: "today"/, "/app opens Home");

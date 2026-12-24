@@ -35,7 +35,7 @@ export function resultWords(call, receptionist) {
 export function whenWords(value, tz, now = new Date()) {
   if (!value) return "–";
   const today = todayInput(tz, now), day = todayInput(tz, new Date(value));
-  return `${day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : formatDay(value, tz)}, ${formatTime(value, tz)}`;
+  return `${day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : day === addDays(today, 1) ? "Tomorrow" : formatDay(value, tz)}, ${formatTime(value, tz)}`;
 }
 
 // rows, newest first, under the business's own days: [["Today", rows], ["Yesterday", rows], ["Dec 20, 2026", rows]]
@@ -63,9 +63,9 @@ export const placeWords = (seconds) => (Math.round(Number(seconds) || 0) > 0 ? l
 export function missedWords(call) {
   const why = String(call.metadata?.ended_reason ?? "").toLowerCase(), after = call.duration_seconds > 0 ? ` after ${lengthWords(call.duration_seconds)}` : "";
   if (why === "customer-ended-call") return `The caller hung up${after}`;
-  if (/did-not-answer|no-answer/.test(why)) return "Nobody answered";
+  if (/did-not-answer|no-answer/.test(why)) return "No answer";
   if (/busy/.test(why)) return "The line was busy";
-  if (/silence/.test(why)) return "Nobody spoke, so the call ended";
+  if (/silence/.test(why)) return "No speech detected";
   if (/error|failed|exceeded/.test(why)) return "The call failed";
   return "Missed call";
 }
@@ -112,7 +112,7 @@ export function callSteps({ call, messages = [], callbacks = [], attempts = [], 
     else if (call.answered || call.answered_at || call.ai_handled) step(call.ai_handled ? "record_voice_over" : "call", `${who} answered`, when(started));
     if (call.transfer_status === "connected") step("phone_forwarded", "Passed to a person", "Someone picked up", "success");
     if (call.transfer_status === "failed") step("phone_missed", "Passed to a person", "The call didn't connect", "danger");
-    if (call.transfer_status === "no_one_available") step("phone_missed", "Passed to a person", "Nobody was available", "danger");
+    if (call.transfer_status === "no_one_available") step("phone_missed", "Passed to a person", "No one was available", "danger");
     if (call.transfer_status === "attempted") step("phone_forwarded", "Passing the call to a person", null);
     if (call.outcome === "booked") step("event_available", "Visit booked", call.outcome_note, "success");
     for (const m of messages) step(m.kind === "voicemail" ? "voicemail" : "edit_note", m.kind === "voicemail" ? "Left a voicemail" : `${receptionist} took a message`, showMessage && m.message ? `"${m.message}"` : when(m.created_at));

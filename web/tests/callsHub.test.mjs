@@ -65,8 +65,8 @@ test("why a call was missed comes only from its saved reason, never a guess", ()
   const why = (ended_reason, duration_seconds = 0) => missedWords({ metadata: { ended_reason }, duration_seconds });
   assert.equal(why("customer-ended-call", 12), "The caller hung up after 12 s");
   assert.equal(why("customer-ended-call"), "The caller hung up");
-  assert.equal(why("customer-did-not-answer"), "Nobody answered");
-  assert.equal(why("silence-timed-out"), "Nobody spoke, so the call ended");
+  assert.equal(why("customer-did-not-answer"), "No answer");
+  assert.equal(why("silence-timed-out"), "No speech detected");
   assert.equal(why("pipeline-error-x"), "The call failed");
   for (const unknown of ["something-new", null, undefined]) assert.equal(why(unknown), "Missed call", String(unknown));
   assert.equal(missedWords({}), "Missed call");
@@ -85,7 +85,7 @@ test("the steps are only what is saved, and a step without a time shows none", (
   const call = { direction: "inbound", status: "completed", answered: true, ai_handled: true, answered_at: "1", created_at: "0", transfer_status: "no_one_available", needs_human: true };
   const steps = callSteps({ ...base, call, messages: [{ kind: "message", message: "Please call me.", created_at: "2" }], callbacks: [{ id: "c", max_attempts: 3 }],
     attempts: [{ callback_id: "c", outcome: "connected", attempted_at: "4", attempt_no: 2, initiated_by: "staff" }, { callback_id: "c", outcome: "no_answer", attempted_at: "3", attempt_no: 1, initiated_by: "system" }] });
-  assert.deepEqual(steps.map((s) => [s.what, s.more]), [["Nora answered", "at 1"], ["Passed to a person", "Nobody was available"], ["Nora took a message", '"Please call me."'],
+  assert.deepEqual(steps.map((s) => [s.what, s.more]), [["Nora answered", "at 1"], ["Passed to a person", "No one was available"], ["Nora took a message", '"Please call me."'],
     ["Nora called back, no answer", "at 3, try 1 of 3"], ["Your team called back, reached them", "at 4, try 2 of 3"]]);
   assert.equal(callSteps({ ...base, call, messages: [{ kind: "message", message: "Private", created_at: "2" }], showMessage: false }).some((s) => /Private/.test(s.more ?? "")), false, "a viewer doesn't read the message");
   assert.equal(callSteps({ ...base, call: { ...call, transfer_status: null, needs_human: false } }).length, 1);
@@ -164,7 +164,7 @@ test("one title and one row of choices, and no list brings its own", () => {
   assert.equal(src("calls/CallsHub.jsx").match(/<h1/g).length, 1);
   for (const f of [...LISTS, "parts"].map((n) => `calls/${n}.jsx`)) assert.doesNotMatch(src(f), /<h1|PageHead|role="tab/, f);
   assert.equal(existsSync(new URL("../src/calls/AttentionList.jsx", import.meta.url)), false, "To do replaced it");
-  assert.match(src("BusinessApp.jsx"), /!CALL_PAGES\.includes\(page\) && <PageFamily/);
+  assert.match(src("navigation/navConfig.js"), /label: "Calls", icon: "call", badge: "calls", ownTabs: true/);
 });
 
 test("no list prints a phone number: it is only on the open call", () => {

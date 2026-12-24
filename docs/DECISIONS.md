@@ -359,6 +359,10 @@ Not found (no record anywhere).
 | [D-365](#d-365) | 23 Dec 2026 | Decided (built, not applied or deployed) | The AI receptionist's starting name is Siva, replacing Ava; a business's own name for it always comes first | ARCHITECTURE §18.4b; `web/src/receptionistName.js`, `sql/zella_receptionist_name.sql` |
 | [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
 | [D-369](#d-369) | 23 Dec 2026 | Decided (built, not applied) | With AI texting Siva answers texts by itself and a person can take over; after that, or without AI texting, it only suggests replies a person sends; suggestions are for every business | ARCHITECTURE §14.3; `sql/zella_message_suggestions.sql` |
+| [D-370](#d-370) | 24 Dec 2026 | Decided (built, not deployed) | Tasks is a day board (next up, the day, columns by day), one page for every industry, and does not reuse the Calls and Messages layout | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
+| [D-372](#d-372) | 24 Dec 2026 | Decided | The CRM uses short, professional, standard words everywhere: no chatty labels, small talk or praise | `docs/WRITING.md` |
+| [D-373](#d-373) | 24 Dec 2026 | Decided (built, not deployed) | A new text written at night waits until 9 AM; answers go at once | ARCHITECTURE §9.6 and §18.4b; `sql/zella_crm_messages.sql` |
+| [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 
 ## Each decision
 
@@ -2887,6 +2891,28 @@ lead, as D-314 decided for businesses with AI texting. Not one our spam check fl
 customer, and Not spam makes the lead, so junk never fills Leads; nor a blocked number. Suggestions are for texts, not yet for emails or social messages.
 _(23 Dec 2026; Decided; rules: NN-3, NN-8, COM-5, COM-12, AI-1, AI-4, AI-5, PRV-3, REQ-MSG-44, REQ-MSG-45, REQ-CRM-14; built, not applied, switched off)_
 
+### D-370
+
+**Tasks is a day board (owner, 24 Dec 2026).** The first mock-up used the Calls and Messages layout; the owner: "youre using the same page like calls and
+message chnage thatmake something creative while using shadcn ui kit". The second, from the UI Kit's Kanban, To do and Project pages, was approved:
+"Approve Tasks board". One page for every industry: one task to do next, how the day goes, the tasks as columns by day, and an open task that slides
+in from the side. The built page, seen with made up data: "Tasks page is good" (24 Dec 2026). It replaces the tabs of 23 Dec (D-352); Follow through is opened from the board and keeps its address.
+_(24 Dec 2026; Decided; rules: UX-3, ARC-11, REQ-CRM-13; built, not deployed)_
+
+### D-372
+
+**Professional words in the CRM (owner, 24 Dec 2026).** "look at the words youre using"; "that should be professional sentence and words". The list
+of words is in `docs/WRITING.md`. It replaces the wording of the approved Tasks and Clients mock-ups; their layout stays.
+_(24 Dec 2026; Decided; rules: UX-3; built on Tasks, Clients, Calls, Messages and Home; the other pages as each is rebuilt)_
+
+### D-373
+
+**A new text waits for the morning (owner, 24 Dec 2026).** Asked whether a new text written at night should wait until 9 AM or go at once, with
+answers always at once, the owner said "yes" to waiting. Our reading, for the owner to know: it follows the hours the other service messages
+already keep (D-03), 9 AM to 7 PM on the business's clock and never at night on the customer's; a text is an answer when the customer wrote in the
+last 24 hours or nobody has answered them yet; emails go at once.
+_(24 Dec 2026; Decided; rules: COM-3, REQ-MSG-07, NN-8; built, not deployed)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -3028,3 +3054,10 @@ replaces Ava everywhere the product names its own receptionist: the CRM's menu a
 up, sign in, the Help library, the voice previews and the notices. (Lez was chosen for a few hours the same day and was never
 released.) A business that named its receptionist keeps that name, and help articles and chat questions a person has edited
 are left for the team to change. The name is kept in one place, so another change is one line and one database file.
+
+### D-377
+
+**A task stays closable after its customer is erased (owner, 24 Dec 2026, recorded from the pull request session).** Erasing a customer
+leaves their open task on the board, titled "[removed]", with none of their words. The team can still complete or dismiss it;
+refusing would leave it there for good. Nothing else about it can be changed. Completing or dismissing any task needs the two
+step code, like every other change to one (`zella_complete_task`).

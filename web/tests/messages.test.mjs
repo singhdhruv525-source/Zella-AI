@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { messagesWaiting } from "../src/home/homeReads.js";
 import { notThereYet, readOldList } from "../src/messages/oldList.js";
 import { receptionistName } from "../src/receptionistName.js";
-import { answering, clearDraft, consentRows, consentWords, latestConsents, readConsents, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
+import { goesAt, sentWords, answering, clearDraft, consentRows, consentWords, latestConsents, readConsents, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
 
 const keys = (role, over = {}) => tabsFor({ role, ...over }).map((t) => t.key);
 
@@ -43,6 +43,22 @@ test("unread and waiting for a person", () => {
   assert.equal(isUnread({ last_inbound_at: null }), false);
   assert.equal(needsPerson({ waiting: true, handover_at: "x" }), true);
   for (const c of [{ waiting: false, handover_at: "x" }, { waiting: true, handover_at: null }, {}]) assert.equal(needsPerson(c), false);
+});
+
+test("a new text that waits for contact hours says when it goes, on the business's clock", () => {
+  const tz = "America/New_York", now = new Date("2026-12-25T07:00:00Z");   // 2 AM there
+  assert.equal(goesAt("2026-12-25T14:00:00Z", tz, now), "Scheduled for 9:00 AM today");
+  assert.equal(goesAt("2026-12-26T14:00:00Z", tz, new Date("2026-12-26T01:00:00Z")), "Scheduled for 9:00 AM tomorrow");
+  assert.match(goesAt("2026-12-28T14:00:00Z", tz, now), /^Scheduled for 9:00 AM, .*Dec 28/);
+  for (const v of [null, undefined, "nonsense", "2026-12-25T06:00:00Z"]) assert.equal(goesAt(v, tz, now), null);
+  const at = "2026-12-25T07:00:00Z", m = { sender_type: "agent", created_at: at, metadata: { delivery: "queued", send_after: "2026-12-25T14:00:00Z" } };
+  const log = [{ id: "s", direction: "outbound", created_at: at, status: "queued" }];
+  assert.equal(deliveryOf(m, { log, live: true, tz, now }).text, "Scheduled for 9:00 AM today");
+  assert.equal(deliveryOf(m, { log, live: false, tz, now }).text, "Not sent: not live yet");
+  assert.equal(deliveryOf(m, { log: [{ ...log[0], status: "sent" }], live: true, tz, now }).text, "Sent");
+  assert.equal(sentWords({ send_after: "2026-12-25T14:00:00Z" }, { what: "Message", tz, live: true, now }), "Message scheduled for 9:00 AM today.");
+  assert.equal(sentWords({ send_after: "2026-12-25T14:00:00Z" }, { what: "Message", tz, live: false, now }), "Message queued to send.");
+  assert.equal(sentWords({ send_after: null }, { what: "Reply", tz, live: true, now }), "Reply queued to send.");
 });
 
 test("what became of a message is read from the text or email it became, never guessed", () => {
@@ -221,23 +237,23 @@ test("words written for everyone, in this business's own", () => {
 // the owner's rule, 23 Dec 2026 (D-369)
 test("who answers: the receptionist by itself, or a person, and then it only suggests", () => {
   const who = (c, assignee) => { const a = answering({ channel: "sms", status: "open", ai_handled: false, ...c }, { receptionist: "Sophie", assignee }); return [a.who, a.label, a.more]; };
-  const only = "Sophie only suggests replies here.";
-  assert.deepEqual(who({ ai_handled: true }), ["siva", "Sophie is answering", "Sending your own message takes over."]);
-  assert.deepEqual(who({ assigned_to: "u", handover_at: "t", waiting: true }, "Maya Example"), ["person", "Maya Example is answering", only]);
+  const only = "Sophie suggests replies only.";
+  assert.deepEqual(who({ ai_handled: true }), ["siva", "Handled by Sophie", "Sending a message takes over the conversation."]);
+  assert.deepEqual(who({ assigned_to: "u", handover_at: "t", waiting: true }, "Maya Example"), ["person", "Assigned to Maya Example", only]);
   assert.deepEqual(who({ handover_at: "t", waiting: true }), ["person", "Waiting for a person", only]);
-  assert.deepEqual(who({}), ["team", "Your team is answering", only]);
-  assert.deepEqual(who({ channel: "instagram" }), ["team", "Your team is answering", ""], "nothing is suggested where it can't be sent");
+  assert.deepEqual(who({}), ["team", "Handled by your team", only]);
+  assert.deepEqual(who({ channel: "instagram" }), ["team", "Handled by your team", ""], "nothing is suggested where it can't be sent");
   assert.equal(who({ status: "closed", ai_handled: true })[1], "Done");
 });
 
 test("one badge a row, the most pressing one", () => {
   const badge = (c, assignee) => rowBadge({ status: "open", ...c }, { receptionist: "Sophie", assignee })[0];
   assert.equal(badge({ waiting: true, handover_at: "t" }), "Needs a person");
-  assert.equal(badge({ waiting: true, handover_at: "t" }, "Maya Example"), "Maya has it");
+  assert.equal(badge({ waiting: true, handover_at: "t" }, "Maya Example"), "Assigned to Maya");
   assert.equal(badge({ waiting: true }), "Needs a reply");
-  assert.equal(badge({ ai_handled: true }), "Sophie is answering");
+  assert.equal(badge({ ai_handled: true }), "Handled by Sophie");
   assert.equal(badge({ handover_at: "t" }), "Answered", "a person answered, so nobody is needed any more");
-  assert.equal(badge({ spam: "review", waiting: false, priority: "urgent" }), "Please check");
+  assert.equal(badge({ spam: "review", waiting: false, priority: "urgent" }), "Needs review");
   assert.equal(badge({ spam: "spam" }), "Spam");
   assert.equal(badge({ status: "closed" }), "Done");
 });

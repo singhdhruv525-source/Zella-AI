@@ -211,6 +211,10 @@ zella_remove_record_file | managers | Records and tasks: create, work on, assign
 zella_save_record | managers | Records and tasks: create, work on, assign; private fields
 zella_set_record_status | managers | Records and tasks: create, work on, assign; private fields
 zella_staff_create_task | managers | Records and tasks: create, work on, assign; private fields
+zella_task_add | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
+zella_task_change | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
+zella_task_note | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
+zella_task_reopen | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
 
 # Inbox; suggested messages; sending failed; reviews
 zella_decide_draft | managers | Inbox; suggested messages; sending failed; reviews

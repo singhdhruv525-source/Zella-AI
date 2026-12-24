@@ -155,7 +155,7 @@ export function CallsSection({ page, workspace, base, can, todo, refreshKey, onN
           <TabsContent value={view} hidden={over} tabIndex={-1} className={over ? undefined : "tw:flex tw:min-h-0 tw:w-full tw:min-w-0 tw:flex-col tw:gap-3 tw:p-3 tw:lg:w-80 tw:lg:flex-none tw:lg:overflow-y-auto tw:lg:border-e tw:lg:border-border tw:xl:w-96"}>
             {searchable && (
               <InputGroup className="tw:min-h-[var(--zella-tap-min)] tw:shrink-0">
-                <InputGroupInput type="search" value={text} onChange={(e) => setText(e.target.value)} enterKeyHint="search" aria-label={view === "todo" ? "Search who is waiting" : "Search calls"} placeholder={view === "all" && withTranscripts ? "Search name or what was said" : "Search name or what they asked"} />
+                <InputGroupInput type="search" value={text} onChange={(e) => setText(e.target.value)} enterKeyHint="search" aria-label={view === "todo" ? "Search open items" : "Search calls"} placeholder={view === "all" && withTranscripts ? "Search name or conversation" : "Search name or reason"} />
                 <InputGroupAddon><Icon name="search" size="sm" /></InputGroupAddon>
               </InputGroup>
             )}
@@ -166,7 +166,7 @@ export function CallsSection({ page, workspace, base, can, todo, refreshKey, onN
           </TabsContent>
           {target ? <CallView key={idOf(target)} target={target} wide={wide} auto={!linked} workspace={workspace} refreshKey={refresh} receptionist={receptionist} roster={roster} stop={todo.stop} spamHere={view === "spam"} canSpam={canSpam} canMark={canMark}
             hrefOf={hrefOf} onBack={back} onOpen={open} onChanged={changed} onNotice={onNotice} onOpenPerson={onOpenPerson} onBook={onBook} />
-            : wide && <div className="tw:grid tw:flex-1 tw:place-items-center"><StateView state="empty" title="Nothing open" detail="Choose a call from the list to see it here." /></div>}
+            : wide && <div className="tw:grid tw:flex-1 tw:place-items-center"><StateView state="empty" title="No call selected" detail="Select a call from the list." /></div>}
         </div>
       </Tabs>
       {adding && <NewCallbackModal workspace={workspace} onClose={() => setAdding(false)} onSaved={(m) => { setAdding(false); onNotice(m); changed(); }} />}

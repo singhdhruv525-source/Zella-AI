@@ -84,9 +84,9 @@ export function NewMessage({ open, onOpenChange, workspace, userId, integrations
             </RadioGroup>
             {why && !locked && <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground"><p role="status" className="tw:m-0">{why.text}</p>{why.retry && <Button variant="outline" size="sm" onClick={() => { if (person.error) person.reload(); onRetryIntegrations(); }}>Try again</Button>}</div>}
             <Composer id={key} channel={channel} label={`Message to ${d.name}`} subjectHint="Subject" disabled={Boolean(why) && !locked}
-              hint="Goes out within contact hours, as they agreed."
+              hint={`${channel === "sms" ? "New texts are sent between 9 AM and 7 PM. Outside these hours, they are scheduled for 9 AM." : "Emails are sent immediately."} Customers who opted out never receive messages.`}
               send={(request, x) => { if (!x.channel) saveDraft(key, { channel }); return supabase.rpc("zella_message_send", { p_business_id: workspace.id, p_request_id: request, p_customer_id: x.customer, p_channel: channel, p_body: x.body.trim(), p_subject: channel === "email" ? x.subject?.trim() || null : null }); }}
-              onSent={(answer) => { setSearch(""); onSent(answer?.conversation_id ?? null); }} />
+              onSent={(answer) => { setSearch(""); onSent(answer); }} />
           </>
         )}
       </DialogContent>

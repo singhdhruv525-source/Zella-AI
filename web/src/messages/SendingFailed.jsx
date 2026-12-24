@@ -107,7 +107,7 @@ export function SendingFailed({ workspace, refreshKey, onNotice }) {
             <li key={r.key} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:p-4">
               <Icon name={r.unknown ? "help" : "error"} size="sm" className={r.unknown ? "tw:text-[var(--zella-warning)]" : "tw:text-destructive"} />
               <div className="tw:min-w-0 tw:flex-1 tw:basis-56">
-                <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-medium">{r.label}{byChannel(r.channel)}<StatusBadge tone={r.unknown ? "warning" : "danger"}>{r.unknown ? "Not sure" : "Not sent"}</StatusBadge></p>
+                <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:font-medium">{r.label}{byChannel(r.channel)}<StatusBadge tone={r.unknown ? "warning" : "danger"}>{r.unknown ? "Delivery unknown" : "Not sent"}</StatusBadge></p>
                 <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{why(r)}. {timeAgoLabel(r.at || r.due_at)}</p>
               </div>
               <FailedActions r={r} failed={failed} />

@@ -13,6 +13,7 @@ import { bulkSummary, withUnchanged, loadPrefs, savePrefs, toggleAll, toggleColu
 import { useStopped } from "./paymentStopContext";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 import { canAssignWork, mayWorkOn } from "./crm/assignee";
+import { taskTitle } from "./crm/taskTitle";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
@@ -516,7 +517,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         <h3 className="ba-sub">Open to dos</h3>
         {!data?.tasks.length ? <p className="ba-muted">{loading && !data ? "Loading…" : data?.tasksFailed ? "Tasks didn't load. Refresh the page to try again." : "Nothing open."}</p> : (
           <ul className="ba-threads">
-            {data.tasks.map((t) => <li key={t.id}><span className="ba-thread-icon"><Icon name="task_alt" size="sm" /></span><div><strong>{t.title}</strong><small>{t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time"}{t.assigned_to && roster.nameOf[t.assigned_to] ? `, ${roster.nameOf[t.assigned_to]}` : ""}</small></div></li>)}
+            {data.tasks.map((t) => <li key={t.id}><span className="ba-thread-icon"><Icon name="task_alt" size="sm" /></span><div><strong>{taskTitle(t.title)}</strong><small>{t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time"}{t.assigned_to && roster.nameOf[t.assigned_to] ? `, ${roster.nameOf[t.assigned_to]}` : ""}</small></div></li>)}
           </ul>
         )}
 
