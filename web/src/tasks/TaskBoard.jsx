@@ -58,7 +58,7 @@ export function NextUp({ task, person, about, story, step, tz, canChange, busy, 
       </div>
       <div className="tw:flex tw:flex-wrap tw:gap-2">
         {step && <Step step={step} onGo={onGo} />}
-        {canChange && <Button variant={step ? "outline" : "default"} disabled={busy} onClick={() => onDone(task)}><Icon name="check" size="sm" />Done</Button>}
+        {canChange && <Button variant={step ? "outline" : "default"} disabled={busy} onClick={() => onDone(task)}><Icon name="check" size="sm" />Complete</Button>}
         {canChange && onLater && <Button variant="ghost" disabled={busy} onClick={() => onLater(task)}><Icon name="schedule" size="sm" />Postpone</Button>}
         <Button variant="ghost" onClick={() => onSkip(task)}>Skip</Button>
       </div>
@@ -76,7 +76,7 @@ export function Day({ day, who, receptionist, approvals, onFollow, onWho }) {
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:border-t tw:border-border tw:pt-4">
           <Tile icon="approval" tint="warning" />
           <div className="tw:min-w-0 tw:flex-1 tw:basis-32"><p className="tw:m-0 tw:text-sm tw:font-semibold">{ours ? "Approval needed" : "Waiting for approval"}</p><p className={`tw:m-0 ${SMALL}`}>{(ours ?? approvals.first).title}{approvals.count > 1 ? `, and ${approvals.count - 1} more` : ""}</p></div>
-          {ours ? <><Button variant="outline" disabled={approvals.busy} onClick={() => approvals.answer(ours, "declined")}>Decline</Button><Button disabled={approvals.busy} onClick={() => approvals.answer(ours, "approved")}>Approve</Button></> : <Button variant="outline" onClick={onFollow}>View</Button>}
+          {ours ? <span className="tw:flex tw:w-full tw:gap-2 tw:[&>*]:flex-1"><Button disabled={approvals.busy} onClick={() => approvals.answer(ours, "approved")}>Approve</Button><Button variant="outline" disabled={approvals.busy} onClick={() => approvals.answer(ours, "declined")}>Decline</Button></span> : <Button variant="outline" onClick={onFollow}>View</Button>}
         </div>
       )}
       {who.length > 0 && (

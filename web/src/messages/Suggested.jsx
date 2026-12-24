@@ -14,7 +14,7 @@ import { useDraft } from "./useDraft";
 // the role, prices and promotions, and the opt out, and decides each one once.
 const ERRORS = {
   NOT_ALLOWED: "You don't have permission to do this.",
-  ALREADY_DECIDED: "Someone has already dealt with this message.",
+  ALREADY_DECIDED: "This message has already been handled.",
   CANNOT_REACH: "This person can't be messaged. They may have opted out or have no phone or email saved.",
   MESSAGE_TOO_LONG: "This text is too long. Shorten it to 1,600 characters or fewer.",
   NO_MARKETING_OR_PRICES: "Messages can't include prices or promotions.",
@@ -41,7 +41,7 @@ export function SuggestionCard({ draft, compact = false, receptionist, userId, w
     if (failed || !Array.isArray(data)) return setUnsure({ send });
     setUnsure(null);
     // gone: this answered it, or someone else did first; the list can't say which
-    if (!data.some((x) => x.id === draft.id)) return finish("This suggestion has been dealt with. The conversation shows whether it was sent.");
+    if (!data.some((x) => x.id === draft.id)) return finish("This suggestion has already been handled. See the conversation for details.");
     setError("We didn't get an answer, and it's still waiting here. Try again: it can't go twice.");
   }
   async function decide(send) {
@@ -72,7 +72,7 @@ export function SuggestionCard({ draft, compact = false, receptionist, userId, w
         <Button disabled={locked || !text.trim()} onClick={() => decide(true)}>{busy === "send" ? "Sending…" : "Send"}</Button>
         {!editing && <Button variant="outline" disabled={locked} onClick={() => setEditing(true)}>Edit</Button>}
         <Button variant="ghost" disabled={locked} onClick={() => decide(false)}>Dismiss</Button>
-        {!draft.conversation_id && <span className="tw:text-xs tw:text-muted-foreground">Goes by text or email, whichever they prefer.</span>}
+        {!draft.conversation_id && <span className="tw:text-xs tw:text-muted-foreground">Sent by text or email, based on their preference.</span>}
       </div>}
     </div>
   );

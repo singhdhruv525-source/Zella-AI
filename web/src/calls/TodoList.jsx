@@ -15,7 +15,7 @@ import { ListProblem } from "./CallList";
 import { ListGroup, ListItem, PageRow } from "./parts";
 import { rowWords } from "./todo";
 
-export const TODO_SHOW = [["open", "Waiting"], ["handled", "Handled callers"], ["finished", "Finished callbacks"]];
+export const TODO_SHOW = [["open", "Waiting"], ["handled", "Handled calls"], ["finished", "Completed callbacks"]];
 const SECTIONS = { person: "Needs a person", back: "Call back" };
 
 const loadAll = async (ids) => {
@@ -47,8 +47,8 @@ function Waiting({ todo, search, tz, receptionist, hrefOf, isOpen, onOpen, onFir
   return (
     <>
       <ListProblem stale={todo.rows && todo.error} names={people.error} onRetry={todo.reload} onNames={people.reload} />
-      {!todo.rows ? (todo.error ? <StateView state="error" title="Who is waiting didn't load" detail={todo.error} onRetry={todo.reload} retrying={todo.loading} /> : <StateView state="loading" rows={5} />)
-        : !found.length ? (q ? <StateView state="empty" title="Nobody matches" detail="Try other words. All calls searches every call." /> : <StateView state="empty" title="Nobody is waiting" detail={`When a caller asks for a person, a call is missed or a call back is due, it shows here. ${receptionist} handles the rest.`} />)
+      {!todo.rows ? (todo.error ? <StateView state="error" title="Open items didn't load" detail={todo.error} onRetry={todo.reload} retrying={todo.loading} /> : <StateView state="loading" rows={5} />)
+        : !found.length ? (q ? <StateView state="empty" title="No matches" detail="Try a different search, or search in All calls." /> : <StateView state="empty" title="No open items" detail={`When a caller asks for a person, a call is missed or a callback is due, it appears here. ${receptionist} handles all other calls.`} />)
           : (
             <>
               {Object.entries(SECTIONS).map(([id, title]) => {
@@ -83,13 +83,13 @@ function Behind({ show, businessId, tz, refreshKey, hrefOf, isOpen, onOpen, onFi
   useFirst(onFirst, data?.rows[0] ? target(data.rows[0]) : null);
   return (
     <>
-      <Button variant="outline" onClick={onShowOpen}>Back to who is waiting</Button>
+      <Button variant="outline" onClick={onShowOpen}>Back to open items</Button>
       <ListProblem stale={data && error} names={data?.noNames} onRetry={reload} onNames={reload} />
       {!data ? (error ? <StateView state="error" title="The list didn't load" detail={error} onRetry={reload} retrying={loading} /> : <StateView state="loading" rows={5} />)
-        : !data.rows.length ? <StateView state="empty" title={show === "handled" ? "Nothing handled yet" : "Nothing finished yet"} detail={show === "handled" ? "Callers someone has dealt with are kept here." : "Finished callbacks are kept here, with what happened."} />
+        : !data.rows.length ? <StateView state="empty" title={show === "handled" ? "No handled calls" : "No completed callbacks"} detail={show === "handled" ? "Handled calls are kept here." : "Completed callbacks are kept here with their outcome."} />
           : (
             <>
-              <ListGroup title={show === "handled" ? "Handled callers" : "Finished callbacks"}>
+              <ListGroup title={show === "handled" ? "Handled calls" : "Completed callbacks"}>
                 {data.rows.map((c) => {
                   const t = target(c), name = callerName(personName(data.people[c.customer_id])), [label, tone] = show === "handled" ? ["Handled", "success"] : CB_STATUS[c.status] ?? ["Done", ""];
                   const why = escalationWords(c.escalation_reason);

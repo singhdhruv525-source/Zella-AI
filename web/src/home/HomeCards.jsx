@@ -134,7 +134,7 @@ function HomeCard({ title, description, action, children, className = "", natura
 const Stale = ({ show, retry }) => (show ? <p role="status" className="tw:mb-2 tw:text-xs tw:text-muted-foreground">Couldn't refresh just now; showing the last answer. <button type="button" className="tw:font-medium tw:text-primary tw:underline" onClick={retry}>Try again</button></p> : null);
 
 const SHOWN = 6;
-// Calls and messages a person should handle, in one list. The callers waiting, overdue tasks and spam come from the same
+// Calls and messages that need a person, in one list. The callers waiting, overdue tasks and spam come from the same
 // reads as the notification bell (signals), so the two always agree; the rest is read here, each source on its own.
 export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, refresh, can, onGo }) {
   const id = workspace.id;
@@ -155,7 +155,7 @@ export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, r
   const partial = data?.partial || signals.unavailable || status === "failed";
   const waitingFor = status === "loading" || signals.loading;
   return (
-    <HomeCard title="Needs attention" description="Calls and messages a person should handle" action={urgent > 0 ? <StatusBadge tone="danger">{`${urgent} urgent`}</StatusBadge> : null}>
+    <HomeCard title="Needs attention" description="Calls and messages that need a person" action={urgent > 0 ? <StatusBadge tone="danger">{`${urgent} urgent`}</StatusBadge> : null}>
       <Stale show={status === "stale"} retry={retry} />
       {partial && (rows.length || status !== "failed") ? <p role="status" className="tw:mb-2 tw:text-sm tw:text-muted-foreground">Some of this couldn't be checked just now. <button type="button" className="tw:font-medium tw:text-primary tw:underline" onClick={() => { retry(); signals.refresh?.(); }}>Try again</button></p> : null}
       {rows.length ? (
@@ -172,7 +172,7 @@ export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, r
         </ul>
       ) : status === "failed" ? <StateView state="error" title="Couldn't load what needs attention" onRetry={() => { retry(); signals.refresh?.(); }} />
         : waitingFor ? <StateView state="loading" />
-          : partial ? null : <StateView state="empty" title="Nothing needs you right now" detail={`Callers who ask for a person and messages ${receptionist} hands over show up here.`} />}
+          : partial ? null : <StateView state="empty" title="No items need attention" detail={`Callers who ask for a person and messages ${receptionist} hands over appear here.`} />}
       {rows.length ? <Button variant="outline" className="tw:mt-4 tw:w-full" onClick={() => onGo("attention")}>Open Needs attention</Button> : null}
     </HomeCard>
   );
@@ -208,7 +208,7 @@ export function AvaCard({ workspace, agent, name, phone, usage, stopped, refresh
   const usedOf = (u) => (u?.configured ? `${fmt(u.used)} of ${fmt(u.included)}` : "Starts with your first billing period");
   const row = ([k, v]) => <div key={k} className="tw:flex tw:min-h-10 tw:items-center tw:justify-between tw:gap-3 tw:py-2"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:text-right tw:font-medium tw:tabular-nums">{v ?? "–"}</dd></div>;
   return (
-    <HomeCard natural title={`${name}, your receptionist`} description={agent.note || (phone ? `${agent.live ? "Answering on" : "Your number is"} ${phone}` : "No Zella Voice number connected yet")} action={<StatusBadge tone={agent.tone || "neutral"}>{agent.label}</StatusBadge>}>
+    <HomeCard natural title={`${name}, your receptionist`} description={agent.note || (phone ? `${agent.live ? "Answering on" : "Your number"} ${phone}` : "No Zella Voice number connected yet")} action={<StatusBadge tone={agent.tone || "neutral"}>{agent.label}</StatusBadge>}>
       {used !== null ? (
         <div className="tw:mb-2">
           <div className="tw:mb-2 tw:flex tw:justify-between tw:text-sm"><span>Minutes this period</span><span className="tw:tabular-nums">{fmt(minutes.used)} of {fmt(minutes.included)}</span></div>
@@ -290,7 +290,7 @@ export function ActivityCard({ workspace, refresh, receptionist, note }) {
         return { key: `call-${c.id}`, icon, text, at: c.created_at };
       }),
       ...convos.map((c) => ({ key: `message-${c.id}`, icon: c.channel === "email" ? "mail" : "sms", text: `${receptionist} replied by ${c.channel === "email" ? "email" : "text"} to ${nameOr(who(c.customer_id), "a contact")}`, at: c.last_message_at })),
-      ...people.map((p) => ({ key: `person-${p.id}`, icon: "person_add", text: `New lead: ${nameOr(personName(p), "someone without a name yet")}`, at: p.created_at })),
+      ...people.map((p) => ({ key: `person-${p.id}`, icon: "person_add", text: `New lead: ${nameOr(personName(p), "unnamed lead")}`, at: p.created_at })),
     ].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, SHOWN);
     return { rows, partial: parts.some((p) => p.status === "rejected") };
   }, `activity|${id}`, refresh);

@@ -225,8 +225,8 @@ test("who answers: the receptionist by itself, or a person, and then it only sug
   assert.deepEqual(who({ ai_handled: true }), ["siva", "Sophie is answering", "Sending your own message takes over."]);
   assert.deepEqual(who({ assigned_to: "u", handover_at: "t", waiting: true }, "Maya Example"), ["person", "Maya Example is answering", only]);
   assert.deepEqual(who({ handover_at: "t", waiting: true }), ["person", "Waiting for a person", only]);
-  assert.deepEqual(who({}), ["team", "Your team is answering", only]);
-  assert.deepEqual(who({ channel: "instagram" }), ["team", "Your team is answering", ""], "nothing is suggested where it can't be sent");
+  assert.deepEqual(who({}), ["team", "Handled by your team", only]);
+  assert.deepEqual(who({ channel: "instagram" }), ["team", "Handled by your team", ""], "nothing is suggested where it can't be sent");
   assert.equal(who({ status: "closed", ai_handled: true })[1], "Done");
 });
 
@@ -237,7 +237,7 @@ test("one badge a row, the most pressing one", () => {
   assert.equal(badge({ waiting: true }), "Needs a reply");
   assert.equal(badge({ ai_handled: true }), "Sophie is answering");
   assert.equal(badge({ handover_at: "t" }), "Answered", "a person answered, so nobody is needed any more");
-  assert.equal(badge({ spam: "review", waiting: false, priority: "urgent" }), "Please check");
+  assert.equal(badge({ spam: "review", waiting: false, priority: "urgent" }), "Needs review");
   assert.equal(badge({ spam: "spam" }), "Spam");
   assert.equal(badge({ status: "closed" }), "Done");
 });

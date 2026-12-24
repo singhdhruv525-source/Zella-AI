@@ -80,7 +80,7 @@ export function tabsFor({ role, todo, suggested, failed, spam, basic = false }) 
 
 // One row's words in a list: what it came to, never more than one badge.
 export function rowBadge(c, { receptionist, assignee }) {
-  if (c.spam === "review") return ["Please check", "warning"];
+  if (c.spam === "review") return ["Needs review", "warning"];
   if (c.spam) return ["Spam", "neutral"];
   if (c.status === "closed") return ["Done", "neutral"];
   if (c.priority === "urgent") return ["Urgent", "danger"];
@@ -97,7 +97,7 @@ export function answering(c, { receptionist, assignee }) {
   if (c.status === "closed") return { who: "done", label: "Done", more: "", tone: "neutral" };
   if (c.ai_handled) return { who: "siva", label: `${receptionist} is answering`, more: "Sending your own message takes over.", tone: "success" };
   if (c.assigned_to) return { who: "person", label: `${assignee ?? "A team member"} is answering`, more: only, tone: "info" };
-  return c.handover_at && c.waiting ? { who: "person", label: "Waiting for a person", more: only, tone: "warning" } : { who: "team", label: "Your team is answering", more: only, tone: "neutral" };
+  return c.handover_at && c.waiting ? { who: "person", label: "Waiting for a person", more: only, tone: "warning" } : { who: "team", label: "Handled by your team", more: only, tone: "neutral" };
 }
 
 // How many texts the phone companies count a message as: 160 letters, or 70 once it has an emoji or a letter outside their basic
