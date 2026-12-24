@@ -67,12 +67,14 @@ export function ClientsSection({ page, workspace, base, can, types, search: word
   }
   const g = groups.data, sources = list.data?.sources ?? [], tags = list.data?.tags ?? [], filters = Number(source !== ALL) + Number(tag !== ALL), narrowed = Boolean(settled || group || filters);
   const everyone = () => { onSearch(""); setGroup(null); setSource(ALL); setTag(ALL); };
+  const find = (hint) => <InputGroup className="tw:h-[var(--zella-tap-min)] tw:min-w-60 tw:flex-1 tw:sm:max-w-sm"><InputGroupAddon><Icon name="search" size="sm" /></InputGroupAddon><InputGroupInput type="search" value={words ?? ""} onChange={(e) => onSearch(e.target.value)} aria-label={`Search ${leads ? "leads" : many.toLowerCase()}`} placeholder={hint} /></InputGroup>;
   const total = g?.total ?? (narrowed ? null : list.data && list.total);
   return (
     <div ref={box} className="zv tw:flex tw:flex-col tw:gap-6">
       <div className="tw:flex tw:flex-wrap tw:items-end tw:justify-between tw:gap-4">
         <div><h1 className="tw:m-0 tw:text-2xl tw:font-bold">{leads ? "Leads" : many}</h1><p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{leads ? (g ? leadsSentence(g.leads?.open ?? 0, g.leads?.waiting ?? 0).replace("a client", `a ${one.toLowerCase()}`).replace("clients", many.toLowerCase()) : "People who asked and haven't booked yet.") : total == null ? "Everyone you know, and when they come." : `${total.toLocaleString("en-US")} ${total === 1 ? "person" : "people"}.${g?.groups?.new?.n ? ` ${g.groups.new.n} new this month.` : ""}`}</p></div>
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3">
+          {leads && <Tabs value={table || board.data?.old ? "list" : "path"} onValueChange={(v) => navigate(`${base}/leads${v === "list" ? "?view=list" : ""}`)} activationMode="manual"><TabsList aria-label="How to see the leads" className="tw:h-[var(--zella-tap-min)]!"><TabsTrigger value="path" className="tw:min-h-9 tw:gap-1 tw:px-3"><Icon name="view_kanban" size="sm" />Steps</TabsTrigger><TabsTrigger value="list" className="tw:min-h-9 tw:gap-1 tw:px-3"><Icon name="format_list_bulleted" size="sm" />List</TabsTrigger></TabsList></Tabs>}
           {can("leads") && can("customers") && <Tabs value={page} onValueChange={(v) => navigate(`${base}/${v}`)} activationMode="manual"><TabsList aria-label={`${many} or leads`} className="tw:h-[var(--zella-tap-min)]!"><TabsTrigger value="customers" className="tw:min-h-9 tw:px-3">{many}</TabsTrigger><TabsTrigger value="leads" className="tw:min-h-9 tw:gap-2 tw:px-3">Leads{g?.leads?.open > 0 && <Badge variant="secondary" className="tw:tabular-nums">{g.leads.open}</Badge>}</TabsTrigger></TabsList></Tabs>}
           {["owner", "admin"].includes(workspace.role) && <Button variant="outline" size="icon" aria-label="Export" title="Export" onClick={() => navigate(`${base}/settings/crm/export`)}><Icon name="download" size="sm" /></Button>}
           {canEdit && <Button data-pn-page-action onClick={() => (leads ? onAddLead() : setAdding(true))}><Icon name="person_add" size="sm" />Add {leads ? "lead" : one.toLowerCase()}</Button>}
@@ -83,8 +85,7 @@ export function ClientsSection({ page, workspace, base, can, types, search: word
 
       {leads ? (
         <>
-          <Tabs value={table || board.data?.old ? "list" : "path"} onValueChange={(v) => navigate(`${base}/leads${v === "list" ? "?view=list" : ""}`)} activationMode="manual" className="tw:self-end"><TabsList aria-label="How to see the leads" className="tw:h-[var(--zella-tap-min)]!"><TabsTrigger value="path" className="tw:min-h-9 tw:gap-1 tw:px-3"><Icon name="view_kanban" size="sm" />Steps</TabsTrigger><TabsTrigger value="list" className="tw:min-h-9 tw:gap-1 tw:px-3"><Icon name="format_list_bulleted" size="sm" />List</TabsTrigger></TabsList></Tabs>
-          {table || board.data?.old ? <LeadsPage embedded workspace={workspace} query={words} onSearch={onSearch} refreshKey={refreshKey} onNotice={onNotice} onOpenPerson={open} />
+          {table || board.data?.old ? <>{find("Search name, phone or email")}<LeadsPage workspace={workspace} query={words} refreshKey={refreshKey} onNotice={onNotice} onOpenPerson={open} /></>
             : !board.data ? (board.error ? <StateView state="error" title="The leads didn't load" detail={board.error} onRetry={board.reload} retrying={board.loading} /> : <StateView state="loading" rows={6} />)
             : <>{board.error && <Notice tone="warning" icon="history" role="alert" title="Showing the last leads we loaded" action={<Button variant="outline" onClick={board.reload}>Try again</Button>}>{board.error}</Notice>}
               <LeadsPath board={board.data} noun={many.toLowerCase()} messages={messages} onBook={onBook} canMove={(r) => canEdit && !ui.phone && mayWorkOn(workspace, r.assigned_to, { nobody: true })} onMove={move} onOpen={open} onWrite={(r) => (r.conversation_id ? navigate(`${base}/inbox?open=${r.conversation_id}`) : write(r.id))} onList={() => navigate(`${base}/leads?view=list`)} /></>}
@@ -93,7 +94,7 @@ export function ClientsSection({ page, workspace, base, can, types, search: word
         <>
           {visits && g?.groups && <Groups groups={g.groups} active={group} onPick={setGroup} tz={tz} />}
           <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3">
-            <InputGroup className="tw:h-[var(--zella-tap-min)] tw:min-w-60 tw:flex-1 tw:sm:max-w-sm"><InputGroupAddon><Icon name="search" size="sm" /></InputGroupAddon><InputGroupInput type="search" value={words ?? ""} onChange={(e) => onSearch(e.target.value)} aria-label={`Search ${many.toLowerCase()}`} placeholder="Search name, phone, email or company" /></InputGroup>
+            {find("Search name, phone, email or company")}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild><Button variant="outline" aria-label={`Filters${filters ? `, ${filters} on` : ""}`}><Icon name="filter_list" size="sm" />Filters{filters > 0 && <Badge variant="secondary" aria-hidden="true">{filters}</Badge>}</Button></DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="zv tw:max-h-96 tw:overflow-y-auto">

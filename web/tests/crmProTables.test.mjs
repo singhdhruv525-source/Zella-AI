@@ -32,7 +32,7 @@ test("Lost is never a bulk move, since it asks for a reason", () => {
 });
 
 test("a new page, filter or view clears the selection", () => {
-  assert.match(src, /useEffect\(\(\) => \{ setSelected\(new Set\(\)\); \}, \[pageIds, view\]\);/);
+  assert.match(src, /useEffect\(\(\) => \{ setSelected\(new Set\(\)\); \}, \[pageIds\]\);/);
 });
 
 test("the table kit is accessible: aria-sort on headers, a named mixed select all, Escape closes Columns", () => {
@@ -65,7 +65,7 @@ test("on a phone the bulk bar hides with the select column, so a desk selection 
 });
 
 test("a new page, filter, source, owner, search, sort or view clears the selection at once, before the new rows arrive", () => {
-  assert.match(src, /const selectionKey = \[view, filter, source, assignee, \(query \?\? ""\)\.trim\(\), sort\?\.key, sort\?\.dir, list\.page\]\.join\("\|"\);/);
+  assert.match(src, /const selectionKey = \[filter, source, assignee, \(query \?\? ""\)\.trim\(\), sort\?\.key, sort\?\.dir, list\.page\]\.join\("\|"\);/);
   assert.match(src, /useEffect\(\(\) => \{ setSelected\(new Set\(\)\); \}, \[selectionKey\]\);/);
 });
 

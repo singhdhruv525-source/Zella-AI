@@ -48,7 +48,6 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
   useEffect(() => { written.current = note; });
   useEffect(() => addLeaveGuard(() => Boolean(written.current.trim())), []);
   const top = useRef(null);
-  useEffect(() => { top.current?.focus({ preventScroll: true }); document.querySelector(".ba-content")?.scrollTo?.(0, 0); window.scrollTo(0, 0); }, []);
 
   const rpc = async (fn, args) => { const { data, error } = await supabase.rpc(fn, { p_business_id: workspace.id, p_customer_id: id, ...args }); if (notYet(error)) return { old: true }; if (error) throw error; return data; };
   const person = useLoad(async () => {
@@ -56,6 +55,9 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
     if (!row) throw new Error("This person isn't on your list any more.");
     return row;
   }, [id, refreshKey]);
+  // a page opened over a list starts at the top, with the keyboard on the name
+  const there = Boolean(person.data);
+  useEffect(() => { if (there) { window.scrollTo(0, 0); top.current?.focus({ preventScroll: true }); } }, [there]);
   const card = useLoad(() => rpc("zella_client_card"), [id, refreshKey]);
   const people = useLoad(() => rpc("zella_people_panel", { p_record_id: null }), [id, refreshKey]);
   const files = useLoad(() => rpc("zella_client_files"), [id, refreshKey]);
@@ -93,7 +95,7 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
   const goBack = <Button variant="ghost" className="tw:-mb-3 tw:-ms-3 tw:self-start" onClick={onBack}><Icon name="arrow_back" size="sm" />Back</Button>;
   if (!person.data) return <div className="zv tw:flex tw:flex-col tw:gap-6">{goBack}{person.error ? <StateView state="error" title="This person didn't load" detail={person.error} onRetry={person.reload} retrying={person.loading} /> : <StateView state="loading" rows={6} />}</div>;
 
-  const p = person.data, name = nameOf(p), c = card.data?.old ? null : card.data, isLead = Boolean(p.lead_stage) && p.lead_stage !== "won", step = stepOf(p.lead_stage), manage = canAssignWork(workspace.role);
+  const p = person.data, name = nameOf(p), c = card.data?.old ? null : card.data, isLead = c ? Boolean(c.lead) : Boolean(p.lead_stage) && p.lead_stage !== "won", step = c?.lead?.step ?? stepOf(p.lead_stage), manage = canAssignWork(workspace.role);
   const mayStage = canEdit && mayWorkOn(workspace, p.assigned_to, { nobody: true });
   const setAllowed = (field, label, on) => run(field, () => changed(supabase.from("customers").update({ [field]: !on, updated_at: new Date().toISOString() }).eq("id", id)), `${label} ${on ? "allowed" : "turned off"} for ${firstOf(p)}.`);
   const facts = [visits && c && [c.visits.toLocaleString("en-US"), `${c.visits === 1 ? "visit" : "visits"}${c.gap_days ? `, about ${gapWords(c.gap_days)}` : ""}${c.no_shows ? `, ${c.no_shows} missed` : ""}`], visits && c?.last_visit && [formatDay(c.last_visit, tz), "last visit"],
@@ -133,7 +135,7 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
             </DropdownMenu>}
           </div>
         </div>
-        {facts.length > 0 && <dl className="tw:m-0 tw:flex tw:flex-wrap tw:gap-x-10 tw:gap-y-4 tw:border-t tw:border-border tw:px-6 tw:py-4">{facts.map(([v, l]) => <div key={`${l}${v}`} className="tw:flex tw:min-w-28 tw:flex-1 tw:flex-col-reverse"><dt className={SMALL}>{l}</dt><dd className="tw:m-0 tw:text-xl tw:font-bold tw:tabular-nums">{v}</dd></div>)}</dl>}
+        {facts.length > 0 && <dl className="tw:m-0 tw:flex tw:flex-wrap tw:gap-x-10 tw:gap-y-4 tw:border-t tw:border-border tw:px-6 tw:py-4">{facts.map(([v, l]) => <div key={`${l}${v}`} className="tw:flex tw:min-w-28 tw:flex-1 tw:flex-col-reverse tw:justify-end"><dt className={SMALL}>{l}</dt><dd className="tw:m-0 tw:text-xl tw:font-bold tw:tabular-nums">{v}</dd></div>)}</dl>}
       </Card>
 
       {problem && <Notice tone="warning" icon="error" role="alert" title="That wasn't saved">{problem}</Notice>}
