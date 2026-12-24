@@ -6,14 +6,14 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "./crm/attention";
 import {
   AutomationsPage,
-  ReceptionistPage,
 } from "./BusinessPages";
 import { BusinessSettingsPage } from "./BusinessSettings";
 import { ReconnectBanner } from "./BusinessReports";
 import { TeamPage } from "./BusinessTeam";
 import { LiveNoticeBanner, LiveNoticeModal } from "./BusinessDrafts";
 import { AccessPage, ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
-import { KnowledgePage } from "./BusinessKnowledge";
+import { SivaSection } from "./siva/SivaHub";
+import { SIVA_PAGES } from "./siva/sivaModel";
 import { RecordSettingsPage, RecordsPage, useRecordTypes } from "./BusinessRecords";
 import { NotificationsBell, WaitlistPage } from "./BusinessWork";
 import { MessagesPage } from "./messages/MessagesPage";
@@ -475,7 +475,10 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         <CallsSection page={key} workspace={workspace} base={base} can={canGo} todo={callsTodo} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
           onChanged={() => { countAttention(); callsTodo.reload(); }} onBook={canBook ? (customer) => openBooking({ customer }) : undefined} />
       )}
-      {key === "receptionist" && <ReceptionistPage workspace={workspace} paymentStop={paymentStop} onNotice={setNotice} onReload={onReload} />}
+      {SIVA_PAGES.includes(key) && (
+        <SivaSection key={workspace.id} page={key} workspace={workspace} base={base} can={canGo} paymentStop={paymentStop} phone={nav.data?.phone} refreshKey={refreshKey} onNotice={setNotice} onReload={onReload}
+          onGo={(path) => navigate(`${base}/${path}`)} onTest={stopped ? undefined : () => setModal("test-voice")} />
+      )}
       {key === "automations" && <AutomationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {TASK_PAGES.includes(key) && (
         <TasksSection page={key} workspace={workspace} base={base} can={canGo} types={records.types} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={tasksChanged} onGo={setPage} />
@@ -488,7 +491,6 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "spam" && <SpamPage workspace={workspace} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "reviews" && <ReviewsPage workspace={workspace} onNotice={setNotice} />}
       {key === "scorecards" && <ScorecardsPage workspace={workspace} />}
-      {key === "knowledge" && <KnowledgePage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key.startsWith("rec:") && records.types.find((t) => `rec:${t.key}` === key) && (
         <RecordsPage workspace={workspace} type={records.types.find((t) => `rec:${t.key}` === key)} query={search} refreshKey={refreshKey}
           canManage={["owner", "admin", "manager"].includes(workspace.role)} onNotice={setNotice} onOpenPerson={openPerson}

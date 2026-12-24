@@ -40,6 +40,7 @@ is "the helpers aren't for the app" "$(ask 01 "public.zella_siva_draft('$GA')") 
 is "the alerts go to the owner, by name" "$(page 01 alerts_to)" '["Maya Example"]'
 
 echo "-- the draft"
+is "what counts as a change, the same answers the web app gives (changes.json, web/tests/sivaPage.test.mjs)" "$(q "select coalesce(string_agg(x ->> 'why', '; '), 'all') from jsonb_array_elements(\$j\$$(cat "$HERE/changes.json")\$j\$::jsonb) x where to_jsonb(public.zella_siva_changes(x -> 'was', x -> 'now')) <> x -> 'says'")" all
 is "nothing changed yet" "$(page 01 draft)" ""
 is "a change is counted by its name" "$(save 01 '{"tone":"calm"}')" '["tone"]'
 is "two changes, one inside the call rules" "$(save 02 '{"tone":"calm","escalation_rules":{"transfer_enabled":true,"transfer_number":"+12125550119","after_hours_mode":"book_only","triggers":["upset_customer"]}}')" '["escalation_rules.after_hours_mode", "tone"]'

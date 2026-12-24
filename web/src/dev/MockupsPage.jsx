@@ -5,12 +5,6 @@ import { CALLS_FULL } from "./KitCallsFull.jsx";
 import { MESSAGES_FULL } from "./KitMessagesFull.jsx";
 import { TASKS_FULL } from "./KitTasksFull.jsx";
 import { CALENDAR_FULL } from "./KitCalendarFull.jsx";
-import { SIVA_FULL } from "./KitSivaFull.jsx";
-import { SIVA_LOOKS } from "./KitSivaLooks.jsx";
-import { SIVA_FLOW } from "./KitSivaFlow.jsx";
-import { SIVA_PAGES } from "./KitSivaPages.jsx";
-import { SIVA_STUDIO } from "./KitSivaStudio.jsx";
-import { SIVA_SIMPLE } from "./KitSivaSimple.jsx";
 import { SIVA_PAGE } from "./KitSivaPage.jsx";
 import { SIVA_TABS } from "./KitSivaTabs.jsx";
 import { CLIENTS_FULL } from "./KitClientsFull.jsx";
@@ -635,12 +629,6 @@ export default function MockupsPage() {
   if (MESSAGES_FULL[key]) { const Screen = MESSAGES_FULL[key]; return <Screen />; }   // Messages, in the Calls layout
   if (TASKS_FULL[key]) { const Screen = TASKS_FULL[key]; return <Screen />; }   // Tasks, in the same layout
   if (CALENDAR_FULL[key]) { const Screen = CALENDAR_FULL[key]; return <Screen />; }   // the Calendar in three industries
-  if (SIVA_FULL[key]) { const Screen = SIVA_FULL[key]; return <Screen />; }   // the receptionist: Overview, Voice, Call rules, Knowledge base, Versions
-  if (SIVA_LOOKS[key]) { const Screen = SIVA_LOOKS[key]; return <Screen />; }   // its Overview in three looks
-  if (SIVA_FLOW[key]) { const Screen = SIVA_FLOW[key]; return <Screen />; }   // its Overview built from the kit's animated pieces
-  if (SIVA_PAGES[key]) { const Screen = SIVA_PAGES[key]; return <Screen />; }   // its Overview as a kit dashboard and as a kit profile
-  if (SIVA_STUDIO[key]) { const Screen = SIVA_STUDIO[key]; return <Screen />; }   // the page as a place to work: voice cards, greeting, tone and a live call
-  if (SIVA_SIMPLE[key]) { const Screen = SIVA_SIMPLE[key]; return <Screen />; }   // the page as one simple kit form
   if (SIVA_PAGE[key]) { const Screen = SIVA_PAGE[key]; return <Screen />; }   // the page built like the approved CRM pages
   if (SIVA_TABS[key]) { const Screen = SIVA_TABS[key]; return <Screen />; }   // its call rules, knowledge base and versions
   if (CLIENTS_FULL[key]) { const Screen = CLIENTS_FULL[key]; return <Screen />; }   // Clients, Leads and one person

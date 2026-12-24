@@ -487,8 +487,9 @@ test("Languages and Voice are kit cards with the same reads, saves, plan rules, 
   assert.match(langs, /<PanelSaveBar form=\{form\} onSave=\{save\} disabled=\{Boolean\(refusal\)\} \/>/);
   assert.match(langs, /<label htmlFor=\{ids\.main\}/);
   for (const f of [voice, langs]) assert.doesNotMatch(f, /<Card |<Banner|LoadState|zs-chip|zs-field/);
-  // the business's own Settings still uses the same panel
-  assert.match(src("BusinessSettings.jsx"), /<VoicePanel businessId=\{w\.id\} \/>/);
+  // a business chooses its voice on the receptionist's own page (D-380); its Settings leads there
+  assert.doesNotMatch(src("BusinessSettings.jsx"), /VoicePanel/);
+  assert.match(src("BusinessSettings.jsx"), /page\("voice", [^\n]*<OnItsPage /);
 });
 
 // ---------------------------------------------------------------- the leftovers: Add ons on Billing

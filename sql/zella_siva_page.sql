@@ -57,7 +57,7 @@ begin
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     select 'zella_siva_page', sig, pg_get_functiondef(to_regprocedure(sig)), want from pg_temp.olds();
   elsif v_mine = 5 and v_new = 14 and (select md5(string_agg(md5(pg_get_functiondef(oid)), ',' order by oid::regprocedure::text collate "C")) from pg_proc
-         where pronamespace = 'public'::regnamespace and (proname like 'zella\_siva\_%' or proname = 'zella_booking_rules_save')) = '488d5570430b32aa799fc39135efafc8' then
+         where pronamespace = 'public'::regnamespace and (proname like 'zella\_siva\_%' or proname = 'zella_booking_rules_save')) = '7fe3522e77ba3eb83191913668517a6a' then
     if (select count(*) from pg_temp.olds() o join public.zella_function_archive z on z.migration = 'zella_siva_page' and z.signature = o.sig and z.definition_md5 = o.want and md5(z.definition) = o.want) <> 5 then
       raise exception 'VERSION_MISMATCH: an archived original is missing';
     end if;
@@ -392,8 +392,7 @@ begin
       'texts', (t ->> 'enabled')::boolean, 'texts_ready', (t ->> 'platformLive')::boolean and not (t ->> 'regulated')::boolean and coalesce((public.zella_ai_texting_offer(p_business_id) ->> 'allowed')::boolean, false),
       'texts_why', case when (t ->> 'regulated')::boolean then 'regulated' when not (t ->> 'platformLive')::boolean then 'not_live' when not coalesce((public.zella_ai_texting_offer(p_business_id) ->> 'allowed')::boolean, false) then 'plan' end),
     'voice', public.zella_business_voice_get(p_business_id) - 'can_edit',
-    'greeting_standard', (select g ->> 'greeting' from jsonb_array_elements(public.zella_language_catalog()) g
-                           where g ->> 'code' = coalesce((select l.primary_language from public.business_languages l where l.business_id = p_business_id), 'en-US') limit 1),
+    'greeting_standard', public.zella_call_greeting(p_business_id, null),   -- what callers hear while no greeting is saved
     'alerts_to', (select coalesce(jsonb_agg(n order by n), '[]'::jsonb) from (select coalesce(nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), 'Owner') n from public.business_members m left join public.profiles p on p.id = m.user_id
                    where m.business_id = p_business_id and m.role = 'owner' and m.status = 'active' limit 5) o),
     'versions', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'version', v.version, 'live', v.status = 'published', 'sync', case when v.status = 'published' then v.sync_status end, 'at', v.published_at, 'by', v.who, 'changes', to_jsonb(v.ch)) order by v.version desc), '[]'::jsonb)

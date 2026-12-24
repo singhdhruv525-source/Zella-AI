@@ -23,7 +23,7 @@ begin
   select count(*) filter (where md5(pg_get_functiondef(to_regprocedure(sig))) = want), count(*) filter (where md5(pg_get_functiondef(to_regprocedure(sig))) = mine) into v_old, v_mine from pg_temp.olds();
   select count(*) into v_new from pg_proc where pronamespace = 'public'::regnamespace and (proname like 'zella\_siva\_%' or proname = 'zella_booking_rules_save');
   if v_old = 5 and v_new = 0 then return; end if;   -- rolled back already
-  if v_mine <> 5 or v_new <> 14 or (select md5(string_agg(md5(pg_get_functiondef(oid)), ',' order by oid::regprocedure::text collate "C")) from pg_proc where pronamespace = 'public'::regnamespace and (proname like 'zella\_siva\_%' or proname = 'zella_booking_rules_save')) <> '488d5570430b32aa799fc39135efafc8' then
+  if v_mine <> 5 or v_new <> 14 or (select md5(string_agg(md5(pg_get_functiondef(oid)), ',' order by oid::regprocedure::text collate "C")) from pg_proc where pronamespace = 'public'::regnamespace and (proname like 'zella\_siva\_%' or proname = 'zella_booking_rules_save')) <> '7fe3522e77ba3eb83191913668517a6a' then
     raise exception 'ROLLBACK_DRIFT: a function is not this file''s; nothing was changed';
   end if;
   for r in select o.*, z.definition from pg_temp.olds() o left join public.zella_function_archive z on z.migration = 'zella_siva_page' and z.signature = o.sig and z.definition_md5 = o.want and md5(z.definition) = o.want loop

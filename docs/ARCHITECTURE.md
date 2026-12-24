@@ -5550,6 +5550,21 @@ the table), and `?person=<id>` on the first for one person, opened from anywhere
   and says so.
 - **Before `sql/zella_clients.sql` is applied** the list shows without visits and groups, leads open as the table, and the story says it starts soon.
 
+**The AI receptionist's page (D-380; approved and built 24 Dec 2026, not deployed; `web/src/siva/`).** One item, two addresses: `/app/receptionist`
+(`?tab=rules`, `?tab=versions`) and `/app/knowledge`, which the whole team can open. Everything else on it is for owners, admins and managers.
+
+- **One draft (`zella_siva_draft_save`).** Name, voice, greeting, tone, call rules and instructions are one version (`agent_config_versions`), saved a moment
+  after each change. Calls use it only after Publish (`zella_siva_publish`), which checks it again. Each save says which state it was made on; when somebody else
+  saved in between it is refused (`CHANGED_SINCE`), the page says so, and nothing is written over.
+- **What a version never brings back:** the business's own number (`fallback_number`), which the owner sets on its own.
+- **Restore** publishes an old version as a new one; a draft that was waiting stays the draft. Settings' booking rules (`zella_booking_rules_save`) are a
+  version of their own, live at once, and go into a waiting draft too.
+- **Calls switched off (`ai_agents.answers_calls`, `zella_siva_answering`):** `zella_assistant_for_call` sends the call to the business's own number, after the
+  payment check and before the limits, and records it as `forwarded_off`. It can't be switched off without that number, and if the number is gone by the
+  time of a call the receptionist answers: no call is dropped for this switch. Texts follow the rules of two way AI texting (plan, live, never a regulated industry).
+- **Who reads the settings:** owners, admins and managers (row level security on `ai_agent_configs` and `agent_config_versions`). Every member could before.
+- **Emergencies have no switch** (`AI-4`). Whether calls can use the receptionist is said as before (D-107).
+
 **Calling, texting and emailing from the team's own device (NN-8; built 24 Dec 2026, not deployed).** Every such link in the CRM is a `ContactLink`
 (`web/src/crm/ContactLink.jsx`). It is a link only once `zella_contact_choices` (`sql/zella_contact_choices.sql`) said this customer, or this number, may be
 reached that way: the switches, then the consent record, the same answer sending gets. Until then, when they opted out and when the read failed, the same button is greyed out, and pressing it says why in a small popup
