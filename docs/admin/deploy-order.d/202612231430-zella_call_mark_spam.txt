@@ -1,2 +1,0 @@
-# The CRM's Calls page: Mark as spam and Not spam. One new function; independent of the other pending files.
-sql: sql/zella_call_mark_spam.sql

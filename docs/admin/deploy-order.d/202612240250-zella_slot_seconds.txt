@@ -1,2 +1,0 @@
-# An offered time is never before the time asked from (tests/slot_seconds).
-sql: sql/zella_slot_seconds.sql

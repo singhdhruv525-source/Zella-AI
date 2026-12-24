@@ -25,6 +25,7 @@ do $do$ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   if has_table_privilege('authenticated', 'public.outbound_call_attempts', 'insert, update, delete')
+     or has_any_column_privilege('authenticated', 'public.outbound_call_attempts', 'insert, update')   -- a right to one column too
      or exists (select 1 from pg_trigger where tgrelid = 'public.outbound_call_attempts'::regclass and tgname = 'zella_payment_stop_guard')
      or exists (select 1 from public.payment_stop_tables where table_name = 'outbound_call_attempts' and (table_name, guarded, why) is distinct from ('outbound_call_attempts', false, 'written by the server, or a record of another write')) then
     raise exception 'VERSION_MISMATCH: outbound_call_attempts is decided another way, or a member can write it';
