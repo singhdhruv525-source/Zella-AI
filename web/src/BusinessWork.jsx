@@ -49,7 +49,7 @@ export function PersonPicker({ businessId, label = "Person", value, onChange, hi
     return (
       <Field label={label}>
         <div className="ba-status-row">
-          <strong>{personName(value) ?? formatPhoneUs(value.phone)}</strong>
+          <strong>{personName(value) ?? value.name ?? formatPhoneUs(value.phone)}</strong>
           <button type="button" className="ba-btn sm" onClick={() => onChange(null)}>Change</button>
         </div>
       </Field>
