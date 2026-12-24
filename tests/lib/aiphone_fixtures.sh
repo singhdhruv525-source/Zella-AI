@@ -12,6 +12,8 @@
 # suite whose own file is already in sql/MANIFEST; unset, the build is production now, as before.
 set -uo pipefail
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+# never the shared template or another server's database, checked before anything is dropped (tests/lib/template_guard_test.sh)
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 "$REPO/tests/lib/build_live.sh" "$DB" ${AIPHONE_UNTIL:+--until "$AIPHONE_UNTIL"} || exit 1
 # a suite that drops only what it made records its database here, right after it is made and before anything else can fail
 declare -F zella_after_build > /dev/null && zella_after_build

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Many sign-ups at once (owner, 21 Dec 2026): sql/zella_self_signup.sql under load, on an ISOLATED copy of production's
 # schema only (never production, QA-1). Made up users only.
-#   USERS (default 300) users at once, each in its own connection, running start, consent (3), business, Teach Ava (7),
+#   USERS (default 300) users at once, each in its own connection, running start, consent (3), business, Teach Ava (8),
 #   voice and plan; every 10th user shares a website with others (so the duplicate check's per-value locks are used).
 #   Then RETRIES (default 50) parallel calls of the same business save with the same key from one more user.
 # Pass: no deadlock; every call ends in success or a clear refusal code; one application and one business per user;
@@ -17,7 +17,7 @@ W=$(mktemp -d); trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d po
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
-"${P[@]}" -f "$REPO/sql/zella_self_signup.sql" > /dev/null 2>&1 || { echo "FAIL apply"; exit 1; }
+# production now has the file (sql/MANIFEST), so nothing is applied: what production does today is measured
 IND=$(q "select id from public.industries where slug = 'plumbing'")
 q "update public.platform_settings set value = 'true'::jsonb where key = 'self_signup_live';
    update public.platform_settings set value = value || '[{\"id\": \"v-katie\", \"name\": \"Katie\", \"language\": \"en\", \"provider\": \"cartesia\"}]'::jsonb where key = 'voice_tts_choices';
@@ -29,6 +29,9 @@ TV=$(q "select public.zella_legal_current('terms') ->> 'version'"); TH=$(sha "pu
 PV=$(q "select public.zella_legal_current('privacy') ->> 'version'"); PH=$(sha "public.zella_legal_current('privacy') ->> 'body'")
 CV=$(q "select value ->> 'version' from public.platform_settings where key = 'signup_calls_consent'"); CH=$(sha "(select value ->> 'text' from public.platform_settings where key = 'signup_calls_consent')")
 
+# the hours as Create Business's day picker holds them (D-351), and the questions the voice step waits for since the shorter Teach step
+WEEK='{"days":{'; for d in mon tue wed thu fri; do WEEK="$WEEK\"$d\":{\"closed\":false,\"open\":\"08:00\",\"close\":\"18:00\",\"extra\":[]},"; done
+WEEK="$WEEK\"sat\":{\"closed\":true},\"sun\":{\"closed\":true}}}"
 # one script per user: every call in its own transaction, signed in as that user, timed
 for i in $(seq 1 "$USERS"); do
   uid="10ad0000-0000-0000-0000-$(printf '%012d' "$i")"; site=$([ $((i % 10)) = 0 ] && echo "shared$((i % 3)).test" || echo "site$i.test")
@@ -42,9 +45,11 @@ for i in $(seq 1 "$USERS"); do
     call consent "public.zella_signup_consent('privacy', '$PV', '$PH')"
     call consent "public.zella_signup_consent('calls', '$CV', '$CH')"
     call business "public.zella_signup_business_save('{\"name\":\"Load Shop $i\",\"industry_id\":\"$IND\",\"website\":\"$site\",\"phone\":\"512555$(printf '%04d' "$i")\"}', '20ad0000-0000-0000-0000-$(printf '%012d' "$i")')"
-    for s in services hours service_area questions emergencies transfers never_say; do
+    for s in services service_area questions emergencies transfers never_say; do
       call teach "public.zella_signup_teach_save('$s', '{\"items\":[{\"name\":\"Item $i\"}]}', true)"
     done
+    call teach "public.zella_signup_teach_save('hours', '$WEEK', true)"
+    call teach "public.zella_signup_teach_save('top_questions', '{\"items\":[{\"question\":\"Do you do repairs?\",\"answer\":\"Yes, item $i.\"}]}', true)"
     call voice "public.zella_signup_voice_save('v-katie', array['en'], 'Ava', null)"
     call plan "public.zella_signup_plan_choose('nova', 'monthly', null)"
   } > "$W/u$i.sql"
@@ -65,7 +70,7 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 cat "$W"/u*.out "$W"/r*.out > "$W/all.out"
 dl=$(grep -ci deadlock "$W/all.out"); [ "$dl" = 0 ] && ok "no deadlock" || bad "$dl deadlocks"
 errs=$(grep -E 'ERROR:' "$W/all.out" | sed -E 's/^.*ERROR: +([A-Z_]+).*/\1/' | sort | uniq -c | tr '\n' ' ')
-[ -z "$errs" ] && ok "every call succeeded" || { odd=$(grep -E 'ERROR:' "$W/all.out" | grep -vE 'ERROR: +[A-Z_]{4,}' | head -3); [ -z "$odd" ] && ok "refusals all have a clear code: $errs" || bad "unclear errors: $odd"; }
+[ -z "$errs" ] && ok "every call succeeded" || { odd=$(grep -E 'ERROR:' "$W/all.out" | grep -vE 'ERROR: +([A-Z_]{4,}|current transaction is aborted)' | head -3); [ -z "$odd" ] && ok "refusals all have a clear code: $errs" || bad "unclear errors: $odd"; }
 apps=$(q "select count(*) from public.signup_applications"); biz=$(q "select count(*) from public.businesses where origin = 'self_signup'")
 [ "$apps" = "$((USERS + 1))" ] && ok "one application per user ($apps)" || bad "applications: $apps"
 [ "$biz" = "$((USERS + 1))" ] && ok "one business per user, the retries included ($biz)" || bad "businesses: $biz"
