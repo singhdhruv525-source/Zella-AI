@@ -51,21 +51,6 @@ test("on a phone the select column hides, so the table never scrolls sideways", 
   assert.match(css, /\.ba-lead-table \.zv-col-select \{ display: none; \}/);
 });
 
-test("Clients sorts on the server by name, added or last contacted, and defaults to newest first", () => {
-  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  // the sort now runs over every client in zella_clients_page (tests/crmPaging.test.mjs, tests/crm_sorted_pages)
-  assert.match(pages, /p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/);
-  assert.match(pages, /<SortHeader label="Name" col="name" sort=\{sort\} onSort=\{setSort\} \/>/);
-});
-
-test("Clients: before any header click, Added reads as sorted newest first for screen readers", () => {
-  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  assert.match(pages, /<SortHeader label="Added" col="added" sort=\{sort\} fallback=\{CLIENT_DEFAULT_SORT\} onSort=\{setSort\} \/>/);
-  assert.match(pages, /const CLIENT_DEFAULT_SORT = \{ key: "added", dir: "desc" \};/);
-  assert.match(kit, /export function SortHeader\(\{ label, col, sort, fallback, onSort, align, className \}\)/);
-  assert.match(kit, /ariaSort\(sort, col, fallback\)/);
-});
-
 test("a select box has a target of at least 24 by 24 CSS pixels (WCAG 2.5.8)", () => {
   assert.match(kit, /<label className="zv-select-hit" onClick=\{\(e\) => e\.stopPropagation\(\)\}>/);
   assert.match(kitCss, /\.zv-select-hit \{[^}]*min-width: 24px;[^}]*min-height: 24px;/);
@@ -121,13 +106,6 @@ test("on a phone the Columns menu hides: the detail columns fold under the name 
   assert.match(phone, /\.ba-lead-tools \.zv-colmenu \{ display: none; \}/);
 });
 
-test("Clients: a new sort shows the table as busy (top bar, aria-busy) until the new order arrives", () => {
-  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  // ClientsPage (#786): the server pages' own loading flag
-  assert.match(pages, /<div className=\{`ba-table-wrap\$\{list\.loading \? " zv-table-busy" : ""\}`\} tabIndex=\{0\} aria-busy=\{list\.loading \|\| undefined\}>/);
-  assert.match(kitCss, /\.zv-table-busy \{ position: relative; pointer-events: none; cursor: progress; \}/);
-});
-
 test("bulk Move to skips leads already in that stage, so converting twice never re-runs on the server (even before #788 is live)", () => {
   const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
   assert.match(src, /bulk\("Stage changed", \(id\) => supabase\.rpc\("zella_set_lead_stage", \{ p_customer_id: id, p_stage: v \}\),\s*\(p\) => Boolean\(p\) && leadStage\(p\) === v, "already had that stage"\)/);
@@ -136,14 +114,6 @@ test("bulk Move to skips leads already in that stage, so converting twice never 
 test("bulk Move to compares the stage the lead shows (contacted by history counts), not only the stored one", () => {
   const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
   assert.match(src, /\(p\) => Boolean\(p\) && leadStage\(p\) === v, "already had that stage"\)/);
-});
-
-test("Clients goes back to page 1 when the sort changes, so a new order never opens on an empty later page", () => {
-  const pages = readFileSync(new URL("../src/BusinessPages.jsx", import.meta.url), "utf8");
-  // browser paging resets its page on a new sort; server paging (useServerPages, #786) starts again at page 1 whenever
-  // its arguments change, and the sort is one of them
-  assert.ok(/useEffect\(\(\) => setPage\(0\), \[filter, source, query, mode, sort\?\.key, sort\?\.dir\]\);/.test(pages)
-    || /useServerPages\("zella_clients_page", \{[^}]*p_sort: sort\?\.key \?\? "added", p_dir: sort\?\.dir \?\? "desc",/.test(pages));
 });
 
 test("Leads marks its table busy while a new page loads, like Clients", () => {

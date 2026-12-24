@@ -81,15 +81,6 @@ test("Leads: the lead panel offers no stage, follow up, callback or note changes
 
 // Main's Customers page (ClientsPage, server paged) has its own Add buttons: the page head's and the empty list's. Leads
 // is its own board (BusinessLeads.jsx) with no Add button of its own; the shell's Add lead is hidden while stopped.
-test("Customers and Leads lists: no Add button", () => {
-  const people = between(src("BusinessPages.jsx"), "function ClientsPage", "export const CustomersPage");
-  assert.match(people, /const stopped = useStopped\(\);/);
-  assert.match(people, /\{workspace\.role !== "viewer" && !stopped && \(/, "the page head's Add");
-  assert.match(people, /action=\{!filtered && workspace\.role !== "viewer" && !stopped\n/, "the empty list's Add");
-  assert.equal((people.match(/setAdding\(true\)/g) ?? []).length, 2, "no other Add");
-  assert.doesNotMatch(src("BusinessLeads.jsx"), /setAdding\(true\)/);
-});
-
 // One flag, canWrite, covers the failed payment stop and a role that only reads (Messages, D-353).
 test("Messages: no reply, take over, assignment, status, unread, note, suggestion or new message while stopped; the composer says why", () => {
   const page = src("messages/MessagesPage.jsx"), pane = src("messages/ConversationPane.jsx");

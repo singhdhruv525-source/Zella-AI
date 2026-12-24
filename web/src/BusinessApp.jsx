@@ -5,7 +5,7 @@ import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "./crm/attention";
 import {
-  AutomationsPage, CalendarPage, CustomersPage, LeadsPage,
+  AutomationsPage, CalendarPage,
   ReceptionistPage,
 } from "./BusinessPages";
 import { BusinessSettingsPage } from "./BusinessSettings";
@@ -13,7 +13,6 @@ import { ReconnectBanner } from "./BusinessReports";
 import { TeamPage } from "./BusinessTeam";
 import { LiveNoticeBanner, LiveNoticeModal } from "./BusinessDrafts";
 import { AccessPage, ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
-import PersonProfile from "./BusinessProfile";
 import { KnowledgePage } from "./BusinessKnowledge";
 import { RecordSettingsPage, RecordsPage, useRecordTypes } from "./BusinessRecords";
 import { NotificationsBell, WaitlistPage } from "./BusinessWork";
@@ -22,6 +21,8 @@ import { LIST_TABS, tabPage } from "./messages/messageModel";
 import { CallsSection } from "./calls/CallsHub";
 import { CALL_PAGES } from "./calls/callsHub";
 import { useCallsTodo } from "./calls/useCallsTodo";
+import { ClientsSection } from "./clients/ClientsHub";
+import { CLIENT_PAGES, personHref } from "./clients/clientModel";
 import { TasksSection } from "./tasks/TasksHub";
 import { NewTaskModal } from "./tasks/TaskPanel";
 import { TASK_PAGES } from "./tasks/tasksModel";
@@ -228,7 +229,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const setNotice = (message) => (phone && message ? toaster.show(warm(message, workspace)) : setNoticeRaw(warm(message, workspace)));
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);   // the search box (⌘K)
-  const [profileId, setProfileId] = useState(null);
+  const [taskAbout, setTaskAbout] = useState(null);   // who a new task is about, from a person's page
   const [attentionState, setAttentionState] = useState(() => ({ ...ATTENTION_START, businessId: workspace.id }));
   const attention = attentionCount(attentionState);
   const [error, setError] = useState("");
@@ -322,7 +323,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     return () => clearInterval(timer);
   }, [countAttention, refreshKey]);
 
-  const openPerson = (id) => id && setProfileId(id);
+  // someone's page opens from anywhere, at its own address (D-371)
+  const openPerson = (id) => { if (!id) return; if (canGo("customers")) navigate(personHref(base, id)); else setNotice("That page isn't available with your access. Ask an owner or admin if you need it."); };
 
   function saved(message) {
     setModal(null);
@@ -405,7 +407,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   useRootFlag("pn-has-action", Boolean(action));
   useRootFlag("pn-has-strip", Boolean(strip));
   // P17: pull to refresh on the lists. Today reloads in place (its own Refresh); the others read again.
-  const pullable = phone && ["today", "calendar", "inbox", "tasks", "leads"].includes(current.key);
+  const pullable = phone && ["today", "calendar", "inbox", "tasks", "customers", "leads"].includes(current.key);
   // every page, Today included, reads again through refreshKey (Today takes it as a prop, so its day and filter stay,
   // and its spam and usage cards refresh too); one read each, no button clicks
   const pull = usePullToRefresh({ enabled: pullable, onRefresh: () => {
@@ -455,9 +457,11 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           onOpenPerson={openPerson}
         />
       )}
-      {key === "leads" && <LeadsPage workspace={workspace} query={search} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
+      {CLIENT_PAGES.includes(key) && (
+        <ClientsSection key={workspace.id} page={key} workspace={workspace} base={base} can={canGo} types={records.types} search={search} onSearch={setSearch} refreshKey={refreshKey} onNotice={setNotice} onChanged={countAttention}
+          onBook={canBook ? (customer) => openBooking({ customer }) : null} onAddLead={() => setModal("lead")} onTask={(about) => { setTaskAbout(about); setModal("task"); }} />
+      )}
       {key === "money" && <MoneyPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
-      {key === "customers" && <CustomersPage workspace={workspace} query={search} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "calendar" && <CalendarPage workspace={workspace} industry={nav.data?.industry?.slug} stopped={stopped} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {CALL_PAGES.includes(key) && (
         <CallsSection page={key} workspace={workspace} base={base} can={canGo} todo={callsTodo} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
@@ -646,20 +650,11 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         actions={[...(canBook ? [{ key: "book", label: `New ${term("appointment").toLowerCase()}`, icon: "event", onClick: () => openBooking() }] : []), ...quick,
           ...(stopped ? [] : [{ key: "test", label: "Test your AI receptionist", icon: "call", onClick: () => setModal("test-voice") }])]} />
 
-      {profileId && (
-        <PersonProfile
-          personId={profileId}
-          workspace={workspace}
-          onClose={() => setProfileId(null)}
-          onChanged={() => { setRefreshKey((k) => k + 1); countAttention(); }}
-          onNotice={setNotice}
-        />
-      )}
       {modal === "lead" && <AddLeadModal workspace={workspace} term={term} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "live-notice" && <LiveNoticeModal workspace={workspace} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); setNotice(m); setRefreshKey((k) => k + 1); }} />}
       {modal === "book" && <BookAppointmentModal workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "test-voice" && !stopped && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
-      {modal === "task" && <NewTaskModal workspace={workspace} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal === "task" && <NewTaskModal workspace={workspace} about={taskAbout} onClose={() => { setModal(null); setTaskAbout(null); }} onSaved={(m) => { setTaskAbout(null); saved(m); }} />}
 
       {phone && (
         <PhoneBottom

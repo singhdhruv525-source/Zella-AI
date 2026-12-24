@@ -137,8 +137,8 @@ test("every place that shows a task's title takes the number out", () => {
   assert.match(src("BusinessToday.jsx"), /<strong>\{taskTitle\(t\.title\)\}<\/strong>/);
   assert.match(src("navigation/phoneHelpers.js"), /taskTitle\(t\.title\)/);
   assert.match(src("crm/needsNowNotes.js"), /taskTitle\(t\.title\)/);
-  assert.match(src("BusinessProfile.jsx"), /taskTitle\(e\.task\.title\)/);
-  assert.match(src("BusinessProfile.jsx"), /title: taskTitle\(k\.title\)/);
+  assert.match(src("clients/ClientPage.jsx"), /r\.kind === "task" \? taskTitle\(r\.title\)/);
+  assert.match(src("clients/ComingUp.jsx"), /title: taskTitle\(t\.title\)/);
   assert.match(src("BusinessLeads.jsx"), /<strong>\{taskTitle\(t\.title\)\}<\/strong>/);
   for (const f of ["tasks/TasksHub.jsx", "tasks/TaskPanel.jsx", "tasks/TaskBoard.jsx", "tasks/TaskList.jsx"]) assert.doesNotMatch(src(f), /\{t\.title\}|\$\{t\.title\}/, f);
 });

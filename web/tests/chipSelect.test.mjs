@@ -28,7 +28,7 @@ test("a conversation in Messages is assigned from its own button, which says who
 });
 
 test("every CRM filter dropdown is a chip now, none plain", () => {
-  for (const f of ["BusinessCheckIns.jsx", "BusinessLeads.jsx", "BusinessPages.jsx", "BusinessProfile.jsx", "BusinessRecords.jsx", "tasks/FollowThrough.jsx"]) {
+  for (const f of ["BusinessCheckIns.jsx", "BusinessLeads.jsx", "BusinessRecords.jsx", "tasks/FollowThrough.jsx"]) {
     const src = read(f);
     assert.doesNotMatch(src, /className="ba-select"/, f);
     assert.doesNotMatch(src, /<label className="ba-select[^"]*"><span>[^<]*<\/span>\s*<select/, `${f} still draws a plain filter select`);
@@ -65,7 +65,7 @@ test("records' Show chip leaves out a status whose key is a reserved filter (ope
 });
 
 test("a profile assigned to someone off the active team list reads Team member and keeps the assignment", () => {
-  assert.match(read("BusinessProfile.jsx"), /<ChipSelect label="Assigned to" value=\{person\.assigned_to \?\? ""\}[^>]*missing="Team member"/);
+  assert.match(read("clients/ClientPage.jsx"), /assigneeChoices\(roster\.list, p\.assigned_to\)/, "crm/assignee.js keeps them in the list as Team member");
 });
 
 test("a check in card offers Not assigned only while nobody is assigned, since there is no unassign action", () => {

@@ -126,7 +126,8 @@ const browserStore = () => { try { return window.localStorage; } catch { return 
  * Search settles before querying; a selected lead remains open when it leaves the page.
  * Failed refreshes retain the last results with a retry notice.
  */
-export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson }) {
+// embedded: inside Clients and Leads (clients/ClientsHub.jsx), which has the title and the search; List and Board are the hub's own there
+export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson, embedded = false }) {
   const tz = workspace.timezone;
   const [view, setView] = useState("list");   // the table first, like the big CRMs; the board is one click away
   const [filter, setFilter] = useState("all");
@@ -198,10 +199,10 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
 
   return (
     <>
-      <PageHead crumb="Customers / Leads" title="Leads"
+{!embedded && <PageHead crumb="Customers / Leads" title="Leads"
         sub={overdueCount ? `${overdueCount} ${overdueCount === 1 ? "lead is" : "leads are"} overdue for a follow up.` : "Everyone who reached out, by where they are and who is following up."}>
         <span className="ba-lead-head"><Segment label="Lead view" value={view} onChange={setView} options={[["list", "List"], ["pipeline", "Board"]]} /></span>
-      </PageHead>
+      </PageHead>}
 
       {cards.length > 0 && (
         <div className="td-kpis ba-lead-kpis">

@@ -62,7 +62,7 @@ export const NAV_ITEMS = [
     { id: "drafts", label: "Suggested messages", icon: "mark_email_unread", page: "drafts", roles: WORK_ROLES },
     { id: "failed", label: "Sending failed", icon: "error", page: "failed", roles: LEAD_ROLES },
   ] },
-  { id: "customers", group: "customers", label: (term) => term("customers"), icon: "group", pages: [
+  { id: "customers", group: "customers", label: (term) => term("customers"), icon: "group", ownTabs: true, pages: [
     { id: "customers", label: (term) => term("customers"), icon: "group", page: "customers" },
     { id: "leads", label: "Leads", icon: "filter_alt", page: "leads" },
   ] },

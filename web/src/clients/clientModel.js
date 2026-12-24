@@ -1,0 +1,99 @@
+// What the Clients page shows and says. Pure: tests/clientsHub.test.mjs. The figures come from sql/zella_clients.sql.
+import { formatDay, formatLongDate, todayInput } from "../businessTime.js";
+import { whenWords } from "../calls/callWords.js";
+import { addDays, nameOr } from "../home/homeReads.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const CLIENT_PAGES = ["customers", "leads"];
+export const personHref = (base, id) => `${base}/customers?person=${id}`;
+export const personIn = (search) => { const id = new URLSearchParams(search).get("person"); return UUID.test(id ?? "") ? id : null; };
+export const listIn = (search) => new URLSearchParams(search).get("view") === "list";
+// The database doesn't have the page's functions yet
+export const notYet = (error) => ["PGRST202", "42883"].includes(error?.code ?? error);
+
+// ---------- Names ----------
+export const nameOf = (p) => nameOr([p?.first_name, p?.last_name].filter(Boolean).join(" ") || p?.company_name, "No name yet");
+export const firstOf = (p) => nameOr(p?.first_name?.trim() || p?.company_name?.trim(), "them");
+// one steady tint for a person
+const TINTS = ["brand", "info", "warning", "success"];
+export const tintOf = (id) => TINTS[[...String(id ?? "")].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 997, 0) % TINTS.length];
+
+// ---------- The groups on top ----------
+export const GROUPS = [["new", "New this month", "person_add", "info"], ["regular", "Regulars", "favorite", "brand"], ["away", "Not seen for a while", "history", "warning"], ["birthday", "Birthdays this week", "cake", "success"]];
+const weekday = (date) => new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
+export const birthdayWords = (date, tz, now = new Date()) => { const today = todayInput(tz, now); return date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : `on ${weekday(date)}`; };
+export function groupLine(key, g, tz, now) {
+  if (key === "birthday") return g.first ? `${nameOr(g.first.name, "Someone")} is first, ${birthdayWords(g.first.date, tz, now)}` : "Nobody in the next 7 days";
+  return { new: g.n ? "Say welcome" : "Nobody new yet", regular: g.n ? "They come back the most" : "Shows after 3 visits in a year", away: g.n ? "Used to come, then stopped" : "Nobody stopped coming" }[key];
+}
+
+// ---------- One client in the list ----------
+// 38 days: "every 5 weeks"
+export function gapWords(days) {
+  if (!days) return "";
+  const w = Math.round(days / 7);
+  if (days < 10) return days <= 1.5 ? "every day" : days < 6 ? `every ${Math.round(days)} days` : "every week";
+  if (days < 75) return w === 4 ? "every month" : `every ${w} weeks`;
+  const m = Math.round(days / 30.4);
+  return m >= 12 ? "once a year" : `every ${m} months`;
+}
+export function aboutWords(p, tz, now = new Date()) {
+  if (p.birthday_soon) return `Birthday ${birthdayWords(p.birthday_soon, tz, now)}`;
+  if (p.groups?.includes("away")) return `Last visit ${formatDay(p.last_visit, tz)}`;
+  if (p.gap_days) return `Comes about ${gapWords(p.gap_days)}`;
+  return p.last_visit ? `Last visit ${formatDay(p.last_visit, tz)}` : `Added ${formatDay(p.created_at, tz)}`;
+}
+export function nextBadge(p, tz, now = new Date()) {
+  if (p.next_visit?.at) return [whenWords(p.next_visit.at, tz, now), "success"];
+  if (p.groups?.includes("away") && p.last_visit) { const m = Math.floor((now - new Date(p.last_visit)) / 2629800000); return [m > 0 ? `No visit in ${m === 1 ? "a month" : `${m} months`}` : "No visit for a while", "warning"]; }
+  return ["Nothing booked", "neutral"];
+}
+export const monthsCount = (months) => [...(months ?? "")].filter((m) => m === "1").length;
+export function monthEnds(tz, now = new Date()) {
+  const [y, m] = todayInput(tz, now).split("-").map(Number), name = (n) => new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(y, n, 15)));
+  return [name(m), name(m - 1)];   // twelve months: from the same month's next one a year ago, to this one
+}
+
+// ---------- How someone may be reached ----------
+export const canCall = (p) => Boolean(p?.phone) && !p.do_not_contact && !p.do_not_call;
+export const canWrite = (p) => Boolean(p) && !p.do_not_contact && ((Boolean(p.phone) && !p.do_not_sms) || (Boolean(p.email) && !p.do_not_email));
+
+// ---------- Leads ----------
+// key, name, what it means, the stage a lead dropped here gets
+export const PATH = [["new", "New", "They asked, nobody answered yet", "new"], ["talking", "Talking", "You are in touch", "contacted"], ["fit", "Good fit", "They want it, not booked yet", "qualified"], ["booked", "Booked", "Won in the last 7 days", "won"]];
+export const stepOf = (stage) => ({ contacted: "talking", qualified: "fit", quote_sent: "fit", won: "booked", lost: "lost", unqualified: "lost" })[stage] ?? "new";
+export function ago(at, now = new Date()) {
+  const m = Math.max(0, Math.round((now - new Date(at)) / 60000)), h = Math.round(m / 60), d = Math.round(h / 24);
+  return m < 1 ? "a moment" : m < 60 ? `${m} ${m === 1 ? "minute" : "minutes"}` : h < 36 ? `${h} ${h === 1 ? "hour" : "hours"}` : `${d} days`;
+}
+// what the card says about time: a new one waits, the others say who wrote or called last
+export function waitWords(step, r, now = new Date()) {
+  if (step === "new") { const min = (now - new Date(r.since)) / 60000; return [`Waiting ${ago(r.since, now)}`, min >= 30 ? "danger" : "warning"]; }
+  if (step === "booked") return [`Won ${ago(r.since, now)} ago`, "success"];
+  if (!r.last_touch?.at) return ["No contact yet", "neutral"];
+  const how = r.last_touch.how === "call" ? "called" : "wrote";
+  return [`${r.last_touch.who === "us" ? "You" : "They"} ${how} ${ago(r.last_touch.at, now)} ago`, r.last_touch.who === "them" ? "warning" : "neutral"];
+}
+export function leadStep(step, r, { messages = false, book = false } = {}) {
+  const first = firstOf(r), call = canCall(r) && { do: "call", icon: "call", label: `Call ${first}` }, write = messages && canWrite(r) && { do: "write", icon: "sms", label: `Message ${first}` };
+  if (step === "booked") return null;
+  if (step === "fit" && book) return { do: "book", icon: "event", label: `Book ${first}` };
+  return (step === "new" ? call || write : r.conversation_id ? write || call : call || write) || null;
+}
+export function leadsSentence(open, waiting) {
+  if (!open) return "Nobody is waiting to become a client.";
+  return `${open} ${open === 1 ? "person asked and isn't a client" : "people asked and aren't clients"} yet.${waiting ? ` ${waiting} ${waiting === 1 ? "waits" : "wait"} for a first answer.` : ""}`;
+}
+
+// ---------- One person's story ----------
+export const STORY = [["", "Everything"], ["visits", "Visits"], ["calls", "Calls"], ["messages", "Messages"], ["money", "Money"], ["notes", "Notes"]];
+const ICONS = { visit: ["event_available", "brand"], call: ["call", "info"], message: ["sms", "info"], payment: ["payments", "success"], refund: ["undo", "warning"], charge: ["receipt_long", "warning"], task: ["task_alt", "brand"], note: ["sticky_note_2", "warning"], file: ["attach_file", "info"], change: ["edit", "brand"], added: ["person_add", "success"] };
+export const storyIcon = (kind) => ICONS[kind] ?? ["history", "brand"];
+export function byDay(rows, tz, now = new Date()) {
+  const days = [], today = todayInput(tz, now);
+  for (const r of rows) {
+    const d = todayInput(tz, new Date(r.at)), name = d === today ? "Today" : d === addDays(today, -1) ? "Yesterday" : d === addDays(today, 1) ? "Tomorrow" : d.slice(0, 4) === today.slice(0, 4) ? formatLongDate(r.at, tz).replace(/^\w+, /, "") : new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: tz }).format(new Date(r.at));
+    if (days.at(-1)?.[0] === name) days.at(-1)[1].push(r); else days.push([name, [r]]);
+  }
+  return days;
+}

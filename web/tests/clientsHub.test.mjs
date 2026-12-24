@@ -1,0 +1,125 @@
+// Clients and Leads, and one person's page (D-371, ARCHITECTURE 18.4b): the words, the steps, who may do what, and the honest states.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { aboutWords, ago, birthdayWords, byDay, canCall, canWrite, gapWords, groupLine, leadStep, leadsSentence, listIn, monthEnds, nameOf, nextBadge, notYet, personHref, personIn, stepOf, tintOf, waitWords } from "../src/clients/clientModel.js";
+
+const TZ = "America/New_York", now = new Date("2026-12-24T17:00:00Z"), min = (m) => new Date(now.getTime() - m * 60000).toISOString(), ID = "0a000000-0000-4000-8000-000000000001";
+const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
+const hub = src("clients/ClientsHub.jsx"), page = src("clients/ClientPage.jsx"), cards = src("clients/ClientCards.jsx"), path = src("clients/LeadsPath.jsx"), panels = src("clients/ClientPanels.jsx");
+
+test("one person has their own address, and only a real id opens it", () => {
+  assert.equal(personIn(personHref("/app", ID).split("?")[1]), ID);
+  for (const q of ["", "?person=", "?person=1", "?person=../x"]) assert.equal(personIn(q), null, q);
+  assert.deepEqual(["?view=list", ""].map(listIn), [true, false]);
+});
+
+test("how often they come, in words", () => {
+  assert.deepEqual([null, 1, 4, 7, 14, 28, 35, 90, 365].map(gapWords), ["", "every day", "every 4 days", "every week", "every 2 weeks", "every month", "every 5 weeks", "every 3 months", "once a year"]);
+});
+
+test("a card says the one thing that matters: a birthday, a person who stopped coming, how often, or when", () => {
+  const p = { created_at: "2026-12-01T15:00:00Z", groups: [] };
+  assert.equal(aboutWords({ ...p, birthday_soon: "2026-12-27", gap_days: 35 }, TZ, now), "Birthday on Sunday");
+  assert.equal(aboutWords({ ...p, groups: ["away"], last_visit: "2026-08-12T15:00:00Z", gap_days: 30 }, TZ, now), "Last visit Wed, Aug 12");
+  assert.equal(aboutWords({ ...p, gap_days: 35, last_visit: "2026-12-12T15:00:00Z" }, TZ, now), "Comes about every 5 weeks");
+  assert.equal(aboutWords(p, TZ, now), "Added Tue, Dec 1");
+  assert.deepEqual(["2026-12-24", "2026-12-25", "2026-12-27"].map((d) => birthdayWords(d, TZ, now)), ["today", "tomorrow", "on Sunday"]);
+  assert.deepEqual(nextBadge({ groups: ["away"], last_visit: "2026-08-12T15:00:00Z" }, TZ, now), ["No visit in 4 months", "warning"]);
+  assert.deepEqual(nextBadge({ next_visit: { at: "2026-12-25T19:00:00Z" } }, TZ, now), ["Tomorrow, 2:00 PM", "success"]);
+  assert.deepEqual(nextBadge({}, TZ, now), ["Nothing booked", "neutral"]);
+  assert.deepEqual(monthEnds(TZ, now), ["January", "December"]);
+  assert.deepEqual(monthEnds(TZ, new Date("2026-03-10T17:00:00Z")), ["April", "March"]);
+});
+
+test("the groups say why, and never invent anyone", () => {
+  assert.equal(groupLine("birthday", { n: 1, first: { name: "Leo", date: "2026-12-27" } }, TZ, now), "Leo is first, on Sunday");
+  assert.equal(groupLine("birthday", { n: 0 }, TZ, now), "Nobody in the next 7 days");
+  assert.equal(groupLine("away", { n: 0 }, TZ, now), "Nobody stopped coming");
+});
+
+test("a name that is a phone number never shows as a name; the same person keeps a tint", () => {
+  assert.equal(nameOf({ first_name: "+1 555 555 0100" }), "No name yet");
+  assert.equal(nameOf({ company_name: "Example Co" }), "Example Co");
+  assert.equal(tintOf(ID), tintOf(ID));
+});
+
+test("nobody is offered a call or message they asked not to get", () => {
+  const p = { phone: "+15555550101", email: "a@example.com" };
+  assert.deepEqual([p, { ...p, do_not_call: true }, { ...p, do_not_contact: true }, { email: p.email }].map(canCall), [true, false, false, false]);
+  assert.deepEqual([p, { ...p, do_not_sms: true }, { ...p, do_not_sms: true, do_not_email: true }, { ...p, do_not_contact: true }].map(canWrite), [true, true, false, false]);
+  assert.equal(leadStep("new", { ...p, first_name: "Zoe", do_not_contact: true }, { messages: true }), null);
+});
+
+test("each lead's stage has a step, and its next thing to do", () => {
+  assert.deepEqual([null, "new", "contacted", "qualified", "quote_sent", "won", "lost", "unqualified"].map(stepOf), ["new", "new", "talking", "fit", "fit", "booked", "lost", "lost"]);
+  const r = { first_name: "Zoe", phone: "+15555550101" }, on = { messages: true, book: true };
+  assert.equal(leadStep("new", r, on).label, "Call Zoe");
+  assert.equal(leadStep("talking", { ...r, conversation_id: ID }, on).label, "Message Zoe");
+  assert.equal(leadStep("fit", r, on).label, "Book Zoe");
+  assert.equal(leadStep("fit", r, { messages: true }).label, "Call Zoe", "a business that books nothing");
+  assert.equal(leadStep("booked", r, on), null);
+});
+
+test("how long a lead waits, and who spoke last", () => {
+  assert.deepEqual([0, 1, 42, 90, 60 * 50].map((m) => ago(min(m), now)), ["a moment", "1 minute", "42 minutes", "2 hours", "2 days"]);
+  assert.deepEqual([waitWords("new", { since: min(42) }, now), waitWords("new", { since: min(8) }, now)], [["Waiting 42 minutes", "danger"], ["Waiting 8 minutes", "warning"]]);
+  assert.deepEqual(waitWords("talking", { last_touch: { who: "them", how: "sms", at: min(45) } }, now), ["They wrote 45 minutes ago", "warning"]);
+  assert.deepEqual(waitWords("talking", { last_touch: { who: "us", how: "call", at: min(1500) } }, now), ["You called 25 hours ago", "neutral"]);
+  assert.deepEqual(waitWords("fit", {}, now), ["No contact yet", "neutral"]);
+  assert.equal(leadsSentence(7, 2), "7 people asked and aren't clients yet. 2 wait for a first answer.");
+  assert.equal(leadsSentence(1, 1), "1 person asked and isn't a client yet. 1 waits for a first answer.");
+});
+
+test("the story is grouped by the business's own day", () => {
+  const rows = [min(5), min(60 * 14), min(60 * 24 * 6), "2025-11-19T15:00:00Z"].map((at) => ({ at }));
+  assert.deepEqual(byDay(rows, TZ, now).map(([d, r]) => [d, r.length]), [["Today", 1], ["Yesterday", 1], ["December 18", 1], ["November 19, 2025", 1]]);
+});
+
+test("the list is the server's page as it is: nothing filters, sorts or cuts it in the browser", () => {
+  assert.match(hub, /useServerPages\("zella_clients_list", \{ p_business_id: workspace\.id/);
+  assert.doesNotMatch(hub, /list\.rows\.(filter|sort|slice)\(/);
+  assert.doesNotMatch(hub, /from\("customers"\)/);
+  assert.match(hub, /const settled = useSettled\(\(words \?\? ""\)\.trim\(\)\);/);
+  assert.match(hub, /const PAGE = 24, .*ALL = "\*";/, "no source is called *");
+});
+
+test("honest states: a failed refresh keeps the list and says so, a failed first read is not an empty list, an emptied page goes back", () => {
+  assert.match(hub, /list\.status === "stale" && <Notice/);
+  assert.match(hub, /list\.status === "failed" \? <StateView state="error"/);
+  assert.ok(hub.indexOf('list.status === "failed" ?') < hub.indexOf("!list.rows.length ? <div"), "the error first");
+  assert.match(hub, /!list\.rows\.length && list\.page > 0 \?[^\n]*Back to the first page/);
+  assert.match(hub, /page=\{list\.shownPage\}[^\n]*list\.page > list\.shownPage \? reload\(\) : list\.next\(\)/);
+  assert.match(hub, /aria-busy=\{list\.loading\}/);
+  assert.match(cards, /aria-sort=/);
+  assert.ok(notYet({ code: "PGRST202" }) && notYet("42883") && !notYet({ code: "42501" }) && !notYet(null));
+});
+
+test("a phone number never shows in a list, only on the person's own page", () => {
+  for (const s of [hub, cards, path]) assert.doesNotMatch(s, /formatPhone|(?<!\$)\{(p|r)\.phone\}/);
+  assert.match(page, /formatPhoneUs\(p\.phone\)/);
+});
+
+test("a viewer and the failed payment stop change nothing (R12b)", () => {
+  assert.match(hub, /const canEdit = workspace\.role !== "viewer" && !stopped/);
+  assert.equal((hub.match(/setAdding\(true\)/g) ?? []).length, 2);
+  assert.match(hub, /\{canEdit && <Button data-pn-page-action/);
+  assert.match(hub, /\{canEdit && <Button variant="outline" onClick=\{\(\) => setAdding\(true\)\}/);
+  assert.match(hub, /canMove=\{\(r\) => canEdit && !ui\.phone && mayWorkOn\(workspace, r\.assigned_to, \{ nobody: true \}\)\}/);
+  assert.match(page, /const mayStage = canEdit && mayWorkOn/);
+  assert.match(page, /disabled=\{!canEdit \|\| p\.do_not_contact \|\| Boolean\(busy\)\}/, "how they may be reached");
+  assert.match(page, /\{canEdit && <form/, "notes");
+  assert.match(page, /\{canEdit && manage && <DropdownMenuItem onSelect=\{\(\) => setPanel\("merge"\)\}/);
+  assert.match(page, /DATA_RIGHTS_ROLES\.includes\(workspace\.role\) && <DropdownMenuItem onSelect=\{\(\) => setPanel\("privacy"\)\}/);
+});
+
+test("saving someone's details sends only what was changed, and a merge asks first", () => {
+  assert.match(panels, /Object\.fromEntries\(dirty\.map/);
+  assert.match(panels, /disabled=\{busy \|\| !sure\}/);
+  assert.match(panels, /This can't be undone/);
+});
+
+test("money shows only when the server sends it", () => {
+  assert.match(page, /\(c\?\.money \?\? \[\]\)\.flatMap/);
+  assert.match(page, /k !== "money" \|\| c\?\.money/);
+});
