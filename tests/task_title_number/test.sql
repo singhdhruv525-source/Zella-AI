@@ -23,11 +23,13 @@ select pg_temp.is('every usual form of a US number moves to the details', string
 create temp table spaces as select n, chr(n) c from unnest(array[9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279]) n;
 select pg_temp.is('whatever space is between its digits', coalesce(string_agg(to_hex(n), ' ' order by n) filter (where pg_temp.made('Ring 555' || c || '555' || c || '0101 back') is distinct from 'Ring this number back|Number: 555' || c || '555' || c || '0101'
     or split_part(pg_temp.made('Ring +44' || c || '20' || c || '7946 0958'), '|', 1) <> 'Ring this number' or split_part(pg_temp.made('Ring 1' || c || '(555)' || c || '555-0101'), '|', 1) <> 'Ring this number'), 'all of ' || count(*)), 'all of 25') from spaces;
+select pg_temp.is('and however loosely it is written', string_agg(distinct split_part(pg_temp.made('Ring ' || n || ' back'), '|', 1), ' / '), 'Ring this number back')
+  from unnest(array['555  555  0101', '555 - 555 - 0101', '555 . 555 . 0101', '(555)  555 - 0101', '1 - 555 - 555 - 0101', '+1  (555)  555 - 0101', '+44  20  7946  0958', E'555 -\u00a0555 -\t0101', '555      555      0101']) n;
 select pg_temp.is('and is kept there', pg_temp.made('Ring +15555550101', 'They asked for a quote.'), E'Ring this number|They asked for a quote.\nNumber: +15555550101');
 select pg_temp.is('once, when the details have it already', pg_temp.made('Ring 555-555-0101', 'Number: 555-555-0101'), 'Ring this number|Number: 555-555-0101');
 select pg_temp.is('two numbers, both kept', pg_temp.made('Ring +15555550101 or 555-555-0102'), E'Ring this number or this number|Number: +15555550101\nNumber: 555-555-0102');
 select pg_temp.is('dates, amounts, codes and short numbers stay', bool_and(pg_temp.made(t) = t || '|')::text, 'true')
-  from unnest(array['Order 12 boxes', 'Invoice 20261223', 'Meet 2026-12-23 10:30', 'Unit 555-0101', 'Order 123456789012345678', 'Quote still open after 3 follow ups: Roof 2026']) t;
+  from unnest(array['Order 12 boxes', 'Invoice 20261223', 'Meet 2026-12-23 10:30', 'Unit 555-0101', 'Order 123456789012345678', 'Quote still open after 3 follow ups: Roof 2026', 'Codes 12 - 345 - 6789', 'Lots 2234 - 567 - 8901', 'Up +3 since 2025']) t;
 set local role authenticated;
 select pg_temp.me(1) \gset
 select pg_temp.is('a task a person types', pg_temp.saved(public.zella_staff_create_task(:A, null, 'Text 555 555 0101')), E'Text this number|Number: 555 555 0101');
