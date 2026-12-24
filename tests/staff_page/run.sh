@@ -40,6 +40,7 @@ is "nor emails, or who has which access" "$(who 04 email) | $(who 04 role)" "- -
 is "members not on the schedule are listed for managers, by name" "$(ask 03 "(select string_agg(x ->> 'role', ' ' order by x ->> 'role') from jsonb_array_elements(public.zella_staff_page('$A') -> 'members') x)") | $(page 04 members)" "admin manager owner staff viewer | []"
 is "the helpers aren't for the app" "$(ask 01 "public.zella_staff_gate('$A','owner')") $(ask 01 "public.zella_staff_mine('$A')") $(ask 01 "public.zella_staff_name('${U}01')") $(ask 01 "public.zella_time_off_affects('$A','$SM',now(),now())")" "permission denied permission denied permission denied permission denied"
 
+D=$(q "select ((now() at time zone 'America/New_York')::date + 20)"); day() { echo "(('$D'::date + $1)::timestamp at time zone 'America/New_York')"; }
 echo "-- one person"
 is "a manager can't link, a stranger can't, a business's person isn't linked from another" "$(ask 03 "public.zella_staff_link('$A','$SM','${U}03')") $(ask 09 "public.zella_staff_link('$A','$SM','${U}09')") $(ask 09 "public.zella_staff_link('$B','$SM','${U}09')")" "NOT_ALLOWED NOT_ALLOWED NOT_FOUND"
 is "nor to somebody who isn't an active member here" "$(ask 02 "public.zella_staff_link('$A','$SM','${U}09')") $(ask 02 "public.zella_staff_link('$A','$SM','${U}06')")" "TARGET_NOT_ACTIVE TARGET_NOT_ACTIVE"
@@ -54,6 +55,7 @@ is "their results: booked, completed, no shows, seven weeks" "$(ask 03 "(select 
 is "a person of another business isn't found" "$(ask 01 "public.zella_staff_person('$A','$SB')")" "NOT_FOUND"
 sch() { ask "$1" "(select string_agg(coalesce(x ->> 'who', '-'), ' ' order by x ->> 'staff_id') from jsonb_array_elements(public.zella_staff_schedule('$A', $R) -> 'bookings') x)"; }
 is "the schedule: a manager reads who, a team member only for their own" "$(sch 03) | $(sch 04)" "Ana Example Ana Example | - Ana Example"
+is "and the days of the business, in its own time" "$(ask 04 "jsonb_array_length(public.zella_staff_schedule('$A', $(day 0), $(day 7)) -> 'days')")" "7"
 is "no longer than a week and a day" "$(ask 01 "public.zella_staff_schedule('$A', now(), now() + interval '30 days')") $(ask 01 "public.zella_staff_schedule('$A', now(), null)")" "BAD_DATES BAD_DATES"
 
 echo "-- inviting"
