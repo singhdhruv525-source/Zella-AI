@@ -8,6 +8,7 @@
 #   3. industry rules saved paused during testing are activated when the business goes live (zella_request_activation
 #      activates every paused automation of the business), as the standard ones are.
 set -uo pipefail
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zle_automations_live_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
@@ -48,7 +49,7 @@ q "insert into public.automations (business_id, name, trigger_type, status) valu
    insert into public.integrations (business_id, provider, integration_type, status) values ('$TEST', 'telnyx', 'phone', 'active'), ('$TEST', 'vapi', 'voice', 'active');
    insert into public.ai_agents (business_id, name, agent_type, is_default, status) values ('$TEST', 'Ava', 'receptionist', true, 'active');
    insert into public.ai_agent_configs (agent_id, business_id, system_prompt, escalation_rules)
-     select id, '$TEST', 'You answer calls for the test business politely.', '{\"transfer_to\": {\"type\": \"owner\"}}' from public.ai_agents where business_id = '$TEST';
+     select id, '$TEST', 'You answer calls for the test business politely.', '{\"transfer_to\": {\"type\": \"owner\"}, \"fallback_number\": \"+12125550186\"}' from public.ai_agents where business_id = '$TEST';
    insert into public.knowledge_items (business_id, kind, title, answer, status) values ('$TEST', 'faq', 'Hours', 'Nine to five', 'ready');
    insert into public.activation_tests (business_id, ok) values ('$TEST', true);
    -- the owner's photo ID, verified (go live needs it since zella_owner_onboarding.sql)

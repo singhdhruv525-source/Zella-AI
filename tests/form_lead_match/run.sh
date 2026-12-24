@@ -17,6 +17,7 @@
 #     apply and the behavior passes.
 #   ZTEST_DB (default zflm_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/form_lead_match"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zflm_$$}
@@ -34,7 +35,7 @@ fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
 # the base is production just before #678 (--until; sql/MANIFEST lists #678, #725 and #727 as applied on 7 Dec 2026), the
 # state this suite was written for: it applies #678 itself in either order and the key helper itself. The check on
-# today's production (the full manifest) is at the end
+# production now is at the end
 fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" --until zella_message_caller_match > /dev/null || { bad "build $1"; return 1; }
   [ "$(err "$1" "$REPO/sql/zella_merge_ledger.sql")" = "" ] || { bad "apply sql/zella_merge_ledger.sql on $1"; return 1; }; }
 withkey() { [ "$(err "$1" "$CK")" = "" ] || { bad "apply sql/zella_contact_key.sql on $1"; return 1; }; }
@@ -440,14 +441,11 @@ if "${REPO}/tests/lib/build_live.sh" "$KV" --until zella_message_caller_match > 
 else bad "build of the key copy"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$KV\" with (force)" > /dev/null
 
-# today's production (the full sql/MANIFEST: #678, #725, the key helper and #727's stop line applied 7 Dec 2026, and the
-# 8 Dec cards, the ledger file among them, card 13): the ledger file applies again (a re-run) and this file applies on
-# it as it comes, the key helper already there, and the behavior passes (CodeAnt nitpick on #745)
+# production now (every file of sql/MANIFEST, this one and the ones made since among them, sql/zella_form_lead_merged_into.sql,
+# which edits its functions): nothing is applied, and the behavior passes
 V="${DB}_now"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$V" || exit 1; made+=("$V")
-if "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; then
-  r=""; for f in "$REPO/sql/zella_merge_ledger.sql" "$M"; do e=$(err "$V" "$f"); [ -n "$e" ] && r="$r $(basename "$f"):$e"; done
-  [ -z "$r" ] && [ "$(behavior "$V")" = "ALL PASSED" ] && ok "on today's production (the full manifest), the ledger file and this file apply and the behavior passes" \
-    || bad "on today's production: [$r] $(behavior "$V")"
+if ZLIVE_BUSINESSES=1 "$REPO/tests/lib/build_live.sh" "$V" > /dev/null; then
+  [ "$(behavior "$V")" = "ALL PASSED" ] && ok "on production now, with nothing applied, the behavior passes" || bad "on production now: $(behavior "$V")"
 else bad "build of today's production"; fi
 "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 

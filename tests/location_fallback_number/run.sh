@@ -3,11 +3,14 @@
 # On an isolated copy of today's production (QA-1); fake businesses and numbers (SEC-4); nothing is sent.
 #   tests/location_fallback_number/run.sh       (run-unique names by default)
 set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# applied with zella_fallback_number_required just before it: production before both, then production now
+. "$REPO/tests/lib/own_state.sh" zella_location_fallback_number zella_fallback_number_required
 ZSFX="$$_$RANDOM"; DB=${DB:-zlfn_run_$ZSFX}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zlfn_tpl_$ZSFX} LOC_BASE=now
 . "$(dirname "$0")/../locations/lib.sh"; . "$REPO/tests/lib/name_claim.sh"
 TMPD=$(mktemp -d); zclaim_on_exit() { rm -rf "$ZLOG" "$TMPD"; }
 M=zella_location_fallback_number; N=zella_fallback_number_required
-zclaim_init "$DB" "$ZPG_TEMPLATE"; zclaim_build || { echo "FAIL build"; exit 1; }
+zclaim_init "$DB" "$ZPG_TEMPLATE"; zclaim_build ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 loc_people
 A=$(mkbiz 'Test Acme Salons'); B=$(mkbiz 'Test Other Diner'); C=$(mkbiz 'Test Paused Spa')
@@ -26,11 +29,17 @@ fb() { q "select coalesce(value ->> 'fallback_number', 'none') from public.locat
 num() { q "$1" 2>&1 | err; }
 
 # ---- before
+if ! zown_now; then
 apply $M; grep -q "VERSION_MISMATCH: apply sql/zella_fallback_number_required.sql first" "$ZLOG/apply_$M" && ok "before $N it refuses, naming it" || bad "dependency: $(apply_err $M)"
 apply $N || { bad "apply $N: $(apply_err $N)"; loc_done; exit 1; }
 [ "$(set_ "${U}01" "$LA" +15125550301 +15125550202)" = ok ] && [ "$(fb "$LA")" = +15125550202 ] && ok "before: an owner saves another business's Zella Voice number as a location's fallback (the gap)" || bad "before: $(set_ "${U}01" "$LA" +15125550301 +15125550202)"
 e=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$REPO/sql/$M.sql" 2>&1 | grep -m1 -o ISOLATION_REQUIRED); [ "$e" = ISOLATION_REQUIRED ] && ok "refuses repeatable read" || bad "isolation"
 apply_cycle $M
+else   # production now: the one saved before the file is written past its check
+  q "alter table public.location_settings disable trigger zella_location_fallback_guard" > /dev/null
+  q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$A', '$LA', 'transfers', '{\"transfer_number\": \"+15125550301\", \"fallback_number\": \"+15125550202\"}')" > /dev/null || bad "fixture: one saved before"
+  q "alter table public.location_settings enable trigger zella_location_fallback_guard" > /dev/null
+fi
 [ "$(q "select bool_or(has_function_privilege(r, f, 'execute')) from unnest(array['anon','authenticated','service_role']) r, unnest(array['public.zella_location_fallback_guard()', 'public.zella_location_fallback_number_guard()']) f")" = f ] && ok "nobody can call the two trigger functions" || bad "grants"
 
 # ---- the steps file's read only query lists the one saved before
@@ -79,10 +88,12 @@ race "$(R +15125550395)" "$(W +15125550395)"; [ "$RACE_OVERLAP" = yes ] && grep 
 race "$(W +15125550396)" "$(R +15125550396)"; [ "$RACE_OVERLAP" = yes ] && grep -q FALLBACK_NUMBER_REQUIRED "$TMPD/r2" && ok "a fallback being saved: the registration waits, then is refused" || bad "race 2: $RACE_OVERLAP $(cat "$TMPD/r2")"
 
 # ---- drift, order
+if ! zown_now; then
 S0=$(snapshot); q "alter table public.location_settings disable trigger zella_location_fallback_guard" > /dev/null
 apply $M; a=$(grep -c VERSION_MISMATCH "$ZLOG/apply_$M"); rollback $M; b=$(grep -c ROLLBACK_DRIFT "$ZLOG/rollback_$M"); q "alter table public.location_settings enable trigger zella_location_fallback_guard" > /dev/null
 [ "$a" -ge 1 ] && [ "$b" -ge 1 ] && [ "$(snapshot)" = "$S0" ] && ok "a switched off check stops the file and its rollback, changing nothing" || bad "drift $a $b"
 q "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_location_fallback_number_guard()'::regprocedure), 'begin', 'begin '); end \$x\$" > /dev/null; S0=$(snapshot)
 apply $M; a=$(grep -c VERSION_MISMATCH "$ZLOG/apply_$M"); rollback $M; b=$(grep -c ROLLBACK_DRIFT "$ZLOG/rollback_$M")
 [ "$a" -ge 1 ] && [ "$b" -ge 1 ] && [ "$(snapshot)" = "$S0" ] && ok "so does a changed function" || bad "function drift $a $b"
+fi
 loc_done; ZCLAIM_STATUS=$([ "$fails" = 0 ] && echo 0 || echo 1); exit "$ZCLAIM_STATUS"

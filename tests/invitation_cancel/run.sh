@@ -7,6 +7,7 @@
 #   3. after the cancel removed the seat, inviting the same person again and signing in through the link activates
 #      the new seat.
 set -uo pipefail
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zle_invitation_cancel_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
@@ -42,6 +43,9 @@ v=$(accept); s=$(q "select status from public.business_members where business_id
 v=$(q "update public.business_members set status = 'inactive' where business_id = '$BIZ' and user_id = '$OWNER'" 2>&1)
 [[ "$v" == *business_members_status_check* ]] && ok "a seat can't be set inactive, so the cancel deletes the invited seat" || bad "inactive: $v"
 
+# Finish needs the business's fallback number before the owner's invitation is sent (REQ-BIL-34)
+q "with a as (insert into public.ai_agents (business_id, name, is_default, agent_type) values ('$BIZ', 'Receptionist', true, 'receptionist') returning id)
+   insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) select id, '$BIZ', '{\"fallback_number\": \"+12125550186\"}'::jsonb from a" > /dev/null || bad "receptionist"
 # what invitation_cancel does, then what Owner and Finish (or Resend) do for the same person
 q "delete from public.business_members where business_id = '$BIZ' and user_id = '$OWNER' and role = 'owner' and status = 'invited';
    insert into public.business_invitations (business_id, email, owner_name, invited_by, status, auth_user_id, invited_at, expires_at, role)
