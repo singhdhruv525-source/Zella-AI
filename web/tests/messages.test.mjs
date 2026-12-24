@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { messagesWaiting } from "../src/home/homeReads.js";
 import { notThereYet, readOldList } from "../src/messages/oldList.js";
 import { receptionistName } from "../src/receptionistName.js";
-import { answering, clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
+import { goesAt, sentWords, answering, clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
 
 const keys = (role, over = {}) => tabsFor({ role, ...over }).map((t) => t.key);
 
@@ -43,6 +43,22 @@ test("unread and waiting for a person", () => {
   assert.equal(isUnread({ last_inbound_at: null }), false);
   assert.equal(needsPerson({ waiting: true, handover_at: "x" }), true);
   for (const c of [{ waiting: false, handover_at: "x" }, { waiting: true, handover_at: null }, {}]) assert.equal(needsPerson(c), false);
+});
+
+test("a new text that waits for contact hours says when it goes, on the business's clock", () => {
+  const tz = "America/New_York", now = new Date("2026-12-25T07:00:00Z");   // 2 AM there
+  assert.equal(goesAt("2026-12-25T14:00:00Z", tz, now), "Scheduled for 9:00 AM today");
+  assert.equal(goesAt("2026-12-26T14:00:00Z", tz, new Date("2026-12-26T01:00:00Z")), "Scheduled for 9:00 AM tomorrow");
+  assert.match(goesAt("2026-12-28T14:00:00Z", tz, now), /^Scheduled for 9:00 AM, .*Dec 28/);
+  for (const v of [null, undefined, "nonsense", "2026-12-25T06:00:00Z"]) assert.equal(goesAt(v, tz, now), null);
+  const at = "2026-12-25T07:00:00Z", m = { sender_type: "agent", created_at: at, metadata: { delivery: "queued", send_after: "2026-12-25T14:00:00Z" } };
+  const log = [{ id: "s", direction: "outbound", created_at: at, status: "queued" }];
+  assert.equal(deliveryOf(m, { log, live: true, tz, now }).text, "Scheduled for 9:00 AM today");
+  assert.equal(deliveryOf(m, { log, live: false, tz, now }).text, "Not sent: not live yet");
+  assert.equal(deliveryOf(m, { log: [{ ...log[0], status: "sent" }], live: true, tz, now }).text, "Sent");
+  assert.equal(sentWords({ send_after: "2026-12-25T14:00:00Z" }, { what: "Message", tz, live: true, now }), "Message scheduled for 9:00 AM today.");
+  assert.equal(sentWords({ send_after: "2026-12-25T14:00:00Z" }, { what: "Message", tz, live: false, now }), "Message queued to send.");
+  assert.equal(sentWords({ send_after: null }, { what: "Reply", tz, live: true, now }), "Reply queued to send.");
 });
 
 test("what became of a message is read from the text or email it became, never guessed", () => {

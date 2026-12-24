@@ -20,7 +20,7 @@ import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { supabase } from "../supabase";
 import { Composer } from "./Composer";
 import { SavedReplies } from "./SavedReplies";
-import { answering, consentWords, conversationWords, deliveryOf, draftKey, isUnread, listName, mergeMessages, messageTime, ownWords, saveDraft, threadItems } from "./messageModel";
+import { answering, consentWords, conversationWords, deliveryOf, draftKey, isUnread, listName, mergeMessages, messageTime, ownWords, saveDraft, sentWords, threadItems } from "./messageModel";
 import { oneColumn } from "./oneColumn";
 import { SuggestionCard } from "./Suggested";
 import { useDraft } from "./useDraft";
@@ -291,7 +291,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
             {older.error && <p role="alert" className="tw:m-0 tw:text-center tw:text-sm tw:text-destructive">Couldn't load earlier messages. {older.error}</p>}
             {!shown.length && <p className="tw:m-auto tw:text-sm tw:text-muted-foreground">{data.partial ? "No messages to show." : "No messages yet."}</p>}
             {shown.map((m) => m.call ? <CallLine key={m.id} call={m} tz={tz} receptionist={receptionist} href={callHref?.(m.id)} onOpen={onOpenCall} /> : m.note ? <InternalNote key={m.id} n={m} tz={tz} /> : <Bubble key={m.id} m={m} tz={tz} customer={name} receptionist={receptionist} nameOf={roster.nameOf} say={say}
-              delivery={deliveryOf(m, { log: data.log, since: data.since, live: channelLive })} />)}
+              delivery={deliveryOf(m, { log: data.log, since: data.since, live: channelLive, tz })} />)}
           </>
         )}
         {failed}
@@ -312,7 +312,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
             tools={(add, busyNow) => <><SavedReplies workspace={workspace} onPick={add} disabled={busyNow} />{noteButton}</>}
             hint={channelLive === false ? `${channel === "email" ? "Emails" : "Texts"} aren't live yet, so this is saved here and not delivered.` : ""}
             send={(request, d) => supabase.rpc("zella_message_send", { p_business_id: workspace.id, p_request_id: request, p_conversation_id: c.id, p_body: d.body.trim(), p_subject: channel === "email" ? d.subject?.trim() || null : null })}
-            onSent={async () => { onNotice("Reply queued to send."); await onChanged(); reload(); }} />
+            onSent={async (answer) => { onNotice(sentWords(answer, { what: answer?.send_after ? "Text" : "Reply", tz, live: channelLive })); await onChanged(); reload(); }} />
         )}
       </div>}
       {task && <NewTaskModal workspace={workspace} about={{ id: person.id, name }} conversation={c.id} onClose={() => setTask(false)} onSaved={(m) => { setTask(false); onNotice(m); }} />}
