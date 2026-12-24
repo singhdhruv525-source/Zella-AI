@@ -5570,9 +5570,9 @@ the table), and `?person=<id>` on the first for one person, opened from anywhere
 reached that way: the switches, then the consent record, as for sending, and also closed when another customer with the same number or address opted out. Until then, when they opted out and when the read failed, the same button is greyed out, and pressing it says why in a small popup
 above it (D-378); a failed read can be tried again there.
 
-**An opt out holds for the number and the address (D-384, NN-8; built 24 Dec 2026, not applied: `sql/zella_shared_opt_outs.sql`).** The switches on one record also
+**An opt out holds for the number and the address (D-384, NN-8; built 24 Dec 2026, not applied: `sql/zella_shared_opt_outs.sql`).** The switches and the consent record of one customer also
 close calls, texts and WhatsApp for every record of that business with the same number, and email for every one with the same address. `zella_can_contact` asks
-`zella_shared_opt_out`, so every send, claim and suggestion does; `zella_send_refused`, the last check before a provider, asks it too for a number on nobody's name.
+`zella_shared_opt_out`, so every send, claim and suggestion does; `zella_send_refused`, the last check before a provider, asks it too for the number a call really goes to, when that is on nobody's name or not the customer's own.
 
 **Calendar (REQ-CRM-08; D-376, approved and built 24 Dec 2026, not deployed; `web/src/calendar/`).** One page for every industry, from the kit's
 event calendar. Address: `/app/calendar?view=day|week|month|list&day=&who=`. Resources, Recurring visits, Check ins and Waitlist stay its links on top

@@ -3147,4 +3147,4 @@ _(24 Dec 2026; Decided; rules: PRV-8; `web/src/settings/VoiceSelect.jsx`, `showP
 **An opt out holds for everyone who shares the number or address (owner, 24 Dec 2026).** "Fix sending gap". Turning off calls, texts, email or all contact on one
 customer record now also stops them through any other record of that business with the same number (calls, texts, WhatsApp) or the same address (email). Often it is
 the same person twice; a family who shares a phone is closed together. Turning it off again on the record that has it opens the others. Never across businesses
-(`REQ-COM-ISO-03`). The buttons (`zella_contact_choices`) and sending (`zella_can_contact`) give the same answer.
+(`REQ-COM-ISO-03`). A no kept in the other record's consent counts like a switch, and a call is checked by the number it really goes to, whoever it is for. The buttons (`zella_contact_choices`) and sending (`zella_can_contact`) give the same answer.
