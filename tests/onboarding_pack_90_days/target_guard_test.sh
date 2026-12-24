@@ -16,7 +16,7 @@ OUT=$(ZT_DB=$KEEP bash "$RUN" 2>&1); rc=$?
 [ $rc -ne 0 ] && grep -q "REFUSED: $KEEP already exists" <<< "$OUT" && [ "$("${P[@]}" -d $KEEP -c "select x from marker")" = 42 ] \
   && ok "refuses a database that already exists and leaves it untouched" || bad "existing database: rc $rc, $OUT"
 OUT=$(ZT_DB=$KEEP ZPG_TEMPLATE=$KEEP bash "$RUN" 2>&1); rc=$?
-[ $rc -ne 0 ] && grep -q "REFUSED: $KEEP is the template database" <<< "$OUT" && [ "$("${P[@]}" -d $KEEP -c "select x from marker")" = 42 ] \
+[ $rc -ne 0 ] && grep -qE "REFUSED: $KEEP is the template database|DB must not be the build template \($KEEP\)" <<< "$OUT" && [ "$("${P[@]}" -d $KEEP -c "select x from marker")" = 42 ] \
   && ok "refuses the template as its target and leaves it untouched" || bad "template target: rc $rc, $OUT"
 N1=$(grep -o 'zonbpack90_\$\$_\${RANDOM}' "$RUN" | head -1)
 [ -n "$N1" ] && ok "with no name given, each run uses a new name (process id and a random number)" || bad "default name"

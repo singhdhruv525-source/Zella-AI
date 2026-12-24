@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_client_files.sql` | **Built, not applied.** 24 Dec 2026: files and photos on a person (`REQ-CRM-07`). `crm_record_files` gets `customer_id`; a file belongs to a record or a person, never both. `zella_begin_client_file` reserves one with the same limits; upload, content check, links, removal and clean up are the ones records use. An erasure removes them. Exact rollback (files on people are lost, those on records stay). Tests `tests/clients_page/run.sh`. | Yes: a column, a check, a key and an index on `crm_record_files`, `record_id` may be empty, a trigger there and on `audit_logs`; two new functions, four replaced (archived) |

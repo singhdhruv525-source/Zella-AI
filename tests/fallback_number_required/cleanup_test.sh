@@ -14,6 +14,7 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; SUITE=${1:-$REPO/tests/fallback_number_required/run.sh}
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+export BEFORE=1   # the suite as one run (its first part, tests/lib/own_state.sh), so one database and one template per case
 ZSFX=${ZSFX:-$$_$RANDOM}; [[ "$ZSFX" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZSFX $ZSFX"; exit 1; }
 DB=zr12_cl_$ZSFX; TPL=zr12_cl_tpl_$ZSFX; DB2=zr12_cl_b_$ZSFX; TPL2=zr12_cl_tplb_$ZSFX; DB3=zr12_cl_c_$ZSFX; TPL3=zr12_cl_tplc_$ZSFX
 . "$REPO/tests/lib/isolated_guard.sh"

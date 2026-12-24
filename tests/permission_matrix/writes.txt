@@ -211,6 +211,13 @@ zella_remove_record_file | managers | Records and tasks: create, work on, assign
 zella_save_record | managers | Records and tasks: create, work on, assign; private fields
 zella_set_record_status | managers | Records and tasks: create, work on, assign; private fields
 zella_staff_create_task | managers | Records and tasks: create, work on, assign; private fields
+zella_task_add | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
+zella_task_change | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
+zella_task_note | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
+zella_task_reopen | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
+zella_begin_client_file | managers | Records and tasks: create, work on, assign; private fields | after zella_client_files
+zella_client_note | managers | Records and tasks: create, work on, assign; private fields | after zella_clients
+zella_client_note_remove | managers | Records and tasks: create, work on, assign; private fields | after zella_clients
 
 # Inbox; suggested messages; sending failed; reviews
 zella_decide_draft | managers | Inbox; suggested messages; sending failed; reviews
@@ -221,14 +228,18 @@ zella_inbox_handover | managers | Inbox; suggested messages; sending failed; rev
 zella_inbox_mark_read | managers | Inbox; suggested messages; sending failed; reviews
 zella_inbox_reply | managers | Inbox; suggested messages; sending failed; reviews
 zella_inbox_update | managers | Inbox; suggested messages; sending failed; reviews
+zella_message_send | managers | Inbox; suggested messages; sending failed; reviews | after zella_crm_messages
 zella_list_drafts | managers | Inbox; suggested messages; sending failed; reviews
 zella_meta_staff_reply | managers | Inbox; suggested messages; sending failed; reviews
 zella_meta_staff_template | managers | Inbox; suggested messages; sending failed; reviews
 zella_retry_automation_run | managers | Inbox; suggested messages; sending failed; reviews
 zella_retry_dead_letter | managers | Inbox; suggested messages; sending failed; reviews
 zella_retry_failed | managers | Inbox; suggested messages; sending failed; reviews
+zella_typed_decide | managers | Inbox; suggested messages; sending failed; reviews | after zella_typed_sends
+zella_social_mark_sent | managers | Inbox; suggested messages; sending failed; reviews | after zella_send_unknown
 zella_review_add | managers | Inbox; suggested messages; sending failed; reviews
 zella_review_decide | managers | Inbox; suggested messages; sending failed; reviews
+zella_social_mark_sent | managers | Inbox; suggested messages; sending failed; reviews | after zella_send_unknown
 
 # Money: raise a charge, record a payment
 zella_create_charge | managers | Money: raise a charge, record a payment
@@ -255,6 +266,10 @@ zella_spam_list_add | managers | Spam lists and review queue
 zella_spam_list_remove | managers | Spam lists and review queue
 zella_spam_note | managers | Spam lists and review queue
 zella_spam_review | managers | Spam lists and review queue
+zella_call_mark_spam | managers | Spam lists and review queue | after zella_call_mark_spam
+zella_conversation_mark_spam | managers | Spam lists and review queue | after zella_crm_messages
+zella_saved_reply_save | managers | Inbox; suggested messages; sending failed; reviews | after zella_crm_messages
+zella_saved_reply_remove | managers | Inbox; suggested messages; sending failed; reviews | after zella_crm_messages
 
 # No row names it: the notice callers hear (Tell callers), cleared or set for some hours
 zella_clear_live_notice | question | No row names it: the notice callers hear (Tell callers), cleared or set for some hours

@@ -17,6 +17,7 @@ import { friendlyError } from "../adminOps.jsx";
 import { readIndustriesAnswer, businessWord } from "../../industryModules";
 import { isPlatformOwner } from "../../lib/platformOwner.js";
 import { BOOKING_WORDS, FILTERS, filterCounts, filterIndustries, industryPath, readIndustryRoute } from "./industries.js";
+import { dashboardOf } from "../../navigation/dashboards.js";
 import { IndustryDetail } from "./IndustryDetail.jsx";
 import { IndustryMark, IndustryTags } from "./IndustryParts.jsx";
 import { NewIndustryDialog } from "./IndustryDialogs.jsx";
@@ -31,6 +32,7 @@ function IndustryCard({ industry, onOpen }) {
           <div className="tw:min-w-0">
             <div className="tw:truncate tw:font-semibold">{industry.name}</div>
             <div className="tw:text-sm tw:text-muted-foreground">{BOOKING_WORDS[industry.bookingModel] ?? "Booking not set"}</div>
+            {dashboardOf(industry.crmDashboard) && <div className="tw:text-sm tw:text-muted-foreground">{dashboardOf(industry.crmDashboard).name} dashboard</div>}
           </div>
         </div>
         <IndustryTags industry={industry} />

@@ -18,7 +18,7 @@ done
 for d in "$PLAIN" "$TPL"; do
   out=$(ZTEST_DB=$d timeout 120 bash "$REPO/tests/messaging_safety_order/run.sh" 2>&1); code=$?
   kept=$("${A[@]}" -d "$d" -c "select count(*) from keep_me" 2>/dev/null)
-  [ $code -ne 0 ] && [[ "$out" == *REFUSED* ]] && [ "$kept" = 1 ] \
+  [ $code -ne 0 ] && [[ "$out" == *REFUSED* || "$out" == *"$d is a template of other tests"* ]] && [ "$kept" = 1 ] \
     && ok "an existing database ($([ "$d" = "$TPL" ] && echo "marked as a template" || echo plain)) is refused and left untouched" \
     || bad "existing $d: exit $code, kept [$kept], $(echo "$out" | tail -1)"
 done

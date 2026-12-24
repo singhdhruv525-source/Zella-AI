@@ -55,7 +55,7 @@ psql(DB, `
   insert into public.staff_members (business_id, name, title) values ('${BIZ}', 'Sam Test', 'Stylist');
   with ag as (insert into public.ai_agents (business_id, name, agent_type, is_default) values ('${BIZ}', 'Ava', 'receptionist', true) returning id)
   insert into public.ai_agent_configs (agent_id, business_id, system_prompt, escalation_rules)
-    select id, '${BIZ}', 'You are the receptionist for a test studio.', '{"transfer_to": {"type": "owner"}}' from ag;
+    select id, '${BIZ}', 'You are the receptionist for a test studio.', '{"transfer_to": {"type": "owner"}, "fallback_number": "+12125550186"}' from ag;
   insert into public.integrations (business_id, provider, integration_type, status) values ('${BIZ}', 'telnyx', 'phone', 'active'), ('${BIZ}', 'vapi', 'voice', 'active');
   insert into public.knowledge_items (business_id, title, answer, status) values ('${BIZ}', 'Parking', 'Free parking behind the studio.', 'ready');
   insert into public.automations (business_id, name, trigger_type, status) values ('${BIZ}', 'Missed call text', 'missed_call', 'paused');

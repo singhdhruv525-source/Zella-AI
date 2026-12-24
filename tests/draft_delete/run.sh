@@ -37,6 +37,8 @@ draft() { # name -> id of a draft made the real way, with a pending owner invita
        values ('$b', 'business_registration', '$b/business_registration/a.pdf', 'a.pdf', 'application/pdf', 10, 'pending_review', '$OWN');
      insert into storage.objects (bucket_id, name) values ('business-documents', '$b/business_registration/a.pdf'), ('business-documents', '$b/other/orphan.png');
      insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id) values ('$b', '$OWN', 'business.draft_created', 'business', '$b')" > /dev/null || exit 1
+  # the wizard's Phone step: a fallback number, needed before the owner's invitation is sent and before going live
+  q "update public.ai_agent_configs c set escalation_rules = coalesce(c.escalation_rules, '{}') || '{\"fallback_number\": \"+12125550186\"}' from public.ai_agents a where a.id = c.agent_id and a.is_default and a.business_id = '$b'" > /dev/null || exit 1
   echo "$b"
 }
 q "insert into storage.buckets (id, name) values ('business-documents', 'business-documents') on conflict do nothing" > /dev/null 2>&1

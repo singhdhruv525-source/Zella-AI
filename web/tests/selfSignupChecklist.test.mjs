@@ -9,6 +9,7 @@ import { CHECKLIST_STATES, FORWARD_WHEN, NOTIFY_DEFAULT, NOTIFY_EVENTS, REVIEW_M
   decidePage, notificationProblem, notificationSummary, pathOf, phoneDigits, signupError, stepFromPath, usTime, validAreaCode, validPhone,
   waitingState, holdWords } from "../src/signup/signupModel.js";
 import { CARRIERS } from "../src/wizard/forwardingCodes.js";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const checklist = src("signup/SignupChecklist.jsx"), waiting = src("signup/SignupWaiting.jsx"), api = src("signup/signupApi.js"),
@@ -146,7 +147,7 @@ test("wiring: each save calls its own function, none names a business; the ID go
   assert.match(api, /rpc\("zella_signup_checklist_status"\)/);
   assert.match(api, /rpc\("zella_signup_number_reserve", \{ p_choice: choice, p: details \}\)/);
   assert.match(api, /rpc\("zella_signup_notifications_save", \{ p: prefs \}\)/);
-  assert.match(api, /rpc\("zella_signup_test_call_request"\)/);   // the owner calls Ava: no number
+  assert.match(api, /rpc\("zella_signup_test_call_request"\)/);   // the owner calls the receptionist: no number
   assert.match(api, /rpc\("zella_signup_submit"\)/);
   assert.match(api, /invoke\("owner-onboarding", \{ body: \{ action, signup: true, \.\.\.payload \} \}\)/);
   assert.match(api, /kind: "owner_identity"/);
@@ -169,7 +170,7 @@ test("honest states: number search and test calls say they open soon; nothing fa
   // the saved number never comes back: only the last four, and the field starts empty
   assert.match(checklist, /useState\(item\?\.choice === "keep" \? "" : businessPhone/);
   assert.match(checklist, /Submit for approval/);
-  assert.match(checklist, /Opens when your ID, phone, notifications and Teach Ava are done\./);
+  assert.match(checklist, /Opens when your ID, phone, notifications and Teach \$\{RECEPTIONIST\} are done\./);
 });
 
 test("screen text: no dashes, Zella Voice in full, 44px targets on buttons", () => {
@@ -182,14 +183,14 @@ test("screen text: no dashes, Zella Voice in full, 44px targets on buttons", () 
   for (const m of checklist.matchAll(/<Button [^>]*>/g)) assert.match(m[0], /TAP/, m[0]);
 });
 
-test("D-340: the card hold and the seven Teach Ava cards on the checklist", () => {
+test("D-340: the card hold and the seven the Teach step cards on the checklist", () => {
   const now = new Date("2026-12-21T15:00:00Z");
   const items = { ...TODO, hold: { state: "held", deadline: "2026-12-27T15:00:00Z", amount_minor: 124800 }, teach: { state: "todo", confirmed: 3, total: 7 } };
   const rows = checklistRows(items, "America/Chicago");
   assert.deepEqual(rows.map((r) => r[0]), ["payment", "teach", "id", "phone", "notifications", "test_call"]);
   assert.equal(rows[0][1], "Card held, not charged");
   assert.match(rows[0][2], /^\$1,248 held on your card, not charged\. Finish and send your checklist by Sunday, Dec 27\. It's charged only when Zella Voice approves your business\.$/);
-  assert.equal(rows[1][2], "Ava knows 3 of 7 things. Confirm each part with That's right.");
+  assert.equal(rows[1][2], `${RECEPTIONIST} knows 3 of 7 things. Confirm each part with That's right.`);
   assert.equal(rows[1][6], "required");
   assert.equal(rows[1][3], "action", "the cards are the first open required row");
   const done = checklistRows({ ...items, teach: { state: "done", confirmed: 7, total: 7 } }, "America/Chicago");
@@ -226,9 +227,9 @@ test("D-340: the payment row: held, ending, released (pay again) and paid, rende
   assert.match(checklist, /key === "payment" \? <StatusBadge tone=\{rowBadge\?\.tone\}>\{rowBadge\?\.label\}<\/StatusBadge>/);
 });
 
-// #929 review: reopening the Teach Ava cards after a save shows the new answers. The panel is seeded from the stored
+// #929 review: reopening the Teach step cards after a save shows the new answers. The panel is seeded from the stored
 // answers with every answer saved since laid on top (the checklist keeps them), never from the stale status alone.
-test("D-340: reopening Teach Ava after a save shows the saved answers, not the stale ones", async () => {
+test("D-340: reopening the Teach step after a save shows the saved answers, not the stale ones", async () => {
   const { teachSeed } = await import("../src/signup/signupModel.js");
   const stale = { teach: { services: { content: { items: ["Old"] }, confirmed: false }, hours: { content: { days: "Mon" }, confirmed: true } } };
   const saved = { services: { content: { items: ["Drain cleaning"] }, confirmed: true } };

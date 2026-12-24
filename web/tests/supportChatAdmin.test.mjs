@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { adminChatError, businessChips, freshWaiting, idWords, money, reasonChip, stateChip, statusChip, stepWords, tierWords, waitWords, zoneWords } from "../src/admin/supportChat/chatAdmin.js";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 
 test("the reason chip: critical in the danger tone, abuse and asked a heads up", () => {
   assert.deepEqual(reasonChip({ reason: "critical_billing", critical: true, reason_words: "Critical: billing" }), { tone: "danger", text: "Critical: billing" });
@@ -16,7 +17,7 @@ test("status, wait and step words", () => {
   const now = Date.parse("2026-12-21T15:00:00Z");
   assert.equal(waitWords({ status: "waiting", escalated_at: "2026-12-21T14:54:00Z" }, now), "Waiting 6 min");
   assert.equal(waitWords({ status: "assistant", last_message_at: "2026-12-21T14:56:00Z" }, now), "Last message 4 min ago");
-  assert.equal(stepWords("teach"), "Step 4 of 9, Teach Ava");
+  assert.equal(stepWords("teach"), `Step 4 of 9, Teach ${RECEPTIONIST}`);
   assert.equal(stepWords("nonsense"), null);
 });
 

@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 import {
   EMPTY, addChip, articleChip, articleProblem, canArchive, canPublish, canRestore, codeOf, countChips, editorDirty, editorForm, editorHeading,
   errorWords, removeChip, settingsChanges, settingsForm, settingsProblem, slugFrom, testProblem, testResult, topicFilters, topicWords, versionBy,
@@ -24,7 +25,7 @@ test("count chips leave out what is zero", () => {
 
 test("topic filters: all first, then the known order, each with its count", () => {
   const rows = [{ topic: "plans" }, { topic: "ava" }, { topic: "ava" }, { topic: "custom_topic" }];
-  assert.deepEqual(topicFilters(rows), [["", "All topics", 4], ["ava", "Ava", 2], ["plans", "Plans", 1], ["custom_topic", "Custom topic", 1]]);
+  assert.deepEqual(topicFilters(rows), [["", "All topics", 4], ["ava", RECEPTIONIST, 2], ["plans", "Plans", 1], ["custom_topic", "Custom topic", 1]]);
   assert.equal(topicWords("crm"), "CRM");
   assert.equal(topicWords(null), EMPTY);
 });
@@ -60,14 +61,14 @@ test("the server's refusals in words, and Try again otherwise", () => {
 });
 
 test("a new article's address from its title", () => {
-  assert.equal(slugFrom("Holiday hours: what Ava says"), "holiday-hours-what-ava-says");
+  assert.equal(slugFrom("Holiday hours: what callers hear"), "holiday-hours-what-callers-hear");
   assert.equal(slugFrom("  Plans & add ons  "), "plans-add-ons");
   assert.equal(slugFrom("!!"), null);
   assert.equal(slugFrom("x".repeat(80)).length, 60);
 });
 
 test("an article form is checked before it is sent", () => {
-  const ok = { title: "Holiday hours", body: "Ava says the business's holiday hours.", topic: "ava", audience: "everyone" };
+  const ok = { title: "Holiday hours", body: `${RECEPTIONIST} says the business's holiday hours.`, topic: "ava", audience: "everyone" };
   assert.equal(articleProblem(ok, true), null);
   assert.equal(articleProblem({ ...ok, title: " " }, true), "Write a title.");
   assert.equal(articleProblem({ ...ok, body: "" }, true), "Write the words the assistant reads.");
@@ -136,7 +137,7 @@ test("quick questions: up to 6, no repeats, at most 60 characters", () => {
 
 test("test results in words", () => {
   const reply = testResult({ outcome: { kind: "reply", text: "Coming later.", actions: [{ kind: "open_plans" }, { kind: "go_step", step: "teach" }] }, called: true });
-  assert.deepEqual([reply.chip, reply.text, reply.buttons], ["Answered", "Coming later.", ["Compare the plans", "Go to Teach Ava"]]);
+  assert.deepEqual([reply.chip, reply.text, reply.buttons], ["Answered", "Coming later.", ["Compare the plans", `Go to Teach ${RECEPTIONIST}`]]);
   const rule = testResult({ outcome: { kind: "handover", reason: "critical_billing" }, called: false });
   assert.deepEqual([rule.chip, rule.tone, rule.note], ["Critical: billing", "danger", "The rules sent this to the team before any AI call."]);
   assert.equal(testResult({ outcome: { kind: "failed", why: "not_configured" } }).chip, "Not set up yet");
@@ -146,7 +147,7 @@ test("test results in words", () => {
   assert.equal(testResult(null), null);
   assert.equal(testProblem(" "), "Write a question.");
   assert.equal(testProblem("x".repeat(501)), "Keep the question to 500 characters.");
-  assert.equal(testProblem("What does Ava do?"), null);
+  assert.equal(testProblem(`What does ${RECEPTIONIST} do?`), null);
 });
 
 test("the page: no model names, 44px targets for its controls", () => {

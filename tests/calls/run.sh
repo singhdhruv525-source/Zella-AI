@@ -4,6 +4,8 @@
 # (tests/lib/local_voice.sh). Never point this at production. UNTIL=<file> runs the same checks on the state before that
 # file of sql/MANIFEST: UNTIL=zella_setup_enforcement fails, as it did before setup's choices were enforced.
 set -uo pipefail
+export ZLIVE_PENDING=${ZLIVE_PENDING-zella_slot_seconds}   # an offered time is never before the notice; pending (tests/slot_seconds)
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZDB=${ZDB:-zcalls_$$}
 . "$REPO/tests/lib/isolated_guard.sh"

@@ -11,6 +11,7 @@
 # drift refused. D-173: never an admin from here (ADMIN_OWNER_ONLY).
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Nothing is emailed. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_staffinvite}
+. "$REPO/tests/lib/own_state.sh" zella_admin_staff_invite   # applied: production just before this file, then production now
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_admin_staff_invite.sql"; RB="$REPO/sql/rollback/zella_admin_staff_invite_rollback.sql"
 SIG_I='zella_admin_staff_invite(uuid,uuid,text,text,text,text)'; SIG_F='zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'
@@ -27,13 +28,16 @@ invite() { # actor business email role [reason] [field]
 invs() { q "select count(*) from public.business_invitations where business_id = '${2:-$A}' and lower(email) = '$1'"; }
 fin() { srv "select public.zella_admin_staff_invite_finalize('$1', '$2', '$3', false)"; }
 
+if ! zown_now; then   # production now has the file: nothing is applied there
 [ "$(fns)/$(idx)" = "0/0" ] && ok "before: an admin can't invite a staff member from the business page" || bad "before"
 # D-150: a hard gate, not only a written hold: the file refuses until the failed payment stop check exists (#671)
 q "alter function public.zella_payment_stop_note(uuid, text) rename to zr_note_hidden" > /dev/null   # production has it: hidden for this check
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"PAYMENT_STOP_MISSING"* ]] && [ "$(fns)/$(idx)" = "0/0" ] \
   && ok "refuses to apply until the failed payment stop check (zella_payment_stop, #671) exists, changing nothing (D-150)" || bad "payment stop gate"
 q "alter function public.zr_note_hidden(uuid, text) rename to zella_payment_stop_note" > /dev/null
+fi
 "${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null || { bad "payment stop stand-in"; finish; exit 1; }
+if ! zown_now; then   # production now has the file: nothing is applied there
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 
@@ -58,6 +62,7 @@ TRG0=$(TRG)   # production's seat check
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)/$(idx)" = "2/1" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(md "$SIG_I"); M2=$(md "$SIG_F")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md "$SIG_I")/$(md "$SIG_F")/$(idx)" = "$M1/$M2/1" ] && ok "applies again with no change" || bad "second apply"
+fi
 # two invitation inserts for the last seat at the same moment, whoever writes them: the second waits for the first and
 # then counts it (the seat check runs after the business row lock, in its own statement, so it sees what the first
 # committed; CodeAnt on #705). Only one is saved.
@@ -125,7 +130,8 @@ q "update public.businesses set cancelled_at = null where id = '$S'" > /dev/null
 # no limit counted. While the stop is a dry run (payment_stop_live off) it is allowed and the check is recorded.
 q "insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$C', 'past_due', now() - interval '1 day', now() + interval '29 days');
    insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" > /dev/null
-[ "$(invite "${U}3" "$C" stop1@staffinvite.test staff)/$(invs stop1@staffinvite.test "$C")/$(q "select count(*) from public.staff_notifications where business_id = '$C'")/$(q "select count(*) from public.rate_limits where key like 'invite:business:$C:%'")" = "PAUSED_FOR_PAYMENT/0/0/0" ] \
+SN0=$(q "select count(*) from public.staff_notifications where business_id = '$C'")   # what it was told already
+[ "$(invite "${U}3" "$C" stop1@staffinvite.test staff)/$(invs stop1@staffinvite.test "$C")/$(q "select count(*) from public.staff_notifications where business_id = '$C'")/$(q "select count(*) from public.rate_limits where key like 'invite:business:$C:%'")" = "PAUSED_FOR_PAYMENT/0/$SN0/0" ] \
   && ok "a business paused for payment can't get an invitation: nothing saved, no notice, no limit counted (D-150)" || bad "paused: $(invite "${U}3" "$C" stop1@staffinvite.test staff)"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'" > /dev/null
 [ "$(invite "${U}3" "$C" stop2@staffinvite.test staff)/$(q "select count(*) from public.zr_test_payment_stop_notes where business_id = '$C' and area = 'writes'")" = "pending/1" ] \
@@ -337,6 +343,7 @@ q "update public.businesses set cancelled_at = null where id = '$A'" > /dev/null
 q "update public.business_invitations set status = 'revoked' where id = '$STI'" > /dev/null
 [ "$(sstep "${U}3" "$STI" '[]')" = CLOSED ] && ok "send step: only a pending invitation" || bad "send step closed"
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_admin_staff_invite_send_step('${U}3', '$STI', '[]'::jsonb)" 2>&1)" == *"permission denied"* ]] && ok "send step: server only (SEC-7)" || bad "send step grant"
+if ! zown_now; then   # production now has the file: nothing is applied there
 ROWS=$(q "select count(*) from public.business_invitations"); AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invited', 'staff_invitation.sent')")
 # the rollback drops only the index this file made: one of that name that isn't it stops the rollback (CodeAnt on #705)
 q "drop index public.business_invitations_one_open_staff; create index business_invitations_one_open_staff on public.business_invitations (business_id)" > /dev/null
@@ -351,4 +358,5 @@ q "drop index public.business_invitations_one_open_staff" > /dev/null; "${P[@]}"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.$SIG_F'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "a changed function stops the migration" || bad "migration drift"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)/$(idx)" = "2/1" ] && ok "a changed function stops the rollback, changing nothing" || bad "rollback drift"
+fi
 finish

@@ -78,7 +78,7 @@ async function route(req: Request): Promise<Response> {
       name = businessName(mine?.name);
     } else {
       // someone signing up (ARCHITECTURE §10.21, D-333): their own sign-up application lets them hear the samples on the
-      // "Give Ava a voice" step, only while sign-up is open and the application is still open; a failed status call is
+      // signup's voice step, only while sign-up is open and the application is still open; a failed status call is
       // "try again", not a refusal; {business} is their business's name once saved
       const status = await rpc("zella_signup_status", {}, asUser);
       if (!status.ok) return tryAgain();
