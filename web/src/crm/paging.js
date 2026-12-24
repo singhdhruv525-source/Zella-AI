@@ -11,9 +11,9 @@ import { PAGE_START, pageCount, pageCursor, pageReduce, pageRows, pageStatus } f
  * Changes to the serialized function, filters, or page size reset paging. Returns
  * rows, the raw response, totals, a zero-based page, request state, and navigation controls.
  * RPC errors and rejected requests become a displayable error; previously received
- * data is retained and marked stale on failure. Initial failures have status "failed".
+ * data is retained and marked stale on failure. onError may handle an error itself by returning true. Initial failures have status "failed".
  */
-export function useServerPages(fn, args, pageSize) {
+export function useServerPages(fn, args, pageSize, { onError } = {}) {
   const key = JSON.stringify([fn, args, pageSize]);
   const [state, dispatch] = useReducer(pageReduce, { ...PAGE_START, key });
   const latest = useRef(state);
@@ -29,6 +29,7 @@ export function useServerPages(fn, args, pageSize) {
     supabase.rpc(fn, { ...args, p_limit: pageSize, p_after: pageCursor(state) })
       .then(({ data, error }) => {
         if (!live) return;
+        if (error && onError?.(error)) return;   // the page is asking another way instead
         if (error) dispatch({ type: "fail", seq, key, error: friendly(error) });
         else dispatch({ type: "ok", seq, key, data });
       })

@@ -11,7 +11,7 @@
 //   group     navigation group id (NAV_GROUPS); items keep the order of this list
 //   label     text, or a function of the industry's words and the receptionist's name: (term) => term("customers")
 //   icon      Material Symbols name (outline)
-//   badge     live counter shown beside it ("urgent", "attention", "messages")
+//   badge     live counter shown beside it ("urgent", "calls", "messages")
 //   pages     the pages the item holds, its own first
 // Page fields: id, label, icon, badge, and
 //   page      the CRM page key it opens (routes: /app/<page>)
@@ -49,7 +49,7 @@ export const NAV_ITEMS = [
     { id: "today", label: "Home", icon: "home", page: "today" },
   ] },
 
-  { id: "calls", group: "customers", label: "Calls", icon: "call", badge: "attention", pages: [
+  { id: "calls", group: "customers", label: "Calls", icon: "call", badge: "calls", pages: [
     { id: "calls", label: "All calls", icon: "call", page: "calls", module: "calls" },
     { id: "attention", label: "Needs attention", icon: "support_agent", page: "attention", badge: "attention" },
     { id: "callbacks", label: "Callbacks", icon: "phone_callback", page: "callbacks" },

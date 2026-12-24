@@ -230,6 +230,8 @@
     "call.escalated": "Escalated call",
     "call.escalation_resolved": "Resolved call escalation",
     "call.followed_up": "Followed up on call",
+    "call.marked_not_spam": "Marked call as not spam",
+    "call.marked_spam": "Marked call as spam",
     "call.recording_optout": "Caller asked not to be recorded",
     "call.updated": "Updated call",
     "call_insight.accept": "Accepted call insight",

@@ -43,7 +43,7 @@ const LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = 
 const GROUPS = [
   { label: null, items: [{ id: "home", label: "Home", icon: "home", badge: "2" }] },
   { label: "Customers", items: [
-    { id: "calls", label: "Calls", icon: "call", badge: "2", module: "calls" },
+    { id: "calls", label: "Calls", icon: "call", badge: "5", module: "calls" },
     { id: "messages", label: "Messages", icon: "chat", badge: "3" },
     { id: "customers", label: "Clients", icon: "group" },
     { id: "tasks", label: "Tasks", icon: "task_alt" },
@@ -53,8 +53,8 @@ const GROUPS = [
     { id: "memberships", label: "Memberships and packages", icon: "card_membership" },
     { id: "cards", label: "Client cards", icon: "palette" },
   ] },
-  { label: "Ava and growth", items: [
-    { id: "ava", label: "Ava", icon: "record_voice_over", module: "ai-receptionist" },
+  { label: "Siva and growth", items: [
+    { id: "ava", label: "Siva", icon: "record_voice_over", module: "ai-receptionist" },
     { id: "automations", label: "Automations", icon: "bolt", module: "automations", roles: LEAD },
     { id: "reports", label: "Reports", icon: "monitoring", roles: LEAD },
   ] },
@@ -193,7 +193,7 @@ function DateRangePicker({ open }) {
 }
 
 // The page title row as the kit lays it out: title left; date range and the dark main button right.
-function PageHead({ title, sub, range, rangeOpen, children }) {
+export function PageHead({ title, sub, range, rangeOpen, children }) {
   return (
     <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
       <div><h1 className="tw:text-2xl tw:font-semibold">{title}</h1>{sub ? <p className="tw:text-sm tw:text-muted-foreground">{sub}</p> : null}</div>
@@ -226,7 +226,7 @@ function CrmBrand() {
 
 // Phones: the four most used places as a bottom tab bar, beside the drawer menu (owner, 22 Dec 2026).
 function BottomTabs({ current }) {
-  const tabs = [["home", "Home", "home", "2"], ["calls", "Calls", "call", "2"], ["messages", "Messages", "chat", "3"], ["calendar", "Calendar", "calendar_today"]];
+  const tabs = [["home", "Home", "home", "2"], ["calls", "Calls", "call", "5"], ["messages", "Messages", "chat", "3"], ["calendar", "Calendar", "calendar_today"]];
   return (
     <nav aria-label="Main" className="zv tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-20 tw:grid tw:grid-cols-4 tw:border-t tw:border-border tw:bg-card tw:pb-[env(safe-area-inset-bottom)] tw:lg:hidden">
       {tabs.map(([id, label, icon, n]) => (
@@ -245,7 +245,7 @@ const CRM_CSS = `
 [data-sidebar="group"] { padding-block: 0; }
 [data-sidebar="group-label"] { height: 20px; margin-top: 2px; }
 [data-sidebar="menu"] { gap: 0; }
-[data-sidebar="menu-badge"] { top: 50%; transform: translateY(-50%); right: 8px; }
+[data-sidebar="menu-badge"] { top: 50% !important; translate: none !important; transform: translateY(-50%); right: 8px; }
 [data-sidebar="footer"] { padding-top: 0; }
 [data-collapsible="icon"] .zv-brand { padding-left: 0; padding-right: 0; }
 [data-collapsible="icon"] .zv-brand-full { opacity: 0; }
@@ -287,7 +287,7 @@ function Frame({ theme, nav: groups, current, brand, header, children }) {
   );
 }
 
-function Shell({ current, role = "owner", open, children }) {
+export function Shell({ current, role = "owner", open, children }) {
   return (
     <MockTheme>
       {(theme) => (

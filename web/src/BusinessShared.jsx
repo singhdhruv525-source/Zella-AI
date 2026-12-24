@@ -145,7 +145,8 @@ export function transcriptLines(transcript) {
   if (!transcript) return [];
   if (typeof transcript === "string") return transcript.split("\n").map((t) => t.trim()).filter(Boolean).map((text) => ({ who: "", text }));
   if (Array.isArray(transcript)) {
-    return transcript.map((m) => ({ who: m.role ?? m.speaker ?? "", text: m.text ?? m.content ?? m.message ?? "" })).filter((m) => m.text);
+    // at: seconds from the start, only when the transcript was saved with them
+    return transcript.map((m) => ({ who: m.role ?? m.speaker ?? "", text: m.text ?? m.content ?? m.message ?? "", ...(Number.isFinite(m.secondsFromStart) ? { at: m.secondsFromStart } : {}) })).filter((m) => m.text);
   }
   return [{ who: "", text: JSON.stringify(transcript) }];
 }
@@ -154,6 +155,8 @@ export function transcriptLines(transcript) {
 const NEEDS_UPDATE = "This isn't switched on for your workspace yet. Ask the Zella Voice team.";
 // Short codes raised by the database functions, in plain words.
 const CODES = {
+  CALL_IN_PROGRESS: "This call is still going on. Try again when it has ended.",
+  NOT_INBOUND: "Only a call someone made to you can be marked as spam.",
   NOT_ALLOWED: "You don't have permission to do that in this workspace.",
   NOT_SIGNED_IN: "Your session has ended. Please sign in again.",
   REASON_REQUIRED: "Pick a reason first.",
