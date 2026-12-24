@@ -43,7 +43,7 @@ const LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = 
 const GROUPS = [
   { label: null, items: [{ id: "home", label: "Home", icon: "home", badge: "2" }] },
   { label: "Customers", items: [
-    { id: "calls", label: "Calls", icon: "call", badge: "2", module: "calls" },
+    { id: "calls", label: "Calls", icon: "call", badge: "5", module: "calls" },
     { id: "messages", label: "Messages", icon: "chat", badge: "3" },
     { id: "customers", label: "Clients", icon: "group" },
     { id: "tasks", label: "Tasks", icon: "task_alt" },
@@ -53,23 +53,25 @@ const GROUPS = [
     { id: "memberships", label: "Memberships and packages", icon: "card_membership" },
     { id: "cards", label: "Client cards", icon: "palette" },
   ] },
-  { label: "Ava and growth", items: [
-    { id: "ava", label: "Ava", icon: "record_voice_over", module: "ai-receptionist" },
+  { label: "Siva and growth", items: [
+    { id: "ava", label: "Siva", icon: "record_voice_over", module: "ai-receptionist" },
     { id: "automations", label: "Automations", icon: "bolt", module: "automations", roles: LEAD },
     { id: "reports", label: "Reports", icon: "monitoring", roles: LEAD },
   ] },
   { label: "Business", items: [
-    { id: "money", label: "Money", icon: "payments", capability: "money", roles: WORK },
+    { id: "money", label: "Billing", icon: "receipt_long", capability: "money", roles: WORK },
     { id: "team", label: "Team", icon: "badge", roles: MANAGE },
     { id: "settings", label: "Settings", icon: "settings", roles: MANAGE },
   ] },
 ];
 
-function nav(role) {
+// biz: another industry's name, customer word and own group, for a mock-up that shows more than one
+function nav(role, biz) {
   const caps = { ...b.caps, money: { enabled: true } };
   const ok = (i) => (!i.roles || i.roles.includes(role)) && (!i.module || b.modules.includes(i.module))
     && (!i.capability || caps[i.capability]?.enabled);
-  return GROUPS.map((g) => ({ label: g.label, items: g.items.filter(ok).map((i) => ({ ...i, href: "#" })) })).filter((g) => g.items.length);
+  const groups = !biz ? GROUPS : GROUPS.map((g) => (g.label === "Salon" ? { label: biz.group, items: biz.items } : { ...g, items: g.items.map((i) => (i.id === "customers" ? { ...i, label: biz.customers } : i)) }));
+  return groups.map((g) => ({ label: g.label, items: g.items.filter(ok).map((i) => ({ ...i, href: "#" })) })).filter((g) => g.items.length);
 }
 
 // The top bar, as the UI Kit's Dashboard Shell header (owner, 22 Dec 2026: "Header will be like this and inside options
@@ -87,13 +89,13 @@ function IconButton({ label, icon, dot, ...props }) {
   );
 }
 
-function BusinessSwitcher({ open }) {
+function BusinessSwitcher({ open, name = b.name }) {
   return (
     <DropdownMenu defaultOpen={open} modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="tw:h-11 tw:gap-2 tw:px-2.5" aria-label={`${b.name}. Switch business`}>
+        <Button variant="ghost" className="tw:h-11 tw:gap-2 tw:px-2.5" aria-label={`${name}. Switch business`}>
           <span aria-hidden="true" className={`tw:size-4 tw:shrink-0 tw:rounded-full ${BUSINESSES[0][2]}`} />
-          <span className="tw:hidden tw:font-medium tw:md:inline">{b.name}</span>
+          <span className="tw:hidden tw:font-medium tw:md:inline">{name}</span>
           <Icon name="unfold_more" size="sm" className="tw:text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
@@ -159,11 +161,11 @@ function UserMenu({ open }) {
   );
 }
 
-function CrmHeader({ open }) {
+function CrmHeader({ open, name }) {
   return (
     <div className="zv tw:flex tw:w-full tw:items-center tw:gap-1.5">
       <SidebarTrigger className="tw:hidden tw:size-11 tw:lg:inline-flex" aria-label="Collapse or expand the menu" />
-      <BusinessSwitcher open={open === "switcher"} />
+      <BusinessSwitcher open={open === "switcher"} name={name} />
       <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
         <Button variant="link" className="tw:hidden tw:min-h-11 tw:px-2.5 tw:font-medium tw:sm:inline-flex">Get the app</Button>
         <Notifications open={open === "notifications"} />
@@ -193,7 +195,7 @@ function DateRangePicker({ open }) {
 }
 
 // The page title row as the kit lays it out: title left; date range and the dark main button right.
-function PageHead({ title, sub, range, rangeOpen, children }) {
+export function PageHead({ title, sub, range, rangeOpen, children }) {
   return (
     <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
       <div><h1 className="tw:text-2xl tw:font-semibold">{title}</h1>{sub ? <p className="tw:text-sm tw:text-muted-foreground">{sub}</p> : null}</div>
@@ -226,7 +228,7 @@ function CrmBrand() {
 
 // Phones: the four most used places as a bottom tab bar, beside the drawer menu (owner, 22 Dec 2026).
 function BottomTabs({ current }) {
-  const tabs = [["home", "Home", "home", "2"], ["calls", "Calls", "call", "2"], ["messages", "Messages", "chat", "3"], ["calendar", "Calendar", "calendar_today"]];
+  const tabs = [["home", "Home", "home", "2"], ["calls", "Calls", "call", "5"], ["messages", "Messages", "chat", "3"], ["calendar", "Calendar", "calendar_today"]];
   return (
     <nav aria-label="Main" className="zv tw:fixed tw:inset-x-0 tw:bottom-0 tw:z-20 tw:grid tw:grid-cols-4 tw:border-t tw:border-border tw:bg-card tw:pb-[env(safe-area-inset-bottom)] tw:lg:hidden">
       {tabs.map(([id, label, icon, n]) => (
@@ -245,7 +247,7 @@ const CRM_CSS = `
 [data-sidebar="group"] { padding-block: 0; }
 [data-sidebar="group-label"] { height: 20px; margin-top: 2px; }
 [data-sidebar="menu"] { gap: 0; }
-[data-sidebar="menu-badge"] { top: 50%; transform: translateY(-50%); right: 8px; }
+[data-sidebar="menu-badge"] { top: 50% !important; translate: none !important; transform: translateY(-50%); right: 8px; }
 [data-sidebar="footer"] { padding-top: 0; }
 [data-collapsible="icon"] .zv-brand { padding-left: 0; padding-right: 0; }
 [data-collapsible="icon"] .zv-brand-full { opacity: 0; }
@@ -287,13 +289,13 @@ function Frame({ theme, nav: groups, current, brand, header, children }) {
   );
 }
 
-function Shell({ current, role = "owner", open, children }) {
+export function Shell({ current, role = "owner", open, biz, children }) {
   return (
     <MockTheme>
       {(theme) => (
         <div className="owner-app crm-base">
           <style>{CRM_CSS}</style>
-          <Frame theme={theme} nav={nav(role)} current={current} brand={<CrmBrand />} header={<CrmHeader open={open} />}>
+          <Frame theme={theme} nav={nav(role, biz)} current={current} brand={<CrmBrand />} header={<CrmHeader open={open} name={biz?.name} />}>
             <div className={`zv tw:flex tw:flex-col tw:gap-6 ${theme.layout === "centered" ? "tw:mx-auto tw:max-w-[1240px]" : ""}`}>{children}</div>
             <div aria-hidden="true" className="tw:h-16 tw:lg:hidden" />
           </Frame>

@@ -20,4 +20,10 @@ go NOW=1; [ $RC != 0 ] && ok "and refuses NOW=1" || bad "only before, NOW=1: $RC
 mk 'zown_now || { mk2=1; bash "$(dirname "$0")/in.sh"; }; echo "PASS outer"'
 printf '#!/usr/bin/env bash\nREPO=%q\n. "$REPO/tests/lib/own_state.sh" %s\nzown_now && echo "PASS inner now" || echo "PASS inner before"\n' "$REPO" "$F" > "$T/in.sh"
 go; [ "$(grep -c 'PASS inner now' <<< "$OUT")" = 1 ] && [ "$(grep -c 'PASS inner before' <<< "$OUT")" = 1 ] && ok "a suite started from another suite's part runs both of its own" || bad "nested: $OUT"
+mk 'zown_now && "$REPO/tests/lib/pending_note.sh" zella_made_up_b && "$REPO/tests/lib/pending_note.sh" zella_made_up_a > /dev/null 2>&1; echo "PASS x"'
+go; [ $RC = 0 ] && grep -qx -- "---- $F: before the file: passed; production now + pending zella_made_up_a, zella_made_up_b: passed" <<< "$OUT" && ok "files production doesn't have yet are named in the last line, a hidden note too" || bad "pending: $RC $OUT"
+go ZLIVE_NOTED="$T/noted"; [ "$(sort -u "$T/noted" | xargs)" = "zella_made_up_a zella_made_up_b" ] && ok "and told to whoever runs the suite" || bad "forwarded: $(cat "$T/noted" 2>&1)"
+go NOW=1; grep -q 'not run (NOW=1); production now + pending zella_made_up_a, zella_made_up_b: passed$' <<< "$OUT" && ok "with NOW=1 too" || bad "pending, NOW=1: $OUT"
+mk 'zown_now && { "$REPO/tests/lib/pending_note.sh" zella_made_up_a; echo "PASS x"; exit 1; }; echo "PASS x"'; go; [ $RC != 0 ] && grep -q 'production now + pending zella_made_up_a: FAILED$' <<< "$OUT" && ok "and when it fails" || bad "pending, failing: $RC $OUT"
+mk 'echo "PASS x"'; go; grep -q 'production now: passed$' <<< "$OUT" && ok "nothing pending: production now, as before" || bad "none pending: $OUT"
 echo "$fails failed"; [ $fails = 0 ]

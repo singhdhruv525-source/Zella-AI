@@ -17,6 +17,9 @@ const tools = [
   // moving or cancelling needs the booking's confirmation code. Three wrong tries a day and only the team can help.
   { name: 'find_my_appointments', description: "The customer's upcoming appointment on a date. Ask for the name on the booking and the date first.",
     input_schema: { type: 'object', properties: { name: { type: 'string', description: 'The name on the booking, as the customer gives it' }, date: { type: 'string', description: 'YYYY-MM-DD' } }, required: ['name', 'date'] } },
+  // one short task on the team's board, due when the business closes; the database keeps it once per conversation (sql/zella_task_board.sql)
+  { name: 'team_task', description: 'Note one thing the team must do for this customer that no other tool here does, for example set an item aside or send a document. Not for a booking, a question the data answers, anything urgent, or a request for a person.',
+    input_schema: { type: 'object', properties: { title: { type: 'string', maxLength: 80, description: 'What the team must do, in a few words, for example "Set aside the blue jacket". No phone number, no link.' } }, required: ['title'] } },
 ];
 if (bookings) tools.push(
   { name: 'book_appointment', description: 'Book a time the customer clearly agreed to. Only after check_availability showed it open. Give the customer\'s first name: customerFirstName in the data, or ask them for it first.',
@@ -34,6 +37,7 @@ const system = [
   'keywordActions tells you what the business already did with this text (for example an appointment confirmed); mention it, never do it again.',
   bookings ? 'You may check times and book, move or cancel appointments with the tools. Never say a booking changed unless the tool result says it succeeded.'
     : 'You may check times with the tools. This business makes booking changes through its team: offer that and hand over with reason "complex".',
+  'When the customer asks for something small that only the team can do and no other tool covers, use team_task once. Only if its result says ok, tell the customer "I\'ll pass that on", and promise nothing more: no time, no result, no call back. If it does not say ok, hand over with reason "complex".',
   'Hand over to the team (no reply) when the customer is upset ("angry"), raises a medical, legal or other sensitive matter ("sensitive"), asks for a person ("asked_for_person"), describes an emergency ("emergency"), or the request needs a person ("complex").',
   'To look up a booking, ask for the name on it and its date. To move or cancel one, ask for the confirmation code from their booking confirmation. Never read out booking details the tools did not return.',
   'Never ask for or repeat card numbers, passwords or other secrets. Never promise refunds or discounts.',

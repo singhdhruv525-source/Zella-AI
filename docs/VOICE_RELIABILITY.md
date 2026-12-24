@@ -20,7 +20,7 @@ caller wait (post-call processing, notifications, follow-ups, outbound, reconcil
 | Appointment Booking called the booking functions directly, skipping `zella_ai_tool`: no caller confirmation, no retry protection, no result check, no audit row | CONFIRMED | old `n8n/src/booking-tool-plan.js` |
 | Brain Tools reply dropped the transfer number and caller screening; Voice Rules handed the raw number to the model | CONFIRMED | old reply code |
 | Call history depended on the end-of-call report alone; a report without a duration stored 0 seconds | CONFIRMED | live `zella_record_inbound_call` |
-| Staff create appointments directly in the CRM without availability checks (deliberate double booking possible) | CONFIRMED, kept | `BusinessForms.jsx`, `BusinessMore.jsx`, `BookingPanel.jsx` |
+| Staff create appointments directly in the CRM without availability checks (deliberate double booking possible) | CONFIRMED, kept | `calendar/saves.js` (the database refuses a taken time; over it only where the owner allows it, AA17) |
 
 The staging copy is built from the repo's SQL and checked against production: every one of the 33 live function
 bodies involved is reproduced byte for byte (md5 of `prosrc`, `tests/voice-reliability/prod_md5.txt`).

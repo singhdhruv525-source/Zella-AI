@@ -5,6 +5,7 @@
 # Run-unique names, claimed for the whole run (tests/lib/name_claim.sh); ZPG_TEMPLATE=<existing template> skips the
 # template build (use a production-equal one). Never a shared template.
 set -uo pipefail
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ZSFX="$$_$RANDOM"; DB=${DB:-zdrd_$ZSFX}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zdrd_tpl_$ZSFX}

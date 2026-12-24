@@ -13,6 +13,8 @@ export const LIVE_SWITCHES = {
   knowledge_ai_live: { thing: "Knowledge drafting", on: "Knowledge drafting is on", off: "Knowledge drafting is off" },
   reviews_live: { thing: "Review requests", on: "Review requests are on", off: "Review requests are off" },
   review_ai_live: { thing: "Review reply drafts", on: "Review reply drafts are on", off: "Review reply drafts are off" },
+  // sql/zella_message_suggestions.sql (D-369): replies the AI suggests and a person sends
+  text_suggestions_live: { thing: "Suggested text replies", on: "Suggested text replies are on", off: "Suggested text replies are off" },
   spam_workflow_live: { thing: "Spam alerts", on: "Spam alerts are on", off: "Spam alerts are off" },
   spam_ai_live: { thing: "Spam AI review", on: "Spam AI review is on", off: "Spam AI review is off" },
   calendar_sync_live: { thing: "Calendar sync", on: "Calendar sync is on", off: "Calendar sync is off" },

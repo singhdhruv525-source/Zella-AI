@@ -4,6 +4,34 @@ How Zella Voice words read: in the app, emails, texts, notifications and the AI 
 from `docs/DESIGN_SYSTEM.md` on 13 Dec 2026, when that file was rewritten around the shadcn UI Kit (D-283). The
 rulebook's word rules (`BRD-1` to `BRD-5`, `UX-9`, `UX-10`) still bind; `npm run lint` checks the no dashes rule.
 
+
+## CRM words are professional (owner, 24 Dec 2026)
+
+The owner, on a page that said "is who they usually see" and "Their story": "look at the words youre using", "that should be professional
+sentence and words". So every label, heading, button and message in the CRM uses the short, standard word:
+
+| Say | Not |
+|---|---|
+| Activity | Their story, The story so far |
+| Assigned to, Unassigned, Assign | Who looks after them, Nobody has it yet, Give to someone |
+| Overdue, Today, Upcoming, Completed | Late, Later, Finished |
+| Due date | The day |
+| Approve, Decline | OK, No |
+| Inactive, Regular | Not seen for a while |
+| New, Contacted, Qualified, Booked, Lost | Talking, Good fit, Didn't work out |
+| Total paid, Balance due | Paid so far, Owed |
+| No upcoming visit | Nothing booked |
+| Duration, Date, Start time, End time | Length, Day, Start, End |
+| Available, Available times, No availability | Open, Open times, Fits |
+| Any available, All staff | Anyone, Everyone |
+| All day, Start date, End date | Whole days, First day, Last day |
+| Scheduling conflict, On hold | Needs rearranging, Held |
+| Requested by phone, Requested online | Asked on a call, Asked on your website |
+| Internal note, Related record | Team note, For |
+| Unblock time, Continue with this time | Open this time, Use this time anyway |
+
+A label is a noun, a button is a verb, an empty state says what is missing. No jokes, no small talk, no praise.
+
 ## Writing (owner's rule, 14 Nov 2026)
 
 - **No dashes or hyphens anywhere people read text**: screens, emails, texts, notifications and what the AI

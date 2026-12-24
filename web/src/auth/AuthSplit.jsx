@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import "./authSplit.css";
 import { LiveCallDemo, prefersStillMotion } from "./LiveCallDemo";
+import { RECEPTIONIST } from "../receptionistName";
 
 // The one sign-in layout for every Zella Voice sign-in (owner, 21 Dec 2026: the owner liked the sign-up's split
 // screen and wants it for everyone): business sign-in, the email link and password pages, and the Zella Voice admin.
@@ -34,7 +35,7 @@ export function AuthSplit({ admin = false, logoUrl, frame, children }) {
             : <img className="zv-auth-logo" src="/brand/zella-voice-logo-sidebar-white.png" alt="" />}
           <div className="zv-auth-story">
             <LiveCallDemo frame={frame} run={run} onDone={onDone} />
-            <p className="zv-auth-quote">"Thanks for calling Example Pipe Pros, this is Ava. Is this an emergency, or can I help you book a visit?"</p>
+            <p className="zv-auth-quote">"Thanks for calling Example Pipe Pros, this is {RECEPTIONIST}. Is this an emergency, or can I help you book a visit?"</p>
             <ul className="zv-auth-promises">
               {PROMISES.map(([mark, text]) => <li key={text}><span className="zv-auth-promise-mark">{mark}</span>{text}</li>)}
             </ul>

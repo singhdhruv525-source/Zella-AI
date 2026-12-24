@@ -209,7 +209,7 @@ sent "$BA" sub_A '{"latest_invoice":"in_NA1"}' > /dev/null
 [ "$(as "${U}01" "select public.zella_owner_extra_line_retry('$BA', '$N1') ->> 'changed'" aal2)/$(as "${U}01" "select public.zella_owner_extra_line_retry('$BA', '$N1') ->> 'changed'" aal2)" = "true/false" ] \
   && [ "$(q "select string_agg(idempotency_key || ' ' || path, ',') from public.billing_outbox where kind = 'extra_pay'")" = "extra_pay:$N1:1 /v1/invoices/in_NA1/pay" ] \
   && ok "retry pays the same invoice, one command (asking twice sends nothing new)" || bad "retry"
-refused "$BA" '{"error":{"type":"card_error","decline_code":"insufficient_funds"}}' > /dev/null
+refused "$BA" '{"status":402,"error":{"type":"card_error","decline_code":"insufficient_funds"}}' > /dev/null
 [ "$(line "$N1" "status || ',' || failure_code")" = "payment_failed,PAYMENT_FAILED" ] && ok "a refused retry: still nothing added, still says why" || bad "retry refused"
 [ "$(evt evt_f2 invoice.payment_action_required "$(inv in_NA1 open subscription_update 1000 0 A price_XNA:1000)")" = applied ] \
   && [ "$(line "$N1" failure_code)" = PAYMENT_NEEDS_ACTION ] && ok "the bank's check not finished: reason PAYMENT_NEEDS_ACTION" || bad "needs action"
@@ -259,7 +259,7 @@ N3=$(as "${U}01" "select public.zella_extra_number_request('$BA', '$MAIN', 'A th
 as "${U}07" "select public.zella_extra_line_decide('$N3', true, 'Owner approves')" aal2 > /dev/null
 sentk "$BA" extra_preview upcoming_N3 '{"total":1000}' > /dev/null
 as "${U}01" "select public.zella_owner_extra_line_confirm('$BA', '$N3'$(quote "$N3"))" aal2 > /dev/null
-refusedk "$BA" extra_update '{"error":{"type":"card_error","decline_code":"card_declined"}}' > /dev/null
+refusedk "$BA" extra_update '{"status":402,"error":{"type":"card_error","decline_code":"card_declined"}}' > /dev/null
 own3() { as "${U}01" "select x ->> '$1' from jsonb_array_elements(public.zella_owner_extra_lines('$BA') -> 'items') x where x ->> 'line_id' = '$N3'" aal2; }
 [ "$(line "$N3" "status || ',' || failure_code || ',' || coalesce(stripe_invoice_id, '-')")" = "payment_failed,PAYMENT_FAILED,-" ] && [ "$(own3 can_retry)/$(own3 can_refresh)" = "false/true" ] \
   && [ "$(as "${U}01" "select public.zella_owner_extra_line_refresh('$BA', '$N3') ->> 'status'" aal2)" = preparing ] \

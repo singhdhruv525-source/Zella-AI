@@ -42,7 +42,7 @@ kill $HOLD 2>/dev/null; wait 2>/dev/null
 
 # another run or another suite's build (tests/lib/build_live.sh) holds the name's lock file although its database does
 # not exist yet: refused, nothing created
-RL=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$RL"
+RL=$(zella_lock_dir "$ZPG_HOST" "$ZPG_PORT") || exit 1; mkdir -p "$RL"   # each server has its own
 flock -n "$RL/${T}d.lock" sleep 20 & HOLDER=$!; sleep 0.5   # the lock file tests/lib/build_live.sh takes for that name
 out=$(ZT_DB="${T}d" ZPG_TEMPLATE=zlive "$REPO/tests/billing_migration_order/run.sh" 2>&1); rc=$?
 [ $rc -ne 0 ] && [[ "$out" == *"REFUSED: database name ${T}d is reserved by another run"* ]] && ! exists "${T}d" \

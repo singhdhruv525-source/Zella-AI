@@ -40,8 +40,6 @@
   .ba-bell-panel { transform-origin: top right; animation: ba-menu 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   .ba-menu { transform-origin: top left; animation: ba-menu 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   .ba-menu.right { transform-origin: top right; }
-  .bp-msg { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-  .bp-msg:hover { border-color: var(--ba-border-strong); box-shadow: var(--ba-shadow-1); }
   .ba-modal .ba-field input, .ba-modal .ba-field select, .ba-modal .ba-field textarea { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
 }
 @media (prefers-reduced-motion: no-preference) and (max-width: 640px) {

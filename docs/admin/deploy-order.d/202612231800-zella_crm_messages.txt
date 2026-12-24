@@ -1,0 +1,3 @@
+# The CRM's Messages page (D-353, D-357, D-369): its list, its safe send, and a viewer who can only read. The web app and its
+# menu read it, so this goes first and the app after it.
+sql: sql/zella_crm_messages.sql

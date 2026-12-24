@@ -50,8 +50,8 @@ html:root:has(.ba-root) :is(.ba-nav-item, .zs-nav a, .zs-nav button):hover { tra
   /* the side panel keeps its sideways slide; dialogs are set below */
   html:root:has(.ba-root) .bp-panel { animation-duration: 300ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
   html:root:has(.ba-root) :is(.zs-dialog-icon, .ao-dialog-icon, .ba-modal-icon) { animation: none; }
-  html:root:has(.ba-root) :is(.tb-card, .bp-msg) { transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1); }
-  html:root:has(.ba-root) :is(.tb-card, .bp-msg):hover { transform: none; box-shadow: none; }
+  html:root:has(.ba-root) :is(.tb-card) { transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1); }
+  html:root:has(.ba-root) :is(.tb-card):hover { transform: none; box-shadow: none; }
 }
 
 /* Dialogs (owner, 25 Nov 2026): a centred dialog opens with a fade only, no rise, pop or scale. The one exception is
@@ -73,7 +73,7 @@ html:root:has(.ba-root) :is(.ba-nav-item, .zs-nav a, .zs-nav button):hover { tra
    tracking; the Zella Voice theme keeps its own tracked page title (zella-theme.css). */
 html:root:has(.ba-root) :is(.ba-panel-head h2, .ba-h2, .zs-card-head h3) { font-weight: 500; letter-spacing: 0; }
 html:root:has(.ba-root) .ba-kpi-value { font-weight: 500; letter-spacing: 0; }
-html:root:has(.ba-root) :is(.ba-namebtn, .cal-agenda-time, .ba-ev-time, .ba-slot-time) { font-weight: 500; }
+html:root:has(.ba-root) :is(.ba-namebtn, .ba-slot-time) { font-weight: 500; }
 html:root:has(.ba-root) .ba-pill { font-weight: 500; }
 html:root:has(.ba-root) .ba-page-head h1 { letter-spacing: 0; }
 

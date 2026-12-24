@@ -8,6 +8,7 @@
 // notification about the same call or task (escalation_unacknowledged, task_overdue) is not shown twice: the note
 // here takes its place, and once that call or task is dealt with the server one is marked read.
 import { waitLabel } from "../navigation/phoneHelpers.js";
+import { taskTitle } from "./taskTitle.js";
 
 // Server notification kinds that are about the same thing as a note here, and which note group covers them.
 export const COVERED_KINDS = { escalation_unacknowledged: "waiting", task_overdue: "task" };
@@ -46,7 +47,7 @@ export function needsNowNotes({ waiting = [], waitingMore = 0, overdue = [], ove
     if (!t?.id) continue;
     notes.push({
       key: `task:${t.id}`, group: "task", entity_id: t.id, derived: true, kind: "needs_you_now", icon: "task_alt", severity: "warning",
-      title: `Overdue: ${t.title || "a task"}`,
+      title: `Overdue: ${t.title ? taskTitle(t.title) : "a task"}`,
       body: t.who ? `Task for ${t.who}, due ${waitLabel(t.due_at, now)} ago` : `Due ${waitLabel(t.due_at, now)} ago`,
       page_key: "tasks", created_at: t.due_at ?? null,
     });

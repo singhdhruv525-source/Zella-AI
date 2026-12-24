@@ -25,7 +25,7 @@ export const providerOf = (choice) => choice?.provider ?? "";
 export const providerName = (provider) => PROVIDER_NAME[provider] ?? provider;
 const languageOf = (choice) => choice?.language ?? "en";
 
-// "Katie, Cartesia, English, female": what the voice is and where it comes from
+// "Katie, Cartesia, English, female": what the voice is and where it comes from. The admin dashboard only (D-382)
 export function voiceLabel(choice) {
   if (!choice) return "";
   const parts = [choice.name ?? choice.id, providerName(providerOf(choice))];
@@ -100,9 +100,9 @@ export function voiceTraits(choice) {
 }
 
 // What a screen reader hears when the centred card changes
-export function selectedAnnouncement(choice, defaultName) {
+export function selectedAnnouncement(choice, defaultName, showProvider = false) {
   if (!choice) return `${defaultName ? `Zella Voice default, ${defaultName}` : "Zella Voice default"}, selected`;
-  return `${voiceLabel(choice)}, selected`;
+  return `${showProvider ? voiceLabel(choice) : [choice.name ?? choice.id, voiceTraits(choice)].filter(Boolean).join(", ")}, selected`;
 }
 
 // Samples exist for Cartesia voices (the voice-sample function, hasNativeId: Cartesia's UUID ids)

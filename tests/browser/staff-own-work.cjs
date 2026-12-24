@@ -35,7 +35,7 @@ const noSideScroll = (p) => p.evaluate(() => document.documentElement.scrollWidt
 
 (async () => {
   const b = await chromium.launch();
-  const openCb = async (p, name) => { await p.goto(APP + "/app/callbacks"); await p.waitForTimeout(2500); await p.getByText(name).first().click(); await p.waitForSelector('[role="dialog"]'); await p.waitForTimeout(900); return p.locator('[role="dialog"]').last(); };
+  const openCb = async (p, name) => { await p.goto(APP + "/app/callbacks"); await p.waitForTimeout(2500); await p.locator(".zv").getByText(name).first().click(); await p.getByRole("button", { name: /^(Update|Details)$/ }).first().click(); await p.waitForSelector('[role="dialog"]'); await p.waitForTimeout(900); return p.locator('[role="dialog"]').last(); };
   for (const width of [360, 1280]) {
     let s = await login(b, "manager@d91.test", width);
     let d = await openCb(s.p, "Lee Mine");
