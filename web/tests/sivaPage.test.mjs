@@ -63,3 +63,11 @@ test("every save says which state it was made on, and somebody else's change is 
   assert.match(d, /\.\.\.args, p_state: now\.current\.state \}/);
   assert.equal([...d.matchAll(/includes\(CHANGED\)\) setConflict\(true\)/g)].length, 2);
 });
+
+test("the voice is chosen in the carousel of Create Business and sign up (owner, 24 Dec 2026)", () => {
+  const v = src("siva/Voices.jsx");
+  assert.match(v, /<VoiceSelect value=\{value \?\? ""\} onChange=\{\(e\) => onChange\(e\.target\.value \|\| null\)\}/, "the default is held as null");
+  assert.match(v, /disabled=\{disabled\}/);
+  assert.match(v, /languages=\{voice\.languages\}/, "the business's languages first");
+  for (const size of [/\.zs-vc-arrow \{[^}]*width: 44px; height: 44px/, /\.zs-vc-play \{[^}]*width: 44px; height: 44px/]) assert.match(src("settings/settings.css"), size);
+});

@@ -98,7 +98,7 @@ export function Overview({ workspace, base, page, draft, onPage, name, gaps, onT
     <Week workspace={workspace} refreshKey={refreshKey} />
     <Columns left={<>
       <Box id={`${id}v`} title="Voice">
-        <Voices voice={page.voice} value={form.voice_id} disabled={off} businessId={workspace.id} labelledBy={`${id}v`} onChange={(v) => change({ voice_id: v === page.voice.default_voice_id ? null : v })} />
+        <Voices voice={page.voice} value={form.voice_id} disabled={off} businessId={workspace.id} labelledBy={`${id}v`} onChange={(v) => change({ voice_id: v })} />
         <div className="tw:flex tw:flex-col tw:gap-2 tw:pt-2"><Label htmlFor={`${id}n`}>Name</Label><Input id={`${id}n`} className={H} maxLength={80} disabled={off} value={form.name ?? ""} onChange={(e) => change({ name: e.target.value })} /></div>
         <div className="tw:flex tw:flex-col tw:gap-2"><Label htmlFor={`${id}g`}>Greeting</Label><Textarea id={`${id}g`} rows={2} maxLength={200} disabled={off} className="tw:min-h-20" placeholder={standard} value={form.greeting ?? ""} onChange={(e) => change({ greeting: e.target.value })} aria-describedby={`${id}gn`} /><p id={`${id}gn`} className={NOTE}>{form.greeting ? "It has to say that the caller is speaking with an AI." : "Leave it empty for the standard greeting."}</p></div>
         <div className="tw:flex tw:flex-col tw:gap-2"><span id={`${id}t`} className="tw:text-sm tw:font-medium">Tone</span>

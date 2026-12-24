@@ -3127,4 +3127,5 @@ are a draft until they are published. Hours, services and booking rules stay in 
 Our reading, for the owner to know: calls switched off go to the business's own number, which it needs first, and the receptionist answers if that number is
 gone; website chat has no switch, because the chat form collects leads and Siva doesn't answer it; the tones are the five of Create Business; the instructions
 stay, on Call rules, because calls use them; the greeting, set by Zella Voice until now, is the owner's or an admin's to change.
+The voice is chosen in the voice carousel of Create Business and sign up (owner, 24 Dec 2026: "use voice crousel", as on 16 Dec), not in a list.
 _(24 Dec 2026; Decided; rules: UX-3, AI-4, ARC-11, TEN-9; mock-ups `/dev/mockups/siva-page`, `-rules`, `-knowledge`, `-versions`; built, not deployed)_
