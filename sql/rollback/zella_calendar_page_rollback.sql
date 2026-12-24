@@ -14,13 +14,15 @@ set local client_min_messages = warning;
 
 create function pg_temp.mine() returns table (sig text, want text) language sql as $$ values
 /*mine*/
-  ('public.zella_calendar_hours(uuid,date[])', 'e08cca3e76562ea131ccc61012ffadd5'),
+  ('public.zella_calendar_words(text,integer)', 'f9f2895df3b2abc537dec54e9f6d6cae'),
+  ('public.zella_calendar_place(text)', '4e3cb25fbdab90283f70f44f3be2a86a'),
+  ('public.zella_calendar_hours(uuid,date[])', '02b2ae22ce0ce49cc7ad48063a90d4a5'),
   ('public.zella_calendar_work(uuid,date[],uuid)', '326b2ec648b439cd86665e486c1e78a5'),
   ('public.zella_calendar_free(uuid,date[],uuid)', '07b6b8a0c025cff51e98ac91cb947c0b'),
-  ('public.zella_calendar_range(uuid,date,date,uuid)', 'cab4fb485a1a6a286c04eabf6a53ca21'),
+  ('public.zella_calendar_range(uuid,date,date,uuid)', '7d84356d26afbff01d0a99b54a44027c'),
   ('public.zella_calendar_days(uuid,date,date,uuid)', '8ea2667b6366f715cf3568037d87bcff'),
   ('public.zella_calendar_openings(uuid,date)', 'ab2194660d33647fb1eab0fde5ee2d72'),
-  ('public.zella_calendar_waiting(uuid)', 'c17a4bba93b9567496e0ac604d768ac9'),
+  ('public.zella_calendar_waiting(uuid)', '5447c12746c6daacbe165c80e0d25f82'),
   ('public.zella_waitlist_offer(uuid,timestamp with time zone,uuid)', '5f04ae4fcea65e2b159d7f8ffa4af98d')
 /*end*/ $$;
 do $$ declare r record; begin

@@ -24,13 +24,15 @@ set local client_min_messages = warning;
 
 create function pg_temp.mine() returns table (sig text, want text) language sql as $$ values
 /*mine*/
-  ('public.zella_calendar_hours(uuid,date[])', 'e08cca3e76562ea131ccc61012ffadd5'),
+  ('public.zella_calendar_words(text,integer)', 'f9f2895df3b2abc537dec54e9f6d6cae'),
+  ('public.zella_calendar_place(text)', '4e3cb25fbdab90283f70f44f3be2a86a'),
+  ('public.zella_calendar_hours(uuid,date[])', '02b2ae22ce0ce49cc7ad48063a90d4a5'),
   ('public.zella_calendar_work(uuid,date[],uuid)', '326b2ec648b439cd86665e486c1e78a5'),
   ('public.zella_calendar_free(uuid,date[],uuid)', '07b6b8a0c025cff51e98ac91cb947c0b'),
-  ('public.zella_calendar_range(uuid,date,date,uuid)', 'cab4fb485a1a6a286c04eabf6a53ca21'),
+  ('public.zella_calendar_range(uuid,date,date,uuid)', '7d84356d26afbff01d0a99b54a44027c'),
   ('public.zella_calendar_days(uuid,date,date,uuid)', '8ea2667b6366f715cf3568037d87bcff'),
   ('public.zella_calendar_openings(uuid,date)', 'ab2194660d33647fb1eab0fde5ee2d72'),
-  ('public.zella_calendar_waiting(uuid)', 'c17a4bba93b9567496e0ac604d768ac9'),
+  ('public.zella_calendar_waiting(uuid)', '5447c12746c6daacbe165c80e0d25f82'),
   ('public.zella_waitlist_offer(uuid,timestamp with time zone,uuid)', '5f04ae4fcea65e2b159d7f8ffa4af98d')
 /*end*/ $$;
 
@@ -74,6 +76,17 @@ create index if not exists appointments_requested_idx on public.appointments (bu
 
 ---------------------------------------------------------------------------------------------------------------------
 -- 1. The rules every answer shares. Not callable by anyone signed in.
+-- Words somebody typed, as the page may show them: zella_client_words (no phone number, one line, cut short), and no email address.
+create or replace function public.zella_calendar_words(p_text text, p_max integer) returns text
+language sql immutable set search_path = public as $$
+  select public.zella_client_words(regexp_replace(p_text, '[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]+', '', 'g'), p_max)
+$$;
+-- A place: the same, but only a number written as a phone number goes, so a street number, a suite and a nine digit ZIP code stay.
+create or replace function public.zella_calendar_place(p_text text) returns text
+language sql immutable set search_path = public as $$
+  select nullif(btrim(left(btrim(regexp_replace(regexp_replace(regexp_replace(coalesce(p_text, ''), '[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]+', '', 'g'),
+    '(?<![\d+])(\+\d[\d\s().-]{6,16}\d|(1[\s.-]?)?(\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4})(?!\d)', '', 'g'), '\s+', ' ', 'g')), 200)), '')
+$$;
 -- Is the business open that day, and its hours in minutes from midnight (1560: until 2 AM the next morning). A closure of the day wins
 -- over the weekly hours; with none written it is Monday to Friday, 9 to 5, as zella_available_slots has it. Staff with hours of their own
 -- open the day too.
@@ -91,7 +104,7 @@ language sql stable security definer set search_path = public as $$
     union all select d.d, greatest(coalesce(nullif(m.w ->> 'start', '')::time, time '09:00'), s.o), least(coalesce(nullif(m.w ->> 'end', '')::time, time '17:00'), s.c)::interval
       from d cross join lateral (select t.working_hours -> d.dy w from public.staff_members t where t.business_id = p_business_id and t.is_active and t.working_hours <> '{}') m left join shut s on s.d = d.d
      where coalesce((m.w ->> 'on')::boolean, false) and not coalesce(s.whole, false))
-  select d.d, count(x.o) = 0, (extract(epoch from min(x.o)) / 60)::integer, (extract(epoch from max(x.c)) / 60)::integer, s.label
+  select d.d, count(x.o) = 0, (extract(epoch from min(x.o)) / 60)::integer, (extract(epoch from max(x.c)) / 60)::integer, public.zella_calendar_words(s.label, 160)
     from d left join spans x on x.d = d.d and x.o::interval < x.c left join shut s on s.d = d.d group by d.d, s.label
 $$;
 
@@ -184,16 +197,16 @@ begin
     'days', (select jsonb_agg(jsonb_build_object('day', h.day, 'closed', h.closed, 'opens', lpad((h.opens / 60)::text, 2, '0') || ':' || lpad((h.opens % 60)::text, 2, '0'),
                'closes', lpad((h.closes / 60)::text, 2, '0') || ':' || lpad((h.closes % 60)::text, 2, '0'), 'label', h.label) order by h.day)
                from public.zella_calendar_hours(p_business_id, array(select p_from + i from generate_series(0, p_to - p_from) i)) h),
-    'bookings', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'customer_id', a.customer_id, 'first_name', public.zella_client_words(c.first_name, 80), 'last_name', public.zella_client_words(c.last_name, 80),
-               'company_name', public.zella_client_words(c.company_name, 120), 'title', coalesce(public.zella_client_words(a.title, 160), 'Appointment'), 'appointment_type', public.zella_client_words(a.appointment_type, 120),
+    'bookings', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'customer_id', a.customer_id, 'first_name', public.zella_calendar_words(c.first_name, 80), 'last_name', public.zella_calendar_words(c.last_name, 80),
+               'company_name', public.zella_calendar_words(c.company_name, 120), 'title', coalesce(public.zella_calendar_words(a.title, 160), 'Appointment'), 'appointment_type', public.zella_calendar_words(a.appointment_type, 120),
                'status', a.status, 'booking_state', coalesce(a.booking_state, 'confirmed'), 'start_time', a.start_time, 'end_time', a.end_time, 'staff_id', a.staff_id, 'table_ids', coalesce(to_jsonb(a.table_ids), '[]'),
                'resource_ids', coalesce(to_jsonb(a.resource_ids), '[]'), 'resources', case when a.resource_ids is null then '[]' else
-                 (select coalesce(jsonb_agg(r.name order by r.sort_order, r.name), '[]') from public.resources r where r.business_id = p_business_id and r.id = any (a.resource_ids)) end,
-               'party_size', a.party_size, 'location', coalesce(nullif(btrim(a.location), ''), nullif(btrim(c.address), '')), 'checked_in_at', a.checked_in_at,
+                 (select coalesce(jsonb_agg(public.zella_calendar_words(r.name, 80) order by r.sort_order, r.name), '[]') from public.resources r where r.business_id = p_business_id and r.id = any (a.resource_ids)) end,
+               'party_size', a.party_size, 'location', coalesce(public.zella_calendar_place(a.location), public.zella_calendar_place(c.address)), 'checked_in_at', a.checked_in_at,
                'planned', a.booking_state = 'tentative' and coalesce(a.metadata ->> 'planned', '') = 'true', 'by_ai', coalesce(a.metadata ->> 'source', '') in ('zella', 'ai_receptionist', 'ai_call'),
                'repeats', a.metadata ? 'recurring_plan_id', 'synced', a.external_event_id is not null, 'conflict', a.conflict_note is not null) order by a.start_time, a.id), '[]')
                from shown a left join public.customers c on c.id = a.customer_id and c.business_id = p_business_id),
-    'blocks', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'title', public.zella_client_words(x.title, 120), 'reason', public.zella_client_words(x.reason, 300), 'start_time', x.f, 'end_time', x.t, 'all_day', x.all_day,
+    'blocks', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'title', public.zella_calendar_words(x.title, 120), 'reason', public.zella_calendar_words(x.reason, 300), 'start_time', x.f, 'end_time', x.t, 'all_day', x.all_day,
                'staff_id', x.staff_id, 'resource_id', x.resource_id, 'table_id', x.table_id, 'from_calendar', x.provider) order by x.f, x.id), '[]') from (
         select t.id, t.title, t.reason, t.start_time f, t.end_time t, t.all_day, t.staff_id, t.resource_id, null::uuid table_id, k.provider
           from public.blocked_times t left join public.calendar_connections k on k.id = t.connection_id and k.business_id = p_business_id
@@ -277,16 +290,16 @@ begin
        order by x.at, f.place limit 1) g)
   select jsonb_build_object(
     'requests', jsonb_build_object('n', coalesce((select max(total) from asked), 0), 'rows', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'customer_id', a.customer_id,
-        'first_name', public.zella_client_words(c.first_name, 80), 'last_name', public.zella_client_words(c.last_name, 80), 'title', coalesce(public.zella_client_words(a.title, 160), 'Appointment'), 'start_time', a.start_time,
-        'minutes', greatest(5, round(extract(epoch from a.end_time - a.start_time) / 60))::integer, 'staff_id', a.staff_id, 'staff_name', s.name, 'party_size', a.party_size, 'asked_at', a.created_at,
+        'first_name', public.zella_calendar_words(c.first_name, 80), 'last_name', public.zella_calendar_words(c.last_name, 80), 'title', coalesce(public.zella_calendar_words(a.title, 160), 'Appointment'), 'start_time', a.start_time,
+        'minutes', greatest(5, round(extract(epoch from a.end_time - a.start_time) / 60))::integer, 'staff_id', a.staff_id, 'staff_name', public.zella_calendar_words(s.name, 80), 'party_size', a.party_size, 'asked_at', a.created_at,
         'how', case when a.metadata ->> 'source' = 'ai_call' or exists (select 1 from public.callbacks k where k.business_id = p_business_id and k.appointment_id = a.id and k.call_id is not null) then 'call' end,
         'by_ai', coalesce(a.metadata ->> 'source', '') in ('zella', 'ai_receptionist', 'ai_call'),
         'open', a.start_time > now() and extract(epoch from a.start_time)::bigint % 300 = 0 and exists (select 1 from free f where f.r @> tstzrange(a.start_time, greatest(a.end_time, a.start_time + interval '5 minutes')) and (a.staff_id is null or f.staff_id is null or f.staff_id = a.staff_id))
           and (not v_tables or (a.party_size is not null and public.zella_pick_tables(p_business_id, a.party_size, a.start_time, greatest(a.end_time, a.start_time + interval '5 minutes'), a.id) is not null)))
         order by a.start_time < now(), a.start_time, a.id), '[]') from asked a left join public.customers c on c.id = a.customer_id and c.business_id = p_business_id left join public.staff_members s on s.id = a.staff_id and s.business_id = p_business_id)),
     'waitlist', jsonb_build_object('n', coalesce((select max(total) from line), 0), 'rows', (select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'customer_id', e.customer_id,
-        'first_name', public.zella_client_words(c.first_name, 80), 'last_name', public.zella_client_words(c.last_name, 80), 'title', public.zella_client_words(e.title, 160), 'minutes', e.duration_minutes, 'earliest_at', e.earliest_at,
-        'latest_at', e.latest_at, 'staff_id', e.staff_id, 'staff_name', s.name, 'party_size', e.party_size, 'notes', public.zella_client_words(e.notes, 500), 'status', e.status, 'offered_start', e.offered_start,
+        'first_name', public.zella_calendar_words(c.first_name, 80), 'last_name', public.zella_calendar_words(c.last_name, 80), 'title', public.zella_calendar_words(e.title, 160), 'minutes', e.duration_minutes, 'earliest_at', e.earliest_at,
+        'latest_at', e.latest_at, 'staff_id', e.staff_id, 'staff_name', public.zella_calendar_words(s.name, 80), 'party_size', e.party_size, 'notes', public.zella_calendar_words(e.notes, 500), 'status', e.status, 'offered_start', e.offered_start,
         'offer_expires_at', e.offer_expires_at, 'fits', case when g.at is not null then jsonb_build_object('start', g.at, 'staff_id', g.staff_id, 'staff_name', g.staff_name) end,
         'can_offer', v_offers and e.status = 'waiting' and g.at is not null and not coalesce(c.do_not_contact, false) and public.zella_digits(c.phone) is not null
           and public.zella_contact_window(case when g.at <= now() + interval '24 hours' then 'offer' else 'service' end, p_business_id, e.customer_id, now()) < g.at)
