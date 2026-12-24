@@ -200,6 +200,22 @@ export async function sendDraft(key, send, { words = String, newId = () => crypt
   }
 }
 
+// ---------- Consent, as the database reads it (zella_consent_latest) ----------
+// a customer's own records, and those of their number and address (someone who opted out before they were a customer)
+export function consentRows(person) {
+  const digits = String(person.phone ?? "").replace(/\D/g, "").slice(-10), email = String(person.email ?? "").toLowerCase();
+  return [`customer_id.eq.${person.id}`, digits && `phone_digits.eq.${digits}`, email && `email_lower.eq."${email.replace(/[\\"]/g, "\\$&")}"`].filter(Boolean).join(",");
+}
+// The newest record of each channel; at the same moment the opt out. An opt in dated in the future, or after the merge that
+// brought it in, doesn't count; an opt out always does.
+export function latestConsents(rows, now = Date.now()) {
+  const at = (r) => Date.parse(r.recorded_at), out = (r) => r.status === "opted_out";
+  const counts = (r) => out(r) || (at(r) <= now && !(r.evidence?.merged_at && !(at(r) <= Date.parse(r.evidence.merged_at))));
+  const latest = {};
+  for (const r of (rows ?? []).filter(counts).sort((a, b) => at(b) - at(a) || out(b) - out(a))) latest[r.channel] ??= r.status;
+  return latest;
+}
+
 // ---------- Consent, in words ----------
 // flags: the customer's own switches; latest: the newest consent record for the channel, or null.
 export function consentWords(channel, person, latest) {
