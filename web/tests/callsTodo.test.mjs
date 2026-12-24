@@ -42,7 +42,7 @@ test("the badge says how long they have waited, or when it is due", () => {
   const badge = (item, over) => words(build({ callbacks: [back("b", item)] })[0], over).badge;
   assert.equal(words(build({ calls: [call("c", { escalated_at: ago(95) })] })[0]).badge, "Waiting 1 h 35 min");
   assert.equal(words(build({ calls: [call("c", { escalated_at: ago(6), escalation_reason: "emergency" })] })[0]).badge, "Emergency, waiting 6 min");
-  assert.equal(badge({ due_at: ago(25) }), "Late 25 min");
+  assert.equal(badge({ due_at: ago(25) }), "Overdue 25 min");
   assert.equal(badge({ due_at: ago(0) }), "Due now");
   assert.equal(badge({ due_at: "2026-12-23T20:00:00Z" }), "Due at 3:00 PM");
   assert.equal(badge({ due_at: "2026-12-24T14:00:00Z", auto_call: true }), "Nora calls tomorrow at 9:00 AM");

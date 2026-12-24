@@ -57,7 +57,7 @@ function Bubble({ m, tz, customer, receptionist, nameOf, delivery, say }) {
 function InternalNote({ n, tz }) {
   return (
     <div className="tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-dashed tw:border-[var(--zella-warning-border)] tw:px-3 tw:py-2 tw:text-sm">
-      <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground"><Icon name="sticky_note_2" size="sm" /><span className="tw:font-semibold tw:text-foreground">Team note by {n.author_name ?? "your team"}</span> · <time dateTime={n.created_at}>{messageTime(n.created_at, tz)}</time></p>
+      <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-1 tw:text-xs tw:text-muted-foreground"><Icon name="sticky_note_2" size="sm" /><span className="tw:font-semibold tw:text-foreground">Internal note by {n.author_name ?? "your team"}</span> · <time dateTime={n.created_at}>{messageTime(n.created_at, tz)}</time></p>
       <p className="tw:m-0 tw:break-words tw:whitespace-pre-wrap">{n.body}</p>
     </div>
   );
@@ -218,7 +218,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   const [callIcon, callWord, callLink] = contact.find(([icon]) => icon === "call") ?? [];
   const urgent = c.priority === "urgent";
   const label = "tw:max-xl:sr-only";
-  const noteButton = <Button type="button" variant="ghost" aria-label="Team note" onClick={() => setNoting(true)}><Icon name="sticky_note_2" size="sm" /><span aria-hidden="true" className="tw:max-sm:hidden">Team note</span></Button>;
+  const noteButton = <Button type="button" variant="ghost" aria-label="Internal note" onClick={() => setNoting(true)}><Icon name="sticky_note_2" size="sm" /><span aria-hidden="true" className="tw:max-sm:hidden">Internal note</span></Button>;
   const menu = [
     person && ["person", `Open ${clientWord}`, () => onOpenPerson(person.id)],
     ...contact.filter(([icon]) => icon !== "call").map(([icon, word, href]) => [icon, `${word} from this device`, () => { window.location.href = href; }]),
@@ -302,7 +302,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
         {onOffer && channel === "sms" && !c.ai_handled && !noting && <p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-x-2 tw:text-sm tw:text-muted-foreground"><span>Want {receptionist} to answer texts by itself? {onOffer.price} a month.</span><Button variant="link" className="tw:px-0" onClick={onOffer.open}>See AI texting</Button></p>}
         {noting && canWrite ? (
           <form className="tw:flex tw:flex-col tw:gap-2" onSubmit={addNote}>
-            <Textarea autoFocus rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Only your team sees this, never the ${clientWord}`} aria-label="Team note" className="tw:max-h-48 tw:min-h-[var(--zella-tap-min)] tw:border-dashed" />
+            <Textarea autoFocus rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Only your team sees this, never the ${clientWord}`} aria-label="Internal note" className="tw:max-h-48 tw:min-h-[var(--zella-tap-min)] tw:border-dashed" />
             <div className="tw:flex tw:justify-end tw:gap-2"><Button type="button" variant="ghost" onClick={() => setNoting(false)}>Back to the reply</Button><Button type="submit" disabled={!note.trim() || locked}>Add note</Button></div>
           </form>
         ) : blocked ? (

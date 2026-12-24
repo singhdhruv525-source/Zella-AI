@@ -78,5 +78,5 @@ export function rowWords(row, { receptionist, tz, reasons = {}, stopWords = null
   const ms = now - row.at;
   if (REVIEW.includes(item.status)) return at(ms > 0 ? waiting(ms) : `Due ${dueWords(row.at, tz, now)}`, "danger");
   if (ms < 0) return at(`${item.auto_call ? `${receptionist} calls` : "Due"} ${dueWords(row.at, tz, now)}`, "warning");
-  return ms < 60000 ? at("Due now", "warning") : at(`Late ${waitWords(ms)}`, ms > 3600000 ? "danger" : "warning");
+  return ms < 60000 ? at("Due now", "warning") : at(`Overdue ${waitWords(ms)}`, ms > 3600000 ? "danger" : "warning");
 }

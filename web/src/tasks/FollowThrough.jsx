@@ -70,7 +70,7 @@ export function FollowThrough({ workspace, types, refreshKey, can, onGo }) {
             {(m) => <Row key={m.id} title={m.title} {...where(m)} note={`${MILESTONE_LABEL[m.kind] ?? humanize(m.kind)}${m.staff ? `, ${m.staff}` : ""}`} badge={[dueText(m.due_on, today), m.overdue ? "danger" : m.due_on === today ? "warning" : "neutral"]} />}
           </Part>
           <Part title="Open issues" rows={d.exceptions} empty="No open issues">
-            {(e) => <Row key={e.id} title={EXCEPTION_LABEL[e.kind] ?? humanize(e.kind)} {...where(e)} note={`${e.detail ? `${e.detail}, ` : ""}opened ${timeAgo(e.opened_at)}`} badge={e.expected_by ? (e.late ? ["Late", "danger"] : [`Expected ${day(e.expected_by)}`, "warning"]) : null} />}
+            {(e) => <Row key={e.id} title={EXCEPTION_LABEL[e.kind] ?? humanize(e.kind)} {...where(e)} note={`${e.detail ? `${e.detail}, ` : ""}opened ${timeAgo(e.opened_at)}`} badge={e.expected_by ? (e.late ? ["Overdue", "danger"] : [`Expected ${day(e.expected_by)}`, "warning"]) : null} />}
           </Part>
         </>
       )}

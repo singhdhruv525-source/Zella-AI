@@ -16,7 +16,7 @@ import { SMALL } from "./parts";
 import { asked, dayWords, lengthWords, nameOf } from "./calendarModel";
 
 const OFFER = { OFFERS_OFF: "Waitlist offers are off for this business. Call instead.", SLOT_TAKEN: "This time is no longer available. Nothing was sent.", NOT_REACHABLE: "Texting isn't available for this person. Call instead.", NOT_WAITING: "This person is no longer on the waitlist.", NOT_ASKED_FOR: "This time doesn't match their request. Call instead.", BAD_TIME: "This time can't be offered.", TOO_LATE: "A text wouldn't arrive in time. Call instead." };
-const at = (iso, tz) => `${dayWords(iso, tz)}, ${formatTime(iso, tz)}`;
+const at = (iso, tz) => `${dayWords(iso, tz).replace(/^(Today|Tomorrow|Yesterday)$/, (w) => w.toLowerCase())}, ${formatTime(iso, tz)}`;
 
 export function Waiting({ load, workspace, term, canEdit, waitlist, onOpen, onOpenPerson, onClose, onChanged }) {
   const tz = workspace.timezone, d = load.data, [busy, setBusy] = useState(""), [problem, setProblem] = useState("");

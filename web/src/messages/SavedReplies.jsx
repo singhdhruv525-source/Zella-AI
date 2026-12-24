@@ -85,7 +85,7 @@ function Manage({ workspace, list, onClose }) {
                     <li key={r.id} className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:py-2">
                       <div className="tw:min-w-0 tw:flex-1 tw:basis-48"><p className="tw:m-0 tw:text-sm tw:font-medium">{r.subject}</p><p className="tw:m-0 tw:line-clamp-2 tw:text-xs tw:text-muted-foreground">{r.body}</p></div>
                       {removing === r.id ? (
-                        <><Button variant="destructive" disabled={busy} onClick={() => run(() => supabase.rpc("zella_saved_reply_remove", { p_business_id: workspace.id, p_id: r.id }), () => setRemoving(null))}>Remove it</Button><Button variant="outline" disabled={busy} onClick={() => setRemoving(null)}>Keep it</Button></>
+                        <><Button variant="destructive" disabled={busy} onClick={() => run(() => supabase.rpc("zella_saved_reply_remove", { p_business_id: workspace.id, p_id: r.id }), () => setRemoving(null))}>Remove it</Button><Button variant="outline" disabled={busy} onClick={() => setRemoving(null)}>Go back</Button></>
                       ) : (
                         <><Button variant="ghost" size="icon" aria-label={`Change ${r.subject}`} onClick={() => setForm({ id: r.id, title: r.subject, body: r.body })}><Icon name="edit" size="sm" /></Button><Button variant="ghost" size="icon" aria-label={`Remove ${r.subject}`} onClick={() => setRemoving(r.id)}><Icon name="delete" size="sm" /></Button></>
                       )}
