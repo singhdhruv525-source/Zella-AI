@@ -33,7 +33,8 @@ const WHY = "Counsel reviewed calling and texting";
 const M = "0123456789abcdef0123456789abcdef";
 
 Deno.test("each action has its permission, checked by index.ts too; the database decides who is an owner", () => {
-  assertEquals(INDUSTRY_CONTROL_PERMISSIONS, { industry_status_set: "platform.configure", industry_safety_get: "businesses.view", industry_safety_save: "platform.configure" });
+  assertEquals(INDUSTRY_CONTROL_PERMISSIONS, { industry_status_set: "platform.configure", industry_safety_get: "businesses.view", industry_safety_save: "platform.configure",
+    industry_crm_get: "businesses.view", industry_dashboard_set: "platform.configure", industry_part_set: "platform.configure" });
   for (const a of Object.keys(INDUSTRY_CONTROL_PERMISSIONS)) assertEquals(permissionFor(a), INDUSTRY_CONTROL_PERMISSIONS[a]);
 });
 
@@ -91,15 +92,51 @@ const reads = (tables: Record<string, { data?: unknown; error?: { code?: string;
 Deno.test("industryExtras: each industry's launch status, regulated flag and safety line count", async () => {
   const out = await industryExtras(reads({
     industries: { data: [{ id: "a", launch_state: "launched", regulated: false }, { id: "b", launch_state: "not_launched", regulated: true }] },
-    industry_configurations: { data: [{ industry_id: "b", safety_rules: "- one\n\n- two\n" }] },
+    industry_configurations: { data: [{ industry_id: "b", safety_rules: "- one\n\n- two\n", crm_dashboard: "hospital" }] },
   }));
-  assertEquals(out.get("a"), { launchState: "launched", regulated: false, safetyLineCount: 0 });
-  assertEquals(out.get("b"), { launchState: "not_launched", regulated: true, safetyLineCount: 2 });
+  assertEquals(out.get("a"), { launchState: "launched", regulated: false, safetyLineCount: 0, crmDashboard: null });
+  assertEquals(out.get("b"), { launchState: "not_launched", regulated: true, safetyLineCount: 2, crmDashboard: "hospital" });
 });
 
 Deno.test("industryExtras: columns not there yet read as null, never as launched or not regulated; other errors are passed on", async () => {
   const missing = { code: "42703", message: "column industries.launch_state does not exist" };
   const out = await industryExtras(reads({ industries: { error: missing }, industry_configurations: { data: [{ industry_id: "a", safety_rules: "- x" }] } }));
-  assertEquals(out.get("a"), { launchState: null, regulated: null, safetyLineCount: 1 });
+  assertEquals(out.get("a"), { launchState: null, regulated: null, safetyLineCount: 1, crmDashboard: null });
   await assertRejects(() => industryExtras(reads({ industries: { error: { code: "57014", message: "statement timeout" } } })));
+});
+
+Deno.test("industryExtras: a database without the dashboard column still lists the industries, with the dashboard not known", async () => {
+  const admin = { from: (t: string) => ({ select: (cols: string) => Promise.resolve(cols.includes("crm_dashboard")
+    ? { data: null, error: { code: "42703", message: "column does not exist" } }
+    : { data: t === "industries" ? [{ id: "a", launch_state: "launched", regulated: false }] : [{ industry_id: "a", safety_rules: null }], error: null }) }) } as unknown as SupabaseClient;
+  assertEquals((await industryExtras(admin)).get("a"), { launchState: "launched", regulated: false, safetyLineCount: 0, crmDashboard: null });
+});
+
+// The CRM tab (owner, 23 Dec 2026, D-366; sql/zella_industry_crm_dashboard.sql)
+Deno.test("CRM tab: the actor is the signed in admin and each field reaches its parameter", async () => {
+  const d = db();
+  await run(d, "industry_crm_get", { industryId: I, p_actor: "someone-else" });
+  await run(d, "industry_dashboard_set", { industryId: I, dashboard: "crm", expectedDashboard: "logistics", reason: WHY });
+  await run(d, "industry_part_set", { industryId: I, part: "dispatch", enabled: false, expectedVersion: M, losing: { dispatch: 14, "x'": 1, waitlist: "2", checkins: -1 }, reason: WHY });
+  assertEquals(d.calls, [
+    ["zella_admin_industry_crm", { p_actor: "signed-in-admin", p_industry_id: I }],
+    ["zella_admin_industry_dashboard_set", { p_actor: "signed-in-admin", p_industry_id: I, p_dashboard: "crm", p_expected: "logistics", p_reason: WHY }],
+    ["zella_admin_industry_part_set", { p_actor: "signed-in-admin", p_industry_id: I, p_part: "dispatch", p_enabled: false, p_expected_version: M, p_expected_losing: { dispatch: 14 }, p_reason: WHY }],
+  ]);
+});
+
+Deno.test("CRM tab: a dashboard outside the nine, a missing on or off and a missing version never reach the database", async () => {
+  const d = db();
+  await assertRejects(() => run(d, "industry_dashboard_set", { industryId: I, dashboard: "warehouse", expectedDashboard: "crm", reason: WHY }));
+  await assertRejects(() => run(d, "industry_part_set", { industryId: I, part: "dispatch", enabled: "no", expectedVersion: M, reason: WHY }));
+  await assertRejects(() => run(d, "industry_part_set", { industryId: I, part: "dispatch", enabled: false, reason: WHY }));
+  assertEquals(d.calls.length, 0);
+});
+
+Deno.test("CRM tab: the refusals in plain words", async () => {
+  const p = { industryId: I, part: "waitlist", enabled: true, expectedVersion: M, reason: WHY };
+  await refusal("PART_NEEDS", "industry_part_set", p, /^Turn Calendar on first\. This part needs it\.$/, 409);
+  await refusal("COUNT_CHANGED", "industry_part_set", p, /nothing was saved\.$/, 409);
+  await refusal("UNKNOWN_PART", "industry_part_set", p, /Reload the page/, 400);
+  await refusal("NOT_ALLOWED", "industry_dashboard_set", { industryId: I, dashboard: "crm", expectedDashboard: "pos", reason: WHY }, /admin role doesn't allow/, 403);
 });

@@ -5402,6 +5402,31 @@ and live map; MLS feeds.
   automotive waitlist and dispatch); later files added them.
 - Property management uses Dispatch while its booking word is "viewing".
 
+#### 18.4a.7 Where the family is kept (D-366, built 23 Dec 2026, not applied)
+
+`industry_configurations.crm_dashboard` names the family, one of nine keys the table checks: `crm`, `real-estate`, `hotel`, `hospital`,
+`school`, `logistics`, `pos`, `ecommerce`, `projects`. It is filled from §18.4a.3; a new industry starts with `crm`, a copied one takes its
+source's. `zella_workspace_navigation` gives it to the CRM as `crm_dashboard`, for members of that business only. The names and the
+`built` mark are in `web/src/navigation/dashboards.js`: until a family's pages are built, its businesses keep today's Home and the admin
+page says so (`UX-1`).
+
+An admin changes it on the industry's CRM tab (REQ-ADM-17), and the parts of the CRM with it. Both ask the database
+(`platform.configure`, a reason of 10 to 500 characters, refused when the page showed something else) and write one audit row (`NN-3`,
+`DB-13`). The parts are the industry's capabilities (`features.capabilities`, `{on, optional}`), read live: a change reaches every business
+that hasn't chosen for itself. A business's own choice (`business_capabilities`) wins, so a part switched off becomes optional, never
+unsupported. Before one is switched off the admin sees how many businesses lose it, and what else goes with it (Check ins, Waitlist and Tables
+need Calendar); if more would lose something by then, it is refused.
+
+```mermaid
+flowchart LR
+  A["Admin: industry's CRM tab"] -->|"industry_dashboard_set, industry_part_set"| E["owner-provision-business<br/>sign in, two step, permission"]
+  E --> D["Database: permission, reason, stale and count checks, audit"]
+  D --> C["industry_configurations<br/>crm_dashboard, features.capabilities"]
+  C --> N["zella_workspace_navigation (members only)"]
+  B["business_capabilities<br/>the business's own choice"] --> N
+  N --> W["The business's CRM: menu now, its family's pages once built"]
+```
+
 ### 18.4b The CRM's common base (D-352, D-353, D-357 to D-360; built 22 Dec 2026, not deployed)
 
 The frame every industry shares, and Home. The other pages keep their older look inside it until each is rebuilt.
@@ -5675,7 +5700,7 @@ also hides the reply box, and hides it when it couldn't check. *Viewer:* `zella_
 | REQ-ADM-14 | Audit logs | every privileged action; filters (business, action, person, dates, record) with a (created_at, id) cursor; CSV export of at most 10,000 entries, itself audited (`audit.exported`). Since 20 Dec 2026 in the UI Kit (owner approved mock-up): the record filter is a list in words (no raw record id field; "Entries for this record" still filters by the record), an entry opens in a side panel (who, when, business, record, what changed in words, the raw record one click away; full screen on a phone), on a phone the filters fold behind a Filters button that says how many are on. **System changes hidden by default** (owner, 20 Dec 2026): the database trigger's automatic records (`privileged_insert`, `_update`, `_delete`, which name the table and fields but not the values) are left out of the list and the export unless `system: true` ("Show system changes") or that action is chosen (`access.ts` `applyAuditFilters`); nothing is deleted, and the export's audit row records the filter | `audit.view`; export also needs the owner or super admin role |
 | REQ-ADM-15 | Monitoring & incidents | alerts, status page incidents; on Operations, Health; every incident change needs `support.manage`, checked in the database (owners always pass) | ops |
 | REQ-ADM-16 | Platform settings & kill switches | live switches per channel, per business override, maintenance mode | Zella Voice owner |
-| REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults. Since 20 Dec 2026 in the UI Kit (`web/src/admin/industries/`): every industry as a card, then its page with tabs; launch status (`zella_admin_industry_status_set`) and safety lines (`zella_admin_industry_safety_lines`, `_save`) are changed only by a Zella Voice owner with a reason, a regulated industry also needing a legal review tick (BIZ-8, REQ-IND-09), audited; other changes stay direct (REQ-IND-02 and REQ-IND-04 versions not built yet, owner 20 Dec 2026) | `businesses.view`; changes `platform.configure`; launch status and safety lines a Zella Voice owner |
+| REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults. Since 20 Dec 2026 in the UI Kit (`web/src/admin/industries/`): every industry as a card, then its page with tabs; launch status (`zella_admin_industry_status_set`) and safety lines (`zella_admin_industry_safety_lines`, `_save`) are changed only by a Zella Voice owner with a reason, a regulated industry also needing a legal review tick (BIZ-8, REQ-IND-09), audited; its CRM's dashboard and parts (`zella_admin_industry_dashboard_set`, `zella_admin_industry_part_set`, D-366, §18.4a.7) with a reason, audited; other changes stay direct (REQ-IND-02 and REQ-IND-04 versions not built yet, owner 20 Dec 2026) | `businesses.view`; changes `platform.configure`; launch status and safety lines a Zella Voice owner |
 | REQ-ADM-18 | Growth (prospects, demos) | Zella Voice sales pipeline. **Later (owner, 16 Nov 2026): not before launch**; no page, menu item or permission until then | `growth.manage` (later) |
 
 **REQ-ADM-02 one business's page (owner, 20 Dec 2026):** the header card, then one row of tabs across the top under it,

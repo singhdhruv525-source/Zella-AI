@@ -355,6 +355,7 @@ Not found (no record anywhere).
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
 | [D-363](#d-363) | 23 Dec 2026 | Decided (built, not applied) | A business sees "Zella Voice" on what our people did, never a name, email or id | `sql/zella_support_identity_hidden.sql` |
 | [D-364](#d-364) | 23 Dec 2026 | Decided (built, not applied) | Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion | [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open) |
+| [D-366](#d-366) | 23 Dec 2026 | Decided (built, not applied) | The admin chooses each industry's CRM dashboard and parts on a CRM tab of the industry's page | ARCHITECTURE §18.4a.7, REQ-ADM-17; `sql/zella_industry_crm_dashboard.sql` |
 | [D-365](#d-365) | 23 Dec 2026 | Decided (built, not applied or deployed) | The AI receptionist's starting name is Siva, replacing Ava; a business's own name for it always comes first | ARCHITECTURE §18.4b; `web/src/receptionistName.js`, `sql/zella_receptionist_name.sql` |
 | [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
 | [D-369](#d-369) | 23 Dec 2026 | Decided (built, not applied) | With AI texting Siva answers texts by itself and a person can take over; after that, or without AI texting, it only suggests replies a person sends; suggestions are for every business | ARCHITECTURE §14.3; `sql/zella_message_suggestions.sql` |
@@ -2820,6 +2821,14 @@ assigned to, the owner answered: "Allow unassigned too". Staff may finish such a
 lead; it does not become theirs. Work assigned to someone else stays closed to them, only managers, Admins and owners assign (D-91),
 and a callback nobody has still waits to be assigned. Widens D-231.
 _(23 Dec 2026; Decided; rules: TEN-9; [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open))_
+
+### D-366
+
+**23 Dec 2026. The admin chooses each industry's CRM dashboard and parts.** The owner: "ohk make sure our industry page in admin dashbord act
+according to that" (the UI Kit dashboards of D-354), then "yes" to "do you approve the CRM tab?", shown as a mock-up. The industry's page gets a CRM
+tab after Overview: the dashboard its CRM uses, the parts its businesses start with, and what a business of it sees. An admin with
+`platform.configure` changes them, with a reason; a business keeps anything it changed itself. Until a dashboard's layout is built the page says so
+and the CRM keeps today's Home.
 
 ### D-364
 

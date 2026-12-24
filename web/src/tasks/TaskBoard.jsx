@@ -11,7 +11,7 @@ import { Icon } from "@/Icon";
 import { plural } from "../BusinessShared";
 import { initials, personName } from "../BusinessUI";
 import { callerName } from "../calls/callWords";
-import { taskTitle } from "../crm/taskTitle";
+import { hideNumbers, taskTitle } from "../crm/taskTitle";
 import { DOT, TINT } from "./taskLook";
 import { COLUMNS, assigneeWord, cameFrom, cardWhen, columnOf, dayWords, taskBadge, taskIcon } from "./tasksModel";
 
@@ -52,8 +52,8 @@ export function NextUp({ task, person, about, story, step, tz, canChange, busy, 
         {name && <Avatar className="tw:size-14" aria-hidden="true"><AvatarFallback className="tw:bg-card tw:text-lg">{initials(name)}</AvatarFallback></Avatar>}
         <div className="tw:flex tw:min-w-0 tw:flex-1 tw:basis-64 tw:flex-col tw:gap-3">
           <div><h2 className="tw:m-0 tw:text-xl tw:font-bold"><button type="button" aria-haspopup="dialog" onClick={() => onOpen(task)} className="tw:cursor-pointer tw:rounded-[var(--zella-radius-sm)] tw:bg-transparent tw:p-0 tw:text-left tw:font-bold tw:break-words tw:text-foreground tw:outline-none tw:hover:underline tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring">{taskTitle(task.title)}</button></h2>{name && <p className="tw:m-0 tw:text-sm">{[name, about].filter(Boolean).join(", ")}</p>}</div>
-          {said && <blockquote className="tw:m-0 tw:rounded-[var(--zella-radius-md)] tw:bg-card tw:p-3 tw:text-sm"><span className="tw:line-clamp-3 tw:break-words">{said[0]}</span>{said[1] && <span className={`tw:mt-1 tw:block ${SMALL}`}>{said[1]}</span>}</blockquote>}
-          {note && <p className="tw:m-0 tw:line-clamp-2 tw:text-sm"><b>{note.by_name ?? "Your team"}:</b> {note.text}</p>}
+          {said && <blockquote className="tw:m-0 tw:rounded-[var(--zella-radius-md)] tw:bg-card tw:p-3 tw:text-sm"><span className="tw:line-clamp-3 tw:break-words">{hideNumbers(said[0])}</span>{said[1] && <span className={`tw:mt-1 tw:block ${SMALL}`}>{said[1]}</span>}</blockquote>}
+          {note && <p className="tw:m-0 tw:line-clamp-2 tw:text-sm"><b>{note.by_name ?? "Your team"}:</b> {hideNumbers(note.text)}</p>}
         </div>
       </div>
       <div className="tw:flex tw:flex-wrap tw:gap-2">

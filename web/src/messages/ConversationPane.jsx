@@ -20,6 +20,7 @@ import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { supabase } from "../supabase";
 import { Composer } from "./Composer";
 import { SavedReplies } from "./SavedReplies";
+import { loadConsents } from "./consents";
 import { answering, consentWords, conversationWords, deliveryOf, draftKey, isUnread, listName, mergeMessages, messageTime, ownWords, saveDraft, sentWords, threadItems } from "./messageModel";
 import { oneColumn } from "./oneColumn";
 import { SuggestionCard } from "./Suggested";
@@ -139,14 +140,8 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   useEffect(() => { if (focusOnOpen) heading.current?.focus({ preventScroll: true }); /* a phone shows only the conversation now */ // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const consent = useLoad(async () => {
-    if (!c.customer_id || !["sms", "email"].includes(channel)) return null;
-    const res = await supabase.from("contact_consents").select("status").eq("business_id", workspace.id).eq("customer_id", c.customer_id).eq("channel", channel).eq("purpose", "transactional")
-      .order("recorded_at", { ascending: false }).limit(1);
-    if (res.error) throw res.error;
-    return res.data?.[0]?.status ?? null;
-  }, [workspace.id, c.customer_id, channel]);
-  const agreed = personStatus === "ok" ? consentWords(channel, person, consent.data) : "";
+  const consent = useLoad(() => loadConsents(workspace.id, person), [workspace.id, person]);   // with every fresh copy of the customer
+  const agreed = personStatus === "ok" ? consentWords(channel, person, consent.data?.[channel]) : "";
 
   // Opening a conversation reads it. Mark unread waits for this read, so it can never land after and undo it. If the read
   // lands after you switched away, only the list is read again (its unread count), never the old conversation's details.
@@ -183,7 +178,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   // failed, replying waits for a retry instead of guessing (the server refuses opted-out people in any case).
   const asksNow = stopped ? { text: PAYMENT_STOP_READ_ONLY } : !canWrite ? { text: "Your role can read messages but not reply." }
     : !canReply ? { text: "Replying starts here once Zella Voice finishes an update." } : !ready ? { text: "Conversation status unavailable. Replying is paused." }
-    : replyBlock({ channel, person, personStatus, integrations }) ?? (consent.data === "opted_out" ? { text: `This person opted out of ${channel === "sms" ? "texts" : "emails"}, so you can't reply here.` } : null);
+    : replyBlock({ channel, person, personStatus, integrations }) ?? (consent.data?.[channel] === "opted_out" ? { text: `This person opted out of ${channel === "sms" ? "texts" : "emails"}, so you can't reply here.` } : null);
 
   // A refresh checks them again. Until it answers, a reply box that was open stays (with its keyboard on a phone); a failure
   // or an opt out closes it, and the server decides in any case.
@@ -195,12 +190,12 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   useLayoutEffect(() => { const area = scrolls(scroller.current); if (area) area.scrollTop = area.scrollHeight; }, [lastId, suggestions.length, first.settled]);
 
   // Contact buttons open the person's own phone or mail app, only where they have not opted out (NN-8), and only once their
-  // preferences have loaded: while they load or fail, an older copy may predate an opt out.
-  const fresh = personStatus === "ok" && Boolean(person) && !person.do_not_contact;
+  // preferences and consent records have loaded: while they load or fail, an older copy may predate an opt out. No server checks these.
+  const fresh = personStatus === "ok" && Boolean(person) && !person.do_not_contact && !consent.loading && !consent.error && Boolean(consent.data);
   const contact = [
-    fresh && person.phone && !person.do_not_call && ["call", "Call", `tel:${person.phone}`],
-    fresh && person.phone && !person.do_not_sms && ["sms", "Text", `sms:${person.phone}`],
-    fresh && person.email && !person.do_not_email && ["mail", "Email", `mailto:${person.email}`],
+    fresh && person.phone && !person.do_not_call && consent.data.call !== "opted_out" && ["call", "Call", `tel:${person.phone}`],
+    fresh && person.phone && !person.do_not_sms && consent.data.sms !== "opted_out" && ["sms", "Text", `sms:${person.phone}`],
+    fresh && person.email && !person.do_not_email && consent.data.email !== "opted_out" && ["mail", "Email", `mailto:${person.email}`],
   ].filter(Boolean);
   // unread means a customer message newer than the last read, so Mark unread only works where the customer wrote
   const canUnread = canWrite && c.last_inbound_at && !isUnread(c);

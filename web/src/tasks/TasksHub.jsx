@@ -40,6 +40,7 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
   const { search } = usePlace();
   const stopped = useStopped();   // the failed payment stop: no task can be added or changed (R12b)
   const canWrite = workspace.role !== "viewer" && !stopped;
+  const canDecide = canWrite && ["owner", "admin", "manager"].includes(workspace.role);   // a refund: the database refuses staff
   const mine = (t) => mayWorkOn(workspace, t.assigned_to, { nobody: true });   // staff: never someone else's task (D-231)
   const receptionist = receptionistOf(workspace);
   const roster = useRoster(workspace);
@@ -200,7 +201,7 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
   // ---------- On screen ----------
   const waits = (waiting.data?.approvals ?? []).filter((a) => !a.expired && !answered.includes(a.id));
   // a refund is the business's own decision, for a manager or above; any other answer is a customer's, written down in its record
-  const approvals = { count: waits.length, first: waits[0], ours: canWrite ? waits.find((a) => a.kind === "refund") : null, answer };
+  const approvals = { count: waits.length, first: waits[0], ours: canDecide ? waits.find((a) => a.kind === "refund") : null, answer };
   const pairs = who === null ? (dups.data?.rows ?? []).map((d) => ({ ...d, names: `${taskTitle(incomingName(d) ?? "Unnamed")} and ${taskTitle(personName(dups.data.people[d.customer_id]) ?? "Unnamed")}` })) : [];
   const faces = team.filter((w) => w.id).slice(0, FACES), only = who === null ? null : who ? roster.nameOf[who] ?? "Team member" : "Unassigned";
   const shared = { tz, receptionist, nameOf: roster.nameOf, onOpen: (t) => setOpenId(t.id), onDone: quickDone, onGo: go };
