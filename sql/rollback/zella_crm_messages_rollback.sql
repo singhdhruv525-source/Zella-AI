@@ -25,7 +25,7 @@ begin
   ('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)', '38a26cf36738b74c4951a3b8321bfd43'),
   ('public.zella_message_send(uuid,uuid,text,uuid,uuid,text,text)', '4557dc2feaa2d69eaec9766914d687f7'),
   ('public.zella_spam_conversation_trg()', 'fa6ffdec26e956186ea914f8d3ff3557'),
-  ('public.zella_conversation_mark_spam(uuid,boolean)', '59549ed6556fb16b25d9db75ae8ad67b'),
+  ('public.zella_conversation_mark_spam(uuid,boolean)', '8d0b5a3009880fe2481def0cfcbef966'),
   ('public.zella_saved_reply_save(uuid,text,text,uuid)', '86750d9e5061a075a423d42def222fb5'),
   ('public.zella_saved_reply_remove(uuid,uuid)', '669db2cdb9427d831f3e8c7d564a939a'),
   ('public.zella_messages_failed(uuid)', '6a37f362c1de808057fe75cb2378bbba'),

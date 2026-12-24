@@ -3840,7 +3840,10 @@ action as information (D-314). Not built: REQ-MSG-46 (moving the next call attem
 
 **Every text in its conversation, and suggested replies (D-369; `sql/zella_message_suggestions.sql`, `n8n/workflows/zella-text-suggestions.json`;
 built, not applied or deployed, behind `text_suggestions_live`).** Every inbound text except STOP, START and HELP goes into the customer's text
-conversation, whatever the plan; a number nobody knows becomes a new lead, unless it is blocked. The conversation is the receptionist's only while
+conversation, whatever the plan; a number nobody knows becomes a new lead. One the spam check flags, or in a held number range (`sms_range_holds`), gets a
+conversation with `spam` `review` and no customer instead; its next texts join it. Not spam (in Messages or Spam protection) makes the lead and links
+the conversation, its texts and its incident; so does the number becoming a customer's in any other way, and then the conversation still waits to be
+checked. A blocked number gets neither. The conversation is the receptionist's only while
 it really answers texts there; otherwise it is the team's and on To do. When the receptionist ends a text without a reply (not in the plan,
 allowance used, tries used up, a switch off), the conversation becomes the team's in the same transaction.
 

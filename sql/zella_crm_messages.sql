@@ -53,7 +53,7 @@ create function pg_temp.mine() returns table (sig text, want text) language sql 
   ('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)', '38a26cf36738b74c4951a3b8321bfd43'),
   ('public.zella_message_send(uuid,uuid,text,uuid,uuid,text,text)', '4557dc2feaa2d69eaec9766914d687f7'),
   ('public.zella_spam_conversation_trg()', 'fa6ffdec26e956186ea914f8d3ff3557'),
-  ('public.zella_conversation_mark_spam(uuid,boolean)', '59549ed6556fb16b25d9db75ae8ad67b'),
+  ('public.zella_conversation_mark_spam(uuid,boolean)', '8d0b5a3009880fe2481def0cfcbef966'),
   ('public.zella_saved_reply_save(uuid,text,text,uuid)', '86750d9e5061a075a423d42def222fb5'),
   ('public.zella_saved_reply_remove(uuid,uuid)', '669db2cdb9427d831f3e8c7d564a939a'),
   ('public.zella_messages_failed(uuid)', '6a37f362c1de808057fe75cb2378bbba'),
@@ -296,6 +296,10 @@ begin
   end loop;
   if p_spam and v_incident is null and c.channel in ('sms', 'email') then
     select case c.channel when 'sms' then public.zella_digits(k.phone) else lower(trim(k.email)) end into v_sender from public.customers k where k.id = c.customer_id and k.business_id = c.business_id;
+    -- nobody knows the number yet (zella_message_suggestions): the number it wrote from
+    if v_sender is null and c.channel = 'sms' then
+      select public.zella_digits(m.from_number) into v_sender from public.sms_messages m where m.conversation_id = c.id and m.business_id = c.business_id and m.direction = 'inbound' order by m.created_at desc, m.id limit 1;
+    end if;
     v_sender := coalesce(nullif(v_sender, ''), 'unknown'); v_kind := c.channel;
     -- risk low: nobody is alerted about something a person has just decided
     insert into public.spam_incidents as i (business_id, channel, sender, sender_display, customer_id, risk_score, risk_level, reasons, action, dedupe_key, first_seen_at, last_seen_at)
