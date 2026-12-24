@@ -28,8 +28,6 @@ html:root:has(.ba-root) .ba-toast { background: var(--ba-surface); }
 html:root:has(.ba-root) .ba-btn.icon.ringing .ba-icon { animation: none; }
 
 /* ---------- C27. Calendar: today's column is not filled; a thin accent bar tops its day name ---------- */
-html:root:has(.ba-root) .ba-tg-col.today { background-color: transparent; }
-html:root:has(.ba-root) .ba-tg-title.today { box-shadow: inset 0 3px 0 var(--crm-accent); }
 
 /* ---------- C37. Spam protection, "Incidents per day": soft grey bars, the latest day in the accent ---------- */
 html:root:has(.ba-root) .sp-bar span { max-width: 20px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--zella-text) 50%, transparent); opacity: 1; }

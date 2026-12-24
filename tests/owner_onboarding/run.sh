@@ -66,7 +66,7 @@ rm -f "$HERE/.fixtures.log"
 # go live prerequisites that already existed before this file (REQ-LC-14), so the new gate is the only thing missing
 FIX=$(q "with ag as (insert into public.ai_agents (business_id, name, agent_type, is_default) values ('$BIZ', 'Ava', 'receptionist', true) returning id)
  insert into public.ai_agent_configs (agent_id, business_id, system_prompt, escalation_rules, voice_config, knowledge_base)
-   select id, '$BIZ', 'You are the receptionist for a test studio.', '{\"transfer_to\": {\"type\": \"owner\"}}', '{\"greeting\": \"Thanks for calling.\"}',
+   select id, '$BIZ', 'You are the receptionist for a test studio.', '{\"transfer_to\": {\"type\": \"owner\"}, \"fallback_number\": \"+12125550186\"}', '{\"greeting\": \"Thanks for calling.\"}',
           '{\"services\": [{\"name\": \"Haircut\", \"duration\": \"45 min\", \"price\": \"\$40\"}]}' from ag;
  insert into public.integrations (business_id, provider, integration_type, status) values ('$BIZ', 'telnyx', 'phone', 'active'), ('$BIZ', 'vapi', 'voice', 'active');
  insert into public.knowledge_items (business_id, title, answer, status) values ('$BIZ', 'Parking', 'Free parking behind the studio.', 'ready');

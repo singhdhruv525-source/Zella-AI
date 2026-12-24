@@ -103,7 +103,7 @@ The industry's own word replaces "appointment" (Booking, Reservation, Service ca
 - `conversations.status`: `open` Open, `pending` Pending, `closed` Closed.
 - `crm_tasks.status`: `open` Open (or "Due …"), `done` Done, `cancelled` Canceled.
 - `call_messages.status`: `new` New, `read` Read, `handled` Handled.
-- `message_drafts.status` (Suggested messages): `pending` Waiting for approval, `sent` Sent, `dismissed` Dismissed.
+- `message_drafts.status` (Suggested messages): `pending` Waiting for approval, `sent` Sent, `dismissed` Dismissed, `superseded` No longer needed (never listed).
   Nothing in Suggested messages is sent until a person presses Send.
 
 ## Automations

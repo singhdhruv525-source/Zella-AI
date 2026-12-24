@@ -1,5 +1,0 @@
-# Deleting a business removes all of its data (PRV-4). Nothing else depends on it; the purge switch is off.
-sql: sql/zella_business_purge_complete.sql
-after: zella_account_deletion
-after: zella_partner_equal_owner
-after: zella_draft_delete

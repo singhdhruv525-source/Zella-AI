@@ -118,7 +118,7 @@ test("Home's empty cards use the shared empty state and loader, and an empty day
   assert.match(src, /action=\{!loading && data && tab === "all" && canEdit[\s\S]{0,200}onBook\(\{ date: day \}\)/);
   assert.doesNotMatch(src, /onClick=\{\(\) => onBook\(\)\}/, "never a booking on another day than the one shown");
   const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
-  assert.match(app, /else if \(opts\?\.date\) setBookInitial\(\{ date: opts\.date \}\);/);
+  assert.match(app, /else if \(opts\?\.date\) setBookInitial\(\{ day: opts\.date \}\);/);
 });
 
 test("one part that fails marks only its own card, with Try again; only nothing answering fails the page", () => {

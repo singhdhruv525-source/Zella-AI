@@ -86,7 +86,7 @@ export const signupPayReturn = () => billing("signup_checkout_return", {});
 export const checklistStatus = () => rpc("zella_signup_checklist_status");
 export const reserveNumber = (choice, details) => rpc("zella_signup_number_reserve", { p_choice: choice, p: details });
 export const saveNotifications = (prefs) => rpc("zella_signup_notifications_save", { p: prefs });
-// the owner calls Ava from their own phone: the request records the intent only and takes no number
+// the owner calls the receptionist from their own phone: the request records the intent only and takes no number
 export const requestTestCall = () => rpc("zella_signup_test_call_request");
 export const submitSignup = () => rpc("zella_signup_submit");
 

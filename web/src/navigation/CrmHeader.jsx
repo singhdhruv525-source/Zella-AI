@@ -1,5 +1,6 @@
 // The CRM's header and sidebar top, as the UI Kit's Dashboard Shell has them (owner approved 22 Dec 2026): the business
 // switcher, notifications, light and dark (when ready), Customize and the account menu; the search sits in the sidebar.
+import { hasBusinessSettings } from "../settings/settingsAccess.js";
 import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ function BusinessLogo({ name, url, small }) {
 // Switch business, or open this one's settings.
 export function BusinessSwitcher({ workspace, workspaces, config, onSwitch, onGo, canManage }) {
   const about = [config?.industry?.name ?? workspace.industry, config?.location].filter(Boolean).join(", ");
-  const settings = [["storefront", "Business profile", "settings/profile/info"], ["widgets", "Modules and industry", "settings/industry/modules"],
+  const settings = !hasBusinessSettings(workspace.role) ? [] : [["storefront", "Business profile", "settings/profile/info"], ["widgets", "Modules and industry", "settings/industry/modules"],
     ...(canManage ? [["group_add", "Team members", "settings/team/members"]] : []), ["credit_card", "Plan and billing", "settings/billing/plan"]];
   return (
     <DropdownMenu modal={false}>
@@ -43,7 +44,7 @@ export function BusinessSwitcher({ workspace, workspaces, config, onSwitch, onGo
             {i === 0 ? <Icon name="check" size="sm" /> : null}
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
+        {settings.length > 0 && <DropdownMenuSeparator />}
         {settings.map(([icon, label, path]) => <DropdownMenuItem key={path} className={ROW} onSelect={() => onGo(path)}><Icon name={icon} size="sm" />{label}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -63,7 +64,7 @@ export function UserMenu({ email, name, role, onGo, onSignOut }) {
           <span className="tw:flex tw:min-w-0 tw:flex-col tw:leading-tight"><span className="tw:truncate tw:font-semibold">{name || email}</span><span className="tw:truncate tw:text-xs tw:font-normal tw:text-muted-foreground">{name ? `${email}, ${role}` : role}</span></span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {[["person", "My profile", "settings/me/profile"], ["lock", "Password and security", "settings/me/security"], ["palette", "Appearance", "settings/me/appearance"], ["credit_card", "Plan and billing", "settings/billing/plan"], ["notifications", "Notification settings", "settings/notifications/history"]].map(item)}
+        {[["person", "My profile", "settings/me/profile"], ["lock", "Password and security", "settings/me/security"], ["palette", "Appearance", "settings/me/appearance"], ...(hasBusinessSettings(role.toLowerCase()) ? [["credit_card", "Plan and billing", "settings/billing/plan"]] : []), ["notifications", "Notification settings", "settings/notifications/history"]].map(item)}
         <DropdownMenuSeparator />
         {item(["help", "Help and support", "settings/help/tickets"])}
         <DropdownMenuSeparator />
@@ -139,14 +140,14 @@ export function CommandSearch({ open, onOpenChange, customers, onFind, pages, on
 // The pages an item holds, as a row of links at the top of each of them (Calls: All calls, Needs attention, Callbacks,
 // Transcripts). They become real tabs as each page is rebuilt; until then each link opens the page as it is today.
 export function PageFamily({ item, isActive, hrefOf, onOpen }) {
-  if (!item || item.pages.length < 2) return null;
+  if (!item || item.ownTabs || item.pages.length < 2) return null;
   return (
     <nav aria-label={`${item.label} pages`} className="zv tw:mb-4 tw:max-w-full tw:overflow-x-auto">
-      <ul className="tw:inline-flex tw:items-center tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-card tw:p-1">
+      <ul className="tw:m-0 tw:inline-flex tw:list-none tw:items-center tw:gap-6 tw:p-0">
         {item.pages.map((p) => (
           <li key={p.id}>
             <a href={hrefOf(p)} onClick={(e) => onOpen(e, p)} aria-current={isActive(p) ? "page" : undefined}
-              className="tw:flex tw:min-h-9 tw:items-center tw:rounded-[var(--zella-radius-control)] tw:px-3 tw:text-sm tw:font-medium tw:whitespace-nowrap tw:text-muted-foreground tw:outline-none tw:pointer-coarse:min-h-[var(--zella-tap-min)] tw:hover:text-foreground tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:ring-inset tw:aria-[current=page]:bg-[var(--zella-nav-active)] tw:aria-[current=page]:font-semibold tw:aria-[current=page]:text-foreground">
+              className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:border-b-2 tw:border-transparent tw:text-sm tw:font-medium tw:whitespace-nowrap tw:text-muted-foreground tw:no-underline tw:outline-none tw:hover:text-foreground tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:aria-[current=page]:border-[var(--zella-live)] tw:aria-[current=page]:text-foreground">
               {p.label}
             </a>
           </li>

@@ -1,5 +1,5 @@
 // CodeAnt on #929 (21 Dec 2026): the payment page's held or paid state comes from the server's hold or payment state,
-// never from "status is not paid"; the Teach Ava panel's heading takes focus like the ID and test-call panels.
+// never from "status is not paid"; the Teach step panel's heading takes focus like the ID and test-call panels.
 // node --test web/tests/signupReviewFixes929b.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -37,7 +37,7 @@ test("the payment page reads payKind, not the application status", () => {
   assert.match(pay, /const kind = payKind\(app\);/);
 });
 
-test("the Teach Ava panel's heading takes focus like the other panels", () => {
+test("the Teach step panel's heading takes focus like the other panels", () => {
   const teach = src("signup/SignupTeach.jsx");
   assert.match(teach, /<h2 id="teach-panel-title" tabIndex=\{-1\} data-panel-heading/);
 });

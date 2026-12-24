@@ -37,6 +37,32 @@ JOBS=2 tests/run_all.sh                          # every suite, two at a time
 - **Disk:** a full run leaves about 340 databases behind (12 GB) and needs about 10 GB more while it runs. On the 17 server, when nobody uses it,
   drop them all: `tests/lib/pg17/setup.sh --stop`, delete its `data` folder, run the script again.
 
+## Scripts that stand alone (since 24 Dec 2026)
+
+`tests/run_all.sh` runs each `tests/<suite>/run.sh`. A test script beside it that no `run.sh` names goes red unseen: load and scale tests, the
+suites' own clean-up tests and three Stripe journeys had. So every one is either run by its suite or listed in `tests/not_run/standalone.txt`
+with why it stands alone. `tests/not_run/find.mjs` names the ones that are neither; it runs with the lint and at the end of every
+`tests/run_all.sh`, which then fails.
+
+```bash
+tests/run_all.sh --solo                          # every listed script that needs only the test server (about 10 minutes); run it with a full run
+tests/run_all.sh ai_texting/load.sh              # one of them
+```
+
+## A live business in a test (since 23 Dec 2026)
+
+Production refuses a business written as live without a fallback number (`sql/zella_fallback_number_required.sql`). A suite whose subject is
+something else sets `ZLIVE_BUSINESSES=1` before it builds: `tests/lib/build_live.sh` then loads `tests/lib/live_businesses.sql` into that copy,
+and a business written as live goes the way a real one does: in setup, a default receptionist with a made-up number, then live. Every check of
+the rule stays on. The second part of a suite on `tests/lib/own_state.sh` has it by default. Leave it off (`0`) when the suite is about fallback
+numbers. A suite that makes the receptionist itself, or updates a business to live, gives its settings a number.
+
+A suite that found a gap on production now, while its fix waits in `docs/admin/deploy-order.d/`, names that file in `ZLIVE_PENDING`: `tests/lib/build_live.sh` applies it
+to the copy of production now, unless it is in `sql/MANIFEST`, and prints a NOTE. `ZLIVE_PENDING= tests/<suite>/run.sh` shows production as it is.
+Such a pass says nothing about production as it is, so it is never shown as one: the suite's last line reads `production now + pending <files>: passed`
+(`tests/lib/own_state.sh`), and `tests/run_all.sh` writes `green*` with the files in `results.tsv` and counts those suites apart. A suite that
+applies such a file itself calls `tests/lib/pending_note.sh <file>` after it.
+
 ## Never pipe into `grep -q`
 
 With `set -o pipefail`, `echo "$out" | grep -q x` can say no although `x` is there: grep stops at its first match, the writer is cut off, and the

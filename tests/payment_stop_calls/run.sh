@@ -73,7 +73,9 @@ call() { srv "select public.zella_assistant_for_call('$1', null, '$2')::text"; }
 js() { python3 -I -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get(sys.argv[2]))" "$2" "$1"; }
 switch() { q "update public.platform_settings set value = '$1'::jsonb where key = 'payment_stop_live'" > /dev/null; }
 enforce() { q "insert into public.platform_settings (key, value) values ('usage_enforcement', '{\"calls\": $1, \"messages\": false}') on conflict (key) do update set value = excluded.value" > /dev/null; }
-fallback() { q "update public.ai_agent_configs c set escalation_rules = coalesce(c.escalation_rules, '{}'::jsonb) || jsonb_build_object('fallback_number', '$2') from public.ai_agents a where a.id = c.agent_id and a.business_id = '$1'" > /dev/null; }
+# since zella_fallback_number_required a live business can't clear its number or save one that loops back, so on production now
+# such a one is written as a business has it that was live before the rule (past the triggers; the call path must still cope)
+fallback() { q "$(zown_now && echo 'set session_replication_role = replica;') update public.ai_agent_configs c set escalation_rules = coalesce(c.escalation_rules, '{}'::jsonb) || jsonb_build_object('fallback_number', '$2') from public.ai_agents a where a.id = c.agent_id and a.business_id = '$1'" > /dev/null; }
 calls() { q "select coalesce((select counts #>> '{$1,calls}' from public.payment_stop_events where business_id = '$A'), '0')"; }
 for b in "$A" "$B"; do
   q "with a as (insert into public.ai_agents (business_id, name, is_default, agent_type) values ('$b', 'Receptionist', true, 'receptionist') returning id)

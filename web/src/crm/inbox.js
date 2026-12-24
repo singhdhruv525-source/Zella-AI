@@ -1,13 +1,5 @@
 // Batch 3 inbox helpers (B3-02, B3-06). Pure, unit-tested in tests/batch3_unit.test.mjs.
 
-// one row of zella_inbox_page -> the item the inbox renders
-export function inboxItem(r) {
-  const row = r?.row ?? {};
-  const isCall = r?.kind === "call";
-  return { key: `${isCall ? "c" : "v"}${r?.id}`, kind: isCall ? "call" : "convo", at: r?.at, customer_id: row.customer_id ?? null,
-    ...(isCall ? { call: row } : { convo: row }) };
-}
-
 // whether texting or email is connected; null when the lookup failed (unknown is not "not connected")
 /**
  * Return whether an active provider matches SMS or email, or null unless the lookup

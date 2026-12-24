@@ -202,7 +202,7 @@ Not found (no record anywhere).
 | [D-181](#d-181) | 5 Dec 2026 | Decided | Zella Voice admins can't move a business Admin down | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged) |
 | [D-182](#d-182) | 5 Dec 2026 | Decided | A failed top-up bill for an upgrade | not built; payments PR |
 | [D-183](#d-183) | 5 Dec 2026 | Decided | Only the business owner deactivates a business Admin | its own small PR, not built yet |
-| [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
+| [D-184](#d-184) | 5 Dec 2026 | Decided (words changed by D-363) | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | built with D-363, not applied |
 | [D-185](#d-185) | 5 Dec 2026 | Decided | A business export holds only the business's own data (F-18) | not built yet (audit finding F-18) |
 | [D-186](#d-186) | 5 Dec 2026 | Decided | The model-name check blocks new commits only | [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open) |
 | [D-187](#d-187) | 5 Dec 2026 | Decided (made exact by D-199) | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
@@ -344,8 +344,8 @@ Not found (no record anywhere).
 | [D-349](#d-349) | 21 Dec 2026 | Decided (built, not applied) | The Help assistant is its own admin sidebar item right below Support, with Live chat (moved from Support), Knowledge, Behavior and Test; Support is tickets only; old Support chat links redirect | ARCHITECTURE §10.22.8, §10.22.12; `navigation/adminSections.js`, `helpAssistantNav.js` |
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
 | [D-351](#d-351) | 22 Dec 2026 | Decided (built, not applied) | Setting up after approval runs Create Business's own saves with the signup's answers; the owner's answers: the day by day hours picker, the signup's approval buys the first number, the applicant is the owner at once, automations on from the start | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql` |
-| [D-352](#d-352) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; Ava and growth; Business | ARCHITECTURE §18.4a.2 |
-| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
+| [D-352](#d-352) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; the receptionist's own name and growth ("Siva and growth" until the business names it, D-365); Business | ARCHITECTURE §18.4a.2 |
+| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; what is inside Calls changed by D-367) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
 | [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
@@ -354,8 +354,28 @@ Not found (no record anywhere).
 | [D-359](#d-359) | 22 Dec 2026 | Decided (built, not deployed) | Today becomes Home, in the approved layout; the AI model is never shown there | PRODUCT §8.1; ARCHITECTURE §18.4b |
 | [D-360](#d-360) | 22 Dec 2026 | Decided (built, not deployed) | Phones keep a bottom bar as well as the menu: Home, Calls, Messages, Calendar for every industry; Home's count is only what is urgent (a caller asking for a person, a late callback) | PRODUCT §8.9; `web/src/navigation/phoneTabs.js` |
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
+| [D-363](#d-363) | 23 Dec 2026 | Decided (built, not applied) | A business sees "Zella Voice" on what our people did, never a name, email or id | `sql/zella_support_identity_hidden.sql` |
 | [D-364](#d-364) | 23 Dec 2026 | Decided (built, not applied) | Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion | [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open) |
+| [D-366](#d-366) | 23 Dec 2026 | Decided (built, not applied) | The admin chooses each industry's CRM dashboard and parts on a CRM tab of the industry's page | ARCHITECTURE §18.4a.7, REQ-ADM-17; `sql/zella_industry_crm_dashboard.sql` |
+| [D-365](#d-365) | 23 Dec 2026 | Decided (built, not applied or deployed) | The AI receptionist's starting name is Siva, replacing Ava; a business's own name for it always comes first | ARCHITECTURE §18.4b; `web/src/receptionistName.js`, `sql/zella_receptionist_name.sql` |
+| [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
 | [D-368](#d-368) | 23 Dec 2026 | Decided (relayed, built, not merged) | An emailed export link works for 24 hours after it is sent, and stops at once when a customer in the export is erased | [#269](https://github.com/singhdhruv525-source/Zella-AI/pull/269) (open, the link), [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open, ends the export) |
+| [D-369](#d-369) | 23 Dec 2026 | Decided (built, not applied) | With AI texting Siva answers texts by itself and a person can take over; after that, or without AI texting, it only suggests replies a person sends; suggestions are for every business | ARCHITECTURE §14.3; `sql/zella_message_suggestions.sql` |
+| [D-370](#d-370) | 24 Dec 2026 | Decided (built, not deployed) | Tasks is a day board (next up, the day, columns by day), one page for every industry, and does not reuse the Calls and Messages layout | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
+| [D-371](#d-371) | 24 Dec 2026 | Decided (built, not deployed) | Clients and Leads are one page with their own look (groups, people as cards, leads along steps), and one person is a full page instead of a pop up | ARCHITECTURE §18.4b; `sql/zella_clients.sql` |
+| [D-372](#d-372) | 24 Dec 2026 | Decided | The CRM uses short, professional, standard words everywhere: no chatty labels, small talk or praise | `docs/WRITING.md` |
+| [D-373](#d-373) | 24 Dec 2026 | Decided (built, not deployed) | A new text written at night waits until 9 AM; answers go at once | ARCHITECTURE §9.6 and §18.4b; `sql/zella_crm_messages.sql` |
+| [D-374](#d-374) | 24 Dec 2026 | Decided (built, not deployed) | Typed texts and emails, and the AI's own texts, get their own sender | ARCHITECTURE §18.4b; `sql/zella_typed_sends.sql` |
+| [D-375](#d-375) | 24 Dec 2026 | Decided (built, not deployed) | The Customers page uses each industry's own words, and shows regulars, birthdays and the months only where they mean something | ARCHITECTURE §18.4b; `web/src/clients/clientModel.js` |
+| [D-376](#d-376) | 24 Dec 2026 | Decided (built, not deployed) | The Calendar is one page for every industry: the week with how full each day is, then the day by person or by table, week, month and list | ARCHITECTURE §18.4b; `sql/zella_calendar_page.sql` |
+| [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
+| [D-378](#d-378) | 24 Dec 2026 | Decided (built, not deployed) | A Call, Text, Email or Message button that can't be used is greyed out and says why in a small popup above it; it never just disappears | `web/src/crm/ContactLink.jsx`; ARCHITECTURE §18.4b |
+| [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
+| [D-380](#d-380) | 24 Dec 2026 | Decided (built, not deployed) | The Siva page is built like the other CRM pages: overview, call rules, knowledge base, versions | UX-3, AI-4 |
+| [D-382](#d-382) | 24 Dec 2026 | Decided (built, not deployed) | A business never sees the name of the company behind a voice; the admin dashboard does | PRV-8 |
+| [D-383](#d-383) | 24 Dec 2026 | Decided (built, not deployed) | The Staff page is the UI Kit's Users list, and one person is the kit's Profile page | REQ-CRM-23 |
+| [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
+| [D-385](#d-385) | 24 Dec 2026 | Decided (built, not deployed) | Settings has eight tabs across the top, no second sidebar, with what a setting does beside it | `web/src/settings/crm/`; ARCHITECTURE §18.4b |
 
 ## Each decision
 
@@ -1093,7 +1113,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-184
 
-**Zella Voice staff shown as "Zella Voice admin" in a business's Security log.** A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions taken by Zella Voice staff. The full identity stays in Zella Voice's own audit. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, DB-13, PRV-1; not built yet)_
+**Zella Voice staff shown as "Zella Voice admin" in a business's Security log.** A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions taken by Zella Voice staff. The full identity stays in Zella Voice's own audit. D-363 changes the words to "Zella Voice" and covers every way a business reads its audit history. _(5 Dec 2026; Decided, words changed by D-363; rules: TEN-6, SUP-1, DB-13, PRV-1; built with D-363, not applied)_
 
 ### D-185
 
@@ -2016,7 +2036,6 @@ soon as it's ready." (owner, 15 Dec 2026), never a store to download it from. No
 industry features, a different thing). _(15 Dec 2026; Decided;
 rules: UX-3, NN-6, SEC-9, BIL-8, NN-4, QA-1; ARCHITECTURE REQ-MOB-01a; built, not applied)_
 
-
 ### D-308
 
 **Create Business, the team step (owner, 15 Dec 2026: "yes build the team step"; approved mock-up create-team).** Built on
@@ -2360,7 +2379,6 @@ the build order, with diagrams. The owner's answers the same day:
 Still open: whether an owner's authenticator code stays optional or becomes required after go live. The renewal
 checkout decisions D-326, D-327, D-329, D-330 and D-331 are recorded in the renewal checkout pull requests.
 _(21 Dec 2026; Decided; architecture written, not built; ARCHITECTURE §10.21)_
-
 
 ### D-333
 
@@ -2732,6 +2750,7 @@ exactly as they are; only where an item sits changes. Architecture §18.4a.2.
 Inbox, the owner answered: "calls and text should be separate". So Customers holds two items: **Calls** (calls, missed
 calls and callbacks, with voicemails and transcripts as tabs) and **Messages** (texts and emails, the inbox). "Needs
 attention" stays a combined view on Home. Architecture §18.4a.2.
+**Changed by D-367 (23 Dec 2026):** what is inside Calls; that calls and texts are separate stays.
 
 ### D-354
 
@@ -2820,6 +2839,14 @@ lead; it does not become theirs. Work assigned to someone else stays closed to t
 and a callback nobody has still waits to be assigned. Widens D-231.
 _(23 Dec 2026; Decided; rules: TEN-9; [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open))_
 
+### D-366
+
+**23 Dec 2026. The admin chooses each industry's CRM dashboard and parts.** The owner: "ohk make sure our industry page in admin dashbord act
+according to that" (the UI Kit dashboards of D-354), then "yes" to "do you approve the CRM tab?", shown as a mock-up. The industry's page gets a CRM
+tab after Overview: the dashboard its CRM uses, the parts its businesses start with, and what a business of it sees. An admin with
+`platform.configure` changes them, with a reason; a business keeps anything it changed itself. Until a dashboard's layout is built the page says so
+and the CRM keeps today's Home.
+
 ### D-364
 
 **Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion (owner, 23 Dec 2026).**
@@ -2836,6 +2863,34 @@ Still open: how long billing records are kept after a deletion; until that is de
 The list is `zella_business_purge_email_codes()`.
 _(23 Dec 2026; Decided; rules: PRV-4, REQ-PRV-01; [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open);
 `sql/zella_business_purge_complete.sql`, built, not applied)_
+
+### D-363
+
+**A business sees "Zella Voice" on what our people did, never who (owner, 23 Dec 2026).** Asked to approve the Support access card and
+whether the list under it should keep showing the support person's email, the owner answered: "Approve and hide email". Every audit
+entry a Zella Voice person made, support access included, shows "Zella Voice" to the business, never a name, email or id: in Audit
+history, a location's history, an automation's history and the export, and by no direct read. The full identity stays in the audit
+record and Zella Voice admins still see it. Changes D-184's words ("Zella Voice admin").
+Our reading, for someone who is both on the business's team and Zella Voice staff, each now or once: an entry only a signed-in team
+member can have made shows them, because the team already has their email. Everything else shows "Zella Voice", also when the entry
+doesn't say in which role they acted, so some of their work for the team shows "Zella Voice" too. Former staff are known from the log
+of their staff record; if that log is deleted as well, only an admin's unmistakable entries stay hidden.
+_(23 Dec 2026; Decided; rules: TEN-6, SUP-1, PRV-1, DB-13; `sql/zella_support_identity_hidden.sql`, built, not applied)_
+
+### D-367
+
+**Calls is one screen, planned before it is drawn (owner, 23 Dec 2026).** The owner's words on the way: "before designing every page
+we have to look what are things should be there"; about the first build, "everything looks good but not organised"; "transcript and the
+call recording should be on the same page"; "Too much empty space, Not like the UI Kit"; "i dont want another sidebaar"; and, for the
+last mock-up, "Approve Calls design". So:
+- **The rule for every page:** what should be on it, for a business of that industry, is listed before anything is designed.
+- **Calls:** one row on top with To do, All calls, Missed, Voicemail and Spam; the list on the left, the open call on the right; the
+  recording and its transcript in one box; no second sidebar. On a phone the call opens over the list.
+- **To do** is everyone waiting for a person or a call, one row a person, and its number is the one beside Calls in the menu.
+- **Voicemail** stays out until voicemails are recorded (REQ-VOX-11).
+
+This replaces the tabs D-353 gave Calls (missed calls, callbacks, voicemails and transcripts); the old addresses still open.
+Architecture §18.4b. _(23 Dec 2026; Decided, built, not deployed; rules: REQ-CRM-02, REQ-CRM-04, REQ-MC-13, REQ-VOX-11)_
 
 ### D-368
 
@@ -2854,6 +2909,82 @@ still kept 7 days.
 _(23 Dec 2026; Decided; rules: PRV-4, PRV-5, SEC-16, SEC-20, UX-2;
 [#269](https://github.com/singhdhruv525-source/Zella-AI/pull/269) (open, the link),
 [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open, ends the export); not applied)_
+
+### D-369
+
+**Who answers a customer's text, and what Siva may do (owner, 23 Dec 2026).** The owner's words: "if the business dosent have ai texting or if the
+mesaged have been transferred to handle by a person so it will on,y show suggested other wise siva handle by himself or it will show option to
+takeover"; to "Should a business without AI texting get Siva's suggested replies?": "Include suggestions"; and "aprove" for the Messages mock-up. So:
+- **With AI texting** the receptionist answers by itself, and a person can take over.
+- **After a take over, when a person was asked for, or without AI texting,** it only suggests: Send, Edit or Dismiss. Nothing goes without a person
+  pressing Send. A person can hand the conversation back.
+- **Suggestions are for every business,** at no charge; what the AI costs us is recorded. At most 200 a day for one business (a setting).
+- **Health, dental, legal and financial businesses:** always suggestions only (`COM-5`, `COM-12`). Asked whether they should get them too, told that
+  the message then goes to the AI company and may hold private things, the owner answered "Yes" (23 Dec 2026). Before suggestions are switched on
+  for them: a lawyer's check of the privacy rules, and any agreement needed with the AI company. Only that one message goes to the AI, never the name or
+  what was said before, and never advice (`AI-4`, `AI-5`, `PRV-3`).
+
+Our reading, for the owner to know: every business's texts are now filed as conversations, and an unknown number that texts any business becomes a new
+lead, as D-314 decided for businesses with AI texting. Not one our spam check flags or whose number range is held: its text waits under Spam without a
+customer, and Not spam makes the lead, so junk never fills Leads; nor a blocked number. Suggestions are for texts, not yet for emails or social messages.
+_(23 Dec 2026; Decided; rules: NN-3, NN-8, COM-5, COM-12, AI-1, AI-4, AI-5, PRV-3, REQ-MSG-44, REQ-MSG-45, REQ-CRM-14; built, not applied, switched off)_
+
+### D-370
+
+**Tasks is a day board (owner, 24 Dec 2026).** The first mock-up used the Calls and Messages layout; the owner: "youre using the same page like calls and
+message chnage thatmake something creative while using shadcn ui kit". The second, from the UI Kit's Kanban, To do and Project pages, was approved:
+"Approve Tasks board". One page for every industry: one task to do next, how the day goes, the tasks as columns by day, and an open task that slides
+in from the side. The built page, seen with made up data: "Tasks page is good" (24 Dec 2026). It replaces the tabs of 23 Dec (D-352); Follow through is opened from the board and keeps its address.
+_(24 Dec 2026; Decided; rules: UX-3, ARC-11, REQ-CRM-13; built, not deployed)_
+
+### D-371
+
+**Clients, Leads and one person's page (owner, 24 Dec 2026).** The owner saw the list of what should be there ("Draw Clients") and the mock-up
+("approve"), and approved the built pages the same day ("approve"). Clients and Leads are one item with two choices; people show as cards with the months they came; leads move along New, Talking, Good
+fit and Booked; one person opens as a full page with one story. Our reading, for the owner to know: "Contacted" is shown as Talking and "Qualified"
+as Good fit (changed back to Contacted and Qualified the same day, D-372); a regular came 3 times or more in a year; "not seen for a while" is over 90 days, or twice their usual gap when that is longer.
+_(24 Dec 2026; Decided; rules: UX-3, ARC-11, PRV-3, REQ-CRM-05, REQ-CRM-07; built, not deployed)_
+
+### D-372
+
+**Professional words in the CRM (owner, 24 Dec 2026).** "look at the words youre using"; "that should be professional sentence and words". The list
+of words is in `docs/WRITING.md`. It replaces the wording of the approved Tasks and Clients mock-ups; their layout stays.
+_(24 Dec 2026; Decided; rules: UX-3; built on Tasks, Clients, Calls, Messages and Home; the other pages as each is rebuilt)_
+
+### D-373
+
+**A new text waits for the morning (owner, 24 Dec 2026).** Asked whether a new text written at night should wait until 9 AM or go at once, with
+answers always at once, the owner said "yes" to waiting. Our reading, for the owner to know: it follows the hours the other service messages
+already keep (D-03), 9 AM to 7 PM on the business's clock and never at night on the customer's; a text is an answer when the customer wrote in the
+last 24 hours or nobody has answered them yet; emails go at once.
+_(24 Dec 2026; Decided; rules: COM-3, REQ-MSG-07, NN-8; built, not deployed)_
+
+### D-374
+
+**Message sending (owner, 24 Dec 2026).** "first build the message sending". Nothing took the texts and emails typed in Messages, or the AI's own
+texts, from their queue. Our reading, for the owner to know: a message more than 6 hours late is stopped and a person decides; one written while
+texting or email is off is never sent when it is switched on; one with no clear answer is never sent twice by itself.
+_(24 Dec 2026; Decided; rules: NN-8, NN-11, ARC-4, COM-3; built, not deployed)_
+
+### D-375
+
+**The Customers page speaks each industry's language (owner, 24 Dec 2026).** "now we have to build customer which will also use different words in
+different industry". One page and one layout for all; Calls and Messages stay the same everywhere. A visit is the industry's own word (appointment,
+service call, consultation, reservation), and so is the person they usually see (stylist, technician, attorney). Our reading, for the owner to know:
+Regular and the months they came show where people come back often (salon, spa, fitness, dental, healthcare, veterinary, restaurant, hospitality,
+education, cleaning, lawn care, pest control); upcoming birthdays for the first eight of these except veterinary; a restaurant has no usual staff.
+Everywhere else the page shows New this month and Inactive.
+_(24 Dec 2026; Decided; rules: UX-3, REQ-CRM-07; built, not deployed)_
+
+### D-376
+
+**The Calendar (owner, 24 Dec 2026).** "ohk so now comes the claender"; the mock-up was drawn for a salon, a plumber and a restaurant and approved
+("Approve Calendar"); the built page and its words were approved the same day ("Calendar is good"). One page for every industry, in its own words. Asked whether Zella Voice can book in their calendar: the CRM's calendar is the
+one bookings are made in; a connected Google or Outlook calendar gets the bookings and its busy times close those hours. Connecting is an integration
+(Settings, Integrations); the page works without it. Our reading, for the owner to know: canceling asks first; "anyone available" gives the booking to
+the first free person; a request whose time is taken gets another time, agreed with the customer by the team (nothing is sent to suggest one); booking
+over another booking is offered only where the business's owner turned that on (AA17); a repeat can be set by an owner, admin or manager.
+_(24 Dec 2026; Decided; rules: UX-3, ARC-11, NN-6, REQ-CRM-08, REQ-APT-01 to 05, REQ-WL-03 to 07; built, not deployed)_
 
 ## Needs a number or conflicts
 
@@ -2988,3 +3119,85 @@ in another row: D-25 and D-63 (`BIL-6`), D-2 and D-23 (`COM-4`), D-23, D-41 and 
 | `NN-8` | D-124, D-139, D-178, D-247 | Add: "A STOP sent to a shared Zella Voice number, which no single business owns, stops texts from every business that texted that person from it. Recording an opt-out is never refused, even while a business is paused for payment, and the opt-out list is kept when a customer is erased. A customer merge never undoes an opt-out: any opt-out on either record stays in force on the kept record." |
 | `BIL-10` | D-190 | Add: "No refund is ever made automatically. When a business asks for one, Zella Voice first calls it and tries to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. The server still decides whether a payment is refundable under the published policy." |
 | `REL-4` | D-122, D-171, D-189, D-194 | Add: "The automated reviewer is CodeAnt AI; it receives code and pull request text only. Every head that changed after CodeAnt's last completed review gets a new review request; CodeAnt's answer to that request counts as its final review when it comes after the latest push. A pull request is done only when that answer finds no issues: every P1 and P2 is fixed, or answered with a verified reason, before merge, with no follow-up list." |
+
+### D-365
+
+**The receptionist's starting name is Siva (owner, 23 Dec 2026).** The owner's words: "siva chnage name to siva". It
+replaces Ava everywhere the product names its own receptionist: the CRM's menu and Home until a business chooses a name, sign
+up, sign in, the Help library, the voice previews and the notices. (Lez was chosen for a few hours the same day and was never
+released.) A business that named its receptionist keeps that name, and help articles and chat questions a person has edited
+are left for the team to change. The name is kept in one place, so another change is one line and one database file.
+
+### D-377
+
+**A task stays closable after its customer is erased (owner, 24 Dec 2026, recorded from the pull request session).** Erasing a customer
+leaves their open task on the board, titled "[removed]", with none of their words. The team can still complete or dismiss it;
+refusing would leave it there for good. Nothing else about it can be changed. Completing or dismissing any task needs the two
+step code, like every other change to one (`zella_complete_task`).
+
+### D-378
+
+**Greyed out, not gone (owner, 24 Dec 2026).** "so if the ccustomer opted out it should show gradeout?" and "yeah do the gradeout and when try to
+click on that so smal popup above that can show that why its gradeout". When a customer opted out, asked not to be contacted, or their
+preferences aren't known yet, the button stays in its place, grey, and pressing it opens a small popup above it with the reason. Without a phone
+number or an address there is still no button. In a menu the reason stands under the item.
+
+### D-379
+
+**One Billing page (owner, 24 Dec 2026).** "why we need money everything can go under billing". Billing takes Money's place in the menu, with two
+tabs: **Plan and usage** (what the business pays Zella Voice: minutes, texts and emails left, packs, plan, renewal, card, invoices; the business
+owner only, as `TEN-9` has it) and **Customer payments** (what Money has today, by role). Usage updates within seconds (REQ-BIL-05, not built).
+The page is listed and drawn for approval before it is built.
+
+### D-380
+
+**The Siva page (owner, 24 Dec 2026).** After several looks were turned down (reports, a dashboard, a profile, a plain form: "too much simple build it
+like other pages"), the owner approved the page built like the Clients and Calendar pages. Four tabs: **Overview** (results, voice, greeting, tone,
+activity, which channels Siva answers, unanswered questions, a summary of the call rules), **Call rules**, **Knowledge base** and **Versions**. Changes
+are a draft until they are published. Hours, services and booking rules stay in Settings. The other three tabs were approved the same day ("Approve both").
+Our reading, for the owner to know: calls switched off go to the business's own number, which it needs first, and the receptionist answers if that number is
+gone; website chat has no switch, because the chat form collects leads and Siva doesn't answer it; the tones are the five of Create Business; the instructions
+stay, on Call rules, because calls use them; the greeting, set by Zella Voice until now, is the owner's or an admin's to change.
+The voice is chosen in the voice carousel of Create Business and sign up (owner, 24 Dec 2026: "use voice crousel", as on 16 Dec), not in a list.
+_(24 Dec 2026; Decided; rules: UX-3, AI-4, ARC-11, TEN-9; mock-ups `/dev/mockups/siva-page`, `-rules`, `-knowledge`, `-versions`; built, not deployed)_
+
+### D-382
+
+**The voice company's name is shown in the admin dashboard only (owner, 24 Dec 2026: "Remove Cartesia name").** Voice cards on the Siva page and in sign
+up show the voice's name, language and gender. The admin dashboard keeps the company's name on its voice cards and on Providers, and the list of
+sub-processors keeps it (`PRV-8`). Search summaries of Cartesia's own site showed no rule asking for its name to be displayed; the terms themselves could
+not be opened from here. Its disclosure page says end users are told, before the conversation, that they talk to an AI and that the conversation is recorded
+and may be shared with Cartesia and its AI partners: whether the second part applies through Vapi is a question for counsel, with the recording wording.
+Nothing in the greeting changed.
+_(24 Dec 2026; Decided; rules: PRV-8; `web/src/settings/VoiceSelect.jsx`, `showProvider`; built, not deployed)_
+
+### D-383
+
+**The Staff page is the UI Kit's Users list (owner, 24 Dec 2026: "there is a users page in shadcn ui kit", then "approve but make sure about words and
+sentence").** Two looks were turned down first: a table of hours ("too plain") and a page of cards and a timeline. The approved page has four tabs:
+**People** (the Users list: job title, status, appointments, access; an invitation waiting is a row in the same list), **Schedule** (the day as a timeline
+or the week as shifts), **Time off** and **On call**. One person is the kit's Profile page. Its title is the industry's own word. Time off, On call, the row menu
+and the Add panel were approved the same day ("Approve and build"). A person on the schedule and their sign in are one record, and the owner changes roles.
+Our reading, for the owner to know: the page opens for managers (hours and time off) and for team members (the schedule and their own time off), where the
+menu showed Team to owners and admins only, because time off had nobody who could ask for it; a team member sees when a colleague is booked, never with whom;
+why somebody is off is read by those who decide and the person only (every member could read it, and it was sent to the whole team); Scorecards is under
+Reports and Approvals under Settings in the menu; time a member blocks in the Calendar still needs no approval.
+The owner then asked "why youre making box around everything?", so sections on this page have no frame, fill or shadow: a heading, the content and space, rows with a
+line between them. Only what is pressed or typed in has an outline. New pages start this way.
+_(24 Dec 2026; Decided; rules: UX-3, TEN-9; mock-ups `/dev/mockups/staff-page`, `-person`, `-schedule`, `-week`, `-menu`, `-add`, `-timeoff`, `-oncall`; built, not deployed)_
+
+### D-384
+
+**An opt out holds for everyone who shares the number or address (owner, 24 Dec 2026).** "Fix sending gap". Turning off calls, texts, email or all contact on one
+customer record now also stops them through any other record of that business with the same number (calls, texts, WhatsApp) or the same address (email). Often it is
+the same person twice; a family who shares a phone is closed together. Turning it off again on the record that has it opens the others. Never across businesses
+(`REQ-COM-ISO-03`). A no kept in the other record's consent counts like a switch, and a call is checked by the number it really goes to, whoever it is for. The buttons (`zella_contact_choices`) and sending (`zella_can_contact`) give the same answer.
+
+### D-385
+
+**Settings: eight tabs, no second sidebar (owner, 24 Dec 2026: "Approve both").** Business profile, Hours, Services, Communication, Leads, Integrations, Notifications and Security, on
+the UI Kit's settings cards, with what a setting does beside it (the public profile, today's hours, a call, a message). The owner had refused two drawings before: "no second sidebar" and
+"again yore using words and sentence like these", so the menu is gone and every label is the standard term (D-372). It replaces a menu of 16 groups and 96 pages. Plan, usage and
+invoices go to Billing (D-379) and stay reachable from here until it is built; team and access are on Staff (D-383), voice and call rules on the receptionist's page (D-380), profile,
+password, appearance and help in the menu under the picture. Pages that only said "not available yet" are gone. Every old address still opens.
+_(24 Dec 2026; Decided; rules: UX-1, UX-3, UX-11; mock-ups `/dev/mockups/settings-business`, `-hours`, `-services`, `-phone`, `-customers`, `-integrations`, `-notifications`, `-security`; built, not deployed)_

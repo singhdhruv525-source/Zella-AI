@@ -7,6 +7,7 @@
 import { usTime } from "../../signup/signupModel.js";
 import { stepWords } from "./drafts.js";
 import { codeOf, planWords } from "./signups.js";
+import { RECEPTIONIST } from "../../receptionistName.js";
 
 // the status tabs: the server's buckets (zella_signup_bucket), in the mock-up's order
 export const STATUS_TABS = Object.freeze([
@@ -99,7 +100,7 @@ export const SIGNUP_TABS = Object.freeze([
   { slug: "overview", label: "Overview" },
   { slug: "signup", label: "Signup" },
   { slug: "details", label: "Business details" },
-  { slug: "ava", label: "Ava and Teach" },
+  { slug: "ava", label: `${RECEPTIONIST} and Teach` },
   { slug: "phone", label: "Phone" },
   { slug: "billing", label: "Billing" },
   { slug: "activity", label: "Activity" },

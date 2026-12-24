@@ -1,6 +1,6 @@
 // The sign-up conformance audit's fixes (21 Dec 2026; D-339): no email promises the server didn't make, the server's
 // total on Review, the changes list with "Send back for review", editing after payment with the plan locked, the phone
-// save, the step number's contrast, the owner calling Ava, "Saved just now" only after a save, the kit period switch,
+// save, the step number's contrast, the owner calling the receptionist, "Saved just now" only after a save, the kit period switch,
 // the ID upload choice, a call demo that stops, and cards only. node --test web/tests/signupAuditFixes.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -88,16 +88,16 @@ test("the step now: midnight behind the number, coral only as a ring (white on c
   }
 });
 
-test("the test call: the owner calls Ava from their own phone, no number asked for", () => {
+test("the test call: the owner calls the receptionist from their own phone, no number asked for", () => {
   const api = src("signup/signupApi.js");
   assert.match(api, /requestTestCall = \(\) => rpc\("zella_signup_test_call_request"\)/);
   const ck = src("signup/SignupChecklist.jsx");
-  assert.match(ck, /Call Ava from your phone/);
-  assert.doesNotMatch(ck, /Ava calls (you|your phone)/);
+  assert.match(ck, /Call \$\{RECEPTIONIST\} from your phone/);
+  assert.doesNotMatch(ck, /RECEPTIONIST\} calls (you|your phone)/);
   assert.doesNotMatch(ck, /ck-call-phone/);
   assert.doesNotMatch(ck, /requestTestCall\([^)]/);
   const call = checklistRows({ test_call: { state: "requested" } }).find((r) => r[0] === "test_call");
-  assert.doesNotMatch(call[2], /Ava calls/);
+  assert.doesNotMatch(call[2], /RECEPTIONIST\} calls/);
   assert.match(call[2], /from your phone/);
 });
 

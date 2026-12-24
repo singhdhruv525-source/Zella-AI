@@ -6,7 +6,7 @@ import { formatDay, formatTime, timeAgo, timeAgoLabel, zonedDateTime } from "./b
 import { Empty, Notice, PAGE_SIZE, PageHead, Pager, explain, orThrow, useLoad } from "./BusinessShared";
 import { PersonPicker } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
-import { FILE_ERRORS, checkOutcome } from "./recordFileCheck";
+import { FILE_TYPES, addFile, checkUpload, discardUpload } from "./recordFiles";
 import { PeopleAndConsent } from "./BusinessPeople";
 import { RecordWorkflow, WorkflowSettings } from "./RecordWorkflow";
 import { WORKFLOW_EVENT_LABELS } from "./workflowLogic";
@@ -110,7 +110,6 @@ function FieldInput({ field, value, onChange, tz }) {
 // Photos and files on a record (zella_record_files.sql). Stored privately; opened through short-lived signed links that
 // storage gives only to people allowed to see the file. Staff and above add; managers (or the uploader, within a day)
 // remove. Private files are seen by managers and the staff assigned.
-const FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf"];
 function RecordFiles({ workspace, record }) {
   const canAdd = workspace.role !== "viewer";
   const canRemoveAny = ["owner", "admin", "manager"].includes(workspace.role);
@@ -141,40 +140,14 @@ function RecordFiles({ workspace, record }) {
     if (!chosen.length) return;
     setBusy(true);
     for (const file of chosen) {
-      if (!FILE_TYPES.includes(file.type)) { setProblem(`${file.name}: ${FILE_ERRORS.BAD_FILE_TYPE}`); continue; }
-      if (file.size > 10485760) { setProblem(`${file.name}: ${FILE_ERRORS.FILE_TOO_BIG}`); continue; }
-      const begin = await supabase.rpc("zella_begin_record_file", { p_record_id: record.id, p_file_name: file.name, p_mime_type: file.type,
-        p_size_bytes: file.size, p_caption: caption || null, p_private: priv });
-      if (begin.error) { setProblem(`${file.name}: ${FILE_ERRORS[Object.keys(FILE_ERRORS).find((k) => begin.error.message.includes(k))] ?? explain(begin.error)}`); continue; }
-      const up = await supabase.storage.from("record-files").upload(begin.data.path, file, { contentType: file.type, upsert: false });
-      if (up.error) {
-        // nothing arrived: let the reservation go so it doesn't count against the record
-        await supabase.rpc("zella_remove_record_file", { p_file_id: begin.data.id });
-        setProblem(`${file.name}: the upload didn't finish. Try adding it again.`);
-        continue;
-      }
-      // the server checks what the file really is before anyone else can see it (record-files function)
-      const out = await runCheck({ id: begin.data.id, path: begin.data.path, file_name: file.name });
-      if (out.message) setProblem(out.message);
+      const wrong = await addFile(file, ["zella_begin_record_file", { p_record_id: record.id }], { caption, priv });
+      if (wrong) setProblem(wrong);
     }
     setBusy(false); setCaption(""); setVersion((v) => v + 1);
   }
-  // Ask the server to check one upload (again). Safe to repeat: the file is uploaded once and checked until it passes
-  // or is refused. A file the check refuses outright is discarded, so nothing unchecked is left behind.
-  async function runCheck(f) {
-    const res = await supabase.functions.invoke("record-files", { body: { action: "check", file_id: f.id } });
-    const out = await checkOutcome(res, f.file_name);
-    if (out.state === "failed") await discardUpload(f);
-    return out;
-  }
-  async function discardUpload(f) {
-    const res = await supabase.rpc("zella_remove_record_file", { p_file_id: f.id });
-    if (!res.error) await supabase.storage.from("record-files").remove([f.path]);
-    return res;
-  }
   async function checkAgain(f) {
     setProblem(""); setBusy(true);
-    const out = await runCheck(f);
+    const out = await checkUpload(f);
     setBusy(false);
     if (out.message) setProblem(out.message);
     setVersion((v) => v + 1);

@@ -24,7 +24,9 @@ code() { sed -nE 's/^(psql:[^:]*:[0-9]+: )?ERROR: +([A-Z_]+).*/\2/p' | head -1; 
 F="$REPO/sql/zella_business_request_viewer.sql"; RB="$REPO/sql/rollback/zella_business_request_viewer_rollback.sql"
 if [ "${BEFORE:-0}" = 1 ]; then NOOP=$(mktemp); printf 'begin;\ncommit;\n' > "$NOOP"; F=$NOOP; fi
 A=5b300000-0000-4000-8000-0000000000a1; B=5b300000-0000-4000-8000-0000000000b1; U=5b300000-0000-4000-8000-0000000001
-for f in $(cd "$REPO" && node scripts/deploy_order.mjs 2>/dev/null | grep -v ' skip:' | sed -n '/^zella_business_request_viewer$/q;p'); do
+# applied (sql/MANIFEST): the state just before it already has every file it was applied after, and pending files come later
+grep -qxF zella_business_request_viewer <<< "$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST")" \
+|| for f in $(cd "$REPO" && node scripts/deploy_order.mjs 2>/dev/null | grep -v ' skip:' | sed -n '/^zella_business_request_viewer$/q;p'); do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL prerequisite $f: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; exit 1; }
 done
 FN="public.zella_business_request(uuid,text,text,text,jsonb)"

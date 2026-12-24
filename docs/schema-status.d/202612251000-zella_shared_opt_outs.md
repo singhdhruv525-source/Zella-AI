@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_shared_opt_outs.sql` | **Built, not applied.** 24 Dec 2026 (D-384, `NN-8`, `ARC-7`): an opt out holds for every record of the business with the same number or address. The new server-only `zella_shared_opt_out` is asked by `zella_can_contact` (every send, claim and suggestion) and by `zella_send_refused` for the number a call really goes to, when it is on nobody's name or not the customer's own. Goes after `zella_message_suggestions.sql`. Exact rollback. Tests `tests/shared_opt_outs/run.sh`: 50 passed on PostgreSQL 16 and 17; 24 fail without the file. | Two indexes on `customers`; two changed functions, one new |

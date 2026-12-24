@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { RECEPTIONIST } from "../receptionistName";
 
-// The live call on the sign-in panel (owner, 21 Dec 2026): a made-up call where the caller's words and Ava's replies
+// The live call on the sign-in panel (owner, 21 Dec 2026): a made-up call where the caller's words and the receptionist's replies
 // appear line by line, then the booking drops into a small calendar. It plays once and stops on the booking (WCAG
 // 2.2.2); AuthSplit offers Play again (run counts the plays). Made-up data only. With reduced motion it shows the
 // finished call as a still picture and never plays. Decorative: the panel around it is hidden
@@ -48,7 +49,7 @@ export function LiveCallDemo({ frame, run = 0, onDone }) {
       <div className="zv-call-head">
         <span className="zv-call-status">
           <span className={`zv-call-dot${booked ? "" : " is-live"}`} />
-          {booked ? "Call ended, booked" : "Ava is answering"}
+          {booked ? "Call ended, booked" : `${RECEPTIONIST} is answering`}
         </span>
         <span className="zv-call-time">
           <span className={`zv-call-wave${booked ? "" : " is-live"}`}>
@@ -60,7 +61,7 @@ export function LiveCallDemo({ frame, run = 0, onDone }) {
       <div className="zv-call-lines">
         {lines.map(([who, text], i) => (
           <div key={i} className={`zv-call-line ${who === "ava" ? "is-ava" : "is-caller"}`}>
-            <span className="zv-call-who">{who === "ava" ? "Ava" : "Caller"}</span>{text}
+            <span className="zv-call-who">{who === "ava" ? RECEPTIONIST : "Caller"}</span>{text}
           </div>
         ))}
       </div>

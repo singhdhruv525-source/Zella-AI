@@ -2,6 +2,7 @@
 // mock-ups, 21 Dec 2026). The decisions themselves are the database's (sql/zella_signup_approval.sql:
 // zella_admin_signup_list, _get, _decide); these only say them in words. Pure: web/tests/signupsAdmin.test.mjs.
 import { modelRows } from "../../business/aiModel.js";
+import { RECEPTIONIST } from "../../receptionistName.js";
 
 export const FILTERS = Object.freeze([
   { key: "waiting", label: "Waiting for review" },
@@ -87,10 +88,10 @@ export const validCode = (c) => /^\d{6}$/.test(String(c ?? "").replace(/\s/g, ""
 
 // the provisioning job's steps (ARCHITECTURE §10.21.6, D-336), in the job's order, with what each does
 export const PROVISION_STEPS = Object.freeze({
-  draft: ["content_copy", "Copy the details into the business", "Business, Teach Ava cards, voice and plan"],
+  draft: ["content_copy", "Copy the details into the business", `Business, Teach ${RECEPTIONIST} cards, voice and plan`],
   number: ["call", "Buy the phone number", "Telnyx, the phone carrier"],
   receptionist: ["support_agent", "Create the receptionist", "Vapi, the voice provider, with the voice chosen at signup"],
-  number_link: ["link", "Link the number to the receptionist", "So calls to the number reach Ava"],
+  number_link: ["link", "Link the number to the receptionist", `So calls to the number reach ${RECEPTIONIST}`],
   texting: ["sms", "Texting profile and registration", "Telnyx: the business's own texting profile, registration started"],
   automations: ["bolt", "Turn on the automations for the plan", "n8n, the automation workers"],
   payment: ["payments", "Charge the card hold, then start the subscription", "Stripe, the payment service: the capture, then the subscription with its first renewal one period later"],

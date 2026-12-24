@@ -6,6 +6,7 @@
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CUSTOM_MAX, CUSTOM_PER_DAY, PREVIEW_LINES, lineLabel, lineText } from "./voicePreview";
+import { RECEPTIONIST } from "../receptionistName";
 
 export function VoicePreviewMenu({ line, onLine, custom, onCustom, business, mode = "soon", note }) {
   const own = line === "custom";
@@ -30,7 +31,7 @@ export function VoicePreviewMenu({ line, onLine, custom, onCustom, business, mod
         <div className="zs-vc-preview-own">
           <label className="zs-sr-only" htmlFor="zs-vc-own">Your own preview line</label>
           <textarea id="zs-vc-own" rows={2} maxLength={CUSTOM_MAX} value={custom}
-            placeholder="Type a line for Ava to say" onChange={(e) => onCustom(e.target.value.slice(0, CUSTOM_MAX))} />
+            placeholder={`Type a line for ${RECEPTIONIST} to say`} onChange={(e) => onCustom(e.target.value.slice(0, CUSTOM_MAX))} />
           <span className="zs-vc-preview-meta">
             <span>{mode === "on" ? `${CUSTOM_PER_DAY} custom previews a day` : `Playing your own words is available soon. ${CUSTOM_PER_DAY} custom previews a day.`}</span>
             <span aria-live="polite">{custom.length}/{CUSTOM_MAX}</span>

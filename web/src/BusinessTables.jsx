@@ -166,7 +166,7 @@ export function TablesPage({ workspace, stopped = false, refreshKey, onNotice, o
       {board.loading && !data ? <div className="tb-loading" aria-busy="true">Loading tables…</div> : !data ? null : !(data.tables ?? []).length ? (
         <Empty title="No tables yet" icon="table_restaurant">
           {["owner", "admin", "manager"].includes(workspace.role)
-            ? <>Add your tables in Settings, Tables and seating. Until then reservations work as before.</>
+            ? <>Add your tables in Settings, Services, Tables and seating. Until then reservations work as before.</>
             : <>An owner or manager adds the tables in Settings.</>}
         </Empty>
       ) : (
@@ -618,7 +618,7 @@ export function TableSetup({ workspace, onNotice }) {
           <li>Table time: {data.duration_minutes} minutes (the usual reservation length)</li>
           <li>Reset between parties: {data.buffer_minutes} minutes (the gap between bookings)</li>
           <li>Largest party your AI receptionist books itself: {data.max_party_ai || "none yet"}; larger parties go to the team</li>
-          <li>Opening hours and holidays: Settings, Business hours</li>
+          <li>Opening hours and holidays: Settings, Hours</li>
         </ul>
       </section>
     </div>

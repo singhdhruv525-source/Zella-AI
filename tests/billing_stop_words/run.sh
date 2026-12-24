@@ -15,6 +15,7 @@
 # whole run (tests/lib/name_claim.sh): only what this run made is dropped. BEFORE=1 runs the same checks with a file that
 # changes nothing, to show they fail without sql/zella_billing_stop_words.sql.
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZT_DB:-zbsw_$$_$RANDOM}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zbsw_tpl_$$_$RANDOM}
