@@ -344,7 +344,7 @@ Not found (no record anywhere).
 | [D-350](#d-350) | 21 Dec 2026 | Decided (built, not applied) | An upgrade renewing early is priced at Stripe's exact total (its invoice preview, unused time by the second), shown before the owner agrees and charged to the cent; a few cents from the seconds between the quote and the switch are absorbed by Zella Voice | PAYMENTS_ARCHITECTURE §16.8; `sql/zella_renewal_checkout.sql`, `billing-api` `renewal_quote` |
 | [D-351](#d-351) | 22 Dec 2026 | Decided (built, not applied) | Setting up after approval runs Create Business's own saves with the signup's answers; the owner's answers: the day by day hours picker, the signup's approval buys the first number, the applicant is the owner at once, automations on from the start | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql` |
 | [D-352](#d-352) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Every business's CRM menu has six groups: Home; Customers; Schedule; the industry's own work, named for it; the receptionist's own name and growth ("Siva and growth" until the business names it, D-365); Business | ARCHITECTURE §18.4a.2 |
-| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; merged pages still open from links, not tabs) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
+| [D-353](#d-353) | 22 Dec 2026 | Decided (menu built 22 Dec 2026; what is inside Calls changed by D-367) | Calls and texts stay separate: Calls (calls, missed calls, callbacks, with voicemails and transcripts as tabs) and Messages (texts and emails) are two items in Customers; Needs attention stays a combined view on Home | ARCHITECTURE §18.4a.2 |
 | [D-354](#d-354) | 22 Dec 2026 | Decided (docs only, not built) | New CRM pages come from the shadcn UI Kit templates: Orders (E-commerce template) for e-commerce, Classes (Academy template) for education, childcare and fitness, a Jobs board (Kanban app) for the trades; quotes and estimates have no kit template and are not planned now | ARCHITECTURE §18.4a.4, §18.4a.5 |
 | [D-355](#d-355) | 22 Dec 2026 | Decided (design only, not built) | No show deposits are optional: off by default, each salon, spa or clinic can switch them on and set the amount; paid through the existing Stripe path | ARCHITECTURE §18.4a.5 |
 | [D-356](#d-356) | 22 Dec 2026 | Decided (built, not applied) | An automatic approval is shown as "Zella Voice automatic approval", never as the owner who switched it on; the audit keeps that owner accountable (`user_id` unchanged, `enabled_by` in the detail); the signup's first number is searched for and ordered by a worker (area code, then the same city and state, then the same state), and a signup with no number found waits with an alert and a Pick a number action | ARCHITECTURE §10.21.6; `sql/zella_signup_provision.sql`, `signup-number-worker` |
@@ -355,7 +355,9 @@ Not found (no record anywhere).
 | [D-361](#d-361) | 23 Dec 2026 | Decided | Staff may finish work nobody is assigned to | [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open) |
 | [D-363](#d-363) | 23 Dec 2026 | Decided (built, not applied) | A business sees "Zella Voice" on what our people did, never a name, email or id | `sql/zella_support_identity_hidden.sql` |
 | [D-364](#d-364) | 23 Dec 2026 | Decided (built, not applied) | Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion | [#958](https://github.com/singhdhruv525-source/Zella-AI/pull/958) (open) |
+| [D-366](#d-366) | 23 Dec 2026 | Decided (built, not applied) | The admin chooses each industry's CRM dashboard and parts on a CRM tab of the industry's page | ARCHITECTURE §18.4a.7, REQ-ADM-17; `sql/zella_industry_crm_dashboard.sql` |
 | [D-365](#d-365) | 23 Dec 2026 | Decided (built, not applied or deployed) | The AI receptionist's starting name is Siva, replacing Ava; a business's own name for it always comes first | ARCHITECTURE §18.4b; `web/src/receptionistName.js`, `sql/zella_receptionist_name.sql` |
+| [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
 
 ## Each decision
 
@@ -2009,7 +2011,6 @@ soon as it's ready." (owner, 15 Dec 2026), never a store to download it from. No
 industry features, a different thing). _(15 Dec 2026; Decided;
 rules: UX-3, NN-6, SEC-9, BIL-8, NN-4, QA-1; ARCHITECTURE REQ-MOB-01a; built, not applied)_
 
-
 ### D-308
 
 **Create Business, the team step (owner, 15 Dec 2026: "yes build the team step"; approved mock-up create-team).** Built on
@@ -2353,7 +2354,6 @@ the build order, with diagrams. The owner's answers the same day:
 Still open: whether an owner's authenticator code stays optional or becomes required after go live. The renewal
 checkout decisions D-326, D-327, D-329, D-330 and D-331 are recorded in the renewal checkout pull requests.
 _(21 Dec 2026; Decided; architecture written, not built; ARCHITECTURE §10.21)_
-
 
 ### D-333
 
@@ -2725,6 +2725,7 @@ exactly as they are; only where an item sits changes. Architecture §18.4a.2.
 Inbox, the owner answered: "calls and text should be separate". So Customers holds two items: **Calls** (calls, missed
 calls and callbacks, with voicemails and transcripts as tabs) and **Messages** (texts and emails, the inbox). "Needs
 attention" stays a combined view on Home. Architecture §18.4a.2.
+**Changed by D-367 (23 Dec 2026):** what is inside Calls; that calls and texts are separate stays.
 
 ### D-354
 
@@ -2813,6 +2814,14 @@ lead; it does not become theirs. Work assigned to someone else stays closed to t
 and a callback nobody has still waits to be assigned. Widens D-231.
 _(23 Dec 2026; Decided; rules: TEN-9; [#255](https://github.com/singhdhruv525-source/Zella-AI/pull/255) (open))_
 
+### D-366
+
+**23 Dec 2026. The admin chooses each industry's CRM dashboard and parts.** The owner: "ohk make sure our industry page in admin dashbord act
+according to that" (the UI Kit dashboards of D-354), then "yes" to "do you approve the CRM tab?", shown as a mock-up. The industry's page gets a CRM
+tab after Overview: the dashboard its CRM uses, the parts its businesses start with, and what a business of it sees. An admin with
+`platform.configure` changes them, with a reason; a business keeps anything it changed itself. Until a dashboard's layout is built the page says so
+and the CRM keeps today's Home.
+
 ### D-364
 
 **Deleting a business deletes its account emails that aren't about money; billing notices stop the deletion (owner, 23 Dec 2026).**
@@ -2842,6 +2851,21 @@ member can have made shows them, because the team already has their email. Every
 doesn't say in which role they acted, so some of their work for the team shows "Zella Voice" too. Former staff are known from the log
 of their staff record; if that log is deleted as well, only an admin's unmistakable entries stay hidden.
 _(23 Dec 2026; Decided; rules: TEN-6, SUP-1, PRV-1, DB-13; `sql/zella_support_identity_hidden.sql`, built, not applied)_
+
+### D-367
+
+**Calls is one screen, planned before it is drawn (owner, 23 Dec 2026).** The owner's words on the way: "before designing every page
+we have to look what are things should be there"; about the first build, "everything looks good but not organised"; "transcript and the
+call recording should be on the same page"; "Too much empty space, Not like the UI Kit"; "i dont want another sidebaar"; and, for the
+last mock-up, "Approve Calls design". So:
+- **The rule for every page:** what should be on it, for a business of that industry, is listed before anything is designed.
+- **Calls:** one row on top with To do, All calls, Missed, Voicemail and Spam; the list on the left, the open call on the right; the
+  recording and its transcript in one box; no second sidebar. On a phone the call opens over the list.
+- **To do** is everyone waiting for a person or a call, one row a person, and its number is the one beside Calls in the menu.
+- **Voicemail** stays out until voicemails are recorded (REQ-VOX-11).
+
+This replaces the tabs D-353 gave Calls (missed calls, callbacks, voicemails and transcripts); the old addresses still open.
+Architecture §18.4b. _(23 Dec 2026; Decided, built, not deployed; rules: REQ-CRM-02, REQ-CRM-04, REQ-MC-13, REQ-VOX-11)_
 
 ## Needs a number or conflicts
 

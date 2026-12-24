@@ -1,2 +1,0 @@
-# #291 (D-107): members stop getting the technical reason a receptionist can't be served. Deploy the web app first.
-sql: sql/zella_receptionist_problem_privacy.sql

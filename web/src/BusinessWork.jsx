@@ -160,8 +160,8 @@ const TASK_KIND = {
   staff_unavailable: "Staff unavailable", appointment_request: "Appointment request", reactivation: "Win back", other: "Task",
 };
 
-export function NewTaskModal({ workspace, onClose, onSaved }) {
-  const [person, setPerson] = useState(null);
+export function NewTaskModal({ workspace, about = null, onClose, onSaved }) {
+  const [person, setPerson] = useState(about);
   const [form, setForm] = useState({ title: "", date: "", time: "", priority: "normal" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

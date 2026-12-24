@@ -38,12 +38,14 @@ async function namesOf(ids) {
 
 // ---------- Page title row ----------
 const shortDay = (date, year) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
-export const rangeWords = ({ from, to }, today) => (from === to ? (from === today ? `Today, ${shortDay(from)}` : shortDay(from, true)) : `${shortDay(from, from.slice(0, 4) !== to.slice(0, 4))} to ${shortDay(to, true)}`);
+export const rangeWords = (range, today) => (range ? daysWords(range, today) : "All dates");
+const daysWords = ({ from, to }, today) => (from === to ? (from === today ? `Today, ${shortDay(from)}` : shortDay(from, true)) : `${shortDay(from, from.slice(0, 4) !== to.slice(0, 4))} to ${shortDay(to, true)}`);
 const toDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };   // the picker draws plain calendar days
 const toStr = (d) => todayInput(deviceZone(), d);
 
 // The days Home shows: a preset, or any days picked in the calendar (one day is a single tap, then Apply).
-export function DateRangePicker({ range, today, onChange, wide }) {
+// all: also "All dates", a null range (the Calls page).
+export function DateRangePicker({ range, today, onChange, wide, all }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(undefined);
   const choose = (next) => { onChange(next); setOpen(false); };
@@ -53,10 +55,11 @@ export function DateRangePicker({ range, today, onChange, wide }) {
       <PopoverContent align={wide ? "end" : "start"} className="zv tw:max-h-[80dvh] tw:w-auto tw:overflow-y-auto tw:p-0">
         <div className="tw:flex tw:flex-col tw:sm:flex-row">
           <div className="tw:flex tw:flex-row tw:flex-wrap tw:gap-1 tw:border-b tw:border-border tw:p-2 tw:sm:flex-col tw:sm:border-e tw:sm:border-b-0">
-            {RANGES.map(([key, label]) => { const r = presetRange(key, today); const on = r.from === range.from && r.to === range.to; return <Button key={key} variant={on ? "secondary" : "ghost"} aria-pressed={on} className="tw:justify-start" onClick={() => choose(r)}>{label}</Button>; })}
+            {all && <Button variant={range ? "ghost" : "secondary"} aria-pressed={!range} className="tw:justify-start" onClick={() => choose(null)}>All dates</Button>}
+            {RANGES.map(([key, label]) => { const r = presetRange(key, today); const on = r.from === range?.from && r.to === range?.to; return <Button key={key} variant={on ? "secondary" : "ghost"} aria-pressed={on} className="tw:justify-start" onClick={() => choose(r)}>{label}</Button>; })}
           </div>
           <div>
-            <Calendar mode="range" numberOfMonths={wide ? 2 : 1} defaultMonth={toDate(wide ? addDays(`${range.to.slice(0, 8)}01`, -1) : range.to)} selected={draft ?? { from: toDate(range.from), to: toDate(range.to) }}
+            <Calendar mode="range" numberOfMonths={wide ? 2 : 1} defaultMonth={toDate(wide ? addDays(`${(range?.to ?? today).slice(0, 8)}01`, -1) : range?.to ?? today)} selected={draft ?? (range ? { from: toDate(range.from), to: toDate(range.to) } : undefined)}
               onSelect={(_, day) => setDraft((d) => (d?.from && !d.to && day >= d.from ? { from: d.from, to: day } : { from: day, to: undefined }))} />
             <div className="tw:flex tw:justify-end tw:border-t tw:border-border tw:p-2">
               <Button disabled={!draft?.from} onClick={() => choose({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) })}>{draft?.from ? `Show ${rangeWords({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) }, today)}` : "Pick a day or days"}</Button>

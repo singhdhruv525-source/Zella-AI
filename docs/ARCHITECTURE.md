@@ -3425,7 +3425,7 @@ flowchart TD
 | REQ-MC-10 | **Immediate missed-call text** (default on, where messaging consent and preferences allow): "Hi, this is {{business_name}}. Sorry we missed your call. We can help you shortly. How can we assist?" (editable, REQ-MSG-06). Once per missed-call follow-up. |
 | REQ-MC-11 | **Before the first callback**, the system verifies: the call was genuinely missed; any voicemail the caller left hasn't already resolved the request; no staff member has already returned the call; the caller is eligible (consent, suppression, spam). |
 | REQ-MC-12 | **Withheld or anonymous number:** no automated callback and no attempt to identify the caller. Staff get a notification or task: "Anonymous caller missed at {time}". |
-| REQ-MC-13 | **Spam before every callback:** high-risk spam is blocked or handled by the spam policy. Medium-risk or uncertain calls get **no automatic callback** and go to a staff review queue. A spam classification can never start outbound contact. |
+| REQ-MC-13 | **Spam before every callback:** high-risk spam is blocked or handled by the spam policy. Medium-risk or uncertain calls get **no automatic callback** and go to a staff review queue. A spam classification can never start outbound contact. Built, pending: `sql/zella_spam_hold.sql` (§18.4b). |
 | REQ-MC-14 | When both attempts fail: callback status "needs a person", a staff task, and the full attempt history on the timeline. |
 
 ---
@@ -5126,9 +5126,9 @@ record type definitions (REQ-IND-07).
 | ID | Page | Job | Data | Actions | Roles | Notes / connected automations |
 |---|---|---|---|---|---|---|
 | REQ-CRM-01 | **Home** (Today until 22 Dec 2026, §18.4b) | What needs me now | needs-a-person calls, due callbacks, leads waiting, today's bookings, check-ins, failed sends, alerts | open, call, assign, mark | all (viewer read) | A2, A5, A15, A16 |
-| REQ-CRM-02 | **Calls** | Review every call | calls with classification (§12.1), handler, outcome, transfer, duration, summary; transcript if permitted | set outcome, call back, create callback, open customer | all; transcripts manager+ (industry rules) | A1, A23 |
+| REQ-CRM-02 | **Calls** | Review every call | who needs a person or a call back first (To do), then every call by day, missed calls with why, and spam; one call beside the list: classification (§12.1), handler, outcome, transfer, duration, summary, steps; recording and transcript together if permitted | set outcome, call back, create callback, open customer, mark as spam or not spam (owner, Admin, manager) | all; transcripts manager+ (industry rules) | A1, A23 |
 | REQ-CRM-03 | **Outgoing calls** | See every attempt | attempts with attempt + conversation outcome, next action | retry now, pause, stop, listen/summary | staff+ | A5, A2 |
-| REQ-CRM-04 | **Callbacks** (missed calls, lead calls, needs a person) | Work the follow-up queue | callback/sequence status, attempts, due time, assignee | call now (staff), schedule, assign, pause, resume, close with outcome | staff+ | A2, A5, A15, A16 |
+| REQ-CRM-04 | **Callbacks** (missed calls, lead calls, needs a person; inside Calls, To do, D-367) | Work the follow-up queue | callback/sequence status, attempts, due time, assignee | call now (staff), schedule, assign, pause, resume, close with outcome | staff+ | A2, A5, A15, A16 |
 | REQ-CRM-05 | **Leads** | Convert enquiries | leads by status, source, owner, age; speed-to-lead | add, import, assign, start/stop sequence, convert, mark lost | staff+ | A4, A5, A6 |
 | REQ-CRM-06 | **Inbox** | Reply to customers | conversations (SMS, email), unread, assigned | reply, assign, close, mark spam | staff+ | MSG-20–22 |
 | REQ-CRM-07 | **Customers** | Know each person | profile, contact details, consent and suppressions, **unified timeline** (§18.4), records, appointments | edit, merge duplicates, export (owner), delete (owner) | staff+ (viewer read) | — |
@@ -5206,7 +5206,7 @@ items (D-353):
 | # | Group | Items | Comes from today |
 |---|---|---|---|
 | 1 | **Home** | Home (the family template's dashboard), with **Needs attention** as a combined view of calls and messages waiting | Today (renamed); Needs attention |
-| 2 | **Customers** | **Calls** (calls, missed calls, callbacks; voicemails and transcripts as tabs); **Messages** (texts and emails: the inbox; suggested messages and sending failed as tabs); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
+| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (texts and emails: the inbox; suggested messages and sending failed as tabs); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
 | 3 | **Schedule** | Calendar, or the family's main view (§18.4a.4) | Calendar; Resources, Recurring visits, Check ins, Waitlist become its tabs |
 | 4 | **[Industry work]**, named by the industry ("Jobs", "Listings", "Stays") | The industry's record types, on the family template's pages | Business operations (renamed per industry) and Customize records |
 | 5 | **Siva and growth** (the receptionist's own name; Siva until the business chooses one, D-365) | Siva (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
@@ -5221,7 +5221,7 @@ flowchart LR
   SB --> A["5 Siva and growth"]
   SB --> B["6 Business"]
   H --> H1["Needs attention<br/>calls and messages waiting"]
-  C --> C0["Calls<br/>missed · callbacks · voicemails · transcripts"]
+  C --> C0["Calls<br/>to do · all · missed · spam"]
   C --> C1["Messages<br/>texts · emails"]
   C --> C2["Customers word<br/>Leads tab"]
   C --> C3["Tasks"]
@@ -5380,6 +5380,31 @@ and live map; MLS feeds.
   automotive waitlist and dispatch); later files added them.
 - Property management uses Dispatch while its booking word is "viewing".
 
+#### 18.4a.7 Where the family is kept (D-366, built 23 Dec 2026, not applied)
+
+`industry_configurations.crm_dashboard` names the family, one of nine keys the table checks: `crm`, `real-estate`, `hotel`, `hospital`,
+`school`, `logistics`, `pos`, `ecommerce`, `projects`. It is filled from §18.4a.3; a new industry starts with `crm`, a copied one takes its
+source's. `zella_workspace_navigation` gives it to the CRM as `crm_dashboard`, for members of that business only. The names and the
+`built` mark are in `web/src/navigation/dashboards.js`: until a family's pages are built, its businesses keep today's Home and the admin
+page says so (`UX-1`).
+
+An admin changes it on the industry's CRM tab (REQ-ADM-17), and the parts of the CRM with it. Both ask the database
+(`platform.configure`, a reason of 10 to 500 characters, refused when the page showed something else) and write one audit row (`NN-3`,
+`DB-13`). The parts are the industry's capabilities (`features.capabilities`, `{on, optional}`), read live: a change reaches every business
+that hasn't chosen for itself. A business's own choice (`business_capabilities`) wins, so a part switched off becomes optional, never
+unsupported. Before one is switched off the admin sees how many businesses lose it, and what else goes with it (Check ins, Waitlist and Tables
+need Calendar); if more would lose something by then, it is refused.
+
+```mermaid
+flowchart LR
+  A["Admin: industry's CRM tab"] -->|"industry_dashboard_set, industry_part_set"| E["owner-provision-business<br/>sign in, two step, permission"]
+  E --> D["Database: permission, reason, stale and count checks, audit"]
+  D --> C["industry_configurations<br/>crm_dashboard, features.capabilities"]
+  C --> N["zella_workspace_navigation (members only)"]
+  B["business_capabilities<br/>the business's own choice"] --> N
+  N --> W["The business's CRM: menu now, its family's pages once built"]
+```
+
 ### 18.4b The CRM's common base (D-352, D-353, D-357 to D-360; built 22 Dec 2026, not deployed)
 
 The frame every industry shares, and Home. The other pages keep their older look inside it until each is rebuilt.
@@ -5387,7 +5412,7 @@ The frame every industry shares, and Home. The other pages keep their older look
 **Menu (REQ-CRM-IND-01, REQ-CRM-IND-02).** `buildNavigation` (`navigation/navConfig.js`) returns the six groups. Each item
 lists its pages; each page keeps the gate it had (module, capability, role), proved for every role, plan and kind of work
 by `web/tests/crmNav.test.mjs`. An item opens the first of its pages the person has; if that isn't its own page it takes
-that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`). Addresses
+that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`); Calls has its tabs (below). Addresses
 are unchanged (`/app` is Home). By role (D-352, §27; 23 Dec 2026): transcripts are for staff and up, the receptionist's
 settings and Automations for a manager and up, Team and Settings for an owner or Admin; `/app/settings` still opens for
 everyone from the account menu; staff and viewers find only their own profile and sign in, their notifications and help there
@@ -5440,6 +5465,48 @@ on its own (`home/useCard.js`), and days are the business's own (`home/homeReads
 compared with last week up to the same time of day ("vs this time last week"); bookings, which are known ahead, with the
 whole day; several days with the same number of days before. Nothing to compare with says so ("None last week").
 
+**Calls (REQ-CRM-02, REQ-CRM-04; D-367, built 23 Dec 2026, `web/src/calls/`).** One screen: a row on top (To do, All calls, Missed,
+Spam, the dates, filters and export), the list on the left and the open call beside it, each scrolling by itself, and no second
+sidebar. Under 1024 px the list comes first and a call opens over it. What is open is in the address (`?call=<id>`, or
+`?callback=<id>` for a callback no call belongs to), so a link opens it and Back returns to the list where it was.
+
+- **Addresses.** `/app/calls` is To do; `?show=all`, `?show=missed` and `?show=spam` are the others. The old addresses stay:
+  `/app/attention` and `/app/callbacks` open To do, `/app/transcripts` opens All calls with only what has a transcript or a
+  recording. Each choice keeps its page's gate (module, plan, role), and the database decides again.
+- **To do is one row a person.** The same customer, the same number or the same call is one row, never two (`calls/todo.js`).
+  "Needs a person" (a caller waiting, or a callback Zella Voice has stopped trying) comes before "Call back" (missed calls nobody
+  followed up, and open callbacks); an emergency first, then the longest wait; what isn't due yet comes last. The menu's number
+  beside Calls is this list's length, from the same read (`calls/useCallsTodo.js`); Home's count of what is urgent keeps its own rule.
+- **Only open work is read for it,** every minute: each read starts from an index and never goes over the whole call history. Missed
+  calls that have neither a callback nor a follow up are looked for in the last 30 days; older ones stay in Missed.
+- **Why a call was missed** is said only from the reason saved with it (`metadata.ended_reason`); without one it says "Missed call".
+- **The steps on an open call** are only what is saved: who answered, whether passing it on worked, the message taken, the tries.
+- Lists never show a phone number. A call is offered only once the person's own wishes (do not call, do not contact) are known.
+- **Spam** is the review queue of Spam protection, calls only, for an owner, Admin or manager. Mark as spam and Not spam go through
+  `zella_call_mark_spam` (pending): audited; marking cancels the call's open callbacks and the same person's shared missed call one, and
+  blocks nobody; Not spam starts no contact (REQ-MC-13). Until it is applied Mark as spam is hidden, and Not spam uses `zella_spam_review`.
+- **A flagged call waits for a person** (REQ-MC-13; `sql/zella_spam_hold.sql`, pending). Held: automatic contact the flagged call caused.
+  That is the call's own callback, the missed call callback the same person's calls from that number share, and, for a lead a phone call
+  made, its callback and its welcome, follow up and win back messages. What another customer on the same phone asked for is never held
+  (D-235). It is enforced when the callback or message is made, when it is claimed, and just before dialing.
+  - The callback stays open in To do, automatic calling off, with a note why. The text after failed tries and the lead messages are skipped.
+  - A callback a person on the team asks for works as before, by Zella Voice too, unless the call it is for is confirmed or blocked spam.
+  - Only Not spam ends it: Resolved or Under review don't. A person's latest Not spam covers what was flagged before it; a later flag holds again.
+  - Not spam starts nothing. The held callback stays with the team, automatic calling off: they call, or schedule one. The caller's next missed
+    call is handled as usual.
+- **Who may read a call is asked once for each business** (`calls_view`, `sql/zella_calls_view_fast.sql`, pending), by the same functions, not
+  once for each call. The view stays `security_barrier` and not `security_invoker`. A new access rule must be asked the same way.
+
+| Shown | From |
+|---|---|
+| To do | `calls_view` waiting for a person; `callbacks` still open; `calls_view` missed in the last 30 days without a callback, follow up or note |
+| All calls, Missed | `zella_calls_search_page` (pending; security invoker over `calls_view`), 25 at a time by cursor; `zella_calls_page`, without search, days and Outgoing, until it is applied |
+| Spam | `spam_incidents` whose latest contact is a call; waiting for a check first, then confirmed |
+| One call | `calls_view` by id (transcripts and recordings hidden there by role), `customers`, completed `appointments`, `callbacks` with `callback_attempts`, `followup_tasks`, `call_messages`; changes only through the `zella_call_*` and callback functions |
+
+Voicemail has no choice and no section: nothing records one yet (REQ-VOX-11). A transcript is saved as plain text without times, so
+its lines show no time and aren't marked while the recording plays; the page already does both for a transcript saved with times.
+
 Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
 
@@ -5463,7 +5530,7 @@ actions in Recent activity. "Finish setting up" has its place, with nothing in i
 | REQ-ADM-14 | Audit logs | every privileged action; filters (business, action, person, dates, record) with a (created_at, id) cursor; CSV export of at most 10,000 entries, itself audited (`audit.exported`). Since 20 Dec 2026 in the UI Kit (owner approved mock-up): the record filter is a list in words (no raw record id field; "Entries for this record" still filters by the record), an entry opens in a side panel (who, when, business, record, what changed in words, the raw record one click away; full screen on a phone), on a phone the filters fold behind a Filters button that says how many are on. **System changes hidden by default** (owner, 20 Dec 2026): the database trigger's automatic records (`privileged_insert`, `_update`, `_delete`, which name the table and fields but not the values) are left out of the list and the export unless `system: true` ("Show system changes") or that action is chosen (`access.ts` `applyAuditFilters`); nothing is deleted, and the export's audit row records the filter | `audit.view`; export also needs the owner or super admin role |
 | REQ-ADM-15 | Monitoring & incidents | alerts, status page incidents; on Operations, Health; every incident change needs `support.manage`, checked in the database (owners always pass) | ops |
 | REQ-ADM-16 | Platform settings & kill switches | live switches per channel, per business override, maintenance mode | Zella Voice owner |
-| REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults. Since 20 Dec 2026 in the UI Kit (`web/src/admin/industries/`): every industry as a card, then its page with tabs; launch status (`zella_admin_industry_status_set`) and safety lines (`zella_admin_industry_safety_lines`, `_save`) are changed only by a Zella Voice owner with a reason, a regulated industry also needing a legal review tick (BIZ-8, REQ-IND-09), audited; other changes stay direct (REQ-IND-02 and REQ-IND-04 versions not built yet, owner 20 Dec 2026) | `businesses.view`; changes `platform.configure`; launch status and safety lines a Zella Voice owner |
+| REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults. Since 20 Dec 2026 in the UI Kit (`web/src/admin/industries/`): every industry as a card, then its page with tabs; launch status (`zella_admin_industry_status_set`) and safety lines (`zella_admin_industry_safety_lines`, `_save`) are changed only by a Zella Voice owner with a reason, a regulated industry also needing a legal review tick (BIZ-8, REQ-IND-09), audited; its CRM's dashboard and parts (`zella_admin_industry_dashboard_set`, `zella_admin_industry_part_set`, D-366, §18.4a.7) with a reason, audited; other changes stay direct (REQ-IND-02 and REQ-IND-04 versions not built yet, owner 20 Dec 2026) | `businesses.view`; changes `platform.configure`; launch status and safety lines a Zella Voice owner |
 | REQ-ADM-18 | Growth (prospects, demos) | Zella Voice sales pipeline. **Later (owner, 16 Nov 2026): not before launch**; no page, menu item or permission until then | `growth.manage` (later) |
 
 **REQ-ADM-02 one business's page (owner, 20 Dec 2026):** the header card, then one row of tabs across the top under it,
