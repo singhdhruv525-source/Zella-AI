@@ -18,3 +18,5 @@
   was only in the notice. `sql/zella_message_suggestions.sql` fixes it, with the suggestions themselves. Messages isn't complete without it.
 - Photos from customers aren't shown yet (the carrier's picture messages aren't stored); that is its own job, last.
 - Lesson: "who waits" was worked out in four places by slightly different rules. It is one column of the row now, worked out by the database.
+
+- **Call, Text and Email from this device follow the consent record too (24 Dec 2026, review of #998, NN-8).** These open the staff member's own phone or mail app, so no server check runs. They now show only once the customer's consent records have loaded and hold no opt out, read as `zella_consent_latest` reads them (the customer's own records and their number's and address's; an opt out first at the same moment). The reply box and New message read the same way. Other pages' Call buttons still read only the customer's own switches.

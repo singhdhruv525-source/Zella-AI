@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { messagesWaiting } from "../src/home/homeReads.js";
 import { notThereYet, readOldList } from "../src/messages/oldList.js";
 import { receptionistName } from "../src/receptionistName.js";
-import { goesAt, sentWords, answering, clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
+import { goesAt, sentWords, answering, clearDraft, consentRows, consentWords, latestConsents, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
 
 const keys = (role, over = {}) => tabsFor({ role, ...over }).map((t) => t.key);
 
@@ -269,4 +269,21 @@ test("how many texts a message counts as", () => {
 
 test("their calls sit among the messages, in order", () => {
   assert.deepEqual(threadItems([{ id: "a", created_at: "2026-12-23T10:00:00Z" }], [], false, [{ id: "c", created_at: "2026-12-23T09:00:00Z" }]).map((x) => [x.id, Boolean(x.call)]), [["c", true], ["a", false]]);
+});
+
+test("the newest consent record of each channel, read as the database reads it", () => {
+  const now = Date.parse("2026-12-24T12:00:00Z"), row = (channel, status, recorded_at, more) => ({ channel, status, recorded_at, evidence: {}, ...more });
+  assert.deepEqual(latestConsents([], now), {});
+  assert.deepEqual(latestConsents([row("sms", "opted_in", "2026-12-20T10:00:00Z"), row("sms", "opted_out", "2026-12-01T10:00:00Z"), row("call", "opted_out", "2026-12-02T10:00:00Z")], now), { sms: "opted_in", call: "opted_out" });
+  const same = "2026-12-20T10:00:00Z";
+  for (const rows of [["opted_in", "opted_out"], ["opted_out", "opted_in"]]) assert.equal(latestConsents(rows.map((s) => row("email", s, same)), now).email, "opted_out", "an opt out first at the same moment");
+  assert.equal(latestConsents([row("sms", "opted_in", "2027-01-01T00:00:00Z"), row("sms", "opted_out", same)], now).sms, "opted_out", "an opt in dated in the future doesn't count yet");
+  assert.equal(latestConsents([row("sms", "opted_out", "2027-01-01T00:00:00Z"), row("sms", "opted_in", same)], now).sms, "opted_out", "an opt out counts whatever its date");
+  assert.equal(latestConsents([row("sms", "opted_in", "2026-12-22T00:00:00Z", { evidence: { merged_at: "2026-12-21T00:00:00Z" } }), row("sms", "opted_out", same)], now).sms, "opted_out", "an opt in a merge brought in, dated after it");
+});
+
+test("whose consent records: the customer's own, and their number's and address's", () => {
+  assert.equal(consentRows({ id: "c1", phone: "+1 (555) 555-0101", email: "Ana@Example.com" }), 'customer_id.eq.c1,phone_digits.eq.5555550101,email_lower.eq."ana@example.com"');
+  assert.equal(consentRows({ id: "c1", phone: "", email: null }), "customer_id.eq.c1");
+  assert.equal(consentRows({ id: "c1", email: 'a"b\\,c@example.com' }), 'customer_id.eq.c1,email_lower.eq."a\\"b\\\\,c@example.com"', "an address can't end the filter early");
 });

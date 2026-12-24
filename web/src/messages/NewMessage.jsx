@@ -13,20 +13,12 @@ import { useSettled } from "../crm/paging";
 import { replyBlock } from "../crm/inbox";
 import { supabase } from "../supabase";
 import { Composer } from "./Composer";
+import { loadConsents } from "./consents";
 import { PersonAvatar } from "./ConversationPane";
 import { draftKey, listName, saveDraft } from "./messageModel";
 import { useDraft } from "./useDraft";
 
 const FOUND = 8;
-
-async function latestConsents(businessId, customerId) {
-  const { data, error } = await supabase.from("contact_consents").select("channel, status, recorded_at").eq("business_id", businessId).eq("customer_id", customerId).eq("purpose", "transactional")
-    .in("channel", ["sms", "email"]).order("recorded_at", { ascending: false }).limit(50);
-  if (error) throw error;
-  const latest = {};
-  for (const c of data ?? []) latest[c.channel] ??= c.status;
-  return latest;
-}
 
 // Write to someone first: choose them, text or email, then the message. Closing keeps what was written. The server joins it
 // to their open conversation on that channel, or opens one, and refuses anyone who opted out.
@@ -43,11 +35,15 @@ export function NewMessage({ open, onOpenChange, workspace, userId, integrations
     return { words, rows: data?.rows ?? [], total: Number(data?.total) || 0 };
   }, [open, workspace.id, words, d.customer]);
   // their contact preferences as they are now, not as the search found them
-  const person = useLoad(async () => (open && d.customer ? { id: d.customer, row: (await loadPeople([d.customer]))[d.customer] ?? null, consents: await latestConsents(workspace.id, d.customer) } : null), [open, workspace.id, d.customer]);
+  const person = useLoad(async () => {
+    if (!open || !d.customer) return null;
+    const row = (await loadPeople([d.customer]))[d.customer] ?? null;
+    return { id: d.customer, row, consents: await loadConsents(workspace.id, row) };
+  }, [open, workspace.id, d.customer]);
   const known = person.data?.id === d.customer ? person.data : null;
   const personStatus = person.error ? "failed" : !known || person.loading ? "loading" : "ok";
   const block = (channel) => replyBlock({ channel, person: known?.row, personStatus, integrations })
-    ?? (known?.consents[channel] === "opted_out" ? { text: `This person opted out of ${channel === "sms" ? "texts" : "emails"}.` } : null);
+    ?? (known?.consents?.[channel] === "opted_out" ? { text: `This person opted out of ${channel === "sms" ? "texts" : "emails"}.` } : null);
   // a text unless only email can go; fixed as soon as it is chosen or being sent
   const channel = d.channel ?? (personStatus === "ok" && block("sms") && !block("email") ? "email" : "sms");
   const why = d.customer ? block(channel) : null;
