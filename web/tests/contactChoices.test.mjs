@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
+import { writesOff } from "../src/clients/clientModel.js";
 import { contactChoices, contactKeys } from "../src/crm/contactChoices.js";
 
 const free = { call: null, sms: null, email: null }, noCall = { ...free, call: "opted_out" };
@@ -62,6 +63,25 @@ test("something saved: every answer is asked again, and one on its way is droppe
   store.ask(["pa"]); release(); await sent;
   assert.equal(store.may(["pa"], "call"), "unknown", "the answer from before the change isn't used");
   await due.shift()(); assert.equal(store.may(["pa"], "call"), "no");
+});
+
+test("why there is no button: still asking, or it didn't load, which can be asked again at once", async () => {
+  let down = true;
+  const { store, asked, run } = setup((ids, n) => { if (down) throw new Error("down"); return everyone()(ids, n); });
+  assert.equal(store.failed(["pa"]), false, "not asked yet");
+  store.ask(["pa"]); assert.equal(store.failed(["pa"]), false, "asking");
+  await run(); assert.equal(store.failed(["pa"]), true);
+  store.ask(["pb"]); await run();
+  down = false; store.again(); assert.equal(store.failed(["pa", "pb"]), false);
+  await run(); assert.deepEqual([asked.length, asked.at(-1)[0], store.may(["pa", "pb"], "call"), store.failed(["pa"])], [3, ["a", "b"], "yes", false], "everyone it failed for, in one request");
+});
+
+test("greyed out, never gone: pressable for its reason, which a screen reader hears, and it never calls", () => {
+  const link = readFileSync(new URL("../src/crm/ContactLink.jsx", import.meta.url), "utf8");
+  assert.match(link, /aria-disabled="true" aria-label=\{label && `\$\{label\}\. \$\{reason\}`\}/);
+  assert.match(link, /<PopoverContent side="top"/);
+  assert.match(link, /return reason \? <OffButton \{\.\.\.props\} reason=\{reason\} again=\{again\}>/, "without the page's own onClick");
+  assert.deepEqual([{ phone: "1", do_not_sms: true }, { phone: "1", email: "a", do_not_sms: true, do_not_email: true }, { phone: "1", do_not_contact: true }, { phone: "1" }, {}, null].map(writesOff), ["texts", "texts and emails", "all", null, null, null]);
 });
 
 // ---------- One rule, everywhere ----------

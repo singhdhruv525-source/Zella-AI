@@ -245,6 +245,7 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                   // the person's own phone or mail app, and only where they have not opted out (NN-8)
                   const canCall = Boolean(p.phone) && !p.do_not_contact && !p.do_not_call;
                   const canEmail = Boolean(p.email) && !p.do_not_contact && !p.do_not_email;
+                  const by = canCall ? "call" : canEmail ? "email" : p.phone ? "call" : p.email ? "email" : null;   // one button: the way that works, else greyed out
                   return (
                     <tr key={p.id} onClick={() => setOpenId(p.id)} className={selected.has(p.id) ? "zv-row-selected" : undefined}>
                       {canEdit && <td className="zv-col-select"><SelectBox disabled={bulkBusy} checked={selected.has(p.id)} label={`Select ${name}`} onChange={() => setSelected(toggleRow(selected, p.id))} /></td>}
@@ -257,11 +258,8 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                       {showCol("added") && <td className="ba-wide">{p.created_at ? formatDay(p.created_at, tz) : <span className="ba-muted">Not recorded</span>}</td>}
                       {showCol("priority") && <td className="ba-wide">{p.priority && p.priority !== "normal" ? <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill> : "Normal"}</td>}
                       <td className="col-actions">
-                        {canCall
-                          ? <ContactLink channel="call" id={p.id} to={p.phone} className="ba-btn sm" otherwise={<span className="ba-muted">Opted out</span>} onClick={(e) => e.stopPropagation()} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span className="ba-btn-label">Call</span></ContactLink>
-                          : canEmail
-                            ? <ContactLink channel="email" id={p.id} to={p.email} className="ba-btn sm" otherwise={<span className="ba-muted">Opted out</span>} onClick={(e) => e.stopPropagation()} aria-label={`Email ${name}`}><Icon name="mail" size="sm" /><span className="ba-btn-label">Email</span></ContactLink>
-                            : p.do_not_contact || p.do_not_call || p.do_not_email ? <span className="ba-muted">Opted out</span> : null}
+                        {by === "call" && <ContactLink channel="call" id={p.id} to={p.phone} never={p.do_not_contact} className="ba-btn sm" onClick={(e) => e.stopPropagation()} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span className="ba-btn-label">Call</span></ContactLink>}
+                        {by === "email" && <ContactLink channel="email" id={p.id} to={p.email} never={p.do_not_contact} className="ba-btn sm" onClick={(e) => e.stopPropagation()} aria-label={`Email ${name}`}><Icon name="mail" size="sm" /><span className="ba-btn-label">Email</span></ContactLink>}
                       </td>
                     </tr>
                   );
@@ -383,8 +381,6 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
   };
 
   const col = COLUMNS.find((c) => c.stages.includes(stage)) ?? COLUMNS[0];
-  // an opt-out (do not call, or do not contact at all) hides the Call link here too, as on the row
-  const panelCanCall = Boolean(person.phone) && !person.do_not_contact && !person.do_not_call;
   return (
     <Modal wide title={name} onClose={onClose} busy={Boolean(busy)}
       description={`${sourceName(person.source)}, added ${timeAgo(person.created_at)}${person.last_contacted_at ? `, last contact ${timeAgo(person.last_contacted_at)}` : ", not contacted yet"}`}>
@@ -393,9 +389,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         <div className="ba-kn-head">
           <Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill>
           {isOverdue(person) && <span className="ba-flag danger"><Icon name="schedule" size="sm" />Follow up overdue</span>}
-          {panelCanCall
-            ? <ContactLink channel="call" id={person.id} to={person.phone} className="ba-btn sm" otherwise={<span className="ba-muted">{formatPhone(person.phone)}, opted out of calls</span>}><Icon name="call" size="sm" />{formatPhone(person.phone)}</ContactLink>
-            : person.phone && <span className="ba-muted">{formatPhone(person.phone)}, opted out of calls</span>}
+          <ContactLink channel="call" id={person.id} to={person.phone} never={person.do_not_contact} className="ba-btn sm"><Icon name="call" size="sm" />{formatPhone(person.phone)}</ContactLink>
           <button type="button" className="ba-btn sm" onClick={() => onOpenProfile(person.id)}>Full profile</button>
         </div>
         {stage === "lost" && person.lost_reason && <p className="ba-item-text">Lost: {person.lost_reason}</p>}

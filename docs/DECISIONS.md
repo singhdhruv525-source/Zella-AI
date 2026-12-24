@@ -367,6 +367,8 @@ Not found (no record anywhere).
 | [D-375](#d-375) | 24 Dec 2026 | Decided (built, not deployed) | The Customers page uses each industry's own words, and shows regulars, birthdays and the months only where they mean something | ARCHITECTURE §18.4b; `web/src/clients/clientModel.js` |
 | [D-376](#d-376) | 24 Dec 2026 | Decided (built, not deployed) | The Calendar is one page for every industry: the week with how full each day is, then the day by person or by table, week, month and list | ARCHITECTURE §18.4b; `sql/zella_calendar_page.sql` |
 | [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
+| [D-378](#d-378) | 24 Dec 2026 | Decided (built, not deployed) | A Call, Text, Email or Message button that can't be used is greyed out and says why in a small popup above it; it never just disappears | `web/src/crm/ContactLink.jsx`; ARCHITECTURE §18.4b |
+| [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
 
 ## Each decision
 
@@ -3100,3 +3102,17 @@ are left for the team to change. The name is kept in one place, so another chang
 leaves their open task on the board, titled "[removed]", with none of their words. The team can still complete or dismiss it;
 refusing would leave it there for good. Nothing else about it can be changed. Completing or dismissing any task needs the two
 step code, like every other change to one (`zella_complete_task`).
+
+### D-378
+
+**Greyed out, not gone (owner, 24 Dec 2026).** "so if the ccustomer opted out it should show gradeout?" and "yeah do the gradeout and when try to
+click on that so smal popup above that can show that why its gradeout". When a customer opted out, asked not to be contacted, or their
+preferences aren't known yet, the button stays in its place, grey, and pressing it opens a small popup above it with the reason. Without a phone
+number or an address there is still no button. In a menu the reason stands under the item.
+
+### D-379
+
+**One Billing page (owner, 24 Dec 2026).** "why we need money everything can go under billing". Billing takes Money's place in the menu, with two
+tabs: **Plan and usage** (what the business pays Zella Voice: minutes, texts and emails left, packs, plan, renewal, card, invoices; the business
+owner only, as `TEN-9` has it) and **Customer payments** (what Money has today, by role). Usage updates within seconds (REQ-BIL-05, not built).
+The page is listed and drawn for approval before it is built.

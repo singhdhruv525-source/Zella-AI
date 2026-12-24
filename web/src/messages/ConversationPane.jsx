@@ -15,7 +15,7 @@ import { NewTaskModal } from "../tasks/TaskPanel";
 import { whatHappened, whenWords, lengthWords } from "../calls/callWords";
 import { countOf, rowsOf } from "../home/useCard";
 import { formatPhoneUs } from "../lib/format";
-import { contactHref, useMayContact } from "../crm/ContactLink";
+import { ContactLink, contactHref, useContactReason } from "../crm/ContactLink";
 import { replyBlock, threadFrom } from "../crm/inbox";
 import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { supabase } from "../supabase";
@@ -192,12 +192,9 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
 
   // These open the team member's own phone or mail app, by the one rule every such link follows (ContactLink, NN-8), and only for the
   // customer as they are now: while they load or fail, an older copy may hold an old number.
-  const fresh = personStatus === "ok" && Boolean(person), mayCall = useMayContact("call", { id: person?.id }) === "yes", mayText = useMayContact("sms", { id: person?.id }) === "yes", mayEmail = useMayContact("email", { id: person?.id }) === "yes";
-  const contact = [
-    fresh && person.phone && mayCall && ["call", "Call", contactHref("call", person.phone)],
-    fresh && person.phone && mayText && ["sms", "Text", contactHref("sms", person.phone)],
-    fresh && person.email && mayEmail && ["mail", "Email", contactHref("email", person.email)],
-  ].filter(Boolean);
+  const fresh = personStatus === "ok" && Boolean(person), reach = { id: person?.id, never: person?.do_not_contact };
+  const byText = useContactReason("sms", reach), byEmail = useContactReason("email", reach);
+  const device = [fresh && person.phone && ["sms", "Text", contactHref("sms", person.phone), byText.reason], fresh && person.email && ["mail", "Email", contactHref("email", person.email), byEmail.reason]].filter(Boolean);
   // unread means a customer message newer than the last read, so Mark unread only works where the customer wrote
   const canUnread = canWrite && c.last_inbound_at && !isUnread(c);
   const channelLive = (channel === "email" ? live?.emails : live?.texts) ?? null;
@@ -211,13 +208,12 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   const canHandBack = channel === "sms" && !c.ai_handled && !closed && ai?.answers;
   const handOver = () => run("handover", () => supabase.rpc("zella_inbox_handover", { p_conversation_id: c.id, p_to_ai: !c.ai_handled }), c.ai_handled ? `You took over from ${receptionist}.` : `Handed back to ${receptionist}.`);
   const markSpam = (yes) => run("spam", () => supabase.rpc("zella_conversation_mark_spam", { p_conversation_id: c.id, p_spam: yes }), yes ? "Marked as spam. Nobody gets a reply." : "Not spam. It's back in your messages.");
-  const [callIcon, callWord, callLink] = contact.find(([icon]) => icon === "call") ?? [];
   const urgent = c.priority === "urgent";
   const label = "tw:max-xl:sr-only";
   const noteButton = <Button type="button" variant="ghost" aria-label="Internal note" onClick={() => setNoting(true)}><Icon name="sticky_note_2" size="sm" /><span aria-hidden="true" className="tw:max-sm:hidden">Internal note</span></Button>;
   const menu = [
     person && ["person", `Open ${clientWord}`, () => onOpenPerson(person.id)],
-    ...contact.filter(([icon]) => icon !== "call").map(([icon, word, href]) => [icon, `${word} from this device`, () => { window.location.href = href; }]),
+    ...device.map(([icon, word, href, why]) => [icon, `${word} from this device`, () => { window.location.href = href; }, Boolean(why), why]),
     canWrite && person && onBook && ["event", `Book ${/^[aeiou]/i.test(visitWord) ? "an" : "a"} ${visitWord}`, () => onBook({ id: person.id, name })],
     canWrite && person && ["add_task", "Create task", () => setTask(true)],
     canWrite && !spam && ["priority_high", urgent ? "Not urgent" : "Mark as urgent", () => update({ p_priority: urgent ? "normal" : "urgent" }, urgent ? "No longer urgent." : "Marked as urgent."), locked],
@@ -241,7 +237,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          {callLink && <Button asChild variant="ghost"><a href={callLink} aria-label={`${callWord} ${name}`}><Icon name={callIcon} size="sm" /><span aria-hidden="true" className={label}>{callWord}</span></a></Button>}
+          {fresh && person.phone && <Button asChild variant="ghost"><ContactLink channel="call" to={person.phone} {...reach} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span aria-hidden="true" className={label}>Call</span></ContactLink></Button>}
         </>}
         <span className="tw:ms-auto" />
         {spam ? canSpam && canWrite && <Button disabled={locked} onClick={() => markSpam(false)}><Icon name="undo" size="sm" />Not spam</Button>
@@ -250,7 +246,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
         {menu.length > 0 && (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`More actions for ${name}`}><Icon name="more_vert" size="sm" /></Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="zv">{menu.map(([icon, word, act, off]) => <DropdownMenuItem key={word} className={ITEM} disabled={off} onSelect={act}><Icon name={icon} size="sm" />{word}</DropdownMenuItem>)}</DropdownMenuContent>
+            <DropdownMenuContent align="end" className="zv">{menu.map(([icon, word, act, off, why]) => <DropdownMenuItem key={word} className={ITEM} disabled={off} onSelect={act}><Icon name={icon} size="sm" /><span>{word}{why && <span className="tw:block tw:max-w-56 tw:text-xs">{why}</span>}</span></DropdownMenuItem>)}</DropdownMenuContent>
           </DropdownMenu>
         )}
       </div>

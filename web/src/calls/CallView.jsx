@@ -21,7 +21,7 @@ import { makeTerm } from "../businessWorkspace";
 import { formatDay, formatTime, todayInput, zonedDateTime } from "../businessTime";
 import { NARROW_PHONE_QUERY, escalationWords } from "../callCard.js";
 import { assigneeChoices, mayWorkOn } from "../crm/assignee";
-import { contactHref, useMayContact } from "../crm/ContactLink";
+import { ContactLink, useMayContact } from "../crm/ContactLink";
 import { alertEmailWords } from "../emergencyEmailState";
 import { countOf, rowsOf } from "../home/useCard";
 import { formatPhoneUs } from "../lib/format";
@@ -203,8 +203,9 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
   const term = makeTerm(workspace), person = about.data?.person ?? null, name = callerName(personName(person));
   // until the caller's own wishes are known (or if they can't be read), no call is offered to someone on file
   // and in Spam not before the review says what the call is
-  const wanted = item && !(spamHere && !spam) && (!customer || about.data) ? mayCall(person, call ?? { direction: "inbound", from_number: theirs }) : null;
-  const number = useMayContact("call", { id: wanted ? person?.id : undefined, number: wanted && wanted !== person?.phone ? wanted : undefined }) === "yes" ? wanted : null;
+  const whose = call ?? { direction: "inbound", from_number: theirs }, wanted = item && !(spamHere && !spam) && (!customer || about.data) ? person?.phone ?? otherNumber(whose) : null;
+  const reach = { id: wanted ? person?.id : undefined, number: wanted && wanted !== person?.phone ? wanted : undefined, never: person?.do_not_contact };
+  const number = useMayContact("call", reach) === "yes" ? mayCall(person, whose) : null;   // null: Call is greyed out and says why
   const waiting = Boolean(call) && waitsForPerson(call), why = waiting ? escalationWords(call.escalation_reason) : null;
   const open = (done?.callbacks ?? []).filter((c) => !CB_CLOSED.includes(c.status)), next = open.find((c) => c.call_id === id || c.id === cbId) ?? open[0] ?? null;
   const mayNext = next && canWrite && mayWorkOn(workspace, next.assigned_to);
@@ -222,8 +223,8 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
   const calling = () => { if (mayNext && next.status !== "in_progress") supabase.rpc("zella_update_callback", { p_callback_id: next.id, p_status: "in_progress" }).then(refresh); };   // a try is counted once
 
   const todo = waiting || next || missed;
-  const callNow = (props) => <Button asChild {...props}><a href={contactHref("call", number)} onClick={calling}><Icon name="call" size="sm" />{todo ? "Call now" : "Call back"}</a></Button>;
-  const pin = Boolean(narrow && number && !deciding);
+  const callNow = (props) => <Button asChild {...props}><ContactLink channel="call" to={wanted} {...reach} onClick={calling}><Icon name="call" size="sm" />{todo ? "Call now" : "Call back"}</ContactLink></Button>;
+  const pin = Boolean(narrow && wanted && !deciding);
   const quick = !item || !canWrite ? [] : deciding ? [!isSpam && ["spam", "block", "Mark as spam", () => mark(true)]] : [
     waiting ? ["handled", "check", "Mark handled", handled] : mayNext ? ["cb", "check", "Mark handled", () => setDetail({ cb: next, finishing: true })]
       : missed ? ["followed", "check", "I called them", () => run("followed", () => supabase.rpc("zella_call_mark_followed_up", { p_call_id: call.id }), "Missed call marked as followed up.")] : null,
@@ -255,7 +256,7 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
         {!wide && <Button variant="ghost" size="icon" aria-label="Back to the list" onClick={onBack}><Icon name="arrow_back" size="sm" /></Button>}
         {buttons.map(([key, icon, label, act]) => <Button key={key} variant="ghost" className="tw:px-3" disabled={Boolean(busy)} onClick={act}><Icon name={icon} size="sm" /><span className="tw:max-sm:sr-only">{busy === key ? "Saving…" : label}</span></Button>)}
         <span className="tw:ms-auto" />
-        {item && (deciding ? <Button disabled={Boolean(busy)} onClick={() => mark(false)}><Icon name="undo" size="sm" />{busy === "spam" ? "Saving…" : "Not spam"}</Button> : number && !pin && callNow())}
+        {item && (deciding ? <Button disabled={Boolean(busy)} onClick={() => mark(false)}><Icon name="undo" size="sm" />{busy === "spam" ? "Saving…" : "Not spam"}</Button> : wanted && !pin && callNow())}
         {more.length > 0 && (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More for this call"><Icon name="more_vert" size="sm" /></Button></DropdownMenuTrigger>

@@ -14,8 +14,7 @@ import { changed, explain, noShowNotice, setCheckIn, useLoad } from "../Business
 import { formatDay, formatTime, todayInput, zonedDateTime } from "../businessTime";
 import { makeTerm } from "../businessWorkspace";
 import { whenWords } from "../calls/callWords";
-import { canCall, canWrite } from "../clients/clientModel";
-import { ContactLink } from "../crm/ContactLink";
+import { ContactLink, MessageButton } from "../crm/ContactLink";
 import { Ask } from "../clients/parts";
 import { formatPhoneUs } from "../lib/format";
 import { yourTime } from "../lib/time";
@@ -162,8 +161,8 @@ export function BookingSheet({ workspace, industry, b, staff, tables, stopped, o
           {held && <Notice tone="warning" icon="hourglass_top" title="Not confirmed">{row.hold_expires_at ? `On hold until ${formatTime(row.hold_expires_at, tz)}.` : "Awaiting confirmation."}</Notice>}
           {planned && movable && <Notice tone="info" icon="repeat" title="Planned">Created by a recurring schedule. The time is reserved. No message has been sent.</Notice>}
           {person && <div className="tw:grid tw:grid-cols-3 tw:gap-2">
-            {canCall(person) && <Button asChild variant="outline"><ContactLink channel="call" id={person.id} to={person.phone}><Icon name="call" size="sm" />Call</ContactLink></Button>}
-            {can("inbox") && canEdit && canWrite(person) && <Button variant="outline" onClick={() => onWrite(person.id)}><Icon name="sms" size="sm" />Message</Button>}
+            {person.phone && <Button asChild variant="outline"><ContactLink channel="call" id={person.id} to={person.phone} never={person.do_not_contact}><Icon name="call" size="sm" />Call</ContactLink></Button>}
+            {can("inbox") && canEdit && <MessageButton person={person} variant="outline" onClick={() => onWrite(person.id)}><Icon name="sms" size="sm" />Message</MessageButton>}
             <Button variant="outline" onClick={() => onOpenPerson(person.id)}><Icon name="person" size="sm" />Profile</Button></div>}
           <dl className="tw:m-0 tw:grid tw:grid-cols-2 tw:gap-4">
             {(staff.length > 0 && cfg.staffColumn) && <Fact icon="badge" label={term("staff")}>{live.staff_id ? staff.find((m) => m.id === live.staff_id)?.name ?? "Former team member" : "Unassigned"}</Fact>}

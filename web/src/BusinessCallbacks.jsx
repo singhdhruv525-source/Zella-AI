@@ -118,7 +118,7 @@ export function CallbackDetail({ cb, person, last, stop, roster, workspace, star
           <Pill>{cb.attempts} of {cb.max_attempts} tries</Pill>
           {!paused && cb.status === "retry_scheduled" && <Pill tone="info">Zella Voice retries {when(cb.due_at, tz)}</Pill>}
           {!paused && cb.auto_call && !closed && <Pill tone="info">Your AI receptionist will call</Pill>}
-          {cb.contact_number && !blocked && <ContactLink channel="call" id={person?.id} number={person?.phone === cb.contact_number ? undefined : cb.contact_number} to={cb.contact_number} className="ba-btn sm" otherwise={<span className="ba-muted">Opted out of calls</span>}><Icon name="call" size="sm" />{formatPhoneUs(cb.contact_number)}</ContactLink>}
+          {cb.contact_number && <ContactLink channel="call" never={person?.do_not_contact} id={person?.id} number={person?.phone === cb.contact_number ? undefined : cb.contact_number} to={cb.contact_number} className="ba-btn sm"><Icon name="call" size="sm" />{formatPhoneUs(cb.contact_number)}</ContactLink>}
           {person && <button type="button" className="ba-btn sm" onClick={() => { onClose(); onOpenPerson(person.id); }}>Open profile</button>}
         </div>
         {cb.summary && <p className="ba-item-text">{cb.summary}</p>}

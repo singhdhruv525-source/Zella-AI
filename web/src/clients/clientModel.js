@@ -74,6 +74,8 @@ export function monthEnds(tz, now = new Date()) {
 
 // ---------- How someone may be reached ----------
 export const canCall = (p) => Boolean(p?.phone) && !p.do_not_contact && !p.do_not_call;
+// what they opted out of, when that leaves no way to write to them; null when there is one, or no number and no address
+export const writesOff = (p) => (!p || canWrite(p) ? null : p.do_not_contact ? "all" : [p.phone && "texts", p.email && "emails"].filter(Boolean).join(" and ") || null);
 export const canWrite = (p) => Boolean(p) && !p.do_not_contact && ((Boolean(p.phone) && !p.do_not_sms) || (Boolean(p.email) && !p.do_not_email));
 
 // their open conversation, only while neither texts nor emails are turned off (the board doesn't say which of the two it is); otherwise a

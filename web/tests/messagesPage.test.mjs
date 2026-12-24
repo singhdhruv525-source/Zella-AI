@@ -76,9 +76,12 @@ test("nothing is written by opening the page, and a send only comes from a form 
 
 test("contact buttons follow the opt outs, and wait until this person's preferences have loaded", () => {
   // the team member's own phone and mail app: the one rule of ContactLink, and only for a fresh copy of the customer
-  assert.match(pane, /const fresh = personStatus === "ok" && Boolean\(person\), mayCall = useMayContact\("call", \{ id: person\?\.id \}\) === "yes", mayText = useMayContact\("sms", \{ id: person\?\.id \}\) === "yes", mayEmail = useMayContact\("email", \{ id: person\?\.id \}\) === "yes";/);
-  for (const [need, may, channel, word] of [["phone", "mayCall", "call", "Call"], ["phone", "mayText", "sms", "Text"], ["email", "mayEmail", "email", "Email"]])
-    assert.ok(pane.includes(`fresh && person.${need} && ${may} && ["${channel === "email" ? "mail" : channel}", "${word}", contactHref("${channel}", person.${need})]`), word);
+  assert.match(pane, /const fresh = personStatus === "ok" && Boolean\(person\), reach = \{ id: person\?\.id, never: person\?\.do_not_contact \};/);
+  assert.match(pane, /const byText = useContactReason\("sms", reach\), byEmail = useContactReason\("email", reach\);/);
+  assert.match(pane, /\{fresh && person\.phone && <Button asChild variant="ghost"><ContactLink channel="call" to=\{person\.phone\} \{\.\.\.reach\}/);
+  for (const [need, channel, icon, word, why] of [["phone", "sms", "sms", "Text", "byText"], ["email", "email", "mail", "Email", "byEmail"]])
+    assert.ok(pane.includes(`fresh && person.${need} && ["${icon}", "${word}", contactHref("${channel}", person.${need}), ${why}.reason]`), word);
+  assert.match(pane, /window\.location\.href = href; \}, Boolean\(why\), why\]/, "greyed out in the menu, with the reason under it");
   const consents = readFileSync(new URL("../src/messages/consents.js", import.meta.url), "utf8");   // one rule, the database's: no reading of the records here
   assert.match(consents, /rpc\("zella_contact_choices"[\s\S]*if \(error\) throw error;[\s\S]*throw new Error/);
   for (const f of ["ConversationPane.jsx", "NewMessage.jsx", "consents.js", "messageModel.js"]) assert.doesNotMatch(readFileSync(new URL(`../src/messages/${f}`, import.meta.url), "utf8"), /contact_consents/, f);

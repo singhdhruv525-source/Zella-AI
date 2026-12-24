@@ -38,6 +38,10 @@ export function contactChoices(read, { now = Date.now, later = (f) => setTimeout
       if (all.some((a) => a?.says?.[channel] === "opted_out")) return "no";
       return all.length && all.every((a) => a?.says) ? "yes" : "unknown";
     },
+    // and when it is unknown: "failed" once an answer came without them, or didn't come; "checking" before that
+    failed: (keys) => keys.some((k) => { const a = known.get(k); return Boolean(a) && !a.waiting && !a.says; }),
+    // everyone it failed for, not only the one that was pressed
+    again() { const keys = [...known].filter(([, a]) => !a.waiting && !a.says).map(([k]) => k); for (const k of keys) known.delete(k); this.ask(keys); tell(); },
     forget() { known.clear(); waiting = new Set(); round += 1; tell(); },
     subscribe(f) { listeners.add(f); return () => listeners.delete(f); },
     version: () => version,

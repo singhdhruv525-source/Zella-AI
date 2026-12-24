@@ -24,7 +24,7 @@ test("Calls: no Add callback, no button that changes a call or a callback, no ch
   assert.match(view, /const mayNext = next && canWrite && mayWorkOn\(workspace, next\.assigned_to\);/);
   assert.match(view, /const calling = \(\) => \{ if \(mayNext && /, "Call doesn't try to record a try the database refuses");
   assert.match(view, /mayNext \? \["cb", "check", "Mark handled"/);
-  assert.match(view, /const callNow = [^\n]*href=\{contactHref\("call", number\)\}/);
+  assert.match(view, /const callNow = [^\n]*<ContactLink channel="call" to=\{wanted\} \{\.\.\.reach\} onClick=\{calling\}>/);
   const detail = between(f, "function CallbackDetail");
   assert.match(detail, /const stopped = useStopped\(\);/);
   assert.match(detail, /\{!closed && stopped && <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
