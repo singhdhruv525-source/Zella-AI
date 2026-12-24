@@ -9,9 +9,10 @@ import {
 } from "./BusinessPages";
 import { BusinessSettingsPage } from "./BusinessSettings";
 import { ReconnectBanner } from "./BusinessReports";
-import { TeamPage } from "./BusinessTeam";
 import { LiveNoticeBanner, LiveNoticeModal } from "./BusinessDrafts";
-import { AccessPage, ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
+import { ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
+import { StaffSection } from "./staff/StaffHub";
+import { STAFF_PAGES } from "./staff/staffModel";
 import { SivaSection } from "./siva/SivaHub";
 import { SIVA_PAGES } from "./siva/sivaModel";
 import { RecordSettingsPage, RecordsPage, useRecordTypes } from "./BusinessRecords";
@@ -499,8 +500,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "record-settings" && (
         <RecordSettingsPage workspace={workspace} types={records.types} loaded={records.loaded} canManage={["owner", "admin", "manager"].includes(workspace.role)} onNotice={setNotice} onChanged={records.reload} loadError={records.error} />
       )}
-      {key === "team" && <TeamPage workspace={workspace} email={email} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "access" && <AccessPage workspace={workspace} userId={userId} refreshKey={refreshKey} onNotice={setNotice} />}
+      {STAFF_PAGES.includes(key) && <StaffSection key={workspace.id} workspace={workspace} base={base} can={canGo} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "approvals" && <ApprovalsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "security" && <SecurityLogPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "checkins" && <CheckInsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}

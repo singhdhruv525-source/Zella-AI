@@ -22,8 +22,8 @@ test("each role's menu has the approved pages (D-352): transcripts, the receptio
   const shown = (role) => gated.filter((p) => pages(role).has(p));
   assert.deepEqual(shown("owner"), gated);
   assert.deepEqual(shown("admin"), gated);
-  assert.deepEqual(shown("manager"), ["transcripts", "receptionist", "automations"]);
-  assert.deepEqual(shown("staff"), ["transcripts"]);
+  assert.deepEqual(shown("manager"), ["transcripts", "receptionist", "automations", "team"]);   // D-383: hours and time off
+  assert.deepEqual(shown("staff"), ["transcripts", "team"]);   // the schedule and their own time off
   assert.deepEqual(shown("viewer"), []);
 });
 
@@ -65,7 +65,7 @@ test("settings: integrations are left out below admin; website forms, lead manag
 });
 
 test("no screen tells a manager they can change what the server refuses", () => {
-  for (const f of ["BusinessHours.jsx", "BusinessControls.jsx", "BusinessOnCall.jsx", "siva/Overview.jsx", "siva/CallRules.jsx", "siva/Versions.jsx", "siva/BookingRules.jsx", "siva/sivaModel.js", "settings/VoicePanel.jsx", "settings/CrossSellPanel.jsx", "settings/voiceChoices.js"])
+  for (const f of ["BusinessHours.jsx", "BusinessControls.jsx", "staff/StaffHub.jsx", "staff/OnCall.jsx", "staff/Panels.jsx", "staff/staffModel.js", "siva/Overview.jsx", "siva/CallRules.jsx", "siva/Versions.jsx", "siva/BookingRules.jsx", "siva/sivaModel.js", "settings/VoicePanel.jsx", "settings/CrossSellPanel.jsx", "settings/voiceChoices.js"])
     assert.doesNotMatch(src(f), /(owners?, admins? (and|or) managers?|owner or manager) can change/i, f);
 });
 

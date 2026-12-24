@@ -171,19 +171,18 @@ test("D-187: Business onboarding opens the shared off pop-up for a held answer",
 });
 
 test("a second open invitation refused by the database's unique index reads as already invited, never as SQL (#705, SEC-14)", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const src = await readFile(new URL("../src/BusinessAccess.jsx", import.meta.url), "utf8");
-  const errors = src.slice(src.indexOf("const ERRORS = {"), src.indexOf("};", src.indexOf("const ERRORS = {")));
-  assert.match(errors, /business_invitations_one_open_staff: "That person already has an invitation waiting\.",/);
+  const { refused } = await import("../src/staff/staffModel.js");
+  assert.equal(refused({ message: 'duplicate key value violates unique constraint "business_invitations_one_open_staff"' }, () => "raw"), "That email address already has a pending invitation.");
 });
 
 // D-199 (owner, 5 Dec 2026): the Team page's Send again is one request to staff-invite (resend: true); its checks,
 // limits and re-dating run on the server right before the email, and a held answer opens the off pop-up
 test("D-199: Team page Send again calls only staff-invite, and a held answer opens the pop-up", async () => {
   const { readFileSync } = await import("node:fs");
-  const page = readFileSync(new URL("../src/BusinessAccess.jsx", import.meta.url), "utf8");
-  assert.doesNotMatch(page, /rpc\("zella_resend_invitation"/);
-  assert.match(page, /sendInvitationEmail\(invite\.id, true\)/);
-  assert.match(page, /resend: true/);
-  assert.match(page, /result\?\.emailsOff === true\) \{ setModal\(\{ kind: "emailsOff", invite \}\)/);
+  const page = readFileSync(new URL("../src/staff/StaffHub.jsx", import.meta.url), "utf8"), mail = readFileSync(new URL("../src/staff/invite.js", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /zella_resend_invitation/);
+  assert.match(page, /sendInvitationEmail\(i\.id, true\)/);
+  assert.match(mail, /resend: true/);
+  assert.match(page, /out\?\.emailsOff === true\) \{ setPanel\(\{ kind: "emailsOff", invite: i \}\)/);
+  assert.match(page, /<EmailsOff invite=/);
 });

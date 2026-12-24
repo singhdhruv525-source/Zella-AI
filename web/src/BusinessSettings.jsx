@@ -14,11 +14,10 @@ import { emergencyFact } from "./emergencyPolicy.js";
 import { receptionistName } from "./receptionistName.js";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { HoursSection } from "./BusinessHours";
-import { AccessPage, ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
+import { ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
 import NumberMovesPanel from "./settings/NumberMovesPanel";
 import TextingRegistrationCard from "./settings/TextingRegistrationCard";
 import SupportAccessPanel from "./settings/SupportAccessPanel";
-import { TeamPage } from "./BusinessTeam";
 import DeleteAccount from "./settings/DeleteAccount";
 import { RecordSettingsPage } from "./BusinessRecords";
 import { IntegrationsPage, LeadSourcesPage, ReportsPage } from "./BusinessMore";
@@ -366,6 +365,10 @@ function ReceptionistOverview({ w }) {
   );
 }
 
+// people, their hours, time off and access are changed on the Staff page (D-383), so there is one place for them
+function OnStaffPage({ w, onGo, title, detail, to = "team" }) {
+  return <LinkRows rows={[{ title, detail, label: `Open ${makeTerm(w)("staff_plural")}`, onClick: () => onGo(to) }]} />;
+}
 // how the receptionist sounds and answers is changed on its own page (D-380), so there is one place for it
 function OnItsPage({ w, onGo, title, detail, to = "receptionist" }) {
   return <LinkRows rows={[{ title, detail, label: `Open ${receptionistName(w)}`, onClick: () => onGo(to) }]} />;
@@ -991,10 +994,10 @@ function registry(w) {
       page("branding", "Branding", (c) => <Branding w={w} onGo={c.onGo} />, "logo colors brand email"),
     ] },
     { key: "team", label: "Team and access", icon: "badge", items: [
-      page("members", "Team members", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "invite remove role status"),
+      page("members", "Team members", (c) => only(manage, <OnStaffPage w={w} onGo={c.onGo} title="Your team and their access" detail="Invite, change a role, reassign work or remove access" />), "invite remove role status"),
       page("roles", "Roles and permissions", () => <RolesPermissions />, "owner admin manager staff viewer"),
-      page("invitations", "Team invitations", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "resend revoke expired"),
-      page("availability", "Staff availability", (c) => <TeamPage workspace={w} email={c.email} refreshKey={0} onNotice={c.onNotice} />, "working hours time off"),
+      page("invitations", "Team invitations", (c) => only(manage, <OnStaffPage w={w} onGo={c.onGo} title="Pending invitations" detail="Send an invitation again or cancel it" />), "resend revoke expired"),
+      page("availability", "Staff availability", (c) => <OnStaffPage w={w} onGo={c.onGo} to="team?tab=schedule" title="Working hours, time off and on call" detail="Who works when, and who can be booked" />, "working hours time off"),
       page("assignment", "Work assignment", () => <AssignmentSettings w={w} />, "round robin least busy share leads callbacks unassigned alert"),
       page("security", "Team security", (c) => only(manage, <><SecurityLogPage workspace={w} refreshKey={0} /><ApprovalsPage workspace={w} refreshKey={0} onNotice={c.onNotice} /></>), "access review role history"),
     ] },
@@ -1089,7 +1092,7 @@ function registry(w) {
     ] },
     { key: "security", label: "Security and privacy", icon: "shield", items: [
       page("account", "Account security", (c) => <AccountSecurityPanel email={c.email} />, "password mfa sessions"),
-      page("team", "Team access", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "roles revoke"),
+      page("team", "Team access", (c) => only(manage, <OnStaffPage w={w} onGo={c.onGo} title="Your team and their access" detail="Invite, change a role or remove access" />), "roles revoke"),
       page("privacy", "Privacy", (c) => <Privacy w={w} onOpenPerson={c.onOpenPerson} onNotice={c.onNotice} />, "recordings export delete policy"),
       page("audit", "Audit history", () => only(manage, <><SupportAccessPanel w={w} /><SecurityLogPage workspace={w} refreshKey={0} /></>), "changes log support access end"),
       page("data", "Data management", () => <DataExport w={w} />, "export retention deletion"),

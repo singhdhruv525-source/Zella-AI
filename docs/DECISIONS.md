@@ -371,7 +371,7 @@ Not found (no record anywhere).
 | [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
 | [D-380](#d-380) | 24 Dec 2026 | Decided (built, not deployed) | The Siva page is built like the other CRM pages: overview, call rules, knowledge base, versions | UX-3, AI-4 |
 | [D-382](#d-382) | 24 Dec 2026 | Decided (built, not deployed) | A business never sees the name of the company behind a voice; the admin dashboard does | PRV-8 |
-| [D-383](#d-383) | 24 Dec 2026 | Decided (not built) | The Staff page is the UI Kit's Users list, and one person is the kit's Profile page | REQ-CRM-23 |
+| [D-383](#d-383) | 24 Dec 2026 | Decided (built, not deployed) | The Staff page is the UI Kit's Users list, and one person is the kit's Profile page | REQ-CRM-23 |
 
 ## Each decision
 
@@ -3147,7 +3147,10 @@ _(24 Dec 2026; Decided; rules: PRV-8; `web/src/settings/VoiceSelect.jsx`, `showP
 **The Staff page is the UI Kit's Users list (owner, 24 Dec 2026: "there is a users page in shadcn ui kit", then "approve but make sure about words and
 sentence").** Two looks were turned down first: a table of hours ("too plain") and a page of cards and a timeline. The approved page has four tabs:
 **People** (the Users list: job title, status, appointments, access; an invitation waiting is a row in the same list), **Schedule** (the day as a timeline
-or the week as shifts), **Time off** and **On call**. One person is the kit's Profile page. Its title is the industry's own word. Time off and On call, the row menu
-and the Add panel were drawn after the approval and wait for the owner's own yes. A person on the schedule and their sign in become one record, which the
-database doesn't have today, and an owner's change of a role is to be built.
-_(24 Dec 2026; Decided; rules: UX-3, TEN-9; mock-ups `/dev/mockups/staff-page`, `-person`, `-schedule`, `-week`, `-menu`, `-add`, `-timeoff`, `-oncall`; not built)_
+or the week as shifts), **Time off** and **On call**. One person is the kit's Profile page. Its title is the industry's own word. Time off, On call, the row menu
+and the Add panel were approved the same day ("Approve and build"). A person on the schedule and their sign in are one record, and the owner changes roles.
+Our reading, for the owner to know: the page opens for managers (hours and time off) and for team members (the schedule and their own time off), where the
+menu showed Team to owners and admins only, because time off had nobody who could ask for it; a team member sees when a colleague is booked, never with whom;
+why somebody is off is read by those who decide and the person only (every member could read it, and it was sent to the whole team); Scorecards is under
+Reports and Approvals under Settings in the menu; time a member blocks in the Calendar still needs no approval.
+_(24 Dec 2026; Decided; rules: UX-3, TEN-9; mock-ups `/dev/mockups/staff-page`, `-person`, `-schedule`, `-week`, `-menu`, `-add`, `-timeoff`, `-oncall`; built, not deployed)_

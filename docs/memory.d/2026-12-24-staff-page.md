@@ -1,0 +1,10 @@
+# The Staff page (24 Dec 2026; D-383)
+
+- Built on `claude/crm-staff`, not deployed: `web/src/staff/`, `sql/zella_staff_page.sql` (not applied). It replaces the old Team page, Team access and the on call
+  panel; Settings leads to it.
+- **Lesson, design:** two looks were drawn before opening the UI Kit's own Users page, which the owner had to point out. For a page the kit has, start from the kit's.
+- **Lesson, privacy:** hiding a field on the screen isn't enough. The reason for time off was readable by every member through the table, was sent to the whole team, and
+  went into the notes of the appointments it moved. Check the policy, the notifications and every copy, not only the page.
+- **Found on the way:** `docs/PRODUCT.md` said skills and time off were built; skills never were, and time off had no screen.
+- **Open:** a member can still block time for anyone in the Calendar without approval (`blocked_times` policies); invitation emails are off, so an invitation made here is saved, not
+  emailed. No real invitation was sent.
