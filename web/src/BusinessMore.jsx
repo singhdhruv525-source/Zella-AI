@@ -5,7 +5,6 @@ import { makeTerm } from "./businessWorkspace";
 import { dayRange, formatDay, formatTime, msUntilNextDay, timeAgo } from "./businessTime";
 import { APPT_LABEL, APPT_TONE, Empty, Notice, PageHead, Segment, SOURCE_LABELS, clock, friendly, noShowNotice, explain, orThrow, plural, setCheckIn, sourceLabel, useLoad, isAnswered } from "./BusinessShared";
 import { isOpenEscalation } from "./BusinessProfile";
-import { RescheduleModal } from "./BusinessForms";
 import { MoreReports } from "./BusinessReports";
 import { humanize } from "./copy/labels";
 

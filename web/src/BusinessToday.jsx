@@ -10,7 +10,7 @@ import { makeTerm, receptionistState } from "./businessWorkspace";
 import { formatLongDate, formatTime, formatTimeYours, timeAgo, todayInput } from "./businessTime";
 import { yourTime } from "./lib/time";
 import { changed, friendly, noShowNotice, setCheckIn } from "./BusinessShared";
-import { RescheduleModal } from "./BusinessForms";
+import { Reschedule } from "./calendar/BookingSheet";
 import { CONNECT, todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { mayWorkOn } from "./crm/assignee";
@@ -668,7 +668,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       )}
 
       {moving && (
-        <RescheduleModal workspace={workspace} term={term} appt={moving} person={moving.customer}
+        <Reschedule workspace={workspace} can={can} booking={moving} person={moving.customer}
           onClose={() => setMoving(null)} onSaved={(message) => { setMoving(null); onNotice(message); load(); }} />
       )}
     </div>

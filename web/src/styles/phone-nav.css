@@ -396,7 +396,6 @@ html.pn-phone .pn-top .owner-bell-count { top: 4px; right: 2px; }
 html.pn-phone .st-layout { grid-template-columns: minmax(0, 1fr); }
 html.pn-phone :is(.st-layout, .ba-content, .owner-content) > section:has(> .pn-list) { min-width: 0; }
 html.pn-phone .pn-list { max-width: 100%; }
-html.pn-phone .ba-root[data-pn-action] .cal-toolbar > .ba-btn.primary { display: none; }
 .pn-item .pn-meta.wide { max-width: 150px; }   /* a date and a time (callbacks) */
 /* a count that couldn't be read ("!") or may be out of date: quiet grey, never a confident red number */
 .pn-count.failed { background: var(--zella-text-secondary); }
