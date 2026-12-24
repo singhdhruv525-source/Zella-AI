@@ -10,7 +10,6 @@ import {
 import { BusinessSettingsPage } from "./BusinessSettings";
 import { ReconnectBanner } from "./BusinessReports";
 import { LiveNoticeBanner, LiveNoticeModal } from "./BusinessDrafts";
-import { ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
 import { StaffSection } from "./staff/StaffHub";
 import { STAFF_PAGES } from "./staff/staffModel";
 import { SivaSection } from "./siva/SivaHub";
@@ -32,7 +31,7 @@ import { CheckInsPage } from "./BusinessCheckIns";
 import { TablesPage } from "./BusinessTables";
 import { DispatchPage, RecurringPage, ResourcesPage } from "./BusinessScheduling";
 import {
-  IntegrationsPage, LeadSourcesPage, ReportsPage,
+  LeadSourcesPage, ReportsPage,
 } from "./BusinessMore";
 import { PaymentStopBanner } from "./PaymentStopBanner";
 import { retryPaymentStop, usePaymentStop } from "./usePaymentStop";
@@ -115,6 +114,10 @@ function readPage(path, base) {
   if (rest[0] === "settings") return { key: "settings", section: rest[1] ?? null, sub: rest[2] ?? null, extra: rest.length > 3 };
   return { key: rest[0], section: null, sub: null, extra: rest.length > 1 };
 }
+// pages of the old menu that are a tab of Settings now (D-385): their addresses, in notices and saved links, open it
+// what the search finds besides the pages of the menu
+const SETTINGS_FOUND = [["business", "Business profile", "storefront"], ["hours", "Business hours", "schedule"], ["services", "Services", "sell"], ["communication", "Communication settings", "forum"], ["leads", "Lead settings", "rule"]].map(([k, label, icon]) => ({ id: `set-${k}`, label, icon, settings: k }));
+const IN_SETTINGS = { integrations: "integrations", approvals: "security", security: "security" };
 const pageUrl = (base, key) =>
   key === "today" ? base : key.startsWith("rec:") ? `${base}/records/${encodeURIComponent(key.slice(4))}` : `${base}/${key}`;
 
@@ -501,8 +504,6 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         <RecordSettingsPage workspace={workspace} types={records.types} loaded={records.loaded} canManage={["owner", "admin", "manager"].includes(workspace.role)} onNotice={setNotice} onChanged={records.reload} loadError={records.error} />
       )}
       {STAFF_PAGES.includes(key) && <StaffSection key={workspace.id} workspace={workspace} base={base} can={canGo} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "approvals" && <ApprovalsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "security" && <SecurityLogPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "checkins" && <CheckInsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {["inbox", "messages", "drafts", "failed"].includes(key) && (
         <MessagesPage key={workspace.id} workspace={workspace} userId={userId} page={key} list={messageList} onChanged={() => setMessagesChanged((n) => n + 1)} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
@@ -512,14 +513,13 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       )}
       {key === "lead-sources" && <LeadSourcesPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "reports" && <ReportsPage workspace={workspace} refreshKey={refreshKey} />}
-      {key === "integrations" && <IntegrationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "settings" && route.pay && (
         <Suspense fallback={<Loading text="Loading…" />}><BillingPayRoute workspace={workspace} kind={route.pay.kind} id={route.pay.id} base={base} /></Suspense>
       )}
       {key === "settings" && route.renew && (
         <Suspense fallback={<Loading text="Loading…" />}><RenewPlanPage workspace={workspace} onGo={setPage} /></Suspense>
       )}
-      {key === "settings" && !route.pay && !route.renew && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={route.section} sub={route.sub} onGo={setPage} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
+      {(IN_SETTINGS[key] || (key === "settings" && !route.pay && !route.renew)) && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={IN_SETTINGS[key] ?? route.section} sub={IN_SETTINGS[key] ? null : route.sub} base={base} onTest={stopped ? undefined : () => setModal("test-voice")} onGo={setPage} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
     </>
   );
 
@@ -657,7 +657,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       </AppShell>
 
       <CommandSearch open={searchOpen} onOpenChange={setSearchOpen} customers={term("customers").toLowerCase()}
-        onFind={(words) => { setSearch(words); setPage("customers"); }} pages={allItems} onPage={openItem}
+        onFind={(words) => { setSearch(words); setPage("customers"); }} pages={["owner", "admin"].includes(workspace.role) ? [...allItems, ...SETTINGS_FOUND] : allItems} onPage={openItem}
         actions={[...(canBook ? [{ key: "book", label: `New ${term("appointment").toLowerCase()}`, icon: "event", onClick: () => openBooking() }] : []), ...quick,
           ...(stopped ? [] : [{ key: "test", label: "Test your AI receptionist", icon: "call", onClick: () => setModal("test-voice") }])]} />
 

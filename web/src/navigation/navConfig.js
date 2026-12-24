@@ -112,7 +112,8 @@ export const NAV_ITEMS = [
     { id: "team", label: (term) => term("staff_plural"), icon: "groups", page: "team", roles: WORK_ROLES },
     { id: "access", label: "Team access", icon: "admin_panel_settings", page: "access", roles: MANAGE_ROLES },
   ] },
-  { id: "settings", group: "business", label: "Settings", icon: "settings", pages: [
+  // Settings has its own tabs (settings/crm/SettingsHub, D-385); Integrations, Approvals and Security log open the tab that has them, and Spam protection and Customize records are linked from it
+  { id: "settings", group: "business", label: "Settings", icon: "settings", ownTabs: true, pages: [
     // below Admin it isn't in the menu, but the address works: everyone's own profile and sign in are there (BusinessApp)
     { id: "settings", label: "Settings", icon: "settings", page: "settings", roles: MANAGE_ROLES },
     { id: "integrations", label: "Integrations", icon: "extension", page: "integrations", roles: MANAGE_ROLES },

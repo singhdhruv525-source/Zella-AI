@@ -45,8 +45,8 @@ async function session(b, scenario) {
     if (fn === "zella_my_profile") return r.fulfill({ json: { first_name: "Sam", last_name: "Lee" } });
     if (fn === "zella_accept_my_invitations") return r.fulfill({ json: 0 });
     if (fn === "zella_accept_staff_invitations_v2") return s.staffInvites(r);
-    // a broken answer (null) makes the settings page throw: used on purpose to test the error boundary
-    if (fn === "zella_business_settings") return r.fulfill({ json: s.crashSettings ? null : { business: { name: "Glow Salon", city: "Austin", country: "US" }, hours: [], closures: [] } });
+    // a broken answer (an empty object) makes the settings page throw: used on purpose to test the error boundary
+    if (fn === "zella_business_settings") return r.fulfill({ json: s.crashSettings ? {} : { business: { name: "Glow Salon", city: "Austin", country: "US" }, hours: [], closures: [] } });
     return r.fulfill({ json: null });
   });
   return { ctx, p, errors, calls };
@@ -115,7 +115,7 @@ const owner = { workspaces: [ws(B1, "Glow Salon", "owner"), ws(B2, "Glow Downtow
     const ownerSees = await p.locator("main").innerText();
     check("switching business re-checks the role (staff: not available, owner: Team access)", /isn't available/i.test(staffSees) && !/isn't available/i.test(ownerSees) && !/Something went wrong/.test(ownerSees), ownerSees.slice(0, 80).replace(/\n/g, " | "));
     await p.goto(BASE + "/app/settings/profile/info"); await p.waitForTimeout(1500);
-    const input = p.locator(".zs-page input").first();
+    const input = p.getByLabel("Business name");
     await input.fill("Changed name");
     let asked = 0; p.on("dialog", (d) => { asked++; d.dismiss(); });
     await p.locator('[data-slot="sidebar"] a[href="/app/calendar"]').first().click(); await p.waitForTimeout(600);
