@@ -4,8 +4,9 @@
 -- own reading of the customer's switches (Home and Check ins kept none), and none but Messages read the consent record. This answers it once, by
 -- the rule sending itself keeps (zella_can_contact): the customer's switches, then zella_consent_latest for a service message.
 --   zella_contact_choices(business, up to 200 customers, up to 50 numbers) returns {"people": {id: {call, sms, email}}, "numbers": {number: {call, sms}}},
---   each "opted_out", "opted_in" or null (nothing recorded, which allows a service message). A number is for a caller who isn't on file: it is opted
---   out when its own record says so, or when a customer with that number is, by their switches or any record of theirs. Someone of another business, or a text without digits, is left out,
+--   each "opted_out", "opted_in" or null (nothing recorded, which allows a service message). A number or an address
+--   that several customers share is closed for all of them when one of them opted out, by their switches or any record of theirs. A number asked about by itself is for a
+--   caller who isn't on file: opted out when its own record says so, or when a customer with that number is. Someone of another business, or a text without digits, is left out,
 --   and the page takes a missing answer for no.
 -- It only reads, for every active member with their second step done; no name, number or address is in the answer but the numbers asked about.
 -- Needs: zella_clients (its gate), zella_consent_tie_opt_out (applied). Verify: tests/contact_choices/run.sh (isolated database only).
@@ -34,7 +35,7 @@ begin
     end if;
   end loop;
   if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'zella_contact_choices')
-     and (to_regprocedure(v) is null or md5(pg_get_functiondef(to_regprocedure(v))) <> 'e4b5b26eeb2b452a255b7bdcb83d7263') then
+     and (to_regprocedure(v) is null or md5(pg_get_functiondef(to_regprocedure(v))) <> '97cfe8b87d1180a50101dc2b8f2ebf21') then
     raise exception 'VERSION_MISMATCH: zella_contact_choices is not this file''s';
   end if;
 end $$;
@@ -45,31 +46,33 @@ declare v_people jsonb; v_numbers jsonb;
 begin
   perform public.zella_clients_gate(p_business_id);
   if cardinality(coalesce(p_customer_ids, '{}')) > 200 or cardinality(coalesce(p_numbers, '{}')) > 50 then raise exception 'TOO_MANY' using errcode = '22023'; end if;
-  select jsonb_object_agg(c.id, jsonb_build_object(
-      'call', case when c.do_not_contact or c.do_not_call then 'opted_out' else public.zella_consent_latest(p_business_id, c.id, c.digits, c.mail, 'call', 'transactional') end,
-      'sms', case when c.do_not_contact or c.do_not_sms then 'opted_out' else public.zella_consent_latest(p_business_id, c.id, c.digits, c.mail, 'sms', 'transactional') end,
-      'email', case when c.do_not_contact or c.do_not_email then 'opted_out' else public.zella_consent_latest(p_business_id, c.id, c.digits, c.mail, 'email', 'transactional') end))
-    into v_people
-    from (select k.id, k.do_not_contact, k.do_not_call, k.do_not_sms, k.do_not_email, public.zella_digits(k.phone) digits, lower(k.email) mail
-            from public.customers k where k.business_id = p_business_id and k.id = any (p_customer_ids)) c;
-  if cardinality(coalesce(p_numbers, '{}')) > 0 then
-    with n as (select distinct x as number, public.zella_digits(x) as digits from unnest(p_numbers) x where public.zella_digits(x) is not null),
-    held as (select k.id, public.zella_digits(k.phone) as digits, lower(k.email) as mail, k.do_not_contact or k.do_not_call as no_call, k.do_not_contact or k.do_not_sms as no_sms
-               from public.customers k where k.business_id = p_business_id and k.phone is not null and public.zella_digits(k.phone) in (select n.digits from n)),
-    theirs as (select h.digits, bool_or(h.no_call or public.zella_consent_latest(p_business_id, h.id, h.digits, h.mail, 'call', 'transactional') = 'opted_out') as no_call,
-                      bool_or(h.no_sms or public.zella_consent_latest(p_business_id, h.id, h.digits, h.mail, 'sms', 'transactional') = 'opted_out') as no_sms from held h group by 1)
-    select jsonb_object_agg(n.number, jsonb_build_object(
-        'call', case when t.no_call then 'opted_out' else public.zella_consent_latest(p_business_id, null, n.digits, null, 'call', 'transactional') end,
-        'sms', case when t.no_sms then 'opted_out' else public.zella_consent_latest(p_business_id, null, n.digits, null, 'sms', 'transactional') end))
-      into v_numbers from n left join theirs t on t.digits = n.digits;
-  end if;
+  -- asked: the customers and the numbers in question. held: everyone here with one of those numbers or addresses, the asked customers themselves included.
+  -- An opt out of any of them closes the number, or the address, for all who share it (review of #1006)
+  with asked as (select k.id, public.zella_digits(k.phone) as digits, lower(k.email) as mail from public.customers k where k.business_id = p_business_id and k.id = any (p_customer_ids)),
+  n as (select distinct x as number, public.zella_digits(x) as digits from unnest(p_numbers) x where public.zella_digits(x) is not null),
+  held as materialized (select k.id, public.zella_digits(k.phone) as digits, lower(k.email) as mail, k.do_not_contact or k.do_not_call as no_call, k.do_not_contact or k.do_not_sms as no_sms, k.do_not_contact or k.do_not_email as no_email
+             from public.customers k where k.business_id = p_business_id and (k.id = any (p_customer_ids)
+               or public.zella_digits(k.phone) in (select a.digits from asked a where a.digits is not null union select n.digits from n) or lower(k.email) in (select a.mail from asked a where a.mail is not null))),
+  says as materialized (select h.*, case when h.no_call then 'opted_out' else public.zella_consent_latest(p_business_id, h.id, h.digits, h.mail, 'call', 'transactional') end as call,
+                  case when h.no_sms then 'opted_out' else public.zella_consent_latest(p_business_id, h.id, h.digits, h.mail, 'sms', 'transactional') end as sms,
+                  case when h.no_email then 'opted_out' else public.zella_consent_latest(p_business_id, h.id, h.digits, h.mail, 'email', 'transactional') end as email from held h),
+  by_number as (select s.digits, bool_or(s.call = 'opted_out') as no_call, bool_or(s.sms = 'opted_out') as no_sms from says s where s.digits is not null group by 1),
+  by_mail as (select s.mail, bool_or(s.email = 'opted_out') as no_email from says s where s.mail is not null group by 1)
+  select (select jsonb_object_agg(s.id, jsonb_build_object('call', case when d.no_call then 'opted_out' else s.call end, 'sms', case when d.no_sms then 'opted_out' else s.sms end,
+                                                           'email', case when m.no_email then 'opted_out' else s.email end))
+            from says s left join by_number d on d.digits = s.digits left join by_mail m on m.mail = s.mail where s.id = any (p_customer_ids)),
+         (select jsonb_object_agg(n.number, jsonb_build_object(
+              'call', case when d.no_call then 'opted_out' else public.zella_consent_latest(p_business_id, null, n.digits, null, 'call', 'transactional') end,
+              'sms', case when d.no_sms then 'opted_out' else public.zella_consent_latest(p_business_id, null, n.digits, null, 'sms', 'transactional') end))
+            from n left join by_number d on d.digits = n.digits)
+    into v_people, v_numbers;
   return jsonb_build_object('people', coalesce(v_people, '{}'), 'numbers', coalesce(v_numbers, '{}'));
 end $$;
 
 revoke all on function public.zella_contact_choices(uuid,uuid[],text[]) from public, anon, authenticated, service_role;
 grant execute on function public.zella_contact_choices(uuid,uuid[],text[]) to authenticated;
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_contact_choices(uuid,uuid[],text[])'::regprocedure)) <> 'e4b5b26eeb2b452a255b7bdcb83d7263' then
+  if md5(pg_get_functiondef('public.zella_contact_choices(uuid,uuid[],text[])'::regprocedure)) <> '97cfe8b87d1180a50101dc2b8f2ebf21' then
     raise exception 'VERSION_MISMATCH: zella_contact_choices is not this file''s version (%)', md5(pg_get_functiondef('public.zella_contact_choices(uuid,uuid[],text[])'::regprocedure));
   end if;
 end $$;
