@@ -3,8 +3,11 @@
 begin;
 insert into auth.users (id, email, email_confirmed_at) select ('ca220000-0000-4000-8000-00000000000' || n)::uuid, 'p' || n || '@tasks.test', now() from generate_series(1, 2) n;
 insert into public.profiles (id) select id from auth.users where email like '%@tasks.test' on conflict do nothing;
+-- live without the steps a real business goes through (the fallback number rule has its own suite)
+set local session_replication_role = replica;
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
  ('ca220000-0000-4000-8000-0000000000a1', 'Tasks A', 'America/New_York', true, 'active', (select id from public.industries where slug = 'plumbing'));
+set local session_replication_role = origin;
 insert into public.business_members (business_id, user_id, role, status) values
  ('ca220000-0000-4000-8000-0000000000a1', 'ca220000-0000-4000-8000-000000000001', 'owner', 'active'), ('ca220000-0000-4000-8000-0000000000a1', 'ca220000-0000-4000-8000-000000000002', 'viewer', 'active');
 create function pg_temp.me(n int) returns void language sql as $$ select set_config('request.jwt.claims', json_build_object('sub', 'ca220000-0000-4000-8000-00000000000' || n, 'role', 'authenticated', 'aal', 'aal1')::text, true) $$;

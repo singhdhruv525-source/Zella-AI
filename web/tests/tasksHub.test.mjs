@@ -160,3 +160,8 @@ test("a card changes its day by a drag, and by the keyboard and on a phone in th
 test("only a refund is answered on the board: every other approval is a customer's own answer", () => {
   assert.match(src("tasks/TasksHub.jsx"), /ours: canWrite \? waits\.find\(\(a\) => a\.kind === "refund"\) : null/);
 });
+
+test("only owners, admins and managers give a task to someone (D-91)", () => {
+  assert.match(src("tasks/TaskPanel.jsx"), /const gives = canAssignWork\(workspace\.role\);/);
+  assert.match(src("tasks/TaskPanel.jsx"), /\{gives && Part\(\{ id: "who"/);
+});
