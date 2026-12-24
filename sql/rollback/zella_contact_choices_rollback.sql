@@ -14,7 +14,7 @@ set local client_min_messages = warning;
 
 do $$ begin
   if to_regprocedure('public.zella_contact_choices(uuid,uuid[],text[])') is null then return; end if;
-  if md5(pg_get_functiondef('public.zella_contact_choices(uuid,uuid[],text[])'::regprocedure)) <> 'c5e00a6419113ff8ea0960f7ad5b994c' then raise exception 'ROLLBACK_DRIFT: zella_contact_choices is not the version this file made'; end if;
+  if md5(pg_get_functiondef('public.zella_contact_choices(uuid,uuid[],text[])'::regprocedure)) <> 'e4b5b26eeb2b452a255b7bdcb83d7263' then raise exception 'ROLLBACK_DRIFT: zella_contact_choices is not the version this file made'; end if;
   drop function public.zella_contact_choices(uuid,uuid[],text[]);
 end $$;
 commit;
