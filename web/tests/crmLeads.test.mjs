@@ -30,8 +30,8 @@ test("number card tiles have a tone for each meaning", () => {
 });
 
 test("each row has one action (call, or email when there is no phone) that does not open the panel", () => {
-  assert.match(src, /href=\{`tel:\$\{p\.phone\}`\}/);
-  assert.match(src, /href=\{`mailto:\$\{p\.email\}`\}/);
+  assert.match(src, /<ContactLink channel="call" id=\{p\.id\} to=\{p\.phone\}/);
+  assert.match(src, /<ContactLink channel="email" id=\{p\.id\} to=\{p\.email\}/);
   assert.match(src, /onClick=\{\(e\) => e\.stopPropagation\(\)\}/);
 });
 
@@ -91,8 +91,10 @@ test("the lead's name is a real button that opens it; the row is not a fake cont
 test("a row's Call and Email respect the lead's opt outs, and a lead who opted out of both says so", () => {
   assert.match(src, /const canCall = Boolean\(p\.phone\) && !p\.do_not_contact && !p\.do_not_call;/);
   assert.match(src, /const canEmail = Boolean\(p\.email\) && !p\.do_not_contact && !p\.do_not_email;/);
-  assert.match(src, /\{canCall\n\s+\? <a className="ba-btn sm" href=\{`tel:/);
-  assert.match(src, /: p\.do_not_contact \|\| p\.do_not_call \|\| p\.do_not_email \? <span className="ba-muted">Opted out<\/span> : null\}/);
+  // one button: the way that works; when none does it is greyed out and says why (owner, 24 Dec 2026). The consent record is the shared link's to ask
+  assert.match(src, /const by = canCall \? "call" : canEmail \? "email" : p\.phone \? "call" : p\.email \? "email" : null;/);
+  assert.match(src, /\{by === "call" && <ContactLink channel="call" id=\{p\.id\} to=\{p\.phone\} never=\{p\.do_not_contact\}/);
+  assert.match(src, /\{by === "email" && <ContactLink channel="email" id=\{p\.id\} to=\{p\.email\} never=\{p\.do_not_contact\}/);
 });
 
 test("on a phone an assigned lead never reads Unassigned while the team list loads or fails", () => {
@@ -116,9 +118,8 @@ test("overdue follow ups are flagged in the danger colour (red), and phone targe
   assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
 });
 
-test("the lead panel offers no Call link for a lead who opted out of calls or of all contact", () => {
-  assert.match(src, /const panelCanCall = Boolean\(person\.phone\) && !person\.do_not_contact && !person\.do_not_call;/);
-  assert.match(src, /\{panelCanCall\n\s+\? <a className="ba-btn sm" href=\{`tel:\$\{person\.phone\}`\}><Icon name="call" size="sm" \/>\{formatPhone\(person\.phone\)\}<\/a>\n\s+: person\.phone && <span className="ba-muted">\{formatPhone\(person\.phone\)\}, opted out of calls<\/span>\}/);
+test("the lead panel's Call is the shared link, greyed out for a lead who opted out of calls or of all contact", () => {
+  assert.match(src, /<ContactLink channel="call" id=\{person\.id\} to=\{person\.phone\} never=\{person\.do_not_contact\} className="ba-btn sm"><Icon name="call" size="sm" \/>\{formatPhone\(person\.phone\)\}<\/ContactLink>/);
 });
 
 test("on a phone the folded follow up line keeps the time, so two follow ups on one day differ", () => {

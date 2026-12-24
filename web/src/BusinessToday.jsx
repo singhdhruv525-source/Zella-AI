@@ -14,6 +14,7 @@ import { Reschedule } from "./calendar/BookingSheet";
 import { CONNECT, todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { mayWorkOn } from "./crm/assignee";
+import { ContactLink } from "./crm/ContactLink";
 import { hideNumbers, taskTitle } from "./crm/taskTitle";
 import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
@@ -414,7 +415,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
     const status = <><StatusBadge tone={tone}>{stageLabel}</StatusBadge>{a.booking_state === "requested" && <span className="tw:mt-1 tw:block tw:text-xs tw:text-muted-foreground">Request, not booked</span>}</>;
     const actions = (
       <>
-        {a.customer?.phone && <Button asChild variant="ghost" size="icon"><a href={`tel:${a.customer.phone}`} aria-label={`Call ${personName(a.customer) ?? ""}`} title="Call"><Icon name="call" size="sm" /></a></Button>}
+        {a.customer?.phone && <Button asChild variant="ghost" size="icon"><ContactLink channel="call" id={a.customer.id} to={a.customer.phone} aria-label={`Call ${personName(a.customer) ?? ""}`} title="Call"><Icon name="call" size="sm" /></ContactLink></Button>}
         {/* Up to four actions, by state: upcoming = confirm, arrived, reschedule; late = arrived, no show;
             arrived = completed, undo. */}
         {canEdit && a.stage === "upcoming" && a.status === "scheduled" && action("Confirm", "check", () => setStatus(a, "confirmed", `${oneBooking} confirmed.`))}

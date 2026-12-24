@@ -11,6 +11,7 @@ import { Assignee } from "./BusinessLeads";
 import { PAYMENT_STOP_READ_ONLY, pausedForPayment, paymentStopStatus } from "./paymentStop";
 import { useStopped } from "./paymentStopContext";
 import { canAssignWork, mayWorkOn, notYoursWords } from "./crm/assignee";
+import { ContactLink } from "./crm/ContactLink";
 
 /* One callback's own pop up, from the open call on Calls (calls/CallView.jsx): its tries, who has it, what came of it, another time.
    Zella Voice's own retries follow the business's rules (tries allowed, delay between tries, calling hours); people never bypass an
@@ -117,7 +118,7 @@ export function CallbackDetail({ cb, person, last, stop, roster, workspace, star
           <Pill>{cb.attempts} of {cb.max_attempts} tries</Pill>
           {!paused && cb.status === "retry_scheduled" && <Pill tone="info">Zella Voice retries {when(cb.due_at, tz)}</Pill>}
           {!paused && cb.auto_call && !closed && <Pill tone="info">Your AI receptionist will call</Pill>}
-          {cb.contact_number && !blocked && <a className="ba-btn sm" href={`tel:${cb.contact_number}`}><Icon name="call" size="sm" />{formatPhoneUs(cb.contact_number)}</a>}
+          {cb.contact_number && <ContactLink channel="call" never={person?.do_not_contact} id={person?.id} number={person?.phone === cb.contact_number ? undefined : cb.contact_number} to={cb.contact_number} className="ba-btn sm"><Icon name="call" size="sm" />{formatPhoneUs(cb.contact_number)}</ContactLink>}
           {person && <button type="button" className="ba-btn sm" onClick={() => { onClose(); onOpenPerson(person.id); }}>Open profile</button>}
         </div>
         {cb.summary && <p className="ba-item-text">{cb.summary}</p>}

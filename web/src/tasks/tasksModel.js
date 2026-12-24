@@ -80,7 +80,7 @@ const WRITE = new Set(["reactivation", "retention_check", "quote_review"]);
 const SAYS_CALL = /\b(call|phone|ring)\b/i, SAYS_WRITE = /\b(text|message|write|email|send|tell|ask|remind)\b/i;
 export function nextStep(t, person, { messages = false } = {}) {
   const first = nameOr(personFirst(person), "") || "them", no = !person || person.do_not_contact;
-  const call = !no && person.phone && !person.do_not_call ? { icon: "call", label: `Call ${first}`, tint: "danger", call: person.phone } : null;
+  const call = !no && person.phone && !person.do_not_call ? { icon: "call", label: `Call ${first}`, tint: "danger", call: person.phone, person: person.id } : null;
   const canWrite = messages && !no && ((person.phone && !person.do_not_sms) || (person.email && !person.do_not_email));
   // the open conversation only while neither texts nor emails are turned off, since a task doesn't know which of the two it is; otherwise
   // a new message, which offers only what they still allow

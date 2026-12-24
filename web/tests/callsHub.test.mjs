@@ -147,6 +147,10 @@ test("recordings stay hidden without consent, and someone who said no is never o
   assert.equal(mayCall(null, { from_number: "+15555550101" }), "+15555550101");
   assert.equal(mayCall({ phone: "+15555550100", do_not_call: true }, { from_number: "+15555550100" }), null);
   assert.equal(mayCall({ phone: "+15555550100", do_not_contact: true }, null), null);
+  // and the consent record, of the customer and of a number that isn't theirs, before any button shows it
+  const view = readFileSync(new URL("../src/calls/CallView.jsx", import.meta.url), "utf8");
+  assert.match(view, /const reach = \{ id: wanted \? person\?\.id : undefined, number: wanted && wanted !== person\?\.phone \? wanted : undefined, never: person\?\.do_not_contact \};/);
+  assert.match(view, /const number = useMayContact\("call", reach\) === "yes" \? mayCall\(person, whose\) : null;/);
   assert.equal(Object.keys(OUTCOMES).length, 7);
 });
 

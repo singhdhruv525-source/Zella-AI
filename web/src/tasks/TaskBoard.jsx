@@ -11,6 +11,7 @@ import { Icon } from "@/Icon";
 import { plural } from "../BusinessShared";
 import { initials, personName } from "../BusinessUI";
 import { callerName } from "../calls/callWords";
+import { ContactLink } from "../crm/ContactLink";
 import { hideNumbers, taskTitle } from "../crm/taskTitle";
 import { DOT, TINT } from "./taskLook";
 import { COLUMNS, assigneeWord, cameFrom, cardWhen, columnOf, dayWords, taskBadge, taskIcon } from "./tasksModel";
@@ -24,7 +25,7 @@ export const Tick = ({ title, onDone }) => <button type="button" role="checkbox"
 // what does the task: a call from this device, the open conversation, or a new message
 export function Step({ step, onGo, ...props }) {
   const body = <><Icon name={step.icon} size="sm" />{step.label}</>;
-  return step.call ? <Button asChild {...props}><a href={`tel:${step.call}`}>{body}</a></Button> : <Button {...props} onClick={() => onGo(step)}>{body}</Button>;
+  return step.call ? <Button asChild {...props}><ContactLink channel="call" id={step.person} to={step.call}>{body}</ContactLink></Button> : <Button {...props} onClick={() => onGo(step)}>{body}</Button>;
 }
 
 function Ring({ done, of }) {

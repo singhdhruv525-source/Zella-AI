@@ -24,7 +24,7 @@ test("Calls: no Add callback, no button that changes a call or a callback, no ch
   assert.match(view, /const mayNext = next && canWrite && mayWorkOn\(workspace, next\.assigned_to\);/);
   assert.match(view, /const calling = \(\) => \{ if \(mayNext && /, "Call doesn't try to record a try the database refuses");
   assert.match(view, /mayNext \? \["cb", "check", "Mark handled"/);
-  assert.match(view, /const callNow = [^\n]*href=\{`tel:\$\{number\}`\}/);
+  assert.match(view, /const callNow = [^\n]*<ContactLink channel="call" to=\{wanted\} \{\.\.\.reach\} onClick=\{calling\}>/);
   const detail = between(f, "function CallbackDetail");
   assert.match(detail, /const stopped = useStopped\(\);/);
   assert.match(detail, /\{!closed && stopped && <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
@@ -67,7 +67,8 @@ test("Check ins: no Add walk in and no step buttons; Call and Text stay", () => 
   assert.match(card, /const stopped = useStopped\(\);/);
   assert.match(card, /\{!stopped && column === "expected" && \(/);
   assert.match(card, /\{!stopped && column === "done" && <button/);
-  assert.match(card, /column !== "done" && person\?\.phone && <a className="ba-btn sm" href=\{`tel:/);
+  assert.match(card, /column !== "done" && person\?\.phone && <ContactLink channel="call" id=\{person\.id\} to=\{person\.phone\}/);
+  assert.match(card, /column !== "done" && person\?\.phone && <ContactLink channel="sms" id=\{person\.id\} to=\{person\.phone\}/);
 });
 
 test("Leads: the lead panel offers no stage, follow up, callback or note changes, and says why", () => {

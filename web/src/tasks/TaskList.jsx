@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { personName } from "../BusinessUI";
 import { PageRow } from "../calls/parts";
+import { contactHref, useMayContact } from "../crm/ContactLink";
 import { taskTitle } from "../crm/taskTitle";
 import { SwipeRow } from "../navigation/PhoneNav";
 import { Step, Tick, Tile } from "./TaskBoard";
@@ -20,6 +21,7 @@ const BOX = "tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0";
 export function TaskRow({ t, person, step, tz, phone, receptionist, nameOf, canWrite, mine, onOpen, onDone, onGo }) {
   const isOpen = t.status === "open", title = taskTitle(t.title), badge = taskBadge(t, tz), [icon, tint] = isOpen ? taskIcon(t, step) : [t.status === "done" ? "check" : "close", t.status === "done" ? "success" : "info"];
   const writable = isOpen && canWrite && mine(t);
+  const mayCall = useMayContact("call", { id: phone && isOpen ? person?.id : undefined }) === "yes";   // only a phone has the swipe
   const row = (
     <div className="tw:relative tw:flex tw:min-h-16 tw:flex-wrap tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:px-3 tw:py-2">
       {writable && <span className="tw:relative tw:z-10"><Tick title={title} onDone={() => onDone(t)} /></span>}
@@ -33,10 +35,10 @@ export function TaskRow({ t, person, step, tz, phone, receptionist, nameOf, canW
     </div>
   );
   if (!phone) return <li>{row}</li>;
-  const callable = isOpen && person?.phone && !person.do_not_call && !person.do_not_contact;
+  const callable = isOpen && person?.phone && mayCall;
   return (
     <SwipeRow key={t.id} className="tw:relative" actions={[
-      callable && { key: "call", label: "Call back", icon: "phone_callback", tone: "call", href: `tel:${person.phone}` },
+      callable && { key: "call", label: "Call back", icon: "phone_callback", tone: "call", href: contactHref("call", person.phone) },
       writable && { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => onDone(t) },
     ].filter(Boolean)}>{row}</SwipeRow>
   );

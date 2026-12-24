@@ -53,7 +53,7 @@ test("a new day: later today only while there is one, tomorrow, next Monday", ()
 
 test("a task's next step: call or message, never someone who asked not to be reached", () => {
   const ana = { id: "p", first_name: "Ana", phone: "+15555550101", email: "ana@example.com" }, conversation_id = "0a000000-0000-4000-8000-000000000001", on = { messages: true };
-  assert.deepEqual(nextStep({ kind: "follow_up" }, ana, on), { icon: "call", label: "Call Ana", tint: "danger", call: "+15555550101" });
+  assert.deepEqual(nextStep({ kind: "follow_up" }, ana, on), { icon: "call", label: "Call Ana", tint: "danger", call: "+15555550101", person: "p" }, "and whose number it is, for the consent record");
   assert.equal(nextStep({ kind: "follow_up", conversation_id }, ana, on).conversation, conversation_id, "it came from a message: that conversation");
   assert.equal(nextStep({ kind: "retention_check" }, ana, on).write, "p");
   assert.equal(nextStep({ kind: "retention_check" }, ana).call, "+15555550101", "without Messages: a call");
