@@ -96,11 +96,35 @@ test("a task's own words show no phone number outside its details", () => {
   assert.match(src("tasks/TaskBoard.jsx"), /\{hideNumbers\(note\.text\)\}/);
 });
 
+// The columns of every read of crm_tasks in a file: any quotes, spaces or line breaks. It fails closed: a mention whose columns can't be read
+// as plain text (none named, a variable, a template with a value in it, the table's name in a constant or inside another table's select) counts as "*"
+function taskReads(source) {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+  const read = /^["'`]\s*(?:,\s*(["'`])((?:(?!\1)[\s\S])*)\1\s*,?\s*\)|\)\s*(?:\?\.|\.)\s*select\s*\(\s*(["'`])((?:(?!\3)[\s\S])*)\3\s*[,)])/;
+  return [...code.matchAll(/crm_tasks/g)].map((m) => {
+    if (!/\(\s*["'`]$/.test(code.slice(0, m.index))) return "*";
+    const found = read.exec(code.slice(m.index + m[0].length)), cols = found && (found[2] ?? found[4]);
+    return cols == null || cols.includes("${") ? "*" : cols;
+  });
+}
+
+test("the guard below sees a read of crm_tasks however it is written", () => {
+  const one = {
+    'db.from("crm_tasks").select("id, body")': "id, body", "db.from('crm_tasks').select('id, body')": "id, body", "db.from(`crm_tasks`).select(`id, body`)": "id, body",
+    "db.from( 'crm_tasks' )\n      .select(\n        'id, body',\n        { count: 'exact' })": "id, body", "db.from('crm_tasks')?.select(\"id\")": "id", "db.from('crm_tasks').select(`id,\n  body`)": "id,\n  body",
+    "of('crm_tasks', 'id, body')": "id, body", "of(\n  `crm_tasks`,\n  \"id\",\n)": "id", "db.from('crm_tasks') /* all */ .select('body')": "body", "db.from('crm_tasks') // all\n .select('body')": "body",
+    "db.from('crm_tasks').select()": "*", "db.from('crm_tasks').select(COLS)": "*", "db.from('crm_tasks').select(`id, ${more}`)": "*", "db.from('crm_tasks').select('id, ' + more)": "*", "of('crm_tasks')": "*",
+    "const T = 'crm_tasks'; db.from(T).select('id')": "*", "db.from('customers').select('id, crm_tasks(body)')": "*",
+  };
+  for (const [code, cols] of Object.entries(one)) assert.deepEqual(taskReads(code), [cols], code);
+  assert.deepEqual(taskReads("// crm_tasks in a comment\n/* crm_tasks */ db.from('callbacks')"), []);
+});
+
 test("a task's details leave the database only for the two places that show them (review of #1002)", () => {
   const root = new URL("../src", import.meta.url).pathname, all = readdirSync(root, { recursive: true }).filter((f) => /\.jsx?$/.test(f) && !/^(dev|admin)\//.test(f));
   const text = Object.fromEntries(all.map((f) => [f, readFileSync(`${root}/${f}`, "utf8")]));
   // the Tasks page reads all of a task; Home shows the details with the number hidden. Everyone else names the columns it shows
-  const reads = all.flatMap((f) => [...text[f].matchAll(/(?:from|of)\("crm_tasks"(?:, "([^"]*)")?\)(?:\.select\("([^"]*)")?/g)].map((m) => [f, m[1] ?? m[2] ?? "*"]));
+  const reads = all.flatMap((f) => taskReads(text[f]).map((cols) => [f, cols]));
   assert.ok(reads.length >= 7, String(reads.length));
   assert.deepEqual(reads.filter(([f, cols]) => /\*|\bbody\b|\bnotes\b/.test(cols) && f !== "tasks/TasksHub.jsx").map(([f, cols]) => `${f}: ${cols}`), ["BusinessToday.jsx: id, title, body, priority, due_at, customer_id, assigned_to"]);
   assert.match(text["BusinessToday.jsx"], /hideNumbers\(t\.body\)/);
