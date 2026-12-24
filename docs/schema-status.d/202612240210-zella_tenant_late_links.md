@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_tenant_late_links.sql` | **Built, not applied.** 23 Dec 2026 (F-10, TEN-5, REQ-DB-ISO-03): the two links made after `zella_tenant_server_links.sql` get a key with the business in it: `business_addons.checkout_addon_id` (the sign-up checkout line an add-on is billed by) and `staff_invitation_admin_reasons.invitation_id`. `REVIEW_NEEDED`, nothing changed, if a row names another business's record. Exact rollback. Tests `tests/tenant_late_links/run.sh`, `tests/tenant_isolation/run.sh` | Yes: two foreign keys, an index on `business_addons`, a unique index on `billing_checkout_plan_addons` and on `business_invitations`; no rows |
