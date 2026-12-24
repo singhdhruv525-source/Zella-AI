@@ -22,6 +22,8 @@ opc_build() {
   else ZLIVE_PLANT="" ZPG_TEMPLATE=$OPC_TEMPLATE "$ZF_REPO/tests/lib/build_live.sh" "$OPC_TEMPLATE" > /dev/null || { echo "FAIL building template $OPC_TEMPLATE"; exit 1; }; fi
   "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $db" -c "create database $db template $OPC_TEMPLATE" > /dev/null || exit 1
   DB=$db
+  # a business written as live goes live as a real one does (tests/lib/live_businesses.sql), in the copy only
+  if [ "${ZLIVE_BUSINESSES:-0}" = 1 ]; then "${P[@]}" -d "$db" -f "$ZF_REPO/tests/lib/live_businesses.sql" > /dev/null 2>&1 || { echo "FAIL live_businesses"; exit 1; }; fi
   # a planted fault (tests/lib/plant.sh) goes into this run's own copy, never into the shared template
   if [ -n "${ZLIVE_PLANT:-}" ] && [ -z "${zown_until:-}" ]; then "${P[@]}" -d "$db" -f "$ZLIVE_PLANT" > /dev/null || { echo "FAIL the planted fault did not apply"; exit 1; }; fi
   local f; for f in "$@"; do

@@ -404,6 +404,8 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_
       or exists (select 1 from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
                   where c.contype = 'f' and cardinality(c.conkey) = 2 and c.conrelid = to_regclass('public.' || n.tbl) and a.attname = n.col);
   -- support_chats.application_id: A's owner's chat, with and without a business, can't name B's owner's application
+  -- (only where the Help chat is: tests/callback_call_tenant_fk/after_callback_customer.sh runs this file on the state of 7 Dec 2026, which has none)
+  if to_regclass('public.support_chats') is not null then
   insert into public.signup_applications (id, user_id, business_id, status) values ('7a000000-0000-4000-8000-0000000009a1', '7a000000-0000-4000-8000-0000000000b1', '7a000000-0000-4000-8000-00000000000b', 'started');
   foreach v in array array['''7a000000-0000-4000-8000-00000000000a''', 'null'] loop
     begin
@@ -413,6 +415,7 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_
       if not public.zti_is_refusal(sqlstate, sqlerrm) then n_arr := n_arr + 1; v_probe := v_probe || ' support_chats.application_id: ' || sqlstate || ' (not a tenant refusal);'; end if;
     end;
   end loop;
+  end if;
   insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0 and n_arr = 0 and v_stale is null,
     n_single || ' single column FKs with no key on (business_id, column) beside them, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK (' || n_trig || ' of them have a trigger that reads the column; the target is a composite FK), '
     || n_arr || ' probed links (uuid[] lists and the Help chat''s application) not refusing another business''s IDs or not probed' || case when v_probe <> '' then ' (probes:' || v_probe || ')' else '' end

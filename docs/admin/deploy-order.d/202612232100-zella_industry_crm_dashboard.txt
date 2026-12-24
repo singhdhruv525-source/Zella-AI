@@ -1,0 +1,3 @@
+# The CRM an industry gets, chosen on its page in the admin dashboard (D-366). Replaces zella_workspace_navigation; no
+# other pending file does.
+sql: sql/zella_industry_crm_dashboard.sql

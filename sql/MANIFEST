@@ -461,3 +461,4 @@ zella_business_purge_complete            # 23 Dec 2026, pasted by the owner in t
 zella_merge_opt_out_backfill             # 23 Dec 2026, migration log 20261223201140 (owner approved, #728)
 zella_fallback_number_required           # 23 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved, #681)
 zella_location_fallback_number           # 23 Dec 2026, migration log 20261223201637 (owner approved, #681)
+zella_receptionist_problem_privacy       # 24 Dec 2026, migration log 20261224072839 (owner approved, #291)

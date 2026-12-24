@@ -11,6 +11,7 @@
 # twice, keeping every row; drift refused.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Nothing is emailed. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_staffmanage}
+. "$REPO/tests/lib/own_state.sh" zella_admin_staff_invite_manage zella_admin_staff_invite   # applied: production just before the invite file, which this suite applies too, then production now
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_admin_staff_invite_manage.sql"; RB="$REPO/sql/rollback/zella_admin_staff_invite_manage_rollback.sql"
 SIG_R='zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'; SIG_C='zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'
@@ -30,11 +31,14 @@ resend() { srv "select public.zella_admin_staff_invite_resend('$1', '$2', '$3', 
 cancel() { srv "select public.zella_admin_staff_invite_cancel('$1', '$2', '$3', '${4:-$REASON}') ->> 'status'"; }
 st() { q "select status from public.business_invitations where id = '$1'"; }
 
+if ! zown_now; then   # production now has the file: nothing is applied there
 [ "$(fns)" = 0 ] && ok "before: an admin can't send a staff invitation again or cancel it" || bad "before"
 q "alter function public.zella_payment_stop_note(uuid, text) rename to zr_note_hidden" > /dev/null   # production has it: hidden for this check
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *PAYMENT_STOP_MISSING* ]] && [ "$(fns)" = 0 ] && ok "refuses until the failed payment stop check (#671) exists, changing nothing (D-150)" || bad "payment stop gate"
 q "alter function public.zr_note_hidden(uuid, text) rename to zella_payment_stop_note" > /dev/null
+fi
 "${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null || { bad "payment stop stand-in"; finish; exit 1; }
+if ! zown_now; then   # production now has the file: nothing is applied there
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_admin_staff_invite.sql first" || bad "dependency"
 "${P[@]}" -f "$REPO/sql/zella_admin_staff_invite.sql" > /dev/null 2>&1 || { bad "invite file"; finish; exit 1; }
 # Send again holds the subscription through the invite file's helper (CodeAnt on #705): needed, and it keeps that
@@ -45,8 +49,10 @@ q "alter function public.zr_hold_hidden(uuid) rename to zella_admin_staff_invite
 GK=$(q "select value from public.platform_settings where key = 'auth_invite_emails_live'"); q "delete from public.platform_settings where key = 'auth_invite_emails_live'" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs the invitation emails switch first (Send again checks it, D-187)" || bad "gate dependency"
 q "insert into public.platform_settings (key, value) values ('auth_invite_emails_live', '$GK'::jsonb)" > /dev/null
+fi
 emails() { q "update public.platform_settings set value = '$1'::jsonb where key = 'auth_invite_emails_live'" > /dev/null; }
 emails true
+if ! zown_now; then   # production now has the file: nothing is applied there
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 # the business app's Send again must count hour then day, as this file does (#722, sql/zella_resend_lock_order.sql):
@@ -62,6 +68,7 @@ q "drop function public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(md "$SIG_R"); M2=$(md "$SIG_C")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md "$SIG_R")/$(md "$SIG_C")" = "$M1/$M2" ] && ok "applies again with no change" || bad "second apply"
+fi
 
 SENT=$(mk "$A" sent@staffmanage.test sent staff)
 # who may
@@ -314,6 +321,7 @@ q "update public.businesses set cancelled_at = now() where id = '$A'" > /dev/nul
 [ "$(cancel "${U}3" "$A" "$FAILED")" = BUSINESS_CLOSED ] && [ "$(st "$FAILED")" = pending ] && ok "a closed business's invitations aren't changed by cancel either (BUSINESS_CLOSED, as documented)" || bad "cancel business closed: $(cancel "${U}3" "$A" "$FAILED")"
 q "update public.businesses set cancelled_at = null where id = '$A'" > /dev/null
 
+if ! zown_now; then   # production now has the file: nothing is applied there
 ROWS=$(q "select count(*) || '/' || string_agg(status, ',' order by id) from public.business_invitations"); AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invitation.resend_requested', 'invitation_revoked')")
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_admin_staff_invite_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE* ]] && [ "$(fns)" = 2 ] \
   && [ "$(q "select count(*) from pg_proc where proname = 'zella_admin_staff_invite_hold_subscription'")" = 1 ] \
@@ -329,4 +337,5 @@ q "create function public.zella_admin_staff_invite_resend(p_actor uuid, p_busine
 q "do \$\$ begin execute replace(pg_get_functiondef('public.$SIG_C'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "a changed function stops the migration" || bad "migration drift"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 2 ] && ok "a changed function stops the rollback, changing nothing" || bad "rollback drift"
+fi
 finish

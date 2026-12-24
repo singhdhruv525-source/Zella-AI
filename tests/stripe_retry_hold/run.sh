@@ -8,12 +8,13 @@
 #      the sign-up subscription); a definite refusal still does
 #   3. a held command never gets a new key by itself; the owner's next choice does
 #   BEFORE=1 runs the same checks without the file (they must fail).
-HERE="$(cd "$(dirname "$0")" && pwd)"; export OPC_TEMPLATE=${OPC_TEMPLATE:-zssp_live}; . "$HERE/../owner_plan_change/lib.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_retry_hold   # applied (sql/MANIFEST): just before the file, then production now
+export OPC_TEMPLATE=${OPC_TEMPLATE:-zssp_live}; . "$HERE/../owner_plan_change/lib.sh"
 SDB=${SRH_DB:-zssp_retry}; M=zella_stripe_retry_hold
-need=(); for f in zella_stripe_schedule_phases zella_stripe_cancel_with_schedule; do
-  grep -qxF -- "$f" <<< "$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZF_REPO/sql/MANIFEST")" || need+=("$f"); done
-opc_build "$SDB" ${need[@]+"${need[@]}"}
+opc_build "$SDB"
 if [ "${BEFORE:-0}" = 1 ]; then echo "BEFORE: $M is not applied"
+elif zown_now; then echo "production now: $M is applied, nothing to apply"
 else zf_cycle $M ${M}_rollback 'public.zella_stripe_cancel_check(billing_events,jsonb)'
   out=$("${P[@]}" -d "$DB" -c "begin isolation level repeatable read" -f "$ZF_REPO/sql/$M.sql" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refuses to run outside read committed" || bad "isolation"
 fi

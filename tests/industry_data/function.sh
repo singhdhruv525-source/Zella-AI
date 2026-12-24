@@ -93,6 +93,8 @@ s=$(call "$ADMIN" "{\"action\":\"industry_create\",\"name\":\"Test Orthodontics\
 NEW=$(js "d['industryId']")
 v=$(q "select i.sensitive || '|' || i.booking_model || '|' || (ic.automation_defaults #>> '{waitlist_offer,enabled}') || '|' || (ic.safety_rules = (select safety_rules from public.industry_configurations where industry_id = '$DENTAL')) from public.industries i join public.industry_configurations ic on ic.industry_id = i.id where i.id = '$NEW'")
 [ "$v" = "true|consultation|false|true" ] && ok "a copied industry takes the booking model, defaults and safety lines, and starts sensitive" || bad "copy $s $v"
+v=$(q "select (a.features -> 'capabilities') is not null and a.features -> 'capabilities' = b.features -> 'capabilities' from public.industry_configurations a, public.industry_configurations b where a.industry_id = '$NEW' and b.industry_id = '$DENTAL'")
+[ "$v" = t ] && ok "and its CRM's parts (D-366)" || bad "copy parts $v"
 s=$(call "$ADMIN" '{"action":"industry_create","name":"Test Empty Industry"}'); NEW2=$(js "d['industryId']")
 v=$(q "select i.sensitive || '|' || coalesce(i.booking_model, '-') || '|' || coalesce(ic.automation_defaults::text, '-') from public.industries i join public.industry_configurations ic on ic.industry_id = i.id where i.id = '$NEW2'")
 [ "$v" = "true|-|-" ] && ok "a new empty industry starts sensitive with no booking model and the base automations" || bad "empty $v"

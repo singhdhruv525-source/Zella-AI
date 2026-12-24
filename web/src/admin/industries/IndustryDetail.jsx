@@ -27,6 +27,7 @@ import IndustryRecords from "../../IndustryRecords";
 import { formatDateTime } from "../../ownerFormat.js";
 import { BOOKING_WORDS, INDUSTRY_TABS, draftChanged, industryPath, launchWords, startsWith, toDraft } from "./industries.js";
 import { IndustryTags } from "./IndustryParts.jsx";
+import { IndustryCrm } from "./IndustryCrm.jsx";
 import { LaunchDialog, SafetyLines } from "./IndustryDialogs.jsx";
 
 const H2 = ({ children }) => <CardTitle><h2 className="tw:m-0 tw:text-base tw:font-semibold">{children}</h2></CardTitle>;
@@ -298,7 +299,7 @@ function Activity({ industry }) {
           : st.rows.map((r) => (
             <div key={r.id} className="tw:flex tw:flex-col tw:gap-x-4 tw:py-2 tw:first:pt-0 tw:sm:flex-row">
               <span className="tw:text-muted-foreground tw:sm:w-44 tw:sm:shrink-0">{formatDateTime(r.created_at)}</span>
-              <span className="tw:min-w-0 tw:sm:flex-1">{cap(String(r.action ?? "").split(".").slice(1).join(" ").replace(/_/g, " ")) || "A change"}</span>
+              <span className="tw:min-w-0 tw:sm:flex-1">{cap(String(r.action ?? "").split(".").slice(1).join(" ").replace(/_/g, " ").replace(/^crm\b/, "CRM")) || "A change"}</span>
               <span className="tw:text-muted-foreground tw:[overflow-wrap:anywhere]">{r.actor?.email ?? r.actor ?? (r.user_id ? "An admin" : "Zella Voice")}</span>
             </div>
           ))}
@@ -367,6 +368,7 @@ export function IndustryDetail({ industry, tab, industryData, owner, canConfigur
       {error && <Alert variant="destructive"><Icon name="error" size="sm" /><AlertTitle>Not saved</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {tab === "overview" && <Overview industry={industry} owner={owner} canConfigure={canConfigure} onOpenBusinesses={onOpenBusinesses} busy={saving || Boolean(blockedByDraft)}
         onSensitive={() => setConfirm({ kind: "sensitive", sensitive: !industry.sensitive })} onActive={() => setConfirm({ kind: "active", active: !industry.is_active })} />}
+      {tab === "crm" && <IndustryCrm industry={industry} canConfigure={canConfigure} onReload={onReload} onNotice={setNotice} />}
       {tab === "words" && <Words industry={industry} draft={draft} setDraft={setDraft} industryData={industryData} />}
       {tab === "ai" && <Receptionist industry={industry} draft={draft} setDraft={setDraft} owner={owner} />}
       {tab === "modules" && <Modules industry={industry} draft={draft} setDraft={setDraft} usage={usage} />}

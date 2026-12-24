@@ -18,7 +18,9 @@
 # run, and a lost claim session fails it too (tests/fallback_number_required/cleanup_test.sh checks these through this
 # suite).
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only.
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; ZSFX=${ZSFX:-$$_$RANDOM}; DB=${DB:-zr12_fallback_$ZSFX}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_fallback_number_required   # applied: production just before this file, then production now
+ZSFX=${ZSFX:-$$_$RANDOM}; DB=${DB:-zr12_fallback_$ZSFX}
 [[ "$ZSFX" =~ ^[a-z0-9_]+$ ]] || { echo "REFUSED: ZSFX $ZSFX (lower case letters, digits and _ only)"; exit 1; }
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zr12_fallback_tpl_$ZSFX}
@@ -28,7 +30,8 @@ zella_after_build() { zclaim_record; }   # called by the fixtures right after bu
 zclaim_check   # the claim session still holds the names, right before the fixtures build
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+# (a state from before an applied file is built without any template, so then there is none to record)
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { zo=$(zclaim_oid "$ZPG_TEMPLATE") && [ -z "$zo" ]; } || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 # a session of another run is never seen: run-unique application names, every look limited to this run's database, and
 # the activity snapshot cleared before each look (each psql call is its own session too)
 appwait() {   # $1 application name, $2 wait event: up to 10 seconds
@@ -45,6 +48,26 @@ inv() { q "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1; }
 invite() { q "insert into public.business_invitations (business_id, email, owner_name, invited_by, role) values ('$1', '$2', 'Test Person', '${U}1', '$3')" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
 live() { q "update public.businesses set onboarding_status = 'active' where id = '$1'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
 VERIFY="$(sed -n '/^-- fallback-verify-start/,/^-- fallback-verify-end/p' "$REPO/docs/admin/deploy-steps/202612230130-fallback-number-required.md" | grep -v '^--')"
+# the DEPLOY_ORDER verify step names every function the file makes with its md5, and each matches what was applied
+# (backend review of #681): lines "- `public.<function>`: `<md5>`" between fallback-md5-start and fallback-md5-end
+check_pins() {
+  PINS=$(sed -n '/fallback-md5-start/,/fallback-md5-end/p' "$REPO/docs/admin/deploy-steps/202612230130-fallback-number-required.md" | sed -nE 's/^ *- `(public\.[^`]+)`: `([0-9a-f]{32})`.*/\1 \2/p')
+  r=""; while read -r fn want; do [ -n "$fn" ] && r="$r$fn=$([ "$(q "select md5(pg_get_functiondef('$fn'::regprocedure))")" = "$want" ] && echo ok || echo WRONG) "; done <<< "$PINS"
+  [ "$r" = "public.zella_fallback_number(uuid,text)=ok public.zella_fallback_number_guard()=ok public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)=ok public.zella_deletion_freeze_mark()=ok public.zella_business_deletion_cancel(uuid)=ok " ] \
+    && ok "the DEPLOY_ORDER verify step pins all five functions, each as applied" || bad "DEPLOY_ORDER pins: '$r'"
+}
+if zown_now; then   # production now: nothing is applied; the rule is there as it was tested in part 1, and it refuses
+  check_pins
+  [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 5 ] && ok "the five triggers are there" || bad "triggers"
+  DA=$(q "select id from public.ai_agents where business_id = '$A' and is_default")
+  [ "$(setfb "$DA" null)" = FALLBACK_NUMBER_REQUIRED ] && [ -n "$(fb "$DA")" ] && ok "a live business's number can't be cleared" || bad "clear: $(fb "$DA")"
+  [ "$(setfb "$DA" '"+15125550990"')" = "" ] && [ "$(fb "$DA")" = "+15125550990" ] && ok "a live business's number can be replaced" || bad "replace: $(fb "$DA")"
+  [ "$(invite "$S" owner0@aiphone.test owner)" = "" ] \
+    && [ "$(inv "update public.business_invitations set status = 'sent', updated_at = now() where email = 'owner0@aiphone.test'")" = FALLBACK_NUMBER_REQUIRED ] \
+    && ok "a business in setup: the owner invitation saves as a draft and isn't sent without a number" || bad "owner invitation"
+  [ -n "$VERIFY" ] && [ "$(q "$VERIFY")" = "" ] && ok "the DEPLOY_ORDER verify query lists no live business" || bad "verify: $(q "$VERIFY")"
+  finish; exit
+fi
 GA=$(agent "$A" true '{"fallback_number": "+15125550999", "transfer_number": "+15125550990"}' | head -1)
 GB=$(agent "$B" true '{}' | head -1)
 GS=$(agent "$S" true '{}' | head -1)
@@ -63,12 +86,7 @@ setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitat
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 4 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 5 ] && ok "applies again (five triggers)" || bad "twice"
-# the DEPLOY_ORDER verify step names every function the file makes with its md5, and each matches what was applied
-# (backend review of #681): lines "- `public.<function>`: `<md5>`" between fallback-md5-start and fallback-md5-end
-PINS=$(sed -n '/fallback-md5-start/,/fallback-md5-end/p' "$REPO/docs/admin/deploy-steps/202612230130-fallback-number-required.md" | sed -nE 's/^ *- `(public\.[^`]+)`: `([0-9a-f]{32})`.*/\1 \2/p')
-r=""; while read -r fn want; do [ -n "$fn" ] && r="$r$fn=$([ "$(q "select md5(pg_get_functiondef('$fn'::regprocedure))")" = "$want" ] && echo ok || echo WRONG) "; done <<< "$PINS"
-[ "$r" = "public.zella_fallback_number(uuid,text)=ok public.zella_fallback_number_guard()=ok public.zella_owner_invitation_give_back(uuid,timestamptz,timestamptz)=ok public.zella_deletion_freeze_mark()=ok public.zella_business_deletion_cancel(uuid)=ok " ] \
-  && ok "the DEPLOY_ORDER verify step pins all five functions, each as applied" || bad "DEPLOY_ORDER pins: '$r'"
+check_pins
 # settings saved for the first time on a live business's default receptionist (CodeAnt on #681, adc4005b): a live
 # default with no settings row can't get an invalid fallback number by an insert; an insert without one (its other
 # settings) is allowed, as an unchanged missing number never blocks other edits; a valid one is allowed
