@@ -5,12 +5,12 @@ import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
 const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
 
-// The approved Leads design (owner, 12 Dec 2026): number cards, quick tabs, then a table like the big CRMs.
-test("Leads opens on the table, with the board one click away", () => {
-  assert.match(src, /useState\("list"\)/);
-  assert.match(src, /\[\["list", "List"\], \["pipeline", "Board"\]\]/);
+// The leads as a table (owner, 12 Dec 2026): number cards, quick tabs, then a table like the big CRMs. The steps are the page's own view
+// (D-371, clientsHub.test.mjs).
+test("rows show tinted initials, and never a phone number", () => {
+  assert.match(src, /ba-avatar sm \$\{avatarHue\(name\)\}/);
+  assert.doesNotMatch(src.slice(src.indexOf("export function LeadsPage"), src.indexOf("function LeadPanel")), /formatPhone/);
 });
-
 test("four number cards come from the server's own counts, never made up", () => {
   for (const label of ["New", "In progress", "Overdue", "Converted"]) assert.match(src, new RegExp(`label: "${label}"`));
   assert.match(src, /columnCount\("new"\)/);
@@ -41,17 +41,9 @@ test("empty values follow the writing rules", () => {
   assert.doesNotMatch(src, /Not yet<\/span>/);
 });
 
-test("lead cards and rows show tinted initials", () => {
-  assert.match(src, /ba-avatar sm \$\{avatarHue\(name\)\}/);
-});
-
 test("a loading list shows the Zella Voice loader, not the word Loading", () => {
   assert.match(src, /<ZellaLoader \/>/);
   assert.doesNotMatch(src, /<p className="ba-muted">Loading…<\/p>/);
-});
-
-test("an empty board column says whether filters are hiding leads", () => {
-  assert.match(src, /filtered \? "None match" : "No leads here yet"/);
 });
 
 test("on a phone the lead table folds its details under the name instead of scrolling", () => {
@@ -62,10 +54,6 @@ test("on a phone the lead table folds its details under the name instead of scro
 test("on a phone the row action is a 44px icon button with its name kept for screen readers", () => {
   assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
   assert.match(src, /aria-label=\{`Call \$\{name\}`\}/);
-});
-
-test("board cards say Not planned instead of leaving the follow up blank", () => {
-  assert.doesNotMatch(src, /formatDay\(p\.next_follow_up_at, tz\)\}<\/span> : <span \/>\}/);
 });
 
 test("no matches tells people to change the filters", () => {
@@ -79,11 +67,6 @@ test("Enter on a row's Call or Email link does not also open the row", () => {
 
 test("with filters on, the Overdue card says it counts every lead (the server's overdue_total is unfiltered)", () => {
   assert.match(src, /filtered \? "Across all leads" : overdueCount \? "Follow up now" : "Nothing late"/);
-});
-
-test("a long email or phone line is cut with an ellipsis and its full value kept in a tip, so phones never scroll", () => {
-  assert.match(src, /<small className="ba-cell-truncate" title=\{p\.phone \? formatPhone\(p\.phone\) : p\.email \?\? ""\}>/);
-  assert.match(css, /\.ba-lead-table \.ba-cell-truncate \{[^}]*text-overflow: ellipsis/);
 });
 
 test("a missing follow up time reads Not planned, since Not set is kept for settings", () => {
@@ -103,10 +86,6 @@ test("the New card's note says only what its count means (a stage), and long nam
 test("the lead's name is a real button that opens it; the row is not a fake control", () => {
   assert.match(src, /<button type="button" className="ba-namebtn strong ba-cell-truncate" title=\{name\} onClick=\{\(e\) => \{ e\.stopPropagation\(\); setOpenId\(p\.id\); \}\}>\{name\}<\/button>/);
   assert.match(src, /<tr key=\{p\.id\} onClick=\{\(\) => setOpenId\(p\.id\)\}[ >]/);
-});
-
-test("on a phone the List and Board switch is a 44px target", () => {
-  assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: var\(--zella-tap-min\); \}/);
 });
 
 test("a row's Call and Email respect the lead's opt outs, and a lead who opted out of both says so", () => {
@@ -131,10 +110,9 @@ test("Leads switch to the phone layout at the same width as the phone navigation
 test("overdue follow ups are flagged in the danger colour (red), and phone targets use the shared tap size token", () => {
   const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
-  assert.equal((src.match(/<span className="ba-flag danger"><Icon name="schedule" size="sm" \/>/g) ?? []).length, 3);
+  assert.equal((src.match(/<span className="ba-flag danger"><Icon name="schedule" size="sm" \/>/g) ?? []).length, 2);
   assert.doesNotMatch(src, /<span className="ba-flag"><Icon name="schedule"/);
   assert.match(css, /\.ba-flag\.danger \{ color: var\(--ba-danger\); \}/);
-  assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: var\(--zella-tap-min\); \}/);
   assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
 });
 

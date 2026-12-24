@@ -360,8 +360,10 @@ Not found (no record anywhere).
 | [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
 | [D-369](#d-369) | 23 Dec 2026 | Decided (built, not applied) | With AI texting Siva answers texts by itself and a person can take over; after that, or without AI texting, it only suggests replies a person sends; suggestions are for every business | ARCHITECTURE §14.3; `sql/zella_message_suggestions.sql` |
 | [D-370](#d-370) | 24 Dec 2026 | Decided (built, not deployed) | Tasks is a day board (next up, the day, columns by day), one page for every industry, and does not reuse the Calls and Messages layout | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
+| [D-371](#d-371) | 24 Dec 2026 | Decided (built, not deployed) | Clients and Leads are one page with their own look (groups, people as cards, leads along steps), and one person is a full page instead of a pop up | ARCHITECTURE §18.4b; `sql/zella_clients.sql` |
 | [D-372](#d-372) | 24 Dec 2026 | Decided | The CRM uses short, professional, standard words everywhere: no chatty labels, small talk or praise | `docs/WRITING.md` |
 | [D-373](#d-373) | 24 Dec 2026 | Decided (built, not deployed) | A new text written at night waits until 9 AM; answers go at once | ARCHITECTURE §9.6 and §18.4b; `sql/zella_crm_messages.sql` |
+| [D-375](#d-375) | 24 Dec 2026 | Decided (built, not deployed) | The Customers page uses each industry's own words, and shows regulars, birthdays and the months only where they mean something | ARCHITECTURE §18.4b; `web/src/clients/clientModel.js` |
 | [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 
 ## Each decision
@@ -2899,6 +2901,14 @@ message chnage thatmake something creative while using shadcn ui kit". The secon
 in from the side. The built page, seen with made up data: "Tasks page is good" (24 Dec 2026). It replaces the tabs of 23 Dec (D-352); Follow through is opened from the board and keeps its address.
 _(24 Dec 2026; Decided; rules: UX-3, ARC-11, REQ-CRM-13; built, not deployed)_
 
+### D-371
+
+**Clients, Leads and one person's page (owner, 24 Dec 2026).** The owner saw the list of what should be there ("Draw Clients") and the mock-up
+("approve"), and approved the built pages the same day ("approve"). Clients and Leads are one item with two choices; people show as cards with the months they came; leads move along New, Talking, Good
+fit and Booked; one person opens as a full page with one story. Our reading, for the owner to know: "Contacted" is shown as Talking and "Qualified"
+as Good fit (changed back to Contacted and Qualified the same day, D-372); a regular came 3 times or more in a year; "not seen for a while" is over 90 days, or twice their usual gap when that is longer.
+_(24 Dec 2026; Decided; rules: UX-3, ARC-11, PRV-3, REQ-CRM-05, REQ-CRM-07; built, not deployed)_
+
 ### D-372
 
 **Professional words in the CRM (owner, 24 Dec 2026).** "look at the words youre using"; "that should be professional sentence and words". The list
@@ -2912,6 +2922,16 @@ answers always at once, the owner said "yes" to waiting. Our reading, for the ow
 already keep (D-03), 9 AM to 7 PM on the business's clock and never at night on the customer's; a text is an answer when the customer wrote in the
 last 24 hours or nobody has answered them yet; emails go at once.
 _(24 Dec 2026; Decided; rules: COM-3, REQ-MSG-07, NN-8; built, not deployed)_
+
+### D-375
+
+**The Customers page speaks each industry's language (owner, 24 Dec 2026).** "now we have to build customer which will also use different words in
+different industry". One page and one layout for all; Calls and Messages stay the same everywhere. A visit is the industry's own word (appointment,
+service call, consultation, reservation), and so is the person they usually see (stylist, technician, attorney). Our reading, for the owner to know:
+Regular and the months they came show where people come back often (salon, spa, fitness, dental, healthcare, veterinary, restaurant, hospitality,
+education, cleaning, lawn care, pest control); upcoming birthdays for the first eight of these except veterinary; a restaurant has no usual staff.
+Everywhere else the page shows New this month and Inactive.
+_(24 Dec 2026; Decided; rules: UX-3, REQ-CRM-07; built, not deployed)_
 
 ## Needs a number or conflicts
 

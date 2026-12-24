@@ -1,26 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ChipSelect } from "./ui/ChipSelect.jsx";
-import { SortHeader } from "./ui/table/TableKit.jsx";
-import { ZellaLoader } from "./ui/ZellaLoader";
-import { useServerPages, useSettled } from "./crm/paging";
 import { supabase } from "./supabase";
-import { Field, Icon, Modal, Pill, avatarHue, initials, personName } from "./BusinessUI";
+import { Field, Icon, Modal, Pill, personName } from "./BusinessUI";
 import { makeTerm, receptionistState } from "./businessWorkspace";
-import { dayRange, formatDay, formatLongDate, formatTime, formatTimeYours, timeAgoLabel, zonedDateTime } from "./businessTime";
+import { dayRange, formatDay, formatLongDate, formatTime, formatTimeYours, zonedDateTime } from "./businessTime";
 import { formatInstant, yourTime } from "./lib/time";
-import {
-  APPT_LABEL, APPT_TONE, Empty, Notice, PAGE_SIZE, PageHead, Pager, changed, clock, friendly, loadPeople,
-  availabilityAt, findConflict, orThrow, sourceLabel, useLoad,
-} from "./BusinessShared";
+import { APPT_LABEL, APPT_TONE, Empty, Notice, PageHead, changed, clock, friendly, loadPeople, availabilityAt, findConflict, orThrow, useLoad } from "./BusinessShared";
 import { blockCovers, resourceRefusal } from "./schedulingLogic";
-import { AddCustomerModal, BookAppointmentModal } from "./BusinessForms";
+import { BookAppointmentModal } from "./BusinessForms";
 import { MonthGrid, TimeGrid, clockText, dayInfo, minutesInto } from "./BusinessCalendar";
 import { ActivationCard } from "./BusinessWork";
 import { ReceptionistEditor } from "./BusinessReceptionist";
 import { BookingPanel, WRITE_ROLES } from "./BookingPanel";
 import { todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
-import { formatPhone, formatTimeZone } from "./lib/format";
+import { formatTimeZone } from "./lib/format";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 import { useStopped } from "./paymentStopContext";
 import { receptionistName } from "./receptionistName";
@@ -30,137 +24,6 @@ import { receptionistName } from "./receptionistName";
 // Everything is read with the signed-in member's own session, so Row Level
 // Security returns this business's records only. Where there is nothing yet,
 // each page says so instead of showing made-up numbers.
-
-/* ------------------------------------------------------------------ */
-/* Leads and people                                                    */
-/* ------------------------------------------------------------------ */
-
-// Clients: searched, filtered, sorted, counted and paged by the server across every customer of the business
-// (zella_clients_page, sql/zella_crm_sorted_pages.sql). It used to load the newest 1,000 and filter them here, so
-// anyone older was missing from the list and its search.
-// The Source filter's "every source" choice: sent as no filter, so it can't clash with a source named "all".
-const ALL_SOURCES = "all";
-// a real source is sent as "s:<source>", so no stored source (even one named "all") can look like All sources
-const sourceKey = (s) => `s:${s}`;
-// The order before any header click (newest first), so Added reads as sorted for screen readers.
-const CLIENT_DEFAULT_SORT = { key: "added", dir: "desc" };
-
-function ClientsPage({ workspace, query, refreshKey, onOpenPerson }) {
-  const term = makeTerm(workspace);
-  const stopped = useStopped();   // the failed payment stop: nobody can be added (R12b)
-  const [source, setSource] = useState(ALL_SOURCES);
-  const [adding, setAdding] = useState(false);
-  const [added, setAdded] = useState("");
-  // A header click sorts on the server, across every client (null: the default, newest first).
-  const [sort, setSort] = useState(null);
-  const search = useSettled((query ?? "").trim());
-  const list = useServerPages("zella_clients_page", {
-    p_business_id: workspace.id, p_query: search || null, p_source: source === ALL_SOURCES ? null : source.slice(2), p_sort: sort?.key ?? "added", p_dir: sort?.dir ?? "desc",
-  }, PAGE_SIZE);
-  const { reload } = list;
-  useEffect(() => { if (refreshKey) reload(); }, [refreshKey, reload]);
-  const rows = list.rows;
-  // every source the business has (not only this page's), for the Source filter
-  const sources = Array.isArray(list.data?.sources) ? list.data.sources : [];
-  const noun = term("customer").toLowerCase();
-  const nounMany = term("customers").toLowerCase();
-  const searching = Boolean(search);   // the search the server answered (settled; only spaces is no search)
-  const filtered = searching || source !== ALL_SOURCES;
-
-  return (
-    <>
-      <PageHead crumb={`Customers / ${term("customers")}`} title={term("customers")}
-        sub={`Everyone your business has spoken with, with their ${term("appointments").toLowerCase()} and calls.`}>
-        {workspace.role !== "viewer" && !stopped && (
-          <button type="button" className="ba-btn primary" onClick={() => { setAdded(""); setAdding(true); }}>
-            <Icon name="person_add" /><span>Add {term("customer").toLowerCase()}</span>
-          </button>
-        )}
-      </PageHead>
-      {added && <div className="ba-banner success" role="status"><span>{added}</span></div>}
-      {adding && (
-        <AddCustomerModal workspace={workspace} term={term} onClose={() => setAdding(false)} onDone={(res) => {
-          setAdding(false);
-          setAdded(res?.result === "exists" ? "They're already on file, so nobody new was added. Their profile is open."
-            : res?.result === "needs_review" ? "Someone similar is already on file. A duplicate check was added to Tasks."
-            : "Added.");
-          reload();
-          if (res?.customer_id && res.result !== "needs_review") onOpenPerson(res.customer_id);
-        }} />
-      )}
-
-      <Notice error={list.status === "stale" ? `${list.error} Showing the last list loaded.` : list.error} onRetry={list.reload} />
-      <section className="ba-panel">
-        <div className="ba-toolbar">
-          <span className="ba-muted">Search by name, phone or email above.</span>
-          <ChipSelect label="Source" value={source} onChange={setSource} lead={<Icon name="hub" size="sm" />}
-            options={[[ALL_SOURCES, "All sources"], ...sources.map((s) => [sourceKey(s), sourceLabel(s)])]} />
-        </div>
-
-        {list.status === "loading" || (list.loading && !list.data) ? <div className="ba-panel-body"><ZellaLoader /></div> : list.status === "failed" ? null : !rows.length && list.page > 0 ? (
-          <div className="ba-panel-body">
-            <Empty icon="group" title="Nothing more on this page"
-              action={<button type="button" className="ba-btn sm" onClick={list.first}>Back to the first page</button>}>
-              {`Some ${nounMany} were removed or changed since this list loaded.`}
-            </Empty>
-          </div>
-        ) : !rows.length ? (
-          <div className="ba-panel-body">
-            <Empty icon={filtered ? "search_off" : "group"}
-              title={filtered ? "No matches" : `No ${nounMany} yet`}
-              action={!filtered && workspace.role !== "viewer" && !stopped
-                ? <button type="button" className="ba-btn sm" onClick={() => { setAdded(""); setAdding(true); }}><Icon name="person_add" size="sm" /><span>Add {term("customer").toLowerCase()}</span></button> : null}>
-              {filtered ? "Try a different search or source." : `${term("customers")} appear when someone calls, books or is added by your team.`}
-            </Empty>
-          </div>
-        ) : (
-          <>
-            <div className={`ba-table-wrap${list.loading ? " zv-table-busy" : ""}`} tabIndex={0} aria-busy={list.loading || undefined}>
-              <table className="ba-table">
-                <thead>
-                  <tr>
-                    <SortHeader label="Name" col="name" sort={sort} onSort={setSort} />
-                    <th scope="col">Phone</th><th scope="col">Source</th>
-                    <SortHeader label="Added" col="added" sort={sort} fallback={CLIENT_DEFAULT_SORT} onSort={setSort} />
-                    <SortHeader label="Last contacted" col="last" sort={sort} onSort={setSort} />
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((p) => {
-                    const name = personName(p) ?? "Unnamed";
-                    return (
-                      <tr key={p.id} onClick={() => onOpenPerson(p.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpenPerson(p.id)}>
-                        <td>
-                          <div className="ba-person">
-                            <div className={`ba-avatar sm ${avatarHue(name)}`}>{initials(name)}</div>
-                            <div><strong>{name}</strong><small>{p.email ?? ""}</small>{p.tags?.length > 0 && <span className="ba-tags inline">{p.tags.slice(0, 3).map((t) => <Pill key={t} tone="indigo">{t}</Pill>)}</span>}</div>
-                          </div>
-                        </td>
-                        <td>{p.phone ? formatPhone(p.phone) : <span className="ba-muted">No phone</span>}</td>
-                        <td><Pill tone="indigo">{sourceLabel(p.source)}</Pill></td>
-                        <td>{timeAgoLabel(p.created_at)}</td>
-                        <td>{p.last_contacted_at ? timeAgoLabel(p.last_contacted_at) : <span className="ba-muted">Never</span>}</td>
-                        <td className="ba-actions" onClick={(e) => e.stopPropagation()}>
-                          {p.phone && <a className="ba-btn sm" href={`tel:${p.phone}`} aria-label={`Call ${name}`}><Icon name="call" size="sm" /></a>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <Pager page={list.shownPage} pages={list.pages} total={list.total} hasNext={list.hasNext} busy={list.loading}
-              onPage={(n) => (n > list.shownPage ? (list.page > list.shownPage ? list.reload() : list.next()) : list.prev())} noun={noun} nounMany={nounMany} />
-          </>
-        )}
-      </section>
-    </>
-  );
-}
-
-export { LeadsPage } from "./BusinessLeads";
-export const CustomersPage = ClientsPage;
 
 /* ------------------------------------------------------------------ */
 /* Calendar                                                            */

@@ -41,7 +41,14 @@ test("every place that assigns or closes asks first, and a refusal has words", (
   assert.match(tasks, /mayChange=\{\(t\) => canWrite && mine\(t\)\}/, "a card's tick and drag");
   assert.match(tasks, /mayChange=\{opened\.status === "open" && canWrite && mine\(opened\)\}/, "everything in the open task");
   assert.match(src("../src/tasks/TaskPanel.jsx"), /canAssignWork\(workspace\.role\) \? assigneeChoices\(roster\.list, null\) : \[\{ value: workspace\.user_id, label: "Me" \}\]/, "staff add for themselves or nobody");
-  assert.match(src("../src/BusinessProfile.jsx"), /canAssignWork\(workspace\.role\) && roster\.list\.length > 0/);
+  assert.match(src("../src/clients/ClientPage.jsx"), /manage = canAssignWork\(workspace\.role\)/);
+  assert.match(src("../src/clients/ClientPage.jsx"), /\{manage && canEdit \? <NativeSelect id="client-owner"/);
+  // and what canEdit is there: the one page that opens a customer decides it by the role and the payment stop, and hands over exactly that
+  const hub = src("../src/clients/ClientsHub.jsx");
+  assert.match(hub, /const canEdit = workspace\.role !== "viewer" && !stopped,/);
+  assert.match(hub, /const stopped = useStopped\(\)/);
+  assert.equal((hub.match(/<ClientPage /g) ?? []).length, 1);
+  assert.match(hub, /<ClientPage [^\n]* canEdit=\{canEdit\} /);
   assert.match(src("../src/BusinessToday.jsx"), /customer_id, assigned_to"/);
   assert.match(src("../src/BusinessShared.jsx"), /NOT_YOURS/);
 });

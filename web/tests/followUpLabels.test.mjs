@@ -77,14 +77,13 @@ test("a canceled follow up without completed_at is placed when it changed", () =
   assert.equal(followAt({ status: "skipped", completed_at: "2026-12-06T08:00:00Z", due_at: "2026-12-20T09:00:00Z" }), "2026-12-06T08:00:00Z");
 });
 
-test("the profile uses them in the timeline and the Follow ups list", () => {
-  const profile = readFileSync(new URL("../src/BusinessProfile.jsx", import.meta.url), "utf8");
-  assert.doesNotMatch(profile, /function followLabel/, "one definition, in followUps.js");
-  assert.match(profile, /callbackLine\(/);
-  assert.equal((profile.match(/callbackAt\(/g) ?? []).length, 2, "the timeline and the Follow ups list place a callback the same way");
-  assert.doesNotMatch(profile, /at: c\.completed_at \?\? c\.due_at \?\? c\.created_at, kind: "cb"/, "the timeline asks callbackAt");
-  assert.match(profile, /followStatus\(/);
-  assert.doesNotMatch(profile, /f\.completed_at \?\? f\.due_at\)/, "the list places a follow up as the timeline does");
+test("a person's page uses them in Coming up", () => {
+  const next = readFileSync(new URL("../src/clients/ComingUp.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(next, /function followLabel/, "one definition, in followUps.js");
+  assert.match(next, /at: callbackAt\(c, stop, /);
+  assert.match(next, /at: followAt\(f\), title: followLabel\(f, stop\)/);
+  assert.match(next, /status: followStatus\(r\.row, next\.data\.stop, r\.done\)/);
+  assert.match(next, /!r\.done \|\| \[PAUSED_STATUS, "Not sent"\]/, "one skipped by a late payment stays in sight");
 });
 
 // CodeAnt design review on #887 (followUps.js:24): with the stop's state unknown, a message_only skip reads "Not sent"

@@ -5529,6 +5529,27 @@ sidebar. Under 1024 px the list comes first and a call opens over it. What is op
 Voicemail has no choice and no section: nothing records one yet (REQ-VOX-11). A transcript is saved as plain text without times, so
 its lines show no time and aren't marked while the recording plays; the page already does both for a transcript saved with times.
 
+**Clients and Leads (REQ-CRM-05, REQ-CRM-07; D-371; approved and built 24 Dec 2026, not deployed; `web/src/clients/`).** One item for every
+industry, in its own word, with its own look (no page reuses another's layout, D-370). Addresses: `/app/customers`, `/app/leads` (`?view=list` for
+the table), and `?person=<id>` on the first for one person, opened from anywhere in the app. It replaces the clients table and the profile pop up.
+
+- **The list:** groups on top (new this month, regular, inactive, upcoming birthdays) that narrow it; then people as cards or as a
+  table, with the months they came in the last 12, the next visit and who they usually see. Searched, filtered, ordered and paged by the server
+  (`zella_clients_list`, `zella_clients_groups`). A list never shows a phone number. A business that books no visits sees no visit parts.
+- **Each industry's words and boxes (D-375):** `clientWords` gives the word for a visit and for staff from the business's terminology, and says by
+  industry slug where regulars, the months and birthdays show. An industry not listed there gets new and inactive only.
+- **Leads:** four steps, New, Contacted, Qualified and Booked (stages new, contacted, qualified or quote sent, won in the last 7 days), with how long
+  each waits or who spoke last, and the next thing to do; never to someone who asked not to be reached that way. A drag, or the buttons on the
+  lead's own page, moves it (`zella_set_lead_stage`). The table keeps its filters, bulk changes and follow up plan.
+- **One person:** the next visit, Call, Message, Book and Add task; visits, last visit, paid and owed (only when the server sends money); one story
+  in pages (`zella_client_story`) with notes; what is coming up (open callbacks and tasks, automatic follow ups with their payment pause); what the
+  team should know; the industry's records; contact and how they may be reached; family and consent; files. Editing sends only what was changed.
+- **Behind the three dots:** quotes and follow up, a merge (manager and up; it asks first, it can't be undone) and copying or deleting their data
+  (the data rights roles).
+- **Who may:** a viewer reads; the payment stop is read only (R12b); staff move their own leads and nobody's (D-231). Each part can fail on its own
+  and says so.
+- **Before `sql/zella_clients.sql` is applied** the list shows without visits and groups, leads open as the table, and the story says it starts soon.
+
 **Tasks (REQ-CRM-13; D-370, a day board; approved and built 24 Dec 2026, not deployed; `web/src/tasks/`).** One page for every industry; it
 does not use the Calls and Messages layout (owner). Addresses: `/app/tasks` the board, `?view=list` and `?view=done` its lists, `/app/follow` the
 approvals and dates of the records; the older `?show=` addresses still open.
@@ -5570,6 +5591,26 @@ Erasing a customer empties the title, details, notes and both links, and nothing
 
 Left out of the base because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
+
+**The Clients page's data (approved 24 Dec 2026; `sql/zella_clients.sql` and `sql/zella_client_files.sql`, built, not applied).** The rules are in one
+place, `zella_client_rows`, on the business's own days; every read goes through a function that checks the member and their second step.
+
+| Word | Rule |
+|---|---|
+| A visit | A day with a booking that happened: completed, or confirmed and over. Not a cancellation, no-show, request or hold. Two bookings on one day are one visit |
+| A client | Not archived, and no lead stage (added as a client, a walk-in), won, or has visited. Anyone else with a stage is a lead: new, talking (contacted), fit (qualified, quote sent), lost (unqualified too) |
+| New, regular, away, birthday | A client since this month; 3 or more visits in 12 months and not away; 2 or more visits, the last longer ago than 90 days and twice their usual gap, nothing booked or asked for; today or the 6 days after |
+
+| What | How | Who |
+|---|---|---|
+| The tiles, the list, one person's figures | `zella_clients_groups`, `zella_clients_list`, `zella_client_card` | any member; money only for staff and up, as `customer_charges` |
+| Their story, page by page | `zella_client_story`: visits, calls (as `calls_view`), messages (a conversation's day is one row), money, notes, files, finished tasks, call backs and follow ups, what changed | any member; money as above |
+| The leads' path | `zella_leads_board`; moving one stays `zella_set_lead_stage` | any member |
+| A note | `customer_notes`, only through `zella_client_note` and `zella_client_note_remove` | staff and up; staff remove their own |
+| A file on a person | `zella_begin_client_file`, then the same upload, check and removal as a record's file (`crm_record_files.customer_id`) | staff and up; a private one: manager and up, and who looks after them or added it |
+
+Notes and files follow a merge, go with an erasure, a deleted customer or business, and stop with a failed payment. Notes are in both exports; files are in the
+business's. The audit trail holds ids only.
 
 **Messages (REQ-CRM-06, REQ-CRM-14, REQ-CRM-15; D-353, D-367, D-369; approved and built 23 Dec 2026, not deployed).** One page
 (`web/src/messages/`) in the Calls layout: the title and its buttons, the choices as plain words with a line, the list on the left, the
