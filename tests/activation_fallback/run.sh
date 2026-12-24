@@ -16,7 +16,7 @@ q "insert into public.businesses (id, name, timezone, onboarding_status) values 
    insert into public.integrations (business_id, provider, integration_type, status) values ('$A', 'telnyx', 'phone', 'active'), ('$A', 'vapi', 'voice', 'active');
    insert into public.knowledge_items (business_id, title, answer, status) values ('$A', 'Hours', 'Nine to five', 'ready');
    insert into public.automations (business_id, name, trigger_type, status) values ('$A', 'Reminders', 'appointment_reminder', 'active');
-   insert into public.activation_tests (business_id, ok) values ('$A', true)" | grep -m1 ERROR && { bad setup; exit 1; }
+   insert into public.activation_tests (business_id, ok) values ('$A', true)" | grep ERROR && { bad setup; exit 1; }
 rep() { asq "$1" "select $2 from public.zella_activation_report('$A') r"; }
 item() { rep "$1" "coalesce((select c ->> 'ok' from jsonb_array_elements(r -> 'checks') c where c ->> 'key' = 'fallback'), 'not on the list')"; }
 others() { q "select coalesce(string_agg(c ->> 'key', ','), 'none') from jsonb_array_elements(public.zella_activation_checks('$A') -> 'checks') c where not (c ->> 'ok')::boolean and c ->> 'key' not in ('fallback', 'identity', 'payment')"; }
