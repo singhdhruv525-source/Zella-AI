@@ -41,7 +41,7 @@ function useProfile(ctx, keys, check) {
   const save = () => form.save(async (v) => {
     const wrong = check?.(v); if (wrong) throw new Error(wrong);
     const sent = Object.fromEntries(keys.filter((k) => v[k] !== form.saved[k]).map((k) => [k, /phone$/.test(k) ? phoneOf(v[k]) : k === "website" ? webOf(v[k]) : v[k]]));
-    const b = await saveProfile(ctx.w, sent); ctx.reload(); if (["name", "timezone"].some((k) => k in sent)) ctx.onReload?.(); return formOf(b, keys);
+    const b = await saveProfile(ctx.w, sent, (b2) => { const latest = formOf(b2, keys); if (!Object.keys(sent).some((k) => latest[k] !== form.saved[k])) return false; form.rebase(latest); ctx.reload(); return true; }); ctx.reload(); if (["name", "timezone"].some((k) => k in sent)) ctx.onReload?.(); return formOf(b, keys);
   }, "Changes saved.");
   return { form, save };
 }

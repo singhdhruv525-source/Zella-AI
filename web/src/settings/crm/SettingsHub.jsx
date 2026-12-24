@@ -18,7 +18,7 @@ import { NotificationsTab } from "./NotificationsTab";
 import { SecurityTab } from "./SecurityTab";
 import { ServicesTab } from "./ServicesTab";
 import { settingsOf } from "./settingsApi";
-import { GROUPS, TABS, placeOf, tabRefused, tabsFor } from "./settingsModel";
+import { GROUPS, TABS, placeOf, tabsFor } from "./settingsModel";
 import { H } from "./parts";
 import "../settings.css";
 
@@ -35,7 +35,7 @@ export function SettingsHub({ workspace, registry, refused, section, sub, base, 
   const ctx = { ...context, w, manage, lead, stopped, edit: manage && !stopped, s: load.data, reload: load.reload, now, base, onTest };
   // on a phone the tabs scroll: the open one is brought into view
   useEffect(() => { document.querySelector("[data-settings] [role=tab][data-state=active]")?.scrollIntoView?.({ block: "nearest", inline: "center" }); }, [at.tab, at.page?.key]);
-  const lost = at.missing && <Notice icon="info">{refused || tabRefused(w.role, section) ? "Your role can't open that settings page." : "That settings page doesn't exist."}</Notice>;
+  const lost = at.missing && <Notice icon="info">{refused || at.refused ? "Your role can't open that settings page." : "That settings page doesn't exist."}</Notice>;
   if (at.page) {
     const title = at.group ? GROUPS[at.group.key] ?? at.group.label : at.page.label, parent = TABS.find(([k]) => k === at.tab);
     return <div data-settings className="zv tw:flex tw:min-w-0 tw:flex-col tw:gap-6 tw:[&>*]:min-w-0">{!at.group && <Button type="button" variant="ghost" className={`${H} tw:-ms-3 tw:-mb-5 tw:self-start tw:text-muted-foreground`} onClick={() => onGo(`settings/${at.tab}`)}><Icon name="arrow_back" size="sm" />{parent?.[1] ?? "Settings"}</Button>}

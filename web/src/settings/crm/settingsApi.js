@@ -17,8 +17,8 @@ export async function read(query) { const r = await query; if (r.error) throw wo
 // a table write that must change the row asked for: row security turns a refusal into no rows, which is never shown as saved
 export async function write(query) { const r = await changed(query); if (r.error) throw words(r.error); return r.data; }
 export async function settingsOf(w) { const s = await ask("zella_business_settings", { p_business_id: w.id }); if (!s) throw words("The server didn't answer. Try again."); return s; }
-// saved over what the database has now, not over what this page opened with, so a change somebody else made to another field stays
-export async function saveProfile(w, fields) { const now = await settingsOf(w); return ask("zella_save_business_profile", { p_business_id: w.id, p_fields: { ...now.business, ...fields } }); }
+// saved over what the database has now, not over what this page opened with, so a change somebody else made to another field stays. moved(now): the same field was changed meanwhile
+export async function saveProfile(w, fields, moved) { const now = await settingsOf(w); if (moved?.(now.business)) throw Object.assign(new Error(STALE), { said: true }); return ask("zella_save_business_profile", { p_business_id: w.id, p_fields: { ...now.business, ...fields } }); }
 // a list that is saved as a whole: refused when it isn't the one on screen any more
 export const STALE = "Someone else changed this. The latest version is now shown, so make your change again.";
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

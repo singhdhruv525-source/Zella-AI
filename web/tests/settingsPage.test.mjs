@@ -2,6 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { chrome, renderInChrome } from "./render/renderInChrome.mjs";
 import { settingsFor } from "../src/settings/settingsAccess.js";
 import * as m from "../src/settings/crm/settingsModel.js";
 
@@ -19,12 +21,17 @@ test("every page of the registry opens for the owner: as its tab, or behind Back
     else if (m.GROUPS[c.key]) assert.equal(p.group.key, c.key); else assert.ok(tabs.includes(p.tab), `${c.key}/${i.key} goes back to a tab, not ${p.tab}`);
   }
 });
+test("no address puts anybody on a tab, or behind Back to a tab, that their role doesn't have", () => {
+  for (const role of ["owner", "admin", "manager", "staff", "viewer"]) { const tabs = m.tabsFor(role).map(([k]) => k), mine = settingsFor(role, REAL);
+    for (const c of [...REAL, ...m.TABS.map(([key]) => ({ key, items: [] })), { key: "nothing", items: [] }]) for (const sub of [undefined, "nothing", ...c.items.map((i) => i.key)]) { const p = m.placeOf(role, mine, c.key, sub); assert.ok(p.tab ? tabs.includes(p.tab) : p.group && p.page, `${role} ${c.key}/${sub}: ${p.tab}`); } }
+});
 test("old addresses, the bare ones, and those a role can't open", () => {
   assert.equal(place("owner"), "business null false"); assert.equal(place("owner", "profile", "hours"), "hours null false"); assert.equal(place("owner", "phone"), "communication null false");
   assert.equal(place("owner", "calendar", "connections"), "integrations connections false", "Google and Outlook send the person back here"); assert.equal(place("owner", "messages", "business-email"), "communication business-email false");
   assert.equal(place("owner", "security", "privacy"), "security privacy false"); assert.equal(place("owner", "billing"), "billing plan false"); assert.equal(place("owner", "nothing"), "business null true"); assert.equal(place("owner", "profile", "nothing"), "business null true"); assert.equal(place("owner", "constructor"), "business null true");
-  assert.equal(place("manager", "integrations"), "business null true"); assert.equal(m.tabRefused("manager", "integrations"), true); assert.equal(m.tabRefused("manager", "leads"), false);
-  for (const role of ["staff", "viewer"]) { assert.equal(place(role), "me profile false"); assert.equal(place(role, "hours"), "me profile true"); assert.equal(m.tabRefused(role, "hours"), true); assert.equal(place(role, "notifications", "history"), "notifications history false"); assert.deepEqual(m.tabsFor(role), []); }
+  for (const at of [["integrations"], ["calendar"], ["calendar", "connections"], ["integrations", "available"]]) assert.equal(place("manager", ...at), "business null true", at.join("/")); assert.equal(place("manager", "calendar", "rules"), "hours rules false");
+  const refused = (role, ...at) => Boolean(m.placeOf(role, settingsFor(role, REAL), ...at).refused); assert.equal(refused("manager", "integrations"), true); assert.equal(refused("manager", "calendar", "connections"), true); assert.equal(refused("manager", "nothing"), false); assert.equal(refused("staff", "hours"), true);
+  for (const role of ["staff", "viewer"]) { assert.equal(place(role), "me profile false"); assert.equal(place(role, "hours"), "me profile true"); for (const at of [["notifications"], ["notifications", "history"]]) assert.equal(place(role, ...at), "notifications history false"); assert.equal(place(role, "help"), "help center false"); assert.deepEqual(m.tabsFor(role), []); }
 });
 
 const NY = "America/New_York", s = { hours: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, opens: "09:00", closes: "18:00" })).concat([{ weekday: 5, opens: "18:00", closes: "02:00" }]), closures: [] }, at = (t, x = s) => { const o = m.openState(x, NY, new Date(t)); return o && `${o.open ? "open" : "closed"}: ${o.words}`; };
@@ -52,9 +59,15 @@ test("services, messages, rules and sources in words", () => {
   assert.equal(m.keyOf("Are you new?", ["are_you_new"]), "are_you_new_2"); assert.match(m.keyOf("¿¿¿", []), /^[a-z0-9_]{1,40}$/);
   assert.deepEqual(m.sourceRows([..."aaabbccde"].map((x) => ({ source: x })), (k) => k), [["a", 3], ["b", 2], ["c", 2], ["Other sources", 2]]);
 });
-test("a payment stop: every button that saves is the one that knows it, and the server's roles decide what is shown", () => {
-  for (const f of FILES.filter((x) => x !== "parts.jsx")) assert.doesNotMatch(src(`settings/crm/${f}`), /<Button [^>]*(type="submit"|variant="destructive")/, f);
-  assert.match(src("settings/crm/parts.jsx"), /<WriteButton type="submit" disabled=\{!form\.dirty/); assert.match(src("settings/crm/SettingsHub.jsx"), /edit: manage && !stopped/); assert.match(src("settings/crm/LeadsTab.jsx"), /edit = ctx\.lead && !ctx\.stopped/);
+test("a payment stop: every button that saves is the one that knows it, the shared ones too, and what saves at once is off", () => {
+  for (const f of FILES) assert.doesNotMatch(src(`settings/crm/${f}`), /<Button [^>]*(type="submit"|variant="destructive")/, f);
+  assert.equal(src("settings/crm/parts.jsx").match(/<WriteButton /g).length, 3, "a card's Save, a panel's and a confirmation's");
+  assert.match(src("settings/crm/SettingsHub.jsx"), /edit: manage && !stopped/); assert.match(src("settings/crm/LeadsTab.jsx"), /edit = ctx\.lead && !ctx\.stopped/);
+  for (const f of FILES) for (const [tag] of src(`settings/crm/${f}`).matchAll(/<Switch [^>]*?(?:=>[^>]*?)*\/>/g)) if (/\{\.\.\.p\}/.test(tag) === false) assert.match(tag, /disabled=\{(off|!edit \|\| busy)\}/, `${f}: ${tag}`);
+});
+test("the shared save controls, open when the stop begins, can't save any more and say why", { skip: chrome ? false : "no Chrome installed" }, async () => {
+  const shown = await renderInChrome(fileURLToPath(new URL("./render/settingsPaymentStop.entry.jsx", import.meta.url))); assert.equal(shown.crash, undefined, shown.crash);
+  assert.deepEqual(shown, { card: [false, true, 0], panel: [false, true, 0], confirm: [false, true, 0], says: ["Changes are paused until the plan payment is made.", "Changes are paused until the plan payment is made."] });
 });
 test("a list saved as a whole is saved only over the one on screen, and the profile over what the database has now", () => {
   assert.match(src("settings/crm/ServicesTab.jsx"), /if \(!same\(\(await get\(ctx\.w\)\)\.services \?\? \[\], seen\)\)/); assert.match(src("settings/crm/HoursTab.jsx"), /if \(!same\(latest, form\.saved\)\)/); assert.match(src("settings/crm/settingsApi.js"), /p_fields: \{ \.\.\.now\.business, \.\.\.fields \}/);

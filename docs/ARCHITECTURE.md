@@ -5591,10 +5591,11 @@ decide and the person only: it stays on the request, and is never in a notificat
   now, or as a page of its own with Back to its tab. Google, Outlook and Gmail send people back to `calendar/connections` and `messages/business-email`, so these two never move. `/app/integrations`,
   `/app/approvals` and `/app/security` open their tab.
 - **Billing, My account, Help, Automations and Reports** are pages with their own tabs until each has its place (Billing: D-379).
-- **Who:** owners and admins change everything here; managers see it without Integrations, change routing rules, questions and custom fields, and see no log, approvals, forms or lead
+- **Who:** owners and admins change everything here; managers see it without Integrations (its addresses, calendar connections included, say the role can't open them), change routing rules, questions and custom fields, and see no log, approvals, forms or lead
   sources; staff and viewers open their own account, notifications and help. The database refuses the rest (`UX-3`).
-- **Nothing is written over:** the profile is saved over what the database has at that moment, only the fields that changed; hours and services, which are saved as a whole list, are
-  refused when the list isn't the one on screen any more, and the newest is shown.
+- **Somebody else's change is kept:** the profile is saved over what the database has at that moment, only the fields that changed; a field, the hours or the services that somebody
+  changed meanwhile are refused, and the newest is shown. The page checks this just before it saves, so two saves in the same instant can still cross; closing that needs a version on
+  the three save functions, as the receptionist's has (`CHANGED_SINCE`). Not built.
 - **Shown, not offered:** message templates, notification rules, usage alerts, retention periods and languages can't be changed here yet, so they have no switch or Edit. The
   notification rules say what the server does (`zella_notify`, `zella_claim_notification_emails`), and the page says when email sending is off (`UX-1`).
 

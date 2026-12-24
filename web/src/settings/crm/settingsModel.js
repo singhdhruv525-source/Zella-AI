@@ -9,25 +9,27 @@ export const tabsFor = (role) => (!hasBusinessSettings(role) ? [] : TABS.filter(
 // The pages that aren't part of a tab: each group is its own page, with its pages as tabs across the top. Billing stays here until its own page is built (D-379)
 export const GROUPS = { billing: "Billing", me: "My account", help: "Help and support", automations: "Automations", reports: "Reports" };
 const PARENT = { profile: "business", team: "business", receptionist: "services", phone: "communication", calendar: "integrations", crm: "leads", industry: "business", messages: "communication" };
-const PAGE_PARENT = { "team/assignment": "leads", "team/security": "security", "industry/services": "services", "industry/tables": "services", "industry/fields": "leads", "crm/export": "security", "crm/communication": "communication", "notifications/history": "notifications" };
+const PAGE_PARENT = { "team/assignment": "leads", "team/security": "security", "industry/services": "services", "industry/tables": "services", "industry/fields": "leads", "calendar/settings": "services", "calendar/rules": "hours", "calendar/notifications": "notifications", "crm/export": "security", "crm/communication": "communication", "notifications/history": "notifications" };
 const isTab = (k) => TABS.some(([t]) => t === k);
-// a tab this role has no access to: said so, never "doesn't exist"
-export const tabRefused = (role, section) => isTab(section) && !tabsFor(role).some(([k]) => k === section);
 export const parentOf = (section, sub) => PAGE_PARENT[`${section}/${sub}`] ?? PARENT[section] ?? (isTab(section) ? section : null);
 
 // What /settings/<section>/<sub> opens: { tab } or { group, page } or { tab, page } with Back. Every address of the Settings page before this one still opens (links in emails, the
 // calendar and mailbox sign ins come back to theirs). registry: this role's own pages. A page whose render is a word is part of that tab.
 export function placeOf(role, registry, section, sub) {
   const tabs = tabsFor(role).map(([k]) => k), cat = registry.find((c) => c.key === section), first = registry[0];
-  if (!section && tabs.length) return { tab: tabs[0] };
-  if (!sub && tabs.includes(section)) return { tab: section };
-  const page = cat && (sub ? cat.items.find((i) => i.key === sub) : GROUPS[section] ? cat.items[0] : null);
-  if (page && typeof page.render === "string") return tabs.includes(page.render) ? { tab: page.render } : { tab: tabs[0], missing: true };
-  if (page) return GROUPS[section] || !tabs.length ? { group: cat, page } : { tab: parentOf(section, sub), page };
-  if (cat && !sub && tabs.length) return { tab: parentOf(section) };
-  const missing = Boolean(section);
-  if (cat && GROUPS[section]) return { group: cat, page: cat.items[0], missing };
-  return tabs.length ? { tab: parentOf(section) && tabs.includes(parentOf(section)) ? parentOf(section) : tabs[0], missing } : { group: first, page: first.items[0], missing };
+  // a tab this role has, or its first tab with the reason: a page never opens under a tab the role can't
+  const under = (tab, page) => (tabs.includes(tab) ? { tab, ...(page && { page }) } : { tab: tabs[0], missing: true, refused: isTab(tab) });
+  if (!tabs.length) {
+    const page = cat && (sub ? cat.items.find((i) => i.key === sub) : cat.items[0]);
+    return page ? { group: cat, page } : cat ? { group: cat, page: cat.items[0], missing: true } : { group: first, page: first.items[0], missing: Boolean(section), refused: isTab(section) };
+  }
+  if (!section) return { tab: tabs[0] };
+  if (!sub && isTab(section)) return under(section);
+  if (!cat) return under(isTab(section) ? section : null);
+  const page = sub ? cat.items.find((i) => i.key === sub) : GROUPS[section] ? cat.items[0] : null;
+  if (page && typeof page.render === "string") return under(page.render);
+  if (GROUPS[section]) return { group: cat, page: page ?? cat.items[0], ...(!page && { missing: true }) };
+  const at = under(parentOf(section, sub), page); return sub && !page ? { ...at, missing: true } : at;
 }
 
 /* ---------- Hours ---------- */

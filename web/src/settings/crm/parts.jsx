@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { StateView } from "@/components/zv/StateView.jsx";
 import { Icon } from "@/Icon";
 import { Dot, H, MUTED, NOTE, Tag } from "../../siva/parts";
+import { useStopped } from "../../paymentStopContext";
 import { Problem, WriteButton } from "../../staff/parts";
 import { Panel } from "../../tasks/TaskPanel";
 
@@ -21,6 +22,7 @@ export const Act = ({ label, icon, children, ...p }) => <CardAction className="t
 
 // form: the useForm of SettingsKit (unsaved changes are protected when leaving); onSave: what Save does
 export function Box({ title, sub, action, form, onSave, ready = true, className, children }) {
+  const stopped = useStopped();
   const card = (
     <Card className={cn("tw:gap-4", form && "tw:pb-0", className)}>
       <CardHeader><CardTitle className="tw:text-base"><h2 className="tw:m-0 tw:text-base tw:font-semibold">{title}</h2></CardTitle>{sub && <CardDescription>{sub}</CardDescription>}{action}</CardHeader>
@@ -30,7 +32,7 @@ export function Box({ title, sub, action, form, onSave, ready = true, className,
         <Button type="button" variant="ghost" className={H} disabled={!form.dirty || form.busy} onClick={form.cancel}>Cancel</Button><WriteButton type="submit" disabled={!form.dirty || form.busy || !ready}>{form.busy ? "Saving…" : "Save changes"}</WriteButton></div>}
     </Card>
   );
-  return form ? <form noValidate onSubmit={(e) => { e.preventDefault(); if (form.dirty && !form.busy && ready) onSave(); }}>{card}</form> : card;
+  return form ? <form noValidate onSubmit={(e) => { e.preventDefault(); if (form.dirty && !form.busy && ready && !stopped) onSave(); }}>{card}</form> : card;
 }
 export const Row = ({ id, label, note, children }) => <div className="tw:grid tw:items-center tw:gap-2 tw:border-b tw:border-border tw:pb-4 tw:last:border-0 tw:last:pb-2 tw:md:grid-cols-[200px_minmax(0,1fr)] tw:md:gap-6 tw:[&_[data-slot=native-select-wrapper]]:w-full"><div>{id ? <Label htmlFor={id}>{label}</Label> : <span className="tw:text-sm tw:font-medium">{label}</span>}{note && <p id={id && `${id}n`} className={cn(NOTE, "tw:pt-1")}>{note}</p>}</div>{children}</div>;
 export const Rows = ({ children }) => <ul className="tw:m-0 tw:-my-2 tw:list-none tw:divide-y tw:divide-border tw:p-0">{children}</ul>;
@@ -47,15 +49,15 @@ export const Two = ({ left, right }) => <div className="tw:grid tw:items-start t
 
 // a side sheet with a form: work() saves and answers what to say, or throws in words
 export function FormPanel({ title, description, verb = "Save", check, work, onClose, onDone, id, children }) {
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), stopped = useStopped();
   async function save(e) {
-    e.preventDefault(); if (busy) return; const wrong = check?.(); if (wrong) return setProblem(wrong);
+    e.preventDefault(); if (busy || stopped) return; const wrong = check?.(); if (wrong) return setProblem(wrong);
     setBusy(true); setProblem(""); try { onDone(await work()); } catch (x) { setBusy(false); setProblem(x.message); }
   }
   return <Panel title={title} description={description} busy={busy} onClose={onClose} footer={<><Button type="button" variant="outline" className={H} disabled={busy} onClick={onClose}>Cancel</Button><WriteButton type="submit" form={id} disabled={busy}>{busy ? "Saving…" : verb}</WriteButton></>}><form id={id} noValidate onSubmit={save} onChange={() => setProblem("")} className={FORM}>{children}<Problem>{problem}</Problem></form></Panel>;
 }
 export function Confirm({ title, verb, work, onClose, onDone, children }) {
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
-  async function go() { setBusy(true); setProblem(""); try { onDone(await work()); } catch (x) { setBusy(false); setProblem(x.message); } }
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), stopped = useStopped();
+  async function go() { if (stopped) return; setBusy(true); setProblem(""); try { onDone(await work()); } catch (x) { setBusy(false); setProblem(x.message); } }
   return <AlertDialog open onOpenChange={(o) => !o && !busy && onClose()}><AlertDialogContent className="zv"><AlertDialogHeader><AlertDialogTitle>{title}</AlertDialogTitle><AlertDialogDescription>{children}</AlertDialogDescription></AlertDialogHeader><Problem>{problem}</Problem><AlertDialogFooter><AlertDialogCancel className={H} disabled={busy}>Cancel</AlertDialogCancel><WriteButton variant="destructive" disabled={busy} onClick={go}>{busy ? "Working…" : verb}</WriteButton></AlertDialogFooter></AlertDialogContent></AlertDialog>;
 }
