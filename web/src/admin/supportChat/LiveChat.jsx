@@ -20,6 +20,7 @@ import {
 } from "./chatAdmin";
 import { chatContext, closeChat, getChat, joinChat, leaveChat, listChats, postChat } from "./chatAdminApi";
 import { nearBottom } from "./chatScroll.js";
+import { RECEPTIONIST } from "../../receptionistName.js";
 
 const TAP = "tw:min-h-[var(--zella-tap-min)]";
 
@@ -199,7 +200,7 @@ export function BusinessPanel({ ctx, onOpenBusiness, onOpenSignup, onCreateTicke
         <Row k="Payments this month" v={b.paid_this_month > 1 ? <StatusBadge tone="warning">{b.paid_this_month} payments</StatusBadge> : String(b.paid_this_month ?? 0)} />
         {b.payment_stopped ? <Row k="Payment" v={<StatusBadge tone="danger">Payment stopped</StatusBadge>} /> : null}
       </Section>
-      <Section icon="support_agent" title="Ava and phone" locked={a.locked}>
+      <Section icon="support_agent" title={`${RECEPTIONIST} and phone`} locked={a.locked}>
         <Row k="Receptionist" v={<StatusBadge tone={a.answering ? "success" : "neutral"}>{a.answering ? "Answering calls" : "Not live yet"}</StatusBadge>} />
         <Row k="Voice" v={a.voice} />
         <Row k="Number" v={a.number_last4 ? `${a.phone_choice === "keep" ? "Their number" : "New number"}, ending ${a.number_last4}` : a.phone_choice === "keep" ? "Keeping their number" : a.phone_choice === "new" ? "New local number, after approval" : EMPTY} />

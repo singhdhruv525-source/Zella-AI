@@ -62,7 +62,7 @@ test("a failed step offers Retry step only for internal steps", async () => {
 test("an export's state in words", async () => {
   const { exportState } = await import("../src/businessLifecycle.js");
   assert.deepEqual(["requested", "running", "ready", "failed", "expired", "odd"].map((status) => exportState({ status })[0]),
-    ["Waiting for approval", "Being prepared", "Ready to download", "Failed", "Expired", "Unknown"]);
+    ["Waiting for approval", "Being prepared", "Ready", "Failed", "Expired", "Unknown"]);
 });
 
 test("request waits end on their own, and a list loaded after a long idle reads the time of the load", () => {

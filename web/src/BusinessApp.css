@@ -1083,11 +1083,6 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-threads small { display: block; overflow: hidden; color: var(--ba-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-thread-icon { width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; background: var(--ba-primary-soft); color: var(--zella-primary-text); }
 .ba-thread-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--ba-muted); font-size: 12px; }
-@media (max-width: 600px) { .ba-message-threads li { flex-wrap: wrap; } .ba-message-threads .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } }   /* the Messages list only */
-/* Sending failed: a reply that may have been sent shows its whole note, and on a phone its two buttons go under it */
-.ba-threads li.ba-failed-row small { white-space: normal; }
-@media (max-width: 600px) { .ba-failed-row { flex-wrap: wrap; } .ba-failed-row .ba-thread-meta { flex-basis: 100%; padding-left: 42px; } }
-@media (pointer: coarse) { .ba-failed-row .ba-btn { min-height: 44px; } }   /* a touch screen of any width */
 
 .ba-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .ba-stack-1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
@@ -1244,6 +1239,7 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
   /* .ba-btn in the selector: phone-nav.css loads later and sets .pn-sheet-foot .ba-btn to 44px at the same weight */
   .pn-sheet-foot .ba-btn.ba-call-primary { flex: 1 1 100%; justify-content: center; min-height: var(--zella-tap-primary); font-size: var(--zella-text-base); }
   .ba-check-notice .ba-btn.sm { height: auto; min-height: var(--zella-tap-min); }
+  .ba-problem-notice .ba-btn.sm { height: auto; min-height: var(--zella-tap-min); }
 }
 .ba-draft { background: var(--ba-subdued); border: 1px dashed var(--ba-border-strong); border-radius: 10px; padding: 10px 12px; }
 .ba-draft-label { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--ba-muted); display: flex; gap: 8px; align-items: center; }
@@ -1450,65 +1446,8 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
 .ba-clip { display: block; max-width: 280px; overflow: hidden; color: var(--ba-muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .ba-finish { padding: 12px; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-md); background: var(--ba-alt); }
 
-/* Unified inbox */
-.ba-inbox-filters { margin-bottom: 12px; overflow-x: auto; }
-.ba-inbox { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); min-height: 560px; border: 1px solid var(--ba-border); border-radius: var(--ba-radius-card); background: var(--ba-surface); overflow: hidden; }
-.ba-inbox-list { display: flex; flex-direction: column; max-height: 72vh; overflow-y: auto; border-right: 1px solid var(--ba-border); }
 .ba-pad { padding: 18px; }
-.ba-inbox-row { display: flex; gap: 10px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--ba-border); background: transparent; font: inherit; text-align: left; cursor: pointer; }
-.ba-inbox-row:hover { background: var(--ba-alt); }
-.ba-inbox-row.active { background: var(--ba-primary-soft); }
-.ba-inbox-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
-.ba-inbox-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.ba-inbox-line strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.ba-inbox-line time { flex-shrink: 0; color: var(--ba-muted); font-size: 11.5px; }
-.ba-inbox-row.unread strong { font-weight: 600; }
-.ba-inbox-unread { flex-shrink: 0; margin-left: auto; align-self: center; }
-.ba-inbox-unread + time { margin-left: 8px; }
-.ba-inbox-row small { overflow: hidden; color: var(--ba-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.ba-inbox-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-/* who the row is (tinted initials) with the channel as a small badge on the corner, like the big inbox tools */
-.ba-inbox-who { position: relative; flex-shrink: 0; width: 36px; height: 36px; }
-.ba-inbox-who .ba-avatar { width: 36px; height: 36px; }
-.ba-inbox-badge { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: var(--zella-card); color: var(--ba-muted); box-shadow: 0 0 0 1px var(--ba-border); }
-.ba-inbox-badge .ba-icon { font-size: 13px; }
-.ba-inbox-badge.bad { color: var(--zella-danger); }
-.ba-inbox-choose { display: grid; place-items: center; min-height: 320px; height: 100%; padding: 24px; }
-.ba-dot.ba-inbox-unread { width: 8px; height: 8px; border-radius: 50%; background: var(--ba-primary); }
-.ba-inbox-detail { min-width: 0; max-height: 72vh; overflow-y: auto; }
-.ba-inbox-pane { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
-.ba-inbox-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.ba-inbox-head small { display: flex; align-items: center; gap: 4px; color: var(--ba-muted); font-size: 12px; }
-.ba-inbox-back { display: none; }
 .ba-inbox-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-/* the reading pane: who, then the contact buttons and the three dots menu; the properties as pill pickers */
-.ba-inbox-person { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 220px; }
-.ba-inbox-person > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ba-inbox-person .ba-avatar { width: 40px; height: 40px; flex-shrink: 0; }
-.ba-inbox-actions { display: flex; align-items: center; gap: 6px; }
-.ba-inbox-actions .ba-icon-btn { width: 32px; padding: 0; justify-content: center; }
-.ba-inbox-handling { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--ba-border); border-radius: var(--zella-radius-sm); background: var(--zella-alt); }
-.ba-inbox-props { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-@media (max-width: 860px) { .ba-inbox-actions .ba-icon-btn { width: 44px; height: 44px; min-height: 44px; } .ba-inbox-actions .bd-row-more { width: 44px; height: 44px; min-height: 44px; } }
-.ba-thread { display: flex; flex-direction: column; gap: 8px; max-height: 340px; padding: 4px 2px; overflow-y: auto; }
-.ba-msg { align-self: flex-start; max-width: 80%; padding: 8px 12px; border-radius: 12px; background: var(--ba-subtle); }
-.ba-msg.mine { align-self: flex-end; background: var(--ba-primary-soft); }
-.ba-msg b { display: block; margin-bottom: 1px; font-size: 11px; }
-.ba-msg p { margin: 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
-.ba-msg small { display: block; margin-top: 3px; color: var(--ba-muted); font-size: 11px; }
-.ba-msg-system { align-self: center; margin: 0; color: var(--ba-muted); font-size: 12px; }
-.ba-internal { margin: 0; padding: 0; list-style: none; border-left: 3px solid var(--ba-warning); border-radius: var(--ba-radius-sm); background: var(--ba-warning-bg); }
-.ba-internal li { padding: 8px 12px; }
-.ba-internal p { margin: 2px 0 0; font-size: 13px; white-space: pre-wrap; }
-.ba-composer { display: flex; flex-direction: column; gap: 8px; }
-.ba-composer textarea, .ba-composer input { width: 100%; }
-.ba-blocked { margin: 0; padding: 10px 12px; border: 1px dashed var(--ba-border-strong); border-radius: var(--ba-radius-sm); }
-@media (max-width: 860px) {
-  .ba-inbox { grid-template-columns: 1fr; }
-  .ba-inbox.has-open .ba-inbox-list { display: none; }
-  .ba-inbox:not(.has-open) .ba-inbox-detail { display: none; }
-  .ba-inbox-back { display: inline-flex; }
-}
 
 /* Check-ins */
 .ba-columns.four { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }

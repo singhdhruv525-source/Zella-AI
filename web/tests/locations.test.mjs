@@ -164,6 +164,7 @@ test("hours: 12 hour times, Monday first, today in the location's own zone", () 
 });
 
 test("refusals in plain words, always saying nothing changed (UX-10, DB-12)", () => {
+  assert.equal(errorWords("FALLBACK_LOOPS"), "That's a Zella Voice number, so it can't be the fallback number: calls sent there would come straight back. Use a phone a person answers. Nothing was changed.");   // D-273
   assert.equal(errorWords("LOCATION_LIMIT_REACHED"), "The plan allows no more locations. Nothing was changed.");
   assert.equal(errorWords("PAID_LOCATION_NEEDS_OWNER"), "A paid extra location needs the business's owner. Nothing was changed.");
   assert.equal(errorWords("FUTURE_BOOKINGS", { appointments: "appointments" }), "It still has future appointments. Move or cancel them first. Nothing was changed.");
@@ -316,6 +317,8 @@ test("history rows: what, when in the location's zone, who and why", () => {
   const r = historyRow({ at: "2026-12-01T21:20:00Z", action: "location.setting_changed", by_name: "Sam Okafor", by: "platform", reason: "Owner asked by phone", after: { key: "transfers" } }, "America/Chicago", "CT");
   assert.deepEqual(r, { title: "Changed a setting for one location: transfers", meta: "Dec 1, 3:20 PM CT. Sam Okafor, Zella Voice team. Reason: Owner asked by phone." });
   assert.equal(historyRow({ at: "2026-12-01T21:20:00Z", action: "location.resumed", by: "schedule" }, "America/New_York", "").meta, "Dec 1, 4:20 PM. On its scheduled date.");
+  // a business gets our people's changes without a person or a side (D-363)
+  assert.equal(historyRow({ at: "2026-12-01T21:20:00Z", action: "location.resumed", by_name: "Zella Voice", by_user: null, by: null }, "America/New_York", "").meta, "Dec 1, 4:20 PM. Zella Voice.");
 });
 
 test("why a booking can't move, and the close flow's tiles", () => {

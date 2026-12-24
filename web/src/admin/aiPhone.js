@@ -6,7 +6,7 @@
 import { LIVE_SWITCHES } from "../copy/liveSwitches.js";
 import { settingLabel } from "../copy/settingLabels.js";
 import { humanize } from "../copy/labels.js";
-import { decideOutcome, failureNote, listOrNull } from "../copy/secondPerson.js";
+import { decideOutcome, failureText, listOrNull } from "../copy/secondPerson.js";
 import { formatCount, formatMonthDay } from "../lib/format.js";
 
 // ---------- views and addresses ----------
@@ -243,7 +243,7 @@ export function receptionistChips(agents) {
 const GROUPS = [
   ["Calls and AI", ["calls_live", "call_intel_live", "knowledge_ai_live", "voice_samples_live", "vapi_deletion_live", "call_reconcile_live"]],
   ["Phone", ["number_orders_enabled", "setup_test_calls_live", "provider_checks_live"]],
-  ["Texts and email", ["sms_live", "email_live", "reviews_live", "review_ai_live", "spam_workflow_live", "spam_ai_live"]],
+  ["Texts and email", ["sms_live", "email_live", "reviews_live", "review_ai_live", "text_suggestions_live", "spam_workflow_live", "spam_ai_live"]],
 ];
 const SWITCH_HELP = {
   setup_test_calls_live: "Test calls to a business's own number during setup. Every call is logged.",
@@ -296,9 +296,9 @@ export function askStopWords(r) {
   return r?.repeated ? "Someone had already asked. Yours is recorded too, and the two Zella Voice owners were alerted again. Nothing has stopped yet."
     : "Sent to the two Zella Voice owners. Nothing has stopped yet.";
 }
-// A failed cancel is an error, and says "Nothing was changed" only for a server refusal (failureNote, UX-10).
+// A failed cancel is an error, and says "Nothing was changed" only for a server refusal, once (failureText, UX-10).
 export function cancelFailWords(e) {
-  return `${e?.message || "The request couldn't be canceled."} ${failureNote(e)}`;
+  return failureText(e, "The request couldn't be canceled.");
 }
 
 // "Stop something": the first switch that is on and that this person can turn off or ask to stop.

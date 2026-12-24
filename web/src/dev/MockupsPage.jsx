@@ -1,6 +1,9 @@
 import PaymentStopPreview from "./PaymentStopPreview.jsx";
 import { CRM_BASE } from "./KitCrmBase.jsx";
 import { CRM_COMMON } from "./KitCrmCommonBase.jsx";
+import { CALLS_FULL } from "./KitCallsFull.jsx";
+import { MESSAGES_FULL } from "./KitMessagesFull.jsx";
+import { TASKS_FULL } from "./KitTasksFull.jsx";
 import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 // Development only (/dev/mockups/<page>): mock-ups of the admin pages for the owner to approve before they are built,
 // made from the real building blocks with example data. Never in a production bundle (App.jsx, import.meta.env.DEV).
@@ -618,6 +621,9 @@ export default function MockupsPage() {
   if (key.startsWith("mod-")) return <ModernRoute routeKey={key} />;
   if (key === "sua-notes") return <AppNotes />;
   if (SIGNUP[key]) { const Screen = SIGNUP[key]; return <Screen />; }
+  if (CALLS_FULL[key]) { const Screen = CALLS_FULL[key]; return <Screen />; }   // Calls, with everything that should be there
+  if (MESSAGES_FULL[key]) { const Screen = MESSAGES_FULL[key]; return <Screen />; }   // Messages, in the Calls layout
+  if (TASKS_FULL[key]) { const Screen = TASKS_FULL[key]; return <Screen />; }   // Tasks, in the same layout
   if (CRM_COMMON[key]) { const Screen = CRM_COMMON[key]; return <Screen />; }   // the CRM common base
   if (CRM_BASE[key]) { const Screen = CRM_BASE[key]; return <Screen />; }   // the CRM base: its own shell
   if (key === "payment-stop") return <PaymentStopPreview />;   // the CRM's own frame, not the admin shell

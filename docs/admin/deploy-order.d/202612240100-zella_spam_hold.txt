@@ -1,0 +1,2 @@
+# No automatic call back, text or email to a caller the spam check flagged until a person says Not spam. Independent of the other pending files.
+sql: sql/zella_spam_hold.sql

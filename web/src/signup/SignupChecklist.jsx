@@ -5,7 +5,7 @@
 // done. Every save is a function of sql/zella_signup_checklist.sql that checks the caller and works on their own
 // application only; the phone number to forward from is stored on the server and only its last four digits come back.
 // Nothing is bought here: a new number's area code is noted, and the number is picked and bought at approval. The test
-// call is the owner calling Ava from their own phone (owner, 21 Dec 2026): no number of theirs is asked for. After
+// call is the owner calling the receptionist from their own phone (owner, 21 Dec 2026): no number of theirs is asked for. After
 // payment the earlier answers can still change until approval (D-339); the plan is locked.
 import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -28,6 +28,7 @@ import { CHANGE_WORDS, FORWARD_WHEN, marksNeedReload, changesList, NOTIFY_DEFAUL
 import { SignupFrame, SignupMessage, TAP } from "./SignupFrame";
 import { TeachCardsPanel } from "./SignupTeach";
 import { useTeamMarks } from "./teamMarksContext";
+import { RECEPTIONIST } from "../receptionistName";
 
 const BADGE = { required: <StatusBadge tone="neutral">Required</StatusBadge>, recommended: <StatusBadge tone="info">Recommended</StatusBadge> };
 const DOT = { done: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]", review: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]",
@@ -104,7 +105,7 @@ function TestCallPanel({ open, item, onSaved }) {
   const [problem, setProblem] = useState("");
   if (!open) {
     return (
-      <Panel id="ck-call" title="Call Ava yourself" description="Call Ava from your phone and hear her answer like a customer would, in one call of up to 2 minutes.">
+      <Panel id="ck-call" title={`Call ${RECEPTIONIST} yourself`} description={`Call ${RECEPTIONIST} from your phone and listen like a customer would, in one call of up to 2 minutes.`}>
         <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-alt)] tw:p-3">
           <Icon name="schedule" size="sm" />
           <span><span className="tw:block tw:font-semibold">Test calls open soon</span><span className="tw:text-sm tw:text-muted-foreground">You can submit without one. Your first calls after approval are the real test.</span></span>
@@ -114,10 +115,10 @@ function TestCallPanel({ open, item, onSaved }) {
   }
   if (item?.state === "requested") {
     return (
-      <Panel id="ck-call" title="Call Ava yourself" description="One call of up to 2 minutes, from your phone.">
+      <Panel id="ck-call" title={`Call ${RECEPTIONIST} yourself`} description="One call of up to 2 minutes, from your phone.">
         <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:bg-[var(--zella-primary-soft)] tw:p-3">
           <Icon name="call" size="sm" />
-          <span><span className="tw:block tw:font-semibold">Your test call is requested</span><span className="tw:text-sm tw:text-muted-foreground">Call Ava from your phone once her test line is connected. It shows here. Talk to her like a customer would.</span></span>
+          <span><span className="tw:block tw:font-semibold">Your test call is requested</span><span className="tw:text-sm tw:text-muted-foreground">Call {RECEPTIONIST} from your phone once the test line is connected. It shows here. Talk like a customer would.</span></span>
         </div>
       </Panel>
     );
@@ -129,7 +130,7 @@ function TestCallPanel({ open, item, onSaved }) {
     finally { setBusy(false); }
   }
   return (
-    <Panel id="ck-call" title="Call Ava from your phone" description="You call Ava's test line from your own phone and talk to her like a customer would, up to 2 minutes. Up to 3 a day. We don't need your number.">
+    <Panel id="ck-call" title={`Call ${RECEPTIONIST} from your phone`} description={`You call ${RECEPTIONIST}'s test line from your own phone and talk like a customer would, up to 2 minutes. Up to 3 a day. We don't need your number.`}>
       {problem ? <p role="alert" className="tw:text-sm tw:text-[var(--zella-danger)]">{problem}</p> : null}
       <div><Button className={TAP} disabled={busy} aria-busy={busy || undefined} onClick={ask}>{busy ? <Spinner /> : <Icon name="call" size="sm" />}Request a test call</Button></div>
     </Panel>
@@ -195,7 +196,7 @@ export function SignupPhone({ item, businessPhone, searchOpen, onBack, onSaved }
                 <FieldDescription>We show the forwarding steps for your phone company once your business is approved.</FieldDescription>
               </Field>
               <Field>
-                <FieldLabel id="ck-when-label">Forward to Ava</FieldLabel>
+                <FieldLabel id="ck-when-label">Forward to {RECEPTIONIST}</FieldLabel>
                 <RadioGroup value={when} onValueChange={setWhen} aria-labelledby="ck-when-label" className="tw:grid tw:gap-2">
                   {FORWARD_WHEN.map(([v, t, d]) => (
                     <label key={v} htmlFor={`ck-when-${v}`} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-start tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:p-3">
@@ -259,7 +260,7 @@ export function SignupNotifications({ item, email, onBack, onSaved }) {
 
 /* ---------------- what Zella Voice asked to change (sql/zella_signup_approval.sql) ---------------- */
 
-// each item with where to fix it: the business, Teach Ava and the receptionist reopen their own step (the server opens
+// each item with where to fix it: the business, Teach the receptionist and the receptionist reopen their own step (the server opens
 // them only while they are asked); the ID photo, phone, notifications and test call are rows of this list
 function ChangesAsked({ changes, message, go, onFix }) {
   const items = Array.isArray(changes?.items) ? changes.items : [];
@@ -313,7 +314,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState("list");    // list, phone, notifications
   const [open, setOpen] = useState("");        // id, call: the panel under the list
-  const [teachSaved, setTeachSaved] = useState({});   // Teach Ava answers saved here, laid over the stored ones (#929 review)
+  const [teachSaved, setTeachSaved] = useState({});   // Teach the receptionist answers saved here, laid over the stored ones (#929 review)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(null);
@@ -356,7 +357,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
     setSaved(null);
     last.current = key === "call" ? "test_call" : key;
     if (key === "phone" || key === "notifications") { setView(key); return; }
-    // D-340: the seven Teach Ava cards open under the list
+    // D-340: the seven Teach the receptionist cards open under the list
     if (key === "teach") { setOpen(open === "teach" ? "" : "teach"); if (open !== "teach") focusPanel("teach-panel-title"); return; }
     const opening = open !== key;
     setOpen(opening ? key : "");
@@ -380,7 +381,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
   return (
     <SignupFrame step="setup" title="Almost there" lead="A few quick things before we go live. Your answers save as you go." saved={saved}
       next={changes ? "Send back for review" : "Submit for approval"} onNext={submit} busy={busy} error={error}
-      hint={ready ? undefined : "Opens when your ID, phone, notifications and Teach Ava are done."}>
+      hint={ready ? undefined : `Opens when your ID, phone, notifications and Teach ${RECEPTIONIST} are done.`}>
       <div className="tw:grid tw:gap-4">
         {changes ? <ChangesAsked changes={askedChanges(data)} message={changesList(data.application).message} go={go} onFix={act} /> : null}
         <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span id="ck-progress" tabIndex={-1} className="tw:text-sm tw:text-muted-foreground tw:outline-none">{done} of {rows.length} done</span>{ready ? <StatusBadge tone="success">Ready to submit</StatusBadge> : <StatusBadge tone="warning">Action needed</StatusBadge>}</div>
@@ -411,7 +412,7 @@ export function SignupChecklist({ status, refresh, go, session }) {
           <p className="tw:text-sm tw:text-muted-foreground">You can still change these until Zella Voice approves your business. Your plan is set; change it from Billing once you're live.</p>
           <div className="tw:flex tw:flex-wrap tw:gap-2">
             <Button variant="outline" className={TAP} onClick={() => go("business")}><Icon name="storefront" size="sm" />Business</Button>
-            <Button variant="outline" className={TAP} onClick={() => go("teach")}><Icon name="school" size="sm" />Teach Ava</Button>
+            <Button variant="outline" className={TAP} onClick={() => go("teach")}><Icon name="school" size="sm" />Teach {RECEPTIONIST}</Button>
             <Button variant="outline" className={TAP} onClick={() => go("voice")}><Icon name="record_voice_over" size="sm" />Receptionist</Button>
           </div>
         </section>}

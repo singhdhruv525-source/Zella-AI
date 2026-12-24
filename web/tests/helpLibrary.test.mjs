@@ -4,11 +4,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { OUT, SEED, articles, buildLibrary, buildSeed, parseArticle } from "../scripts/build-help-library.mjs";
+import { createHash } from "node:crypto";
+import { OUT, SEED, articles, buildLibrary, parseArticle } from "../scripts/build-help-library.mjs";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 
-test("the bundle and the seed are current", () => {
+test("the bundle is current, and the first published version stays as it was applied", () => {
   assert.equal(readFileSync(OUT, "utf8"), buildLibrary());
-  assert.equal(readFileSync(SEED, "utf8"), buildSeed());
+  assert.equal(createHash("md5").update(readFileSync(SEED)).digest("hex"), "8ffe98daf93682d32cd3f6ceb6eeb8b1");
 });
 
 test("the library covers how Zella Voice works, by topic", () => {
@@ -16,7 +18,7 @@ test("the library covers how Zella Voice works, by topic", () => {
   const topics = new Set(all.map((a) => a.topic));
   for (const t of ["product", "ava", "crm", "plans", "phone", "integrations", "billing", "signup", "privacy", "account", "app", "support"]) assert.ok(topics.has(t), t);
   const titles = all.map((a) => a.title);
-  for (const t of ["What Ava does on a call", "Texts and email", "The CRM", "Plans and add ons", "Phone numbers", "Texting registration", "Integrations",
+  for (const t of [`What ${RECEPTIONIST} does on a call`, "Texts and email", "The CRM", "Plans and add ons", "Phone numbers", "Texting registration", "Integrations",
     "Billing", "Signing up", "The card hold", "Privacy and recording", "Signing in and two step sign in", "Your team and their access", "The Zella Voice app", "Getting help"]) {
     assert.ok(titles.includes(t), t);
   }

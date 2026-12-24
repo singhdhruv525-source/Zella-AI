@@ -6,23 +6,25 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "./crm/attention";
 import {
   AutomationsPage, CalendarPage, CustomersPage, LeadsPage,
-  MessagesPage, ReceptionistPage,
+  ReceptionistPage,
 } from "./BusinessPages";
 import { BusinessSettingsPage } from "./BusinessSettings";
 import { ReconnectBanner } from "./BusinessReports";
 import { TeamPage } from "./BusinessTeam";
-import { DraftsPage, LiveNoticeBanner, LiveNoticeModal } from "./BusinessDrafts";
-import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./BusinessAccess";
+import { LiveNoticeBanner, LiveNoticeModal } from "./BusinessDrafts";
+import { AccessPage, ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
 import PersonProfile from "./BusinessProfile";
 import { KnowledgePage } from "./BusinessKnowledge";
 import { RecordSettingsPage, RecordsPage, useRecordTypes } from "./BusinessRecords";
 import { NotificationsBell, WaitlistPage } from "./BusinessWork";
+import { MessagesPage } from "./messages/MessagesPage";
+import { LIST_TABS, tabPage } from "./messages/messageModel";
 import { CallsSection } from "./calls/CallsHub";
 import { CALL_PAGES } from "./calls/callsHub";
+import { useCallsTodo } from "./calls/useCallsTodo";
 import { TasksSection } from "./tasks/TasksHub";
 import { NewTaskModal } from "./tasks/TaskPanel";
 import { TASK_PAGES } from "./tasks/tasksModel";
-import { InboxPage } from "./BusinessInbox";
 import { CheckInsPage } from "./BusinessCheckIns";
 import { TablesPage } from "./BusinessTables";
 import { DispatchPage, RecurringPage, ResourcesPage } from "./BusinessScheduling";
@@ -72,6 +74,7 @@ import { ListTools, PhoneUi } from "./navigation/phoneContext";
 import { useCrmSignals } from "./navigation/useCrmSignals";
 import { todayConfig } from "./todayConfig";
 import { PaymentStopped } from "./paymentStopContext";
+import { RECEPTIONIST } from "./receptionistName.js";
 
 // The CRM each client business uses (Stitch design). Routes:
 //   /welcome  set password from an invitation or reset email
@@ -218,6 +221,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const [refreshKey, setRefreshKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNoticeRaw] = useState("");
+  const [messagesChanged, setMessagesChanged] = useState(0);   // the menu's count is read again when Messages changes something
+  const [messageList, setMessageList] = useState("todo");   // Messages: which of its lists is open (To do, All, Spam)
   // P21: on a phone, messages after an action appear above the bar (a toast) instead of the banner at the top.
   // `phone` and `toaster` are set further down; this only runs later, from an event.
   const setNotice = (message) => (phone && message ? toaster.show(warm(message, workspace)) : setNoticeRaw(warm(message, workspace)));
@@ -326,7 +331,9 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   }
 
   const allItems = flatten(groups);
-  const found = route.extra ? null : allItems.find((i) => i.page === page);
+  // Settings holds everyone's own profile and sign in (the account menu), so it opens for every role, in the menu or not
+  const found = route.extra ? null : allItems.find((i) => i.page === page)
+    ?? (page === "settings" && nav.status === "ready" ? { page, label: "Settings" } : undefined);
   // Shown in place of a page: the menu or record types still loading, the configuration failed to load, not allowed
   // for this role, plan or industry, or unknown.
   const missing = found ? null
@@ -374,9 +381,11 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   // read on every screen size: the bell shows "Needs you now" too (owner, 25 Nov 2026)
   const signals = useCrmSignals(workspace, { enabled: !navPreview, attention, refreshKey });
   // the menu's counts beside the waiting callers: Home counts only what is urgent (owner, 22 Dec 2026)
-  const counts = useMenuCounts(workspace, { enabled: !navPreview, refreshKey });
-  const badges = { urgent: attention + (counts.callbacks ?? 0), attention, messages: counts.messages ?? 0 };
-  const strip = phone && current.key !== "attention" ? crmStrip(attention, signals.oldest) : null;
+  const counts = useMenuCounts(workspace, { enabled: !navPreview, refreshKey: `${refreshKey}:${messagesChanged}` });
+  // who waits on Calls: its To do list and the number beside Calls are one answer (D-367)
+  const callsTodo = useCallsTodo(workspace, { enabled: !navPreview && nav.status === "ready", refreshKey: `${refreshKey}|${attention}`, canCalls: canGo("calls") });
+  const badges = { urgent: attention + (counts.callbacks ?? 0), attention, calls: callsTodo.rows?.length ?? 0, messages: counts.messages ?? 0 };
+  const strip = phone && !CALL_PAGES.includes(current.key) ? crmStrip(attention, signals.oldest) : null;
   const canLead = workspace.role !== "viewer" && !stopped;
   const walkIn = canBook && todayConfig(nav.data?.industry?.slug).walkIn
     ? { key: "walkin", label: nav.data?.industry?.slug === "restaurant" ? "Seat a walk in" : "Add a walk in", icon: "directions_walk", onClick: () => openBooking({ walkIn: true }) } : null;
@@ -451,10 +460,9 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "customers" && <CustomersPage workspace={workspace} query={search} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "calendar" && <CalendarPage workspace={workspace} industry={nav.data?.industry?.slug} stopped={stopped} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {CALL_PAGES.includes(key) && (
-        <CallsSection page={key} workspace={workspace} base={base} can={canGo} attention={attention} lateCallbacks={counts.callbacks} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
-          onChanged={countAttention} onBook={canBook ? (customer) => openBooking({ customer }) : undefined} />
+        <CallsSection page={key} workspace={workspace} base={base} can={canGo} todo={callsTodo} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
+          onChanged={() => { countAttention(); callsTodo.reload(); }} onBook={canBook ? (customer) => openBooking({ customer }) : undefined} />
       )}
-      {key === "messages" && <MessagesPage workspace={workspace} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "receptionist" && <ReceptionistPage workspace={workspace} paymentStop={paymentStop} onNotice={setNotice} onReload={onReload} />}
       {key === "automations" && <AutomationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {TASK_PAGES.includes(key) && (
@@ -478,13 +486,16 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         <RecordSettingsPage workspace={workspace} types={records.types} loaded={records.loaded} canManage={["owner", "admin", "manager"].includes(workspace.role)} onNotice={setNotice} onChanged={records.reload} loadError={records.error} />
       )}
       {key === "team" && <TeamPage workspace={workspace} email={email} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "drafts" && <DraftsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "access" && <AccessPage workspace={workspace} userId={userId} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "approvals" && <ApprovalsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "failed" && <FailedWorkPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "security" && <SecurityLogPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "checkins" && <CheckInsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
-      {key === "inbox" && <InboxPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
+      {["inbox", "messages", "drafts", "failed"].includes(key) && (
+        <MessagesPage key={workspace.id} workspace={workspace} userId={userId} page={key} list={messageList} onChanged={() => setMessagesChanged((n) => n + 1)} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
+          callHref={canGo("calls") ? (id) => `${base}/calls?call=${id}` : undefined} onOpenCall={navigate} onBook={canBook ? (customer) => openBooking({ customer }) : undefined}
+          onPlans={["owner", "admin"].includes(workspace.role) ? () => navigate(`${base}/settings/billing`) : undefined}
+          onTab={(tab) => { if (LIST_TABS.includes(tab)) setMessageList(tab); if (tabPage(tab) !== current.key) setPage(tabPage(tab)); }} />
+      )}
       {key === "lead-sources" && <LeadSourcesPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "reports" && <ReportsPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "integrations" && <IntegrationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
@@ -568,7 +579,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
               <button type="button" className="ba-btn sm" onClick={countAttention}>Try again</button>
             </div>
           )}
-          {/* the Calls pages have the count on their own tab */}
+          {/* the Calls page lists them itself */}
           {attention > 0 && ![...CALL_PAGES, "today"].includes(current.key) && !phone && (
             <div className="ba-banner alert" role="alert">
               <span><strong>{attention === 1 ? "1 caller needs" : `${attention} callers need`} a person.</strong> Your AI receptionist handed them over.</span>
@@ -969,7 +980,7 @@ const PREVIEW_WORKSPACE = {
     appointments: "Appointments", staff: "Dentist", staff_plural: "Dentists",
   },
   modules: ["ai-receptionist", "automations", "calendar", "calls", "sms", "email"],
-  receptionist: { name: "Ava", status: "active" },
+  receptionist: { name: RECEPTIONIST, status: "active" },
   phone_connected: true,
   voice_connected: true,
 };

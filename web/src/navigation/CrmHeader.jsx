@@ -1,5 +1,6 @@
 // The CRM's header and sidebar top, as the UI Kit's Dashboard Shell has them (owner approved 22 Dec 2026): the business
 // switcher, notifications, light and dark (when ready), Customize and the account menu; the search sits in the sidebar.
+import { hasBusinessSettings } from "../settings/settingsAccess.js";
 import { useEffect, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ function BusinessLogo({ name, url, small }) {
 // Switch business, or open this one's settings.
 export function BusinessSwitcher({ workspace, workspaces, config, onSwitch, onGo, canManage }) {
   const about = [config?.industry?.name ?? workspace.industry, config?.location].filter(Boolean).join(", ");
-  const settings = [["storefront", "Business profile", "settings/profile/info"], ["widgets", "Modules and industry", "settings/industry/modules"],
+  const settings = !hasBusinessSettings(workspace.role) ? [] : [["storefront", "Business profile", "settings/profile/info"], ["widgets", "Modules and industry", "settings/industry/modules"],
     ...(canManage ? [["group_add", "Team members", "settings/team/members"]] : []), ["credit_card", "Plan and billing", "settings/billing/plan"]];
   return (
     <DropdownMenu modal={false}>
@@ -43,7 +44,7 @@ export function BusinessSwitcher({ workspace, workspaces, config, onSwitch, onGo
             {i === 0 ? <Icon name="check" size="sm" /> : null}
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
+        {settings.length > 0 && <DropdownMenuSeparator />}
         {settings.map(([icon, label, path]) => <DropdownMenuItem key={path} className={ROW} onSelect={() => onGo(path)}><Icon name={icon} size="sm" />{label}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -63,7 +64,7 @@ export function UserMenu({ email, name, role, onGo, onSignOut }) {
           <span className="tw:flex tw:min-w-0 tw:flex-col tw:leading-tight"><span className="tw:truncate tw:font-semibold">{name || email}</span><span className="tw:truncate tw:text-xs tw:font-normal tw:text-muted-foreground">{name ? `${email}, ${role}` : role}</span></span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {[["person", "My profile", "settings/me/profile"], ["lock", "Password and security", "settings/me/security"], ["palette", "Appearance", "settings/me/appearance"], ["credit_card", "Plan and billing", "settings/billing/plan"], ["notifications", "Notification settings", "settings/notifications/history"]].map(item)}
+        {[["person", "My profile", "settings/me/profile"], ["lock", "Password and security", "settings/me/security"], ["palette", "Appearance", "settings/me/appearance"], ...(hasBusinessSettings(role.toLowerCase()) ? [["credit_card", "Plan and billing", "settings/billing/plan"]] : []), ["notifications", "Notification settings", "settings/notifications/history"]].map(item)}
         <DropdownMenuSeparator />
         {item(["help", "Help and support", "settings/help/tickets"])}
         <DropdownMenuSeparator />

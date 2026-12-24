@@ -17,6 +17,7 @@ import { supabase } from "../supabase";
 import { emailExists, sendSignupCode, signupStart, signUpWith, verifySignupCode } from "./signupApi";
 import { signupError } from "./signupModel";
 import { TAP } from "./SignupFrame";
+import { RECEPTIONIST } from "../receptionistName";
 
 const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY;
 
@@ -185,7 +186,7 @@ export function SignupAccount({ session, status, refresh }) {
     );
   }
   return (
-    <Shell focusKey="email" title="Let's get Ava answering for you" lead="Your AI receptionist is about 10 minutes away.">
+    <Shell focusKey="email" title={`Let's get ${RECEPTIONIST} answering for you`} lead="Your AI receptionist is about 10 minutes away.">
       <div className="tw:grid tw:gap-3">
         <Button variant="outline" className={`tw:w-full ${TAP}`} onClick={() => social("google")}><Icon name="account_circle" size="sm" />Continue with Google</Button>
         <Button variant="outline" className={`tw:w-full ${TAP}`} onClick={() => social("apple")}><Icon name="ios" size="sm" />Continue with Apple</Button>

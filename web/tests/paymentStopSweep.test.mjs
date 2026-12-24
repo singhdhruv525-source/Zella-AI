@@ -14,18 +14,18 @@ test("the shell shares the stop with every page", () => {
   assert.match(src("BusinessApp.jsx"), /<PaymentStopped\.Provider value=\{stopped\}>/);
 });
 
-test("Callbacks: no Add callback, no Called or round check, no change in the details; Call stays a phone link", () => {
-  const f = src("BusinessCallbacks.jsx");
-  const page = between(f, "export function CallbacksPage");
-  assert.match(page, /const stopped = useStopped\(\);/);
-  assert.match(page, /\{!stopped && workspace\.role !== "viewer" && <Button[^\n]*Add callback/);
-  assert.match(page, /stopped \? <p className="pn-hint">\{PAYMENT_STOP_READ_ONLY\}<\/p>/);
-  assert.match(page, /const writable = !closed && !stopped && mayWorkOn\(workspace, c\.assigned_to\);/);
-  assert.match(page, /\{writable && <button type="button" className="pn-check"/);
-  assert.match(page, /writable && \{ key: "called"/);
-  assert.match(page, /if \(stopped \|\| !mayWorkOn\([^\n]*\) return;/, "Call doesn't try to record a try the database refuses");
-  assert.match(page, /\{!closed && !stopped && mayWorkOn\(workspace, c\.assigned_to\) && <Button [^\n]*onClick=\{\(\) => setOpen\(\{ cb: c, finishing: true \}\)\}>Mark contacted/);
-  const detail = between(f, "function CallbackDetail", "const TABS");
+test("Calls: no Add callback, no button that changes a call or a callback, no change in the details; Call stays a phone link", () => {
+  const f = src("BusinessCallbacks.jsx"), hub = src("calls/CallsHub.jsx"), view = src("calls/CallView.jsx");
+  assert.match(hub, /stopped = useStopped\(\);/);
+  assert.match(hub, /!stopped && workspace\.role !== "viewer" && <Button[^\n]*Add callback/);
+  assert.match(view, /const stopped = useStopped\(\);/);
+  assert.match(view, /const canWrite = workspace\.role !== "viewer" && !stopped;/);
+  assert.match(view, /\{stopped && workspace\.role !== "viewer" && <p className=\{MUTED\}>\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
+  assert.match(view, /const mayNext = next && canWrite && mayWorkOn\(workspace, next\.assigned_to\);/);
+  assert.match(view, /const calling = \(\) => \{ if \(mayNext && /, "Call doesn't try to record a try the database refuses");
+  assert.match(view, /mayNext \? \["cb", "check", "Mark handled"/);
+  assert.match(view, /const callNow = [^\n]*href=\{`tel:\$\{number\}`\}/);
+  const detail = between(f, "function CallbackDetail");
   assert.match(detail, /const stopped = useStopped\(\);/);
   assert.match(detail, /\{!closed && stopped && <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
   assert.match(detail, /\{!closed && !stopped && mine && \(/);
@@ -85,17 +85,23 @@ test("Customers and Leads lists: no Add button", () => {
   assert.doesNotMatch(src("BusinessLeads.jsx"), /setAdding\(true\)/);
 });
 
-// Main's inbox (since #683) has one `locked` flag for every control, chip selects instead of selects, and Mark unread in
-// a More menu: while stopped, locked is set, and Take over or hand back, the More menu and the note form are not shown.
-test("Inbox: no reply, take over, assignment, status, unread or note while stopped; the composer says why", () => {
-  const pane = between(src("BusinessInbox.jsx"), "function ConversationPane", "/**");
-  assert.match(pane, /const stopped = useStopped\(\);/);
-  assert.match(pane, /const blockedWhy = stopped \? \{ text: PAYMENT_STOP_READ_ONLY \} : /);
-  assert.match(pane, /const locked = Boolean\(busy\) \|\| !conversationReady \|\| stopped;/);
-  assert.match(pane, /\{!stopped && <button type="button" className="ba-btn sm" disabled=\{locked\}\s*onClick=\{\(\) => run\("handover"/);
-  assert.equal((pane.match(/<ChipSelect label="(Assigned to|Priority|Status)"[^\n]*disabled=\{locked\}/g) ?? []).length, 3, "assigned, priority, status");
-  assert.match(pane, /\{!stopped && more\.length > 0 && <ManageMenu/, "Mark unread lives in the More menu");
-  assert.match(pane, /\{!stopped && <form className="ba-inline-form ba-note-form"/);
+// One flag, canWrite, covers the failed payment stop and a role that only reads (Messages, D-353).
+test("Messages: no reply, take over, assignment, status, unread, note, suggestion or new message while stopped; the composer says why", () => {
+  const page = src("messages/MessagesPage.jsx"), pane = src("messages/ConversationPane.jsx");
+  assert.match(page, /const canWrite = workspace\.role !== "viewer" && !stopped;/);
+  assert.match(page, /\{canWrite && !old && <NewMessage /);
+  assert.match(page, /const newButton = canWrite && !old && /);
+  assert.match(pane, /const asksNow = stopped \? \{ text: PAYMENT_STOP_READ_ONLY \} : !canWrite \? /);
+  assert.match(pane, /const locked = Boolean\(busy\) \|\| !ready \|\| !canWrite;/);
+  assert.match(pane, /canWrite && \(who\.who === "siva" \? <Button disabled=\{locked\} onClick=\{handOver\}/);
+  assert.match(pane, /\{canWrite && <Button variant="ghost" disabled=\{locked\} onClick=\{markDone\}/);
+  assert.match(pane, /\{canWrite && \(\s*<DropdownMenu modal=\{false\}>\s*<DropdownMenuTrigger asChild><Button variant="ghost" disabled=\{locked\} aria-label=\{`Assign/);
+  for (const act of ["event", "add_task", "priority_high"]) assert.match(pane, new RegExp(`canWrite && [^\\n]*\\["${act}"`));
+  assert.match(pane, /const canUnread = canWrite && /);
+  assert.match(pane, /\{noting && canWrite \? \(\s*<form [^>]*onSubmit=\{addNote\}/);
+  assert.match(pane, /\{canWrite && !blocked && !noting && suggestions\.map/);
+  assert.match(src("messages/Suggested.jsx"), /\{canWrite && <div [^>]*>\s*<Button disabled=\{locked/);
+  assert.match(src("messages/SendingFailed.jsx"), /return !stopped && <div /);
 });
 
 test("Recurring visits and Resources: managing is off while stopped, with the reason", () => {
@@ -110,13 +116,6 @@ test("Recurring visits and Resources: managing is off while stopped, with the re
 test("Check ins: the Provider choice is off while stopped", () => {
   const card = between(src("BusinessCheckIns.jsx"), "const Card = ", "export function CheckInsPage");
   assert.match(card, /<ChipSelect label="Provider" value=\{a\.staff_id \?\? ""\} disabled=\{busy \|\| stopped\}/);
-});
-
-test("Inbox: a call offers no Schedule callback while stopped", () => {
-  const pane = between(src("BusinessInbox.jsx"), "function CallPane", "const FILTERS");
-  assert.match(pane, /const stopped = useStopped\(\);/);
-  assert.match(pane, /\{!stopped && <button type="button" className="ba-btn sm" onClick=\{\(\) => setCb\(/);
-  assert.match(pane, /\{cb && !stopped && \(/, "the form too");
 });
 
 test("Leads list: no row selection or bulk actions while stopped", () => {
@@ -153,14 +152,8 @@ test("Profile lead tab: no stage, lost reason, quote or quote status changes whi
 
 // CodeAnt review on #888 (second pass): the conversation's mark read on opening, a call's escalation actions and the
 // receptionist editor are writes the database refuses while stopped
-test("Inbox: opening a conversation while stopped never tries to mark it read", () => {
-  const pane = between(src("BusinessInbox.jsx"), "function ConversationPane", "/**");
-  assert.match(pane, /if \(isUnread\(c\) && !stopped\) opening\.current = supabase\.rpc\("zella_inbox_mark_read"/);
-});
-
-test("Inbox: a call offers no escalation actions while stopped", () => {
-  const pane = between(src("BusinessInbox.jsx"), "function CallPane", "const FILTERS");
-  assert.match(pane, /\{!stopped && isOpenEscalation\(call\) && <EscalationControls /);
+test("Messages: opening a conversation while stopped never tries to mark it read", () => {
+  assert.match(src("messages/ConversationPane.jsx"), /if \(isUnread\(c\) && canWrite && !auto\) opening\.current = supabase\.rpc\("zella_inbox_mark_read"/);
 });
 
 test("Receptionist page: no editor while stopped, with the reason", () => {

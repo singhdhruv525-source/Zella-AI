@@ -1,0 +1,33 @@
+# Queues a worker takes work from that need no wait before a business is purged: <table> | <why nothing is lost or sent
+# after the business is gone>. Those that do need it are in zella_business_purge_sending() (sql/zella_business_purge_complete.sql).
+# run.sh finds every table with a claim or a status like 'sending' in the catalog; one in neither list fails it.
+ai_text_replies | The worker only asks the AI; its report and its booking tools need the row, so no text is queued or sent
+automation_events | Handled inside the database, which needs the business; nothing goes out from here
+automation_runs | The history of what an automation did; the sending is in followup_tasks
+automation_runs_pre_partition | The same history, from before it was split by month
+billing_email_intents | The worker writes the email into platform_emails, which needs the business; without it nothing is queued
+billing_outbox | Any row of the business stops the purge (BILLING_RECORDS_KEPT)
+billing_refunds | Any row of the business stops the purge (BILLING_RECORDS_KEPT)
+payments | Any row of the business stops the purge (BILLING_RECORDS_KEPT)
+business_document_cleanup | Removes unconfirmed uploads; the purge lists every file of the business itself
+business_export_jobs | Kept, and ended by the purge: its worker finds its claim gone, and the files are removed (D-229)
+business_purge_notices | Kept: the notice that the data was deleted is sent after the business is gone, on purpose (AA29)
+provider_deletions | Kept: it deletes the copies at the voice provider after the business is gone, on purpose (REQ-PRV-01)
+retention_purge_runs | Kept: the record of the purge itself
+number_order_attempts | Follows its order in number_orders, which stops the purge while the number is being bought
+call_insights | The worker only reads the call and asks the AI; the answer has no row to go to
+knowledge_items | The worker only reads; the result has no row to go to
+meta_events | The worker only reads the lead from Meta; without the event nothing is saved
+review_sources | The worker only reads the reviews from Google; without the business nothing is saved
+website_pages | The worker only reads the business's website; the page has no row to go to
+text_suggestion_jobs | The worker only asks the AI; its report needs the row and only saves a suggestion, so nothing is sent
+spam_incidents | The worker only asks the AI and saves the report; it needs the row
+support_chats | The worker only asks the AI; the answer has no chat to go to
+signup_provision_jobs | The number search only reads; buying one is in number_orders
+customer_requests | Work of a person in the team, no worker
+record_inspections | Work of a person in the team, no worker
+support_tickets | Work of a person at Zella Voice, no worker
+workflow_executions | The history of what the workers ran
+offer_job_runs | The platform's own job, names no business
+provider_health | The platform's own checks, names no business
+admin_alert_email_sends | Alert emails to Zella Voice's own admins, names no business

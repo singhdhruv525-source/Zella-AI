@@ -1,49 +1,107 @@
-// The Calls item (ARCHITECTURE 18.4b, D-353): its tabs, their addresses, and the words its list shows.
+// The Calls page (ARCHITECTURE 18.4b, D-367): its choices, their addresses, and the words its lists and the open call show.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { formatPhoneUs } from "../src/lib/format.js";
-import { CALL_PAGES, callHref, callIn, filterOf, listArgs, missingFunction, tabHref, tabIn, tabsFor } from "../src/calls/callsHub.js";
-import { DEFAULT_RECEPTIONIST, OUTCOMES, callerName, lengthWords, mayCall, placeWords, receptionistOf, suggestionFacts, suggestionOpen, recordingAllowed, resultWords, transcriptTurns, whatHappened, whenWords } from "../src/calls/callWords.js";
+import { CALL_PAGES, FILTERS, filterOf, filtersOn, itemHref, listArgs, listHref, missingFunction, openIn, viewHref, viewIn, viewsFor } from "../src/calls/callsHub.js";
+import { OUTCOMES, byDay, callSteps, callerName, lengthWords, mayCall, missedWords, otherNumber, placeWords, spamWhy, suggestionFacts, suggestionOpen, recordingAllowed, resultWords, transcriptTurns, whatHappened, whenWords } from "../src/calls/callWords.js";
 
 const ID = "0c000000-0000-4000-8000-000000000001", TZ = "America/New_York";
 const all = () => true;
 
-test("one page, five tabs, each only for someone who has its page, with real counts only", () => {
-  assert.deepEqual(tabsFor(all, { missed: 2, attention: 1, callbacks: 0 }).map((t) => [t.label, t.count]), [["All", 0], ["Missed", 2], ["Needs attention", 1], ["Callbacks", 0], ["Transcripts", 0]]);
-  assert.deepEqual(tabsFor((p) => p !== "calls" && p !== "transcripts", {}).map((t) => t.id), ["attention", "callbacks"], "a plan without calls keeps its two pages");
+test("one page: each choice only for someone who has its pages, with real counts, and no Voicemail while there are none (REQ-VOX-11)", () => {
+  assert.deepEqual(viewsFor(all, { todo: 3, spam: 1 }).map((v) => [v.label, v.count]), [["To do", 3], ["All calls", 0], ["Missed", 0], ["Spam", 1]]);
+  assert.deepEqual(viewsFor((p) => p !== "calls" && p !== "transcripts", {}).map((v) => v.id), ["todo"], "a plan without calls keeps who waits and the callbacks");
+  assert.deepEqual(viewsFor((p) => p !== "spam", {}).map((v) => v.id), ["todo", "all", "missed"], "staff and viewers have no Spam");
+  assert.deepEqual(viewsFor((p) => p === "spam", {}), [], "Spam's calls need the Calls page too");
   assert.deepEqual(CALL_PAGES, ["calls", "attention", "callbacks", "transcripts"]);
 });
 
-test("the addresses are the ones the pages always had, and an open call is in the address", () => {
-  assert.deepEqual(["all", "missed", "attention", "callbacks", "transcripts"].map((t) => tabHref("/app", t)), ["/app/calls", "/app/calls?show=missed", "/app/attention", "/app/callbacks", "/app/transcripts"]);
-  assert.equal(callHref("/app", "all", ID), `/app/calls?call=${ID}`);
-  assert.equal(callHref("/app", "missed", ID), `/app/calls?show=missed&call=${ID}`);
-  assert.equal(tabIn("/app/calls", "calls", "?show=missed", "/app"), "missed");
-  assert.equal(tabIn("/app/calls", "calls", "?show=other", "/app"), "all");
-  assert.equal(tabIn("/app/transcripts", "transcripts", "?show=missed", "/app"), "transcripts");
+test("Calls opens To do, and every address the pages ever had opens its place", () => {
+  assert.deepEqual(["todo", "all", "missed", "spam"].map((v) => viewHref("/app", v, all)), ["/app/calls", "/app/calls?show=all", "/app/calls?show=missed", "/app/calls?show=spam"]);
+  assert.equal(viewHref("/app", "todo", (p) => p === "attention"), "/app/attention");
+  assert.equal(viewHref("/app", "todo", (p) => p === "callbacks"), "/app/callbacks");
+  for (const [page, search, view] of [["calls", "", "todo"], ["calls", "?show=missed", "missed"], ["calls", "?show=other", "todo"], ["attention", "", "todo"], ["callbacks", "", "todo"], ["transcripts", "?show=missed", "all"]])
+    assert.equal(viewIn(`/app/${page}`, page, search, "/app"), view, page + search);
 });
 
-test("a page kept in the background never reads another page's address; only a real id opens a call", () => {
-  assert.equal(callIn("/app/calls", "calls", `?call=${ID}`, "/app"), ID);
-  assert.equal(callIn("/app/calls/", "calls", `?call=${ID.toUpperCase()}`, "/app"), ID);
-  assert.equal(callIn("/app/attention", "calls", `?call=${ID}`, "/app"), null);
-  assert.equal(tabIn("/app/attention", "calls", "?show=missed", "/app"), "all");
-  assert.equal(callIn("/app/calls", "calls", "?call=1%20or%201", "/app"), null);
+test("what is open is in the address of the list it came from", () => {
+  assert.equal(itemHref("/app/calls", "", { call: ID }), `/app/calls?call=${ID}`);
+  assert.equal(itemHref("/app/calls", `?show=missed&call=x`, { call: ID }), `/app/calls?show=missed&call=${ID}`);
+  assert.equal(itemHref("/app/callbacks", "", { callback: ID }), `/app/callbacks?callback=${ID}`);
+  assert.equal(listHref("/app/calls", `?show=all&call=${ID}`), "/app/calls?show=all");
+  assert.equal(listHref("/app/calls", `?call=${ID}`), "/app/calls");
 });
 
-test("the Missed tab is always missed calls; a filter that isn't on the tab is dropped", () => {
+test("a page kept in the background never reads another page's address; only a real id opens something", () => {
+  assert.deepEqual(openIn("/app/calls", "calls", `?call=${ID}`, "/app"), { call: ID });
+  assert.deepEqual(openIn("/app/calls/", "calls", `?call=${ID.toUpperCase()}`, "/app"), { call: ID });
+  assert.deepEqual(openIn("/app/calls", "calls", `?callback=${ID}`, "/app"), { callback: ID });
+  assert.equal(openIn("/app/attention", "calls", `?call=${ID}`, "/app"), null);
+  assert.equal(viewIn("/app/attention", "calls", "?show=missed", "/app"), "todo");
+  assert.equal(openIn("/app/calls", "calls", "?call=1%20or%201", "/app"), null);
+});
+
+test("Missed is always missed calls; a filter the server doesn't have yet isn't offered or sent", () => {
   assert.equal(filterOf("missed", "ai"), "missed");
-  assert.equal(filterOf("all", "missed"), "all", "missed has its own tab there");
-  assert.equal(filterOf("transcripts", "missed"), "missed");
+  assert.equal(filterOf("all", "missed"), "all", "missed has its own choice");
   assert.equal(filterOf("all", "nonsense"), "all");
+  assert.equal(filterOf("all", "outgoing"), "outgoing");
+  assert.equal(filterOf("all", "outgoing", true), "all");
+  assert.equal(filtersOn(true).length, FILTERS.length - 1);
+  const sql = readFileSync(new URL("../../sql/zella_calls_search_page.sql", import.meta.url), "utf8");
+  for (const [key] of FILTERS) assert.ok(sql.includes(`'${key}'`), `the server knows ${key}`);
 });
 
 test("days are the business's own, whole days; before the search is installed neither is sent", () => {
-  const args = listArgs({ businessId: "b", tab: "all", filter: "ai", search: " Ana ", range: { from: "2026-11-01", to: "2026-11-02" }, tz: TZ, basic: false });
+  const args = listArgs({ businessId: "b", view: "all", filter: "ai", search: " Ana ", range: { from: "2026-11-01", to: "2026-11-02" }, tz: TZ, basic: false });
   assert.deepEqual(args, { p_business_id: "b", p_filter: "ai", p_transcripts_only: false, p_search: "Ana", p_from: "2026-11-01T04:00:00.000Z", p_to: "2026-11-03T05:00:00.000Z" }, "the clocks go back that Sunday");
-  assert.deepEqual(listArgs({ businessId: "b", tab: "transcripts", filter: "all", search: "Ana", range: null, tz: TZ, basic: true }), { p_business_id: "b", p_filter: "all", p_transcripts_only: true });
+  assert.deepEqual(listArgs({ businessId: "b", view: "all", transcripts: true, filter: "all", search: "Ana", range: null, tz: TZ, basic: true }), { p_business_id: "b", p_filter: "all", p_transcripts_only: true });
+  assert.equal(listArgs({ businessId: "b", view: "missed", transcripts: true, filter: "ai", search: "", range: null, tz: TZ, basic: false }).p_transcripts_only, false, "the switch belongs to All calls");
   assert.ok(missingFunction({ code: "PGRST202" }) && missingFunction({ code: "42883" }) && !missingFunction({ code: "500" }) && !missingFunction(null));
+});
+
+test("why a call was missed comes only from its saved reason, never a guess", () => {
+  const why = (ended_reason, duration_seconds = 0) => missedWords({ metadata: { ended_reason }, duration_seconds });
+  assert.equal(why("customer-ended-call", 12), "The caller hung up after 12 s");
+  assert.equal(why("customer-ended-call"), "The caller hung up");
+  assert.equal(why("customer-did-not-answer"), "Nobody answered");
+  assert.equal(why("silence-timed-out"), "Nobody spoke, so the call ended");
+  assert.equal(why("pipeline-error-x"), "The call failed");
+  for (const unknown of ["something-new", null, undefined]) assert.equal(why(unknown), "Missed call", String(unknown));
+  assert.equal(missedWords({}), "Missed call");
+});
+
+test("calls stand under the business's own days", () => {
+  const now = new Date("2026-12-22T19:05:00Z"), rows = ["2026-12-22T15:42:00Z", "2026-12-22T06:00:00Z", "2026-12-22T03:00:00Z", "2026-12-20T15:00:00Z"].map((created_at) => ({ created_at }));
+  assert.deepEqual(byDay(rows, TZ, now).map(([d, r]) => [d.replace(/, 2026/, ""), r.length]), [["Today", 2], ["Yesterday", 1], ["Sun, Dec 20", 1]]);
+  assert.deepEqual(byDay([], TZ, now), []);
+});
+
+test("the steps are only what is saved, and a step without a time shows none", () => {
+  const when = (v) => `at ${v}`, base = { receptionist: "Nora", when };
+  assert.deepEqual(callSteps(base), []);
+  assert.deepEqual(callSteps({ ...base, call: { direction: "inbound", status: "completed", created_at: "1" } }), [], "nobody is said to have answered");
+  const call = { direction: "inbound", status: "completed", answered: true, ai_handled: true, answered_at: "1", created_at: "0", transfer_status: "no_one_available", needs_human: true };
+  const steps = callSteps({ ...base, call, messages: [{ kind: "message", message: "Please call me.", created_at: "2" }], callbacks: [{ id: "c", max_attempts: 3 }],
+    attempts: [{ callback_id: "c", outcome: "connected", attempted_at: "4", attempt_no: 2, initiated_by: "staff" }, { callback_id: "c", outcome: "no_answer", attempted_at: "3", attempt_no: 1, initiated_by: "system" }] });
+  assert.deepEqual(steps.map((s) => [s.what, s.more]), [["Nora answered", "at 1"], ["Passed to a person", "Nobody was available"], ["Nora took a message", '"Please call me."'],
+    ["Nora called back, no answer", "at 3, try 1 of 3"], ["Your team called back, reached them", "at 4, try 2 of 3"]]);
+  assert.equal(callSteps({ ...base, call, messages: [{ kind: "message", message: "Private", created_at: "2" }], showMessage: false }).some((s) => /Private/.test(s.more ?? "")), false, "a viewer doesn't read the message");
+  assert.equal(callSteps({ ...base, call: { ...call, transfer_status: null, needs_human: false } }).length, 1);
+});
+
+test("an outgoing call has the customer in to_number, so the business's own number is never offered", () => {
+  assert.equal(otherNumber({ direction: "outbound", from_number: "+15555550100", to_number: "+15555550111" }), "+15555550111");
+  assert.equal(otherNumber({ direction: "inbound", from_number: "+15555550111", to_number: "+15555550100" }), "+15555550111");
+  assert.equal(mayCall(null, { direction: "outbound", from_number: "+15555550100", to_number: null }), null);
+});
+
+test("Spam says why in the review's own words, without a number to call", () => {
+  assert.equal(spamWhy({ reasons: [{ label: "Sales call" }, { label: "Same words as an earlier one" }, { label: "Third" }] }), "Sales call, Same words as an earlier one");
+  assert.equal(spamWhy({ reasons: [{ label: "Called from +1 (555) 555-0100" }] }), "It looked like spam");
+  assert.equal(spamWhy(null), "It looked like spam");
+  assert.equal(resultWords({ status: "completed", answered: true, outcome: "spam", needs_human: true }, "Nora").label, "Spam");
 });
 
 test("a caller is a name, never a phone number", () => {
@@ -51,11 +109,6 @@ test("a caller is a name, never a phone number", () => {
   for (const n of [null, "", "+1 (555) 555-0100", "5555550100"]) assert.equal(callerName(n), "Unknown caller");
 });
 
-test("the receptionist is the business's own; without a name, the starting name", () => {
-  assert.equal(receptionistOf({ receptionist: { name: " Nora " } }), "Nora");
-  assert.equal(DEFAULT_RECEPTIONIST, "Siva", "owner, 23 Dec 2026");
-  for (const w of [{}, { receptionist: null }, { receptionist: { name: " " } }]) assert.equal(receptionistOf(w), DEFAULT_RECEPTIONIST);
-});
 
 test("the result names who answered, and a caller waiting for a person comes first", () => {
   const done = { status: "completed", answered: true, direction: "inbound" };
@@ -82,7 +135,7 @@ test("when and how long, in words, on the business's clock", () => {
 
 test("what happened is the summary, or an honest line without one", () => {
   assert.equal(whatHappened({ summary: " Booked a cut. " }), "Booked a cut.");
-  assert.equal(whatHappened({ status: "missed" }), "No message left");
+  assert.equal(whatHappened({ status: "missed" }), "Missed call");
   assert.equal(whatHappened({ status: "completed" }), "No summary");
 });
 
@@ -100,30 +153,47 @@ test("recordings stay hidden without consent, and someone who said no is never o
 test("a transcript is turns, whatever shape it was saved in", () => {
   assert.deepEqual(transcriptTurns([{ who: "assistant", text: "Hi" }, { who: "user", text: "Hello" }]), [{ side: "ai", text: "Hi" }, { side: "caller", text: "Hello" }]);
   assert.deepEqual(transcriptTurns([{ who: "", text: "AI: Hi" }, { who: "", text: "Caller: Hello" }, { who: "", text: "Note: nothing" }]), [{ side: "ai", text: "Hi" }, { side: "caller", text: "Hello" }, { side: "", text: "Note: nothing" }]);
+  assert.deepEqual(transcriptTurns([{ who: "user", text: "Hello", at: 4 }]), [{ side: "caller", text: "Hello", at: 4 }], "a time only when one was saved");
 });
 
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
-test("one title and one row of tabs: no tab brings its own, and the shell adds no second row", () => {
+const LISTS = ["TodoList", "CallList", "SpamList"];
+
+test("one title and one row of choices, and no list brings its own", () => {
   assert.equal(src("calls/CallsHub.jsx").match(/<h1/g).length, 1);
-  for (const f of ["calls/CallList.jsx", "calls/AttentionList.jsx", "BusinessCallbacks.jsx"]) assert.doesNotMatch(src(f), /<h1|PageHead|role="tab/, f);
-  assert.match(src("navigation/navConfig.js"), /label: "Calls", icon: "call", badge: "attention", ownTabs: true/);
+  for (const f of [...LISTS, "parts"].map((n) => `calls/${n}.jsx`)) assert.doesNotMatch(src(f), /<h1|PageHead|role="tab/, f);
+  assert.equal(existsSync(new URL("../src/calls/AttentionList.jsx", import.meta.url)), false, "To do replaced it");
+  assert.match(src("navigation/navConfig.js"), /label: "Calls", icon: "call", badge: "calls", ownTabs: true/);
 });
 
-test("no list prints a phone number: it is only behind Call", () => {
-  const callbacks = src("BusinessCallbacks.jsx");
-  for (const [f, text] of [["CallList", src("calls/CallList.jsx")], ["AttentionList", src("calls/AttentionList.jsx")], ["Callbacks", callbacks.slice(callbacks.indexOf("export function CallbacksPage("))]]) {
-    assert.doesNotMatch(text, /formatPhone/, f);
-    assert.doesNotMatch(text, />\{[^}`]*(from_number|contact_number)/, f);
-    assert.doesNotMatch(text, /\?\? c\.contact_number/, f);
+test("no list prints a phone number: it is only on the open call", () => {
+  for (const f of LISTS) {
+    const text = src(`calls/${f}.jsx`);
+    assert.doesNotMatch(text, /formatPhone|tel:/, f);
+    assert.doesNotMatch(text, />\{[^}`]*(from_number|to_number|contact_number)/, f);
+    assert.doesNotMatch(text, /\?\? \w+\.(contact_number|from_number)/, f);
   }
 });
 
 test("nothing is written for a viewer or during the payment stop, and no name for the receptionist is typed in", () => {
-  const view = src("calls/CallView.jsx");
+  const view = src("calls/CallView.jsx"), hub = src("calls/CallsHub.jsx");
   assert.match(view, /const canWrite = workspace\.role !== "viewer" && !stopped;/);
-  assert.match(src("calls/AttentionList.jsx"), /show === "open" && canWrite && <Button/);
-  for (const f of ["CallsHub", "CallList", "CallView", "AttentionList", "CallSuggestions"]) assert.doesNotMatch(src(`calls/${f}.jsx`), /\b(Siva|Lez|Ava)\b/, f);
+  assert.match(view, /const quick = !item \|\| !canWrite \? \[\]/, "the buttons on top");
+  for (const label of ["Create task", "Schedule callback", "Needs a person", "Mark followed up", "Mark as spam"]) assert.match(view, new RegExp(`canWrite && [^\\n]*"${label}"`), label);
+  assert.match(view, /call && canWrite && !\(spamHere && toCheck\) && <Footer/);
+  assert.match(view, /const deciding = canSpam && canWrite &&/);
+  assert.match(hub, /view === "todo" && !stopped && workspace\.role !== "viewer" && <Button[^\n]*Add callback/);
+  for (const f of ["CallsHub", ...LISTS, "CallView", "CallSuggestions", "parts"]) assert.doesNotMatch(src(`calls/${f}.jsx`), /\b(Siva|Lez|Ava)\b/, f);
+});
+
+test("spam is decided by the same roles as the review queue, and marking never starts a call", () => {
+  const hub = src("calls/CallsHub.jsx"), view = src("calls/CallView.jsx");
+  assert.match(hub, /const canSpam = can\("spam"\) && can\("calls"\) && \["owner", "admin", "manager"\]\.includes\(workspace\.role\);/);
+  assert.match(view, /if \(!canSpam \|\| !call \|\| call\.direction !== "inbound"\) return null;/, "nobody else reads the incident");
+  assert.match(view, /rpc\("zella_call_mark_spam", \{ p_call_id: call\.id, p_spam: yes \}\)/);
+  const sql = readFileSync(new URL("../../sql/zella_call_mark_spam.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(sql, /insert into public\.(callbacks|outbound_messages|scheduled_actions)/i, "no contact starts from here (REQ-MC-13)");
 });
 
 test("a suggestion says what was found in words, for every key the database can save", () => {
@@ -158,4 +228,18 @@ test("the phone's bottom strip has its room, and the keyboard's focus stops abov
   const css = src("styles/phone-nav.css");
   assert.match(css, /pn-has-strip \{ --pn-strip-h: 56px; \}/, "the strip is 46 high with 8 under it");
   assert.match(css, /html\.pn-phone \{[^}]*scroll-padding-bottom: calc\(var\(--pn-bar-h\) \+ var\(--pn-safe\) \+ var\(--pn-strip-h\) \+ var\(--pn-action-h\)/);
+});
+
+// Owner, 23 Dec 2026: "transcript is there where is the recording": the box always names both, and a call without a recording says so.
+test("the box always says Recording and transcript, and says when no recording is saved", () => {
+  const view = readFileSync(new URL("../src/calls/CallView.jsx", import.meta.url), "utf8"), box = readFileSync(new URL("../src/calls/parts.jsx", import.meta.url), "utf8");
+  assert.match(box, /const title = "Recording and transcript";/);
+  assert.match(box, /\{noRecording && <p /);
+  assert.match(view, /noRecording=\{!call\.recording_url && .*"No recording is saved for this call\."/);
+});
+
+test("the choices on top have no box, and a click never draws one", () => {
+  const hub = readFileSync(new URL("../src/calls/CallsHub.jsx", import.meta.url), "utf8");
+  assert.match(hub, /<TabsList variant="line"[^>]*tw:border-0/);
+  assert.match(hub, /onPointerDownCapture=\{\(\) => \{ byKeyboard = false;/);
 });

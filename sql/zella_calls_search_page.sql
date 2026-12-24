@@ -6,6 +6,7 @@
 --   p_search      the caller's name or company, and the call's summary; on the Transcripts tab the transcript too. A search made
 --                 of digits (4 or more) also matches the caller's number, however it is written
 --   p_from, p_to  calls from p_from up to, not including, p_to (the page sends the business's own days)
+--   p_filter      'outgoing' too: the calls made to customers
 --   follow_ups: a finished follow up (done, skipped, failed or canceled) is done; zella_calls_page only knew 'completed', a word a
 --                 follow up never has, so it stayed open there for good
 --   missed_open is still every missed call nobody has followed up, whatever is searched.
@@ -38,7 +39,7 @@ begin
     end if;
   end loop;
   if (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'zella_calls_search_page') <> (case when mine is null then 0 else 1 end)
-     or (mine is not null and md5(pg_get_functiondef(mine)) <> 'a8645f9fe81c884b30873400688f9a10') then
+     or (mine is not null and md5(pg_get_functiondef(mine)) <> 'a127bf61f3ee118a2e7eeae42cda77fb') then
     raise exception 'VERSION_MISMATCH: another zella_calls_search_page is there';
   end if;
 end $$;
@@ -55,7 +56,7 @@ declare
   v_out jsonb;
 begin
   perform public.zella_b3_member(p_business_id);
-  if coalesce(p_filter, '') not in ('all', 'answered', 'missed', 'ai', 'human', 'recorded') or p_from >= p_to then raise exception 'BAD_FILTER' using errcode = '22023'; end if;
+  if coalesce(p_filter, '') not in ('all', 'answered', 'missed', 'ai', 'human', 'recorded', 'outgoing') or p_from >= p_to then raise exception 'BAD_FILTER' using errcode = '22023'; end if;
   -- a number is searched by its last ten digits (a leading US 1 or not), and only from four digits on
   v_digits := case when length(v_digits) >= 4 then right(v_digits, 10) end;
   select * into c from public.zella_b3_cursor(p_after);
@@ -69,6 +70,7 @@ begin
                          when 'ai' then coalesce(v.ai_handled, false)
                          when 'answered' then v.answered
                          when 'human' then coalesce(v.needs_human, false) and v.escalation_resolved_at is null
+                         when 'outgoing' then v.direction = 'outbound'
                          when 'recorded' then v.recording_url is not null and (v.metadata ->> 'recording_consent') is distinct from 'false'
                          else true end
        and (not coalesce(p_transcripts_only, false) or coalesce(v.transcript, '') <> ''
@@ -108,7 +110,7 @@ revoke all on function public.zella_calls_search_page(uuid, text, boolean, text,
 grant execute on function public.zella_calls_search_page(uuid, text, boolean, text, timestamptz, timestamptz, integer, jsonb) to authenticated, service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_calls_search_page(uuid,text,boolean,text,timestamptz,timestamptz,integer,jsonb)'::regprocedure)) <> 'a8645f9fe81c884b30873400688f9a10' then
+  if md5(pg_get_functiondef('public.zella_calls_search_page(uuid,text,boolean,text,timestamptz,timestamptz,integer,jsonb)'::regprocedure)) <> 'a127bf61f3ee118a2e7eeae42cda77fb' then
     raise exception 'VERSION_MISMATCH: zella_calls_search_page came out different';
   end if;
 end $$;

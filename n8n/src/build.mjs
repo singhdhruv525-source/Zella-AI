@@ -1482,6 +1482,30 @@ const aiTextReplies = wf('Zella Voice - AI Text Replies', [
 }, NO_SAVED_RUNS);
 writeFileSync(join(out, 'zella-ai-text-replies.json'), JSON.stringify(aiTextReplies, null, 2) + '\n');
 
+// ------------------------------------------------------------------ Text Suggestions (suggested replies, D-369)
+// Woken by the database when the team has to answer a text (zella_kick_text_suggestions, sql/zella_message_suggestions.sql), with a
+// once a minute safety net. One text per run: claim, ask the AI once, report. It has no tools and sends nothing: the
+// report only saves words a person may send. The AI box ships with no credential, as the text answers.
+const textSuggestions = wf('Zella Voice - Text Suggestions', [
+  runTrigger('text-suggestions'),
+  rpcNode('Claim texts', [240, 200], 'zella_text_suggestion_claim', '={{ JSON.stringify({ p_limit: 1 }) }}'),
+  codeAll('Split texts', [480, 200], 'ai-text-split.js'),
+  code('Plan suggestion', [720, 200], 'text-suggestion-plan.js'),
+  ifBool('Has request', [960, 200], '={{ !!$json.request }}'),
+  askAI('Ask AI', [1200, 100]),
+  code('Read answer', [1440, 100], 'text-suggestion-read.js'),
+  rpcNode('Report', [1680, 200], 'zella_text_suggestion_report', '={{ JSON.stringify($json.report) }}', { full: true }),
+], {
+  'Run now': { main: [[link('Claim texts')]] },
+  'Claim texts': { main: [[link('Split texts')]] },
+  'Split texts': { main: [[link('Plan suggestion')]] },
+  'Plan suggestion': { main: [[link('Has request')]] },
+  'Has request': { main: [[link('Ask AI')], [link('Report')]] },
+  'Ask AI': { main: [[link('Read answer')]] },
+  'Read answer': { main: [[link('Report')]] },
+}, NO_SAVED_RUNS);
+writeFileSync(join(out, 'zella-text-suggestions.json'), JSON.stringify(textSuggestions, null, 2) + '\n');
+
 writeFileSync(join(out, 'zella-sms-sender.json'), JSON.stringify(smsSender, null, 2) + '\n');
 writeFileSync(join(out, 'zella-email-sender.json'), JSON.stringify(emailSender, null, 2) + '\n');
 writeFileSync(join(out, 'zella-owner-emails.json'), JSON.stringify(ownerEmails, null, 2) + '\n');

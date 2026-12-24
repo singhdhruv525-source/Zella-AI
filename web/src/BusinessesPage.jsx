@@ -34,6 +34,7 @@ import "./BusinessesPage.css";
 import { formatInstant, viewerZone } from "./lib/time";
 import { usePilotLocations } from "./business/locationsApi";
 import { deskLocations } from "./business/locations.js";
+import { RECEPTIONIST } from "./receptionistName.js";
 
 const clock = (d) => formatInstant(d, viewerZone(), { style: "time", label: true });
 
@@ -224,7 +225,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
       {approvedId ? (
         <div role="status" className="tw:mb-4 tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-[var(--zella-success-border)] tw:bg-[var(--zella-success-bg)] tw:px-4 tw:py-3">
           <Icon name="check_circle" size="sm" className="tw:text-[var(--zella-success)]" />
-          <span className="tw:flex-[1_1_240px]">{approvedRow ? `${approvedRow.name} was approved and is now a business.` : "The signup was approved and is now a business."} Its number, Ava and go live checks are being set up.</span>
+          <span className="tw:flex-[1_1_240px]">{approvedRow ? `${approvedRow.name} was approved and is now a business.` : "The signup was approved and is now a business."} Its number, {RECEPTIONIST} and go live checks are being set up.</span>
           <Button type="button" variant="outline" className="tw:min-h-[var(--zella-tap-min)]" onClick={() => onOpen(approvedId)}>{approvedRow ? `Open ${approvedRow.name}` : "Open the business"}</Button>
         </div>
       ) : null}
