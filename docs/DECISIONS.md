@@ -365,6 +365,7 @@ Not found (no record anywhere).
 | [D-373](#d-373) | 24 Dec 2026 | Decided (built, not deployed) | A new text written at night waits until 9 AM; answers go at once | ARCHITECTURE §9.6 and §18.4b; `sql/zella_crm_messages.sql` |
 | [D-374](#d-374) | 24 Dec 2026 | Decided (built, not deployed) | Typed texts and emails, and the AI's own texts, get their own sender | ARCHITECTURE §18.4b; `sql/zella_typed_sends.sql` |
 | [D-375](#d-375) | 24 Dec 2026 | Decided (built, not deployed) | The Customers page uses each industry's own words, and shows regulars, birthdays and the months only where they mean something | ARCHITECTURE §18.4b; `web/src/clients/clientModel.js` |
+| [D-376](#d-376) | 24 Dec 2026 | Decided (built, not deployed) | The Calendar is one page for every industry: the week with how full each day is, then the day by person or by table, week, month and list | ARCHITECTURE §18.4b; `sql/zella_calendar_page.sql` |
 | [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 
 ## Each decision
@@ -2940,6 +2941,16 @@ Regular and the months they came show where people come back often (salon, spa, 
 education, cleaning, lawn care, pest control); upcoming birthdays for the first eight of these except veterinary; a restaurant has no usual staff.
 Everywhere else the page shows New this month and Inactive.
 _(24 Dec 2026; Decided; rules: UX-3, REQ-CRM-07; built, not deployed)_
+
+### D-376
+
+**The Calendar (owner, 24 Dec 2026).** "ohk so now comes the claender"; the mock-up was drawn for a salon, a plumber and a restaurant and approved
+("Approve Calendar"); the built page and its words were approved the same day ("Calendar is good"). One page for every industry, in its own words. Asked whether Zella Voice can book in their calendar: the CRM's calendar is the
+one bookings are made in; a connected Google or Outlook calendar gets the bookings and its busy times close those hours. Connecting is an integration
+(Settings, Integrations); the page works without it. Our reading, for the owner to know: canceling asks first; "anyone available" gives the booking to
+the first free person; a request whose time is taken gets another time, agreed with the customer by the team (nothing is sent to suggest one); booking
+over another booking is offered only where the business's owner turned that on (AA17); a repeat can be set by an owner, admin or manager.
+_(24 Dec 2026; Decided; rules: UX-3, ARC-11, NN-6, REQ-CRM-08, REQ-APT-01 to 05, REQ-WL-03 to 07; built, not deployed)_
 
 ## Needs a number or conflicts
 

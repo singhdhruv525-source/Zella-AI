@@ -21,6 +21,14 @@ sentence and words". So every label, heading, button and message in the CRM uses
 | New, Contacted, Qualified, Booked, Lost | Talking, Good fit, Didn't work out |
 | Total paid, Balance due | Paid so far, Owed |
 | No upcoming visit | Nothing booked |
+| Duration, Date, Start time, End time | Length, Day, Start, End |
+| Available, Available times, No availability | Open, Open times, Fits |
+| Any available, All staff | Anyone, Everyone |
+| All day, Start date, End date | Whole days, First day, Last day |
+| Scheduling conflict, On hold | Needs rearranging, Held |
+| Requested by phone, Requested online | Asked on a call, Asked on your website |
+| Internal note, Related record | Team note, For |
+| Unblock time, Continue with this time | Open this time, Use this time anyway |
 
 A label is a noun, a button is a verb, an empty state says what is missing. No jokes, no small talk, no praise.
 

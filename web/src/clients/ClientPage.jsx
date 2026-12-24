@@ -134,7 +134,7 @@ export function ClientPage({ id, workspace, base, can, types, says, visits, mess
       </Card>
 
       {problem && <Notice tone="warning" icon="error" role="alert" title="That wasn't saved">{problem}</Notice>}
-      {person.error && <Notice tone="warning" icon="history" role="alert" title="Showing what we loaded before" action={<Button variant="outline" onClick={person.reload}>Try again</Button>}>{person.error}</Notice>}
+      {person.error && <Notice tone="warning" icon="history" role="alert" title="Showing the last loaded data" action={<Button variant="outline" onClick={person.reload}>Try again</Button>}>{person.error}</Notice>}
       {(card.error || waits.error) && <Notice tone="warning" icon="history" role="alert" title={card.error ? `Their ${says.visits} and payments didn't load` : "What waits for your team didn't load"} action={<Button variant="outline" onClick={() => { card.reload(); waits.reload(); }}>Try again</Button>}>{card.error || waits.error}</Notice>}
       {p.do_not_contact && <Notice tone="warning" icon="block" title="Do not contact">Calls, texts, emails and reminders are off for this person.</Notice>}
       {waits.data?.calls.length > 0 && <Notice tone="warning" icon="support_agent" title="Asked to speak with a person" action={can("calls") && <Button onClick={() => navigate(`${base}/calls?call=${waits.data.calls[0].id}`)}>Open call</Button>}>{waits.data.calls[0].summary || `On a call ${whenWords(waits.data.calls[0].created_at, tz)}.`}</Notice>}

@@ -6,7 +6,7 @@ import { Field, Icon, Pill, personName } from "./BusinessUI";
 import { dayRange, formatTime } from "./businessTime";
 import { makeTerm } from "./businessWorkspace";
 import { APPT_LABEL, APPT_TONE, Empty, Notice, PageHead, explain, loadPeople, noShowNotice, orThrow, plural, useLoad } from "./BusinessShared";
-import { RescheduleModal } from "./BusinessForms";
+import { Reschedule } from "./calendar/BookingSheet";
 import { WalkInModal } from "./BusinessMore";
 import { formatTimeZone } from "./lib/format";
 import { useStopped } from "./paymentStopContext";
@@ -207,7 +207,7 @@ export function CheckInsPage({ workspace, refreshKey, onNotice, onOpenPerson, on
         </div>
       )}
       {moving && (
-        <RescheduleModal workspace={workspace} term={term} appt={moving} person={data?.people?.[moving.customer_id]}
+        <Reschedule workspace={workspace} booking={moving} person={data?.people?.[moving.customer_id]}
           onClose={() => setMoving(null)} onSaved={(message) => { setMoving(null); onNotice(message); reload(); onChanged?.(); }} />
       )}
       {walkIn && (

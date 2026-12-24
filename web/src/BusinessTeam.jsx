@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials } from "./BusinessUI";
 import { makeTerm } from "./businessWorkspace";
-import { formatDay, formatTime, timeAgo, todayInput } from "./businessTime";
-import {
-  DAYS, Empty, Notice, PageHead, availabilityAt, changed, defaultHours, friendly, orThrow, plural, useLoad,
-} from "./BusinessShared";
-import { BlockTimeModal } from "./BusinessPages";
+import { formatDay, formatTime, timeAgo } from "./businessTime";
+import { DAYS, Empty, Notice, PageHead, availabilityAt, changed, defaultHours, friendly, orThrow, plural, useLoad } from "./BusinessShared";
+import { BlockTime } from "./calendar/NewBooking";
 import { EmailField, PhoneField } from "./formFields";
 import { OnCallPanel } from "./BusinessOnCall";
 import { checkEmail } from "./formValidation";
@@ -269,11 +267,10 @@ export function TeamPage({ workspace, email, refreshKey, onNotice }) {
         />
       )}
       {blockFor !== null && (
-        <BlockTimeModal
+        <BlockTime
           workspace={workspace}
           staff={active}
-          defaultStaffId={blockFor}
-          defaultDate={todayInput(tz)}
+          staffId={blockFor}
           onClose={() => setBlockFor(null)}
           onSaved={(message) => { setBlockFor(null); onNotice(message); reload(); }}
         />

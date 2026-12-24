@@ -4,6 +4,7 @@ import { CRM_COMMON } from "./KitCrmCommonBase.jsx";
 import { CALLS_FULL } from "./KitCallsFull.jsx";
 import { MESSAGES_FULL } from "./KitMessagesFull.jsx";
 import { TASKS_FULL } from "./KitTasksFull.jsx";
+import { CALENDAR_FULL } from "./KitCalendarFull.jsx";
 import { CLIENTS_FULL } from "./KitClientsFull.jsx";
 import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 // Development only (/dev/mockups/<page>): mock-ups of the admin pages for the owner to approve before they are built,
@@ -625,6 +626,7 @@ export default function MockupsPage() {
   if (CALLS_FULL[key]) { const Screen = CALLS_FULL[key]; return <Screen />; }   // Calls, with everything that should be there
   if (MESSAGES_FULL[key]) { const Screen = MESSAGES_FULL[key]; return <Screen />; }   // Messages, in the Calls layout
   if (TASKS_FULL[key]) { const Screen = TASKS_FULL[key]; return <Screen />; }   // Tasks, in the same layout
+  if (CALENDAR_FULL[key]) { const Screen = CALENDAR_FULL[key]; return <Screen />; }   // the Calendar in three industries
   if (CLIENTS_FULL[key]) { const Screen = CLIENTS_FULL[key]; return <Screen />; }   // Clients, Leads and one person
   if (CRM_COMMON[key]) { const Screen = CRM_COMMON[key]; return <Screen />; }   // the CRM common base
   if (CRM_BASE[key]) { const Screen = CRM_BASE[key]; return <Screen />; }   // the CRM base: its own shell

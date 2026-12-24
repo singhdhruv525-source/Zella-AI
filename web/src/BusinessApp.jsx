@@ -5,7 +5,7 @@ import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "./crm/attention";
 import {
-  AutomationsPage, CalendarPage,
+  AutomationsPage,
   ReceptionistPage,
 } from "./BusinessPages";
 import { BusinessSettingsPage } from "./BusinessSettings";
@@ -50,7 +50,9 @@ import { latestOnly, workspaceList, workspaceScreen } from "./crm/workspaceScree
 import { APP_ONLY_WORDS, readWebCrm } from "./lib/webCrm";
 import BusinessToday from "./BusinessToday";
 import { MoneyPage } from "./BusinessMoney";
-import { AddLeadModal, BookAppointmentModal } from "./BusinessForms";
+import { AddLeadModal } from "./BusinessForms";
+import { CalendarSection } from "./calendar/CalendarHub";
+import { NewBooking } from "./calendar/NewBooking";
 import { AppearanceSaveNotice } from "./AppearanceSaveNotice";
 import { ErrorBoundary, Icon, loadBusinessFonts } from "./BusinessUI";
 import { formatLongDate } from "./businessTime";
@@ -214,8 +216,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     if (opts?.walkIn) {
       const [date, time] = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
         .format(new Date()).split(", ");
-      setBookInitial({ date, time });
-    } else if (opts?.date) setBookInitial({ date: opts.date });   // a booking for the day being looked at (Home's chosen day)
+      setBookInitial({ day: date, time });
+    } else if (opts?.date) setBookInitial({ day: opts.date });   // a booking for the day being looked at (Home's chosen day)
     else setBookInitial(opts?.record || opts?.customer ? { record: opts.record, customer: opts.customer } : null);
     setModal("book");
   };
@@ -467,7 +469,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
           onBook={canBook ? (customer) => openBooking({ customer }) : null} onAddLead={() => setModal("lead")} onTask={(about) => { setTaskAbout(about); setModal("task"); }} />
       )}
       {key === "money" && <MoneyPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
-      {key === "calendar" && <CalendarPage workspace={workspace} industry={nav.data?.industry?.slug} stopped={stopped} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
+      {key === "calendar" && <CalendarSection key={workspace.id} workspace={workspace} industry={nav.data?.industry?.slug} base={base} can={canGo} stopped={stopped} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {CALL_PAGES.includes(key) && (
         <CallsSection page={key} workspace={workspace} base={base} can={canGo} todo={callsTodo} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
           onChanged={() => { countAttention(); callsTodo.reload(); }} onBook={canBook ? (customer) => openBooking({ customer }) : undefined} />
@@ -657,7 +659,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
 
       {modal === "lead" && <AddLeadModal workspace={workspace} term={term} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "live-notice" && <LiveNoticeModal workspace={workspace} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); setNotice(m); setRefreshKey((k) => k + 1); }} />}
-      {modal === "book" && <BookAppointmentModal workspace={workspace} term={term} initial={bookInitial} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal === "book" && <NewBooking workspace={workspace} industry={nav.data?.industry?.slug} can={canGo} initial={bookInitial ?? undefined} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "test-voice" && !stopped && <TestVoiceModal workspace={workspace} phone={nav.data?.phone} agent={agent} onClose={() => setModal(null)} onGo={(path) => navigate(`${base}/${path}`)} />}
       {modal === "task" && <NewTaskModal workspace={workspace} about={taskAbout} onClose={() => { setModal(null); setTaskAbout(null); }} onSaved={(m) => { setTaskAbout(null); saved(m); }} />}
 

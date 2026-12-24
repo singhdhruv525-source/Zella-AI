@@ -143,11 +143,11 @@ export function PageFamily({ item, isActive, hrefOf, onOpen }) {
   if (!item || item.ownTabs || item.pages.length < 2) return null;
   return (
     <nav aria-label={`${item.label} pages`} className="zv tw:mb-4 tw:max-w-full tw:overflow-x-auto">
-      <ul className="tw:inline-flex tw:items-center tw:gap-1 tw:rounded-[var(--zella-radius-control)] tw:border tw:border-border tw:bg-card tw:p-1">
+      <ul className="tw:m-0 tw:inline-flex tw:list-none tw:items-center tw:gap-6 tw:p-0">
         {item.pages.map((p) => (
           <li key={p.id}>
             <a href={hrefOf(p)} onClick={(e) => onOpen(e, p)} aria-current={isActive(p) ? "page" : undefined}
-              className="tw:flex tw:min-h-9 tw:items-center tw:rounded-[var(--zella-radius-control)] tw:px-3 tw:text-sm tw:font-medium tw:whitespace-nowrap tw:text-muted-foreground tw:outline-none tw:pointer-coarse:min-h-[var(--zella-tap-min)] tw:hover:text-foreground tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:ring-inset tw:aria-[current=page]:bg-[var(--zella-nav-active)] tw:aria-[current=page]:font-semibold tw:aria-[current=page]:text-foreground">
+              className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:border-b-2 tw:border-transparent tw:text-sm tw:font-medium tw:whitespace-nowrap tw:text-muted-foreground tw:no-underline tw:outline-none tw:hover:text-foreground tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:aria-[current=page]:border-[var(--zella-live)] tw:aria-[current=page]:text-foreground">
               {p.label}
             </a>
           </li>

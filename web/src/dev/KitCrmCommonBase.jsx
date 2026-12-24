@@ -65,11 +65,13 @@ const GROUPS = [
   ] },
 ];
 
-function nav(role) {
+// biz: another industry's name, customer word and own group, for a mock-up that shows more than one
+function nav(role, biz) {
   const caps = { ...b.caps, money: { enabled: true } };
   const ok = (i) => (!i.roles || i.roles.includes(role)) && (!i.module || b.modules.includes(i.module))
     && (!i.capability || caps[i.capability]?.enabled);
-  return GROUPS.map((g) => ({ label: g.label, items: g.items.filter(ok).map((i) => ({ ...i, href: "#" })) })).filter((g) => g.items.length);
+  const groups = !biz ? GROUPS : GROUPS.map((g) => (g.label === "Salon" ? { label: biz.group, items: biz.items } : { ...g, items: g.items.map((i) => (i.id === "customers" ? { ...i, label: biz.customers } : i)) }));
+  return groups.map((g) => ({ label: g.label, items: g.items.filter(ok).map((i) => ({ ...i, href: "#" })) })).filter((g) => g.items.length);
 }
 
 // The top bar, as the UI Kit's Dashboard Shell header (owner, 22 Dec 2026: "Header will be like this and inside options
@@ -87,13 +89,13 @@ function IconButton({ label, icon, dot, ...props }) {
   );
 }
 
-function BusinessSwitcher({ open }) {
+function BusinessSwitcher({ open, name = b.name }) {
   return (
     <DropdownMenu defaultOpen={open} modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="tw:h-11 tw:gap-2 tw:px-2.5" aria-label={`${b.name}. Switch business`}>
+        <Button variant="ghost" className="tw:h-11 tw:gap-2 tw:px-2.5" aria-label={`${name}. Switch business`}>
           <span aria-hidden="true" className={`tw:size-4 tw:shrink-0 tw:rounded-full ${BUSINESSES[0][2]}`} />
-          <span className="tw:hidden tw:font-medium tw:md:inline">{b.name}</span>
+          <span className="tw:hidden tw:font-medium tw:md:inline">{name}</span>
           <Icon name="unfold_more" size="sm" className="tw:text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
@@ -159,11 +161,11 @@ function UserMenu({ open }) {
   );
 }
 
-function CrmHeader({ open }) {
+function CrmHeader({ open, name }) {
   return (
     <div className="zv tw:flex tw:w-full tw:items-center tw:gap-1.5">
       <SidebarTrigger className="tw:hidden tw:size-11 tw:lg:inline-flex" aria-label="Collapse or expand the menu" />
-      <BusinessSwitcher open={open === "switcher"} />
+      <BusinessSwitcher open={open === "switcher"} name={name} />
       <div className="tw:ms-auto tw:flex tw:items-center tw:gap-1">
         <Button variant="link" className="tw:hidden tw:min-h-11 tw:px-2.5 tw:font-medium tw:sm:inline-flex">Get the app</Button>
         <Notifications open={open === "notifications"} />
@@ -287,13 +289,13 @@ function Frame({ theme, nav: groups, current, brand, header, children }) {
   );
 }
 
-export function Shell({ current, role = "owner", open, children }) {
+export function Shell({ current, role = "owner", open, biz, children }) {
   return (
     <MockTheme>
       {(theme) => (
         <div className="owner-app crm-base">
           <style>{CRM_CSS}</style>
-          <Frame theme={theme} nav={nav(role)} current={current} brand={<CrmBrand />} header={<CrmHeader open={open} />}>
+          <Frame theme={theme} nav={nav(role, biz)} current={current} brand={<CrmBrand />} header={<CrmHeader open={open} name={biz?.name} />}>
             <div className={`zv tw:flex tw:flex-col tw:gap-6 ${theme.layout === "centered" ? "tw:mx-auto tw:max-w-[1240px]" : ""}`}>{children}</div>
             <div aria-hidden="true" className="tw:h-16 tw:lg:hidden" />
           </Frame>

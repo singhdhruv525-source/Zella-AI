@@ -264,18 +264,18 @@ export function findConflict({ staff, blocks, start, end, staffId, timeZone, res
   // a room, chair or bay the booking uses that is blocked then (in the past it only warns: past visits never clash)
   const uses = new Set(resourceIds ?? []);
   const resourceBlock = uses.size ? (blocks ?? []).find((b) => b.resource_id && uses.has(b.resource_id) && new Date(b.start_time) < end && new Date(b.end_time) > start) : null;
-  if (resourceBlock) return `That room, chair or bay is blocked then (${resourceBlock.title}).`;
+  if (resourceBlock) return `This room or equipment is unavailable at this time (${resourceBlock.title}).`;
   const overlap = (blocks ?? []).find((b) =>
     blockCovers(b, staffId) && new Date(b.start_time) < end && new Date(b.end_time) > start);
   if (overlap) {
     const who = overlap.staff_id ? (staff ?? []).find((m) => m.id === overlap.staff_id)?.name ?? "This team member" : "The business";
-    return `${who} is unavailable then (${overlap.title}).`;
+    return `${who} is unavailable at this time (${overlap.title}).`;
   }
   const member = (staff ?? []).find((m) => m.id === staffId);
   if (member) {
     for (const probe of [start, new Date(end.getTime() - 60000)]) {
       const a = availabilityAt(member, [], probe, timeZone);
-      if (a.state !== "available") return `${member.name}: ${a.label.toLowerCase()}.`;
+      if (a.state !== "available") return a.state === "break" ? `${member.name} is on a break at this time.` : `This time is outside ${member.name}'s working hours.`;
     }
   }
   return null;

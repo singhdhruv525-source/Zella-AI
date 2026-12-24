@@ -5550,6 +5550,24 @@ the table), and `?person=<id>` on the first for one person, opened from anywhere
   and says so.
 - **Before `sql/zella_clients.sql` is applied** the list shows without visits and groups, leads open as the table, and the story says it starts soon.
 
+**Calendar (REQ-CRM-08; D-376, approved and built 24 Dec 2026, not deployed; `web/src/calendar/`).** One page for every industry, from the kit's
+event calendar. Address: `/app/calendar?view=day|week|month|list&day=&who=`. Resources, Recurring visits, Check ins and Waitlist stay its links on top
+(§18.4a.2) until each is rebuilt.
+
+- **On top:** the week, each day with what is booked and how full it is; requests to approve and the waitlist, when there are any.
+- **The day:** a column for each person with their hours, breaks and days off; a restaurant with tables gets a row for each table and the guests each
+  hour. A booking shows its state in color and words, who booked it, whether it repeats, its room, and a plumber's address. Busy times of a connected
+  calendar show as "Busy in Google" (or Outlook), never the private event's words. On a phone the day is a list by time.
+- **Open times** are the database's (`zella_calendar_openings`, which asks `zella_available_slots`), so what shows as open can be booked. A press fills
+  the booking form in.
+- **Saving has one way** (`calendar/saves.js`): a new booking, a drag and Reschedule check blocked times first and ask before using a break or a day
+  off; the database takes the booking lock and refuses a taken time, room or table. Booking over another booking is offered only where the owner
+  allowed it (`business_book_anyway`, AA17).
+- **One booking** opens beside the page: call, message, profile; approve, arrived, completed, no show, reschedule, edit, cancel (it asks); messages
+  and history. Edits send only what was changed.
+- **Who may:** a viewer reads; the payment stop is read only (R12b). Each part can fail on its own and says so; a failed read never looks empty.
+- **Before `sql/zella_calendar_page.sql` is applied** bookings show from the tables, without how full a day is, open times, requests or the month.
+
 **Tasks (REQ-CRM-13; D-370, a day board; approved and built 24 Dec 2026, not deployed; `web/src/tasks/`).** One page for every industry; it
 does not use the Calls and Messages layout (owner). Addresses: `/app/tasks` the board, `?view=list` and `?view=done` its lists, `/app/follow` the
 approvals and dates of the records; the older `?show=` addresses still open.

@@ -63,7 +63,7 @@ export function DateRangePicker({ range, today, onChange, wide, all }) {
             <Calendar mode="range" numberOfMonths={wide ? 2 : 1} defaultMonth={toDate(wide ? addDays(`${(range?.to ?? today).slice(0, 8)}01`, -1) : range?.to ?? today)} selected={draft ?? (range ? { from: toDate(range.from), to: toDate(range.to) } : undefined)}
               onSelect={(_, day) => setDraft((d) => (d?.from && !d.to && day >= d.from ? { from: d.from, to: day } : { from: day, to: undefined }))} />
             <div className="tw:flex tw:justify-end tw:border-t tw:border-border tw:p-2">
-              <Button disabled={!draft?.from} onClick={() => choose({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) })}>{draft?.from ? `Show ${rangeWords({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) }, today)}` : "Pick a day or days"}</Button>
+              <Button disabled={!draft?.from} onClick={() => choose({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) })}>{draft?.from ? `Show ${rangeWords({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) }, today)}` : "Choose a day or days"}</Button>
             </div>
           </div>
         </div>

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
-import { Icon, Pill } from "./BusinessUI";
+import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/zv/Notice.jsx";
+import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
+import { Icon } from "@/Icon";
 import { formatDay, formatTime, timeAgo } from "./businessTime";
 import { friendly } from "./BusinessShared";
 import { humanize } from "./copy/labels";
@@ -30,19 +33,19 @@ function outcome(row, status, oneWord) {
   }
   if (row.status === "pending" || row.status === "claimed" || row.status === "processing") {
     const when = `${formatDay(row.due_at, row.tz)}, ${formatTime(row.due_at, row.tz)}`;
-    if (status && !status.scheduler) return { tone: "neutral", icon: "schedule", text: `Due ${when}. Automatic sending isn't switched on yet, so it waits.` };
+    if (status && !status.scheduler) return { tone: "neutral", icon: "schedule", text: `Due ${when}. Automatic sending is off, so it waits.` };
     if (status && row.channel === "sms" && !status.texts) return { tone: "neutral", icon: "schedule", text: `Due ${when}. Texting isn't connected yet, so it won't go out.` };
     if (status && row.channel === "email" && !status.emails) return { tone: "neutral", icon: "schedule", text: `Due ${when}. Email isn't connected yet, so it won't go out.` };
     return { tone: "info", icon: "schedule", text: `Due ${when}` };
   }
   // held (ARC-4): never "Sent" or "Not sent", nobody knows yet
-  if (row.status === "unknown") return { tone: "warning", icon: "schedule", text: "May have been sent: no answer came back. It won't be sent again until it's checked." };
+  if (row.status === "unknown") return { tone: "warning", icon: "schedule", text: "May have been sent: no answer came back. It isn't sent again until it is checked." };
   if (row.status === "failed") return { tone: "danger", icon: "error", text: `Failed: ${sendReason(reason)}`, retry: true };
   if (row.status === "cancelled") {
     return { tone: "neutral", icon: "block", text: reason === "replaced" ? `Replaced after the ${oneWord.toLowerCase()} changed` : `Not needed${reason ? `: ${words(reason)}` : ""}` };
   }
   if (reason.startsWith("dry_run")) return { tone: "warning", icon: "science", text: "Not sent: test mode, no provider is connected yet" };
-  if (reason === "cannot_contact") return { tone: "warning", icon: "do_not_disturb_on", text: "Not sent: no phone or email the customer agreed to be contacted on" };
+  if (reason === "cannot_contact") return { tone: "warning", icon: "do_not_disturb_on", text: "Not sent: no phone or email they agreed to" };
   return { tone: "warning", icon: "do_not_disturb_on", text: `Not sent${reason ? `: ${words(reason)}` : ""}` };
 }
 
@@ -87,54 +90,20 @@ export function BookingMessages({ workspace, appt, tz, term }) {
     load();
   }
 
-  if (!data) return <p className="ba-muted bp-loading">Loading messages…</p>;
-  const { rows, status } = data;
-  const auto = status?.automations ?? {};
-  const off = status ? [!status.texts && "texts", !status.emails && "emails"].filter(Boolean) : [];
-  const canRetry = RETRY_ROLES.includes(workspace.role);
-
+  if (!data) return <p role="status" className="tw:m-0 tw:text-sm tw:text-muted-foreground">Loading…</p>;
+  const { rows, status } = data, auto = status?.automations ?? {}, canRetry = RETRY_ROLES.includes(workspace.role);
+  const off = status ? (!status.texts && !status.emails ? "Texts and emails aren't connected yet. Nothing is sent." : !status.texts ? "Texts aren't connected yet. No text is sent." : !status.emails ? "Email isn't connected yet. No email is sent." : !status.scheduler ? "Automatic sending is off. Nothing is sent." : null) : null;
   return (
-    <>
-      {status && (off.length > 0 || !status.scheduler) && (
-        <div className="bp-callout">
-          <Icon name="info" size="sm" />
-          <span>
-            {off.length === 2 ? "Texts and emails aren't" : off.length ? `${words(off[0])} aren't` : "Messages aren't"} being sent yet
-            {off.length ? ": no provider is connected" : ": automatic sending is switched off"}. Zella Voice records each message it would send, and
-            marks it not sent. Nothing is shown as delivered unless it really went.
-          </span>
-        </div>
-      )}
-      {error && <div className="ba-banner error">{error}</div>}
-      {data.failedToLoad && <p className="ba-error" role="alert">Some messages couldn't be loaded</p>}
-      {rows.length ? (
-        <ul className="bp-msgs">
-          {rows.map((row) => {
-            const o = outcome(row, status, oneWord);
-            const [icon, channel] = CHANNEL[row.channel] ?? ["notifications", words(row.channel || "Message")];
-            return (
-              <li key={`${row.retryKind}${row.id}`} className={`bp-msg ${o.tone}`}>
-                <span className="bp-msg-icon"><Icon name={icon} size="sm" /></span>
-                <span className="bp-msg-main">
-                  <strong>{row.label}</strong>
-                  <small><Icon name={o.icon} size="sm" />{o.text}</small>
-                </span>
-                <Pill tone={o.tone}>{channel}</Pill>
-                {o.retry && canRetry && <button type="button" className="ba-btn sm" disabled={busyId === row.id} onClick={() => retry(row)}><Icon name="refresh" size="sm" />{busyId === row.id ? "Sending again…" : "Send again"}</button>}
-              </li>
-            );
-          })}
-        </ul>
-      ) : data.failedToLoad ? null : (
-        <div className="bp-empty">
-          <Icon name="forward_to_inbox" />
-          <p>
-            { `No messages for this ${oneWord.toLowerCase()}.` }
-            {status && auto.appointment_reminder !== "active" && auto.appointment_confirmation !== "active"
-              ? " Confirmations and reminders are off for this business. Turn them on in Automations." : ""}
-          </p>
-        </div>
-      )}
-    </>
+    <div className="tw:flex tw:flex-col tw:gap-3">
+      {off && <p className="tw:m-0 tw:flex tw:items-start tw:gap-3 tw:text-sm"><Icon name="info" size="sm" />{off}</p>}
+      {error && <Notice tone="warning" icon="error" role="alert" title="Not sent">{error}</Notice>}
+      {data.failedToLoad && <Notice tone="warning" icon="sms" role="alert" title="Some messages didn't load" action={<Button variant="outline" onClick={load}>Try again</Button>} />}
+      {rows.length > 0 && <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">
+        {rows.map((row) => { const o = outcome(row, status, oneWord), [icon, channel] = CHANNEL[row.channel] ?? ["notifications", words(row.channel || "Message")]; return (
+          <li key={`${row.retryKind}${row.id}`} className="tw:flex tw:items-center tw:gap-3"><Icon name={icon} size="sm" /><div className="tw:min-w-0 tw:flex-1 tw:text-sm"><p className="tw:m-0 tw:font-medium">{row.label}</p><p className="tw:m-0 tw:text-xs tw:text-muted-foreground">{o.text}</p></div><StatusBadge tone={o.tone}>{channel}</StatusBadge>
+            {o.retry && canRetry && <Button variant="outline" disabled={busyId === row.id} onClick={() => retry(row)}>{busyId === row.id ? "Sending…" : "Send again"}</Button>}</li>); })}
+      </ul>}
+      {!rows.length && !data.failedToLoad && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{status && auto.appointment_reminder !== "active" && auto.appointment_confirmation !== "active" ? "No messages. Confirmations and reminders are off in Automations." : "No messages yet"}</p>}
+    </div>
   );
 }
