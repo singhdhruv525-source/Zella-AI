@@ -15,7 +15,7 @@ set local client_min_messages = warning;
 create function pg_temp.mine() returns table (sig text, want text) language sql as $$ values
 /*mine*/
   ('public.zella_calendar_words(text,integer)', 'f9f2895df3b2abc537dec54e9f6d6cae'),
-  ('public.zella_calendar_place(text)', '4e3cb25fbdab90283f70f44f3be2a86a'),
+  ('public.zella_calendar_place(text)', '8af49156ab9d3a4b4997080e7781197a'),
   ('public.zella_calendar_hours(uuid,date[])', '02b2ae22ce0ce49cc7ad48063a90d4a5'),
   ('public.zella_calendar_work(uuid,date[],uuid)', '326b2ec648b439cd86665e486c1e78a5'),
   ('public.zella_calendar_free(uuid,date[],uuid)', '07b6b8a0c025cff51e98ac91cb947c0b'),
