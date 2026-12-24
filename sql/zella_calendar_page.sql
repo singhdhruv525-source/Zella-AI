@@ -25,7 +25,7 @@ set local client_min_messages = warning;
 create function pg_temp.mine() returns table (sig text, want text) language sql as $$ values
 /*mine*/
   ('public.zella_calendar_words(text,integer)', 'f9f2895df3b2abc537dec54e9f6d6cae'),
-  ('public.zella_calendar_place(text)', '4e3cb25fbdab90283f70f44f3be2a86a'),
+  ('public.zella_calendar_place(text)', '8af49156ab9d3a4b4997080e7781197a'),
   ('public.zella_calendar_hours(uuid,date[])', '02b2ae22ce0ce49cc7ad48063a90d4a5'),
   ('public.zella_calendar_work(uuid,date[],uuid)', '326b2ec648b439cd86665e486c1e78a5'),
   ('public.zella_calendar_free(uuid,date[],uuid)', '07b6b8a0c025cff51e98ac91cb947c0b'),
@@ -85,7 +85,7 @@ $$;
 create or replace function public.zella_calendar_place(p_text text) returns text
 language sql immutable set search_path = public as $$
   select nullif(btrim(left(btrim(regexp_replace(regexp_replace(regexp_replace(coalesce(p_text, ''), '[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]+', '', 'g'),
-    '(?<![\d+])(\+\d[\d\s().-]{6,16}\d|(1[\s.-]?)?(\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4})(?!\d)', '', 'g'), '\s+', ' ', 'g')), 200)), '')
+    '(?<![\d+])(\+\d([\s().-]*\d){7,14}|(1[\s.-]*)?(\(\d{3}\)|\d{3})[\s.-]*\d{3}[\s.-]*\d{4})(?!\d)', '', 'g'), '\s+', ' ', 'g')), 200)), '')
 $$;
 -- Is the business open that day, and its hours in minutes from midnight (1560: until 2 AM the next morning). A closure of the day wins
 -- over the weekly hours; with none written it is Monday to Friday, 9 to 5, as zella_available_slots has it. Staff with hours of their own
