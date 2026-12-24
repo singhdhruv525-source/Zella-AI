@@ -2892,7 +2892,7 @@ _(24 Dec 2026; Decided; rules: UX-3, ARC-11, REQ-CRM-13; built, not deployed)_
 ### D-371
 
 **Clients, Leads and one person's page (owner, 24 Dec 2026).** The owner saw the list of what should be there ("Draw Clients") and the mock-up
-("approve"). Clients and Leads are one item with two choices; people show as cards with the months they came; leads move along New, Talking, Good
+("approve"), and approved the built pages the same day ("approve"). Clients and Leads are one item with two choices; people show as cards with the months they came; leads move along New, Talking, Good
 fit and Booked; one person opens as a full page with one story. Our reading, for the owner to know: "Contacted" is shown as Talking and "Qualified"
 as Good fit (changed back to Contacted and Qualified the same day, D-372); a regular came 3 times or more in a year; "not seen for a while" is over 90 days, or twice their usual gap when that is longer.
 _(24 Dec 2026; Decided; rules: UX-3, ARC-11, PRV-3, REQ-CRM-05, REQ-CRM-07; built, not deployed)_
