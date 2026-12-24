@@ -6,6 +6,7 @@ import { MESSAGES_FULL } from "./KitMessagesFull.jsx";
 import { TASKS_FULL } from "./KitTasksFull.jsx";
 import { CALENDAR_FULL } from "./KitCalendarFull.jsx";
 import { SIVA_PAGE } from "./KitSivaPage.jsx";
+import { STAFF_PAGE } from "./KitStaffPage.jsx";
 import { SIVA_TABS } from "./KitSivaTabs.jsx";
 import { CLIENTS_FULL } from "./KitClientsFull.jsx";
 import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
@@ -630,6 +631,7 @@ export default function MockupsPage() {
   if (TASKS_FULL[key]) { const Screen = TASKS_FULL[key]; return <Screen />; }   // Tasks, in the same layout
   if (CALENDAR_FULL[key]) { const Screen = CALENDAR_FULL[key]; return <Screen />; }   // the Calendar in three industries
   if (SIVA_PAGE[key]) { const Screen = SIVA_PAGE[key]; return <Screen />; }   // the page built like the approved CRM pages
+  if (STAFF_PAGE[key]) { const Screen = STAFF_PAGE[key]; return <Screen />; }   // the Staff page and one person
   if (SIVA_TABS[key]) { const Screen = SIVA_TABS[key]; return <Screen />; }   // its call rules, knowledge base and versions
   if (CLIENTS_FULL[key]) { const Screen = CLIENTS_FULL[key]; return <Screen />; }   // Clients, Leads and one person
   if (CRM_COMMON[key]) { const Screen = CRM_COMMON[key]; return <Screen />; }   // the CRM common base
