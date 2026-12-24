@@ -369,6 +369,7 @@ Not found (no record anywhere).
 | [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 | [D-378](#d-378) | 24 Dec 2026 | Decided (built, not deployed) | A Call, Text, Email or Message button that can't be used is greyed out and says why in a small popup above it; it never just disappears | `web/src/crm/ContactLink.jsx`; ARCHITECTURE §18.4b |
 | [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
+| [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
 
 ## Each decision
 
@@ -3116,3 +3117,10 @@ number or an address there is still no button. In a menu the reason stands under
 tabs: **Plan and usage** (what the business pays Zella Voice: minutes, texts and emails left, packs, plan, renewal, card, invoices; the business
 owner only, as `TEN-9` has it) and **Customer payments** (what Money has today, by role). Usage updates within seconds (REQ-BIL-05, not built).
 The page is listed and drawn for approval before it is built.
+
+### D-384
+
+**An opt out holds for everyone who shares the number or address (owner, 24 Dec 2026).** "Fix sending gap". Turning off calls, texts, email or all contact on one
+customer record now also stops them through any other record of that business with the same number (calls, texts, WhatsApp) or the same address (email). Often it is
+the same person twice; a family who shares a phone is closed together. Turning it off again on the record that has it opens the others. Never across businesses
+(`REQ-COM-ISO-03`). The buttons (`zella_contact_choices`) and sending (`zella_can_contact`) give the same answer.
