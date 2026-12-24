@@ -10,3 +10,5 @@
   emailed. No real invitation was sent.
 - **Lesson, boxes:** the owner had said it for the tabs and for the Clients page, and it was still built with a frame around every section. No frame around anything that isn't
   pressed or typed in: heading, content, space (`web/src/staff/parts.jsx`, Card).
+- Reviews of #1011: a payment stop also closes a panel that is open; the owner's, an Admin's and one's own place are kept by the database, linked or not; reasons copied to calendar
+  blocks before this file are taken off them (none existed in production on 24 Dec 2026).

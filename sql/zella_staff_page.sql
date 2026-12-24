@@ -6,7 +6,7 @@
 --      never twice for the same days, and only those who decide are told, without the reason: the whole team was told, with it) and zella_decide_time_off (whole days are held as whole days, and the last day is named rightly).
 --   3. New: zella_staff_page, zella_staff_schedule, zella_staff_person, zella_time_off_list, zella_time_off_remove, zella_staff_role_set (the owner only),
 --      zella_staff_link, zella_staff_invite_person, zella_staff_deactivate, and their helpers.
---   4. Why somebody is off is read by those who decide and the person only: the requests' read policy, and the reason no longer copied to the calendar's block.
+--   4. Why somebody is off is read by those who decide and the person only: the requests' read policy, and the reason no longer copied to the calendar's block, nor left on the blocks made before.
 -- Who: owners, admins and managers read everyone and change hours and time off; owners and admins invite, link and deactivate; the owner changes roles; a team
 -- member reads who works when and their own time off, with no phone number, email or customer of another person. Viewers read nothing here.
 -- Verify: tests/staff_page/run.sh (isolated database only). Rollback: sql/rollback/zella_staff_page_rollback.sql. Needs the owner's approval (NN-4).
@@ -25,7 +25,7 @@ create or replace function pg_temp.olds() returns table (sig text, want text, mi
   ('public.zella_request_time_off(uuid,uuid,timestamp with time zone,timestamp with time zone,text)', '00cedf824420289f0b0f30bf4de6323c', '19803d8f2c48cc358e75e931906ab841'),
   ('public.zella_decide_time_off(uuid,boolean)', '08598ad6b90bf4eb23f8c7d036979901', 'ea60c060fe06b630f68f0fa38ed2b428')
 /*end*/ $$;
-create or replace function pg_temp.news() returns text[] language sql as $$ select array['zella_staff_link_guard', 'zella_staff_leave_guard', 'zella_staff_joined_link', 'zella_staff_gate', 'zella_staff_mine', 'zella_staff_name', 'zella_staff_page', 'zella_staff_schedule', 'zella_staff_person', 'zella_time_off_affects', 'zella_time_off_reason', 'zella_time_off_list', 'zella_time_off_remove', 'zella_staff_link', 'zella_staff_invite_person', 'zella_staff_role_set', 'zella_staff_deactivate'] $$;
+create or replace function pg_temp.news() returns text[] language sql as $$ select array['zella_staff_link_guard', 'zella_staff_whose', 'zella_staff_leave_guard', 'zella_staff_joined_link', 'zella_staff_gate', 'zella_staff_mine', 'zella_staff_name', 'zella_staff_page', 'zella_staff_schedule', 'zella_staff_person', 'zella_time_off_affects', 'zella_time_off_reason', 'zella_time_off_list', 'zella_time_off_remove', 'zella_staff_link', 'zella_staff_invite_person', 'zella_staff_role_set', 'zella_staff_deactivate'] $$;
 create or replace function pg_temp.newsum() returns text language sql as $$ select count(*) || ' ' || md5(coalesce(string_agg(md5(pg_get_functiondef(oid)), ',' order by oid::regprocedure::text collate "C"), ''))
   from pg_proc where pronamespace = 'public'::regnamespace and proname = any (pg_temp.news()) $$;
 do $$
@@ -52,7 +52,7 @@ begin
   if v_old = 2 and v_new like '0 %' and not exists (select 1 from pg_attribute where attrelid = 'public.staff_members'::regclass and attname = 'user_id' and not attisdropped) then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     select 'zella_staff_page', sig, pg_get_functiondef(to_regprocedure(sig)), want from pg_temp.olds();
-  elsif v_mine = 2 and v_new = '17 f86973833f1e6eac8d95a0bf630b2664' then
+  elsif v_mine = 2 and v_new = '18 d73c8a072267676101b39f30ce2b4b80' then
     if (select count(*) from pg_temp.olds() o join public.zella_function_archive z on z.migration = 'zella_staff_page' and z.signature = o.sig and z.definition_md5 = o.want and md5(z.definition) = o.want) <> 2 then
       raise exception 'VERSION_MISMATCH: an archived original is missing';
     end if;
@@ -88,23 +88,32 @@ end $$;
 drop trigger if exists zella_staff_link_guard on public.staff_members;
 create trigger zella_staff_link_guard before insert or update of user_id on public.staff_members for each row execute function public.zella_staff_link_guard();
 
+-- whose place this is: the sign in it is linked to, or, while nobody linked it yet, the member here who signs in with its email address
+create or replace function public.zella_staff_whose(p_business_id uuid, p_user_id uuid, p_email text) returns uuid language sql stable security definer set search_path = public as $$
+  select coalesce(p_user_id, (select m.user_id from public.business_members m join auth.users u on u.id = m.user_id
+     where m.business_id = p_business_id and m.status = 'active' and lower(u.email) = lower(btrim(p_email)) limit 1))
+$$;
+
 -- who may be taken off the schedule: the owner's place is the owner's alone to give up, an Admin's the owner's, and nobody else takes away their own (review of #1011).
--- On the table itself, so the page, the app's own writes and a deletion all meet it. Somebody who isn't a member here is stopped by the policies, not by this
+-- On the table itself, so the page, the app's own writes and a deletion all meet it. Somebody who isn't a member here is stopped by the policies, not by this.
+-- While a place isn't linked its email address says whose it is, so nobody else changes that address on the owner's or an Admin's
 create or replace function public.zella_staff_leave_guard() returns trigger language plpgsql security definer set search_path = public as $$
-declare v_me text; v_them text;
+declare v_me text; v_them text; v_who uuid; v_leaves boolean := old.is_active and (tg_op = 'DELETE' or not new.is_active); v_renamed boolean := false;
 begin
-  if auth.uid() is not null and old.is_active and old.user_id is not null and (tg_op = 'DELETE' or not new.is_active) then
+  if tg_op = 'UPDATE' then v_renamed := old.user_id is null and new.user_id is null and lower(btrim(new.email)) is distinct from lower(btrim(old.email)); end if;
+  if auth.uid() is not null and (v_leaves or v_renamed) then
+    v_who := public.zella_staff_whose(old.business_id, old.user_id, old.email);
     select m.role into v_me from public.business_members m where m.business_id = old.business_id and m.user_id = auth.uid() and m.status = 'active';
-    select m.role into v_them from public.business_members m where m.business_id = old.business_id and m.user_id = old.user_id and m.status = 'active';
-    if v_me <> 'owner' then
-      if old.user_id = auth.uid() then raise exception 'NOT_YOURSELF' using errcode = '42501'; end if;
-      if v_them in ('owner', 'admin') then raise exception 'OWNER_ONLY' using errcode = '42501'; end if;
+    select m.role into v_them from public.business_members m where m.business_id = old.business_id and m.user_id = v_who and m.status = 'active';
+    if v_who is not null and v_me <> 'owner' then
+      if v_leaves and v_who = auth.uid() then raise exception 'NOT_YOURSELF' using errcode = '42501'; end if;
+      if v_them in ('owner', 'admin') and v_who <> auth.uid() then raise exception 'OWNER_ONLY' using errcode = '42501'; end if;
     end if;
   end if;
   return case when tg_op = 'DELETE' then old else new end;
 end $$;
 drop trigger if exists zella_staff_leave_guard on public.staff_members;
-create trigger zella_staff_leave_guard before delete or update of is_active on public.staff_members for each row execute function public.zella_staff_leave_guard();
+create trigger zella_staff_leave_guard before delete or update of is_active, email on public.staff_members for each row execute function public.zella_staff_leave_guard();
 
 -- they joined: their schedule is theirs. It never stops them joining: somebody linked meanwhile keeps their link
 create or replace function public.zella_staff_joined_link() returns trigger language plpgsql security definer set search_path = public as $$
@@ -154,7 +163,10 @@ begin
     'people', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'title', s.title, 'color', s.color, 'is_active', s.is_active, 'working_hours', s.working_hours, 'sort_order', s.sort_order)
           || case when v_lead or s.id = v_mine then jsonb_build_object('phone', s.phone, 'email', s.email) else '{}'::jsonb end
           || case when v_lead then jsonb_build_object('user_id', case when m.status = 'active' then s.user_id end, 'role', case when m.status = 'active' then m.role end,
-                'joined_at', coalesce(m.created_at, s.created_at), 'urgent_texts', case when m.status = 'active' then m.sms_alerts end) else '{}'::jsonb end order by s.sort_order, s.name, s.id)
+                'joined_at', coalesce(m.created_at, s.created_at), 'urgent_texts', case when m.status = 'active' then m.sms_alerts end,
+                -- the owner's or an Admin's place, or one's own, linked or not: the page doesn't offer what zella_staff_leave_guard refuses
+                'kept', v_role <> 'owner' and exists (select 1 from public.business_members k where k.business_id = s.business_id and k.status = 'active' and (k.role in ('owner', 'admin') or k.user_id = auth.uid())
+                          and k.user_id = public.zella_staff_whose(s.business_id, s.user_id, s.email))) else '{}'::jsonb end order by s.sort_order, s.name, s.id)
         from public.staff_members s left join public.business_members m on m.business_id = s.business_id and m.user_id = s.user_id
        where s.business_id = p_business_id and (v_lead or s.is_active)), '[]'::jsonb),
     -- members who aren't on the schedule (an owner who takes no appointments)
@@ -226,6 +238,10 @@ language sql stable security definer set search_path = public as $$
   select count(*) from public.appointments a where a.business_id = p_business_id and a.staff_id = p_staff_id and a.status in ('scheduled', 'confirmed') and coalesce(a.booking_state, 'confirmed') = 'confirmed'
      and a.start_time > now() and a.start_time < p_to and a.end_time > p_from
 $$;
+
+-- time off approved before this file copied its reason to the calendar's block, which the whole team reads. The reason stays on the request; a block no request explains is left alone
+update public.blocked_times b set reason = 'Time off' from public.time_off_requests r
+ where r.business_id = b.business_id and r.blocked_time_id = b.id and b.source = 'time_off' and b.reason is distinct from 'Time off';
 
 -- why: from the request, or what was typed for a whole day blocked in the calendar
 create or replace function public.zella_time_off_reason(p_business_id uuid, p_block_id uuid, p_typed text) returns text
@@ -405,6 +421,6 @@ begin
   return v_n;
 end $$;
 
-revoke all on function public.zella_staff_deactivate(uuid,uuid,boolean,uuid), public.zella_staff_gate(uuid,text), public.zella_staff_invite_person(uuid,uuid,text), public.zella_staff_joined_link(), public.zella_staff_leave_guard(), public.zella_staff_link(uuid,uuid,uuid), public.zella_staff_link_guard(), public.zella_staff_mine(uuid), public.zella_staff_name(uuid), public.zella_staff_page(uuid), public.zella_staff_person(uuid,uuid), public.zella_staff_role_set(uuid,uuid,text,text), public.zella_staff_schedule(uuid,timestamptz,timestamptz), public.zella_time_off_affects(uuid,uuid,timestamptz,timestamptz), public.zella_time_off_list(uuid,boolean), public.zella_time_off_reason(uuid,uuid,text), public.zella_time_off_remove(uuid,uuid) from public, anon, authenticated, service_role;
+revoke all on function public.zella_staff_deactivate(uuid,uuid,boolean,uuid), public.zella_staff_gate(uuid,text), public.zella_staff_invite_person(uuid,uuid,text), public.zella_staff_joined_link(), public.zella_staff_leave_guard(), public.zella_staff_link(uuid,uuid,uuid), public.zella_staff_link_guard(), public.zella_staff_mine(uuid), public.zella_staff_name(uuid), public.zella_staff_page(uuid), public.zella_staff_person(uuid,uuid), public.zella_staff_role_set(uuid,uuid,text,text), public.zella_staff_schedule(uuid,timestamptz,timestamptz), public.zella_staff_whose(uuid,uuid,text), public.zella_time_off_affects(uuid,uuid,timestamptz,timestamptz), public.zella_time_off_list(uuid,boolean), public.zella_time_off_reason(uuid,uuid,text), public.zella_time_off_remove(uuid,uuid) from public, anon, authenticated, service_role;
 grant execute on function public.zella_staff_deactivate(uuid,uuid,boolean,uuid), public.zella_staff_invite_person(uuid,uuid,text), public.zella_staff_link(uuid,uuid,uuid), public.zella_staff_page(uuid), public.zella_staff_person(uuid,uuid), public.zella_staff_role_set(uuid,uuid,text,text), public.zella_staff_schedule(uuid,timestamptz,timestamptz), public.zella_time_off_list(uuid,boolean), public.zella_time_off_remove(uuid,uuid) to authenticated;
 commit;

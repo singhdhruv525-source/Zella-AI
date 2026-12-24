@@ -88,8 +88,8 @@ export function rowsOf(page) {
   return [...people, ...members, ...invites.filter((i) => !used.has(i.id)).map((i) => ({ key: i.id, kind: "invite", name: i.name, email: i.email, invite: i, is_active: true, joined_at: null }))];
 }
 export const accessOf = (r) => (r.role ? { word: roleWord(r.role), role: r.role } : r.invite ? { word: roleWord(r.invite.role), role: r.invite.role, note: r.invite.status === "expired" ? "Invitation expired" : r.invite.status === "failed" ? "Invitation not sent" : "Invitation pending" } : { word: "No access", role: null });
-// who may be taken off the schedule, as the database has it (zella_staff_leave_guard): the owner's and an Admin's place by the owner only, and nobody else their own
-export const mayDeactivate = (r, page) => page.can_manage && (page.can_set_roles || (!['owner', 'admin'].includes(r.role) && r.user_id !== page.me));
+// who may be taken off the schedule, as the database has it (zella_staff_leave_guard). kept: the owner's or an Admin's place, or one's own, when somebody else than the owner asks
+export const mayDeactivate = (r, page) => page.can_manage && !r.kept;
 export const SHOWS = [["active", "Active"], ["pending", "Pending invitations"], ["none", "No access"], ["inactive", "Inactive"]];
 const SHOW = { active: (r) => r.is_active, pending: (r) => Boolean(r.invite), none: (r) => r.is_active && !r.role && !r.invite, inactive: (r) => !r.is_active };
 export const COLUMNS = [["title", "Job title"], ["status", "Status"], ["booked", null], ["access", "Access"], ["joined", "Joined"]];

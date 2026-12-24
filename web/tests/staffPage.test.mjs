@@ -112,11 +112,12 @@ test("no box around a section: only what is pressed or typed in has an outline (
 });
 
 test("Deactivate is offered only for somebody the database lets this person take off the schedule (review of #1011)", () => {
-  const page = (me, o = {}) => ({ me, can_manage: true, can_set_roles: false, ...o }), who = (role, user_id) => ({ role, user_id });
-  const can = (p) => [who("owner", "o"), who("admin", "a"), who("manager", "m"), who("staff", "s"), who(null, null)].map((r) => mayDeactivate(r, p));
-  assert.deepEqual(can(page("m")), [false, false, false, true, true], "a manager: not above them, not themselves");
-  assert.deepEqual(can(page("a")), [false, false, true, true, true], "an Admin");
-  assert.deepEqual(can(page("o", { can_set_roles: true })), [true, true, true, true, true], "the owner, themselves too");
-  assert.deepEqual(can(page("s", { can_manage: false })), [false, false, false, false, false]);
+  // kept: the database's own answer, for a linked place and for one that only has the owner's or an Admin's email (tests/staff_page/run.sh)
+  assert.deepEqual([{}, { kept: false }, { kept: true }].map((r) => mayDeactivate(r, { can_manage: true })), [true, true, false]);
+  assert.deepEqual([{}, { kept: true }].map((r) => mayDeactivate(r, { can_manage: false })), [false, false], "a team member never");
   assert.match(src("staff/People.jsx"), /r\.is_active \? mayDeactivate\(r, page\) && \["person_off", "Deactivate"/);
+});
+
+test("the Calendar reads only the columns of a block it uses, never the whole row (review of #1011)", () => {
+  for (const f of ["calendar/CalendarHub.jsx", "calendar/saves.js"]) assert.doesNotMatch(src(f), /from\("blocked_times"\)\.select\("\*"\)/, f);
 });
