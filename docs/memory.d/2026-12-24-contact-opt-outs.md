@@ -4,6 +4,8 @@
   itself; Home and the Call button of Check ins read nothing, and only Messages read the consent record.
 - Now `web/src/crm/ContactLink.jsx` is the only way to make one. It asks `zella_contact_choices` and is a link only once the database said yes; a
   failed or missing answer is never a yes. Otherwise the button is greyed out and says why when pressed (D-378). A web test refuses any other `tel:`, `sms:` or `mailto:` link to a customer.
+- Customers who share a number or an address are closed together (review of #1006): one of them opting out closes the button for all of them, as two records are often one person.
+  Sending itself (`zella_can_contact`) reads a shared consent record that way, but not yet the switches on the other record: open.
 - The web app needs the database file first: without it every such button stays greyed out.
 - **Lesson:** a rule copied into JavaScript needed three corrections in one day (the record, the 200 row limit, each channel by itself). Ask the
   database for the answer, not for the rows.
