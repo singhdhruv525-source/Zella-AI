@@ -52,7 +52,7 @@ begin
   if v_old = 2 and v_new like '0 %' and not exists (select 1 from pg_attribute where attrelid = 'public.staff_members'::regclass and attname = 'user_id' and not attisdropped) then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     select 'zella_staff_page', sig, pg_get_functiondef(to_regprocedure(sig)), want from pg_temp.olds();
-  elsif v_mine = 2 and v_new = '18 d73c8a072267676101b39f30ce2b4b80' then
+  elsif v_mine = 2 and v_new = '18 8263bd2366559b6b591448494ab59cb3' then
     if (select count(*) from pg_temp.olds() o join public.zella_function_archive z on z.migration = 'zella_staff_page' and z.signature = o.sig and z.definition_md5 = o.want and md5(z.definition) = o.want) <> 2 then
       raise exception 'VERSION_MISMATCH: an archived original is missing';
     end if;
@@ -96,24 +96,28 @@ $$;
 
 -- who may be taken off the schedule: the owner's place is the owner's alone to give up, an Admin's the owner's, and nobody else takes away their own (review of #1011).
 -- On the table itself, so the page, the app's own writes and a deletion all meet it. Somebody who isn't a member here is stopped by the policies, not by this.
--- While a place isn't linked its email address says whose it is, so nobody else changes that address on the owner's or an Admin's
+-- A place is judged by whose it was before the change, and it isn't given to somebody else or its email address changed first to get around that: the same people may
 create or replace function public.zella_staff_leave_guard() returns trigger language plpgsql security definer set search_path = public as $$
-declare v_me text; v_them text; v_who uuid; v_leaves boolean := old.is_active and (tg_op = 'DELETE' or not new.is_active); v_renamed boolean := false;
+declare v_me text; v_them text; v_who uuid; v_leaves boolean := old.is_active and (tg_op = 'DELETE' or not new.is_active); v_moved boolean := false; v_renamed boolean := false;
 begin
-  if tg_op = 'UPDATE' then v_renamed := old.user_id is null and new.user_id is null and lower(btrim(new.email)) is distinct from lower(btrim(old.email)); end if;
-  if auth.uid() is not null and (v_leaves or v_renamed) then
-    v_who := public.zella_staff_whose(old.business_id, old.user_id, old.email);
+  if auth.uid() is null then return case when tg_op = 'DELETE' then old else new end; end if;
+  v_who := public.zella_staff_whose(old.business_id, old.user_id, old.email);
+  if tg_op = 'UPDATE' then
+    v_moved := new.user_id is distinct from old.user_id and new.user_id is distinct from v_who;   -- linking it to the person it already is, is no move
+    v_renamed := lower(btrim(new.email)) is distinct from lower(btrim(old.email));
+  end if;
+  if v_who is not null and (v_leaves or v_moved or v_renamed) then
     select m.role into v_me from public.business_members m where m.business_id = old.business_id and m.user_id = auth.uid() and m.status = 'active';
     select m.role into v_them from public.business_members m where m.business_id = old.business_id and m.user_id = v_who and m.status = 'active';
-    if v_who is not null and v_me <> 'owner' then
-      if v_leaves and v_who = auth.uid() then raise exception 'NOT_YOURSELF' using errcode = '42501'; end if;
+    if v_me <> 'owner' then
+      if (v_leaves or v_moved) and v_who = auth.uid() then raise exception 'NOT_YOURSELF' using errcode = '42501'; end if;
       if v_them in ('owner', 'admin') and v_who <> auth.uid() then raise exception 'OWNER_ONLY' using errcode = '42501'; end if;
     end if;
   end if;
   return case when tg_op = 'DELETE' then old else new end;
 end $$;
 drop trigger if exists zella_staff_leave_guard on public.staff_members;
-create trigger zella_staff_leave_guard before delete or update of is_active, email on public.staff_members for each row execute function public.zella_staff_leave_guard();
+create trigger zella_staff_leave_guard before delete or update of is_active, email, user_id on public.staff_members for each row execute function public.zella_staff_leave_guard();
 
 -- they joined: their schedule is theirs. It never stops them joining: somebody linked meanwhile keeps their link
 create or replace function public.zella_staff_joined_link() returns trigger language plpgsql security definer set search_path = public as $$

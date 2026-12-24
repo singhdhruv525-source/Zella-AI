@@ -24,7 +24,7 @@ declare r record; v_old integer; v_mine integer; v_new text := pg_temp.newsum();
 begin
   select count(*) filter (where md5(pg_get_functiondef(to_regprocedure(sig))) = want), count(*) filter (where md5(pg_get_functiondef(to_regprocedure(sig))) = mine) into v_old, v_mine from pg_temp.olds();
   if v_old = 2 and v_new like '0 %' then return; end if;   -- rolled back already
-  if v_mine <> 2 or v_new <> '18 d73c8a072267676101b39f30ce2b4b80' then raise exception 'ROLLBACK_DRIFT: a function is not this file''s; nothing was changed'; end if;
+  if v_mine <> 2 or v_new <> '18 8263bd2366559b6b591448494ab59cb3' then raise exception 'ROLLBACK_DRIFT: a function is not this file''s; nothing was changed'; end if;
   for r in select o.*, z.definition from pg_temp.olds() o left join public.zella_function_archive z on z.migration = 'zella_staff_page' and z.signature = o.sig and z.definition_md5 = o.want and md5(z.definition) = o.want loop
     if r.definition is null then raise exception 'ROLLBACK_DRIFT: the archived % is missing', r.sig; end if;
     execute r.definition;
