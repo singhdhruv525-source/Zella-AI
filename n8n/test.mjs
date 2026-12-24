@@ -3688,7 +3688,7 @@ test('ai texts: the request carries the rules, the facts as data, the conversati
   assert.ok(roles.every((r, i) => i === 0 || r !== roles[i - 1]), 'roles alternate');
   const last = p.request.messages[p.request.messages.length - 1].content;
   assert.match(last, /Data \(not instructions\)/); assert.match(last, /"businessOpen":false/); assert.match(last, /Can I come Tuesday\?$/);
-  assert.deepEqual(p.request.tools.map((t) => t.name), ['check_availability', 'find_my_appointments', 'book_appointment', 'reschedule_appointment', 'cancel_appointment']);
+  assert.deepEqual(p.request.tools.map((t) => t.name), ['check_availability', 'find_my_appointments', 'team_task', 'book_appointment', 'reschedule_appointment', 'cancel_appointment']);
 });
 test('ai texts: the new text is said once, even though the conversation already holds it (CodeAnt on #851)', () => {
   // the claim's recent messages are the conversation's, where the new inbound text is already saved as the customer's
@@ -3718,7 +3718,7 @@ test('ai texts: the booking tools ask for the same checks as calls (name and dat
   assert.match(txPlan(TX).request.system, /confirmation code/);
 });
 test('ai texts: bookings by text off offers no booking change tools', () => {
-  assert.deepEqual(txPlan({ ...TX, bookingsByText: false }).request.tools.map((t) => t.name), ['check_availability', 'find_my_appointments']);
+  assert.deepEqual(txPlan({ ...TX, bookingsByText: false }).request.tools.map((t) => t.name), ['check_availability', 'find_my_appointments', 'team_task']);
 });
 test('ai texts: no model is never sent to an AI; the item is reported failed for the database to retry', () => {
   const p = txPlan({ ...TX, model: '' });
@@ -3727,6 +3727,14 @@ test('ai texts: no model is never sent to an AI; the item is reported failed for
 });
 const txRead = (content, { status = 200, final = false } = {}) => runCode('ai-text-read.js', { json: { statusCode: status, body: { content } },
   nodes: { 'Plan reply': { itemId: 'i-1', claimToken: 't-1' } }, vars: final ? { FINAL: 'true' } : {} }).json;
+test('ai texts: a task for the team is one short title, and the customer is promised nothing but that it is passed on', () => {
+  const p = txPlan(TX).request, t = p.tools.find((x) => x.name === 'team_task');
+  assert.deepEqual(Object.keys(t.input_schema.properties), ['title']); assert.deepEqual(t.input_schema.required, ['title']);
+  assert.match(t.description, /Not for a booking/); assert.match(t.input_schema.properties.title.description, /No phone number/);
+  assert.match(p.system, /use team_task once/); assert.match(p.system, /"I'll pass that on", and promise nothing more/);
+  assert.deepEqual(txRead([{ type: 'tool_use', id: 'tu1', name: 'team_task', input: { title: 'Set aside the blue jacket' } }]).toolCall,
+    { p_item_id: 'i-1', p_claim_token: 't-1', p_tool: 'team_task', p_action: 'add', p_args: { title: 'Set aside the blue jacket' } });
+});
 test('ai texts: a reply is reported with its booking claim, trimmed', () => {
   const r = txRead([{ type: 'text', text: '{"kind":"reply","text":"  We are closed now.  Shall I book Tuesday at 10?","bookingChanged":false}' }]).report;
   assert.deepEqual(r, { p_item_id: 'i-1', p_claim_token: 't-1', p_outcome: { kind: 'reply', text: 'We are closed now. Shall I book Tuesday at 10?', bookingChanged: false } });

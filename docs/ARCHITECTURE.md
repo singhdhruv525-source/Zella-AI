@@ -3836,7 +3836,9 @@ number, REQ-MSG-43, with the same checks as on calls, D-18: the name on the book
 confirmation code to move or cancel it, three wrong tries a day), and the database sends the reply through the same path as a typed inbox reply
 (`zella_ai_text_report`). The AI replies day and night, saying when the business is closed (D-314); it answers every text,
 and a keyword rule's own reply (CONFIRM, a new time, after hours) is left to it while it really answers, with the rule's
-action as information (D-314). Not built: REQ-MSG-46 (moving the next call attempt to a time the customer gives).
+action as information (D-314). When the customer asks for something small only the team can do, it may note one short task for the team
+(`team_task`, `sql/zella_task_board.sql`, built, not applied): once per conversation and title, no phone number or link in it, due when the
+business closes, and the customer is told only "I'll pass that on". Not built: REQ-MSG-46 (moving the next call attempt to a time the customer gives).
 
 **Every text in its conversation, and suggested replies (D-369; `sql/zella_message_suggestions.sql`, `n8n/workflows/zella-text-suggestions.json`;
 built, not applied or deployed, behind `text_suggestions_live`).** Every inbound text except STOP, START and HELP goes into the customer's text
@@ -5515,6 +5517,21 @@ wait 5 seconds with Undo before they are sent, on every screen size.
 A task's title never shows a phone number: `web/src/crm/taskTitle.js` wherever a title is shown, and
 `sql/zella_task_title_number.sql` (pending) as a task is written, because titles are copied into overdue emails, texts and push. The
 number stays in the details.
+
+**The Tasks board's data (approved 24 Dec 2026; `sql/zella_task_board.sql`, built, not applied).** A task knows the call or conversation it
+came from, who finished it and the team's notes; every write goes through a function, never the table.
+
+| What | How | Who |
+|---|---|---|
+| Its time or priority | `zella_task_change`: only what is sent changes, so two people changing different things both keep theirs; a new time gives a new overdue notice | manager and up; staff their own and nobody's |
+| Who has it | `zella_task_change` | manager and up; staff never give, take or let go of one (D-91) |
+| A note | `zella_task_note`, at most 50 | as its time |
+| Finish, dismiss, open again | `zella_complete_task`, `zella_task_reopen` | as its time |
+| A new one, with where it came from | `zella_task_add` | staff and up; staff for themselves or nobody |
+| The story so far | `zella_task_story`: the call (only when `calls_view` shows it), the customer's last message before the task, notes, the newest 20 changes by name | any member |
+
+Our own people show as "Zella Voice" in notes and changes (D-363). The audit row of a change holds ids, times and levels, never words.
+Erasing a customer empties the title, details, notes and both links, and nothing can be written on the task after it.
 
 Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
