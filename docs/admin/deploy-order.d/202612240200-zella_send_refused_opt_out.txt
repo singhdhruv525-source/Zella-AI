@@ -1,2 +1,0 @@
-# The last check before a provider, for a number that is no customer: the one opt-out rule (NN-8, D-247).
-sql: sql/zella_send_refused_opt_out.sql

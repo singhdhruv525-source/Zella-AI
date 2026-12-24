@@ -327,7 +327,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
     if (!person) return null;
     const [calls, tasks, cbs] = await Promise.all([
       supabase.from("calls_view").select("id, status, answered, started_at, created_at, duration_seconds, ai_handled, summary, needs_human").eq("customer_id", person.id).order("created_at", { ascending: false }).limit(10),
-      supabase.from("crm_tasks").select("*").eq("customer_id", person.id).eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).limit(20),
+      supabase.from("crm_tasks").select("id, title, due_at, assigned_to").eq("customer_id", person.id).eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).limit(20),
       supabase.from("callbacks").select("*").eq("customer_id", person.id).not("status", "in", "(completed,cancelled)").order("due_at").limit(10),
     ]);
     return { calls: calls.data ?? [], tasks: tasks.data ?? [], cbs: cbs.data ?? [], callsFailed: Boolean(calls.error), tasksFailed: Boolean(tasks.error), callbacksFailed: Boolean(cbs.error) };

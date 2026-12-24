@@ -14,9 +14,9 @@ import { supabase } from "../supabase";
 
 export function ComingUp({ id, workspace, refreshKey }) {
   const next = useLoad(async () => {
-    const of = (table) => supabase.from(table).select("*").eq("business_id", workspace.id).eq("customer_id", id);
+    const of = (table, columns = "*") => supabase.from(table).select(columns).eq("business_id", workspace.id).eq("customer_id", id);
     const [stop, cbs, tasks, follows] = await Promise.all([loadPaymentStop(supabase, workspace.id),   // zella_payment_stop_state (R12d)
-      of("callbacks").order("created_at", { ascending: false }).limit(30), of("crm_tasks").eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).limit(30), of("followup_tasks").order("created_at", { ascending: false }).limit(20)]);
+      of("callbacks").order("created_at", { ascending: false }).limit(30), of("crm_tasks", "id, title, due_at").eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).limit(30), of("followup_tasks").order("created_at", { ascending: false }).limit(20)]);
     return { stop, rows: [
       ...orThrow(cbs).map((c) => ({ key: `c${c.id}`, at: callbackAt(c, stop, c.due_at ?? c.created_at), title: CB_REASON[c.reason] ?? "Callback", icon: "phone_callback", done: CB_CLOSED.includes(c.status), row: c })),
       ...orThrow(tasks).map((t) => ({ key: `t${t.id}`, at: t.due_at, title: taskTitle(t.title), icon: "task_alt", done: false, row: null })),

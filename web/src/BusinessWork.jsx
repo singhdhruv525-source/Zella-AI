@@ -11,6 +11,7 @@ import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad
 import { loadRead, mergeBellNotes, needsNowNotes, pruneRead, saveRead } from "./crm/needsNowNotes";
 import { useStopped } from "./paymentStopContext";
 import { Button } from "@/components/ui/button";
+import { taskTitle } from "./crm/taskTitle";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 import { mayWorkOn } from "./crm/assignee";
@@ -431,7 +432,7 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
   const tz = workspace.timezone;
   const { data, error, loading, reload } = useLoad(async () => {
     const quotes = orThrow(await supabase.from("quotes").select("*").eq("customer_id", person.id).order("issued_at", { ascending: false }).limit(20));
-    const tasks = orThrow(await supabase.from("crm_tasks").select("*").eq("customer_id", person.id).eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).limit(20));
+    const tasks = orThrow(await supabase.from("crm_tasks").select("id, title, due_at").eq("customer_id", person.id).eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).limit(20));
     const cbs = orThrow(await supabase.from("callbacks").select("*").eq("customer_id", person.id).order("created_at", { ascending: false }).limit(10));
     return { quotes, tasks, cbs };
   }, [person.id]);
@@ -516,7 +517,7 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
         <h3 className="ba-sub">Open to dos</h3>
         {!data?.tasks.length && !data?.cbs.filter((c) => !CB_CLOSED.includes(c.status)).length ? <p className="ba-muted">Nothing open for them.</p> : (
           <ul className="ba-threads">
-            {(data?.tasks ?? []).map((t) => <li key={t.id}><span className="ba-thread-icon"><Icon name="task_alt" size="sm" /></span><div><strong>{t.title}</strong><small>{t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time"}</small></div></li>)}
+            {(data?.tasks ?? []).map((t) => <li key={t.id}><span className="ba-thread-icon"><Icon name="task_alt" size="sm" /></span><div><strong>{taskTitle(t.title)}</strong><small>{t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time"}</small></div></li>)}
             {(data?.cbs ?? []).filter((c) => !CB_CLOSED.includes(c.status)).map((c) => <li key={c.id}><span className="ba-thread-icon"><Icon name="phone_callback" size="sm" /></span><div><strong>{CB_REASON[c.reason]}</strong><small>{(CB_STATUS[c.status] ?? [c.status])[0]}, due {when(c.due_at, tz)}</small></div></li>)}
           </ul>
         )}

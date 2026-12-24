@@ -261,6 +261,7 @@ set local role authenticated;
 select public.zella_merge_customers('$B', '$1', '$2') is not null;
 reset role;
 select pg_sleep($4);
+select 'MERGE_HELD ' || extract(epoch from clock_timestamp());   -- the last thing it does before it commits: whoever waited for it ends later
 commit;
 SQL
 }
@@ -671,16 +672,18 @@ insert into public.customers (id, business_id, first_name, phone, created_at) va
 insert into public.customers (id, business_id, first_name, phone) values ('$D32', '$B', 'D32', '+15555550997'), ('$K32', '$B', 'K32', '+15555550998');
 SQL
 o1=$(mktemp); o2=$(mktemp)
-( mergeo "$K32" "$D32" 0.2 1.5; "${P[@]}" -c "select 'MERGE_DONE ' || extract(epoch from clock_timestamp())" ) > "$o1" 2>&1 &
-( "${P[@]}" -c "select pg_sleep(0.6)" -c "select public.zella_handle_inbound_sms_keyword('$B', '+15555550997', 'STOP') ->> 'action'" -c "select 'STOP_DONE ' || extract(epoch from clock_timestamp())" > "$o2" 2>&1 ) &
+mergeo "$K32" "$D32" 0.2 1.5 > "$o1" 2>&1 &
+( "${P[@]}" -c "select pg_sleep(0.6)" -c "select 'STOP_SENT ' || extract(epoch from clock_timestamp())" -c "select public.zella_handle_inbound_sms_keyword('$B', '+15555550997', 'STOP') ->> 'action'" -c "select 'STOP_DONE ' || extract(epoch from clock_timestamp())" > "$o2" 2>&1 ) &
 wait
-md=$(sed -n 's/^MERGE_DONE //p' "$o1"); sd=$(sed -n 's/^STOP_DONE //p' "$o2")
-if ! grep -qi "deadlock\|error" "$o1" "$o2" && grep -q "^opted_out$" "$o2" && [ -n "$md" ] && [ -n "$sd" ] \
-   && [ "$(awk -v a="$sd" -v b="$md" 'BEGIN { print (a + 0.05 >= b) ? "t" : "f" }')" = t ] \
+# both times come from the sessions themselves: read by a third connection once the merge was over, a busy server made a STOP that had waited
+# look 0.1 ms too early (24 Dec 2026). Sent before the merge was let go and done after it: it waited
+md=$(sed -n 's/^MERGE_HELD //p' "$o1"); ss=$(sed -n 's/^STOP_SENT //p' "$o2"); sd=$(sed -n 's/^STOP_DONE //p' "$o2")
+if ! grep -qi "deadlock\|error" "$o1" "$o2" && grep -q "^opted_out$" "$o2" && [ -n "$md" ] && [ -n "$ss" ] && [ -n "$sd" ] \
+   && [ "$(awk -v s="$ss" -v a="$sd" -v b="$md" 'BEGIN { print (s < b && a >= b) ? "t" : "f" }')" = t ] \
    && [ "$("${P[@]}" -c "select status from public.customers where id = '$D32'")" = archived ] \
    && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$T32' and keyword = 'STOP' and status = 'opted_out'")" = 2 ] \
    && [ "$("${P[@]}" -c "select do_not_sms from public.customers where id = '$T32'")" = t ] \
    && [ "$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$D32'")" = 0 ]; then
   echo "PASS a STOP from the dropped number while a merge runs, a third older customer sharing it: it waits for the merge, then lands on that number's live customer, both opt-outs recorded"
-else echo "FAIL STOP with a third customer on the number during a merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) stop_done=$sd merge_done=$md t32=$("${P[@]}" -c "select count(*) from public.contact_consents where customer_id = '$T32'")"; fi
+else echo "FAIL STOP with a third customer on the number during a merge: $(grep -hi "deadlock\|error" "$o1" "$o2" | head -1) stop_sent=$ss stop_done=$sd merge_held=$md; the dropped record, opt outs of the third and the dropped one, do not text: $("${P[@]}" -c "select (select status from public.customers where id = '$D32') || ' ' || (select count(*) from public.contact_consents where customer_id = '$T32') || ' ' || (select count(*) from public.contact_consents where customer_id = '$D32') || ' ' || (select do_not_sms from public.customers where id = '$T32')")"; fi
 rm -f "$o1" "$o2"
